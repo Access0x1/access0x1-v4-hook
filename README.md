@@ -68,7 +68,7 @@ forge test
 ```
 
 `install-deps.sh` fetches forge-std, OpenZeppelin uniswap-hooks (with v4-core and v4-periphery) and hookmate at fixed
-commits and checks every one, including the nested ones. `lib/` is not committed; that script is the record of what
+commits and checks every one, including the five nested libraries the build imports (solmate and permit2 among them). `lib/` is not committed; that script is the record of what
 the build uses.
 
 There are 46 tests: 40 for the hook and 6 for its fee and bound arithmetic (`CuratorMath`). Seven of them are fuzz
