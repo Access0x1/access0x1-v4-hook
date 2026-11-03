@@ -102,7 +102,7 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         uint64 vestUntil;
         uint256 fees0; // record: fees the range has earned, ever
         uint256 fees1;
-        uint256 feesValue; // the same in token1 value at the slow price when collected
+        uint256 feesValue; // the same in token1 value at the Chainlink price when collected (0 added while it is stale)
         uint32 moves; // record: range moves (rule and intent)
         uint32 intentMoves;
     }
@@ -119,7 +119,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
 
     IPoolManager public immutable poolManager;
 
-    /// @notice Where every pool's reference price comes from (0 = none: pools centre on their slow tick).
+    /// @notice Where every pool's price comes from: Chainlink, through an adapter. It is the only price the hook uses;
+    ///         the pool's own price is never used to value, centre or charge anything.
     IReferencePrice public immutable referencePrice;
     mapping(PoolId => Rules) internal _rules;
     mapping(PoolId => State) internal _state;
@@ -160,9 +161,11 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     error AlreadyMovedThisBlock();
     error NotSamePair();
     error EthRefundFailed();
+    error NoPrice();
 
     /// @dev Reverts unless this contract's address carries exactly the flags getHookPermissions declares (0x2880).
     constructor(IPoolManager manager_, IReferencePrice referencePrice_) {
+        if (address(referencePrice_) == address(0)) revert NoPrice();
         poolManager = manager_;
         Hooks.validateHookPermissions(IHooks(address(this)), getHookPermissions());
         referencePrice = referencePrice_;
@@ -184,16 +187,16 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
 
     // ── opening a pool ───────────────────────────────────────────────────────────────────────
 
-    /// @notice What: opens a pool on this hook with its rules, fixed for ever (the curator only).
-    /// @dev Why: an LP must know before depositing exactly what the curator may do; nothing here can change later.
-    ///      How: checks the rules, stores them, initializes the pool (beforeInitialize refuses anyone but this hook),
-    ///      and places the first range around the centre.
-    function openPool(
-        PoolKey calldata key,
-        uint160 sqrtPriceX96,
-        Rules calldata poolRules,
-        Access0x1Compass.Bounds calldata bounds
-    ) external returns (PoolId id) {
+    /// @notice What: opens a pool on this hook with its rules, fixed for ever (the curator only), at the live Chainlink
+    ///         price. Reverts NoPrice when the price is stale or missing.
+    /// @dev Why: an LP must know before depositing exactly what the curator may do; nothing here can change later. No one
+    ///      chooses the opening price, so no pool opens away from the market.
+    ///      How: checks the rules, stores them, reads the price, initializes the pool (beforeInitialize refuses anyone but
+    ///      this hook), and places the first range around that price.
+    function openPool(PoolKey calldata key, Rules calldata poolRules, Access0x1Compass.Bounds calldata bounds)
+        external
+        returns (PoolId id)
+    {
         if (address(key.hooks) != address(this)) revert NotThisHook();
         if (LPFeeLibrary.isDynamicFee(key.fee)) revert DynamicFeeNotSupported();
         if (msg.sender != poolRules.curator) revert NotCurator();
@@ -203,17 +206,18 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         ) revert BadRules();
         id = key.toId();
         _rules[id] = poolRules;
-        int24 tick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);
-        Access0x1Compass.open(_bounds[id], _seen[id], bounds, key.currency0, key.currency1, key.tickSpacing, tick);
-        // The opening tick is read from the pool right after, through _spot.
+        (uint160 sqrtP, int24 tick) = Access0x1Compass.open(
+            _bounds[id], _seen[id], bounds, key.currency0, key.currency1, key.tickSpacing, referencePrice
+        );
+        // The opening tick is already known: it is Chainlink's.
         // forge-lint: disable-next-line(unused-return)
-        poolManager.initialize(key, sqrtPriceX96);
+        poolManager.initialize(key, sqrtP);
 
         State storage s = _state[id];
         // Block numbers and times fit uint64 for billions of years.
         // forge-lint: disable-next-line(unsafe-typecast)
         s.lastObserved = uint64(block.number);
-        (s.lower, s.upper) = Access0x1Compass.ruleRange(_bounds[id], _seen[id], id, referencePrice, tick);
+        (s.lower, s.upper) = Access0x1Compass.ruleRange(_bounds[id], _seen[id], id, tick, tick);
         emit PoolOpened(id, poolRules.curator, bounds.strategy);
     }
 
@@ -241,8 +245,9 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         return IHooks.beforeAddLiquidity.selector;
     }
 
-    /// @dev At the first swap of each block, before it trades: observe last block's settled tick, then re-centre by the
-    ///      rule. The re-centre runs as a self-call inside try/catch, so whatever happens in it, the swap goes through.
+    /// @dev At the first swap of each block, before it trades: re-centre on the Chainlink price by the rule. Nothing a
+    ///      swap does moves the range; only Chainlink does. The re-centre runs as a self-call inside try/catch, so whatever
+    ///      happens in it (a stale price, a bad strategy), the swap goes through.
     function beforeSwap(address, PoolKey calldata key, SwapParams calldata, bytes calldata)
         external
         onlyPoolManager
@@ -254,7 +259,6 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             // Block numbers and times fit uint64 for billions of years.
             // forge-lint: disable-next-line(unsafe-typecast)
             s.lastObserved = uint64(block.number);
-            Access0x1Compass.observe(_seen[id], _spot(id));
             if (s.lastMoved != block.number) {
                 try this.recentre(key) {} catch {}
             }
@@ -267,10 +271,13 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         if (msg.sender != address(this)) revert NotSelf();
         PoolId id = key.toId();
         State storage s = _state[id];
-        (int24 lower, int24 upper) = Access0x1Compass.ruleRange(_bounds[id], _seen[id], id, referencePrice, _spot(id));
+        (bool ok, uint160 sqrtP, int24 tick) = _price(id);
+        if (!ok) return;
+        Access0x1Compass.observe(_seen[id], tick);
+        (int24 lower, int24 upper) = Access0x1Compass.ruleRange(_bounds[id], _seen[id], id, tick, _spot(id));
         uint24 minMove = _rules[id].minMove;
         if (CuratorMath.gap(lower, s.lower) < minMove && CuratorMath.gap(upper, s.upper) < minMove) return;
-        _collect(key, s, _slowPrice(id));
+        _collect(key, s, sqrtP);
         _move(key, s, lower, upper);
         emit Moved(id, lower, upper, false);
     }
@@ -373,9 +380,9 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         }
         if (action == Action.Checkpoint) {
             State storage s = _known(key);
-            uint160 sqrtSlow = _slowPrice(key.toId());
-            _collect(key, s, sqrtSlow);
-            _checkpoint(key, s, sqrtSlow);
+            uint160 sqrtP = _livePrice(key.toId());
+            _collect(key, s, sqrtP);
+            _checkpoint(key, s, sqrtP);
             return "";
         }
         return abi.encode(_migrate(key, args));
@@ -392,14 +399,14 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         State storage s = _known(key);
         PoolId id = key.toId();
         _admit(id, owner);
-        uint160 sqrtSlow = _slowPrice(id);
-        _collect(key, s, sqrtSlow);
-        _checkpoint(key, s, sqrtSlow);
+        uint160 sqrtP = _livePrice(id);
+        _collect(key, s, sqrtP);
+        _checkpoint(key, s, sqrtP);
 
         uint256 supply = totalSupply(_shareId(id));
         (pay0, pay1) = _fill(key, s, owner, shares, supply, fromDelta);
         _mintShares(id, s, owner, shares, supply, pay0, pay1);
-        (uint256 v, uint256 cap) = _valueAndCap(key, s, sqrtSlow);
+        (uint256 v, uint256 cap) = _valueAndCap(key, s, sqrtP);
         if (v > cap) revert CapacityReached(v, cap);
         emit Deposited(id, owner, shares, pay0, pay1);
     }
@@ -486,9 +493,11 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     {
         State storage s = _known(key);
         PoolId id = key.toId();
-        uint160 sqrtSlow = _slowPrice(id);
-        _collect(key, s, sqrtSlow);
-        _checkpoint(key, s, sqrtSlow);
+        // An exit never waits for the price: with a stale price the fees are still collected (the leaver gets their
+        // part) but nothing is valued, so no performance fee, clawback or vesting runs until the price is live again.
+        (bool live, uint160 sqrtP,) = _price(id);
+        _collect(key, s, live ? sqrtP : 0);
+        if (live) _checkpoint(key, s, sqrtP);
         uint256 supply = totalSupply(_shareId(id));
         _burn(owner, _shareId(id), shares);
 
@@ -556,10 +565,11 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         State storage s = _known(key);
         PoolId id = key.toId();
         if (s.lastMoved == block.number) revert AlreadyMovedThisBlock();
-        if (!Access0x1Compass.allows(_bounds[id], _seen[id], referencePrice, lower, upper)) revert OutOfBounds();
-        uint160 sqrtSlow = _slowPrice(id);
-        _collect(key, s, sqrtSlow);
-        _checkpoint(key, s, sqrtSlow);
+        (bool live, uint160 sqrtP, int24 tick) = _price(id);
+        if (!live) revert NoPrice();
+        if (!Access0x1Compass.allows(_bounds[id], _seen[id], tick, lower, upper)) revert OutOfBounds();
+        _collect(key, s, sqrtP);
+        _checkpoint(key, s, sqrtP);
         _move(key, s, lower, upper);
         s.intentMoves++;
         emit Moved(id, lower, upper, true);
@@ -631,7 +641,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     }
 
     /// @dev Collects the range's fees into idle claims (a zero liquidity change), and adds them to the record.
-    function _collect(PoolKey memory key, State storage s, uint160 sqrtSlow) internal {
+    /// @dev sqrtP 0 = no live price: the fees are collected but not valued.
+    function _collect(PoolKey memory key, State storage s, uint160 sqrtP) internal {
         PoolId id = key.toId();
         if (_liquidity(id, s) == 0) return;
         BalanceDelta d = _modify(key, s.lower, s.upper, 0);
@@ -644,20 +655,20 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         s.idle1 += SafeCast.toUint128(f1);
         s.fees0 += f0;
         s.fees1 += f1;
-        s.feesValue += CuratorMath.value(f0, f1, sqrtSlow);
+        if (sqrtP != 0) s.feesValue += CuratorMath.value(f0, f1, sqrtP);
         emit FeesCollected(id, f0, f1);
     }
 
     // ── internals: fee, clawback, vesting, capacity ──────────────────────────────────────────
 
     /// @dev Clawback first (a gain that went away), then vesting, then a new fee if the ratio is above the high-water mark.
-    function _checkpoint(PoolKey memory key, State storage s, uint160 sqrtSlow) internal {
+    function _checkpoint(PoolKey memory key, State storage s, uint160 sqrtP) internal {
         PoolId id = key.toId();
         uint256 sid = _shareId(id);
         uint256 supply = totalSupply(sid);
         if (supply == 0) return;
         Rules storage r = _rules[id];
-        uint256 ratio = _ratio(key, s, sqrtSlow);
+        uint256 ratio = _ratio(key, s, sqrtP);
         if (ratio == 0) return;
 
         uint256 claw =
@@ -702,7 +713,7 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         }
     }
 
-    /// @dev value / hold, both in token1 at the slow price: 1e18 = the LPs have exactly what holding would give.
+    /// @dev value / hold, both in token1 at the Chainlink price: 1e18 = the LPs have exactly what holding would give.
     function _ratio(PoolKey memory key, State storage s, uint160 sqrtP) internal view returns (uint256) {
         uint256 hold = CuratorMath.value(s.hold0, s.hold1, sqrtP);
         if (hold == 0) return 0;
@@ -723,13 +734,13 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         a1 += s.idle1;
     }
 
-    function _valueAndCap(PoolKey memory key, State storage s, uint160 sqrtSlow)
+    function _valueAndCap(PoolKey memory key, State storage s, uint160 sqrtP)
         internal
         view
         returns (uint256 v, uint256 cap)
     {
         Rules storage r = _rules[key.toId()];
-        v = _navValue(key, s, sqrtSlow);
+        v = _navValue(key, s, sqrtP);
         uint256 grown = uint256(r.capStart) + CAPACITY_GROWTH * s.feesValue;
         cap = grown < r.capMax ? grown : r.capMax;
     }
@@ -754,9 +765,16 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         return uint256(PoolId.unwrap(id));
     }
 
-    /// @dev The price the hook values everything at: the slow tick, never the spot price.
-    function _slowPrice(PoolId id) internal view returns (uint160) {
-        return TickMath.getSqrtPriceAtTick(_seen[id].slowTick);
+    /// @dev The Chainlink price, live or not. It is the only price the hook values anything at, never the spot price.
+    function _price(PoolId id) internal view returns (bool ok, uint160 sqrtP, int24 tick) {
+        return Access0x1Compass.price(_bounds[id], _seen[id], referencePrice);
+    }
+
+    /// @dev The live Chainlink price, or revert NoPrice: nothing that values money runs on a stale price.
+    function _livePrice(PoolId id) internal view returns (uint160 sqrtP) {
+        bool ok;
+        (ok, sqrtP,) = _price(id);
+        if (!ok) revert NoPrice();
     }
 
     /// @dev A credential registry that reverts or answers badly counts as "no credential".

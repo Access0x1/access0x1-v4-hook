@@ -10,15 +10,15 @@ import {ExactRead} from "./ExactRead.sol";
 import {IStrategy, IStrategyRegistry} from "./IStrategy.sol";
 
 /// @title Access0x1Compass
-/// @notice Where each pool's range should be: the pool's slow tick and volatility, the reference price, the pool's
-///         strategy, and every answer held to the pool's bounds.
+/// @notice Where each pool's range should be: the Chainlink price (the only price the hook uses), its volatility, the
+///         pool's strategy, and every answer held to the pool's bounds.
 /// @dev A linked library: deployed once, no state, no owner. Access0x1V4Hook calls it by DELEGATECALL, so every read and
 ///      write below is on the hook's own storage, passed in as storage pointers. Its code is outside the hook only to keep
 ///      the hook under the 24,576-byte limit; what it decides is part of the hook.
 library Access0x1Compass {
     /// @notice Gas a strategy may use; past it the pool keeps the last good answer.
     uint256 public constant STRATEGY_GAS = 100_000;
-    /// @notice Gas the reference price and the registry may use.
+    /// @notice Gas the price source and the registry may use.
     uint256 public constant READ_GAS = 60_000;
 
     /// @notice A pool's bounds, fixed when it opens.
@@ -28,8 +28,7 @@ library Access0x1Compass {
         uint24 wMin; // half-width bounds in ticks, multiples of the spacing
         uint24 wMax;
         uint24 oMax; // largest offset of the range's middle from the centre; < wMin
-        uint24 maxRefGap; // the reference is used only within this many ticks of the slow tick
-        uint32 refMaxAge; // seconds
+        uint32 maxAge; // seconds: an older price is no price
     }
 
     /// @notice What the pool has seen.
@@ -38,8 +37,8 @@ library Access0x1Compass {
         Currency currency0;
         Currency currency1;
         int24 spacing;
-        int24 slowTick; // moves 1/8 of the way to the settled tick each block
-        uint24 vol; // moving average of |tick - slowTick|
+        int24 priceTick; // the price's tick at the last re-centre
+        uint24 vol; // moving average of how far the price moved between re-centres, in ticks
         uint24 goodWidth; // the strategy's last good answer, clamped
         int24 goodOffset;
         bool hasGood;
@@ -47,8 +46,10 @@ library Access0x1Compass {
 
     error BadBounds();
     error StrategyNotListed();
+    error NoPrice();
 
-    /// @notice What: record a new pool's bounds and its opening tick.
+    /// @notice What: record a new pool's bounds and read its opening price. Reverts NoPrice when the price is not live:
+    ///         a pool never opens at a price anyone chose.
     function open(
         Bounds storage b,
         Seen storage s,
@@ -56,13 +57,14 @@ library Access0x1Compass {
         Currency c0,
         Currency c1,
         int24 spacing,
-        int24 tick
-    ) public {
+        IReferencePrice ref
+    ) public returns (uint160 sqrtP, int24 tick) {
         // A PoolKey's tick spacing is at least 1, so it fits uint24 exactly.
         // forge-lint: disable-next-line(unsafe-typecast)
         uint24 sp = uint24(spacing);
         if (
-            nb.wMin == 0 || nb.wMin > nb.wMax || nb.wMin % sp != 0 || nb.wMax % sp != 0 || nb.oMax >= nb.wMin
+            nb.maxAge == 0 || nb.wMin == 0 || nb.wMin > nb.wMax || nb.wMin % sp != 0 || nb.wMax % sp != 0
+                || nb.oMax >= nb.wMin
                 // MAX_TICK is positive, so the cast is exact.
                 // forge-lint: disable-next-line(unsafe-typecast)
                 || nb.wMax > uint24(TickMath.MAX_TICK)
@@ -75,22 +77,49 @@ library Access0x1Compass {
         b.wMin = nb.wMin;
         b.wMax = nb.wMax;
         b.oMax = nb.oMax;
-        b.maxRefGap = nb.maxRefGap;
-        b.refMaxAge = nb.refMaxAge;
+        b.maxAge = nb.maxAge;
         s.strategyCodeHash = nb.strategy.codehash;
         s.currency0 = c0;
         s.currency1 = c1;
         s.spacing = spacing;
-        s.slowTick = tick;
+        bool ok;
+        (ok, sqrtP, tick) = price(b, s, ref);
+        if (!ok) revert NoPrice();
+        s.priceTick = tick;
     }
 
-    /// @notice What: move the slow tick 1/8 of the way to `spot` (last block's settled tick) and the volatility average
-    ///         likewise. The hook calls it once per block.
-    function observe(Seen storage s, int24 spot) public {
-        int24 slow = s.slowTick;
-        uint256 dev = CuratorMath.gap(spot, slow);
-        s.slowTick = slow + (spot - slow) / 8;
-        uint256 v = (uint256(s.vol) * 7 + dev) / 8;
+    /// @notice What: the pool's price from its source: live only when it answers exactly, is inside the protocol's price
+    ///         range, and is no older than the pool's maxAge. There is no other price: when it is not live, `ok` is false.
+    function price(Bounds storage b, Seen storage s, IReferencePrice ref)
+        public
+        view
+        returns (bool ok, uint160 sqrtP, int24 tick)
+    {
+        bytes memory ret;
+        (ok, ret) = ExactRead.call(
+            address(ref), READ_GAS, abi.encodeCall(IReferencePrice.referencePrice, (s.currency0, s.currency1)), 64
+        );
+        if (ok) {
+            (uint256 p, uint256 at) = abi.decode(ret, (uint256, uint256));
+            (ok, sqrtP) = live(p, at, b.maxAge);
+            if (ok) tick = TickMath.getTickAtSqrtPrice(sqrtP);
+        }
+    }
+
+    /// @notice What: whether an answer (sqrt price, time) is a live price for a pool with `maxAge`.
+    function live(uint256 p, uint256 at, uint32 maxAge) internal view returns (bool ok, uint160 sqrtP) {
+        ok = p >= TickMath.MIN_SQRT_PRICE && p < TickMath.MAX_SQRT_PRICE && at <= block.timestamp
+            && block.timestamp - at <= maxAge;
+        // p is inside the sqrt price bounds when ok, so it fits in uint160.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        if (ok) sqrtP = uint160(p);
+    }
+
+    /// @notice What: record the live price's tick and move the volatility average 1/8 of the way to how far the price
+    ///         moved since the last re-centre.
+    function observe(Seen storage s, int24 tick) public {
+        uint256 v = (uint256(s.vol) * 7 + CuratorMath.gap(tick, s.priceTick)) / 8;
+        s.priceTick = tick;
         // Checked against the uint24 maximum on the same line.
         // forge-lint: disable-next-line(unsafe-typecast)
         s.vol = v > type(uint24).max ? type(uint24).max : uint24(v);
@@ -98,11 +127,10 @@ library Access0x1Compass {
 
     /// @notice What: the range the rule places now: the strategy's answer clamped to the bounds; its last good answer if
     ///         it misbehaves; full range when the pool is close-only or has never had a good answer.
-    function ruleRange(Bounds storage b, Seen storage s, PoolId id, IReferencePrice ref, int24 spot)
+    function ruleRange(Bounds storage b, Seen storage s, PoolId id, int24 centre, int24 spot)
         public
         returns (int24 lower, int24 upper)
     {
-        int24 centre = centreOf(b, s, ref);
         if (_closeOnly(b) || b.strategy == address(0)) return CuratorMath.usableTicks(s.spacing);
         if (b.strategy.codehash == s.strategyCodeHash) {
             (bool ok, uint256 w, int256 o) = _ask(s, b.strategy, id, centre, spot);
@@ -119,31 +147,13 @@ library Access0x1Compass {
         return CuratorMath.place(centre, s.goodWidth, s.goodOffset, s.spacing);
     }
 
-    /// @notice What: the tick to centre on: the reference price when it is live and agrees with the slow tick, else the
-    ///         slow tick. Never the spot tick, so no swap can drag the range.
-    function centreOf(Bounds storage b, Seen storage s, IReferencePrice ref) public view returns (int24) {
-        int24 slow = s.slowTick;
-        if (address(ref) == address(0)) return slow;
-        (bool ok, bytes memory ret) = ExactRead.call(
-            address(ref), READ_GAS, abi.encodeCall(IReferencePrice.referencePrice, (s.currency0, s.currency1)), 64
-        );
-        if (!ok) return slow;
-        (uint256 p, uint256 at) = abi.decode(ret, (uint256, uint256));
-        if (p < TickMath.MIN_SQRT_PRICE || p >= TickMath.MAX_SQRT_PRICE) return slow;
-        if (at > block.timestamp || block.timestamp - at > b.refMaxAge) return slow;
-        // p is inside the sqrt price bounds checked above, so it fits in uint160.
-        // forge-lint: disable-next-line(unsafe-typecast)
-        int24 refTick = TickMath.getTickAtSqrtPrice(uint160(p));
-        return CuratorMath.gap(refTick, slow) <= b.maxRefGap ? refTick : slow;
-    }
-
     /// @notice What: whether a curator's range is one the pool's bounds allow now.
-    function allows(Bounds storage b, Seen storage s, IReferencePrice ref, int24 lower, int24 upper)
+    function allows(Bounds storage b, Seen storage s, int24 centre, int24 lower, int24 upper)
         public
         view
         returns (bool)
     {
-        return CuratorMath.inBounds(centreOf(b, s, ref), lower, upper, s.spacing, b.wMin, b.wMax, b.oMax);
+        return CuratorMath.inBounds(centre, lower, upper, s.spacing, b.wMin, b.wMax, b.oMax);
     }
 
     /// @notice What: whether the pool takes no new money (its strategy was removed from its registry).
@@ -167,7 +177,7 @@ library Access0x1Compass {
     }
 
     function _rangeCall(Seen storage s, PoolId id, int24 centre, int24 spot) internal view returns (bytes memory) {
-        return abi.encodeCall(IStrategy.range, (id, centre, s.slowTick, spot, s.vol, s.spacing));
+        return abi.encodeCall(IStrategy.range, (id, centre, spot, s.vol, s.spacing));
     }
 
     /// @dev A registry that reverts or answers badly counts as "not listed": the pool takes no new money, exits stay open.

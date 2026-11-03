@@ -7,6 +7,8 @@ import {Position} from "@uniswap/v4-core/src/libraries/Position.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IReferencePrice} from "./interfaces/IReferencePrice.sol";
 import {CuratorMath} from "./CuratorMath.sol";
 import {Access0x1V4Hook} from "./Access0x1V4Hook.sol";
 import {Access0x1Compass} from "./Access0x1Compass.sol";
@@ -15,7 +17,7 @@ import {IStrategyRegistry} from "./IStrategy.sol";
 import {ExactRead} from "./ExactRead.sol";
 
 /// @title Access0x1V4Lens
-/// @notice Every read of Access0x1V4Hook in one place: a pool's rules, bounds and live state, the slow tick and
+/// @notice Every read of Access0x1V4Hook in one place: a pool's rules, bounds and live state, its Chainlink price and
 ///         volatility, the LPs' holdings, the value/hold ratio the performance fee is paid on, the capacity, and the
 ///         digest a curator signs. It holds nothing and writes nothing; nothing on chain depends on it.
 /// @dev The hook has no views of its own (it would not fit the 24,576-byte limit); it offers its raw storage through
@@ -94,16 +96,46 @@ contract Access0x1V4Lens {
         b.wMin = uint24(p >> 160);
         b.wMax = uint24(p >> 184);
         b.oMax = uint24(p >> 208);
-        b.maxRefGap = uint24(p >> 232);
-        b.refMaxAge = uint32(uint256(w[2]));
+        b.maxAge = uint32(uint256(w[2]));
         // forge-lint: disable-end(unsafe-typecast)
     }
 
-    /// @notice What: the pool's slow tick (the price the hook values everything at, never the spot price) and its
-    ///         volatility measure in ticks.
-    function slowTick(Access0x1V4Hook hook, PoolId id) public view returns (int24) {
-        (int24 slow,) = _seen(hook, id);
-        return slow;
+    /// @notice What: the pool's Chainlink price now, by the hook's own rule: live only when the source answers exactly,
+    ///         inside the protocol's price range, and no older than the pool's maxAge. The hook values everything at this
+    ///         price and nothing else.
+    function price(Access0x1V4Hook hook, PoolId id) public view returns (bool live, uint160 sqrtP, int24 tick) {
+        (bool ok, uint256 p, uint256 at) = _answer(hook, id);
+        if (ok) {
+            (live, sqrtP) = Access0x1Compass.live(p, at, bounds(hook, id).maxAge);
+            if (live) tick = TickMath.getTickAtSqrtPrice(sqrtP);
+        }
+    }
+
+    /// @dev The price source's raw answer for the pool's pair, read the hook's way (gas cap, exact size).
+    function _answer(Access0x1V4Hook hook, PoolId id) internal view returns (bool ok, uint256 p, uint256 at) {
+        bytes32[] memory slots = new bytes32[](2);
+        uint256 base = uint256(keccak256(abi.encode(PoolId.unwrap(id), SEEN_SLOT)));
+        slots[0] = bytes32(base + 1);
+        slots[1] = bytes32(base + 2);
+        bytes32[] memory w = hook.extsload(slots);
+        bytes memory ret;
+        (ok, ret) = ExactRead.call(
+            address(hook.referencePrice()),
+            Access0x1Compass.READ_GAS,
+            abi.encodeCall(
+                IReferencePrice.referencePrice,
+                // forge-lint: disable-next-line(unsafe-typecast)
+                (Currency.wrap(address(uint160(uint256(w[0])))), Currency.wrap(address(uint160(uint256(w[1])))))
+            ),
+            64
+        );
+        if (ok) (p, at) = abi.decode(ret, (uint256, uint256));
+    }
+
+    /// @notice What: the Chainlink price's tick at the pool's last re-centre.
+    function priceTick(Access0x1V4Hook hook, PoolId id) public view returns (int24) {
+        (int24 t,) = _seen(hook, id);
+        return t;
     }
 
     function volatility(Access0x1V4Hook hook, PoolId id) external view returns (uint24) {
@@ -153,24 +185,24 @@ contract Access0x1V4Lens {
         return _holdings(hook, id, sqrtP);
     }
 
-    /// @notice What: the pool's value against holding, at the slow price: 1e18 = exactly what holding would give. The
+    /// @notice What: the pool's value against holding, at the live Chainlink price (reverts NoPrice when stale): 1e18 = exactly what holding would give. The
     ///         performance fee is paid only on rises of this above its high-water mark.
     function ratio(Access0x1V4Hook hook, PoolId id) public view returns (uint256) {
         Access0x1V4Hook.State memory s = state(hook, id);
-        uint160 sqrtSlow = _slowPrice(hook, id);
-        uint256 hold = CuratorMath.value(s.hold0, s.hold1, sqrtSlow);
+        uint160 sqrtP = _livePrice(hook, id);
+        uint256 hold = CuratorMath.value(s.hold0, s.hold1, sqrtP);
         if (hold == 0) return 0;
-        (uint256 a0, uint256 a1) = _holdings(hook, id, sqrtSlow);
-        return FullMath.mulDiv(CuratorMath.value(a0, a1, sqrtSlow), CuratorMath.ONE, hold);
+        (uint256 a0, uint256 a1) = _holdings(hook, id, sqrtP);
+        return FullMath.mulDiv(CuratorMath.value(a0, a1, sqrtP), CuratorMath.ONE, hold);
     }
 
-    /// @notice What: the pool's value in token1 at the slow price and the capacity it may grow to now.
+    /// @notice What: the pool's value in token1 at the live Chainlink price and the capacity it may grow to now.
     function valueAndCap(Access0x1V4Hook hook, PoolId id) external view returns (uint256 v, uint256 cap) {
         Access0x1V4Hook.Rules memory r = rules(hook, id);
         Access0x1V4Hook.State memory s = state(hook, id);
-        uint160 sqrtSlow = _slowPrice(hook, id);
-        (uint256 a0, uint256 a1) = _holdings(hook, id, sqrtSlow);
-        v = CuratorMath.value(a0, a1, sqrtSlow);
+        uint160 sqrtP = _livePrice(hook, id);
+        (uint256 a0, uint256 a1) = _holdings(hook, id, sqrtP);
+        v = CuratorMath.value(a0, a1, sqrtP);
         uint256 grown = uint256(r.capStart) + hook.CAPACITY_GROWTH() * s.feesValue;
         cap = grown < r.capMax ? grown : r.capMax;
     }
@@ -184,17 +216,19 @@ contract Access0x1V4Lens {
         a1 += s.idle1;
     }
 
-    function _slowPrice(Access0x1V4Hook hook, PoolId id) internal view returns (uint160) {
-        return TickMath.getSqrtPriceAtTick(slowTick(hook, id));
+    function _livePrice(Access0x1V4Hook hook, PoolId id) internal view returns (uint160 sqrtP) {
+        bool live;
+        (live, sqrtP,) = price(hook, id);
+        if (!live) revert Access0x1Compass.NoPrice();
     }
 
-    /// @dev Seen's third word packs currency1 (20 bytes), spacing, slowTick, vol and goodWidth (3 bytes each).
-    function _seen(Access0x1V4Hook hook, PoolId id) internal view returns (int24 slow, uint24 vol) {
+    /// @dev Seen's third word packs currency1 (20 bytes), spacing, priceTick, vol and goodWidth (3 bytes each).
+    function _seen(Access0x1V4Hook hook, PoolId id) internal view returns (int24 tick, uint24 vol) {
         bytes32[] memory slots = new bytes32[](1);
         slots[0] = bytes32(uint256(keccak256(abi.encode(PoolId.unwrap(id), SEEN_SLOT))) + 2);
         uint256 p = uint256(hook.extsload(slots)[0]);
         // forge-lint: disable-start(unsafe-typecast)
-        slow = int24(uint24(p >> 184));
+        tick = int24(uint24(p >> 184));
         vol = uint24(p >> 208);
         // forge-lint: disable-end(unsafe-typecast)
     }

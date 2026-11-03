@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {HookTestBase} from "test/utils/HookTestBase.sol";
-import {IReferencePrice} from "src/interfaces/IReferencePrice.sol";
+import {MockReference} from "test/utils/MockReference.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -23,6 +23,7 @@ import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 ///         the pool can take, and the handler counts the calls that should never fail.
 contract PoolHandler is Test {
     Access0x1V4Hook internal immutable hook;
+    MockReference internal immutable ref;
     Access0x1V4Lens internal immutable lens;
     PoolSwapTest internal immutable router;
     PoolKey internal key;
@@ -49,8 +50,10 @@ contract PoolHandler is Test {
         PoolSwapTest router_,
         PoolKey memory key_,
         uint256 curatorKey_,
-        address[3] memory actors_
+        address[3] memory actors_,
+        MockReference ref_
     ) {
+        ref = ref_;
         hook = hook_;
         lens = lens_;
         router = router_;
@@ -108,13 +111,21 @@ contract PoolHandler is Test {
         vm.warp(block.timestamp + blocks * 12);
     }
 
-    function checkpoint() external {
-        hook.checkpoint(key);
+    /// @dev Chainlink's price moves, up to 3,000 ticks either way of the start, or goes stale (its time stops).
+    function chainlink(int256 tick, bool stale) external {
+        int24 t = int24(bound(tick, -3000, 3000));
+        if (stale) ref.set(ref.sqrtP(), block.timestamp > 2 hours ? block.timestamp - 2 hours : 1);
+        else ref.setTick(t);
     }
 
-    /// @dev A range the curator signs around the slow tick; one the bounds refuse simply does not run.
+    function checkpoint() external {
+        try hook.checkpoint(key) {} catch {}
+    }
+
+    /// @dev A range the curator signs around Chainlink's price; one the bounds refuse, or a stale price, simply does
+    ///      not run.
     function intent(uint256 halfWidth, uint256 offset) external {
-        int24 slow = lens.slowTick(hook, id);
+        (,, int24 slow) = lens.price(hook, id);
         int24 half = int24(int256(bound(halfWidth, 600, 6000)));
         int24 off = int24(int256(bound(offset, 0, 600))) - 300;
         int24 lower = _floor(slow + off - half);
@@ -150,15 +161,15 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
     address internal curator;
     address[3] internal actors;
 
+    MockReference internal ref;
+
     function setUp() public {
         _deployV4();
+        ref = new MockReference();
         uint256 curatorKey;
         (curator, curatorKey) = makeAddrAndKey("curator");
         address where = _flagAddress(FLAGS | (uint160(1) << 20));
-        _place(
-            abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, IReferencePrice(address(0)))),
-            where
-        );
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)), where);
         hook = Access0x1V4Hook(payable(where));
         lens = new Access0x1V4Lens();
         key = PoolKey({
@@ -182,13 +193,12 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
         b.wMin = 600;
         b.wMax = 6000;
         b.oMax = 300;
-        b.maxRefGap = 600;
-        b.refMaxAge = 1 hours;
+        b.maxAge = 1 hours;
         vm.prank(curator);
-        hook.openPool(key, TickMath.getSqrtPriceAtTick(0), r, b);
+        hook.openPool(key, r, b);
 
         actors = [makeAddr("lp1"), makeAddr("lp2"), makeAddr("lp3")];
-        handler = new PoolHandler(hook, lens, swapRouter, key, curatorKey, actors);
+        handler = new PoolHandler(hook, lens, swapRouter, key, curatorKey, actors, ref);
         _fund(address(handler));
         for (uint256 i; i < 3; i++) {
             _fund(actors[i]);

@@ -10,13 +10,15 @@ import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 import {IReferencePrice} from "src/interfaces/IReferencePrice.sol";
+import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
 
 /// @title Deploy
 /// @notice Deploys Access0x1V4Hook at a mined address whose low 14 bits are exactly its permissions (0x2880), plus the
-///         read helper and a volatility strategy. Forge deploys the two linked libraries first, so the hook's bytecode,
+///         read helper, a volatility strategy and the Chainlink price adapter. Forge deploys the two linked libraries first, so the hook's bytecode,
 ///         and therefore the mined address, already carries their addresses.
-/// @dev The PoolManager is the chain's official one (hookmate's table), or POOL_MANAGER when set. REFERENCE_PRICE is
-///      optional; without it the hook centres on the slow tick alone.
+/// @dev The PoolManager is the chain's official one (hookmate's table), or POOL_MANAGER when set. The hook's only price
+///      is Chainlink: REFERENCE_PRICE names an adapter already deployed; without it this script deploys a
+///      ChainlinkReferencePrice owned by PRICE_OWNER (default: the sender), with the rollup's SEQUENCER_FEED if set.
 contract Deploy is Script {
     /// @dev The deterministic CREATE2 deployer present on every public chain and on anvil: salt (32 bytes) then initcode.
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
@@ -27,9 +29,16 @@ contract Deploy is Script {
     function run() external returns (Access0x1V4Hook hook, Access0x1V4Lens lens, VolatilityStrategy strategy) {
         IPoolManager manager =
             IPoolManager(vm.envOr("POOL_MANAGER", AddressConstants.getPoolManagerAddress(block.chainid)));
-        IReferencePrice ref = IReferencePrice(vm.envOr("REFERENCE_PRICE", address(0)));
         require(address(manager).code.length > 0, "no PoolManager at that address on this chain");
         require(CREATE2_DEPLOYER.code.length > 0, "no CREATE2 deployer on this chain");
+        IReferencePrice ref = IReferencePrice(vm.envOr("REFERENCE_PRICE", address(0)));
+        if (address(ref) == address(0)) {
+            vm.broadcast();
+            ref = new ChainlinkReferencePrice(
+                vm.envOr("PRICE_OWNER", msg.sender), IChainlinkFeed(vm.envOr("SEQUENCER_FEED", address(0)))
+            );
+        }
+        require(address(ref).code.length > 0, "no price adapter at REFERENCE_PRICE");
 
         // Mine and deploy the same bytes: the creation code (linked to the libraries forge deployed) and the arguments.
         bytes memory initcode = abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
@@ -51,6 +60,7 @@ contract Deploy is Script {
         console.log("PoolManager   ", address(manager));
         console.log("hook          ", address(hook));
         console.log("lens          ", address(lens));
+        console.log("price         ", address(ref));
         console.log("strategy      ", address(strategy));
         console.log("hook runtime  ", address(hook).code.length);
     }

@@ -3,6 +3,8 @@ pragma solidity 0.8.30;
 
 import {Script, console} from "forge-std/Script.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -13,21 +15,47 @@ import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
+import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
+
+/// @notice A stand-in Chainlink feed for the local demo: 8 decimals, the answer and its time set by whoever deployed it.
+contract DemoFeed {
+    address internal immutable setter = msg.sender;
+    int256 internal answer;
+    uint256 internal updatedAt;
+
+    function decimals() external pure returns (uint8) {
+        return 8;
+    }
+
+    function set(int256 a) external {
+        require(msg.sender == setter, "not the setter");
+        answer = a;
+        updatedAt = block.timestamp;
+    }
+
+    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
+        return (1, answer, updatedAt, updatedAt, 1);
+    }
+}
 
 /// @title Demo
-/// @notice The whole life of a curated pool on a local anvil node, against a hook deployed by Deploy.s.sol: a curator
-///         opens a pool, an LP deposits, a trader swaps, the curator signs a range that anyone submits, the LP withdraws.
+/// @notice The whole life of a curated pool on a local anvil node, against a hook deployed by Deploy.s.sol: two stand-in
+///         Chainlink feeds price the pair, a curator opens a pool at their price, an LP deposits, a trader swaps, the
+///         feeds move and the range follows them, the curator signs a range that anyone submits, the LP withdraws.
 ///         Every step is read back.
 /// @dev Local only: it refuses any node that is not anvil, and it signs with anvil's public development accounts.
-///      HOOK, LENS and STRATEGY are the addresses Deploy.s.sol printed.
+///      HOOK, LENS, STRATEGY and PRICE are the addresses Deploy.s.sol printed (PRICE owned by anvil's first account).
 contract Demo is Script {
     using PoolIdLibrary for PoolKey;
+    using StateLibrary for IPoolManager;
 
     string internal constant ANVIL_MNEMONIC = "test test test test test test test test test test test junk";
 
     Access0x1V4Hook internal hook;
     Access0x1V4Lens internal lens;
     PoolSwapTest internal router;
+    DemoFeed internal feed0;
+    DemoFeed internal feed1;
     MockERC20 internal t0;
     MockERC20 internal t1;
     PoolKey internal key;
@@ -48,9 +76,11 @@ contract Demo is Script {
         traderKey = vm.deriveKey(ANVIL_MNEMONIC, 3);
 
         _tokens();
+        _feeds(ChainlinkReferencePrice(vm.envAddress("PRICE")));
         _open(vm.envAddress("STRATEGY"));
         _deposit();
         _trade();
+        _chainlinkMoves();
         _intent();
         _withdraw();
     }
@@ -81,6 +111,38 @@ contract Demo is Script {
         id = key.toId();
     }
 
+    /// @dev Two stand-in USD feeds at $2,000.00 each, so the pair opens at 1:1 (tick 0); the adapter's owner adds the
+    ///      pair.
+    function _feeds(ChainlinkReferencePrice price) internal {
+        uint256 ownerKey = vm.deriveKey(ANVIL_MNEMONIC, 0);
+        vm.startBroadcast(ownerKey);
+        feed0 = new DemoFeed();
+        feed1 = new DemoFeed();
+        feed0.set(2000e8);
+        feed1.set(2000e8);
+        price.addPair(
+            key.currency0, key.currency1, IChainlinkFeed(address(feed0)), IChainlinkFeed(address(feed1)), 18, 18
+        );
+        vm.stopBroadcast();
+    }
+
+    /// @dev Chainlink's price of token0 falls 10% (about 1,054 ticks): the next block's first swap re-centres the range
+    ///      on it. No swap moves the range; only the feed does.
+    function _chainlinkMoves() internal {
+        _nextBlock();
+        vm.broadcast(vm.deriveKey(ANVIL_MNEMONIC, 0));
+        feed0.set(1800e8);
+        _nextBlock();
+        vm.broadcast(traderKey);
+        router.swap(
+            key,
+            SwapParams({zeroForOne: true, amountSpecified: -1e15, sqrtPriceLimitX96: TickMath.MIN_SQRT_PRICE + 1}),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
+        _show("3b Chainlink moved, range followed");
+    }
+
     /// @dev The curator opens the pool with its rules and bounds.
     function _open(address strategy) internal {
         Access0x1V4Hook.Rules memory r;
@@ -95,10 +157,9 @@ contract Demo is Script {
         bd.wMin = 600;
         bd.wMax = 6000;
         bd.oMax = 300;
-        bd.maxRefGap = 600;
-        bd.refMaxAge = 1 hours;
+        bd.maxAge = 1 hours;
         vm.broadcast(curatorKey);
-        hook.openPool(key, TickMath.getSqrtPriceAtTick(0), r, bd);
+        hook.openPool(key, r, bd);
         _show("1 opened");
     }
 
@@ -114,7 +175,7 @@ contract Demo is Script {
         _show("2 deposited");
     }
 
-    /// @dev A trader swaps back and forth over several blocks: fees accrue, the slow tick follows.
+    /// @dev A trader swaps back and forth over several blocks: fees accrue; the range stays where Chainlink puts it.
     function _trade() internal {
         for (uint256 i; i < 4; i++) {
             _nextBlock();
@@ -138,10 +199,10 @@ contract Demo is Script {
     function _intent() internal {
         _nextBlock();
         uint256 deadline = block.timestamp + 1 hours;
-        bytes32 digest = lens.digest(hook, id, -1200, 1260, lens.nonce(hook, id), deadline);
+        bytes32 digest = lens.digest(hook, id, -2400, 0, lens.nonce(hook, id), deadline);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(curatorKey, digest);
         vm.broadcast(traderKey);
-        hook.execute(key, -1200, 1260, deadline, abi.encodePacked(r, s, v));
+        hook.execute(key, -2400, 0, deadline, abi.encodePacked(r, s, v));
         _show("4 curator's signed range");
     }
 
@@ -169,7 +230,10 @@ contract Demo is Script {
         console.log(step);
         console.log("  range lower   ", vm.toString(s.lower));
         console.log("  range upper   ", vm.toString(s.upper));
-        console.log("  slow tick     ", vm.toString(lens.slowTick(hook, id)));
+        (, int24 pool,,) = hook.poolManager().getSlot0(id);
+        (bool live,, int24 cl) = lens.price(hook, id);
+        console.log("  pool tick     ", vm.toString(pool));
+        console.log("  Chainlink tick", live ? vm.toString(cl) : "stale");
         console.log("  liquidity     ", lens.liquidity(hook, id));
         console.log("  holdings 0    ", h0);
         console.log("  holdings 1    ", h1);

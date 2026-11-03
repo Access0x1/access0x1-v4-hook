@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {HookTestBase} from "test/utils/HookTestBase.sol";
 import {SettableCredential} from "test/utils/SettableCredential.sol";
 import {IReferencePrice} from "src/interfaces/IReferencePrice.sol";
+import {MockReference} from "test/utils/MockReference.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
@@ -28,28 +29,14 @@ import {PoolId as PId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
 // ── test doubles ─────────────────────────────────────────────────────────────────────────────
 
-contract MockReference is IReferencePrice {
-    uint160 public sqrtP;
-    uint256 public at;
-
-    function set(uint160 p, uint256 t) external {
-        sqrtP = p;
-        at = t;
-    }
-
-    function referencePrice(Currency, Currency) external view returns (uint160, uint256) {
-        return (sqrtP, at);
-    }
-}
-
 contract RevertingStrategy {
-    function range(PId, int24, int24, int24, uint24, int24) external pure returns (uint24, int24) {
+    function range(PId, int24, int24, uint24, int24) external pure returns (uint24, int24) {
         revert("no");
     }
 }
 
 contract GasBurningStrategy {
-    function range(PId, int24, int24, int24, uint24, int24) external pure returns (uint24, int24) {
+    function range(PId, int24, int24, uint24, int24) external pure returns (uint24, int24) {
         uint256 i;
         while (true) {
             i++;
@@ -69,7 +56,7 @@ contract GarbageStrategy {
 }
 
 contract HugeStrategy {
-    function range(PId, int24, int24, int24, uint24, int24) external pure returns (uint24, int24) {
+    function range(PId, int24, int24, uint24, int24) external pure returns (uint24, int24) {
         return (type(uint24).max, type(int24).max);
     }
 }
@@ -175,13 +162,12 @@ contract Access0x1V4HookTest is HookTestBase {
         b.wMin = 600;
         b.wMax = 6000;
         b.oMax = 300;
-        b.maxRefGap = 600;
-        b.refMaxAge = 1 hours;
+        b.maxAge = 1 hours;
     }
 
     function _open(PoolKey memory k, Access0x1V4Hook.Rules memory r, Access0x1Compass.Bounds memory b) internal {
         vm.prank(r.curator);
-        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+        hook.openPool(k, r, b);
     }
 
     function _token(Currency c) internal pure returns (MockERC20) {
@@ -322,29 +308,29 @@ contract Access0x1V4HookTest is HookTestBase {
 
         vm.prank(bob);
         vm.expectRevert(Access0x1V4Hook.NotCurator.selector);
-        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+        hook.openPool(k, r, b);
 
         r.feeBps = 2001;
         vm.prank(curator);
         vm.expectRevert(Access0x1V4Hook.BadRules.selector);
-        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+        hook.openPool(k, r, b);
 
         r = _rules(curator);
         b.oMax = b.wMin; // the range could leave the centre
         vm.prank(curator);
         vm.expectRevert(Access0x1Compass.BadBounds.selector);
-        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+        hook.openPool(k, r, b);
 
         b = _bounds(address(strategy), address(0));
         b.wMin = 610; // off the tick grid
         vm.prank(curator);
         vm.expectRevert(Access0x1Compass.BadBounds.selector);
-        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+        hook.openPool(k, r, b);
 
         k.fee = LPFeeLibrary.DYNAMIC_FEE_FLAG;
         vm.prank(curator);
         vm.expectRevert(Access0x1V4Hook.DynamicFeeNotSupported.selector);
-        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, _bounds(address(strategy), address(0)));
+        hook.openPool(k, r, _bounds(address(strategy), address(0)));
     }
 
     function test_openPool_placesFirstRangeAroundCentre() public view {
@@ -440,46 +426,57 @@ contract Access0x1V4HookTest is HookTestBase {
 
     // ── the rule re-centre ───────────────────────────────────────────────────────────────────
 
-    /// @notice One block's push moves the centre only an eighth of the way: no single swap can drag the range.
-    function test_onePushMovesCentreAnEighth() public {
+    /// @notice A swap never moves the range, however far it pushes the pool: only Chainlink does.
+    function test_swapsNeverMoveTheRange() public {
         _deposit(key, alice, 1e21);
         // Outside full-range depth, so the push lands at a real tick past the hook's range.
         (int24 lo, int24 hi) = CuratorMath.usableTicks(TICK_SPACING);
         liquidityRouter.modifyLiquidity(
             key, ModifyLiquidityParams({tickLower: lo, tickUpper: hi, liquidityDelta: 1e20, salt: 0}), ""
         );
-        _nextBlock();
-        _swap(key, true, 5e19); // a large push down
+        Access0x1V4Hook.State memory before = _state();
+        for (uint256 i; i < 5; i++) {
+            _nextBlock();
+            _swap(key, true, 5e19); // a large push down, block after block
+        }
         (, int24 pushed,,) = manager.getSlot0(id);
         assertLt(pushed, -600, "the push left the range");
-        _nextBlock();
-        _swap(key, false, 1); // the next block's first swap observes the settled tick
-        assertEq(lens.slowTick(hook, id), pushed / 8, "slow tick moved more than an eighth");
         Access0x1V4Hook.State memory s = _state();
-        assertLe(s.lower, lens.slowTick(hook, id));
-        assertGt(s.upper, lens.slowTick(hook, id));
-        assertGt(s.lower, pushed, "the range followed the spot price");
-        assertEq(s.moves, 1, "re-centred once");
+        assertEq(s.lower, before.lower, "a swap moved the range");
+        assertEq(s.upper, before.upper, "a swap moved the range");
+        assertEq(s.moves, 0, "a swap moved the range");
+    }
+
+    /// @notice When Chainlink moves, the next block's first swap re-centres the range on it, whatever the pool says.
+    function test_rangeFollowsChainlink() public {
+        _deposit(key, alice, 1e21);
+        ref.setTick(-1500);
+        _nextBlock();
+        _swap(key, false, 1); // a tiny swap the other way: the pool's price is not what moves the range
+        Access0x1V4Hook.State memory s = _state();
+        assertEq(lens.priceTick(hook, id), -1500);
+        assertLe(s.lower, -1500, "the range is not around Chainlink's price");
+        assertGt(s.upper, -1500, "the range is not around Chainlink's price");
+        assertEq(s.moves, 1);
     }
 
     function test_recentreAtMostOncePerBlock() public {
         _deposit(key, alice, 1e21);
-        _nextBlock();
-        _swap(key, true, 3e19);
+        ref.setTick(-1500);
         _nextBlock();
         _swap(key, false, 1);
+        ref.setTick(1500);
         _swap(key, true, 3e19);
         _swap(key, false, 3e19);
         assertEq(_state().moves, 1, "more than one move in a block");
         assertEq(_state().lastMoved, block.number);
     }
 
-    function test_smallDriftDoesNotMove() public {
+    function test_smallChainlinkMoveDoesNotMove() public {
         _deposit(key, alice, 1e21);
+        ref.setTick(30); // less than minMove (60)
         _nextBlock();
         _swap(key, true, 1e15);
-        _nextBlock();
-        _swap(key, false, 1e15);
         assertEq(_state().moves, 0, "moved for less than minMove");
     }
 
@@ -501,7 +498,7 @@ contract Access0x1V4HookTest is HookTestBase {
                 _swap(k, b % 2 == 0, 1e19);
             }
             Access0x1V4Hook.State memory s = lens.state(hook, k.toId());
-            int24 c = lens.slowTick(hook, k.toId());
+            int24 c = lens.priceTick(hook, k.toId());
             assertLe(s.lower, c, "range left the centre");
             assertGt(s.upper, c, "range left the centre");
         }
@@ -546,8 +543,7 @@ contract Access0x1V4HookTest is HookTestBase {
     function test_strategyCodeChangeIgnored() public {
         _deposit(key, alice, 1e21);
         vm.etch(address(strategy), address(new HugeStrategy()).code);
-        _nextBlock();
-        _swap(key, true, 3e19);
+        ref.setTick(-1500);
         _nextBlock();
         _swap(key, false, 1);
         Access0x1V4Hook.State memory s = _state();
@@ -559,30 +555,83 @@ contract Access0x1V4HookTest is HookTestBase {
         hook.recentre(key);
     }
 
-    // ── reference price ──────────────────────────────────────────────────────────────────────
+    // ── the Chainlink price ──────────────────────────────────────────────────────────────────
 
-    /// @dev The range the next block's first swap places, with the reference set to `tick` at `at`.
-    function _rangeWithReference(int24 tick, uint256 at) internal returns (int24 lower, int24 upper) {
-        uint256 snap = vm.snapshotState();
-        ref.set(TickMath.getSqrtPriceAtTick(tick), at);
-        _swap(key, true, 1);
-        Access0x1V4Hook.State memory s = _state();
-        (lower, upper) = (s.lower, s.upper);
-        vm.revertToState(snap);
+    function test_hookNeedsAPriceSource() public {
+        vm.expectRevert(Access0x1V4Hook.NoPrice.selector);
+        new Access0x1V4Hook(manager, IReferencePrice(address(0)));
     }
 
-    function test_referenceUsedOnlyWhenLiveAndClose() public {
-        vm.warp(1_800_000_000); // a real clock, so "an hour ago" exists
+    /// @notice A pool opens at Chainlink's price, never at one the curator picks.
+    function test_poolOpensAtChainlinkPrice() public {
+        PoolKey memory k = _key(500);
+        ref.setTick(2400);
+        _open(k, _rules(curator), _bounds(address(strategy), address(0)));
+        (, int24 tick,,) = manager.getSlot0(k.toId());
+        assertEq(tick, 2400, "the pool did not open at Chainlink's price");
+        assertEq(lens.priceTick(hook, k.toId()), 2400);
+    }
+
+    /// @notice With no live price, no pool opens.
+    function test_noPoolOpensWithoutAPrice() public {
+        vm.warp(1_800_000_000);
+        PoolKey memory k = _key(500);
+        ref.set(TickMath.getSqrtPriceAtTick(0), block.timestamp - 1 hours - 1);
+        vm.prank(curator);
+        vm.expectRevert(Access0x1Compass.NoPrice.selector);
+        hook.openPool(k, _rules(curator), _bounds(address(strategy), address(0)));
+    }
+
+    /// @notice A stale, future, zero or reverting price is no price: swaps and exits go on, the range stays put, and
+    ///         everything that values money (deposit, signed move, checkpoint) waits for a live price.
+    function test_withoutAPriceSwapsAndExitsGoOnAndNothingIsValued() public {
+        vm.warp(1_800_000_000);
         _deposit(key, alice, 1e21);
+        uint160[3] memory ps = [TickMath.getSqrtPriceAtTick(-3000), TickMath.getSqrtPriceAtTick(-3000), uint160(0)];
+        for (uint256 i; i < 3; i++) {
+            uint256 snap = vm.snapshotState();
+            _nextBlock();
+            // stale by one second past maxAge; one second in the future; a zero price made now
+            uint256[3] memory ats = [block.timestamp - 1 hours - 1, block.timestamp + 1, block.timestamp];
+            ref.set(ps[i], ats[i]);
+            _swap(key, true, 1e19);
+            assertEq(_state().moves, 0, "moved without a live price");
+
+            uint256 deadline = block.timestamp + 1 hours;
+            bytes memory sig = _sign(curatorKey, id, -1200, 1260, 0, deadline);
+            vm.expectRevert(Access0x1V4Hook.NoPrice.selector);
+            hook.execute(key, -1200, 1260, deadline, sig);
+            vm.prank(bob);
+            vm.expectRevert(Access0x1V4Hook.NoPrice.selector);
+            hook.deposit(key, 1e18, type(uint256).max, type(uint256).max);
+            vm.expectRevert(Access0x1V4Hook.NoPrice.selector);
+            hook.checkpoint(key);
+
+            (uint256 o0, uint256 o1) = _withdraw(key, alice, hook.balanceOf(alice, _sid(key)));
+            assertGt(o0 + o1, 0, "an exit waited for the price");
+            assertEq(hook.balanceOf(alice, _sid(key)), 0);
+            vm.revertToState(snap);
+        }
+        // A source that reverts is no price too.
+        vm.etch(address(ref), address(new RevertingStrategy()).code);
         _nextBlock();
-        (int24 lower,) = _rangeWithReference(300, block.timestamp);
-        assertEq(lower, -300, "a live, close reference is the centre");
-        (lower,) = _rangeWithReference(3000, block.timestamp);
-        assertEq(lower, -600, "a reference far from the slow tick is ignored");
-        (lower,) = _rangeWithReference(300, block.timestamp - 1 hours - 1);
-        assertEq(lower, -600, "a stale reference is ignored");
-        (lower,) = _rangeWithReference(300, block.timestamp + 1);
-        assertEq(lower, -600, "a future reference is ignored");
+        _swap(key, true, 1e19);
+        (uint256 a0, uint256 a1) = _withdraw(key, alice, hook.balanceOf(alice, _sid(key)));
+        assertGt(a0 + a1, 0, "an exit waited for a broken source");
+    }
+
+    /// @notice A signed range is held to the bounds around Chainlink's price, not the pool's.
+    function test_intentBoundsAreAroundChainlink() public {
+        _deposit(key, alice, 1e21);
+        ref.setTick(-1800);
+        uint256 deadline = block.timestamp + 1 hours;
+        // Around the pool's price (tick 0): out of bounds now.
+        bytes memory sig = _sign(curatorKey, id, -600, 660, 0, deadline);
+        vm.expectRevert(Access0x1V4Hook.OutOfBounds.selector);
+        hook.execute(key, -600, 660, deadline, sig);
+        // Around Chainlink's price: in bounds.
+        hook.execute(key, -2400, -1200, deadline, _sign(curatorKey, id, -2400, -1200, 0, deadline));
+        assertEq(_state().lower, -2400);
     }
 
     // ── signed intents ───────────────────────────────────────────────────────────────────────
@@ -687,6 +736,36 @@ contract Access0x1V4HookTest is HookTestBase {
         assertEq(hook.balanceOf(curator, _sid(key)), s.unvested, "curator did not get the vested fee");
     }
 
+    /// @notice In a live pool: a fee is earned, half of it vests, then the price runs away and the gain is lost. The
+    ///         unvested half is burned back to the LPs; what already vested stays the curator's.
+    function test_clawbackInLivePoolKeepsVested() public {
+        _deposit(key, alice, 1e21);
+        hook.checkpoint(key);
+        _churn(20, 1e19);
+        hook.checkpoint(key);
+        uint256 fee = _state().unvested;
+        uint256 level = _state().clawLevel;
+        assertGt(fee, 0, "no fee minted");
+
+        vm.warp(block.timestamp + 3.5 days);
+        hook.checkpoint(key);
+        uint256 vested = hook.balanceOf(curator, _sid(key));
+        uint256 unvested = _state().unvested;
+        assertGt(vested, 0, "nothing vested");
+        assertGt(unvested, 0, "everything vested");
+
+        // Chainlink's price runs away, and the pool follows it: the range is all token0 now and worth less than
+        // holding, so the gain is gone.
+        ref.setTick(-3000);
+        assertLt(lens.ratio(hook, id), level, "the gain did not go away");
+
+        uint256 supply = hook.totalSupply(_sid(key));
+        hook.checkpoint(key);
+        assertLt(_state().unvested, unvested, "nothing clawed back");
+        assertEq(hook.balanceOf(curator, _sid(key)), vested, "vested shares were touched");
+        assertLt(hook.totalSupply(_sid(key)), supply, "clawed shares were not burned");
+    }
+
     function test_capacityGrowsOnlyWithFees() public {
         PoolKey memory k = _key(500);
         Access0x1V4Hook.Rules memory r = _rules(curator);
@@ -742,9 +821,7 @@ contract Access0x1V4HookTest is HookTestBase {
         StrategyRegistry registry = new StrategyRegistry(makeAddr("registrySafe"));
         vm.prank(curator);
         vm.expectRevert(Access0x1Compass.StrategyNotListed.selector);
-        hook.openPool(
-            _key(500), TickMath.getSqrtPriceAtTick(0), _rules(curator), _bounds(address(strategy), address(registry))
-        );
+        hook.openPool(_key(500), _rules(curator), _bounds(address(strategy), address(registry)));
     }
 
     /// @notice A registry with no Safe could never list or remove a strategy: it cannot be deployed.

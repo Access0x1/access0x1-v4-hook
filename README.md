@@ -1,7 +1,8 @@
 # Access0x1V4Hook
 
 Curated liquidity inside a Uniswap v4 pool. Many liquidity providers hold ERC-6909 shares of one range that the hook
-owns. A curator steers that range, but only inside limits the hook enforces around a price no single swap can move.
+owns. A curator steers that range, but only inside limits the hook enforces around Chainlink's price, the only price the
+hook uses.
 The curator's record is on chain, its pay is a performance fee that vests and is clawed back if the gain goes away,
 and a provider's exit is never blocked.
 
@@ -9,16 +10,21 @@ and a provider's exit is never blocked.
 
 - **One shared range per pool.** Providers buy shares with `deposit` and sell them with `withdraw`, in kind. The first
   deposit locks a small number of shares forever, so the first depositor cannot inflate the share price.
-- **A price no swap can move.** At the first swap of each block the hook records the tick the previous block settled
-  at and moves its slow tick one eighth of the way towards it. Every value, fee and bound is measured at that slow tick, never at the spot
-  price, so a swap inside one block cannot move what the hook believes.
-- **The range follows a rule.** In `beforeSwap` the hook re-centres the range when the slow tick has moved far enough
-  (`minMove`). The width comes from a strategy contract the pool names when it opens (`VolatilityStrategy`: calm pool,
-  narrow range; moving pool, wide range). An optional reference price (`IReferencePrice`) can pull the centre, and is
-  ignored when it is stale or too far from the slow tick.
+- **Chainlink is the only price.** The hook cannot be deployed without a price source, and the pool's own price is
+  never used to value, centre or charge anything, so no swap, flash loan or run of swaps can move what the hook
+  believes. A pool opens at Chainlink's price, never at one its curator picks. `ChainlinkReferencePrice` turns two
+  Chainlink feeds with a shared quote (for example ETH/USD and USDC/USD) into the pool's price, reports the older of
+  the two update times, and on a rollup reports no price while the sequencer is down and for an hour after it returns.
+  A pair's feeds are added once and can never be changed.
+- **No price, no valuation; exits always.** When the price is older than the pool's `maxAge`, in the future, zero, or
+  the source fails, swaps and withdrawals go on, the range stays where it is, and everything that values money
+  (deposits, signed moves, checkpoints) waits for a live price.
+- **The range follows a rule.** In `beforeSwap` the hook re-centres the range on Chainlink's price when that price has
+  moved far enough (`minMove`). The width comes from a strategy contract the pool names when it opens
+  (`VolatilityStrategy`: calm price, narrow range; moving price, wide range).
 - **Hard bounds for the curator.** Each pool fixes at `openPool`, for ever: the narrowest and widest range, how far the
-  centre may sit from the slow tick, the largest gap to the reference price allowed, and how old a reference price may
-  be. The rule and the curator are held to the same bounds.
+  range's middle may sit from Chainlink's price, and how old a price may be. The rule and the curator are held to the
+  same bounds.
 - **Signed moves.** A curator signs a range off chain (EIP-712, one nonce per pool, a deadline) and anyone may submit it
   with `execute`. The signature is accepted when it recovers to the curator's own key, including a key whose address
   carries an EIP-7702 delegation, or when a contract curator such as a Safe approves it under ERC-1271.
@@ -32,17 +38,18 @@ and a provider's exit is never blocked.
   strategy has been removed from its registry. A registry that fails or answers anything but yes counts as no.
 - **Moving between pools.** `migrate` moves shares from one pool to another of the same pair in one call.
 - **Nothing can stop an exit.** The hook declares no remove-liquidity callbacks and no returns-delta bits, so no
-  setting, strategy, registry or reference price can block a withdrawal.
+  setting, strategy, registry or price can block a withdrawal.
 
 ## Shape
 
 | Contract | Runtime size (bytes) | What it is |
 |---|---:|---|
-| `Access0x1V4Hook` | 23,536 | The hook: all state, ERC-6909 shares, the three callbacks |
-| `Access0x1Compass` | 6,220 | Linked library: where the range goes (strategy, reference price, bounds) |
+| `Access0x1V4Hook` | 23,080 | The hook: all state, ERC-6909 shares, the three callbacks |
+| `Access0x1Compass` | 6,221 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
 | `Access0x1Intents` | 1,529 | Linked library: curators' signed ranges and nonces |
-| `Access0x1V4Lens` | 7,624 | Read helper: rules, bounds, live state, value against holding, the digest to sign |
-| `VolatilityStrategy` | 561 | The first strategy |
+| `Access0x1V4Lens` | 9,290 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign |
+| `ChainlinkReferencePrice` | 3,696 | The price source: two Chainlink feeds per pair, sequencer check on rollups |
+| `VolatilityStrategy` | 545 | The first strategy |
 | `StrategyRegistry` | 1,148 | A list of strategies kept by a Safe; removing one puts its pools in close-only |
 
 Sizes are from `forge build --sizes` with the settings in `foundry.toml` (solc 0.8.30, optimizer 20 runs, no metadata
@@ -53,7 +60,7 @@ The hook's address must carry its permissions in its lowest 14 bits: **0x2880**,
 `beforeAddLiquidity` and `beforeSwap`. The hook has exactly these three callbacks. Pools can be opened only through
 `openPool`, never by calling the PoolManager directly.
 
-Every call to an outside contract (strategy, reference price, registry, credential registry) is gas-capped and reads
+Every call to an outside contract (strategy, price source, registry, credential registry) is gas-capped and reads
 the answer only when it has exactly the expected size (`ExactRead`). A strategy that reverts, burns its gas or returns
 a huge answer leaves the pool on its last good range and costs the swap nothing extra.
 
@@ -71,14 +78,17 @@ forge test
 commits and checks every one, including the five nested libraries the build imports (solmate and permit2 among them). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 46 tests: 40 for the hook and 6 for its fee and bound arithmetic (`CuratorMath`). Seven of them are fuzz
-tests, at 10,000 runs each. Among them: the permissions match the address bits; a strategy that reverts, burns gas, returns garbage or
+There are 61 tests: 46 for the hook, 9 for the Chainlink price source and 6 for the fee and bound arithmetic
+(`CuratorMath`). Ten of them are fuzz tests, at 10,000 runs each. Among them: no swap moves the range, however far or
+long it pushes the pool, and Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero
+or failing price, swaps and exits go on while deposits, signed moves and checkpoints wait; whatever two feeds or a
+sequencer feed answer, the price source never reverts and every price it gives is a valid pool price; the permissions match the address bits; a strategy that reverts, burns gas, returns garbage or
 returns 150,000 bytes cannot hurt a swap; a credential registry that answers 2 instead of a bool counts as no; an
 oversized deposit reverts instead of being cut short; a signed range from a Safe curator and from a curator whose
 address carries an EIP-7702 delegation; a wrong key, a wrong chain, an expired or replayed signature are refused.
 
 Five invariants run over 256 random sequences of 50 calls each (deposits, withdrawals, swaps both ways, new blocks,
-checkpoints and curator-signed ranges), checked after every call:
+Chainlink moving up to 3,000 ticks or going stale, checkpoints and curator-signed ranges), checked after every call:
 
 - every share is accounted for: the LPs', the locked minimum, the curator's and the unvested add up to the supply;
 - the hook's claims on the PoolManager equal the idle amounts it records, and it holds no loose tokens;
@@ -102,22 +112,25 @@ forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --s
 ```
 
 `Deploy.s.sol` mines a salt for the 0x2880 address, deploys through the deterministic CREATE2 deployer and checks the
-code and the permission bits at the address. It prints the hook, lens and strategy addresses. Then run the whole life
-of a pool, using those addresses:
+code and the permission bits at the address. It also deploys the Chainlink price source, owned by the sender, unless
+`REFERENCE_PRICE` names one. It prints the hook, lens, price source and strategy addresses. Then run the whole life of
+a pool, using those addresses:
 
 ```bash
-HOOK=<hook> LENS=<lens> STRATEGY=<strategy> forge script script/Demo.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --slow
+HOOK=<hook> LENS=<lens> STRATEGY=<strategy> PRICE=<price> forge script script/Demo.s.sol --tc Demo --rpc-url http://127.0.0.1:8545 --broadcast --slow
 ```
 
-`Demo.s.sol` refuses any node that is not anvil. It opens a pool, deposits, trades four times over four blocks,
-executes a range the curator signed and another account submitted, and withdraws half, printing the range, the slow
-tick, the liquidity, the holdings, the value against holding and the fees after each step.
+`Demo.s.sol` refuses any node that is not anvil. It sets up two stand-in Chainlink feeds for its test tokens, opens a
+pool at their price, deposits, trades four times over four blocks (the range does not move), drops one feed by 10%
+(the next block's first swap re-centres the range on the new price), executes a range the curator signed and another
+account submitted, and withdraws half, printing the range, the pool's tick, Chainlink's tick, the liquidity, the
+holdings, the value against holding and the fees after each step.
 
 After a fork run, delete `broadcast/*/1301` and `cache/*/1301`: forge files fork runs under the forked chain's id, the
 same place a real run on that chain would be recorded.
 
-To deploy to a public network, set `POOL_MANAGER` if the chain is not in hookmate's table, and optionally
-`REFERENCE_PRICE`, and sign with your own wallet (for example `--account <keystore name>`); never put a real key on a
+To deploy to a public network, set `POOL_MANAGER` if the chain is not in hookmate's table, `SEQUENCER_FEED` on a rollup
+that has Chainlink's uptime feed, and `PRICE_OWNER` (a Safe) for the account that adds pairs, and sign with your own wallet (for example `--account <keystore name>`); never put a real key on a
 command line.
 
 ## Licence

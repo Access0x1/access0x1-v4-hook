@@ -18,7 +18,7 @@ contract VolatilityStrategy is IStrategy {
     }
 
     /// @inheritdoc IStrategy
-    function range(PoolId, int24, int24, int24, uint24 vol, int24) external view returns (uint24 width, int24 offset) {
+    function range(PoolId, int24, int24, uint24 vol, int24) external view returns (uint24 width, int24 offset) {
         uint256 w = uint256(base) + uint256(k) * vol;
         // Checked against the uint24 maximum on the same line.
         // forge-lint: disable-next-line(unsafe-typecast)
