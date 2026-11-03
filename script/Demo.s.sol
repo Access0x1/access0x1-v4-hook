@@ -111,8 +111,8 @@ contract Demo is Script {
         id = key.toId();
     }
 
-    /// @dev Two stand-in USD feeds at $2,000.00 each, so the pair opens at 1:1 (tick 0); the adapter's owner adds the
-    ///      pair.
+    /// @dev Two stand-in USD feeds at $2,000.00 each, so the pair opens at 1:1 (tick 0); the adapter's owner adds both
+    ///      tokens, and that alone prices the pair.
     function _feeds(ChainlinkReferencePrice price) internal {
         uint256 ownerKey = vm.deriveKey(ANVIL_MNEMONIC, 0);
         vm.startBroadcast(ownerKey);
@@ -120,9 +120,12 @@ contract Demo is Script {
         feed1 = new DemoFeed();
         feed0.set(2000e8);
         feed1.set(2000e8);
-        price.addPair(
-            key.currency0, key.currency1, IChainlinkFeed(address(feed0)), IChainlinkFeed(address(feed1)), 18, 18
-        );
+        Currency[] memory tokens = new Currency[](2);
+        IChainlinkFeed[] memory feeds = new IChainlinkFeed[](2);
+        bool[] memory inEth = new bool[](2);
+        (tokens[0], tokens[1]) = (key.currency0, key.currency1);
+        (feeds[0], feeds[1]) = (IChainlinkFeed(address(feed0)), IChainlinkFeed(address(feed1)));
+        price.addTokens(tokens, feeds, inEth);
         vm.stopBroadcast();
     }
 

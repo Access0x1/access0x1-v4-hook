@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
 
 /// @notice A Chainlink feed whose decimals, answer and times the test sets.
@@ -29,24 +30,40 @@ contract FakeFeed {
     }
 }
 
-/// @notice What must hold for the Chainlink adapter, whatever the feeds answer.
+/// @notice What must hold for the Chainlink price source, whatever the feeds answer.
 contract ChainlinkReferencePriceTest is Test {
     ChainlinkReferencePrice internal price;
-    FakeFeed internal usdc; // USDC/USD, 8 decimals
-    FakeFeed internal eth; // ETH/USD, 8 decimals
-    Currency internal c0 = Currency.wrap(address(0x1000)); // a 6-decimal dollar token
-    Currency internal c1 = Currency.wrap(address(0x2000)); // an 18-decimal ETH token
+    FakeFeed internal usdcUsd; // 8 decimals
+    FakeFeed internal ethUsd; // 8 decimals
+    Currency internal usdc; // a 6-decimal dollar token
+    Currency internal weth; // an 18-decimal ETH token
+    Currency internal constant NATIVE = Currency.wrap(address(0));
     address internal owner = makeAddr("owner");
 
     function setUp() public {
         vm.warp(1_800_000_000);
-        price = new ChainlinkReferencePrice(owner, IChainlinkFeed(address(0)));
-        usdc = new FakeFeed(8);
-        eth = new FakeFeed(8);
-        usdc.set(1e8, block.timestamp, block.timestamp);
-        eth.set(3000e8, block.timestamp, block.timestamp);
+        usdcUsd = new FakeFeed(8);
+        ethUsd = new FakeFeed(8);
+        usdcUsd.set(1e8, block.timestamp, block.timestamp);
+        ethUsd.set(3000e8, block.timestamp, block.timestamp);
+        price = new ChainlinkReferencePrice(owner, IChainlinkFeed(address(0)), IChainlinkFeed(address(ethUsd)));
+        usdc = Currency.wrap(address(new MockERC20("Dollar", "USD", 6)));
+        weth = Currency.wrap(address(new MockERC20("Ether", "ETH", 18)));
+        _add(price, usdc, usdcUsd, false);
+        _add(price, weth, ethUsd, false);
+    }
+
+    function _add(ChainlinkReferencePrice p, Currency token, FakeFeed feed, bool inEth) internal {
+        Currency[] memory tokens = new Currency[](1);
+        IChainlinkFeed[] memory feeds = new IChainlinkFeed[](1);
+        bool[] memory route = new bool[](1);
+        (tokens[0], feeds[0], route[0]) = (token, IChainlinkFeed(address(feed)), inEth);
         vm.prank(owner);
-        price.addPair(c0, c1, IChainlinkFeed(address(usdc)), IChainlinkFeed(address(eth)), 6, 18);
+        p.addTokens(tokens, feeds, route);
+    }
+
+    function _token(uint8 decimals) internal returns (Currency) {
+        return Currency.wrap(address(new MockERC20("T", "T", decimals)));
     }
 
     /// @dev sqrtP^2 / 2^192 * 1e18: the price, raw token1 per raw token0, with 18 decimals of its own.
@@ -56,109 +73,190 @@ contract ChainlinkReferencePriceTest is Test {
 
     /// @notice $1 of a 6-decimal token buys 1/3000 of an 18-decimal ETH token: raw price 1e12 / 3000.
     function test_priceIsWhatTheFeedsSay() public view {
-        (uint160 sqrtP, uint256 at) = price.referencePrice(c0, c1);
+        (uint160 sqrtP, uint256 at) = price.referencePrice(usdc, weth);
         assertApproxEqRel(_price18(sqrtP), uint256(1e12) * 1e18 / 3000, 1e9, "wrong price"); // within 1e-9
         assertEq(at, block.timestamp);
     }
 
-    /// @notice The other way round: 1 ETH token (18) is 3000 dollar tokens (6) = raw 3000e6 / 1e18.
-    function test_priceTheOtherWayRound() public {
-        Currency a = Currency.wrap(address(0x3000));
-        Currency b = Currency.wrap(address(0x4000));
-        vm.prank(owner);
-        price.addPair(a, b, IChainlinkFeed(address(eth)), IChainlinkFeed(address(usdc)), 18, 6);
-        (uint160 sqrtP,) = price.referencePrice(a, b);
-        assertApproxEqRel(_price18(sqrtP), 3000e6, 1e9, "wrong price"); // 3000e6 / 1e18 * 1e18
+    /// @notice Two tokens added one by one price as a pair in either order, with nothing set up for the pair.
+    function test_anyTwoTokensAreAPair() public view {
+        (uint160 sqrtP,) = price.referencePrice(weth, usdc);
+        assertApproxEqRel(_price18(sqrtP), 3000e6, 1e9, "wrong price"); // 1 ETH (1e18 raw) = 3000e6 raw dollars
     }
 
-    /// @notice The time reported is the OLDER of the two feeds': a pair is only as fresh as its stalest feed.
-    function test_timeIsTheOlderFeed() public {
-        eth.set(3000e8, block.timestamp - 500, block.timestamp - 500);
-        (, uint256 at) = price.referencePrice(c0, c1);
-        assertEq(at, block.timestamp - 500);
+    /// @notice A token with only an ETH feed is priced through the chain's ETH/USD feed.
+    function test_tokenPricedInEth() public {
+        FakeFeed stEth = new FakeFeed(18);
+        stEth.set(0.999e18, block.timestamp, block.timestamp);
+        Currency st = _token(18);
+        _add(price, st, stEth, true);
+        (uint160 sqrtP,) = price.referencePrice(st, usdc);
+        assertApproxEqRel(_price18(sqrtP), 2997e6, 1e9, "wrong price"); // 0.999 ETH * $3000 = $2,997
+        (sqrtP,) = price.referencePrice(st, weth);
+        assertApproxEqRel(_price18(sqrtP), 0.999e18, 1e9, "wrong price against ETH");
     }
 
-    /// @notice An unknown pair, a zero or negative answer: no price, never a revert.
+    /// @notice Native ETH (the zero address) has 18 decimals and needs no token contract.
+    function test_nativeEth() public {
+        _add(price, NATIVE, ethUsd, false);
+        (uint160 sqrtP,) = price.referencePrice(NATIVE, usdc);
+        assertApproxEqRel(_price18(sqrtP), 3000e6, 1e9, "wrong price");
+        (, bool inEth, uint8 dec) = price.feeds(NATIVE);
+        assertFalse(inEth);
+        assertEq(dec, 18);
+    }
+
+    /// @notice The time reported is the oldest of every feed used, the ETH/USD feed included for an ETH-priced token.
+    function test_timeIsTheOldestFeed() public {
+        FakeFeed stEth = new FakeFeed(18);
+        stEth.set(1e18, block.timestamp - 100, block.timestamp - 100);
+        Currency st = _token(18);
+        _add(price, st, stEth, true);
+        (, uint256 at) = price.referencePrice(st, usdc);
+        assertEq(at, block.timestamp - 100, "the token feed's time is not used");
+        ethUsd.set(3000e8, block.timestamp - 500, block.timestamp - 500);
+        (, at) = price.referencePrice(st, usdc);
+        assertEq(at, block.timestamp - 500, "the ETH/USD feed's time is not used");
+        usdcUsd.set(1e8, block.timestamp - 900, block.timestamp - 900);
+        (, at) = price.referencePrice(st, usdc);
+        assertEq(at, block.timestamp - 900, "the other token's time is not used");
+    }
+
+    /// @notice An unknown token, a zero or negative answer, a broken ETH/USD feed under an ETH-priced token: no price,
+    ///         never a revert.
     function test_noPriceCases() public {
-        (uint160 p, uint256 at) = price.referencePrice(c1, c0);
-        assertEq(p, 0, "an unknown pair has a price");
+        (uint160 p, uint256 at) = price.referencePrice(usdc, _token(18));
+        assertEq(p, 0, "an unknown token has a price");
         assertEq(at, 0);
-        eth.set(0, block.timestamp, block.timestamp);
-        (p,) = price.referencePrice(c0, c1);
-        assertEq(p, 0, "a zero answer is a price");
-        eth.set(-1, block.timestamp, block.timestamp);
-        (p,) = price.referencePrice(c0, c1);
+        (p,) = price.referencePrice(usdc, usdc);
+        assertGt(p, 0, "a token against itself is 1:1"); // harmless: no pool has the same token twice
+
+        FakeFeed stEth = new FakeFeed(18);
+        stEth.set(1e18, block.timestamp, block.timestamp);
+        Currency st = _token(18);
+        _add(price, st, stEth, true);
+        ethUsd.set(0, block.timestamp, block.timestamp);
+        (p,) = price.referencePrice(st, usdc);
+        assertEq(p, 0, "an ETH-priced token has a price with no ETH/USD answer");
+
+        ethUsd.set(-1, block.timestamp, block.timestamp);
+        (p,) = price.referencePrice(weth, usdc);
         assertEq(p, 0, "a negative answer is a price");
+        ethUsd.set(3000e8, block.timestamp, block.timestamp);
+        usdcUsd.set(0, block.timestamp, block.timestamp);
+        (p,) = price.referencePrice(weth, usdc);
+        assertEq(p, 0, "a zero answer is a price");
     }
 
-    /// @notice Only the owner adds pairs; a pair's feeds can never be replaced; the order must be the pool's.
-    function test_pairsAreAddOnly() public {
+    /// @notice Only the owner adds tokens; a token's feed can never be replaced; a bad feed or token is refused.
+    function test_tokensAreAddOnly() public {
         FakeFeed other = new FakeFeed(8);
+        Currency[] memory tokens = new Currency[](1);
+        IChainlinkFeed[] memory feeds = new IChainlinkFeed[](1);
+        bool[] memory route = new bool[](1);
+        (tokens[0], feeds[0]) = (usdc, IChainlinkFeed(address(other)));
+
         vm.expectRevert(ChainlinkReferencePrice.NotOwner.selector);
-        price.addPair(c0, c1, IChainlinkFeed(address(other)), IChainlinkFeed(address(eth)), 6, 18);
+        price.addTokens(tokens, feeds, route);
+
         vm.startPrank(owner);
-        vm.expectRevert(ChainlinkReferencePrice.PairExists.selector);
-        price.addPair(c0, c1, IChainlinkFeed(address(other)), IChainlinkFeed(address(eth)), 6, 18);
-        vm.expectRevert(ChainlinkReferencePrice.BadPair.selector);
-        price.addPair(c1, c0, IChainlinkFeed(address(other)), IChainlinkFeed(address(eth)), 6, 18);
-        vm.expectRevert(ChainlinkReferencePrice.BadPair.selector);
-        price.addPair(
-            Currency.wrap(address(0x5000)),
-            Currency.wrap(address(0x6000)),
-            IChainlinkFeed(address(0)),
-            IChainlinkFeed(address(eth)),
-            6,
-            18
-        );
-        vm.expectRevert(ChainlinkReferencePrice.BadPair.selector);
-        price.addPair(
-            Currency.wrap(address(0x5000)),
-            Currency.wrap(address(0x6000)),
-            IChainlinkFeed(address(other)),
-            IChainlinkFeed(address(eth)),
-            19,
-            18
-        );
+        vm.expectRevert(ChainlinkReferencePrice.TokenExists.selector);
+        price.addTokens(tokens, feeds, route);
+
+        tokens[0] = _token(18);
+        feeds[0] = IChainlinkFeed(address(0));
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        price.addTokens(tokens, feeds, route); // no feed
+
+        feeds[0] = IChainlinkFeed(address(new FakeFeed(19)));
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        price.addTokens(tokens, feeds, route); // feed with more than 18 decimals
+
+        tokens[0] = _token(19);
+        feeds[0] = IChainlinkFeed(address(other));
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        price.addTokens(tokens, feeds, route); // token with more than 18 decimals
+
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        price.addTokens(tokens, feeds, new bool[](2)); // lengths differ
         vm.stopPrank();
+
+        ChainlinkReferencePrice noEth =
+            new ChainlinkReferencePrice(owner, IChainlinkFeed(address(0)), IChainlinkFeed(address(0)));
+        (tokens[0], route[0]) = (_token(18), true);
+        vm.prank(owner);
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        noEth.addTokens(tokens, feeds, route); // priced in ETH on a chain with no ETH/USD feed
+
         vm.expectRevert(ChainlinkReferencePrice.NotOwner.selector);
-        new ChainlinkReferencePrice(address(0), IChainlinkFeed(address(0)));
+        new ChainlinkReferencePrice(address(0), IChainlinkFeed(address(0)), IChainlinkFeed(address(0)));
+    }
+
+    /// @notice Many tokens in one call, each priced against every other.
+    function test_manyTokensInOneCall() public {
+        uint256 n = 5;
+        Currency[] memory tokens = new Currency[](n);
+        IChainlinkFeed[] memory feeds = new IChainlinkFeed[](n);
+        bool[] memory route = new bool[](n);
+        for (uint256 i; i < n; i++) {
+            FakeFeed f = new FakeFeed(8);
+            f.set(int256((i + 1) * 1e8), block.timestamp, block.timestamp);
+            (tokens[i], feeds[i]) = (_token(uint8(6 + 3 * i)), IChainlinkFeed(address(f)));
+        }
+        vm.prank(owner);
+        price.addTokens(tokens, feeds, route);
+        for (uint256 i; i < n; i++) {
+            for (uint256 j; j < n; j++) {
+                if (i == j) continue;
+                (uint160 p,) = price.referencePrice(tokens[i], tokens[j]);
+                assertGt(p, 0, "a pair of added tokens has no price");
+            }
+        }
     }
 
     /// @notice On a rollup: no price while the sequencer is down, nor for an hour after it comes back.
     function test_sequencerDownOrJustBackIsNoPrice() public {
         FakeFeed seq = new FakeFeed(0);
-        ChainlinkReferencePrice l2 = new ChainlinkReferencePrice(owner, IChainlinkFeed(address(seq)));
-        vm.prank(owner);
-        l2.addPair(c0, c1, IChainlinkFeed(address(usdc)), IChainlinkFeed(address(eth)), 6, 18);
+        ChainlinkReferencePrice l2 =
+            new ChainlinkReferencePrice(owner, IChainlinkFeed(address(seq)), IChainlinkFeed(address(ethUsd)));
+        _add(l2, usdc, usdcUsd, false);
+        _add(l2, weth, ethUsd, false);
 
         seq.set(1, block.timestamp - 1 days, block.timestamp - 1 days); // down for a day
-        (uint160 p,) = l2.referencePrice(c0, c1);
+        (uint160 p,) = l2.referencePrice(usdc, weth);
         assertEq(p, 0, "a price while the sequencer is down");
 
         seq.set(0, block.timestamp - 3600, block.timestamp - 3600); // back exactly an hour ago
-        (p,) = l2.referencePrice(c0, c1);
+        (p,) = l2.referencePrice(usdc, weth);
         assertEq(p, 0, "a price inside the grace period");
 
         seq.set(0, block.timestamp - 3601, block.timestamp - 3601);
-        (p,) = l2.referencePrice(c0, c1);
+        (p,) = l2.referencePrice(usdc, weth);
         assertGt(p, 0, "no price long after the sequencer came back");
     }
 
-    /// @notice Whatever two feeds answer, and whatever their decimals, the adapter never reverts, and any price it gives
-    ///         is a valid pool price.
-    function testFuzz_neverRevertsAlwaysValid(int256 a0, int256 a1, uint8 f0, uint8 f1, uint8 d0, uint8 d1) public {
-        f0 = uint8(bound(f0, 0, 18));
-        f1 = uint8(bound(f1, 0, 18));
-        d0 = uint8(bound(d0, 0, 18));
-        d1 = uint8(bound(d1, 0, 18));
-        FakeFeed x = new FakeFeed(f0);
-        FakeFeed y = new FakeFeed(f1);
+    /// @notice Whatever the feeds answer, whatever their decimals and the tokens', by either route, the source never
+    ///         reverts, and any price it gives is a valid pool price.
+    function testFuzz_neverRevertsAlwaysValid(
+        int256 a0,
+        int256 a1,
+        int256 eth,
+        uint8 f0,
+        uint8 f1,
+        uint8 d0,
+        uint8 d1,
+        bool e0,
+        bool e1
+    ) public {
+        FakeFeed x = new FakeFeed(uint8(bound(f0, 0, 18)));
+        FakeFeed y = new FakeFeed(uint8(bound(f1, 0, 18)));
         x.set(a0, block.timestamp, block.timestamp);
         y.set(a1, block.timestamp, block.timestamp);
-        Currency a = Currency.wrap(address(0x7000));
-        Currency b = Currency.wrap(address(0x8000));
-        vm.prank(owner);
-        price.addPair(a, b, IChainlinkFeed(address(x)), IChainlinkFeed(address(y)), d0, d1);
+        ethUsd.set(eth, block.timestamp, block.timestamp);
+        Currency a = _token(uint8(bound(d0, 0, 18)));
+        Currency b = _token(uint8(bound(d1, 0, 18)));
+        _add(price, a, x, e0);
+        _add(price, b, y, e1);
         (uint160 p,) = price.referencePrice(a, b);
         if (p != 0) {
             assertGe(p, TickMath.MIN_SQRT_PRICE, "below the pool's range");
@@ -166,27 +264,31 @@ contract ChainlinkReferencePriceTest is Test {
         }
     }
 
-    /// @notice Whatever a sequencer uptime feed answers (any status, any time, even in the future), the adapter never
+    /// @notice Whatever a sequencer uptime feed answers (any status, any time, even in the future), the source never
     ///         reverts, and it gives a price only when the sequencer has been up for longer than the grace period.
     function testFuzz_anySequencerAnswer(int256 status, uint256 since) public {
         FakeFeed seq = new FakeFeed(0);
-        ChainlinkReferencePrice l2 = new ChainlinkReferencePrice(owner, IChainlinkFeed(address(seq)));
-        vm.prank(owner);
-        l2.addPair(c0, c1, IChainlinkFeed(address(usdc)), IChainlinkFeed(address(eth)), 6, 18);
+        ChainlinkReferencePrice l2 =
+            new ChainlinkReferencePrice(owner, IChainlinkFeed(address(seq)), IChainlinkFeed(address(ethUsd)));
+        _add(l2, usdc, usdcUsd, false);
+        _add(l2, weth, ethUsd, false);
         seq.set(status, since, since);
-        (uint160 p,) = l2.referencePrice(c0, c1);
+        (uint160 p,) = l2.referencePrice(usdc, weth);
         bool up = status == 0 && since != 0 && since < block.timestamp && block.timestamp - since > 3600;
         assertEq(p != 0, up, "a price while the sequencer is not known to be up");
     }
 
-    /// @notice A higher price for currency0 never gives a lower pool price.
-    function testFuzz_monotonic(uint256 a, uint256 b) public {
+    /// @notice A higher dollar price for currency0 never gives a lower pool price, by either route.
+    function testFuzz_monotonic(uint256 a, uint256 b, bool viaEth) public {
         a = bound(a, 1, 1e20);
         b = bound(b, a, 1e20);
-        usdc.set(int256(a), block.timestamp, block.timestamp);
-        (uint160 pa,) = price.referencePrice(c0, c1);
-        usdc.set(int256(b), block.timestamp, block.timestamp);
-        (uint160 pb,) = price.referencePrice(c0, c1);
+        FakeFeed f = new FakeFeed(8);
+        Currency t = _token(18);
+        _add(price, t, f, viaEth);
+        f.set(int256(a), block.timestamp, block.timestamp);
+        (uint160 pa,) = price.referencePrice(t, usdc);
+        f.set(int256(b), block.timestamp, block.timestamp);
+        (uint160 pb,) = price.referencePrice(t, usdc);
         if (pa != 0 && pb != 0) assertGe(pb, pa, "price fell when currency0 rose");
     }
 }

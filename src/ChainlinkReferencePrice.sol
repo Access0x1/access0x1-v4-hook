@@ -5,6 +5,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {IReferencePrice} from "./interfaces/IReferencePrice.sol";
 
 /// @notice The read side of a Chainlink price feed (AggregatorV3Interface).
@@ -17,77 +18,88 @@ interface IChainlinkFeed {
 }
 
 /// @title ChainlinkReferencePrice
-/// @notice A pair's price from two Chainlink feeds that share a quote (for example ETH/USD and USDC/USD), as the
-///         sqrtPriceX96 a Uniswap v4 pool of that pair uses, with the older of the two feeds' update times.
-/// @dev Pairs are added by the owner, once each: a pair's feeds can never be changed or removed, so a pool that opened
-///      on a pair always reads the same feeds. On a rollup, an optional sequencer uptime feed makes every price stale
-///      while the sequencer is down and for GRACE seconds after it comes back. The hook decides what is too old
-///      (each pool's maxAge); this contract only reports when each answer was made.
+/// @notice Every token's dollar price from Chainlink, and from those any pair's price as the sqrtPriceX96 a Uniswap v4
+///         pool of that pair uses. A token is priced by its own USD feed, or by its ETH feed times the chain's ETH/USD
+///         feed. Once two tokens are added, every pool of the pair is priced: nothing is set up per pair.
+/// @dev Tokens are added by the owner, once each: a token's feed can never be changed or removed, so a pool always reads
+///      the feeds it opened with. The time reported is the oldest of the feeds used. On a rollup, an optional sequencer
+///      uptime feed makes every price stale while the sequencer is down and for GRACE seconds after it comes back. The
+///      hook decides what is too old (each pool's maxAge); this contract reports when each answer was made, and never
+///      reverts on any answer a feed gives.
 contract ChainlinkReferencePrice is IReferencePrice {
     /// @notice How long after the sequencer comes back every price stays stale, so feeds can catch up first.
     uint256 public constant GRACE = 3600;
+    /// @dev Dollar prices are carried with 18 decimals and must stay under 2^128 (any real token's does).
+    uint256 internal constant LIMIT = 1 << 128;
 
-    struct Pair {
-        IChainlinkFeed feed0; // currency0 in the shared quote
-        IChainlinkFeed feed1; // currency1 in the shared quote
-        uint8 decimals0; // currency0's token decimals
-        uint8 decimals1;
+    struct Feed {
+        IChainlinkFeed feed; // the token in USD, or in ETH when `inEth`
+        bool inEth;
+        uint8 decimals; // the token's own decimals
     }
 
-    /// @notice Who may add pairs. It cannot change a pair once added.
+    /// @notice Who may add tokens. It cannot change a token once added.
     address public immutable owner;
     /// @notice The rollup's sequencer uptime feed (0 = not a rollup, or no feed).
     IChainlinkFeed public immutable sequencer;
+    /// @notice The chain's ETH/USD feed, used for tokens priced in ETH (0 = none on this chain).
+    IChainlinkFeed public immutable ethUsd;
 
-    mapping(Currency => mapping(Currency => Pair)) public pairs;
+    mapping(Currency => Feed) public feeds;
 
-    event PairAdded(Currency indexed currency0, Currency indexed currency1, address feed0, address feed1);
+    event TokenAdded(Currency indexed token, address feed, bool inEth, uint8 decimals);
 
     error NotOwner();
-    error PairExists();
-    error BadPair();
+    error TokenExists();
+    error BadToken();
 
-    constructor(address owner_, IChainlinkFeed sequencer_) {
+    constructor(address owner_, IChainlinkFeed sequencer_, IChainlinkFeed ethUsd_) {
         if (owner_ == address(0)) revert NotOwner();
         owner = owner_;
         sequencer = sequencer_;
+        ethUsd = ethUsd_;
     }
 
-    /// @notice What: add a pair's two feeds and token decimals, for ever.
-    function addPair(Currency c0, Currency c1, IChainlinkFeed feed0, IChainlinkFeed feed1, uint8 dec0, uint8 dec1)
-        external
-    {
+    /// @notice What: add tokens and their feeds, for ever, in one call. Each token's decimals are read from the token
+    ///         (native ETH, the zero address, has 18).
+    function addTokens(Currency[] calldata tokens, IChainlinkFeed[] calldata feeds_, bool[] calldata inEth) external {
         if (msg.sender != owner) revert NotOwner();
-        if (Currency.unwrap(c0) >= Currency.unwrap(c1) || address(feed0) == address(0) || address(feed1) == address(0))
-        {
-            revert BadPair();
+        if (tokens.length != feeds_.length || tokens.length != inEth.length) revert BadToken();
+        for (uint256 i; i < tokens.length; i++) {
+            _add(tokens[i], feeds_[i], inEth[i]);
         }
-        if (dec0 > 18 || dec1 > 18 || feed0.decimals() > 18 || feed1.decimals() > 18) revert BadPair();
-        Pair storage p = pairs[c0][c1];
-        if (address(p.feed0) != address(0)) revert PairExists();
-        pairs[c0][c1] = Pair(feed0, feed1, dec0, dec1);
-        emit PairAdded(c0, c1, address(feed0), address(feed1));
+    }
+
+    /// @dev Called once per token from the owner's batch; any bad token reverts the whole batch, so a partial list is
+    ///      never added. The reads of the feed's and token's decimals are the check that the addresses are what they say.
+    function _add(Currency token, IChainlinkFeed feed, bool inEth) internal {
+        // forge-lint: disable-next-line(require-revert-in-loop)
+        if (address(feeds[token].feed) != address(0)) revert TokenExists();
+        // forge-lint: disable-next-line(calls-loop)
+        if (address(feed) == address(0) || feed.decimals() > 18 || (inEth && address(ethUsd) == address(0))) {
+            // forge-lint: disable-next-line(require-revert-in-loop)
+            revert BadToken();
+        }
+        // forge-lint: disable-next-line(calls-loop)
+        uint8 dec = token.isAddressZero() ? 18 : IERC20Metadata(Currency.unwrap(token)).decimals();
+        // forge-lint: disable-next-line(require-revert-in-loop)
+        if (dec > 18) revert BadToken();
+        feeds[token] = Feed(feed, inEth, dec);
+        emit TokenAdded(token, address(feed), inEth, dec);
     }
 
     /// @inheritdoc IReferencePrice
-    /// @dev Raw token1 per raw token0 = (a0 / 10^f0) / (a1 / 10^f1) * 10^(d1 - d0) = a0 / a1 * 10^(e1 - e0), with
-    ///      e = feed decimals + token decimals (each at most 18, so |e1 - e0| <= 36). An unknown pair, a non-positive
-    ///      answer, a down sequencer, or a price too large or too small for a pool answers (0, 0): no price. It never
-    ///      reverts on any answer a feed gives.
+    /// @dev Raw token1 per raw token0 = usd0 / usd1 * 10^(d1 - d0). An unknown token, a non-positive or absurd answer,
+    ///      a down sequencer, or a price outside what a pool can hold answers (0, 0): no price.
     function referencePrice(Currency c0, Currency c1) external view returns (uint160 sqrtPriceX96, uint256 updatedAt) {
-        Pair memory p = pairs[c0][c1];
-        if (address(p.feed0) == address(0) || !_sequencerUp()) return (0, 0);
-        // Only the answer and its time are used; round ids are not needed to judge a price's age.
-        // forge-lint: disable-next-line(unused-return)
-        (, int256 a0,, uint256 t0,) = p.feed0.latestRoundData();
-        // forge-lint: disable-next-line(unused-return)
-        (, int256 a1,, uint256 t1,) = p.feed1.latestRoundData();
-        if (a0 <= 0 || a1 <= 0) return (0, 0);
-        uint256 e0 = uint256(p.feed0.decimals()) + p.decimals0;
-        uint256 e1 = uint256(p.feed1.decimals()) + p.decimals1;
-        // Both answers are positive here, so the casts are exact.
-        // forge-lint: disable-next-line(unsafe-typecast)
-        uint256 x = _priceX128(uint256(a0), uint256(a1), e1 >= e0, e1 >= e0 ? e1 - e0 : e0 - e1);
+        Feed memory f0 = feeds[c0];
+        Feed memory f1 = feeds[c1];
+        if (address(f0.feed) == address(0) || address(f1.feed) == address(0) || !_sequencerUp()) return (0, 0);
+        (uint256 u0, uint256 t0) = _usd(f0);
+        (uint256 u1, uint256 t1) = _usd(f1);
+        if (u0 == 0 || u1 == 0) return (0, 0);
+        bool up = f1.decimals >= f0.decimals;
+        uint256 x = _priceX128(u0, u1, up, up ? f1.decimals - f0.decimals : f0.decimals - f1.decimals);
         uint256 root = Math.sqrt(x) << 32; // sqrt(price * 2^128) * 2^32 = sqrt(price) * 2^96
         if (root < TickMath.MIN_SQRT_PRICE || root >= TickMath.MAX_SQRT_PRICE) return (0, 0);
         // Inside the pool's sqrt price bounds, so it fits uint160.
@@ -96,8 +108,35 @@ contract ChainlinkReferencePrice is IReferencePrice {
         updatedAt = t0 < t1 ? t0 : t1;
     }
 
+    /// @dev One whole token in USD with 18 decimals and the time of the oldest feed used, or 0 when no answer is usable.
+    function _usd(Feed memory f) internal view returns (uint256 usd, uint256 at) {
+        (usd, at) = _read(f.feed);
+        if (usd == 0 || !f.inEth) return (usd, at);
+        (uint256 eth, uint256 ethAt) = _read(ethUsd);
+        if (eth == 0) return (0, 0);
+        // Both are below 2^128, so the product fits before the division.
+        usd = FullMath.mulDiv(usd, eth, 1e18);
+        if (usd == 0 || usd >= LIMIT) return (0, 0);
+        if (ethAt < at) at = ethAt;
+    }
+
+    /// @dev A feed's answer with 18 decimals, or 0 when it is not positive or not below 2^128 once scaled.
+    function _read(IChainlinkFeed feed) internal view returns (uint256 v, uint256 at) {
+        // Only the answer and its time are used; round ids are not needed to judge a price's age.
+        // forge-lint: disable-next-line(unused-return)
+        (, int256 a,, uint256 t,) = feed.latestRoundData();
+        // LIMIT is 2^128, which an int256 holds exactly.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        if (a <= 0 || a >= int256(LIMIT)) return (0, 0);
+        // Positive and below 2^128 here, and feed decimals are at most 18: the product is below 2^188.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        v = uint256(a) * 10 ** (18 - feed.decimals());
+        if (v >= LIMIT) return (0, 0);
+        at = t;
+    }
+
     /// @dev a0 / a1 * 10^(+-d) * 2^128, or 0 when it would not fit (no pool price is that large). Every product below
-    ///      is checked to fit before it is taken; 10^36 * 2^128 < 2^248.
+    ///      is checked to fit before it is taken; 10^18 * 2^128 < 2^188.
     function _priceX128(uint256 a0, uint256 a1, bool up, uint256 d) internal pure returns (uint256) {
         uint256 scale = 10 ** d;
         if (up) {

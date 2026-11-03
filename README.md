@@ -12,10 +12,13 @@ and a provider's exit is never blocked.
   deposit locks a small number of shares forever, so the first depositor cannot inflate the share price.
 - **Chainlink is the only price.** The hook cannot be deployed without a price source, and the pool's own price is
   never used to value, centre or charge anything, so no swap, flash loan or run of swaps can move what the hook
-  believes. A pool opens at Chainlink's price, never at one its curator picks. `ChainlinkReferencePrice` turns two
-  Chainlink feeds with a shared quote (for example ETH/USD and USDC/USD) into the pool's price, reports the older of
-  the two update times, and on a rollup reports no price while the sequencer is down and for an hour after it returns.
-  A pair's feeds are added once and can never be changed.
+  believes. A pool opens at Chainlink's price, never at one its curator picks.
+- **Any two listed tokens are a priced pair.** `ChainlinkReferencePrice` keeps one Chainlink feed per token, not per
+  pair: a token's USD feed, or its ETH feed times the chain's ETH/USD feed for tokens Chainlink prices only in ETH. Its
+  decimals are read from the token (native ETH has 18). Adding N tokens prices all N×(N−1)/2 pairs, so a new pool
+  needs no setup of its own. Tokens are added in batches by the price source's owner, once each, and a token's feed can
+  never be changed. The time reported is the oldest of the feeds used, and on a rollup there is no price while the
+  sequencer is down and for an hour after it returns.
 - **No price, no valuation; exits always.** When the price is older than the pool's `maxAge`, in the future, zero, or
   the source fails, swaps and withdrawals go on, the range stays where it is, and everything that values money
   (deposits, signed moves, checkpoints) waits for a live price.
@@ -45,10 +48,10 @@ and a provider's exit is never blocked.
 | Contract | Runtime size (bytes) | What it is |
 |---|---:|---|
 | `Access0x1V4Hook` | 23,080 | The hook: all state, ERC-6909 shares, the three callbacks |
-| `Access0x1Compass` | 6,221 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
+| `Access0x1Compass` | 6,193 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
 | `Access0x1Intents` | 1,529 | Linked library: curators' signed ranges and nonces |
-| `Access0x1V4Lens` | 9,290 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign |
-| `ChainlinkReferencePrice` | 3,696 | The price source: two Chainlink feeds per pair, sequencer check on rollups |
+| `Access0x1V4Lens` | 9,259 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign |
+| `ChainlinkReferencePrice` | 4,088 | The price source: one Chainlink feed per token (USD, or ETH then ETH/USD), sequencer check on rollups |
 | `VolatilityStrategy` | 545 | The first strategy |
 | `StrategyRegistry` | 1,148 | A list of strategies kept by a Safe; removing one puts its pools in close-only |
 
@@ -78,11 +81,12 @@ forge test
 commits and checks every one, including the five nested libraries the build imports (solmate and permit2 among them). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 61 tests: 46 for the hook, 9 for the Chainlink price source and 6 for the fee and bound arithmetic
+There are 64 tests: 46 for the hook, 12 for the Chainlink price source and 6 for the fee and bound arithmetic
 (`CuratorMath`). Ten of them are fuzz tests, at 10,000 runs each. Among them: no swap moves the range, however far or
 long it pushes the pool, and Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero
-or failing price, swaps and exits go on while deposits, signed moves and checkpoints wait; whatever two feeds or a
-sequencer feed answer, the price source never reverts and every price it gives is a valid pool price; the permissions match the address bits; a strategy that reverts, burns gas, returns garbage or
+or failing price, swaps and exits go on while deposits, signed moves and checkpoints wait; whatever any feeds or a
+sequencer feed answer, by either route and with any token decimals, the price source never reverts and every price it
+gives is a valid pool price; a token priced in ETH goes through ETH/USD and takes that feed's time when it is older; the permissions match the address bits; a strategy that reverts, burns gas, returns garbage or
 returns 150,000 bytes cannot hurt a swap; a credential registry that answers 2 instead of a bool counts as no; an
 oversized deposit reverts instead of being cut short; a signed range from a Safe curator and from a curator whose
 address carries an EIP-7702 delegation; a wrong key, a wrong chain, an expired or replayed signature are refused.
@@ -130,7 +134,8 @@ After a fork run, delete `broadcast/*/1301` and `cache/*/1301`: forge files fork
 same place a real run on that chain would be recorded.
 
 To deploy to a public network, set `POOL_MANAGER` if the chain is not in hookmate's table, `SEQUENCER_FEED` on a rollup
-that has Chainlink's uptime feed, and `PRICE_OWNER` (a Safe) for the account that adds pairs, and sign with your own wallet (for example `--account <keystore name>`); never put a real key on a
+that has Chainlink's uptime feed, `ETH_USD_FEED` for tokens Chainlink prices in ETH, and `PRICE_OWNER` (a Safe) for the account
+that adds tokens, and sign with your own wallet (for example `--account <keystore name>`); never put a real key on a
 command line.
 
 ## Licence

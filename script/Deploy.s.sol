@@ -18,7 +18,8 @@ import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePri
 ///         and therefore the mined address, already carries their addresses.
 /// @dev The PoolManager is the chain's official one (hookmate's table), or POOL_MANAGER when set. The hook's only price
 ///      is Chainlink: REFERENCE_PRICE names an adapter already deployed; without it this script deploys a
-///      ChainlinkReferencePrice owned by PRICE_OWNER (default: the sender), with the rollup's SEQUENCER_FEED if set.
+///      ChainlinkReferencePrice owned by PRICE_OWNER (default: the sender), with the rollup's SEQUENCER_FEED and the
+///      chain's ETH_USD_FEED (for tokens priced in ETH) if set.
 contract Deploy is Script {
     /// @dev The deterministic CREATE2 deployer present on every public chain and on anvil: salt (32 bytes) then initcode.
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
@@ -35,7 +36,9 @@ contract Deploy is Script {
         if (address(ref) == address(0)) {
             vm.broadcast();
             ref = new ChainlinkReferencePrice(
-                vm.envOr("PRICE_OWNER", msg.sender), IChainlinkFeed(vm.envOr("SEQUENCER_FEED", address(0)))
+                vm.envOr("PRICE_OWNER", msg.sender),
+                IChainlinkFeed(vm.envOr("SEQUENCER_FEED", address(0))),
+                IChainlinkFeed(vm.envOr("ETH_USD_FEED", address(0)))
             );
         }
         require(address(ref).code.length > 0, "no price adapter at REFERENCE_PRICE");
