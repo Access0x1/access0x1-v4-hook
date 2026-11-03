@@ -1,0 +1,59 @@
+{
+  "chainId": 1868,
+  "chain": "Soneium",
+  "ethUsd": "0x291cF980BA12505D65ee01BDe0882F1d5e533525",
+  "sequencer": "0xaDE1b9AbB98c6A542E4B49db2588a3Ec4bF7Cdf0",
+  "listedTokens": 4,
+  "usdFeeds": 8,
+  "ethFeeds": 3,
+  "tokens": [
+    {
+      "symbol": "USDC",
+      "token": "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369",
+      "decimals": 6,
+      "feed": "0x46522a7fD5bD5E7aaFF862C17E116152e07d7158",
+      "feedName": "USDC / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.3
+    },
+    {
+      "symbol": "USDT",
+      "token": "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35",
+      "decimals": 6,
+      "feed": "0xE92d289831823c96C22592952C1cfA2584a65038",
+      "feedName": "USDT / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.3
+    },
+    {
+      "symbol": "WETH",
+      "token": "0x4200000000000000000000000000000000000006",
+      "decimals": 18,
+      "feed": "0x291cF980BA12505D65ee01BDe0882F1d5e533525",
+      "feedName": "ETH / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    }
+  ],
+  "refused": [],
+  "register": {
+    "tokens": [
+      "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369",
+      "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35",
+      "0x4200000000000000000000000000000000000006"
+    ],
+    "feeds": [
+      "0x46522a7fD5bD5E7aaFF862C17E116152e07d7158",
+      "0xE92d289831823c96C22592952C1cfA2584a65038",
+      "0x291cF980BA12505D65ee01BDe0882F1d5e533525"
+    ],
+    "inEth": [
+      false,
+      false,
+      false
+    ]
+  }
+}

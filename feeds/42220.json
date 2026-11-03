@@ -1,0 +1,86 @@
+{
+  "chainId": 42220,
+  "chain": "Celo",
+  "ethUsd": "0x1FcD30A73D67639c1cD89ff5746E7585731c083B",
+  "sequencer": null,
+  "listedTokens": 7,
+  "usdFeeds": 24,
+  "ethFeeds": 0,
+  "tokens": [
+    {
+      "symbol": "BTC",
+      "token": "0xD629eb00dEced2a080B7EC630eF6aC117e614f1b",
+      "decimals": 18,
+      "feed": "0x128fE88eaa22bFFb868Bb3A584A54C96eE24014b",
+      "feedName": "BTC / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.1
+    },
+    {
+      "symbol": "CELO",
+      "token": "0x471EcE3750Da237f93B8E339c536989b8978a438",
+      "decimals": 18,
+      "feed": "0x0568fD19986748cEfF3301e55c0eb1E729E0Ab7e",
+      "feedName": "CELO / USD",
+      "inEth": false,
+      "heartbeat": 240,
+      "threshold": 0.5
+    },
+    {
+      "symbol": "USDC",
+      "token": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+      "decimals": 6,
+      "feed": "0xc7A353BaE210aed958a1A2928b654938EC59DaB2",
+      "feedName": "USDC / USD",
+      "inEth": false,
+      "heartbeat": 240,
+      "threshold": 0.5
+    },
+    {
+      "symbol": "USDT",
+      "token": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+      "decimals": 6,
+      "feed": "0x5e37AF40A7A344ec9b03CCD34a250F3dA9a20B02",
+      "feedName": "USDT / USD",
+      "inEth": false,
+      "heartbeat": 240,
+      "threshold": 0.5
+    }
+  ],
+  "refused": [
+    {
+      "symbol": "WETH",
+      "token": "0x2DEf4285787d58a2f811AF24755A8150622f4361",
+      "decimals": 18,
+      "feed": "0x1FcD30A73D67639c1cD89ff5746E7585731c083B",
+      "feedName": "ETH / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.1,
+      "refused": [
+        "token symbol 'cETH', list says 'WETH'"
+      ]
+    }
+  ],
+  "register": {
+    "tokens": [
+      "0xD629eb00dEced2a080B7EC630eF6aC117e614f1b",
+      "0x471EcE3750Da237f93B8E339c536989b8978a438",
+      "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+      "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e"
+    ],
+    "feeds": [
+      "0x128fE88eaa22bFFb868Bb3A584A54C96eE24014b",
+      "0x0568fD19986748cEfF3301e55c0eb1E729E0Ab7e",
+      "0xc7A353BaE210aed958a1A2928b654938EC59DaB2",
+      "0x5e37AF40A7A344ec9b03CCD34a250F3dA9a20B02"
+    ],
+    "inEth": [
+      false,
+      false,
+      false,
+      false
+    ]
+  }
+}

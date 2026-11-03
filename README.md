@@ -138,6 +138,52 @@ that has Chainlink's uptime feed, `ETH_USD_FEED` for tokens Chainlink prices in 
 that adds tokens, and sign with your own wallet (for example `--account <keystore name>`); never put a real key on a
 command line.
 
+## Chainlink feeds for every chain
+
+`feeds/<chainId>.json` lists, for each Uniswap v4 chain, every token on the Uniswap default token list that Chainlink
+prices, with the feed to register it with. `script/feeds/build.py` writes the lists from Chainlink's data feeds
+directory and the token list, fetched fresh, and then checks every entry on its own chain. An entry is kept only when
+the feed answers the expected description (`"LINK / USD"`), the directory's decimals and a positive price, and the
+token answers the listed symbol and decimals. Anything that fails is written under `refused` with the reason, never
+registered: a feed renamed after its token (FXS for FRAX, MATIC for POL), a capped feed, a bridged token whose
+symbol is garbled.
+
+```bash
+python3 -I script/feeds/build.py          # every chain; or name chain ids
+```
+
+Measured 2026-11-03: of 1,946 listed tokens on the 18 chains Chainlink serves, 263 have a checked feed (16 of them
+priced in ETH, through ETH/USD). Zora and World Chain have no Chainlink feeds; MegaETH, Arc and HyperEVM have feeds
+but no tokens on the list yet.
+
+| Chain | Listed | Priced | Chain | Listed | Priced |
+|---|---:|---:|---|---:|---:|
+| Ethereum | 484 | 58 | Avalanche C-Chain | 58 | 18 |
+| Unichain | 308 | 6 | BNB Chain | 169 | 21 |
+| OP Mainnet | 68 | 26 | Celo | 7 | 4 |
+| Base | 195 | 31 | Monad | 6 | 5 |
+| Arbitrum One | 227 | 49 | Tempo | 4 | 2 |
+| Polygon | 197 | 29 | Robinhood Chain | 206 | 3 |
+| X Layer | 3 | 2 | MegaETH, Arc, HyperEVM | 0 | 0 |
+| Ink | 10 | 6 | Soneium | 4 | 3 |
+
+To register a chain's list with a deployed price source, as its owner:
+
+```bash
+PRICE=<price source> forge script script/AddTokens.s.sol --rpc-url <chain> --broadcast --account <keystore name>
+```
+
+`AddTokens.s.sol` refuses a list made for another chain and a price source whose ETH/USD feed is not the list's, skips
+tokens already added with the same feed (so a stopped run can be run again), and stops before sending anything if a
+token was added with a different feed. `Deploy.s.sol` takes the chain's sequencer uptime feed and ETH/USD feed from the
+same list. On forks of Base and Ethereum mainnet, the lists registered 31 and 58 tokens and every one of the 465 and
+1,653 pairs among them had a price; Base's WETH/USDC read 2,287.8462 against Chainlink's ETH/USD at 2,287.32 (USDC's
+own feed just under $1).
+
+Most of these feeds update on a 0.5% move or once a day (a heartbeat of 86,400 seconds), so a pair's price can be
+almost a day old in a quiet market; on the Ethereum fork one answer was 86,241 seconds old. Give each pool a `maxAge`
+above its feeds' heartbeat, with a margin: at exactly the heartbeat, a late update makes the pool stale.
+
 ## Licence
 
 All rights reserved (`UNLICENSED`).

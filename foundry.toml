@@ -26,7 +26,8 @@ dynamic_test_linking = false
 # foundry.toml, which applies only when their tests run from inside lib/).
 ffi = false
 
-fs_permissions = [{ access = "read", path = "./out" }]
+# Scripts read the per-chain Chainlink lists in feeds/ (written by script/feeds/build.py).
+fs_permissions = [{ access = "read", path = "./out" }, { access = "read", path = "./feeds" }]
 
 [lint]
 ignore = ["**/*.t.sol", "**/*.s.sol", "test/utils/**"]

@@ -1,0 +1,16 @@
+{
+  "chainId": 4326,
+  "chain": "MegaETH",
+  "ethUsd": "0xcA4e254D95637DE95E2a2F79244b03380d697feD",
+  "sequencer": "0x78B2195A21B8BBe82acaB43F90F9180E9513FD0C",
+  "listedTokens": 0,
+  "usdFeeds": 14,
+  "ethFeeds": 1,
+  "tokens": [],
+  "refused": [],
+  "register": {
+    "tokens": [],
+    "feeds": [],
+    "inEth": []
+  }
+}

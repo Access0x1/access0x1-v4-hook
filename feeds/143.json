@@ -1,0 +1,85 @@
+{
+  "chainId": 143,
+  "chain": "Monad",
+  "ethUsd": "0x1B1414782B859871781bA3E4B0979b9ca57A0A04",
+  "sequencer": null,
+  "listedTokens": 6,
+  "usdFeeds": 53,
+  "ethFeeds": 0,
+  "tokens": [
+    {
+      "symbol": "SOL",
+      "token": "0xea17E5a9efEBf1477dB45082d67010E2245217f1",
+      "decimals": 9,
+      "feed": "0x16F8008c3e89f62e5e2b909Ce70999370D38F4F2",
+      "feedName": "SOL / USD",
+      "inEth": false,
+      "heartbeat": 3600,
+      "threshold": 0.05
+    },
+    {
+      "symbol": "USDC",
+      "token": "0x754704Bc059F8C67012fEd69BC8A327a5aafb603",
+      "decimals": 6,
+      "feed": "0x30cF74D15Ea22D872418ace3475f42066EDe7E50",
+      "feedName": "USDC / USD",
+      "inEth": false,
+      "heartbeat": 3600,
+      "threshold": 0.05
+    },
+    {
+      "symbol": "USDT",
+      "token": "0xe7cd86e13AC4309349F30B3435a9d337750fC82D",
+      "decimals": 6,
+      "feed": "0x1a1Be4c184923a6BFF8c27cfDf6ac8bDE4DE00FC",
+      "feedName": "USDT / USD",
+      "inEth": false,
+      "heartbeat": 3600,
+      "threshold": 0.05
+    },
+    {
+      "symbol": "WBTC",
+      "token": "0x0555E30da8f98308EdB960aa94C0Db47230d2B9c",
+      "decimals": 8,
+      "feed": "0x187efD8ba8483105f2735740D956f7CD23723deC",
+      "feedName": "BTC / USD",
+      "inEth": false,
+      "heartbeat": 3600,
+      "threshold": 0.05
+    },
+    {
+      "symbol": "WETH",
+      "token": "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242",
+      "decimals": 18,
+      "feed": "0x1B1414782B859871781bA3E4B0979b9ca57A0A04",
+      "feedName": "ETH / USD",
+      "inEth": false,
+      "heartbeat": 3600,
+      "threshold": 0.05
+    }
+  ],
+  "refused": [],
+  "register": {
+    "tokens": [
+      "0xea17E5a9efEBf1477dB45082d67010E2245217f1",
+      "0x754704Bc059F8C67012fEd69BC8A327a5aafb603",
+      "0xe7cd86e13AC4309349F30B3435a9d337750fC82D",
+      "0x0555E30da8f98308EdB960aa94C0Db47230d2B9c",
+      "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242"
+    ],
+    "feeds": [
+      "0x16F8008c3e89f62e5e2b909Ce70999370D38F4F2",
+      "0x30cF74D15Ea22D872418ace3475f42066EDe7E50",
+      "0x1a1Be4c184923a6BFF8c27cfDf6ac8bDE4DE00FC",
+      "0x187efD8ba8483105f2735740D956f7CD23723deC",
+      "0x1B1414782B859871781bA3E4B0979b9ca57A0A04"
+    ],
+    "inEth": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  }
+}

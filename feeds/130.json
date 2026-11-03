@@ -1,0 +1,98 @@
+{
+  "chainId": 130,
+  "chain": "Unichain",
+  "ethUsd": "0xBcE70e194940a157f3A80566505a7E96f5238CCa",
+  "sequencer": "0x495639D9914e7D270c5dCC641BfB1d807423F813",
+  "listedTokens": 308,
+  "usdFeeds": 5,
+  "ethFeeds": 0,
+  "tokens": [
+    {
+      "symbol": "cbBTC",
+      "token": "0xb6A3E8e5715fd4c99EcEDaaAe121bDe4Ab6a1Ef1",
+      "decimals": 8,
+      "feed": "0xC13f3E310Dd7436FA24338174acB64254b9A8039",
+      "feedName": "BTC / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    },
+    {
+      "symbol": "LINK",
+      "token": "0x5a53B6D19D8EDCb7923F0D840EeBB3f09BBeEfB7",
+      "decimals": 18,
+      "feed": "0x04343180ABa8543a850A87d594644D84fE38a919",
+      "feedName": "LINK / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    },
+    {
+      "symbol": "UNI",
+      "token": "0x8f187aA05619a017077f5308904739877ce9eA21",
+      "decimals": 18,
+      "feed": "0xdAd6f90429a2C821496B78Fe7482412971E278f1",
+      "feedName": "UNI / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    },
+    {
+      "symbol": "USDC",
+      "token": "0x078D782b760474a361dDA0AF3839290b0EF57AD6",
+      "decimals": 6,
+      "feed": "0xbd1cD1518eFB92a92100da62D4C488c810dFd75b",
+      "feedName": "USDC / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.3
+    },
+    {
+      "symbol": "WBTC",
+      "token": "0x927B51f251480a681271180DA4de28D44EC4AfB8",
+      "decimals": 8,
+      "feed": "0xC13f3E310Dd7436FA24338174acB64254b9A8039",
+      "feedName": "BTC / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    },
+    {
+      "symbol": "WETH",
+      "token": "0x4200000000000000000000000000000000000006",
+      "decimals": 18,
+      "feed": "0xBcE70e194940a157f3A80566505a7E96f5238CCa",
+      "feedName": "ETH / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    }
+  ],
+  "refused": [],
+  "register": {
+    "tokens": [
+      "0xb6A3E8e5715fd4c99EcEDaaAe121bDe4Ab6a1Ef1",
+      "0x5a53B6D19D8EDCb7923F0D840EeBB3f09BBeEfB7",
+      "0x8f187aA05619a017077f5308904739877ce9eA21",
+      "0x078D782b760474a361dDA0AF3839290b0EF57AD6",
+      "0x927B51f251480a681271180DA4de28D44EC4AfB8",
+      "0x4200000000000000000000000000000000000006"
+    ],
+    "feeds": [
+      "0xC13f3E310Dd7436FA24338174acB64254b9A8039",
+      "0x04343180ABa8543a850A87d594644D84fE38a919",
+      "0xdAd6f90429a2C821496B78Fe7482412971E278f1",
+      "0xbd1cD1518eFB92a92100da62D4C488c810dFd75b",
+      "0xC13f3E310Dd7436FA24338174acB64254b9A8039",
+      "0xBcE70e194940a157f3A80566505a7E96f5238CCa"
+    ],
+    "inEth": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  }
+}

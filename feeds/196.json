@@ -1,0 +1,46 @@
+{
+  "chainId": 196,
+  "chain": "X Layer",
+  "ethUsd": "0x8b85b50535551F8E8cDAF78dA235b5Cf1005907b",
+  "sequencer": "0x45c2b8C204568A03Dc7A2E32B71D67Fe97F908A9",
+  "listedTokens": 3,
+  "usdFeeds": 12,
+  "ethFeeds": 0,
+  "tokens": [
+    {
+      "symbol": "USDG",
+      "token": "0x4ae46a509F6b1D9056937BA4500cb143933D2dc8",
+      "decimals": 6,
+      "feed": "0x385C6bDDE06b0E438319bF4ddBfFe51C521ABf3D",
+      "feedName": "USDG / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    },
+    {
+      "symbol": "USDT0",
+      "token": "0x779Ded0c9e1022225f8E0630b35a9b54bE713736",
+      "decimals": 6,
+      "feed": "0xb928a0678352005a2e51F614efD0b54C9830dB80",
+      "feedName": "USDT / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    }
+  ],
+  "refused": [],
+  "register": {
+    "tokens": [
+      "0x4ae46a509F6b1D9056937BA4500cb143933D2dc8",
+      "0x779Ded0c9e1022225f8E0630b35a9b54bE713736"
+    ],
+    "feeds": [
+      "0x385C6bDDE06b0E438319bF4ddBfFe51C521ABf3D",
+      "0xb928a0678352005a2e51F614efD0b54C9830dB80"
+    ],
+    "inEth": [
+      false,
+      false
+    ]
+  }
+}

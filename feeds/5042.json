@@ -1,0 +1,16 @@
+{
+  "chainId": 5042,
+  "chain": "Arc",
+  "ethUsd": "0x50FCDD99D6762D1C170DC6A9111db944AEE6D364",
+  "sequencer": null,
+  "listedTokens": 0,
+  "usdFeeds": 25,
+  "ethFeeds": 0,
+  "tokens": [],
+  "refused": [],
+  "register": {
+    "tokens": [],
+    "feeds": [],
+    "inEth": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "chainId": 999,
+  "chain": "HyperEVM",
+  "ethUsd": "0x150c7f5f2A9F78f69aEBe7959c16f4e25FefDa7C",
+  "sequencer": null,
+  "listedTokens": 0,
+  "usdFeeds": 13,
+  "ethFeeds": 0,
+  "tokens": [],
+  "refused": [],
+  "register": {
+    "tokens": [],
+    "feeds": [],
+    "inEth": []
+  }
+}

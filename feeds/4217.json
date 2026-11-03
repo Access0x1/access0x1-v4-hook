@@ -1,0 +1,46 @@
+{
+  "chainId": 4217,
+  "chain": "Tempo",
+  "ethUsd": null,
+  "sequencer": null,
+  "listedTokens": 4,
+  "usdFeeds": 10,
+  "ethFeeds": 0,
+  "tokens": [
+    {
+      "symbol": "USDC.e",
+      "token": "0x20C000000000000000000000b9537d11c60E8b50",
+      "decimals": 6,
+      "feed": "0xE82719304DE5B0416d97b12303bdaC7593ff601b",
+      "feedName": "USDC / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    },
+    {
+      "symbol": "USDT0",
+      "token": "0x20C00000000000000000000014f22CA97301EB73",
+      "decimals": 6,
+      "feed": "0x9b3a984d1abbe03845CBa7A895f1ff7f4209d59c",
+      "feedName": "USDT / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    }
+  ],
+  "refused": [],
+  "register": {
+    "tokens": [
+      "0x20C000000000000000000000b9537d11c60E8b50",
+      "0x20C00000000000000000000014f22CA97301EB73"
+    ],
+    "feeds": [
+      "0xE82719304DE5B0416d97b12303bdaC7593ff601b",
+      "0x9b3a984d1abbe03845CBa7A895f1ff7f4209d59c"
+    ],
+    "inEth": [
+      false,
+      false
+    ]
+  }
+}
