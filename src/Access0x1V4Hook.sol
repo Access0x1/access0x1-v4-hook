@@ -329,8 +329,9 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
 
     // ── curator: signed intents ──────────────────────────────────────────────────────────────
 
-    /// @notice What: move the range to [tickLower, tickUpper) as the pool's curator signed (EIP-712 for this hook, or
-    ///         ERC-1271 for a Safe; one nonce per pool; a deadline). Anyone may submit a signed intent.
+    /// @notice What: move the range to [tickLower, tickUpper) as the pool's curator signed (EIP-712 for this hook,
+    ///         signed by the curator's own key, or approved by a contract curator such as a Safe under ERC-1271; one nonce
+    ///         per pool; a deadline). Anyone may submit a signed intent.
     /// @dev It runs in its own call, never inside a trader's swap (the PoolManager refuses to unlock twice), and the range
     ///      is held to the same bounds as the rule (CuratorMath.inBounds) after the signature passes.
     function execute(PoolKey calldata key, int24 tickLower, int24 tickUpper, uint256 deadline, bytes calldata sig)
