@@ -3,6 +3,8 @@ pragma solidity 0.8.30;
 
 import {HookTestBase} from "test/utils/HookTestBase.sol";
 import {SettableCredential} from "test/utils/SettableCredential.sol";
+import {FakeWorldID} from "test/utils/FakeWorldID.sol";
+import {WorldHumanRegistry} from "src/WorldHumanRegistry.sol";
 import {IReferencePrice} from "src/interfaces/IReferencePrice.sol";
 import {MockReference} from "test/utils/MockReference.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
@@ -854,6 +856,32 @@ contract Access0x1V4HookTest is HookTestBase {
         liquidityRouter.modifyLiquidity(
             k, ModifyLiquidityParams({tickLower: -600, tickUpper: 600, liquidityDelta: 1e18, salt: 0}), ""
         );
+
+        _nextBlock();
+        _swap(k, true, 1e15); // swappers are never gated
+    }
+
+    /// @notice A pool gated on World ID's Proof of Human: an LP with no proof is refused, an LP proven with an Orb
+    ///         proof made for its own account deposits, and swappers are never asked.
+    function test_worldHumanGatesLpsNotSwaps() public {
+        FakeWorldID world = new FakeWorldID();
+        WorldHumanRegistry humans = new WorldHumanRegistry(world, 7, "human");
+        PoolKey memory k = _key(500);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.credential = address(humans);
+        r.credentialId = humans.HUMAN();
+        _open(k, r, _bounds(address(strategy), address(0)));
+
+        vm.prank(alice);
+        vm.expectRevert(Access0x1V4Hook.NotCredentialed.selector);
+        hook.deposit(k, 1e21, type(uint256).max, type(uint256).max);
+
+        uint256[5] memory p = [uint256(1), 2, 3, 4, 5];
+        uint64 exp = uint64(block.timestamp + 365 days);
+        uint256 action = humans.actionOf(block.timestamp / humans.EPOCH());
+        world.issue(42, action, 7, 9, humans.signalOf(alice), exp, 1, p);
+        humans.prove(alice, 42, 9, exp, p);
+        _deposit(k, alice, 1e21);
 
         _nextBlock();
         _swap(k, true, 1e15); // swappers are never gated

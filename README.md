@@ -39,6 +39,9 @@ and a provider's exit is never blocked.
 - **Outside liquidity obeys the pool.** Liquidity added to the pool by anyone else (a vault, a router) passes through
   `beforeAddLiquidity`: an optional credential registry, asked with a gas-capped call, and close-only when the pool's
   strategy has been removed from its registry. A registry that fails or answers anything but yes counts as no.
+- **Pools for proven humans.** A pool can name `WorldHumanRegistry` as its credential, so that only accounts proven
+  with World ID's Orb credential add liquidity, one account per person. Anyone can also read whether a pool's curator
+  is a proven human. The hook gains no code for this: it is the same gas-capped question it asks any registry.
 - **Moving between pools.** `migrate` moves shares from one pool to another of the same pair in one call.
 - **Nothing can stop an exit.** The hook declares no remove-liquidity callbacks and no returns-delta bits, so no
   setting, strategy, registry or price can block a withdrawal.
@@ -52,6 +55,7 @@ and a provider's exit is never blocked.
 | `Access0x1Intents` | 1,529 | Linked library: curators' signed ranges and nonces |
 | `Access0x1V4Lens` | 9,259 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign |
 | `ChainlinkReferencePrice` | 4,088 | The price source: one Chainlink feed per token (USD, or ETH then ETH/USD), sequencer check on rollups |
+| `WorldHumanRegistry` | 2,395 | Proven humans: World ID's Orb credential, one account per person, for pools that admit only humans |
 | `VolatilityStrategy` | 545 | The first strategy |
 | `StrategyRegistry` | 1,148 | A list of strategies kept by a Safe; removing one puts its pools in close-only |
 
@@ -81,8 +85,8 @@ forge test
 commits and checks every one, including the five nested libraries the build imports (solmate and permit2 among them). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 64 tests: 46 for the hook, 12 for the Chainlink price source and 6 for the fee and bound arithmetic
-(`CuratorMath`). Ten of them are fuzz tests, at 10,000 runs each. Among them: no swap moves the range, however far or
+There are 80 tests: 47 for the hook, 14 for the human registry, 12 for the Chainlink price source and 6 for the fee and
+bound arithmetic (`CuratorMath`). Twelve of them are fuzz tests, at 10,000 runs each. Among them: no swap moves the range, however far or
 long it pushes the pool, and Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero
 or failing price, swaps and exits go on while deposits, signed moves and checkpoints wait; whatever any feeds or a
 sequencer feed answer, by either route and with any token decimals, the price source never reverts and every price it
@@ -183,6 +187,42 @@ own feed just under $1).
 Most of these feeds update on a 0.5% move or once a day (a heartbeat of 86,400 seconds), so a pair's price can be
 almost a day old in a quiet market; on the Ethereum fork one answer was 86,241 seconds old. Give each pool a `maxAge`
 above its feeds' heartbeat, with a margin: at exactly the heartbeat, a late update makes the pool stale.
+
+## Proven humans (World ID)
+
+`WorldHumanRegistry` records that an account belongs to a unique person, from a World ID 4.0 Proof of Human: the
+credential a person gets by verifying at an Orb. It stores one thing per account, the time until which it counts, and
+nothing about the person.
+
+- **Only the Orb credential.** World's verifier takes the credential type as an input; the registry always asks for
+  Proof of Human (issuer schema 1). A selfie-based Proof of Presence, which does not prove uniqueness, is refused.
+- **A proof belongs to one account.** The proof's signal is the account, and the registry computes it itself. A proof
+  made for one account cannot be used for another, so anyone may submit it and copying it gains nothing.
+- **One person, one account at a time.** World gives a person the same nullifier for the same action, and the
+  registry uses each nullifier once. The action is yearly (`<action>-<year number>`, the year number being
+  `block.timestamp / 365 days`), and a proof counts until the end of its year or until the credential expires,
+  whichever is first. A person proves again each year.
+- **No owner and nothing to change.** The verifier is World's own upgradeable proxy, which World moves to new proof
+  versions; the registry stays as deployed.
+
+World's verifier exists on two chains, checked on chain 2026-11-03:
+
+| Chain | World ID 4.0 verifier | Uniswap v4 PoolManager |
+|---|---|---|
+| World Chain (480) | `0x00000000009E00F9FE82CfeeBB4556686da094d7` | `0xb1860D529182ac3BC1F51Fa2ABd56662b7D13f33` |
+| Arc (5042) | `0x304E14e4dC0508C0927e3b307a2C18422C07E394` | `0x8366a39CC670B4001A1121B8F6A443A643e40951` |
+
+Both answered the registry's exact call: a garbage proof is refused with `InvalidMerkleRoot()`. On World Chain, an
+action that is not reduced into the proof's field is refused earlier with `InvalidAction()`, and the registry's
+reduced action gets past that check. A pool that admits only humans therefore lives on World Chain or Arc. On Arc, USDC
+is the gas token, Chainlink's ETH/USD feed and its Data Streams verifier are deployed, and World ID is verified on the
+same chain as the pool.
+
+Tests cover each rule with a stand-in verifier that accepts a proof only for the exact inputs it was issued with. A
+proof for another account, a Proof of Presence, a replayed or second-account nullifier, last year's or next year's
+action, an expired credential, another credential id: each is refused. Each of eight rule-breaks in the registry was
+caught by a failing test. A hook test opens a pool gated on the registry, where an unproven LP is refused, a proven LP
+deposits and swaps are never asked.
 
 ## Licence
 
