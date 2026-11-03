@@ -20,11 +20,12 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
-import {ICredential} from "src/interfaces/ICredential.sol";
-import {IReferencePrice} from "src/interfaces/IReferencePrice.sol";
+import {ICredential} from "./interfaces/ICredential.sol";
+import {IReferencePrice} from "./interfaces/IReferencePrice.sol";
 import {CuratorMath} from "./CuratorMath.sol";
 import {Access0x1Compass} from "./Access0x1Compass.sol";
 import {Access0x1Intents} from "./Access0x1Intents.sol";
+import {ExactRead} from "./ExactRead.sol";
 
 /// @title Access0x1V4Hook
 /// @notice Curated liquidity inside the pool. Many LPs hold ERC-6909 shares of one range the hook owns. A curator steers
@@ -735,10 +736,10 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
 
     /// @dev A credential registry that reverts or answers badly counts as "no credential".
     function _credentialed(Rules storage r, address who) internal view returns (bool) {
-        (bool ok, bytes memory ret) = r.credential.staticcall{gas: CREDENTIAL_GAS}(
-            abi.encodeCall(ICredential.hasValidCredential, (who, r.credentialId))
+        (bool ok, bytes memory ret) = ExactRead.call(
+            r.credential, CREDENTIAL_GAS, abi.encodeCall(ICredential.hasValidCredential, (who, r.credentialId)), 32
         );
-        return ok && ret.length == 32 && abi.decode(ret, (bool));
+        return ok && abi.decode(ret, (uint256)) == 1;
     }
 
     function _refundEth() internal {

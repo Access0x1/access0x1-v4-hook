@@ -74,6 +74,25 @@ contract HugeStrategy {
     }
 }
 
+/// @dev Answers with 150,000 bytes: the most its gas cap can pay for, so the caller would pay to copy them.
+contract BlobStrategy {
+    fallback() external {
+        assembly {
+            return(0, 150000)
+        }
+    }
+}
+
+/// @dev A credential registry that answers 32 bytes that are not a clean bool.
+contract OddCredential {
+    fallback() external {
+        assembly {
+            mstore(0, 2)
+            return(0, 32)
+        }
+    }
+}
+
 /// @dev A one-owner smart wallet: ERC-1271 signatures by its owner key.
 contract MockSafe {
     address public immutable owner;
@@ -490,6 +509,37 @@ contract Access0x1V4HookTest is HookTestBase {
         PoolKey memory huge = _key(103);
         Access0x1V4Hook.State memory h = lens.state(hook, huge.toId());
         assertLe(int256(h.upper) - h.lower, 2 * 6000 + TICK_SPACING, "clamp failed");
+    }
+
+    /// @notice A strategy that answers with a huge blob is ignored, and the swap that asks it pays no more than the swap
+    ///         that asks one burning its whole gas cap: the hook copies only an answer of exactly the expected size.
+    function test_blobStrategyCostsTheSwapNothing() public {
+        uint256[2] memory used;
+        address[2] memory s = [address(new GasBurningStrategy()), address(new BlobStrategy())];
+        for (uint256 i; i < 2; i++) {
+            PoolKey memory k = _key(uint24(200 + i));
+            _open(k, _rules(curator), _bounds(s[i], address(0)));
+            vm.prank(alice);
+            hook.deposit(k, 1e21, type(uint256).max, type(uint256).max);
+            _nextBlock();
+            uint256 g = gasleft();
+            _swap(k, true, 1e15);
+            used[i] = g - gasleft();
+        }
+        assertLe(used[1], used[0], "the blob's copy was paid by the swapper");
+    }
+
+    /// @notice A credential registry that answers 32 bytes that are not 0 or 1 counts as "no credential": the deposit
+    ///         is refused with NotCredentialed, not a decoding revert.
+    function test_oddCredentialAnswerIsNo() public {
+        PoolKey memory k = _key(501);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.credential = address(new OddCredential());
+        r.credentialId = keccak256("LP");
+        _open(k, r, _bounds(address(strategy), address(0)));
+        vm.prank(alice);
+        vm.expectRevert(Access0x1V4Hook.NotCredentialed.selector);
+        hook.deposit(k, 1e21, type(uint256).max, type(uint256).max);
     }
 
     /// @notice A strategy whose code changes after the pool opened is ignored: the pool keeps its last good answer.

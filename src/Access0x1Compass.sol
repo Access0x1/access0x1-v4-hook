@@ -4,8 +4,9 @@ pragma solidity 0.8.30;
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {IReferencePrice} from "src/interfaces/IReferencePrice.sol";
+import {IReferencePrice} from "./interfaces/IReferencePrice.sol";
 import {CuratorMath} from "./CuratorMath.sol";
+import {ExactRead} from "./ExactRead.sol";
 import {IStrategy, IStrategyRegistry} from "./IStrategy.sol";
 
 /// @title Access0x1Compass
@@ -104,19 +105,14 @@ library Access0x1Compass {
         int24 centre = centreOf(b, s, ref);
         if (_closeOnly(b) || b.strategy == address(0)) return CuratorMath.usableTicks(s.spacing);
         if (b.strategy.codehash == s.strategyCodeHash) {
-            (bool ok, bytes memory ret) = b.strategy.staticcall{gas: STRATEGY_GAS}(
-                abi.encodeCall(IStrategy.range, (id, centre, s.slowTick, spot, s.vol, s.spacing))
-            );
-            if (ok && ret.length == 64) {
-                (uint256 w, int256 o) = abi.decode(ret, (uint256, int256));
-                if (w <= type(uint24).max && o >= type(int24).min && o <= type(int24).max) {
-                    // The range checks above make the narrowing casts exact.
-                    // forge-lint: disable-next-line(unsafe-typecast)
-                    s.goodWidth = CuratorMath.clamp(uint24(w), b.wMin, b.wMax);
-                    // forge-lint: disable-next-line(unsafe-typecast)
-                    s.goodOffset = CuratorMath.clampSigned(int24(o), b.oMax);
-                    s.hasGood = true;
-                }
+            (bool ok, uint256 w, int256 o) = _ask(s, b.strategy, id, centre, spot);
+            if (ok && w <= type(uint24).max && o >= type(int24).min && o <= type(int24).max) {
+                // The range checks above make the narrowing casts exact.
+                // forge-lint: disable-next-line(unsafe-typecast)
+                s.goodWidth = CuratorMath.clamp(uint24(w), b.wMin, b.wMax);
+                // forge-lint: disable-next-line(unsafe-typecast)
+                s.goodOffset = CuratorMath.clampSigned(int24(o), b.oMax);
+                s.hasGood = true;
             }
         }
         if (!s.hasGood) return CuratorMath.usableTicks(s.spacing);
@@ -128,10 +124,10 @@ library Access0x1Compass {
     function centreOf(Bounds storage b, Seen storage s, IReferencePrice ref) public view returns (int24) {
         int24 slow = s.slowTick;
         if (address(ref) == address(0)) return slow;
-        (bool ok, bytes memory ret) = address(ref).staticcall{gas: READ_GAS}(
-            abi.encodeCall(IReferencePrice.referencePrice, (s.currency0, s.currency1))
+        (bool ok, bytes memory ret) = ExactRead.call(
+            address(ref), READ_GAS, abi.encodeCall(IReferencePrice.referencePrice, (s.currency0, s.currency1)), 64
         );
-        if (!ok || ret.length != 64) return slow;
+        if (!ok) return slow;
         (uint256 p, uint256 at) = abi.decode(ret, (uint256, uint256));
         if (p < TickMath.MIN_SQRT_PRICE || p >= TickMath.MAX_SQRT_PRICE) return slow;
         if (at > block.timestamp || block.timestamp - at > b.refMaxAge) return slow;
@@ -159,10 +155,25 @@ library Access0x1Compass {
         return b.registry != address(0) && !_listed(b.registry, b.strategy);
     }
 
+    /// @dev A strategy's answer, read with its gas cap and only when it is exactly (uint256 width, int256 offset).
+    function _ask(Seen storage s, address strategy, PoolId id, int24 centre, int24 spot)
+        internal
+        view
+        returns (bool ok, uint256 w, int256 o)
+    {
+        bytes memory ret;
+        (ok, ret) = ExactRead.call(strategy, STRATEGY_GAS, _rangeCall(s, id, centre, spot), 64);
+        if (ok) (w, o) = abi.decode(ret, (uint256, int256));
+    }
+
+    function _rangeCall(Seen storage s, PoolId id, int24 centre, int24 spot) internal view returns (bytes memory) {
+        return abi.encodeCall(IStrategy.range, (id, centre, s.slowTick, spot, s.vol, s.spacing));
+    }
+
     /// @dev A registry that reverts or answers badly counts as "not listed": the pool takes no new money, exits stay open.
     function _listed(address registry, address strategy) internal view returns (bool) {
         (bool ok, bytes memory ret) =
-            registry.staticcall{gas: READ_GAS}(abi.encodeCall(IStrategyRegistry.isListed, (strategy)));
-        return ok && ret.length == 32 && abi.decode(ret, (bool));
+            ExactRead.call(registry, READ_GAS, abi.encodeCall(IStrategyRegistry.isListed, (strategy)), 32);
+        return ok && abi.decode(ret, (uint256)) == 1;
     }
 }

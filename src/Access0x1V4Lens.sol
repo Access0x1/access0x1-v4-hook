@@ -12,6 +12,7 @@ import {Access0x1V4Hook} from "./Access0x1V4Hook.sol";
 import {Access0x1Compass} from "./Access0x1Compass.sol";
 import {Access0x1Intents} from "./Access0x1Intents.sol";
 import {IStrategyRegistry} from "./IStrategy.sol";
+import {ExactRead} from "./ExactRead.sol";
 
 /// @title Access0x1V4Lens
 /// @notice Every read of Access0x1V4Hook in one place: a pool's rules, bounds and live state, the slow tick and
@@ -114,10 +115,10 @@ contract Access0x1V4Lens {
     function closeOnly(Access0x1V4Hook hook, PoolId id) external view returns (bool) {
         Access0x1Compass.Bounds memory b = bounds(hook, id);
         if (b.registry == address(0)) return false;
-        (bool ok, bytes memory ret) = b.registry.staticcall{gas: Access0x1Compass.READ_GAS}(
-            abi.encodeCall(IStrategyRegistry.isListed, (b.strategy))
+        (bool ok, bytes memory ret) = ExactRead.call(
+            b.registry, Access0x1Compass.READ_GAS, abi.encodeCall(IStrategyRegistry.isListed, (b.strategy)), 32
         );
-        return !(ok && ret.length == 32 && abi.decode(ret, (bool)));
+        return !(ok && abi.decode(ret, (uint256)) == 1);
     }
 
     /// @notice What: the nonce the pool's next signed intent must carry.
