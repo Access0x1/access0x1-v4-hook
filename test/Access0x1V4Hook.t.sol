@@ -648,6 +648,17 @@ contract Access0x1V4HookTest is HookTestBase {
         assertEq(lens.state(hook, k.toId()).lower, -1200, "ERC-1271 curator's intent ran");
     }
 
+    /// @notice A curator whose own address carries code (an EIP-7702 delegation, as on the public testnets, where the
+    ///         well-known development keys are delegated) still signs with its own key: a signature that recovers to the
+    ///         curator is accepted even when its delegate does not answer ERC-1271.
+    function test_intentFromDelegatedCurator() public {
+        _deposit(key, alice, 1e21);
+        vm.etch(curator, abi.encodePacked(hex"ef0100", address(new RevertingStrategy())));
+        uint256 deadline = block.timestamp + 1 hours;
+        hook.execute(key, -1200, 1260, deadline, _sign(curatorKey, id, -1200, 1260, 0, deadline));
+        assertEq(_state().lower, -1200, "delegated curator's own signature refused");
+    }
+
     // ── performance fee, vesting, capacity ───────────────────────────────────────────────────
 
     function test_noFeeWithoutGain() public {

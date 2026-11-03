@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.30;
 
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
 /// @title Access0x1Intents
-/// @notice A curator's signed range intent: EIP-712, with ERC-1271 for a Safe, one nonce per pool, a deadline.
+/// @notice A curator's signed range intent: EIP-712, signed by the curator's own key or approved by its contract
+///         (ERC-1271, for a Safe), one nonce per pool, a deadline.
 /// @dev A linked library, called by DELEGATECALL: `address(this)` is the hook, so a curator signs for the hook's own
 ///      address on this chain, and the nonces live in the hook's storage. The hook still holds the range to the pool's
 ///      bounds after the signature passes: a valid signature on an out-of-bounds range reverts there.
@@ -35,7 +37,13 @@ library Access0x1Intents {
         if (block.timestamp > deadline) revert IntentExpired();
         uint256 nonce = nonces[id]++;
         bytes32 d = digest(address(this), id, tickLower, tickUpper, nonce, deadline);
-        if (!SignatureChecker.isValidSignatureNow(curator, d, sig)) revert BadSignature();
+        // The curator's own key is accepted first, even when the curator's address carries code: an EIP-7702 account
+        // is still controlled by its key, and its delegate need not answer ERC-1271. A contract curator (a Safe) has no
+        // key, so the recovered signer never matches and its own ERC-1271 answer decides.
+        (address signer, ECDSA.RecoverError err,) = ECDSA.tryRecover(d, sig);
+        if (!(err == ECDSA.RecoverError.NoError && signer == curator)) {
+            if (!SignatureChecker.isValidERC1271SignatureNow(curator, d, sig)) revert BadSignature();
+        }
         emit IntentExecuted(id, curator, nonce, tickLower, tickUpper);
     }
 
