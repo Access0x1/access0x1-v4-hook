@@ -77,6 +77,16 @@ returns 150,000 bytes cannot hurt a swap; a credential registry that answers 2 i
 oversized deposit reverts instead of being cut short; a signed range from a Safe curator and from a curator whose
 address carries an EIP-7702 delegation; a wrong key, a wrong chain, an expired or replayed signature are refused.
 
+Five invariants run over 256 random sequences of 50 calls each (deposits, withdrawals, swaps both ways, new blocks,
+checkpoints and curator-signed ranges), checked after every call:
+
+- every share is accounted for: the LPs', the locked minimum, the curator's and the unvested add up to the supply;
+- the hook's claims on the PoolManager equal the idle amounts it records, and it holds no loose tokens;
+- the range is on the tick grid, inside the usable ticks, and its width inside the pool's bounds;
+- no swap reverts, except when the price already sits at the protocol's edge in that direction (the PoolManager's own
+  refusal, which any v4 pool gives once one side is empty), and no holder's withdrawal ever reverts;
+- from any state reached, every holder can withdraw all their shares at once.
+
 ## Run it on a local fork
 
 Start a fork of Unichain Sepolia, where the official PoolManager is deployed:

@@ -46,6 +46,11 @@ int_types       = "long"
 [fuzz]
 runs = 10000
 
+# 256 random sequences of 50 calls each; every property is checked after every call.
+[invariant]
+runs = 256
+depth = 50
+
 # Keyless public endpoints only; a keyed endpoint is given on the command line, never written here.
 [rpc_endpoints]
 unichain-sepolia = "https://sepolia.unichain.org"
