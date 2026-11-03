@@ -1,0 +1,791 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.30;
+
+import {HookTestBase} from "test/utils/HookTestBase.sol";
+import {SettableCredential} from "test/utils/SettableCredential.sol";
+import {IReferencePrice} from "src/interfaces/IReferencePrice.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
+import {Access0x1Compass} from "src/Access0x1Compass.sol";
+import {Access0x1Intents} from "src/Access0x1Intents.sol";
+import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
+import {CuratorMath} from "src/CuratorMath.sol";
+import {StrategyRegistry} from "src/StrategyRegistry.sol";
+import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
+import {PoolId as PId} from "@uniswap/v4-core/src/types/PoolId.sol";
+
+// ── test doubles ─────────────────────────────────────────────────────────────────────────────
+
+contract MockReference is IReferencePrice {
+    uint160 public sqrtP;
+    uint256 public at;
+
+    function set(uint160 p, uint256 t) external {
+        sqrtP = p;
+        at = t;
+    }
+
+    function referencePrice(Currency, Currency) external view returns (uint160, uint256) {
+        return (sqrtP, at);
+    }
+}
+
+contract RevertingStrategy {
+    function range(PId, int24, int24, int24, uint24, int24) external pure returns (uint24, int24) {
+        revert("no");
+    }
+}
+
+contract GasBurningStrategy {
+    function range(PId, int24, int24, int24, uint24, int24) external pure returns (uint24, int24) {
+        uint256 i;
+        while (true) {
+            i++;
+        }
+        return (0, 0);
+    }
+}
+
+contract GarbageStrategy {
+    /// @dev A width far past uint24 and a short answer, by turns.
+    fallback() external {
+        assembly {
+            mstore(0, not(0))
+            return(0, 32)
+        }
+    }
+}
+
+contract HugeStrategy {
+    function range(PId, int24, int24, int24, uint24, int24) external pure returns (uint24, int24) {
+        return (type(uint24).max, type(int24).max);
+    }
+}
+
+/// @dev A one-owner smart wallet: ERC-1271 signatures by its owner key.
+contract MockSafe {
+    address public immutable owner;
+
+    constructor(address owner_) {
+        owner = owner_;
+    }
+
+    function isValidSignature(bytes32 hash, bytes calldata sig) external view returns (bytes4) {
+        return ECDSA.recover(hash, sig) == owner ? bytes4(0x1626ba7e) : bytes4(0xffffffff);
+    }
+}
+
+/// @notice Access0x1V4Hook end to end on the official PoolManager: permissions, LP shares, the rule re-centre, signed
+///         intents, the performance fee, capacity, close-only, the credential gate, migration and native ETH.
+contract Access0x1V4HookTest is HookTestBase {
+    using PoolIdLibrary for PoolKey;
+    using StateLibrary for IPoolManager;
+
+    uint160 internal constant FLAGS = 0x2880;
+    uint256 internal constant SHARES = 1e18;
+    uint256 internal constant FUNDS = 1e30;
+
+    Access0x1V4Hook internal hook;
+    Access0x1V4Lens internal lens;
+    MockReference internal ref;
+    VolatilityStrategy internal strategy;
+    PoolKey internal key;
+    PoolId internal id;
+
+    address internal curator;
+    uint256 internal curatorKey;
+    address internal alice = makeAddr("alice");
+    address internal bob = makeAddr("bob");
+
+    function setUp() public {
+        _deployV4();
+        (curator, curatorKey) = makeAddrAndKey("curator");
+        ref = new MockReference();
+        _place(_initcode(), _flagAddress(FLAGS | (uint160(1) << 20)));
+        hook = Access0x1V4Hook(payable(_flagAddress(FLAGS | (uint160(1) << 20))));
+        lens = new Access0x1V4Lens();
+        strategy = new VolatilityStrategy(600, 2);
+
+        key = _key(FEE);
+        id = key.toId();
+        _open(key, _rules(curator), _bounds(address(strategy), address(0)));
+        _fund(alice);
+        _fund(bob);
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────────────────────────
+
+    function _initcode() internal view returns (bytes memory) {
+        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
+    }
+
+    function _key(uint24 fee) internal view returns (PoolKey memory) {
+        return PoolKey({
+            currency0: currency0,
+            currency1: currency1,
+            fee: fee,
+            tickSpacing: TICK_SPACING,
+            hooks: IHooks(address(hook))
+        });
+    }
+
+    function _rules(address who) internal pure returns (Access0x1V4Hook.Rules memory r) {
+        r.curator = who;
+        r.minMove = 60;
+        r.feeBps = 1000;
+        r.vestPeriod = 7 days;
+        r.capStart = 1e36;
+        r.capMax = 1e36;
+    }
+
+    function _bounds(address strat, address registry) internal pure returns (Access0x1Compass.Bounds memory b) {
+        b.strategy = strat;
+        b.registry = registry;
+        b.wMin = 600;
+        b.wMax = 6000;
+        b.oMax = 300;
+        b.maxRefGap = 600;
+        b.refMaxAge = 1 hours;
+    }
+
+    function _open(PoolKey memory k, Access0x1V4Hook.Rules memory r, Access0x1Compass.Bounds memory b) internal {
+        vm.prank(r.curator);
+        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+    }
+
+    function _token(Currency c) internal pure returns (MockERC20) {
+        return MockERC20(Currency.unwrap(c));
+    }
+
+    function _fund(address who) internal {
+        _token(currency0).mint(who, FUNDS);
+        _token(currency1).mint(who, FUNDS);
+        vm.startPrank(who);
+        _token(currency0).approve(address(hook), type(uint256).max);
+        _token(currency1).approve(address(hook), type(uint256).max);
+        vm.stopPrank();
+    }
+
+    function _deposit(PoolKey memory k, address who, uint256 shares) internal returns (uint256 a0, uint256 a1) {
+        vm.prank(who);
+        (a0, a1) = hook.deposit(k, shares, type(uint256).max, type(uint256).max);
+    }
+
+    function _withdraw(PoolKey memory k, address who, uint256 shares) internal returns (uint256 a0, uint256 a1) {
+        vm.prank(who);
+        (a0, a1) = hook.withdraw(k, shares, 0, 0, who);
+    }
+
+    function _sid(PoolKey memory k) internal pure returns (uint256) {
+        return uint256(PoolId.unwrap(k.toId()));
+    }
+
+    function _state() internal view returns (Access0x1V4Hook.State memory) {
+        return lens.state(hook, id);
+    }
+
+    function _nextBlock() internal {
+        vm.roll(block.number + 1);
+        vm.warp(block.timestamp + 12);
+    }
+
+    function _sign(uint256 pk, PoolId pid, int24 lower, int24 upper, uint256 nonce, uint256 deadline)
+        internal
+        view
+        returns (bytes memory)
+    {
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, lens.digest(hook, pid, lower, upper, nonce, deadline));
+        return abi.encodePacked(r, s, v);
+    }
+
+    function _wrapped(bytes4 callback, bytes memory reason) internal view returns (bytes memory) {
+        return abi.encodeWithSelector(
+            CustomRevert.WrappedError.selector,
+            address(hook),
+            callback,
+            reason,
+            abi.encodeWithSelector(Hooks.HookCallFailed.selector)
+        );
+    }
+
+    /// @dev Round trips that leave the price where it was and the range's fees behind.
+    function _churn(uint256 n, uint256 amount) internal {
+        for (uint256 i; i < n; i++) {
+            _swap(key, true, amount);
+            _swap(key, false, amount);
+        }
+    }
+
+    // ── permissions ↔ address ────────────────────────────────────────────────────────────────
+
+    function test_permissions_matchAddress() public view {
+        assertEq(FLAGS, Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG);
+        assertEq(uint160(address(hook)) & Hooks.ALL_HOOK_MASK, FLAGS, "address bits");
+        assertEq(_maskOf(hook.getHookPermissions()), FLAGS, "declared mask");
+    }
+
+    /// @dev Sabotage of the test above: the same code at an address with any other mask does not deploy.
+    function test_sabotage_wrongMasksDoNotDeploy() public {
+        uint160[6] memory wrong = [
+            FLAGS & ~Hooks.BEFORE_SWAP_FLAG,
+            FLAGS & ~Hooks.BEFORE_ADD_LIQUIDITY_FLAG,
+            FLAGS & ~Hooks.BEFORE_INITIALIZE_FLAG,
+            FLAGS | Hooks.AFTER_SWAP_FLAG,
+            FLAGS | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG,
+            0x2840 // before-swap moved to after-add: the mask the spec says to mine as the sabotage
+        ];
+        for (uint256 i; i < wrong.length; i++) {
+            (bool ok,) = _tryPlace(_initcode(), _flagAddress(wrong[i] | (uint160(0x70 + i) << 20)));
+            assertFalse(ok, "deployed at a wrong mask");
+        }
+    }
+
+    /// @notice Arrakis's UniV4 module refuses a hook with after-add, before-remove or after-remove; none is declared, and
+    ///         no remove callback means nothing the hook does can stand between an LP and an exit.
+    function test_noRemoveOrAfterAddCallbacks() public view {
+        Hooks.Permissions memory p = hook.getHookPermissions();
+        assertFalse(p.beforeRemoveLiquidity || p.afterRemoveLiquidity || p.afterAddLiquidity, "Arrakis refuses these");
+        assertFalse(p.beforeSwapReturnDelta || p.afterSwapReturnDelta, "no return delta");
+        assertFalse(p.afterAddLiquidityReturnDelta || p.afterRemoveLiquidityReturnDelta, "no return delta");
+        assertFalse(p.afterInitialize || p.afterSwap || p.beforeDonate || p.afterDonate);
+    }
+
+    /// @notice The seven undeclared callbacks are not on the contract at all: calling one reverts, even from the
+    ///         PoolManager.
+    function test_undeclaredCallbacksDoNotExist() public {
+        bytes4[7] memory missing = [
+            IHooks.afterInitialize.selector,
+            IHooks.afterAddLiquidity.selector,
+            IHooks.beforeRemoveLiquidity.selector,
+            IHooks.afterRemoveLiquidity.selector,
+            IHooks.afterSwap.selector,
+            IHooks.beforeDonate.selector,
+            IHooks.afterDonate.selector
+        ];
+        for (uint256 i; i < missing.length; i++) {
+            vm.prank(address(manager));
+            (bool ok,) = address(hook).call(abi.encodeWithSelector(missing[i]));
+            assertFalse(ok, "undeclared callback answered");
+        }
+    }
+
+    function test_callbacksOnlyFromPoolManager() public {
+        vm.expectRevert(Access0x1V4Hook.NotPoolManager.selector);
+        hook.beforeInitialize(address(hook), key, 0);
+    }
+
+    // ── opening a pool ───────────────────────────────────────────────────────────────────────
+
+    function test_onlyTheHookInitializes() public {
+        PoolKey memory k = _key(500);
+        vm.expectRevert(
+            _wrapped(IHooks.beforeInitialize.selector, abi.encodeWithSelector(Access0x1V4Hook.NotInitializer.selector))
+        );
+        manager.initialize(k, TickMath.getSqrtPriceAtTick(0));
+    }
+
+    function test_openPool_refusesOthersAndBadRules() public {
+        PoolKey memory k = _key(500);
+        Access0x1Compass.Bounds memory b = _bounds(address(strategy), address(0));
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+
+        vm.prank(bob);
+        vm.expectRevert(Access0x1V4Hook.NotCurator.selector);
+        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+
+        r.feeBps = 2001;
+        vm.prank(curator);
+        vm.expectRevert(Access0x1V4Hook.BadRules.selector);
+        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+
+        r = _rules(curator);
+        b.oMax = b.wMin; // the range could leave the centre
+        vm.prank(curator);
+        vm.expectRevert(Access0x1Compass.BadBounds.selector);
+        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+
+        b = _bounds(address(strategy), address(0));
+        b.wMin = 610; // off the tick grid
+        vm.prank(curator);
+        vm.expectRevert(Access0x1Compass.BadBounds.selector);
+        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, b);
+
+        k.fee = LPFeeLibrary.DYNAMIC_FEE_FLAG;
+        vm.prank(curator);
+        vm.expectRevert(Access0x1V4Hook.DynamicFeeNotSupported.selector);
+        hook.openPool(k, TickMath.getSqrtPriceAtTick(0), r, _bounds(address(strategy), address(0)));
+    }
+
+    function test_openPool_placesFirstRangeAroundCentre() public view {
+        Access0x1V4Hook.State memory s = _state();
+        // width 600 + 2 * vol 0 = 600 ticks each side, on the grid, around tick 0.
+        assertEq(s.lower, -600);
+        assertEq(s.upper, 660);
+        assertEq(lens.rules(hook, id).curator, curator, "lens reads the curator");
+        assertEq(lens.rules(hook, id).curator, curator);
+    }
+
+    // ── deposits and withdrawals ─────────────────────────────────────────────────────────────
+
+    function test_firstDepositLocksMinShares() public {
+        vm.expectRevert(Access0x1V4Hook.TooFewShares.selector);
+        _deposit(key, alice, 1000);
+        _deposit(key, alice, SHARES);
+        assertEq(hook.balanceOf(address(0xdead), _sid(key)), 1000, "locked shares");
+        assertEq(hook.balanceOf(alice, _sid(key)), SHARES - 1000);
+        assertEq(lens.liquidity(hook, id), SHARES, "first deposit sets one share = one unit of liquidity");
+    }
+
+    function test_depositWithdraw_roundTripNeverPaysMore() public {
+        _deposit(key, alice, SHARES);
+        (uint256 p0, uint256 p1) = _deposit(key, bob, SHARES);
+        (uint256 o0, uint256 o1) = _withdraw(key, bob, SHARES);
+        assertLe(o0, p0, "got back more token0 than paid");
+        assertLe(o1, p1, "got back more token1 than paid");
+        assertApproxEqAbs(o0, p0, 2, "lost more than rounding");
+        assertApproxEqAbs(o1, p1, 2, "lost more than rounding");
+        assertEq(hook.balanceOf(bob, _sid(key)), 0);
+    }
+
+    function testFuzz_depositWithdraw(uint256 first, uint256 second) public {
+        first = bound(first, 1001, 1e24);
+        second = bound(second, 1, 1e24);
+        _deposit(key, alice, first);
+        (uint256 p0, uint256 p1) = _deposit(key, bob, second);
+        (uint256 o0, uint256 o1) = _withdraw(key, bob, second);
+        assertLe(o0, p0, "token0 out > in");
+        assertLe(o1, p1, "token1 out > in");
+    }
+
+    /// @notice Bunni's loss: many tiny withdrawals must not take out more than one withdrawal of the same shares.
+    function testFuzz_manyTinyWithdrawalsNoBetterThanOne(uint256 shares, uint8 parts) public {
+        shares = bound(shares, 1e6, 1e22);
+        parts = uint8(bound(parts, 2, 40));
+        _deposit(key, alice, 1e20);
+        _deposit(key, bob, shares);
+        _churn(3, 1e17);
+
+        uint256 snap = vm.snapshotState();
+        (uint256 one0, uint256 one1) = _withdraw(key, bob, shares);
+        vm.revertToState(snap);
+
+        uint256 sum0;
+        uint256 sum1;
+        uint256 left = shares;
+        for (uint256 i; i < parts; i++) {
+            uint256 part = i == parts - 1 ? left : shares / parts;
+            left -= part;
+            (uint256 a0, uint256 a1) = _withdraw(key, bob, part);
+            sum0 += a0;
+            sum1 += a1;
+        }
+        assertLe(sum0, one0, "split withdrawal took more token0");
+        assertLe(sum1, one1, "split withdrawal took more token1");
+    }
+
+    function test_withdrawSlippageAndOthersShares() public {
+        _deposit(key, alice, SHARES);
+        vm.prank(bob);
+        vm.expectRevert(); // ERC6909InsufficientBalance
+        hook.withdraw(key, 1, 0, 0, bob);
+        vm.prank(alice);
+        vm.expectRevert(Access0x1V4Hook.Slippage.selector);
+        hook.withdraw(key, SHARES / 2, type(uint256).max, 0, alice);
+    }
+
+    function test_depositSlippage() public {
+        _deposit(key, alice, SHARES);
+        vm.prank(bob);
+        vm.expectRevert(Access0x1V4Hook.Slippage.selector);
+        hook.deposit(key, SHARES, 1, 1);
+    }
+
+    function test_unknownPoolRefused() public {
+        PoolKey memory k = _key(500);
+        vm.prank(alice);
+        vm.expectRevert(Access0x1V4Hook.UnknownPool.selector);
+        hook.deposit(k, SHARES, type(uint256).max, type(uint256).max);
+    }
+
+    // ── the rule re-centre ───────────────────────────────────────────────────────────────────
+
+    /// @notice One block's push moves the centre only an eighth of the way: no single swap can drag the range.
+    function test_onePushMovesCentreAnEighth() public {
+        _deposit(key, alice, 1e21);
+        // Outside full-range depth, so the push lands at a real tick past the hook's range.
+        (int24 lo, int24 hi) = CuratorMath.usableTicks(TICK_SPACING);
+        liquidityRouter.modifyLiquidity(
+            key, ModifyLiquidityParams({tickLower: lo, tickUpper: hi, liquidityDelta: 1e20, salt: 0}), ""
+        );
+        _nextBlock();
+        _swap(key, true, 5e19); // a large push down
+        (, int24 pushed,,) = manager.getSlot0(id);
+        assertLt(pushed, -600, "the push left the range");
+        _nextBlock();
+        _swap(key, false, 1); // the next block's first swap observes the settled tick
+        assertEq(lens.slowTick(hook, id), pushed / 8, "slow tick moved more than an eighth");
+        Access0x1V4Hook.State memory s = _state();
+        assertLe(s.lower, lens.slowTick(hook, id));
+        assertGt(s.upper, lens.slowTick(hook, id));
+        assertGt(s.lower, pushed, "the range followed the spot price");
+        assertEq(s.moves, 1, "re-centred once");
+    }
+
+    function test_recentreAtMostOncePerBlock() public {
+        _deposit(key, alice, 1e21);
+        _nextBlock();
+        _swap(key, true, 3e19);
+        _nextBlock();
+        _swap(key, false, 1);
+        _swap(key, true, 3e19);
+        _swap(key, false, 3e19);
+        assertEq(_state().moves, 1, "more than one move in a block");
+        assertEq(_state().lastMoved, block.number);
+    }
+
+    function test_smallDriftDoesNotMove() public {
+        _deposit(key, alice, 1e21);
+        _nextBlock();
+        _swap(key, true, 1e15);
+        _nextBlock();
+        _swap(key, false, 1e15);
+        assertEq(_state().moves, 0, "moved for less than minMove");
+    }
+
+    /// @notice A strategy that reverts, burns all its gas, answers garbage or out of range never stops a swap.
+    function test_hostileStrategiesNeverBlockSwaps() public {
+        address[4] memory bad = [
+            address(new RevertingStrategy()),
+            address(new GasBurningStrategy()),
+            address(new GarbageStrategy()),
+            address(new HugeStrategy())
+        ];
+        for (uint256 i; i < bad.length; i++) {
+            PoolKey memory k = _key(uint24(100 + i));
+            _open(k, _rules(curator), _bounds(bad[i], address(0)));
+            vm.prank(alice);
+            hook.deposit(k, 1e21, type(uint256).max, type(uint256).max);
+            for (uint256 b; b < 3; b++) {
+                _nextBlock();
+                _swap(k, b % 2 == 0, 1e19);
+            }
+            Access0x1V4Hook.State memory s = lens.state(hook, k.toId());
+            int24 c = lens.slowTick(hook, k.toId());
+            assertLe(s.lower, c, "range left the centre");
+            assertGt(s.upper, c, "range left the centre");
+        }
+        // The huge answer is clamped to the bounds: width wMax, offset oMax.
+        PoolKey memory huge = _key(103);
+        Access0x1V4Hook.State memory h = lens.state(hook, huge.toId());
+        assertLe(int256(h.upper) - h.lower, 2 * 6000 + TICK_SPACING, "clamp failed");
+    }
+
+    /// @notice A strategy whose code changes after the pool opened is ignored: the pool keeps its last good answer.
+    function test_strategyCodeChangeIgnored() public {
+        _deposit(key, alice, 1e21);
+        vm.etch(address(strategy), address(new HugeStrategy()).code);
+        _nextBlock();
+        _swap(key, true, 3e19);
+        _nextBlock();
+        _swap(key, false, 1);
+        Access0x1V4Hook.State memory s = _state();
+        assertLe(int256(s.upper) - s.lower, 2 * 600 + TICK_SPACING, "the changed code was obeyed");
+    }
+
+    function test_recentreOnlyBySelf() public {
+        vm.expectRevert(Access0x1V4Hook.NotSelf.selector);
+        hook.recentre(key);
+    }
+
+    // ── reference price ──────────────────────────────────────────────────────────────────────
+
+    /// @dev The range the next block's first swap places, with the reference set to `tick` at `at`.
+    function _rangeWithReference(int24 tick, uint256 at) internal returns (int24 lower, int24 upper) {
+        uint256 snap = vm.snapshotState();
+        ref.set(TickMath.getSqrtPriceAtTick(tick), at);
+        _swap(key, true, 1);
+        Access0x1V4Hook.State memory s = _state();
+        (lower, upper) = (s.lower, s.upper);
+        vm.revertToState(snap);
+    }
+
+    function test_referenceUsedOnlyWhenLiveAndClose() public {
+        vm.warp(1_800_000_000); // a real clock, so "an hour ago" exists
+        _deposit(key, alice, 1e21);
+        _nextBlock();
+        (int24 lower,) = _rangeWithReference(300, block.timestamp);
+        assertEq(lower, -300, "a live, close reference is the centre");
+        (lower,) = _rangeWithReference(3000, block.timestamp);
+        assertEq(lower, -600, "a reference far from the slow tick is ignored");
+        (lower,) = _rangeWithReference(300, block.timestamp - 1 hours - 1);
+        assertEq(lower, -600, "a stale reference is ignored");
+        (lower,) = _rangeWithReference(300, block.timestamp + 1);
+        assertEq(lower, -600, "a future reference is ignored");
+    }
+
+    // ── signed intents ───────────────────────────────────────────────────────────────────────
+
+    function test_intentMovesRangeInsideBounds() public {
+        _deposit(key, alice, 1e21);
+        uint256 deadline = block.timestamp + 1 hours;
+        hook.execute(key, -1200, 1260, deadline, _sign(curatorKey, id, -1200, 1260, 0, deadline));
+        Access0x1V4Hook.State memory s = _state();
+        assertEq(s.lower, -1200);
+        assertEq(s.upper, 1260);
+        assertEq(s.intentMoves, 1);
+        assertGt(lens.liquidity(hook, id), 0, "liquidity re-placed");
+        assertEq(lens.nonce(hook, id), 1);
+    }
+
+    function test_intentRefusals() public {
+        _deposit(key, alice, 1e21);
+        uint256 deadline = block.timestamp + 1 hours;
+        (, uint256 otherKey) = makeAddrAndKey("other");
+        // Signatures are made first: vm.expectRevert applies to the next call, and signing calls lens.digest.
+        bytes memory byOther = _sign(otherKey, id, -1200, 1260, 0, deadline);
+        bytes memory expired = _sign(curatorKey, id, -1200, 1260, 0, block.timestamp - 1);
+        bytes memory tooWide = _sign(curatorKey, id, -6600, 6660, 0, deadline);
+        bytes memory beside = _sign(curatorKey, id, 60, 1260, 0, deadline);
+        bytes memory good = _sign(curatorKey, id, -1200, 1260, 0, deadline);
+        bytes memory second = _sign(curatorKey, id, -1800, 1860, 1, deadline);
+
+        vm.expectRevert(Access0x1Intents.BadSignature.selector);
+        hook.execute(key, -1200, 1260, deadline, byOther);
+        vm.expectRevert(Access0x1Intents.IntentExpired.selector);
+        hook.execute(key, -1200, 1260, block.timestamp - 1, expired);
+        vm.expectRevert(Access0x1V4Hook.OutOfBounds.selector);
+        hook.execute(key, -6600, 6660, deadline, tooWide);
+        vm.expectRevert(Access0x1V4Hook.OutOfBounds.selector);
+        hook.execute(key, 60, 1260, deadline, beside);
+
+        hook.execute(key, -1200, 1260, deadline, good);
+        vm.expectRevert(Access0x1Intents.BadSignature.selector); // replay: the nonce moved on
+        hook.execute(key, -1200, 1260, deadline, good);
+        vm.expectRevert(Access0x1V4Hook.AlreadyMovedThisBlock.selector);
+        hook.execute(key, -1800, 1860, deadline, second);
+    }
+
+    /// @notice A signature for one chain does not run on another (the EIP-712 domain carries the chain id).
+    function test_intentWrongChainRefused() public {
+        _deposit(key, alice, 1e21);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _sign(curatorKey, id, -1200, 1260, 0, deadline);
+        vm.chainId(1301);
+        vm.expectRevert(Access0x1Intents.BadSignature.selector);
+        hook.execute(key, -1200, 1260, deadline, sig);
+    }
+
+    function test_intentFromSafeCurator() public {
+        (address owner, uint256 ownerKey) = makeAddrAndKey("safeOwner");
+        MockSafe safe = new MockSafe(owner);
+        PoolKey memory k = _key(500);
+        _open(k, _rules(address(safe)), _bounds(address(strategy), address(0)));
+        _deposit(k, alice, 1e21);
+        uint256 deadline = block.timestamp + 1 hours;
+        hook.execute(k, -1200, 1260, deadline, _sign(ownerKey, k.toId(), -1200, 1260, 0, deadline));
+        assertEq(lens.state(hook, k.toId()).lower, -1200, "ERC-1271 curator's intent ran");
+    }
+
+    // ── performance fee, vesting, capacity ───────────────────────────────────────────────────
+
+    function test_noFeeWithoutGain() public {
+        _deposit(key, alice, 1e21);
+        hook.checkpoint(key);
+        hook.checkpoint(key);
+        assertEq(_state().unvested, 0, "fee with no gain");
+        assertEq(hook.balanceOf(curator, _sid(key)), 0);
+    }
+
+    function test_feeOnGainVestsToCurator() public {
+        _deposit(key, alice, 1e21);
+        hook.checkpoint(key); // sets the high-water mark
+        uint256 hwm = _state().hwm;
+        _churn(20, 1e19);
+        hook.checkpoint(key);
+        Access0x1V4Hook.State memory s = _state();
+        assertGt(s.fees0 + s.fees1, 0, "no fees earned");
+        assertGt(s.hwm, hwm, "the mark did not rise");
+        assertGt(s.unvested, 0, "no fee minted");
+        assertEq(hook.balanceOf(address(hook), _sid(key)), s.unvested, "unvested shares held by the hook");
+
+        vm.warp(block.timestamp + 7 days);
+        hook.checkpoint(key);
+        assertEq(_state().unvested, 0, "not fully vested");
+        assertEq(hook.balanceOf(curator, _sid(key)), s.unvested, "curator did not get the vested fee");
+    }
+
+    function test_capacityGrowsOnlyWithFees() public {
+        PoolKey memory k = _key(500);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.capStart = 1e17;
+        r.capMax = 1e30;
+        _open(k, r, _bounds(address(strategy), address(0)));
+        vm.prank(alice);
+        vm.expectRevert(); // CapacityReached(value, cap)
+        hook.deposit(k, 1e21, type(uint256).max, type(uint256).max);
+        _deposit(k, alice, 1e18);
+        (uint256 v, uint256 cap) = lens.valueAndCap(hook, k.toId());
+        assertLe(v, cap);
+        assertEq(cap, 1e17, "capacity grew without fees");
+    }
+
+    // ── close-only, registry, credential ─────────────────────────────────────────────────────
+
+    function test_delistedStrategyClosesPoolButExitsStayOpen() public {
+        address safe = makeAddr("registrySafe");
+        StrategyRegistry registry = new StrategyRegistry(safe);
+        vm.prank(safe);
+        registry.queue(address(strategy), true);
+        vm.expectRevert();
+        registry.execute(address(strategy)); // TooEarly
+        vm.warp(block.timestamp + 48 hours);
+        registry.execute(address(strategy));
+
+        PoolKey memory k = _key(500);
+        _open(k, _rules(curator), _bounds(address(strategy), address(registry)));
+        _deposit(k, alice, 1e21);
+
+        vm.prank(safe);
+        registry.queue(address(strategy), false);
+        vm.warp(block.timestamp + 48 hours);
+        registry.execute(address(strategy));
+
+        assertTrue(lens.closeOnly(hook, k.toId()));
+        vm.prank(bob);
+        vm.expectRevert(Access0x1V4Hook.CloseOnly.selector);
+        hook.deposit(k, 1e18, type(uint256).max, type(uint256).max);
+
+        _nextBlock();
+        _swap(k, true, 1e15); // the rule falls back to full range
+        (int24 lo, int24 hi) = CuratorMath.usableTicks(TICK_SPACING);
+        assertEq(lens.state(hook, k.toId()).lower, lo);
+        assertEq(lens.state(hook, k.toId()).upper, hi);
+
+        (uint256 o0, uint256 o1) = _withdraw(k, alice, hook.balanceOf(alice, _sid(k)));
+        assertGt(o0 + o1, 0, "exit blocked in close-only");
+    }
+
+    function test_unlistedStrategyCannotOpen() public {
+        StrategyRegistry registry = new StrategyRegistry(makeAddr("registrySafe"));
+        vm.prank(curator);
+        vm.expectRevert(Access0x1Compass.StrategyNotListed.selector);
+        hook.openPool(
+            _key(500), TickMath.getSqrtPriceAtTick(0), _rules(curator), _bounds(address(strategy), address(registry))
+        );
+    }
+
+    function test_credentialGatesLpsNotSwaps() public {
+        SettableCredential cred = new SettableCredential();
+        PoolKey memory k = _key(500);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.credential = address(cred);
+        r.credentialId = keccak256("LP");
+        _open(k, r, _bounds(address(strategy), address(0)));
+
+        vm.prank(alice);
+        vm.expectRevert(Access0x1V4Hook.NotCredentialed.selector);
+        hook.deposit(k, 1e21, type(uint256).max, type(uint256).max);
+
+        cred.set(alice, keccak256("LP"), true);
+        _deposit(k, alice, 1e21);
+
+        // Outside liquidity obeys the same gate.
+        vm.expectRevert(
+            _wrapped(
+                IHooks.beforeAddLiquidity.selector, abi.encodeWithSelector(Access0x1V4Hook.NotCredentialed.selector)
+            )
+        );
+        liquidityRouter.modifyLiquidity(
+            k, ModifyLiquidityParams({tickLower: -600, tickUpper: 600, liquidityDelta: 1e18, salt: 0}), ""
+        );
+
+        _nextBlock();
+        _swap(k, true, 1e15); // swappers are never gated
+    }
+
+    // ── migration ────────────────────────────────────────────────────────────────────────────
+
+    function test_migrateMovesSharesInOneCall() public {
+        PoolKey memory k = _key(500);
+        _open(k, _rules(makeAddr("curator2")), _bounds(address(strategy), address(0)));
+        _deposit(k, bob, 1e21);
+        _deposit(key, alice, 1e21);
+
+        uint256 mine = hook.balanceOf(alice, _sid(key));
+        uint256 b0 = _token(currency0).balanceOf(alice);
+        uint256 b1 = _token(currency1).balanceOf(alice);
+        vm.prank(alice);
+        uint256 out = hook.migrate(key, k, mine, 1);
+        assertEq(hook.balanceOf(alice, _sid(key)), 0, "old shares left");
+        assertEq(hook.balanceOf(alice, _sid(k)), out, "new shares");
+        assertApproxEqRel(out, mine, 1e15, "lost value on the way");
+        // Only rounding comes back to the wallet.
+        assertLe(_token(currency0).balanceOf(alice) - b0, 1e16);
+        assertLe(_token(currency1).balanceOf(alice) - b1, 1e16);
+    }
+
+    function test_migrateRefusesOtherPair() public {
+        PoolKey memory k = _key(500);
+        k.currency1 = Currency.wrap(address(0xbeef));
+        vm.prank(alice);
+        vm.expectRevert(Access0x1V4Hook.NotSamePair.selector);
+        hook.migrate(key, k, 1, 1);
+    }
+
+    // ── native ETH ───────────────────────────────────────────────────────────────────────────
+
+    function test_nativeDepositRefundsAndWithdraws() public {
+        PoolKey memory k = PoolKey({
+            currency0: Currency.wrap(address(0)),
+            currency1: currency1,
+            fee: FEE,
+            tickSpacing: TICK_SPACING,
+            hooks: IHooks(address(hook))
+        });
+        _open(k, _rules(curator), _bounds(address(strategy), address(0)));
+        vm.deal(alice, 10 ether);
+        vm.prank(alice);
+        (uint256 a0,) = hook.deposit{value: 10 ether}(k, 1e20, type(uint256).max, type(uint256).max);
+        assertEq(alice.balance, 10 ether - a0, "unused ETH not refunded");
+        assertEq(address(hook).balance, 0, "ETH left in the hook");
+
+        _nextBlock();
+        _swapNative(k, true, -1e15, 1e15);
+
+        (uint256 o0,) = _withdraw(k, alice, hook.balanceOf(alice, _sid(k)));
+        assertGt(o0, 0);
+        assertEq(address(hook).balance, 0);
+    }
+
+    // ── conservation ─────────────────────────────────────────────────────────────────────────
+
+    /// @notice After swaps, moves and fees, the hook's claims on the PoolManager are exactly its idle tokens, and it
+    ///         holds no loose tokens.
+    function test_claimsMatchIdle() public {
+        _deposit(key, alice, 1e21);
+        _deposit(key, bob, 1e20);
+        _churn(5, 1e19);
+        _nextBlock();
+        _swap(key, true, 3e19);
+        _nextBlock();
+        _swap(key, false, 1);
+        hook.checkpoint(key);
+        Access0x1V4Hook.State memory s = _state();
+        assertEq(manager.balanceOf(address(hook), currency0.toId()), s.idle0, "claims0 != idle0");
+        assertEq(manager.balanceOf(address(hook), currency1.toId()), s.idle1, "claims1 != idle1");
+        assertEq(_token(currency0).balanceOf(address(hook)), 0);
+        assertEq(_token(currency1).balanceOf(address(hook)), 0);
+    }
+}

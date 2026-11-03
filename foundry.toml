@@ -1,0 +1,47 @@
+# Access0x1V4Hook: one v4 hook contract and two linked libraries. Every line is a decision.
+[profile.default]
+src    = "src"
+out    = "out"
+libs   = ["lib"]
+test   = "test"
+script = "script"
+
+# One compiler everywhere. Nothing compiles v4-core's PoolManager (exact pragma 0.8.26): tests
+# deploy its official bytecode from hookmate.
+solc_version = "0.8.30"
+evm_version  = "cancun"       # v4 needs transient storage (EIP-1153)
+via_ir       = false
+# On with runs 20: the hook is 23,452 bytes of runtime against the 24,576-byte limit (EIP-170).
+optimizer      = true
+optimizer_runs = 20
+
+# A mined CREATE2 salt reproduces on any machine.
+bytecode_hash = "none"
+cbor_metadata = false
+
+# forge 1.8.3's default leaves a stale-artifact warning on every command; off, bytecode is the same.
+dynamic_test_linking = false
+
+# Tests cannot run shell commands (v4-core, v4-periphery and uniswap-hooks set ffi = true in their own
+# foundry.toml, which applies only when their tests run from inside lib/).
+ffi = false
+
+fs_permissions = [{ access = "read", path = "./out" }]
+
+[lint]
+ignore = ["**/*.t.sol", "**/*.s.sol", "test/utils/**"]
+
+[fmt]
+line_length     = 120
+tab_width       = 4
+bracket_spacing = false
+int_types       = "long"
+
+[fuzz]
+runs = 10000
+
+# Keyless public endpoints only; a keyed endpoint is given on the command line, never written here.
+[rpc_endpoints]
+unichain-sepolia = "https://sepolia.unichain.org"
+base-sepolia     = "https://sepolia.base.org"
+sepolia          = "https://ethereum-sepolia-rpc.publicnode.com"

@@ -1,0 +1,766 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.30;
+
+import {CurrencySettler} from "@openzeppelin/uniswap-hooks/src/utils/CurrencySettler.sol";
+import {ERC6909} from "@openzeppelin/contracts/token/ERC6909/ERC6909.sol";
+import {ERC6909TokenSupply} from "@openzeppelin/contracts/token/ERC6909/extensions/ERC6909TokenSupply.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
+import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {Position} from "@uniswap/v4-core/src/libraries/Position.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
+import {ICredential} from "src/interfaces/ICredential.sol";
+import {IReferencePrice} from "src/interfaces/IReferencePrice.sol";
+import {CuratorMath} from "./CuratorMath.sol";
+import {Access0x1Compass} from "./Access0x1Compass.sol";
+import {Access0x1Intents} from "./Access0x1Intents.sol";
+
+/// @title Access0x1V4Hook
+/// @notice Curated liquidity inside the pool. Many LPs hold ERC-6909 shares of one range the hook owns. A curator steers
+///         that range, but only inside hard limits the hook enforces around a price no swap can move; the curator's record
+///         is on chain; its pay is a performance fee above a high-water mark, vesting, and clawed back if the gain goes
+///         away; and an LP's exit is never blocked.
+/// @dev Permissions 0x2880:
+///      - beforeInitialize: only this hook opens its pools (openPool fixes each pool's rules first).
+///      - beforeAddLiquidity: outside liquidity (an Arrakis vault, a router) obeys the pool's credential gate and
+///        close-only. The hook's own adds never reach it (v4 skips a hook's callbacks for its own calls).
+///      - beforeSwap: at the first swap of a block, record last block's settled tick, then re-centre by the rule.
+///      No remove callbacks, so nothing the hook does can block an exit, and Arrakis's UniV4 module accepts the pool
+///      (it refuses after-add, before-remove and after-remove hooks). No returns-delta bit, static LP fee.
+///      The hook has exactly these three callback functions and no others: v4 calls only the callbacks an address flags,
+///      so the seven it does not declare do not exist on the contract, and a call to one reverts.
+///      One contract holds all state. Two linked libraries carry code only, to keep it under 24,576 bytes, and run on
+///      this contract's storage by DELEGATECALL: Access0x1Compass (where the range goes) and Access0x1Intents (curators'
+///      signatures). Neither has state, an owner or a way to change.
+contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
+    using PoolIdLibrary for PoolKey;
+    using StateLibrary for IPoolManager;
+    using CurrencySettler for Currency;
+
+    // ── constants ────────────────────────────────────────────────────────────────────────────
+
+    /// @notice Shares locked forever at a pool's first deposit, so the first depositor cannot inflate the share price.
+    uint256 public constant MIN_SHARES = 1000;
+    address internal constant DEAD = address(0xdead);
+    /// @notice The highest performance fee a pool may open with: 20% of the gain above the high-water mark.
+    uint16 public constant MAX_FEE_BPS = 2000;
+    /// @notice Gas a credential registry may use; past it the address counts as not credentialed.
+    uint256 public constant CREDENTIAL_GAS = 60_000;
+    /// @notice The capacity grows by this many times the fees the pool has really earned.
+    uint256 public constant CAPACITY_GROWTH = 10;
+    /// @notice Moves of the value/hold ratio smaller than this (one part per million) earn no fee and claw nothing back.
+    ///         Rounding moves the ratio by about 1e-18 on every deposit and withdrawal; without a dead band a clawback
+    ///         would answer that noise, burn fee shares, and pay whoever splits an exit into many small ones.
+    uint256 public constant RATIO_DEADBAND = 1e12;
+    bytes32 internal constant SALT = bytes32("A0X1");
+
+    // ── types ────────────────────────────────────────────────────────────────────────────────
+
+    /// @notice A pool's money rules, fixed at openPool and never changed after. Where the range may go is the
+    ///         pool's Access0x1Compass.Bounds, fixed at the same moment.
+    struct Rules {
+        address curator; // signs intents (an EOA or a Safe through ERC-1271) and earns the fee
+        address credential; // 0 = no LP gate; swaps are never gated
+        bytes32 credentialId;
+        uint24 minMove; // a re-centre must move an edge by at least this many ticks
+        uint16 feeBps; // performance fee, <= MAX_FEE_BPS
+        uint32 vestPeriod; // seconds over which fee shares vest
+        uint128 capStart; // capacity in token1 value at the centre price
+        uint128 capMax;
+    }
+
+    /// @notice A pool's live state.
+    struct State {
+        int24 lower; // the managed range
+        int24 upper;
+        uint64 lastObserved; // block of the last observation of the settled tick
+        uint64 lastMoved; // block of the last move
+        uint128 idle0; // tokens not in the range, held as ERC-6909 claims on the PoolManager
+        uint128 idle1;
+        uint256 hold0; // what the LPs' basket would be if they had just held it (scaled with shares)
+        uint256 hold1;
+        uint256 hwm; // high-water mark of value / hold, 1e18 = 1.0
+        uint256 unvested; // fee shares held by this hook for the curator, not yet vested
+        uint256 clawBase; // the high-water mark before the last fee
+        uint256 clawLevel; // the ratio at the last fee
+        uint64 vestFrom; // linear vesting of `unvested` from vestFrom to vestUntil
+        uint64 vestUntil;
+        uint256 fees0; // record: fees the range has earned, ever
+        uint256 fees1;
+        uint256 feesValue; // the same in token1 value at the slow price when collected
+        uint32 moves; // record: range moves (rule and intent)
+        uint32 intentMoves;
+    }
+
+    enum Action {
+        Deposit,
+        Withdraw,
+        Intent,
+        Checkpoint,
+        Migrate
+    }
+
+    // ── storage ──────────────────────────────────────────────────────────────────────────────
+
+    IPoolManager public immutable poolManager;
+
+    /// @notice Where every pool's reference price comes from (0 = none: pools centre on their slow tick).
+    IReferencePrice public immutable referencePrice;
+    mapping(PoolId => Rules) internal _rules;
+    mapping(PoolId => State) internal _state;
+    /// @dev Where the range may go and what the pool has seen; read and written only through Access0x1Compass.
+    mapping(PoolId => Access0x1Compass.Bounds) internal _bounds;
+    mapping(PoolId => Access0x1Compass.Seen) internal _seen;
+    /// @dev The nonce the next signed intent for a pool must carry; used up only through Access0x1Intents.
+    mapping(PoolId => uint256) internal _nonces;
+
+    // ── events ───────────────────────────────────────────────────────────────────────────────
+
+    event PoolOpened(PoolId indexed id, address indexed curator, address strategy);
+    event Deposited(PoolId indexed id, address indexed owner, uint256 shares, uint256 amount0, uint256 amount1);
+    event Withdrawn(PoolId indexed id, address indexed owner, uint256 shares, uint256 amount0, uint256 amount1);
+    event Moved(PoolId indexed id, int24 lower, int24 upper, bool byIntent);
+    event FeesCollected(PoolId indexed id, uint256 amount0, uint256 amount1);
+    event PerformanceFee(PoolId indexed id, uint256 shares, uint256 ratio);
+    event Clawback(PoolId indexed id, uint256 shares, uint256 ratio);
+    event Vested(PoolId indexed id, address indexed curator, uint256 shares);
+    event Migrated(PoolId indexed from, PoolId indexed to, address indexed owner, uint256 sharesIn, uint256 sharesOut);
+
+    // ── errors ───────────────────────────────────────────────────────────────────────────────
+
+    error NotPoolManager();
+    error NotThisHook();
+    error NotInitializer();
+    error NotSelf();
+    error NotCurator();
+    error BadRules();
+    error DynamicFeeNotSupported();
+    error UnknownPool();
+    error CloseOnly();
+    error NotCredentialed();
+    error TooFewShares();
+    error CapacityReached(uint256 value, uint256 cap);
+    error Slippage();
+    error OutOfBounds();
+    error AlreadyMovedThisBlock();
+    error NotSamePair();
+    error EthRefundFailed();
+
+    /// @dev Reverts unless this contract's address carries exactly the flags getHookPermissions declares (0x2880).
+    constructor(IPoolManager manager_, IReferencePrice referencePrice_) {
+        poolManager = manager_;
+        Hooks.validateHookPermissions(IHooks(address(this)), getHookPermissions());
+        referencePrice = referencePrice_;
+    }
+
+    /// @notice What: the callbacks this hook declares: beforeInitialize, beforeAddLiquidity, beforeSwap (0x2880).
+    function getHookPermissions() public pure returns (Hooks.Permissions memory p) {
+        p.beforeInitialize = true;
+        p.beforeAddLiquidity = true;
+        p.beforeSwap = true;
+    }
+
+    receive() external payable {}
+
+    modifier onlyPoolManager() {
+        if (msg.sender != address(poolManager)) revert NotPoolManager();
+        _;
+    }
+
+    // ── opening a pool ───────────────────────────────────────────────────────────────────────
+
+    /// @notice What: opens a pool on this hook with its rules, fixed for ever (the curator only).
+    /// @dev Why: an LP must know before depositing exactly what the curator may do; nothing here can change later.
+    ///      How: checks the rules, stores them, initializes the pool (beforeInitialize refuses anyone but this hook),
+    ///      and places the first range around the centre.
+    function openPool(
+        PoolKey calldata key,
+        uint160 sqrtPriceX96,
+        Rules calldata poolRules,
+        Access0x1Compass.Bounds calldata bounds
+    ) external returns (PoolId id) {
+        if (address(key.hooks) != address(this)) revert NotThisHook();
+        if (LPFeeLibrary.isDynamicFee(key.fee)) revert DynamicFeeNotSupported();
+        if (msg.sender != poolRules.curator) revert NotCurator();
+        if (
+            poolRules.curator == address(0) || poolRules.feeBps > MAX_FEE_BPS || poolRules.capStart == 0
+                || poolRules.capStart > poolRules.capMax
+        ) revert BadRules();
+        id = key.toId();
+        _rules[id] = poolRules;
+        int24 tick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);
+        Access0x1Compass.open(_bounds[id], _seen[id], bounds, key.currency0, key.currency1, key.tickSpacing, tick);
+        poolManager.initialize(key, sqrtPriceX96);
+
+        State storage s = _state[id];
+        s.lastObserved = uint64(block.number);
+        (s.lower, s.upper) = Access0x1Compass.ruleRange(_bounds[id], _seen[id], id, referencePrice, tick);
+        emit PoolOpened(id, poolRules.curator, bounds.strategy);
+    }
+
+    // ── hook callbacks ───────────────────────────────────────────────────────────────────────
+
+    /// @dev Only openPool may initialize a pool on this hook, so every pool has its rules before it exists.
+    function beforeInitialize(address sender, PoolKey calldata, uint160)
+        external
+        view
+        onlyPoolManager
+        returns (bytes4)
+    {
+        if (sender != address(this)) revert NotInitializer();
+        return IHooks.beforeInitialize.selector;
+    }
+
+    /// @dev Outside liquidity (not the hook's own: v4 never calls a hook for its own adds) obeys the gate and close-only.
+    function beforeAddLiquidity(address sender, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
+        external
+        view
+        onlyPoolManager
+        returns (bytes4)
+    {
+        _admit(key.toId(), sender);
+        return IHooks.beforeAddLiquidity.selector;
+    }
+
+    /// @dev At the first swap of each block, before it trades: observe last block's settled tick, then re-centre by the
+    ///      rule. The re-centre runs as a self-call inside try/catch, so whatever happens in it, the swap goes through.
+    function beforeSwap(address, PoolKey calldata key, SwapParams calldata, bytes calldata)
+        external
+        onlyPoolManager
+        returns (bytes4, BeforeSwapDelta, uint24)
+    {
+        PoolId id = key.toId();
+        State storage s = _state[id];
+        if (s.lastObserved != block.number) {
+            s.lastObserved = uint64(block.number);
+            Access0x1Compass.observe(_seen[id], _spot(id));
+            if (s.lastMoved != block.number) {
+                try this.recentre(key) {} catch {}
+            }
+        }
+        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
+    }
+
+    /// @notice What: the rule re-centre. Only this hook may call it, from beforeSwap.
+    function recentre(PoolKey calldata key) external {
+        if (msg.sender != address(this)) revert NotSelf();
+        PoolId id = key.toId();
+        State storage s = _state[id];
+        (int24 lower, int24 upper) = Access0x1Compass.ruleRange(_bounds[id], _seen[id], id, referencePrice, _spot(id));
+        uint24 minMove = _rules[id].minMove;
+        if (CuratorMath.gap(lower, s.lower) < minMove && CuratorMath.gap(upper, s.upper) < minMove) return;
+        _collect(key, s, _slowPrice(id));
+        _move(key, s, lower, upper);
+        emit Moved(id, lower, upper, false);
+    }
+
+    // ── LP actions ───────────────────────────────────────────────────────────────────────────
+
+    /// @notice What: buy `shares` of the pool, paying at most max0 and max1. Approve this hook for each ERC-20 first;
+    ///         for native ETH send it with the call (the rest is refunded).
+    /// @dev The first deposit sets the share unit: `shares` liquidity, of which MIN_SHARES are locked for ever.
+    function deposit(PoolKey calldata key, uint256 shares, uint256 max0, uint256 max1)
+        external
+        payable
+        returns (uint256 amount0, uint256 amount1)
+    {
+        (amount0, amount1) = abi.decode(
+            poolManager.unlock(abi.encode(Action.Deposit, key, abi.encode(msg.sender, shares, max0, max1))),
+            (uint256, uint256)
+        );
+        _refundEth();
+    }
+
+    /// @notice What: sell `shares` for their part of the range and of the idle tokens, in kind, to `to`.
+    /// @dev Never blocked: no pause, no fee, no gate, works in every state of the pool and of the curator.
+    function withdraw(PoolKey calldata key, uint256 shares, uint256 min0, uint256 min1, address to)
+        external
+        returns (uint256 amount0, uint256 amount1)
+    {
+        (amount0, amount1) = abi.decode(
+            poolManager.unlock(abi.encode(Action.Withdraw, key, abi.encode(msg.sender, shares, min0, min1, to))),
+            (uint256, uint256)
+        );
+    }
+
+    /// @notice What: move `shares` of pool `from` into pool `to` (same pair) in one call: this is how an LP fires a
+    ///         curator. Nothing reaches the wallet in between; what `to` cannot take is paid back to the caller.
+    function migrate(PoolKey calldata from, PoolKey calldata to, uint256 shares, uint256 minSharesOut)
+        external
+        returns (uint256 sharesOut)
+    {
+        if (
+            Currency.unwrap(from.currency0) != Currency.unwrap(to.currency0)
+                || Currency.unwrap(from.currency1) != Currency.unwrap(to.currency1)
+        ) revert NotSamePair();
+        sharesOut = abi.decode(
+            poolManager.unlock(abi.encode(Action.Migrate, from, abi.encode(to, msg.sender, shares, minSharesOut))),
+            (uint256)
+        );
+    }
+
+    /// @notice What: crystallise the pool's performance fee, clawback and vesting now. Anyone may call it.
+    function checkpoint(PoolKey calldata key) external {
+        poolManager.unlock(abi.encode(Action.Checkpoint, key, ""));
+    }
+
+    // ── curator: signed intents ──────────────────────────────────────────────────────────────
+
+    /// @notice What: move the range to [tickLower, tickUpper) as the pool's curator signed (EIP-712 for this hook, or
+    ///         ERC-1271 for a Safe; one nonce per pool; a deadline). Anyone may submit a signed intent.
+    /// @dev It runs in its own call, never inside a trader's swap (the PoolManager refuses to unlock twice), and the range
+    ///      is held to the same bounds as the rule (CuratorMath.inBounds) after the signature passes.
+    function execute(PoolKey calldata key, int24 tickLower, int24 tickUpper, uint256 deadline, bytes calldata sig)
+        external
+    {
+        PoolId id = key.toId();
+        address curator = _rules[id].curator;
+        if (curator == address(0)) revert UnknownPool();
+        Access0x1Intents.verify(_nonces, id, curator, tickLower, tickUpper, deadline, sig);
+        poolManager.unlock(abi.encode(Action.Intent, key, abi.encode(tickLower, tickUpper)));
+    }
+
+    // ── the PoolManager callback ─────────────────────────────────────────────────────────────
+
+    function unlockCallback(bytes calldata data) external onlyPoolManager returns (bytes memory) {
+        (Action action, PoolKey memory key, bytes memory args) = abi.decode(data, (Action, PoolKey, bytes));
+        if (action == Action.Deposit) {
+            (address payer, uint256 shares, uint256 max0, uint256 max1) =
+                abi.decode(args, (address, uint256, uint256, uint256));
+            (uint256 a0, uint256 a1) = _deposit(key, payer, shares, false);
+            if (a0 > max0 || a1 > max1) revert Slippage();
+            return abi.encode(a0, a1);
+        }
+        if (action == Action.Withdraw) {
+            (address owner, uint256 shares, uint256 min0, uint256 min1, address to) =
+                abi.decode(args, (address, uint256, uint256, uint256, address));
+            (uint256 a0, uint256 a1) = _withdraw(key, owner, shares);
+            if (a0 < min0 || a1 < min1) revert Slippage();
+            key.currency0.take(poolManager, to, a0, false);
+            key.currency1.take(poolManager, to, a1, false);
+            return abi.encode(a0, a1);
+        }
+        if (action == Action.Intent) {
+            (int24 lower, int24 upper) = abi.decode(args, (int24, int24));
+            _intent(key, lower, upper);
+            return "";
+        }
+        if (action == Action.Checkpoint) {
+            State storage s = _known(key);
+            uint160 sqrtSlow = _slowPrice(key.toId());
+            _collect(key, s, sqrtSlow);
+            _checkpoint(key, s, sqrtSlow);
+            return "";
+        }
+        return abi.encode(_migrate(key, args));
+    }
+
+    // ── internals: LP accounting ─────────────────────────────────────────────────────────────
+
+    /// @dev Adds `shares` worth of the range and of the idle tokens, pro rata, rounding against the depositor. Pays from
+    ///      `payer` (or, when `fromDelta`, from the hook's open credit in this unlock: migration).
+    function _deposit(PoolKey memory key, address owner, uint256 shares, bool fromDelta)
+        internal
+        returns (uint256 pay0, uint256 pay1)
+    {
+        State storage s = _known(key);
+        PoolId id = key.toId();
+        _admit(id, owner);
+        uint160 sqrtSlow = _slowPrice(id);
+        _collect(key, s, sqrtSlow);
+        _checkpoint(key, s, sqrtSlow);
+
+        uint256 supply = totalSupply(_shareId(id));
+        (pay0, pay1) = _fill(key, s, owner, shares, supply, fromDelta);
+        _mintShares(id, s, owner, shares, supply, pay0, pay1);
+        (uint256 v, uint256 cap) = _valueAndCap(key, s, sqrtSlow);
+        if (v > cap) revert CapacityReached(v, cap);
+        emit Deposited(id, owner, shares, pay0, pay1);
+    }
+
+    /// @dev Adds the liquidity and the idle part `shares` stand for, collects the payment, and returns what was paid.
+    function _fill(PoolKey memory key, State storage s, address payer, uint256 shares, uint256 supply, bool fromDelta)
+        internal
+        returns (uint256 pay0, uint256 pay1)
+    {
+        (uint256 dL, uint256 in0, uint256 in1) = _plan(key.toId(), s, shares, supply);
+        (pay0, pay1) = _addRange(key, s, dL);
+        pay0 += in0;
+        pay1 += in1;
+        if (!fromDelta) {
+            key.currency0.settle(poolManager, key.currency0.isAddressZero() ? address(this) : payer, pay0, false);
+            key.currency1.settle(poolManager, payer, pay1, false);
+        }
+        // The idle part becomes claims, like the rest of the pool's idle tokens.
+        _toIdle(key.currency0, in0);
+        _toIdle(key.currency1, in1);
+        s.idle0 += uint128(in0);
+        s.idle1 += uint128(in1);
+    }
+
+    /// @dev Close-only pools take no new money; a gated pool takes it only from credential holders.
+    function _admit(PoolId id, address owner) internal view {
+        if (Access0x1Compass.closeOnly(_bounds[id])) revert CloseOnly();
+        Rules storage r = _rules[id];
+        if (r.credential != address(0) && !_credentialed(r, owner)) revert NotCredentialed();
+    }
+
+    /// @dev How much liquidity and idle `shares` stand for: liquidity rounded down, idle rounded up (both favour the pool).
+    function _plan(PoolId id, State storage s, uint256 shares, uint256 supply)
+        internal
+        view
+        returns (uint256 dL, uint256 in0, uint256 in1)
+    {
+        if (supply == 0) {
+            if (shares <= MIN_SHARES) revert TooFewShares();
+            return (shares, 0, 0);
+        }
+        dL = FullMath.mulDiv(shares, _liquidity(id, s), supply);
+        in0 = FullMath.mulDivRoundingUp(shares, s.idle0, supply);
+        in1 = FullMath.mulDivRoundingUp(shares, s.idle1, supply);
+    }
+
+    /// @dev Adds dL to the managed range; returns what it owes (v4 rounds it up).
+    function _addRange(PoolKey memory key, State storage s, uint256 dL) internal returns (uint256 owe0, uint256 owe1) {
+        if (dL == 0) return (0, 0);
+        BalanceDelta d = _modify(key, s.lower, s.upper, int256(dL));
+        owe0 = uint256(uint128(-d.amount0()));
+        owe1 = uint256(uint128(-d.amount1()));
+    }
+
+    /// @dev The hold basket grows with the shares (so new money never moves the value/hold ratio); the first deposit
+    ///      sets it and locks MIN_SHARES for ever.
+    function _mintShares(
+        PoolId id,
+        State storage s,
+        address owner,
+        uint256 shares,
+        uint256 supply,
+        uint256 pay0,
+        uint256 pay1
+    ) internal {
+        uint256 sid = _shareId(id);
+        if (supply == 0) {
+            s.hold0 = pay0;
+            s.hold1 = pay1;
+            _mint(DEAD, sid, MIN_SHARES);
+            _mint(owner, sid, shares - MIN_SHARES);
+        } else {
+            s.hold0 += FullMath.mulDiv(s.hold0, shares, supply);
+            s.hold1 += FullMath.mulDiv(s.hold1, shares, supply);
+            _mint(owner, sid, shares);
+        }
+    }
+
+    /// @dev Burns `shares` and frees their part of the range and of the idle tokens, rounding against the leaver. The
+    ///      amounts are left as the hook's open credit in this unlock; the caller takes or reinvests them.
+    function _withdraw(PoolKey memory key, address owner, uint256 shares)
+        internal
+        returns (uint256 out0, uint256 out1)
+    {
+        State storage s = _known(key);
+        PoolId id = key.toId();
+        uint160 sqrtSlow = _slowPrice(id);
+        _collect(key, s, sqrtSlow);
+        _checkpoint(key, s, sqrtSlow);
+        uint256 supply = totalSupply(_shareId(id));
+        _burn(owner, _shareId(id), shares);
+
+        (out0, out1) = _free(key, s, shares, supply);
+        s.hold0 -= FullMath.mulDiv(s.hold0, shares, supply);
+        s.hold1 -= FullMath.mulDiv(s.hold1, shares, supply);
+        emit Withdrawn(id, owner, shares, out0, out1);
+    }
+
+    /// @dev Takes `shares`/`supply` of the range and of the idle claims out, rounded down, as the hook's open credit.
+    function _free(PoolKey memory key, State storage s, uint256 shares, uint256 supply)
+        internal
+        returns (uint256 out0, uint256 out1)
+    {
+        uint256 dL = FullMath.mulDiv(shares, _liquidity(key.toId(), s), supply);
+        if (dL > 0) {
+            BalanceDelta d = _modify(key, s.lower, s.upper, -int256(dL));
+            out0 = uint256(uint128(d.amount0()));
+            out1 = uint256(uint128(d.amount1()));
+        }
+        uint256 idle0 = FullMath.mulDiv(shares, s.idle0, supply);
+        uint256 idle1 = FullMath.mulDiv(shares, s.idle1, supply);
+        _fromIdle(key.currency0, idle0);
+        _fromIdle(key.currency1, idle1);
+        s.idle0 -= uint128(idle0);
+        s.idle1 -= uint128(idle1);
+        out0 += idle0;
+        out1 += idle1;
+    }
+
+    /// @dev Withdraw from one pool and deposit the proceeds into another in the same unlock. The target takes as many
+    ///      shares as the proceeds buy; the rest is paid to the owner.
+    function _migrate(PoolKey memory from, bytes memory args) internal returns (uint256 sharesOut) {
+        (PoolKey memory to, address owner, uint256 shares, uint256 minOut) =
+            abi.decode(args, (PoolKey, address, uint256, uint256));
+        (uint256 got0, uint256 got1) = _withdraw(from, owner, shares);
+        sharesOut = _sharesFor(to, got0, got1);
+        if (sharesOut < minOut || sharesOut == 0) revert Slippage();
+        (uint256 used0, uint256 used1) = _deposit(to, owner, sharesOut, true);
+        // used <= got by construction of _sharesFor; the rest goes back to the owner.
+        to.currency0.take(poolManager, owner, got0 - used0, false);
+        to.currency1.take(poolManager, owner, got1 - used1, false);
+        emit Migrated(from.toId(), to.toId(), owner, shares, sharesOut);
+    }
+
+    /// @dev The most shares of `key` that got0/got1 can pay for, with a margin of one share for rounding.
+    function _sharesFor(PoolKey memory key, uint256 got0, uint256 got1) internal view returns (uint256) {
+        PoolId id = key.toId();
+        State storage s = _state[id];
+        uint256 supply = totalSupply(_shareId(id));
+        if (supply == 0) return 0;
+        (uint160 sqrtP,,,) = poolManager.getSlot0(id);
+        (uint256 t0, uint256 t1) = _holdings(id, s, sqrtP);
+        t0 += 1;
+        t1 += 1;
+        uint256 by0 = FullMath.mulDiv(got0, supply, t0);
+        uint256 by1 = FullMath.mulDiv(got1, supply, t1);
+        uint256 n = by0 < by1 ? by0 : by1;
+        return n > 1 ? n - 1 : 0;
+    }
+
+    // ── internals: the range ─────────────────────────────────────────────────────────────────
+
+    function _intent(PoolKey memory key, int24 lower, int24 upper) internal {
+        State storage s = _known(key);
+        PoolId id = key.toId();
+        if (s.lastMoved == block.number) revert AlreadyMovedThisBlock();
+        if (!Access0x1Compass.allows(_bounds[id], _seen[id], referencePrice, lower, upper)) revert OutOfBounds();
+        uint160 sqrtSlow = _slowPrice(id);
+        _collect(key, s, sqrtSlow);
+        _checkpoint(key, s, sqrtSlow);
+        _move(key, s, lower, upper);
+        s.intentMoves++;
+        emit Moved(id, lower, upper, true);
+    }
+
+    /// @dev Takes the whole range out, puts it back at [lower, upper) with as much liquidity as the tokens allow, and
+    ///      keeps the rest idle as claims. Settles the hook's own delta to zero.
+    function _move(PoolKey memory key, State storage s, int24 lower, int24 upper) internal {
+        PoolId id = key.toId();
+        uint128 liq = _liquidity(id, s);
+        uint256 have0 = s.idle0;
+        uint256 have1 = s.idle1;
+        if (liq > 0) {
+            BalanceDelta d = _modify(key, s.lower, s.upper, -int256(uint256(liq)));
+            have0 += uint128(d.amount0());
+            have1 += uint128(d.amount1());
+        }
+        (uint160 sqrtP,,,) = poolManager.getSlot0(id);
+        // One wei short of everything, so v4's rounding up of what a new position owes can never ask for more.
+        uint128 newL = LiquidityAmounts.getLiquidityForAmounts(
+            sqrtP,
+            TickMath.getSqrtPriceAtTick(lower),
+            TickMath.getSqrtPriceAtTick(upper),
+            have0 > 0 ? have0 - 1 : 0,
+            have1 > 0 ? have1 - 1 : 0
+        );
+        uint256 used0;
+        uint256 used1;
+        if (newL > 0) {
+            BalanceDelta d = _modify(key, lower, upper, int256(uint256(newL)));
+            used0 = uint128(-d.amount0());
+            used1 = uint128(-d.amount1());
+        }
+        // The hook's delta is now (have - idle - used) per currency: settle it against its claims.
+        _settleIdle(key.currency0, have0 - s.idle0, used0);
+        _settleIdle(key.currency1, have1 - s.idle1, used1);
+        s.idle0 = uint128(have0 - used0);
+        s.idle1 = uint128(have1 - used1);
+        s.lower = lower;
+        s.upper = upper;
+        s.lastMoved = uint64(block.number);
+        s.moves++;
+    }
+
+    /// @dev The one place the hook changes its own position: always its range, always its salt, never hook data.
+    function _modify(PoolKey memory key, int24 lower, int24 upper, int256 delta) internal returns (BalanceDelta d) {
+        (d,) = poolManager.modifyLiquidity(key, ModifyLiquidityParams(lower, upper, delta, SALT), "");
+    }
+
+    /// @dev Turn the hook's credit in `c` into ERC-6909 claims it holds (idle tokens).
+    function _toIdle(Currency c, uint256 amount) internal {
+        c.take(poolManager, address(this), amount, true);
+    }
+
+    /// @dev Pay the hook's debt in `c` by burning claims it holds (idle tokens).
+    function _fromIdle(Currency c, uint256 amount) internal {
+        c.settle(poolManager, address(this), amount, true);
+    }
+
+    /// @dev freed came out of the range as credit; used went into the new range as debt. Mint or burn the difference.
+    function _settleIdle(Currency c, uint256 freed, uint256 used) internal {
+        if (freed > used) _toIdle(c, freed - used);
+        else if (used > freed) _fromIdle(c, used - freed);
+    }
+
+    /// @dev Collects the range's fees into idle claims (a zero liquidity change), and adds them to the record.
+    function _collect(PoolKey memory key, State storage s, uint160 sqrtSlow) internal {
+        PoolId id = key.toId();
+        if (_liquidity(id, s) == 0) return;
+        BalanceDelta d = _modify(key, s.lower, s.upper, 0);
+        uint256 f0 = uint128(d.amount0());
+        uint256 f1 = uint128(d.amount1());
+        if (f0 == 0 && f1 == 0) return;
+        _toIdle(key.currency0, f0);
+        _toIdle(key.currency1, f1);
+        s.idle0 += uint128(f0);
+        s.idle1 += uint128(f1);
+        s.fees0 += f0;
+        s.fees1 += f1;
+        s.feesValue += CuratorMath.value(f0, f1, sqrtSlow);
+        emit FeesCollected(id, f0, f1);
+    }
+
+    // ── internals: fee, clawback, vesting, capacity ──────────────────────────────────────────
+
+    /// @dev Clawback first (a gain that went away), then vesting, then a new fee if the ratio is above the high-water mark.
+    function _checkpoint(PoolKey memory key, State storage s, uint160 sqrtSlow) internal {
+        PoolId id = key.toId();
+        uint256 sid = _shareId(id);
+        uint256 supply = totalSupply(sid);
+        if (supply == 0) return;
+        Rules storage r = _rules[id];
+        uint256 ratio = _ratio(key, s, sqrtSlow);
+        if (ratio == 0) return;
+
+        uint256 claw =
+            ratio + RATIO_DEADBAND < s.clawLevel ? CuratorMath.clawback(s.unvested, ratio, s.clawBase, s.clawLevel) : 0;
+        if (claw > 0) {
+            s.unvested -= claw;
+            _burn(address(this), sid, claw);
+            emit Clawback(id, claw, ratio);
+        }
+        if (s.unvested > 0) {
+            uint256 release = block.timestamp >= s.vestUntil
+                ? s.unvested
+                : FullMath.mulDiv(s.unvested, block.timestamp - s.vestFrom, s.vestUntil - s.vestFrom);
+            if (release > 0) {
+                s.unvested -= release;
+                _transfer(address(this), r.curator, sid, release);
+                emit Vested(id, r.curator, release);
+            }
+            s.vestFrom = uint64(block.timestamp);
+        }
+        if (s.hwm == 0) {
+            s.hwm = ratio;
+            return;
+        }
+        if (ratio <= s.hwm + RATIO_DEADBAND) return;
+        uint256 fee = CuratorMath.feeShares(totalSupply(sid), ratio, s.hwm, r.feeBps);
+        s.clawBase = s.hwm;
+        s.clawLevel = ratio;
+        s.hwm = ratio;
+        if (fee > 0) {
+            _mint(address(this), sid, fee);
+            s.unvested += fee;
+            s.vestFrom = uint64(block.timestamp);
+            s.vestUntil = uint64(block.timestamp + r.vestPeriod);
+            emit PerformanceFee(id, fee, ratio);
+        }
+    }
+
+    /// @dev value / hold, both in token1 at the slow price: 1e18 = the LPs have exactly what holding would give.
+    function _ratio(PoolKey memory key, State storage s, uint160 sqrtP) internal view returns (uint256) {
+        uint256 hold = CuratorMath.value(s.hold0, s.hold1, sqrtP);
+        if (hold == 0) return 0;
+        return FullMath.mulDiv(_navValue(key, s, sqrtP), CuratorMath.ONE, hold);
+    }
+
+    function _navValue(PoolKey memory key, State storage s, uint160 sqrtP) internal view returns (uint256) {
+        (uint256 a0, uint256 a1) = _holdings(key.toId(), s, sqrtP);
+        return CuratorMath.value(a0, a1, sqrtP);
+    }
+
+    /// @dev Everything the pool's LPs own at price sqrtP: the range's tokens plus the idle claims.
+    function _holdings(PoolId id, State storage s, uint160 sqrtP) internal view returns (uint256 a0, uint256 a1) {
+        (a0, a1) = CuratorMath.amountsFor(
+            sqrtP, TickMath.getSqrtPriceAtTick(s.lower), TickMath.getSqrtPriceAtTick(s.upper), _liquidity(id, s)
+        );
+        a0 += s.idle0;
+        a1 += s.idle1;
+    }
+
+    function _valueAndCap(PoolKey memory key, State storage s, uint160 sqrtSlow)
+        internal
+        view
+        returns (uint256 v, uint256 cap)
+    {
+        Rules storage r = _rules[key.toId()];
+        v = _navValue(key, s, sqrtSlow);
+        uint256 grown = uint256(r.capStart) + CAPACITY_GROWTH * s.feesValue;
+        cap = grown < r.capMax ? grown : r.capMax;
+    }
+
+    // ── internals: small reads ───────────────────────────────────────────────────────────────
+
+    function _known(PoolKey memory key) internal view returns (State storage s) {
+        if (_rules[key.toId()].curator == address(0)) revert UnknownPool();
+        s = _state[key.toId()];
+    }
+
+    function _liquidity(PoolId id, State storage s) internal view returns (uint128) {
+        return
+            poolManager.getPositionLiquidity(id, Position.calculatePositionKey(address(this), s.lower, s.upper, SALT));
+    }
+
+    function _spot(PoolId id) internal view returns (int24 tick) {
+        (, tick,,) = poolManager.getSlot0(id);
+    }
+
+    function _shareId(PoolId id) internal pure returns (uint256) {
+        return uint256(PoolId.unwrap(id));
+    }
+
+    /// @dev The price the hook values everything at: the slow tick, never the spot price.
+    function _slowPrice(PoolId id) internal view returns (uint160) {
+        return TickMath.getSqrtPriceAtTick(_seen[id].slowTick);
+    }
+
+    /// @dev A credential registry that reverts or answers badly counts as "no credential".
+    function _credentialed(Rules storage r, address who) internal view returns (bool) {
+        (bool ok, bytes memory ret) = r.credential.staticcall{gas: CREDENTIAL_GAS}(
+            abi.encodeCall(ICredential.hasValidCredential, (who, r.credentialId))
+        );
+        return ok && ret.length == 32 && abi.decode(ret, (bool));
+    }
+
+    function _refundEth() internal {
+        uint256 bal = address(this).balance;
+        if (bal == 0) return;
+        (bool ok,) = msg.sender.call{value: bal}("");
+        if (!ok) revert EthRefundFailed();
+    }
+
+    // ── public reads ─────────────────────────────────────────────────────────────────────────
+
+    /// @notice What: raw storage reads, as the PoolManager offers them. Access0x1V4Lens decodes the record from them, so
+    ///         the hook carries no view code and stays under the contract size limit.
+    function extsload(bytes32[] calldata slots) external view returns (bytes32[] memory values) {
+        values = new bytes32[](slots.length);
+        for (uint256 i; i < slots.length; i++) {
+            bytes32 slot = slots[i];
+            bytes32 v;
+            assembly ("memory-safe") {
+                v := sload(slot)
+            }
+            values[i] = v;
+        }
+    }
+}
