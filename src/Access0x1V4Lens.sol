@@ -33,6 +33,7 @@ contract Access0x1V4Lens {
     uint256 internal constant NONCES_SLOT = 8;
     uint256 internal constant RULES_WORDS = 5;
     uint256 internal constant STATE_WORDS = 13;
+    // forge-lint: disable-next-line(unsafe-typecast)
     bytes32 internal constant SALT = bytes32("A0X1");
 
     /// @notice What: a pool's money rules, as fixed at openPool.

@@ -30,6 +30,12 @@ fs_permissions = [{ access = "read", path = "./out" }]
 
 [lint]
 ignore = ["**/*.t.sol", "**/*.s.sol", "test/utils/**"]
+# Two lints are off for the whole code, each for one reason that holds everywhere:
+#   reentrancy-events: every external call that writes is to the PoolManager, which is the caller of every path
+#     that emits; the only other calls are gas-capped staticcalls (ExactRead), which cannot write.
+#   block-timestamp: time is used only in seconds-scale rules (intent deadlines, vesting, the registry's 48-hour
+#     delay, the reference price's age), where a validator's few seconds of leeway changes nothing.
+exclude_lints = ["reentrancy-events", "block-timestamp"]
 
 [fmt]
 line_length     = 120

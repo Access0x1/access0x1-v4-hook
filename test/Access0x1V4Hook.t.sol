@@ -736,6 +736,12 @@ contract Access0x1V4HookTest is HookTestBase {
         );
     }
 
+    /// @notice A registry with no Safe could never list or remove a strategy: it cannot be deployed.
+    function test_registryRefusesZeroSafe() public {
+        vm.expectRevert(StrategyRegistry.NotSafe.selector);
+        new StrategyRegistry(address(0));
+    }
+
     function test_credentialGatesLpsNotSwaps() public {
         SettableCredential cred = new SettableCredential();
         PoolKey memory k = _key(500);

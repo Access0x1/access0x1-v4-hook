@@ -15,7 +15,10 @@ library CuratorMath {
 
     /// @notice What: the lowest and highest ticks a range may use for this tick spacing.
     function usableTicks(int24 spacing) internal pure returns (int24 lo, int24 hi) {
+        // Dividing first is the point: it rounds each bound towards zero onto the grid.
+        // forge-lint: disable-next-item(divide-before-multiply)
         lo = (TickMath.MIN_TICK / spacing) * spacing;
+        // forge-lint: disable-next-item(divide-before-multiply)
         hi = (TickMath.MAX_TICK / spacing) * spacing;
     }
 
@@ -35,6 +38,8 @@ library CuratorMath {
         pure
         returns (int24 lower, int24 upper)
     {
+        // width is clamped to wMax, which openPool holds to at most MAX_TICK, so it fits int24.
+        // forge-lint: disable-next-item(unsafe-typecast)
         int24 w = int24(width) - int24(width) % spacing;
         int24 a = floorTo(centre + offset, spacing);
         (int24 lo, int24 hi) = usableTicks(spacing);
@@ -111,12 +116,16 @@ library CuratorMath {
 
     /// @notice What: `x` clamped to [-m, m].
     function clampSigned(int24 x, uint24 m) internal pure returns (int24) {
+        // m is oMax, below wMin, which openPool holds to at most MAX_TICK, so it fits int24.
+        // forge-lint: disable-next-line(unsafe-typecast)
         int24 s = int24(m);
         return x < -s ? -s : (x > s ? s : x);
     }
 
     /// @notice What: |a - b| as an unsigned number.
     function gap(int24 a, int24 b) internal pure returns (uint256) {
+        // Each branch subtracts the smaller from the larger, so the difference is never negative.
+        // forge-lint: disable-next-item(unsafe-typecast)
         return a > b ? uint256(int256(a) - b) : uint256(int256(b) - a);
     }
 }

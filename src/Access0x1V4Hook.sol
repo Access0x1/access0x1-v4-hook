@@ -8,6 +8,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {Position} from "@uniswap/v4-core/src/libraries/Position.sol";
@@ -64,6 +65,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     ///         Rounding moves the ratio by about 1e-18 on every deposit and withdrawal; without a dead band a clawback
     ///         would answer that noise, burn fee shares, and pay whoever splits an exit into many small ones.
     uint256 public constant RATIO_DEADBAND = 1e12;
+    // A four-byte string literal, left-aligned in bytes32: nothing is cut.
+    // forge-lint: disable-next-line(unsafe-typecast)
     bytes32 internal constant SALT = bytes32("A0X1");
 
     // ── types ────────────────────────────────────────────────────────────────────────────────
@@ -202,9 +205,13 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         _rules[id] = poolRules;
         int24 tick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);
         Access0x1Compass.open(_bounds[id], _seen[id], bounds, key.currency0, key.currency1, key.tickSpacing, tick);
+        // The opening tick is read from the pool right after, through _spot.
+        // forge-lint: disable-next-line(unused-return)
         poolManager.initialize(key, sqrtPriceX96);
 
         State storage s = _state[id];
+        // Block numbers and times fit uint64 for billions of years.
+        // forge-lint: disable-next-line(unsafe-typecast)
         s.lastObserved = uint64(block.number);
         (s.lower, s.upper) = Access0x1Compass.ruleRange(_bounds[id], _seen[id], id, referencePrice, tick);
         emit PoolOpened(id, poolRules.curator, bounds.strategy);
@@ -244,6 +251,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         PoolId id = key.toId();
         State storage s = _state[id];
         if (s.lastObserved != block.number) {
+            // Block numbers and times fit uint64 for billions of years.
+            // forge-lint: disable-next-line(unsafe-typecast)
             s.lastObserved = uint64(block.number);
             Access0x1Compass.observe(_seen[id], _spot(id));
             if (s.lastMoved != block.number) {
@@ -313,6 +322,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
 
     /// @notice What: crystallise the pool's performance fee, clawback and vesting now. Anyone may call it.
     function checkpoint(PoolKey calldata key) external {
+        // A checkpoint returns nothing.
+        // forge-lint: disable-next-line(unused-return)
         poolManager.unlock(abi.encode(Action.Checkpoint, key, ""));
     }
 
@@ -329,6 +340,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         address curator = _rules[id].curator;
         if (curator == address(0)) revert UnknownPool();
         Access0x1Intents.verify(_nonces, id, curator, tickLower, tickUpper, deadline, sig);
+        // A move returns nothing; its result is the Moved event.
+        // forge-lint: disable-next-line(unused-return)
         poolManager.unlock(abi.encode(Action.Intent, key, abi.encode(tickLower, tickUpper)));
     }
 
@@ -406,8 +419,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         // The idle part becomes claims, like the rest of the pool's idle tokens.
         _toIdle(key.currency0, in0);
         _toIdle(key.currency1, in1);
-        s.idle0 += uint128(in0);
-        s.idle1 += uint128(in1);
+        s.idle0 += SafeCast.toUint128(in0);
+        s.idle1 += SafeCast.toUint128(in1);
     }
 
     /// @dev Close-only pools take no new money; a gated pool takes it only from credential holders.
@@ -435,9 +448,9 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     /// @dev Adds dL to the managed range; returns what it owes (v4 rounds it up).
     function _addRange(PoolKey memory key, State storage s, uint256 dL) internal returns (uint256 owe0, uint256 owe1) {
         if (dL == 0) return (0, 0);
-        BalanceDelta d = _modify(key, s.lower, s.upper, int256(dL));
-        owe0 = uint256(uint128(-d.amount0()));
-        owe1 = uint256(uint128(-d.amount1()));
+        BalanceDelta d = _modify(key, s.lower, s.upper, SafeCast.toInt256(dL));
+        owe0 = SafeCast.toUint128(-d.amount0());
+        owe1 = SafeCast.toUint128(-d.amount1());
     }
 
     /// @dev The hold basket grows with the shares (so new money never moves the value/hold ratio); the first deposit
@@ -491,16 +504,16 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     {
         uint256 dL = FullMath.mulDiv(shares, _liquidity(key.toId(), s), supply);
         if (dL > 0) {
-            BalanceDelta d = _modify(key, s.lower, s.upper, -int256(dL));
-            out0 = uint256(uint128(d.amount0()));
-            out1 = uint256(uint128(d.amount1()));
+            BalanceDelta d = _modify(key, s.lower, s.upper, -SafeCast.toInt256(dL));
+            out0 = SafeCast.toUint128(d.amount0());
+            out1 = SafeCast.toUint128(d.amount1());
         }
         uint256 idle0 = FullMath.mulDiv(shares, s.idle0, supply);
         uint256 idle1 = FullMath.mulDiv(shares, s.idle1, supply);
         _fromIdle(key.currency0, idle0);
         _fromIdle(key.currency1, idle1);
-        s.idle0 -= uint128(idle0);
-        s.idle1 -= uint128(idle1);
+        s.idle0 -= SafeCast.toUint128(idle0);
+        s.idle1 -= SafeCast.toUint128(idle1);
         out0 += idle0;
         out1 += idle1;
     }
@@ -560,8 +573,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         uint256 have1 = s.idle1;
         if (liq > 0) {
             BalanceDelta d = _modify(key, s.lower, s.upper, -int256(uint256(liq)));
-            have0 += uint128(d.amount0());
-            have1 += uint128(d.amount1());
+            have0 += SafeCast.toUint128(d.amount0());
+            have1 += SafeCast.toUint128(d.amount1());
         }
         (uint160 sqrtP,,,) = poolManager.getSlot0(id);
         // One wei short of everything, so v4's rounding up of what a new position owes can never ask for more.
@@ -572,26 +585,31 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             have0 > 0 ? have0 - 1 : 0,
             have1 > 0 ? have1 - 1 : 0
         );
-        uint256 used0;
-        uint256 used1;
+        uint256 used0 = 0;
+        uint256 used1 = 0;
         if (newL > 0) {
             BalanceDelta d = _modify(key, lower, upper, int256(uint256(newL)));
-            used0 = uint128(-d.amount0());
-            used1 = uint128(-d.amount1());
+            used0 = SafeCast.toUint128(-d.amount0());
+            used1 = SafeCast.toUint128(-d.amount1());
         }
         // The hook's delta is now (have - idle - used) per currency: settle it against its claims.
         _settleIdle(key.currency0, have0 - s.idle0, used0);
         _settleIdle(key.currency1, have1 - s.idle1, used1);
-        s.idle0 = uint128(have0 - used0);
-        s.idle1 = uint128(have1 - used1);
+        s.idle0 = SafeCast.toUint128(have0 - used0);
+        s.idle1 = SafeCast.toUint128(have1 - used1);
         s.lower = lower;
         s.upper = upper;
+        // Block numbers and times fit uint64 for billions of years.
+        // forge-lint: disable-next-line(unsafe-typecast)
         s.lastMoved = uint64(block.number);
         s.moves++;
     }
 
     /// @dev The one place the hook changes its own position: always its range, always its salt, never hook data.
     function _modify(PoolKey memory key, int24 lower, int24 upper, int256 delta) internal returns (BalanceDelta d) {
+        // The PoolManager is the trusted caller of every path here, and the fees it returns separately are already
+        // inside d (callerDelta includes them), so the second value is not needed.
+        // forge-lint: disable-next-item(reentrancy-no-eth, unused-return)
         (d,) = poolManager.modifyLiquidity(key, ModifyLiquidityParams(lower, upper, delta, SALT), "");
     }
 
@@ -616,13 +634,13 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         PoolId id = key.toId();
         if (_liquidity(id, s) == 0) return;
         BalanceDelta d = _modify(key, s.lower, s.upper, 0);
-        uint256 f0 = uint128(d.amount0());
-        uint256 f1 = uint128(d.amount1());
+        uint256 f0 = SafeCast.toUint128(d.amount0());
+        uint256 f1 = SafeCast.toUint128(d.amount1());
         if (f0 == 0 && f1 == 0) return;
         _toIdle(key.currency0, f0);
         _toIdle(key.currency1, f1);
-        s.idle0 += uint128(f0);
-        s.idle1 += uint128(f1);
+        s.idle0 += SafeCast.toUint128(f0);
+        s.idle1 += SafeCast.toUint128(f1);
         s.fees0 += f0;
         s.fees1 += f1;
         s.feesValue += CuratorMath.value(f0, f1, sqrtSlow);
@@ -657,6 +675,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
                 _transfer(address(this), r.curator, sid, release);
                 emit Vested(id, r.curator, release);
             }
+            // Block numbers and times fit uint64 for billions of years.
+            // forge-lint: disable-next-line(unsafe-typecast)
             s.vestFrom = uint64(block.timestamp);
         }
         if (s.hwm == 0) {
@@ -671,7 +691,11 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         if (fee > 0) {
             _mint(address(this), sid, fee);
             s.unvested += fee;
+            // Block numbers and times fit uint64 for billions of years.
+            // forge-lint: disable-next-line(unsafe-typecast)
             s.vestFrom = uint64(block.timestamp);
+            // Block numbers and times fit uint64 for billions of years.
+            // forge-lint: disable-next-line(unsafe-typecast)
             s.vestUntil = uint64(block.timestamp + r.vestPeriod);
             emit PerformanceFee(id, fee, ratio);
         }

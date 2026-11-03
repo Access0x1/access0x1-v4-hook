@@ -26,6 +26,7 @@ contract StrategyRegistry is IStrategyRegistry {
     error TooEarly(uint256 readyAt);
 
     constructor(address safe_) {
+        if (safe_ == address(0)) revert NotSafe();
         safe = safe_;
     }
 
