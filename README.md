@@ -257,7 +257,7 @@ Every chain Uniswap deploys v4 on as a testnet, plus Robinhood Chain's testnet, 
 - **Unichain Sepolia** is the default. It is Uniswap's own chain, and the fork tests (`./run.sh fork`) and the demo run
   against its live PoolManager, router and Chainlink feeds.
 - **Base Sepolia** has the most feeds of the testnets (ETH, USDC and LINK), so it is the one where a pool of two
-  non-dollar tokens can open. Base mainnet is also where the Access0x1 payment network does most of its business.
+  non-dollar tokens can open. The Access0x1 router is live on Base mainnet (`0xe92244e3368561faf21648146511DeDE3a475EB5`).
 - **Arbitrum Sepolia** has the fastest ETH/USD feed measured (a 120-second heartbeat), so a pool there can set a
   much smaller `maxAge` than a once-a-day feed allows.
 - **Robinhood Chain testnet** shows the rule holding where Chainlink is absent: the hook deploys, and no pool can open,
