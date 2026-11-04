@@ -1,0 +1,93 @@
+# AGENTS.md
+
+For anyone reviewing this hook, a judge, a mentor, or a coding agent working on their behalf. It says what the hook
+claims, where each claim lives in the code, and the one command that proves or breaks it. Read this before anything
+else; `README.md` is the longer story.
+
+## The hook in one paragraph
+
+`Access0x1V4Hook` turns one Uniswap v4 pool into a curated liquidity fund. Providers hold ERC-6909 shares of a single
+range the hook owns. The range is re-centred on **Chainlink's price only**, inside bounds fixed when the pool opens. A
+curator may move it with an EIP-712 signed range, inside the same bounds. The curator is paid a performance fee that
+vests and is clawed back, and no setting, strategy, registry or price can stop a withdrawal.
+
+## Rules that must never break
+
+If a change breaks one of these, it is wrong, whatever else it improves.
+
+1. **The pool's own price never values, centres or charges anything.** Only `IReferencePrice` (Chainlink) does.
+   `test_swapsNeverMoveTheRange` pushes the pool to its limits and the range must not move.
+2. **Exits are never blocked.** The hook declares no remove-liquidity callback and no returns-delta bit.
+   `invariant_everyoneCanExitNow` and `invariant_swapsAndExitsNeverFail` hold after every random call.
+3. **The address is the permissions.** The low 14 bits of the hook's address are exactly `0x2880`
+   (beforeInitialize, beforeAddLiquidity, beforeSwap), and the hook has exactly those three callbacks.
+   `test_fork_addressCarriesExactlyThePermissions` checks this on a real chain, and `deploy.sh read` checks it again with `cast call`.
+4. **Every delta settles.** All PoolManager work happens in `unlockCallback`, which only the PoolManager can call.
+   The hook's claims equal the idle amounts it records, and it holds no loose tokens: `invariant` suite.
+5. **The curator stays inside the bounds.** `openPool` fixes the width, the offset from Chainlink and the oldest price
+   it accepts, for ever. The rule and the curator's signed ranges pass the same check (`Access0x1Compass.allows`).
+6. **A stale price stops valuation, not trading.** If the price is too old, in the future, zero or failing, swaps and
+   withdrawals go on, while deposits, signed moves and checkpoints wait.
+7. **Outside contracts cannot hurt a swap.** Every external read is gas-capped and accepted only at its exact expected
+   size (`ExactRead`). `test_hostileStrategiesNeverBlockSwaps` and `test_blobStrategyCostsTheSwapNothing` cover it.
+
+## Where to look
+
+| File | What to read it for |
+|---|---|
+| `src/Access0x1V4Hook.sol` | All state, the three callbacks, `openPool`, `deposit` / `withdraw` / `migrate`, `unlockCallback` (settle and take) |
+| `src/Access0x1Compass.sol` | Linked library: the Chainlink price and its age, the rule's range, the bounds check |
+| `src/Access0x1Intents.sol` | Linked library: the curator's EIP-712 signed ranges (plain key, EIP-7702 delegated key, ERC-1271 Safe) |
+| `src/ChainlinkReferencePrice.sol` | One feed per token, every pair priced, ETH-routed tokens, sequencer check on rollups |
+| `src/CuratorMath.sol` | The fee, high-water mark, vesting, clawback and tick arithmetic, as pure functions |
+| `src/ExactRead.sol` | The gas-capped, exact-size external read every outside call goes through |
+| `src/Access0x1V4Lens.sol` | Read helper: rules, bounds, live price, state, value against holding, the digest to sign |
+| `test/Access0x1V4Hook.invariant.t.sol` | Five invariants over 256 random sequences of 50 calls |
+| `test/fork/` | The same life on a real chain, with nothing mocked |
+| `script/00`–`04`, `script/base/` | The v4-template step scripts and what they share |
+| `script/deploy.sh` | The only path to a public chain: check, rehearse, send, read, verify |
+| `feeds/<chainId>.json` | The checked Chainlink list per chain, written by `script/feeds/build.py` |
+
+## Commands that prove it
+
+Nothing needs configuring. There is no `.env` file and no environment variable, and nothing asks for a key.
+
+```bash
+./run.sh container test   # 80 tests, inside a container with no network (safest way to run code you did not write)
+./run.sh test             # the same 80 tests on the host
+./run.sh fork             # 3 tests on a Unichain Sepolia fork: live Chainlink, Uniswap's own PoolManager and router
+./run.sh anvil            # a plain chain: v4 from its official bytecode, scripts 00 to 04, then a cast call read-back
+./run.sh demo             # a fork: the whole life of a pool, printed step by step
+script/deploy.sh unichain-sepolia 0x<any address> check      # reads the live chain, sends nothing
+script/deploy.sh unichain-sepolia 0x<any address> rehearse   # the full deploy on a local fork, then 10 read-back checks
+```
+
+To test a claim, break it: change the line that enforces it and run the suite. For example, set a hook flag the address
+does not carry, let `beforeSwap` read the pool's tick, or remove a bound from `allows`. The named test must fail.
+
+## House rules for changing this repository
+
+- **Declare only what you implement.** v4 calls exactly the callbacks the address flags, and a flagged callback the
+  hook does not implement reverts every swap. A new callback means new address bits, a new mined salt, and a
+  permission test that has been seen to fail first.
+- **No environment variables, no `.env`.** Choices are script arguments (`--sig 'swap(bool)' false`), and checks are
+  `cast call`.
+- **Signing only from an encrypted Foundry keystore** (`--account`). No key goes in a file, a variable or a command
+  line. Testnets only: `deploy.sh` refuses every mainnet.
+- **`ffi = false`.** No test may run a shell command. Read what a dependency's tests execute before running them.
+- **solc 0.8.30, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 23,080 bytes against the
+  24,576-byte limit, so measure with `forge build --sizes` after any change.
+- **Fuzz it.** Every new path that moves money gets a fuzz test over amounts or ticks.
+- **Numbers in docs are measured, never estimated.** Each one names the command that produced it.
+
+## Known limits, stated plainly
+
+- **Backtesting is not built.** The on-chain record is what a later backtest would be checked against.
+- **Sepolia cannot take the hook.** Its node prices the hook's creation at 36,205,255 gas, more than twice the
+  16,777,216 cap on one transaction (EIP-7825), so `deploy.sh` refuses Sepolia. The feed list is kept for reads.
+- **Robinhood Chain testnet has no Chainlink Data Feeds.** The hook deploys there, but no pool can open until Chainlink
+  lists the chain.
+- **Chainlink heartbeats.** Most testnet and mainnet feeds update on a 0.5% move or once a day. A pool's `maxAge` must
+  be above its feeds' heartbeat, with a margin, or the pool goes stale in a quiet market.
+- **The curator's key is trusted inside the bounds and nowhere else.** A curator that goes rogue can move the range
+  only within the limits `openPool` fixed, and cannot touch a withdrawal.

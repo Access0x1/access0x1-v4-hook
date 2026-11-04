@@ -1,0 +1,17 @@
+# The image is built from the committed source only; local output, run records and anything private stay out.
+.git
+lib
+out
+cache
+broadcast
+.env
+.env.*
+*.key
+*.pem
+keystore
+keystores
+.anvil
+.rehearsal
+scratch
+notes
+.DS_Store

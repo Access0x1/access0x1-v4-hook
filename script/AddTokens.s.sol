@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.30;
 
-import {Script, console} from "forge-std/Script.sol";
+import {console} from "forge-std/Script.sol";
+import {BaseScript} from "./base/BaseScript.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
 
@@ -11,14 +12,14 @@ import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePri
 /// @dev Refuses a list made for another chain, and a price source whose ETH/USD feed is not the list's when any token
 ///      is priced in ETH. A token already added with the same feed is skipped, so a stopped run can simply be run
 ///      again; a token already added with a different feed stops the run before anything is sent, because a token's
-///      feed can never be changed. PRICE names the price source.
-contract AddTokens is Script {
+///      feed can never be changed. The price source is the one in the deployment record.
+contract AddTokens is BaseScript {
     /// @dev Tokens per transaction; each one costs two external reads and a storage write.
     uint256 internal constant BATCH = 25;
 
     function run() external {
-        ChainlinkReferencePrice price = ChainlinkReferencePrice(vm.envAddress("PRICE"));
-        require(address(price).code.length > 0, "no price source at PRICE");
+        ChainlinkReferencePrice price = ChainlinkReferencePrice(_load().price);
+        require(address(price).code.length > 0, "no price source at that address");
         string memory json =
             vm.readFile(string.concat(vm.projectRoot(), "/feeds/", vm.toString(block.chainid), ".json"));
         require(vm.parseJsonUint(json, ".chainId") == block.chainid, "the list is for another chain");

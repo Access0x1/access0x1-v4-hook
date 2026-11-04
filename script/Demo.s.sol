@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.30;
 
-import {Script, console} from "forge-std/Script.sol";
+import {console} from "forge-std/Script.sol";
+import {BaseScript} from "./base/BaseScript.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -16,36 +17,17 @@ import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
-
-/// @notice A stand-in Chainlink feed for the local demo: 8 decimals, the answer and its time set by whoever deployed it.
-contract DemoFeed {
-    address internal immutable setter = msg.sender;
-    int256 internal answer;
-    uint256 internal updatedAt;
-
-    function decimals() external pure returns (uint8) {
-        return 8;
-    }
-
-    function set(int256 a) external {
-        require(msg.sender == setter, "not the setter");
-        answer = a;
-        updatedAt = block.timestamp;
-    }
-
-    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
-        return (1, answer, updatedAt, updatedAt, 1);
-    }
-}
+import {DemoFeed} from "./base/DemoFeed.sol";
 
 /// @title Demo
-/// @notice The whole life of a curated pool on a local anvil node, against a hook deployed by Deploy.s.sol: two stand-in
+/// @notice The whole life of a curated pool on a local anvil node, against a hook deployed by 00_DeployHook: two stand-in
 ///         Chainlink feeds price the pair, a curator opens a pool at their price, an LP deposits, a trader swaps, the
 ///         feeds move and the range follows them, the curator signs a range that anyone submits, the LP withdraws.
 ///         Every step is read back.
 /// @dev Local only: it refuses any node that is not anvil, and it signs with anvil's public development accounts.
-///      HOOK, LENS, STRATEGY and PRICE are the addresses Deploy.s.sol printed (PRICE owned by anvil's first account).
-contract Demo is Script {
+///      The hook, lens, strategy and price source come from the record 00_DeployHook wrote (the price source owned by
+///      anvil's first account).
+contract Demo is BaseScript {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
@@ -69,15 +51,16 @@ contract Demo is Script {
         string memory client = abi.decode(vm.rpc("web3_clientVersion", "[]"), (string));
         require(vm.contains(client, "anvil"), "Demo runs only against a local anvil node");
 
-        hook = Access0x1V4Hook(payable(vm.envAddress("HOOK")));
-        lens = Access0x1V4Lens(vm.envAddress("LENS"));
+        Deployment memory d = _load();
+        hook = Access0x1V4Hook(payable(d.hook));
+        lens = Access0x1V4Lens(d.lens);
         curatorKey = vm.deriveKey(ANVIL_MNEMONIC, 1);
         lpKey = vm.deriveKey(ANVIL_MNEMONIC, 2);
         traderKey = vm.deriveKey(ANVIL_MNEMONIC, 3);
 
         _tokens();
-        _feeds(ChainlinkReferencePrice(vm.envAddress("PRICE")));
-        _open(vm.envAddress("STRATEGY"));
+        _feeds(ChainlinkReferencePrice(d.price));
+        _open(d.strategy);
         _deposit();
         _trade();
         _chainlinkMoves();

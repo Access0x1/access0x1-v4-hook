@@ -1,0 +1,59 @@
+{
+  "chainId": 84532,
+  "chain": "Base Sepolia",
+  "ethUsd": "0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1",
+  "sequencer": null,
+  "listedTokens": 3,
+  "usdFeeds": 8,
+  "ethFeeds": 3,
+  "tokens": [
+    {
+      "symbol": "LINK",
+      "token": "0xE4aB69C077896252FAFBD49EFD26B5D171A32410",
+      "decimals": 18,
+      "feed": "0xb113F5A928BCfF189C998ab20d753a47F9dE5A61",
+      "feedName": "LINK / USD",
+      "inEth": false,
+      "heartbeat": 1200,
+      "threshold": 0.2
+    },
+    {
+      "symbol": "USDC",
+      "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "decimals": 6,
+      "feed": "0xd30e2101a97dcbAeBCBC04F14C3f624E67A35165",
+      "feedName": "USDC / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.1
+    },
+    {
+      "symbol": "WETH",
+      "token": "0x4200000000000000000000000000000000000006",
+      "decimals": 18,
+      "feed": "0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1",
+      "feedName": "ETH / USD",
+      "inEth": false,
+      "heartbeat": 1200,
+      "threshold": 0.15
+    }
+  ],
+  "refused": [],
+  "register": {
+    "tokens": [
+      "0xE4aB69C077896252FAFBD49EFD26B5D171A32410",
+      "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "0x4200000000000000000000000000000000000006"
+    ],
+    "feeds": [
+      "0xb113F5A928BCfF189C998ab20d753a47F9dE5A61",
+      "0xd30e2101a97dcbAeBCBC04F14C3f624E67A35165",
+      "0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1"
+    ],
+    "inEth": [
+      false,
+      false,
+      false
+    ]
+  }
+}

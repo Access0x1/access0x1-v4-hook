@@ -9,6 +9,89 @@ hook uses.
 The curator's record is on chain, its pay is a performance fee that vests and is clawed back if the gain goes away,
 and a provider's exit is never blocked.
 
+## Quick start
+
+Nothing to configure: no `.env` file, no environment variable, no key, no RPC. Every choice is an argument and every
+check is a `cast call`.
+
+```bash
+./run.sh container test     # 80 tests inside a container: no network, no access to your files (needs Docker)
+./run.sh test               # the same 80 tests on your machine (needs Foundry)
+./run.sh fork               # 3 tests on a Unichain Sepolia fork: live Chainlink feeds, Uniswap's own PoolManager and router
+./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04
+./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
+```
+
+Run it in the container if you'd rather not run someone else's code on your own machine. The image is Foundry's own,
+pinned by digest. It gets a copy of the repository when it's built and nothing of yours is mounted. Tests run with the
+network off, no Linux capabilities and no privilege escalation, and `ffi` is off in `foundry.toml`, so no test can run
+a shell command. `./run.sh container shell` opens a shell inside it, and `.devcontainer/` opens the same image in VS
+Code.
+
+The only step that signs is a deployment to a real testnet. It signs only from an encrypted Foundry keystore, never
+from a key in a file, a variable or a command line:
+
+```bash
+cast wallet import deployer --interactive              # once; the key is typed, never echoed, stored encrypted
+script/deploy.sh unichain-sepolia <address> check      # then rehearse, send, read, verify
+```
+
+See [Deploy to a testnet](#deploy-to-a-testnet).
+
+## What it solves
+
+UHI11's theme is liquidity management inside the pool. The cohort's brief set out five problems as a chain, each one
+causing the next. Here is what this hook does about each:
+
+| The problem | What this hook does |
+|---|---|
+| **Passive positions drift out of range** and quietly stop earning. | The range follows Chainlink's price. When that price has moved more than `minMove`, the first swap of a block re-centres the range, and the pool's strategy sets its width. Nobody has to notice or act. |
+| **So capital goes to managers outside Uniswap**: wrapper vaults that add a layer of trust and gas. | The management is the hook. Providers hold ERC-6909 shares of one range the hook owns, with no wrapper vault and no keeper. Deposits and withdrawals are in kind, straight against the pool. |
+| **Nothing shows a manager's record** before you follow them. | Every pool keeps its record on chain: fees earned, range moves (by the rule and by the curator), value against simply holding the tokens, and the high-water mark. `Access0x1V4Lens` reads it all in one call. |
+| **Rebalances come from keepers on schedules**, which are easy to front-run. | The rule runs inside `beforeSwap`, on Chainlink's price only. The pool's own price is never read, so a swap, a flash loan or a run of swaps cannot trigger, steer or time a move: a fuzz test pushes the pool as far as it goes and the range never moves. A curator's own move is a signed range that anyone submits in a separate call, never inside a trader's swap. |
+| **Each vault rebuilds curator pay** and strategy changes from scratch. | One standard in the hook, the same for every pool: a performance fee of at most 20% above a high-water mark, vested over time and clawed back if the gain goes away; capacity that grows only with fees really earned; a strategy list kept by a Safe; and `migrate` to move shares to another pool in one call. |
+
+Against the four prompts Uniswap set for the theme:
+
+1. **Whitelisted strategies and token-gated modules.** Each pool names its strategy from a `StrategyRegistry` that a
+   Safe keeps. Removing a strategy puts its pools in close-only, and their providers can still leave. Adding liquidity
+   can be gated on a credential registry, for example `WorldHumanRegistry` (one proven human, one account). Swaps are
+   never gated.
+2. **Curated LP networks.** Providers follow a curator by holding shares in that curator's pool. The question that
+   decides it: what happens if the curator goes rogue? The hook bounds the curator for the life of the pool, fixed at
+   `openPool`: narrowest and widest range, the furthest the range may sit from Chainlink's price, and the oldest price
+   it may use. A curator can do nothing outside those bounds, and no curator, setting or price can stop a withdrawal.
+3. **Auto-rebalancing on off-chain signals or oracle triggers.** The trigger is Chainlink. The signal is the curator's
+   EIP-712 signed range, from its own key, an EIP-7702 account or a Safe (ERC-1271). The rule is the fallback, and both
+   stay inside the same bounds.
+4. **Performance fees, backtesting and strategy migration.** The fee, vesting, clawback and capacity are built, and so
+   is migration. Backtesting is not built yet. The on-chain record is what a later backtest would be checked against.
+
+## What no one had built, and how this hook does it
+
+The cohort's brief read every one of the 759 submissions in the UHI hook directory and named four ideas that none of
+them had tried. Uniswap's own contracts do not do them either: v4-core gives a pool callbacks and leaves liquidity
+management to whoever writes a hook, and v4-periphery's PositionManager manages one owner's positions, never a shared
+range with a manager held to limits. This hook has all four, and each one has a test you can run that fails if it
+breaks:
+
+| Not built before | How this hook does it | The test that holds it |
+|---|---|---|
+| **Signed-intent rebalancing** | A curator signs a range off chain (EIP-712, one nonce per pool, a deadline) and anyone submits it with `execute`, in its own call, never inside a trader's swap. The signer can be a plain key, a key carrying an EIP-7702 delegation, or a Safe (ERC-1271). | `test_intentMovesRangeInsideBounds`, `test_intentFromSafeCurator`, `test_intentFromDelegatedCurator`, `test_intentRefusals`, `test_intentWrongChainRefused` |
+| **Bounded curator permissions** | `openPool` fixes, for the life of the pool, the narrowest and widest range, the furthest the range's middle may sit from Chainlink's price, and the oldest price it may use. The rule and the curator are held to the same bounds, and nothing a curator does can stop a withdrawal. | `test_intentBoundsAreAroundChainlink`, `testFuzz_InBoundsRefusesTooWideAndOffGrid`, `invariant_rangeInBounds`, `invariant_everyoneCanExitNow` |
+| **An on-chain curator record** | Every pool keeps fees earned, range moves (by the rule and by the curator), value against simply holding the tokens and the high-water mark in the hook's own storage, and `Access0x1V4Lens` reads it in one call. The curator's fee is paid only on that record: at most 20% above the high-water mark, vested, and clawed back if the gain goes away. | `test_feeOnGainVestsToCurator`, `testFuzz_ClawbackBounded` |
+| **Strategy migration** | `migrate` moves a provider's shares from one pool to another of the same pair in one call. A strategy removed from the Safe's `StrategyRegistry` puts its pools in close-only, so providers move or leave, and can always leave. | `test_migrateMovesSharesInOneCall`, `test_migrateRefusesOtherPair`, `test_delistedStrategyClosesPoolButExitsStayOpen` |
+
+Two more things the hook does that the brief asked for and v4 leaves to the hook author:
+
+- **The range moves only on Chainlink's price.** The pool's own price is never read to value, centre or charge
+  anything, so no swap, flash loan or run of swaps can trigger, steer or time a move. `test_swapsNeverMoveTheRange`
+  pushes the pool as far as it goes and the range stays put; `test_rangeFollowsChainlink` moves the feed and the range
+  follows.
+- **A price for every pair from one feed per token.** `ChainlinkReferencePrice` prices any two listed tokens, through
+  ETH/USD when Chainlink prices a token only in ETH, with the sequencer check on rollups. On forks of Base and Ethereum
+  mainnet, 31 and 58 tokens gave 465 and 1,653 priced pairs.
+
 ## What it does
 
 - **One shared range per pool.** Providers buy shares with `deposit` and sell them with `withdraw`, in kind. The first
@@ -88,7 +171,7 @@ forge test
 commits and checks every one, including the five nested libraries the build imports (solmate and permit2 among them). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 80 tests: 47 for the hook, 14 for the human registry, 12 for the Chainlink price source and 6 for the fee and
+There are 80 offline tests, plus 3 on a fork (`./run.sh fork`): 47 for the hook, 14 for the human registry, 12 for the Chainlink price source and 6 for the fee and
 bound arithmetic (`CuratorMath`). Twelve of them are fuzz tests, at 10,000 runs each. Among them: no swap moves the range, however far or
 long it pushes the pool, and Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero
 or failing price, swaps and exits go on while deposits, signed moves and checkpoints wait; whatever any feeds or a
@@ -108,42 +191,73 @@ Chainlink moving up to 3,000 ticks or going stale, checkpoints and curator-signe
   refusal, which any v4 pool gives once one side is empty), and no holder's withdrawal ever reverts;
 - from any state reached, every holder can withdraw all their shares at once.
 
-## Run it on a local fork
+## Scripts, the v4-template way
 
-Start a fork of Unichain Sepolia, where the official PoolManager is deployed:
+The scripts follow Uniswap's [v4-template](https://github.com/uniswapfoundation/v4-template): numbered steps that share
+`script/base/BaseScript.sol`. `00_DeployHook` writes what it deployed to `deployments/<chainId>.json` (a run against
+anvil writes `deployments/anvil-<chainId>.json`, so a rehearsal can never pass for a real record, and a dry run writes
+nothing), and every later step reads it. Nothing is read from the environment: the PoolManager and swap router come
+from hookmate's table of Uniswap's own addresses, the feeds from `feeds/<chainId>.json`, and the few choices are
+arguments.
+
+| Step | What it does | Choices |
+|---|---|---|
+| `00_DeployHook` | Mines the salt for 0x2880, deploys the hook through the CREATE2 deployer, the lens, the strategy and the Chainlink price source (owned by the sender); checks the code, the bits and the PoolManager. On a plain anvil node, which has no v4, it first deploys the PoolManager and router from their official bytecode | none |
+| `AddTokens` | Registers the chain's checked list with the price source, in batches; safe to run again | none |
+| `01_OpenPoolAndDeposit` | Opens a curated pool at Chainlink's price, the sender as curator, and deposits a tenth of the sender's balances. On a plain anvil node it makes two test tokens and stand-in feeds | `--sig 'openPair(string,string)' LINK USDC` (default WETH, USDC) |
+| `02_Deposit` | Buys shares with a tenth of the sender's balances | none |
+| `03_Swap` | Swaps a hundredth of the sender's input token through Uniswap's v4 router | `--sig 'swap(bool)' false` for the other way |
+| `04_Withdraw` | Sells half the sender's shares, in kind | `--sig 'sell(uint256)' 10000` for all |
+| `Demo` | anvil only: the whole life of a pool with stand-in feeds, printed step by step | none |
+
+`./run.sh anvil` runs 00 to 04 on a plain local chain and reads the result back with `cast call`. Measured 2026-11-04:
+the first deposit paid 99,000 and 90,134.384812624424655976 test tokens for its shares, the two swaps moved the tick to
+-28 and back to 0, and selling every share returned 187,960.886898289531472929 and 171,628.100871211135927086.
+
+`./run.sh demo` forks Unichain Sepolia, deploys at Uniswap's own PoolManager there, and runs `Demo.s.sol`: two stand-in
+Chainlink feeds for its test tokens, a pool opened at their price, a deposit, four trades over four blocks (the range
+does not move), one feed dropped by 10% (the next block's first swap re-centres the range on the new price), a range
+the curator signed and another account submitted, and a withdrawal of half, printing the range, the pool's tick,
+Chainlink's tick, the liquidity, the holdings, the value against holding and the fees after each step.
+
+`./run.sh fork` runs `test/fork/` against a Unichain Sepolia fork with nothing mocked: the official PoolManager and
+v4 router, Chainlink's live ETH/USD and USDC/USD feeds, the chain's own WETH and USDC. It checks the address bits, a
+pool's whole life (open at Chainlink's price, deposit, swap through Uniswap's router, withdraw every share), and fuzzes
+the deposit budget. It is its own Foundry profile (`FOUNDRY_PROFILE=fork`), so the offline suite never needs a network.
+
+Both `run.sh` targets pick a free port, refuse a node that is not anvil on the expected chain, and remove their run
+records on exit.
+
+## Deploy to a testnet
+
+`script/deploy.sh <chain> <sender> <step>` is the only path to a public chain, and it refuses every mainnet. It runs
+the house sequence: predict, then send, then prove.
+
+| Step | What it does |
+|---|---|
+| `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case |
+| `rehearse` | The same deploy on a local fork of that chain with the sender impersonated, every receipt status 1, then the same read-back the live run ends with; the live run records are put back afterwards |
+| `send` | A real terminal only, after you type `SEND`; signs from the Foundry keystore `deployer`; `--verify --verifier sourcify` verifies every contract as it lands (keyless); then reads back and runs `verify` |
+| `read` | `cast call` on the chain: code at all five addresses, the permission bits, `poolManager()`, `referencePrice()`, the price source's owner and ETH/USD feed; ends in PASS or DIFFERENT |
+| `verify` | Every contract the deploy created (two libraries, the price source, the hook, the lens, the strategy), checked on Sourcify and verified if it is not yet |
+
+Every chain Uniswap deploys v4 on as a testnet, plus Robinhood Chain's testnet, measured 2026-11-04 with
+`check` and `rehearse` (6 transactions, 10,008,029 to 10,008,281 gas, 10 of 10 read-back checks PASS):
+
+| Chain | PoolManager | Chainlink (tokens priced) | Deploy |
+|---|---|---|---|
+| Unichain Sepolia (1301) | Uniswap's | ETH/USD, USDC/USD (WETH, USDC) | ready |
+| Base Sepolia (84532) | Uniswap's | ETH/USD, USDC/USD, LINK/USD (WETH, USDC, LINK) | ready |
+| Arbitrum Sepolia (421614) | Uniswap's | ETH/USD at a 120 s heartbeat, USDC/USD (WETH, USDC) | ready |
+| Robinhood Chain testnet (46630) | the same runtime as Uniswap's Robinhood mainnet PoolManager, at the same address; not on Uniswap's page | none: Chainlink has no Data Feeds on 46630 | the hook deploys; no pool can open until Chainlink lists the chain |
+| Sepolia (11155111) | Uniswap's | ETH/USD, USDC/USD, LINK/USD | refused: the hook's creation costs 36,205,255 gas on Sepolia, over the 16,777,216 cap on one transaction (EIP-7825) |
+
+After a deploy, as the price source's owner, register the chain's tokens and run a pool's life with the same keystore:
 
 ```bash
-anvil --fork-url https://sepolia.unichain.org --port 8545
+forge script script/AddTokens.s.sol --rpc-url unichain-sepolia --broadcast --account deployer
+forge script script/01_OpenPoolAndDeposit.s.sol --rpc-url unichain-sepolia --broadcast --account deployer
 ```
-
-Deploy with anvil's first development account (local only):
-
-```bash
-forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --slow --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
-```
-
-`Deploy.s.sol` mines a salt for the 0x2880 address, deploys through the deterministic CREATE2 deployer and checks the
-code and the permission bits at the address. It also deploys the Chainlink price source, owned by the sender, unless
-`REFERENCE_PRICE` names one. It prints the hook, lens, price source and strategy addresses. Then run the whole life of
-a pool, using those addresses:
-
-```bash
-HOOK=<hook> LENS=<lens> STRATEGY=<strategy> PRICE=<price> forge script script/Demo.s.sol --tc Demo --rpc-url http://127.0.0.1:8545 --broadcast --slow
-```
-
-`Demo.s.sol` refuses any node that is not anvil. It sets up two stand-in Chainlink feeds for its test tokens, opens a
-pool at their price, deposits, trades four times over four blocks (the range does not move), drops one feed by 10%
-(the next block's first swap re-centres the range on the new price), executes a range the curator signed and another
-account submitted, and withdraws half, printing the range, the pool's tick, Chainlink's tick, the liquidity, the
-holdings, the value against holding and the fees after each step.
-
-After a fork run, delete `broadcast/*/1301` and `cache/*/1301`: forge files fork runs under the forked chain's id, the
-same place a real run on that chain would be recorded.
-
-To deploy to a public network, set `POOL_MANAGER` if the chain is not in hookmate's table, `SEQUENCER_FEED` on a rollup
-that has Chainlink's uptime feed, `ETH_USD_FEED` for tokens Chainlink prices in ETH, and `PRICE_OWNER` (a Safe) for the account
-that adds tokens, and sign with your own wallet (for example `--account <keystore name>`); never put a real key on a
-command line.
 
 ## Chainlink feeds for every chain
 
@@ -177,12 +291,12 @@ but no tokens on the list yet.
 To register a chain's list with a deployed price source, as its owner:
 
 ```bash
-PRICE=<price source> forge script script/AddTokens.s.sol --rpc-url <chain> --broadcast --account <keystore name>
+forge script script/AddTokens.s.sol --rpc-url <chain> --broadcast --account <keystore name>
 ```
 
-`AddTokens.s.sol` refuses a list made for another chain and a price source whose ETH/USD feed is not the list's, skips
+`AddTokens.s.sol` uses the price source in the chain's deployment record. It refuses a list made for another chain and a price source whose ETH/USD feed is not the list's, skips
 tokens already added with the same feed (so a stopped run can be run again), and stops before sending anything if a
-token was added with a different feed. `Deploy.s.sol` takes the chain's sequencer uptime feed and ETH/USD feed from the
+token was added with a different feed. `00_DeployHook` takes the chain's sequencer uptime feed and ETH/USD feed from the
 same list. On forks of Base and Ethereum mainnet, the lists registered 31 and 58 tokens and every one of the 465 and
 1,653 pairs among them had a price; Base's WETH/USDC read 2,287.8462 against Chainlink's ETH/USD at 2,287.32 (USDC's
 own feed just under $1).
@@ -226,6 +340,13 @@ proof for another account, a Proof of Presence, a replayed or second-account nul
 action, an expired credential, another credential id: each is refused. Each of eight rule-breaks in the registry was
 caught by a failing test. A hook test opens a pool gated on the registry, where an unproven LP is refused, a proven LP
 deposits and swaps are never asked.
+
+To deploy the registry, with the relying-party id from World's Developer Portal and the action's base text:
+
+```bash
+forge script script/DeployWorldHumanRegistry.s.sol --sig 'run(uint64,string)' <rpId> human \
+  --rpc-url <chain> --broadcast --account deployer --verify --verifier sourcify
+```
 
 ## Licence
 

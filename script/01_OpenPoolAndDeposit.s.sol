@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.30;
+
+import {console} from "forge-std/Script.sol";
+import {IERC20} from "forge-std/interfaces/IERC20.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
+import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
+import {Access0x1Compass} from "src/Access0x1Compass.sol";
+import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
+import {BaseScript} from "./base/BaseScript.sol";
+import {DemoFeed} from "./base/DemoFeed.sol";
+
+/// @title OpenPoolAndDepositScript
+/// @notice Opens a curated pool at Chainlink's price, with the sender as its curator, and makes the first deposit.
+///         The counterpart of v4-template's 01_CreatePoolAndAddLiquidity: a pool on this hook is opened through the
+///         hook's openPool, never through the PoolManager, and liquidity goes in as a deposit for shares.
+/// @dev On a real chain the pair is two tokens from feeds/<chainId>.json (WETH and USDC, or two other symbols through
+///      `--sig 'openPair(string,string)' LINK USDC`), already registered by AddTokens, and the deposit is a tenth of the sender's balance of
+///      each. On anvil, which has no Chainlink feeds of its own, it makes two test tokens priced by stand-in feeds at
+///      $2,000 each. The pair is written to the deployment record for 02, 03 and 04.
+contract OpenPoolAndDepositScript is BaseScript {
+    using PoolIdLibrary for PoolKey;
+    using StateLibrary for *;
+
+    function run() external {
+        openPair("WETH", "USDC");
+    }
+
+    /// @param symbolA, symbolB two symbols from feeds/<chainId>.json; ignored on a plain anvil with no list.
+    function openPair(string memory symbolA, string memory symbolB) public {
+        Deployment memory d = _load();
+        uint32 maxAge;
+        if (_isAnvil() && !_listed()) {
+            (d.token0, d.token1) = _testPair(ChainlinkReferencePrice(d.price));
+            maxAge = 1 hours;
+        } else {
+            (d.token0, d.token1, maxAge) = _listedPair(symbolA, symbolB);
+        }
+        _save(d);
+        PoolKey memory key = _key(d);
+        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.hook));
+
+        (uint160 sqrtP,,,) = _manager(d).getSlot0(key.toId());
+        if (sqrtP == 0) {
+            Access0x1V4Hook.Rules memory r;
+            r.curator = msg.sender;
+            r.minMove = 60;
+            r.feeBps = 1000; // 10% of gains above the high-water mark
+            r.vestPeriod = 7 days;
+            r.capStart = type(uint128).max / 4;
+            r.capMax = type(uint128).max / 2;
+            Access0x1Compass.Bounds memory b;
+            b.strategy = d.strategy;
+            b.wMin = 600;
+            b.wMax = 6000;
+            b.oMax = 300;
+            b.maxAge = maxAge;
+            vm.broadcast();
+            hook.openPool(key, r, b);
+            console.log("opened pool   ", vm.toString(PoolId.unwrap(key.toId())));
+        }
+
+        uint256 a0 = IERC20(d.token0).balanceOf(msg.sender) / 10;
+        uint256 a1 = IERC20(d.token1).balanceOf(msg.sender) / 10;
+        require(a0 > 0 && a1 > 0, "hold some of both tokens on this chain first");
+        uint256 shares = _sharesFor(d, key, a0, a1);
+        vm.startBroadcast();
+        _approve(d.token0, d.hook);
+        _approve(d.token1, d.hook);
+        (uint256 in0, uint256 in1) = hook.deposit(key, shares, a0, a1);
+        vm.stopBroadcast();
+        console.log("token0        ", d.token0);
+        console.log("token1        ", d.token1);
+        console.log("shares        ", shares);
+        console.log("paid token0   ", in0);
+        console.log("paid token1   ", in1);
+    }
+
+    function _listPath() internal view returns (string memory) {
+        return string.concat(vm.projectRoot(), "/feeds/", vm.toString(block.chainid), ".json");
+    }
+
+    function _listed() internal view returns (bool) {
+        return vm.exists(_listPath());
+    }
+
+    /// @dev Two listed tokens, sorted, and a maxAge an hour above the slower feed's heartbeat.
+    function _listedPair(string memory symbolA, string memory symbolB) internal view returns (address t0, address t1, uint32 maxAge) {
+        string memory j = vm.readFile(_listPath());
+        (address a, uint256 ha) = _find(j, symbolA);
+        (address b, uint256 hb) = _find(j, symbolB);
+        (t0, t1) = a < b ? (a, b) : (b, a);
+        maxAge = uint32((ha > hb ? ha : hb) + 1 hours);
+    }
+
+    function _find(string memory j, string memory symbol) internal pure returns (address token, uint256 heartbeat) {
+        string[] memory symbols = vm.parseJsonStringArray(j, ".tokens[*].symbol");
+        for (uint256 i; i < symbols.length; i++) {
+            if (keccak256(bytes(symbols[i])) == keccak256(bytes(symbol))) {
+                string memory at = string.concat(".tokens[", vm.toString(i), "]");
+                return (vm.parseJsonAddress(j, string.concat(at, ".token")), vm.parseJsonUint(j, string.concat(at, ".heartbeat")));
+            }
+        }
+        revert(string.concat(symbol, " is not in this chain's list"));
+    }
+
+    /// @dev anvil only: two test tokens minted to the sender, priced at $2,000 each by stand-in feeds the sender sets.
+    function _testPair(ChainlinkReferencePrice price) internal returns (address, address) {
+        vm.startBroadcast();
+        MockERC20 a = new MockERC20("Test A", "TA", 18);
+        MockERC20 b = new MockERC20("Test B", "TB", 18);
+        (MockERC20 t0, MockERC20 t1) = address(a) < address(b) ? (a, b) : (b, a);
+        t0.mint(msg.sender, 1e24);
+        t1.mint(msg.sender, 1e24);
+        DemoFeed f0 = new DemoFeed();
+        DemoFeed f1 = new DemoFeed();
+        f0.set(2000e8);
+        f1.set(2000e8);
+        Currency[] memory tokens = new Currency[](2);
+        IChainlinkFeed[] memory feeds = new IChainlinkFeed[](2);
+        (tokens[0], tokens[1]) = (Currency.wrap(address(t0)), Currency.wrap(address(t1)));
+        (feeds[0], feeds[1]) = (IChainlinkFeed(address(f0)), IChainlinkFeed(address(f1)));
+        price.addTokens(tokens, feeds, new bool[](2));
+        vm.stopBroadcast();
+        return (address(t0), address(t1));
+    }
+}

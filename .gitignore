@@ -13,6 +13,8 @@ report/
 # ── Run records: every broadcast/ file carries your address, nonces and RPC ──
 # Commit a deployment's record on purpose only (git add -f), after reading it.
 broadcast/
+# Records of anvil runs (a local node or a fork); a real testnet's deployments/<chainId>.json is committed on purpose.
+deployments/anvil-*.json
 
 # ── Secrets: none belong in this repo, ever. Keys live in `cast wallet` ──
 .env

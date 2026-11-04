@@ -1,0 +1,43 @@
+# Two jobs, the same two the README names: the offline suite (no network needed) and the fork suite (live Chainlink,
+# Uniswap's own PoolManager and router on Unichain Sepolia). Nothing to configure: no secrets, no environment, keyless
+# public endpoints. A newer push cancels the run before it, so minutes are spent only on the latest commit.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: 80 tests, no network
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+      - run: ./install-deps.sh
+      - run: forge build --sizes
+      - run: forge test
+
+  fork:
+    name: 3 tests on a Unichain Sepolia fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+      - run: ./install-deps.sh
+      - run: FOUNDRY_PROFILE=fork forge test -vv

@@ -1,0 +1,8 @@
+{
+  "name": "access0x1-v4-hook",
+  "build": { "dockerfile": "../Dockerfile", "context": ".." },
+  "runArgs": ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"],
+  "remoteUser": "foundry",
+  "postCreateCommand": "./install-deps.sh && forge build",
+  "customizations": { "vscode": { "extensions": ["NomicFoundation.hardhat-solidity"] } }
+}

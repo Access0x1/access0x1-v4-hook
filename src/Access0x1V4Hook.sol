@@ -37,7 +37,7 @@ import {ExactRead} from "./ExactRead.sol";
 ///      - beforeInitialize: only this hook opens its pools (openPool fixes each pool's rules first).
 ///      - beforeAddLiquidity: outside liquidity (an Arrakis vault, a router) obeys the pool's credential gate and
 ///        close-only. The hook's own adds never reach it (v4 skips a hook's callbacks for its own calls).
-///      - beforeSwap: at the first swap of a block, record last block's settled tick, then re-centre by the rule.
+///      - beforeSwap: at the first swap of a block, re-centre by the rule on Chainlink's price (never the pool's).
 ///      No remove callbacks, so nothing the hook does can block an exit, and Arrakis's UniV4 module accepts the pool
 ///      (it refuses after-add, before-remove and after-remove hooks). No returns-delta bit, static LP fee.
 ///      The hook has exactly these three callback functions and no others: v4 calls only the callbacks an address flags,

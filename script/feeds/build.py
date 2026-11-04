@@ -54,6 +54,37 @@ CHAINS = {
     999: ("HyperEVM", "hyperliquid-mainnet", ["https://rpc.hyperliquid.xyz/evm"]),
 }
 
+# The testnets this repository deploys to. Uniswap's token list has no testnet tokens, so each testnet lists its
+# canonical tokens here (Circle's USDC and EURC, the chain's WETH, Chainlink's LINK). They are checked on the chain
+# exactly like the list's tokens: a wrong address answers the wrong symbol or decimals and is refused.
+TESTNETS = {
+    11155111: ("Sepolia", "ethereum-testnet-sepolia", ["https://ethereum-sepolia-rpc.publicnode.com", "https://sepolia.drpc.org"], [
+        ("WETH", "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", 18),
+        ("USDC", "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", 6),
+        ("LINK", "0x779877A7B0D9E8603169DdbD7836e478b4624789", 18),
+        ("EURC", "0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4", 6),
+    ]),
+    84532: ("Base Sepolia", "ethereum-testnet-sepolia-base-1", ["https://sepolia.base.org", "https://base-sepolia-rpc.publicnode.com"], [
+        ("WETH", "0x4200000000000000000000000000000000000006", 18),
+        ("USDC", "0x036CbD53842c5426634e7929541eC2318f3dCF7e", 6),
+        ("LINK", "0xE4aB69C077896252FAFBD49EFD26B5D171A32410", 18),
+    ]),
+    1301: ("Unichain Sepolia", "ethereum-testnet-sepolia-unichain-1", ["https://sepolia.unichain.org", "https://unichain-sepolia-rpc.publicnode.com"], [
+        ("WETH", "0x4200000000000000000000000000000000000006", 18),
+        ("USDC", "0x31d0220469e10c4E71834a79b1f276d740d3768F", 6),
+    ]),
+    421614: ("Arbitrum Sepolia", "ethereum-testnet-sepolia-arbitrum-1", ["https://sepolia-rollup.arbitrum.io/rpc", "https://arbitrum-sepolia-rpc.publicnode.com"], [
+        ("WETH", "0x980B62Da83eFf3D4576C647993b0c1D7faf17c73", 18),
+        ("USDC", "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d", 6),
+    ]),
+}
+# Where a directory lists two live feeds for one pair with the same heartbeat, the one Chainlink's docs name.
+PREFER = {"ethereum-testnet-sepolia": {"ETH": "0x694AA1769357215DE4FAC081bf1f309aDC325306"}}
+# Chains with no sequencer: a sequencer feed in their directory belongs to some rollup, never to them.
+L1 = {1, 11155111}
+for _cid, (_n, _slug, _rpcs, _) in TESTNETS.items():
+    CHAINS[_cid] = (_n, _slug, _rpcs)
+
 # Wrapped and bridged forms priced by the underlying asset's feed.
 ALIAS = {
     "WETH": "ETH", "WBTC": "BTC", "CBBTC": "BTC", "WPOL": "POL", "WMATIC": "MATIC", "WAVAX": "AVAX", "WBNB": "BNB",
@@ -169,13 +200,25 @@ def feeds_of(slug):
         if doc.get("productTypeCode") == "Health" and "Sequencer" in (f.get("name") or ""):
             sequencer = proxy
             continue
-        if doc.get("productTypeCode") != "RefPrice" or f.get("feedCategory") in ("deprecating", "hidden"):
+        if f.get("feedCategory") in ("deprecating", "hidden"):
             continue
-        base, quote = (doc.get("baseAsset") or "").upper(), doc.get("quoteAsset")
+        if doc.get("productTypeCode"):
+            if doc.get("productTypeCode") != "RefPrice":
+                continue
+            base, quote = (doc.get("baseAsset") or "").upper(), doc.get("quoteAsset")
+        else:  # testnet directories: "ETH / USD"; anything with more words ("- TESTING", "Exchange Rate") is skipped
+            parts = (f.get("name") or "").split(" / ")
+            if len(parts) != 2 or " " in parts[0] or " " in parts[1]:
+                continue
+            base, quote = parts[0].upper(), parts[1]
         entry = {"feed": proxy, "decimals": f.get("decimals"), "heartbeat": f.get("heartbeat"),
                  "threshold": f.get("threshold"), "name": f.get("name")}
         book = usd if quote == "USD" else eth if quote == "ETH" else None
-        if book is not None and base and (base not in book or entry["heartbeat"] < book[base]["heartbeat"]):
+        if base in PREFER.get(slug, {}):
+            if same(proxy, PREFER[slug][base]) and book is not None:
+                book[base] = entry
+            continue
+        if book is not None and base and (base not in book or (entry["heartbeat"] or 1e9) < (book[base]["heartbeat"] or 1e9)):
             book[base] = entry
     return usd, eth, sequencer
 
@@ -184,8 +227,12 @@ def build(chain_id, tokens):
     name, slug, urls = CHAINS[chain_id]
     rpc = pick_rpc(chain_id, urls)
     usd, eth, sequencer = feeds_of(slug)
+    if chain_id in L1:
+        sequencer = None
     eth_usd = usd.get("ETH")
     listed = [t for t in tokens if t["chainId"] == chain_id]
+    if chain_id in TESTNETS:
+        listed = [{"chainId": chain_id, "symbol": sym, "address": a, "decimals": d} for sym, a, d in TESTNETS[chain_id][3]]
     cands = []
     for t in listed:
         base = ALIAS.get(t["symbol"].upper(), t["symbol"].upper())

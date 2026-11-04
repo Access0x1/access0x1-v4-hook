@@ -6,10 +6,11 @@ import {WorldHumanRegistry, IWorldIDVerifier} from "src/WorldHumanRegistry.sol";
 
 /// @title DeployWorldHumanRegistry
 /// @notice Deploys the proven-humans registry against World ID's own on-chain verifier for this chain.
-/// @dev RP_ID is required: the numeric relying-party id behind the app's `rp_…` id in World's Developer Portal. A proof
+/// @dev Run with `--sig 'run(uint64,string)' <rpId> human`. rpId is required: the numeric relying-party id behind the app's `rp_…` id in World's Developer Portal. A proof
 ///      only verifies for the RP it was requested by, so a wrong id makes every proof fail; nothing defaults it.
-///      ACTION_BASE is the text before the year number in the action ("human" gives "human-55" in 2026), and must
-///      match the action created in the portal. WORLD_ID_VERIFIER overrides the table below.
+///      base is the text before the year number in the action ("human" gives "human-55" in 2026), and must match the
+///      action created in the portal. The verifier is World's own, from the table below; nothing is read from the
+///      environment.
 contract DeployWorldHumanRegistry is Script {
     function verifierFor(uint256 chainId) public pure returns (address) {
         if (chainId == 480) return 0x00000000009E00F9FE82CfeeBB4556686da094d7; // World Chain: WorldIDVerifier
@@ -17,13 +18,12 @@ contract DeployWorldHumanRegistry is Script {
         return address(0);
     }
 
-    function run() external returns (WorldHumanRegistry reg) {
-        IWorldIDVerifier verifier = IWorldIDVerifier(vm.envOr("WORLD_ID_VERIFIER", verifierFor(block.chainid)));
-        require(address(verifier) != address(0), "no World ID verifier known for this chain; set WORLD_ID_VERIFIER");
+    function run(uint64 rpId, string memory base) external returns (WorldHumanRegistry reg) {
+        IWorldIDVerifier verifier = IWorldIDVerifier(verifierFor(block.chainid));
+        require(address(verifier) != address(0), "no World ID verifier known for this chain");
         require(address(verifier).code.length > 0, "no code at the World ID verifier address on this chain");
-        uint64 rpId = uint64(vm.envUint("RP_ID"));
-        require(rpId != 0, "RP_ID must be the app's numeric relying-party id");
-        string memory base = vm.envOr("ACTION_BASE", string("human"));
+        require(rpId != 0, "rpId must be the app's numeric relying-party id");
+        require(bytes(base).length > 0, "base must name the action, e.g. human");
 
         vm.broadcast();
         reg = new WorldHumanRegistry(verifier, rpId, base);

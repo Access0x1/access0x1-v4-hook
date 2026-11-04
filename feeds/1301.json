@@ -1,0 +1,46 @@
+{
+  "chainId": 1301,
+  "chain": "Unichain Sepolia",
+  "ethUsd": "0xd9c93081210dFc33326B2af4C2c11848095E6a9a",
+  "sequencer": null,
+  "listedTokens": 2,
+  "usdFeeds": 5,
+  "ethFeeds": 0,
+  "tokens": [
+    {
+      "symbol": "USDC",
+      "token": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+      "decimals": 6,
+      "feed": "0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC",
+      "feedName": "USDC / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.3
+    },
+    {
+      "symbol": "WETH",
+      "token": "0x4200000000000000000000000000000000000006",
+      "decimals": 18,
+      "feed": "0xd9c93081210dFc33326B2af4C2c11848095E6a9a",
+      "feedName": "ETH / USD",
+      "inEth": false,
+      "heartbeat": 86400,
+      "threshold": 0.5
+    }
+  ],
+  "refused": [],
+  "register": {
+    "tokens": [
+      "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+      "0x4200000000000000000000000000000000000006"
+    ],
+    "feeds": [
+      "0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC",
+      "0xd9c93081210dFc33326B2af4C2c11848095E6a9a"
+    ],
+    "inEth": [
+      false,
+      false
+    ]
+  }
+}

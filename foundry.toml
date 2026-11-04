@@ -5,6 +5,8 @@ out    = "out"
 libs   = ["lib"]
 test   = "test"
 script = "script"
+# The fork suite (test/fork) needs a network; the default suite never runs it, `./run.sh fork` does.
+no_match_path = "test/fork/**"
 
 # One compiler everywhere. Nothing compiles v4-core's PoolManager (exact pragma 0.8.26): tests
 # deploy its official bytecode from hookmate.
@@ -26,8 +28,22 @@ dynamic_test_linking = false
 # foundry.toml, which applies only when their tests run from inside lib/).
 ffi = false
 
-# Scripts read the per-chain Chainlink lists in feeds/ (written by script/feeds/build.py).
-fs_permissions = [{ access = "read", path = "./out" }, { access = "read", path = "./feeds" }]
+# Scripts read the per-chain Chainlink lists in feeds/ (written by script/feeds/build.py), and 00_DeployHook writes the
+# deployment record in deployments/ that the later scripts read. Nothing else is writable.
+fs_permissions = [
+  { access = "read", path = "./out" },
+  { access = "read", path = "./feeds" },
+  { access = "read-write", path = "./deployments" },
+]
+
+# FOUNDRY_PROFILE=fork: only the fork suite, against the keyless endpoints in [rpc_endpoints]. Fewer fuzz runs: each
+# run reads live state over the network the first time.
+[profile.fork]
+match_path    = "test/fork/**"
+no_match_path = "none"
+
+[profile.fork.fuzz]
+runs = 32
 
 [lint]
 ignore = ["**/*.t.sol", "**/*.s.sol", "test/utils/**"]
@@ -57,3 +73,5 @@ depth = 50
 unichain-sepolia = "https://sepolia.unichain.org"
 base-sepolia     = "https://sepolia.base.org"
 sepolia          = "https://ethereum-sepolia-rpc.publicnode.com"
+arbitrum-sepolia = "https://sepolia-rollup.arbitrum.io/rpc"
+robinhood-testnet = "https://rpc.testnet.chain.robinhood.com"
