@@ -252,6 +252,25 @@ Every chain Uniswap deploys v4 on as a testnet, plus Robinhood Chain's testnet, 
 | Robinhood Chain testnet (46630) | the same runtime as Uniswap's Robinhood mainnet PoolManager, at the same address; not on Uniswap's page | none: Chainlink has no Data Feeds on 46630 | the hook deploys; no pool can open until Chainlink lists the chain |
 | Sepolia (11155111) | Uniswap's | ETH/USD, USDC/USD, LINK/USD | refused: the hook's creation costs 36,205,255 gas on Sepolia, over the 16,777,216 cap on one transaction (EIP-7825) |
 
+### Which chain, and why
+
+- **Unichain Sepolia** is the default. It is Uniswap's own chain, and the fork tests (`./run.sh fork`) and the demo run
+  against its live PoolManager, router and Chainlink feeds.
+- **Base Sepolia** has the most feeds of the testnets (ETH, USDC and LINK), so it is the one where a pool of two
+  non-dollar tokens can open. Base mainnet is also where the Access0x1 payment network does most of its business.
+- **Arbitrum Sepolia** has the fastest ETH/USD feed measured (a 120-second heartbeat), so a pool there can set a
+  much smaller `maxAge` than a once-a-day feed allows.
+- **Robinhood Chain testnet** shows the rule holding where Chainlink is absent: the hook deploys, and no pool can open,
+  because the hook takes no price but Chainlink's.
+- **Sepolia** is refused for gas, as the table says.
+- **Arc (5042), for the dollar.** Arc's own coin is USDC: gas is paid in dollars, and a pool's USDC side is the chain's
+  money, not a bridged token. Uniswap's PoolManager is on Arc and its test network (`0x8366a39CC670B4001A1121B8F6A443A643e40951`,
+  checked with `cast code` on both, 2026-10-12), and a whole hook deployment there (Access0x1's PayHook, 2026-10-12)
+  cost about 0.19 USDC. What holds this hook back is the price: Chainlink lists 25 USD feeds on Arc, none of them yet for a
+  token on Uniswap's default list (`feeds/5042.json`), and Arc's test network has no USDC/USD feed. Arc is the
+  chain to open pools on once Chainlink prices its tokens; until then the hook would deploy and refuse every pool,
+  as on Robinhood Chain.
+
 After a deploy, as the price source's owner, register the chain's tokens and run a pool's life with the same keystore:
 
 ```bash
