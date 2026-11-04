@@ -1,5 +1,8 @@
 # Access0x1V4Hook
 
+> **This repository is the UHI11 Hookathon submission.** The older hook repositories (`uhi11v4hook`, `reversev4hook`,
+> `uhi11v4hook-private`, `boomerang-hook`) are earlier work and are not part of it.
+
 Curated liquidity inside a Uniswap v4 pool. Many liquidity providers hold ERC-6909 shares of one range that the hook
 owns. A curator steers that range, but only inside limits the hook enforces around Chainlink's price, the only price the
 hook uses.
