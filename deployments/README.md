@@ -6,5 +6,9 @@
 `script/deploy.sh send` also writes `<chainId>.deploy.json`: the public half of forge's record of the deploy (the
 libraries, every contract created with its transaction, every receipt), with no RPC URL and nothing from `cache/`.
 Commit it with `<chainId>.json`. forge's own `broadcast/` is gitignored, and on 2026-11-05 a local cleanup in
-`run.sh` deleted the Unichain Sepolia copy; `1301.deploy.json` was rebuilt that day from Sourcify and the chain, as its
-`source` says. `deploy.sh verify` reads this file first.
+`run.sh` deleted the Unichain Sepolia copy; that `1301.deploy.json` was rebuilt the same day from Sourcify and the
+chain. `deploy.sh verify` reads this file first.
+
+A chain is deployed to once per kit: `send` refuses while `<chainId>.json` exists. To replace a testnet's kit, its two
+records are removed in a commit of their own (git keeps them; the README says at which commit), then rehearse and send.
+Unichain Sepolia's routed-only kit was replaced this way on 2026-11-05: its records are at commit `3393b33`.
