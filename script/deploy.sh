@@ -12,6 +12,10 @@
 #   script/deploy.sh <chain> <sender> verify     every contract the deploy created, checked on Sourcify and verified if not
 #                                                (send already verifies with --verify; this finishes what did not)
 #
+# send writes deployments/<chainId>.deploy.json, the public half of forge's record (libraries, every contract created,
+# every receipt), to be committed beside deployments/<chainId>.json: forge's own broadcast/ is gitignored, and a local
+# cleanup once deleted a live chain's copy (2026-11-05). verify reads it first.
+#
 # <chain> is unichain-sepolia, base-sepolia, arbitrum-sepolia, sepolia or robinhood-testnet (aliases in foundry.toml,
 # keyless public endpoints).
 # <sender> is the keystore's address: `cast wallet address --account deployer` prints it (it asks for the password).
@@ -45,6 +49,22 @@ MULT=200   # forge's gas estimate × 2: testnets price contract creation above f
 REC=broadcast/00_DeployHook.s.sol/$CHAIN
 DRY=$REC/dry-run/run-latest.json
 FORK_PORT=8561
+
+DEP=deployments/$CHAIN.deploy.json
+
+# The public half of forge's record of the deploy, kept in the repository: no RPC URL, no key, nothing from cache/.
+record_deploy() {
+  jq --arg commit "$(git rev-parse HEAD)" '{
+    chainId: .chain,
+    commit: $commit,
+    source: "forge broadcast record of script/00_DeployHook.s.sol (run-latest.json), public half",
+    libraries: (.libraries // []),
+    contracts: [.transactions[] | select(.contractName != null and .contractAddress != null)
+                | {name: .contractName, address: .contractAddress, tx: .hash}],
+    receipts: [(.receipts // [])[] | {tx: .transactionHash, block: .blockNumber, status, gasUsed, from, to}]
+  }' "$1" > "$DEP"
+  echo "record: $DEP ($(jq '.contracts | length' "$DEP") contracts, $(jq '.receipts | length' "$DEP") receipts); commit it"
+}
 
 field() { sed -n "s/.*\"$1\": *\"\\(0x[0-9a-fA-F]\\{40\\}\\)\".*/\\1/p" "$2"; }
 
@@ -139,6 +159,7 @@ case "$MODE" in
     # Sourcify as it lands, keyless. `verify` below re-runs it for anything that did not finish.
     forge script "$SCRIPT" --rpc-url "$RPC" --sender "$SENDER" --account "$ACCOUNT" --broadcast --slow \
       --gas-estimate-multiplier $MULT --verify --verifier sourcify
+    record_deploy "$REC/run-latest.json"
     read_back "$RPC" "deployments/$CHAIN.json"
     # The hook went out through the CREATE2 deployer, which --verify does not see; verify finishes it and re-checks all.
     bash "$self" "$CHAIN_NAME" "$SENDER" verify
@@ -150,9 +171,13 @@ case "$MODE" in
   verify)
     on_chain "$RPC"
     read_back "$RPC" "deployments/$CHAIN.json" >/dev/null || { echo "STOP: read does not PASS; deploy first"; exit 1; }
+    # What the deploy created: the committed record first, forge's own (gitignored) record only if there is none.
+    if [ -f "$DEP" ]; then made=$DEP list='.contracts[] | "\(.name) \(.address)"'
+    else made=$REC/run-latest.json list='.transactions[] | select(.contractAddress != null) | "\(.contractName) \(.contractAddress)"'; fi
+    [ -f "$made" ] || { echo "STOP: no record of what the deploy created ($DEP or $REC/run-latest.json)"; exit 1; }
     libs=()
-    while read -r l; do [ -n "$l" ] && libs+=(--libraries "$l"); done < <(jq -r '.libraries[]?' "$REC/run-latest.json")
-    jq -r '.transactions[] | select(.contractAddress != null) | "\(.contractName) \(.contractAddress)"' "$REC/run-latest.json" |
+    while read -r l; do [ -n "$l" ] && libs+=(--libraries "$l"); done < <(jq -r '.libraries[]?' "$made")
+    jq -r "$list" "$made" |
     while read -r name addr; do
       path=$(grep -rl "^\(contract\|library\) $name\b" src | head -1)
       [ -n "$path" ] || { echo "skip $name $addr (not in src)"; continue; }

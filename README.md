@@ -317,7 +317,7 @@ Every chain Uniswap deploys v4 on as a testnet, plus Robinhood Chain's testnet, 
 
 | Chain | PoolManager | Chainlink (tokens priced) | Deploy |
 |---|---|---|---|
-| Unichain Sepolia (1301) | Uniswap's | ETH/USD, USDC/USD (WETH, USDC) | **live** since 2026-11-05: hook `0x18b2E0b2dd9A572eb798a3710C891C07C13De880`, all six contracts verified on Sourcify; addresses in `deployments/1301.json` |
+| Unichain Sepolia (1301) | Uniswap's | ETH/USD, USDC/USD (WETH, USDC) | **live** since 2026-11-05: hook `0x18b2E0b2dd9A572eb798a3710C891C07C13De880`, all six contracts verified on Sourcify; addresses in `deployments/1301.json`, transactions in `deployments/1301.deploy.json` |
 | Base Sepolia (84532) | Uniswap's | ETH/USD, USDC/USD, LINK/USD (WETH, USDC, LINK) | ready |
 | Arbitrum Sepolia (421614) | Uniswap's | ETH/USD at a 120 s heartbeat, USDC/USD (WETH, USDC) | ready |
 | Robinhood Chain testnet (46630) | the same runtime as Uniswap's Robinhood mainnet PoolManager, at the same address; not on Uniswap's page | none: Chainlink has no Data Feeds on 46630 | the hook deploys; no pool can open until Chainlink lists the chain |
