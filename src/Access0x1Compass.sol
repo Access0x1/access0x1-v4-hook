@@ -18,8 +18,14 @@ import {IStrategy, IStrategyRegistry} from "./IStrategy.sol";
 library Access0x1Compass {
     /// @notice Gas a strategy may use; past it the pool keeps the last good answer.
     uint256 public constant STRATEGY_GAS = 100_000;
-    /// @notice Gas the price source and the registry may use.
+    /// @notice Gas the registry may use (one storage read).
     uint256 public constant READ_GAS = 60_000;
+    /// @notice Gas the price source may use. Measured cold, every pair of every list the deploy kit sends to, against
+    ///         live Chainlink feeds (test/fork/PriceReadGas.fork.t.sol, 2026-11-05): Unichain mainnet 65,807 at most (its
+    ///         sequencer uptime feed and two feeds behind their proxies), the testnets 49,523. 60,000 left no ETH/USDC
+    ///         pool able to open on Unichain mainnet. Fixed for the hook's life, so it holds four times the worst:
+    ///         Chainlink can point a feed's proxy at a new aggregator, and a network upgrade can reprice cold reads.
+    uint256 public constant PRICE_GAS = 300_000;
 
     /// @notice A pool's bounds, fixed when it opens.
     struct Bounds {
@@ -97,7 +103,7 @@ library Access0x1Compass {
     {
         bytes memory ret;
         (ok, ret) = ExactRead.call(
-            address(ref), READ_GAS, abi.encodeCall(IReferencePrice.referencePrice, (s.currency0, s.currency1)), 64
+            address(ref), PRICE_GAS, abi.encodeCall(IReferencePrice.referencePrice, (s.currency0, s.currency1)), 64
         );
         if (ok) {
             (uint256 p, uint256 updatedAt) = abi.decode(ret, (uint256, uint256));

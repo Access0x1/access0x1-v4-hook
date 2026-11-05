@@ -122,7 +122,7 @@ contract Access0x1V4Lens {
         bytes memory ret;
         (ok, ret) = ExactRead.call(
             address(hook.referencePrice()),
-            Access0x1Compass.READ_GAS,
+            Access0x1Compass.PRICE_GAS,
             abi.encodeCall(
                 IReferencePrice.referencePrice,
                 // forge-lint: disable-next-line(unsafe-typecast)
