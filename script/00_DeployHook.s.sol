@@ -44,6 +44,7 @@ contract DeployHookScript is BaseScript {
         external
         returns (Access0x1V4Hook hook, Access0x1V4Hook cowHook, Access0x1V4Lens lens, VolatilityStrategy strategy)
     {
+        _readKit();
         Deployment memory d;
         d.poolManager = _officialPoolManager();
         d.swapRouter = _officialRouter();
@@ -63,7 +64,7 @@ contract DeployHookScript is BaseScript {
         cowHook = _deployHook(IPoolManager(d.poolManager), IReferencePrice(d.price), true);
         vm.startBroadcast();
         lens = new Access0x1V4Lens();
-        strategy = new VolatilityStrategy(600, 2);
+        strategy = new VolatilityStrategy(_kit().strategyBase, _kit().strategyK);
         address[] memory listed = new address[](1);
         listed[0] = address(strategy);
         d.registry = address(new StrategyRegistry(d.owner, listed));

@@ -15,8 +15,8 @@ contract DepositScript is BaseScript {
     function run() external {
         Deployment memory d = _load();
         PoolKey memory key = _key(d);
-        uint256 a0 = _spendable(d.token0, msg.sender) / 10;
-        uint256 a1 = _spendable(d.token1, msg.sender) / 10;
+        uint256 a0 = _part(_spendable(d.token0, msg.sender), _kit().depositBps);
+        uint256 a1 = _part(_spendable(d.token1, msg.sender), _kit().depositBps);
         require(a0 > 0 && a1 > 0, "hold some of both tokens on this chain first");
         uint256 shares = _sharesFor(d, key, a0, a1);
         vm.startBroadcast();

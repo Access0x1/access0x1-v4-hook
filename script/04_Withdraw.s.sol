@@ -14,7 +14,8 @@ contract WithdrawScript is BaseScript {
     using PoolIdLibrary for PoolKey;
 
     function run() external {
-        sell(5000);
+        _readKit();
+        sell(_kit().withdrawBps);
     }
 
     /// @param bps the part of the sender's shares to sell, in basis points (10000 = all).

@@ -9,6 +9,7 @@ import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
+import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
 import {BaseScript} from "./base/BaseScript.sol";
 import {DemoFeed} from "./base/DemoFeed.sol";
@@ -56,10 +57,11 @@ contract OpenPoolAndDepositScript is BaseScript {
         uint32 maxAge;
         if (_isAnvil() && !_listed()) {
             (d.token0, d.token1) = _testPair(ChainlinkReferencePrice(d.price));
-            maxAge = 1 hours;
+            maxAge = _kit().standInPriceAge;
         } else {
             (d.token0, d.token1, maxAge) = _listedPair(symbolA, symbolB);
         }
+        _useKitPool(d);
         _save(d);
         PoolKey memory key = _key(d);
         Access0x1V4Hook hook = Access0x1V4Hook(payable(d.poolHook));
@@ -75,14 +77,17 @@ contract OpenPoolAndDepositScript is BaseScript {
                 named == address(0) || named == msg.sender,
                 "this chain's pools are opened by the curator config.toml names (the Safe): script/safe-curator.sh"
             );
+            // Read before the broadcast: forge allows no static call between vm.broadcast() and the call it covers.
+            Access0x1V4Hook.Rules memory rules = _kitRules(hook, msg.sender);
+            Access0x1Compass.Bounds memory bounds = _kitBounds(d, maxAge);
             vm.broadcast();
-            hook.openPool(key, _kitRules(msg.sender), _kitBounds(d, maxAge));
+            hook.openPool(key, rules, bounds);
             console.log("opened pool   ", vm.toString(PoolId.unwrap(key.toId())));
             console.log("on hook       ", d.poolHook, cow ? "CoW mode, 0x2888" : "routed, 0x2880");
         }
 
-        uint256 a0 = _spendable(d.token0, msg.sender) / 10;
-        uint256 a1 = _spendable(d.token1, msg.sender) / 10;
+        uint256 a0 = _part(_spendable(d.token0, msg.sender), _kit().depositBps);
+        uint256 a1 = _part(_spendable(d.token1, msg.sender), _kit().depositBps);
         require(a0 > 0 && a1 > 0, "hold some of both tokens on this chain first");
         uint256 shares = _sharesFor(d, key, a0, a1);
         vm.startBroadcast();

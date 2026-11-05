@@ -17,7 +17,8 @@ import {BaseScript} from "./base/BaseScript.sol";
 ///         through the lens. The recorded pool must be on the CoW hook (01_OpenPoolAndDeposit `open(bool)` true).
 ///           wait()      a tenth of the sender's token0 is sold through the chain's own v4 router with the 96 bytes of
 ///                       hook data that make it WAIT: the hook keeps the whole input and gives nothing out yet. It waits
-///                       WAIT_BLOCKS blocks for a price no worse than LIMIT_BELOW ticks under the pool's.
+///                       run_cow_wait_blocks blocks for a price no worse than run_cow_limit_below ticks under the
+///                       pool's (config.toml).
 ///           cross()     the sender sells token1 the other way, half the waiting order's value at the pool's price, with
 ///                       NO hook data, as any router or bot would: filled from the waiting order first, at the pool's
 ///                       own price, for half the pool's fee. Stops unless the order's proceeds grew.
@@ -32,14 +33,17 @@ contract CoWScript is BaseScript {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for *;
 
-    uint256 internal constant WAIT_BLOCKS = 300;
-    int24 internal constant LIMIT_BELOW = 120;
-
     struct Ctx {
         Deployment d;
         PoolKey key;
         Access0x1V4Hook hook;
         Access0x1V4Lens lens;
+    }
+
+    /// @dev run_cow_limit_below in ticks; checked at most MAX_TICK, so it fits int24.
+    function _limitBelow() internal view returns (int24) {
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return int24(_kit().cowLimitBelow);
     }
 
     function _ctx() internal returns (Ctx memory c) {
@@ -69,12 +73,13 @@ contract CoWScript is BaseScript {
         Ctx memory c = _ctx();
         (, int24 tick,,) = _manager(c.d).getSlot0(c.key.toId());
         uint256 id = c.lens.nextOrderId(c.hook);
-        uint256 amountIn = _spendable(c.d.token0, msg.sender) / 10;
+        uint256 amountIn = _part(_spendable(c.d.token0, msg.sender), _kit().cowWaitBps);
         require(amountIn > 0, "hold some token0 first");
         (uint256 h0,) = _held(c);
         // A waiting swap receives nothing now: its router minimum is 0 by design (the hook refuses to trade it at the
         // market instead).
-        BalanceDelta delta = _swap(c, true, amountIn, c.lens.waitData(msg.sender, WAIT_BLOCKS, tick - LIMIT_BELOW));
+        BalanceDelta delta =
+            _swap(c, true, amountIn, c.lens.waitData(msg.sender, _kit().cowWaitBlocks, tick - _limitBelow()));
         Access0x1CoW.Order memory o = c.lens.order(c.hook, id);
         require(o.owner == msg.sender && o.sellsCurrency0, "the swap did not wait: no order for the sender");
         (uint256 h0After,) = _held(c);
@@ -144,7 +149,7 @@ contract CoWScript is BaseScript {
             poolKey: c.key,
             hookData: hookData,
             receiver: msg.sender,
-            deadline: block.timestamp + 300
+            deadline: block.timestamp + _kit().swapDeadline
         });
         vm.stopBroadcast();
     }

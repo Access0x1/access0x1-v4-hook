@@ -166,6 +166,7 @@ contract SafeCuratorScript is BaseScript {
         require(p.safe.getThreshold() >= 1, "the curator answers no getThreshold(): not a Safe");
         (string memory a, string memory b) = _pairSymbols();
         (p.d.token0, p.d.token1, p.maxAge) = _listedPair(a, b);
+        _useKitPool(p.d);
         p.key = _key(p.d);
         p.id = p.key.toId();
         p.hook = Access0x1V4Hook(payable(p.d.poolHook));
@@ -173,7 +174,9 @@ contract SafeCuratorScript is BaseScript {
     }
 
     function _openTx(Pool memory p) internal view returns (bytes memory data, bytes32 h) {
-        data = abi.encodeCall(Access0x1V4Hook.openPool, (p.key, _kitRules(address(p.safe)), _kitBounds(p.d, p.maxAge)));
+        data = abi.encodeCall(
+            Access0x1V4Hook.openPool, (p.key, _kitRules(p.hook, address(p.safe)), _kitBounds(p.d, p.maxAge))
+        );
         h = p.safe.getTransactionHash(address(p.hook), 0, data, 0, 0, 0, 0, address(0), address(0), p.safe.nonce());
     }
 

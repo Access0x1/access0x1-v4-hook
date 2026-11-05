@@ -17,11 +17,12 @@ import {AddressConstants} from "hookmate/constants/AddressConstants.sol";
 import {IUniswapV4Router04} from "hookmate/interfaces/router/IUniswapV4Router04.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
-import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {Access0x1Intents} from "src/Access0x1Intents.sol";
 import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
 import {ISafe, ISafeMessages, SafeSignatures} from "script/base/Safe.sol";
+import {BaseScript} from "script/base/BaseScript.sol";
+import {KitReader} from "test/utils/KitReader.sol";
 
 interface ISafeProxyFactory {
     function createProxyWithNonce(address singleton, bytes memory initializer, uint256 saltNonce)
@@ -67,6 +68,8 @@ contract SafeCuratorForkTest is Test {
     PoolKey internal key;
     PoolId internal id;
     uint32 internal maxAge;
+    /// @dev openPool's calldata, from config.toml's chain 130 settings through the scripts' own helper.
+    bytes internal openData;
 
     ISafe internal safe;
     address internal ownerA;
@@ -107,13 +110,16 @@ contract SafeCuratorForkTest is Test {
         require(ok, "CREATE2 failed");
         hook = Access0x1V4Hook(payable(predicted));
         lens = new Access0x1V4Lens();
-        strategy = new VolatilityStrategy(600, 2);
+        // Every pool setting from config.toml's [130] tables, read by the scripts' own helper, as safe-curator.sh reads it.
+        KitReader reader = new KitReader();
+        BaseScript.Kit memory k = reader.read();
+        strategy = new VolatilityStrategy(k.strategyBase, k.strategyK);
 
         usdc = vm.parseJsonAddress(list, ".tokens[3].token");
         assertEq(vm.parseJsonString(list, ".tokens[3].symbol"), "USDC", "the list moved: tokens[3] is not USDC");
-        key = PoolKey(Currency.wrap(address(0)), Currency.wrap(usdc), 3000, 60, IHooks(address(hook)));
+        key = PoolKey(Currency.wrap(address(0)), Currency.wrap(usdc), k.fee, k.tickSpacing, IHooks(address(hook)));
         id = key.toId();
-        maxAge = uint32(vm.parseJsonUint(list, ".tokens[3].heartbeat") + 1 hours);
+        maxAge = uint32(vm.parseJsonUint(list, ".tokens[3].heartbeat") + k.priceAgeMargin);
 
         // A fresh Safe on Safe's own deployed code: three owners, two to sign, the canonical fallback handler.
         (ownerA, keyA) = makeAddrAndKey("owner a");
@@ -134,6 +140,10 @@ contract SafeCuratorForkTest is Test {
         );
         safe = ISafe(ISafeProxyFactory(SAFE_FACTORY).createProxyWithNonce(SAFE_L2, init, 1));
         vm.label(address(safe), "safe");
+        openData = abi.encodeCall(
+            Access0x1V4Hook.openPool,
+            (key, reader.rulesFrom(k, hook, address(safe)), reader.boundsFrom(k, address(strategy), maxAge))
+        );
     }
 
     // ── the Safe tested is the Treasury's code ──────────────────────────────────────────────
@@ -304,20 +314,7 @@ contract SafeCuratorForkTest is Test {
     }
 
     function _openTx() internal view returns (bytes memory data, bytes32 h) {
-        Access0x1V4Hook.Rules memory r;
-        r.curator = address(safe);
-        r.minMove = 60;
-        r.feeBps = 1000;
-        r.vestPeriod = 7 days;
-        r.capStart = type(uint128).max / 4;
-        r.capMax = type(uint128).max / 2;
-        Access0x1Compass.Bounds memory b;
-        b.strategy = address(strategy);
-        b.wMin = 600;
-        b.wMax = 6000;
-        b.oMax = 300;
-        b.maxAge = maxAge;
-        data = abi.encodeCall(Access0x1V4Hook.openPool, (key, r, b));
+        data = openData;
         h = safe.getTransactionHash(address(hook), 0, data, 0, 0, 0, 0, address(0), address(0), safe.nonce());
     }
 

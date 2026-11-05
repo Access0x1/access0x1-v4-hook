@@ -14,6 +14,63 @@
 # Every address was checked on its chain on 2026-11-05 (code present): PoolManager 24,009 bytes, v4 router 10,317,
 # PositionManager 23,877, Permit2 9,152.
 
+# ── The settings: every number the scripts open, run and show a pool with ────────────────────────────────────────────
+# Nothing below has a default in code (script/base/BaseScript.sol, _readKit): a chain that lacks a key stops the script
+# with the key's name, and every value is checked against the hook's own limits before anything is simulated or sent.
+# A pool's key, rules and bounds are fixed for that pool's life when it opens (an LP knows them before depositing);
+# changing one here opens the NEXT pool with it. The record (deployments/<chainId>.json) keeps the fee and spacing the
+# recorded pool was opened with, so a change here never points the later scripts at a pool that does not exist.
+#
+#   The pool's key
+#     pool_fee                 static LP fee in millionths (3000 = 0.30%); the hook refuses a dynamic fee
+#     pool_tick_spacing        ticks between usable ticks
+#   The pool's rules (Access0x1V4Hook.Rules)
+#     pool_min_move            the rule re-centres only when an edge moves at least this many ticks
+#     pool_fee_bps             the curator's performance fee on gains above the high-water mark (hook limit 2000 = 20%)
+#     pool_vest_seconds        how long the curator's fee shares take to vest (clawed back meanwhile if the gain goes)
+#     pool_cap_start           capacity to start, in token1 value at the centre price; grows 10x the fees really earned
+#     pool_cap_max             the most the capacity grows to (a number this large is written as a string)
+#     pool_credential          an ICredential registry LPs must hold a credential in; the zero address = no gate
+#     pool_credential_id       the credential's id in that registry
+#     pool_plugin              a contract told what LPs do (deposits, withdrawals, migrations, transfers); zero = none
+#   Where the range may go (Access0x1Compass.Bounds)
+#     pool_width_min           the narrowest half-width, in ticks (a multiple of the spacing)
+#     pool_width_max           the widest half-width
+#     pool_offset_max          how far the range's middle may sit from Chainlink's price (below pool_width_min)
+#     pool_price_age_margin    seconds over the slower feed's heartbeat before a price counts as no price
+#     pool_stand_in_price_age  the same for the stand-in feeds a local node prices with (plain anvil, the demo)
+#   The strategy 00_DeployHook deploys and lists (VolatilityStrategy)
+#     strategy_base            its half-width with no volatility, in ticks
+#     strategy_k               how many times the measured volatility it adds
+#   How the numbered scripts use a pool, as a person would
+#     run_deposit_bps          part of the sender's balance of each token a deposit uses (1000 = a tenth)
+#     run_swap_bps             part of the input token one swap sells (100 = a hundredth)
+#     run_withdraw_bps         part of the sender's shares 04_Withdraw sells by default (5000 = half)
+#     run_cow_wait_bps         part of token0 a CoW wait sells
+#     run_share_margin_bps     shares asked for are this much under what the budget buys, for rounding
+#     run_swap_deadline        seconds a swap stays valid
+#     run_intent_deadline      seconds a signed range stays valid
+#     run_cow_wait_blocks      blocks a CoW wait waits
+#     run_cow_limit_below      ticks under the pool's price a CoW wait accepts at worst
+#     run_rebalance_narrow     05_Rebalance alternates the range between these two half-widths, in ticks
+#     run_rebalance_wide
+#     run_gas_reserve          wei of native ETH a script never spends, for gas
+#     run_token_batch          tokens per addTokens transaction when the price source learns a chain's list
+#
+# ── Fixed in the hook, not settings (each protects an LP or a swapper; changing one is a new hook) ───────────────────
+#     MAX_FEE_BPS 2000         a curator's fee is never more than 20% of the gain
+#     MIN_SHARES 1000          shares locked for ever at a pool's first deposit: nobody can inflate the share price
+#     CAPACITY_GROWTH 10       the capacity grows by ten times the fees really earned, never by deposits
+#     RATIO_DEADBAND 1e12      moves of value/hold under one part per million earn no fee and claw nothing back
+#     CREDENTIAL_GAS 60,000    gas a credential registry may use; past it, no credential
+#     STRATEGY_GAS 100,000     gas a strategy may use; past it, the pool keeps the last good answer
+#     READ_GAS 60,000          gas the strategy registry may use
+#     PRICE_GAS 300,000        gas the price source may use (four times the worst measured, 65,807 on Unichain)
+#     PLUGIN_GAS 100,000       gas a plug-in gets; it can never block anything
+#     CoW mode: a wait is exactly 96 bytes of hook data; one swap reads at most 4 epochs and searches at most 2 empty
+#     bitmap words; no match more than 10 ticks from the block's first price; a matched taker pays half the LP fee,
+#     donated to the range.
+
 [130] # Unichain mainnet. Read 2026-11-05 at block 63,144,078, each address against Uniswap's deployments page
 # (developers.uniswap.org/docs/protocols/v4/deployments) and hookmate's AddressConstants: PoolManager 24,050 bytes,
 # PositionManager 23,877, Permit2 9,152, Universal Router 2.1.2 24,380. The swap router is hookmate's v4 router (10,317
@@ -33,9 +90,43 @@ owner = "0xF025EC0bB828dbFD896c22142a323dD8606F9A91"
 # transaction (script/safe-curator.sh) and signs ranges through ERC-1271; the hook holds every coin of the pool, the
 # Safe none of them: its pay is fee shares, held by the hook until they vest.
 curator = "0xF025EC0bB828dbFD896c22142a323dD8606F9A91"
+pool_credential = "0x0000000000000000000000000000000000000000"
+pool_plugin = "0x0000000000000000000000000000000000000000"
 
 [130.string]
 pair = ["ETH", "USDC"]
+
+[130.uint] # the settings (see the top of this file)
+pool_fee = 3000
+pool_tick_spacing = 60
+pool_min_move = 60
+pool_fee_bps = 1000
+pool_vest_seconds = 604800
+pool_cap_start = "85070591730234615865843651857942052863"   # type(uint128).max / 4: a capacity that does not bind
+pool_cap_max = "170141183460469231731687303715884105727"    # type(uint128).max / 2
+pool_width_min = 600
+pool_width_max = 6000
+pool_offset_max = 300
+pool_price_age_margin = 3600
+pool_stand_in_price_age = 3600
+strategy_base = 600
+strategy_k = 2
+run_deposit_bps = 1000
+run_swap_bps = 100
+run_withdraw_bps = 5000
+run_cow_wait_bps = 1000
+run_share_margin_bps = 100
+run_swap_deadline = 300
+run_intent_deadline = 600
+run_cow_wait_blocks = 300
+run_cow_limit_below = 120
+run_rebalance_narrow = 600
+run_rebalance_wide = 1200
+run_gas_reserve = 2000000000000000
+run_token_batch = 25
+
+[130.bytes32]
+pool_credential_id = "0x0000000000000000000000000000000000000000000000000000000000000000"
 
 [1301] # Unichain Sepolia
 endpoint_url = "https://sepolia.unichain.org"
@@ -45,9 +136,43 @@ pool_manager = "0x00B036B58a818B1BC34d502D3fE730Db729e62AC"
 swap_router = "0x9cD2b0a732dd5e023a5539921e0FD1c30E198Dba"
 position_manager = "0xf969Aee60879C54bAAed9F3eD26147Db216Fd664"
 permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+pool_credential = "0x0000000000000000000000000000000000000000"
+pool_plugin = "0x0000000000000000000000000000000000000000"
 
 [1301.string]
 pair = ["ETH", "USDC"]
+
+[1301.uint] # the settings (see the top of this file)
+pool_fee = 3000
+pool_tick_spacing = 60
+pool_min_move = 60
+pool_fee_bps = 1000
+pool_vest_seconds = 604800
+pool_cap_start = "85070591730234615865843651857942052863"   # type(uint128).max / 4: a capacity that does not bind
+pool_cap_max = "170141183460469231731687303715884105727"    # type(uint128).max / 2
+pool_width_min = 600
+pool_width_max = 6000
+pool_offset_max = 300
+pool_price_age_margin = 3600
+pool_stand_in_price_age = 3600
+strategy_base = 600
+strategy_k = 2
+run_deposit_bps = 1000
+run_swap_bps = 100
+run_withdraw_bps = 5000
+run_cow_wait_bps = 1000
+run_share_margin_bps = 100
+run_swap_deadline = 300
+run_intent_deadline = 600
+run_cow_wait_blocks = 300
+run_cow_limit_below = 120
+run_rebalance_narrow = 600
+run_rebalance_wide = 1200
+run_gas_reserve = 2000000000000000
+run_token_batch = 25
+
+[1301.bytes32]
+pool_credential_id = "0x0000000000000000000000000000000000000000000000000000000000000000"
 
 [84532] # Base Sepolia
 endpoint_url = "https://sepolia.base.org"
@@ -57,9 +182,43 @@ pool_manager = "0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408"
 swap_router = "0x71cD4Ea054F9Cb3D3BF6251A00673303411A7DD9"
 position_manager = "0x4B2C77d209D3405F41a037Ec6c77F7F5b8e2ca80"
 permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+pool_credential = "0x0000000000000000000000000000000000000000"
+pool_plugin = "0x0000000000000000000000000000000000000000"
 
 [84532.string]
 pair = ["ETH", "USDC"]
+
+[84532.uint] # the settings (see the top of this file)
+pool_fee = 3000
+pool_tick_spacing = 60
+pool_min_move = 60
+pool_fee_bps = 1000
+pool_vest_seconds = 604800
+pool_cap_start = "85070591730234615865843651857942052863"   # type(uint128).max / 4: a capacity that does not bind
+pool_cap_max = "170141183460469231731687303715884105727"    # type(uint128).max / 2
+pool_width_min = 600
+pool_width_max = 6000
+pool_offset_max = 300
+pool_price_age_margin = 3600
+pool_stand_in_price_age = 3600
+strategy_base = 600
+strategy_k = 2
+run_deposit_bps = 1000
+run_swap_bps = 100
+run_withdraw_bps = 5000
+run_cow_wait_bps = 1000
+run_share_margin_bps = 100
+run_swap_deadline = 300
+run_intent_deadline = 600
+run_cow_wait_blocks = 300
+run_cow_limit_below = 120
+run_rebalance_narrow = 600
+run_rebalance_wide = 1200
+run_gas_reserve = 2000000000000000
+run_token_batch = 25
+
+[84532.bytes32]
+pool_credential_id = "0x0000000000000000000000000000000000000000000000000000000000000000"
 
 [421614] # Arbitrum Sepolia
 endpoint_url = "https://sepolia-rollup.arbitrum.io/rpc"
@@ -69,9 +228,43 @@ pool_manager = "0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317"
 swap_router = "0xcD8D7e10A7aA794C389d56A07d85d63E28780220"
 position_manager = "0xAc631556d3d4019C95769033B5E719dD77124BAc"
 permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+pool_credential = "0x0000000000000000000000000000000000000000"
+pool_plugin = "0x0000000000000000000000000000000000000000"
 
 [421614.string]
 pair = ["ETH", "USDC"]
+
+[421614.uint] # the settings (see the top of this file)
+pool_fee = 3000
+pool_tick_spacing = 60
+pool_min_move = 60
+pool_fee_bps = 1000
+pool_vest_seconds = 604800
+pool_cap_start = "85070591730234615865843651857942052863"   # type(uint128).max / 4: a capacity that does not bind
+pool_cap_max = "170141183460469231731687303715884105727"    # type(uint128).max / 2
+pool_width_min = 600
+pool_width_max = 6000
+pool_offset_max = 300
+pool_price_age_margin = 3600
+pool_stand_in_price_age = 3600
+strategy_base = 600
+strategy_k = 2
+run_deposit_bps = 1000
+run_swap_bps = 100
+run_withdraw_bps = 5000
+run_cow_wait_bps = 1000
+run_share_margin_bps = 100
+run_swap_deadline = 300
+run_intent_deadline = 600
+run_cow_wait_blocks = 300
+run_cow_limit_below = 120
+run_rebalance_narrow = 600
+run_rebalance_wide = 1200
+run_gas_reserve = 2000000000000000
+run_token_batch = 25
+
+[421614.bytes32]
+pool_credential_id = "0x0000000000000000000000000000000000000000000000000000000000000000"
 
 # Robinhood Chain testnet: not on Uniswap's deployments page, yet it carries the PoolManager runtime Uniswap lists for
 # Robinhood Chain mainnet (4663), at the same address and the same keccak; used as "the same bytecode", never called
@@ -82,3 +275,79 @@ endpoint_url = "https://rpc.testnet.chain.robinhood.com"
 [46630.address]
 pool_manager = "0x8366a39CC670B4001A1121B8F6A443A643e40951"
 permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+pool_credential = "0x0000000000000000000000000000000000000000"
+pool_plugin = "0x0000000000000000000000000000000000000000"
+
+[46630.uint] # the settings (see the top of this file)
+pool_fee = 3000
+pool_tick_spacing = 60
+pool_min_move = 60
+pool_fee_bps = 1000
+pool_vest_seconds = 604800
+pool_cap_start = "85070591730234615865843651857942052863"   # type(uint128).max / 4: a capacity that does not bind
+pool_cap_max = "170141183460469231731687303715884105727"    # type(uint128).max / 2
+pool_width_min = 600
+pool_width_max = 6000
+pool_offset_max = 300
+pool_price_age_margin = 3600
+pool_stand_in_price_age = 3600
+strategy_base = 600
+strategy_k = 2
+run_deposit_bps = 1000
+run_swap_bps = 100
+run_withdraw_bps = 5000
+run_cow_wait_bps = 1000
+run_share_margin_bps = 100
+run_swap_deadline = 300
+run_intent_deadline = 600
+run_cow_wait_blocks = 300
+run_cow_limit_below = 120
+run_rebalance_narrow = 600
+run_rebalance_wide = 1200
+run_gas_reserve = 2000000000000000
+run_token_batch = 25
+
+[46630.bytes32]
+pool_credential_id = "0x0000000000000000000000000000000000000000000000000000000000000000"
+
+# A plain local anvil node (./run.sh anvil): no Uniswap addresses (00_DeployHook deploys the official v4 bytecode itself)
+# and no token list (01 makes a test pair priced by stand-in feeds). run.sh starts it on 8547 or the next free port and
+# passes that with --rpc-url; endpoint_url is only what forge-std's Config asks every chain for.
+[31337]
+endpoint_url = "http://127.0.0.1:8547"
+
+[31337.address]
+pool_credential = "0x0000000000000000000000000000000000000000"
+pool_plugin = "0x0000000000000000000000000000000000000000"
+
+[31337.uint] # the settings (see the top of this file)
+pool_fee = 3000
+pool_tick_spacing = 60
+pool_min_move = 60
+pool_fee_bps = 1000
+pool_vest_seconds = 604800
+pool_cap_start = "85070591730234615865843651857942052863"   # type(uint128).max / 4: a capacity that does not bind
+pool_cap_max = "170141183460469231731687303715884105727"    # type(uint128).max / 2
+pool_width_min = 600
+pool_width_max = 6000
+pool_offset_max = 300
+pool_price_age_margin = 3600
+pool_stand_in_price_age = 3600
+strategy_base = 600
+strategy_k = 2
+run_deposit_bps = 1000
+run_swap_bps = 100
+run_withdraw_bps = 5000
+run_cow_wait_bps = 1000
+run_share_margin_bps = 100
+run_swap_deadline = 300
+run_intent_deadline = 600
+run_cow_wait_blocks = 300
+run_cow_limit_below = 120
+run_rebalance_narrow = 600
+run_rebalance_wide = 1200
+run_gas_reserve = 2000000000000000
+run_token_batch = 25
+
+[31337.bytes32]
+pool_credential_id = "0x0000000000000000000000000000000000000000000000000000000000000000"

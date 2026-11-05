@@ -91,8 +91,8 @@ contract Demo is BaseScript {
         key = PoolKey({
             currency0: Currency.wrap(address(t0)),
             currency1: Currency.wrap(address(t1)),
-            fee: 3000,
-            tickSpacing: 60,
+            fee: _kit().fee,
+            tickSpacing: _kit().tickSpacing,
             hooks: IHooks(address(hook))
         });
         id = key.toId();
@@ -135,19 +135,9 @@ contract Demo is BaseScript {
 
     /// @dev The curator opens the pool with its rules and bounds.
     function _open(address strategy) internal {
-        Access0x1V4Hook.Rules memory r;
-        r.curator = vm.addr(curatorKey);
-        r.minMove = 60;
-        r.feeBps = 1000;
-        r.vestPeriod = 7 days;
-        r.capStart = 1e24;
-        r.capMax = 1e27;
-        Access0x1Compass.Bounds memory bd;
+        Access0x1V4Hook.Rules memory r = _kitRules(hook, vm.addr(curatorKey));
+        Access0x1Compass.Bounds memory bd = _kitBounds(_load(), _kit().standInPriceAge);
         bd.strategy = strategy;
-        bd.wMin = 600;
-        bd.wMax = 6000;
-        bd.oMax = 300;
-        bd.maxAge = 1 hours;
         vm.broadcast(curatorKey);
         hook.openPool(key, r, bd);
         _show("1 opened");
@@ -235,7 +225,7 @@ contract Demo is BaseScript {
     /// @dev The curator signs a range off chain; the trader (any address) submits it and pays the gas.
     function _intent() internal {
         _nextBlock();
-        uint256 deadline = block.timestamp + 1 hours;
+        uint256 deadline = block.timestamp + _kit().intentDeadline;
         bytes32 digest = lens.digest(hook, id, -2400, 0, lens.nonce(hook, id), deadline);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(curatorKey, digest);
         vm.broadcast(traderKey);

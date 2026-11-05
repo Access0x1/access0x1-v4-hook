@@ -425,6 +425,44 @@ caught: the signature sort reversed (six tests failed `GS026`), and a withdrawal
 Both `run.sh` targets pick a free port, refuse a node that is not anvil on the expected chain, and remove their run
 records on exit.
 
+### Settings: every value in `config.toml`, none in code
+
+Every number a pool opens or runs with is a setting in `config.toml`, in each chain's `[<chainId>.uint]`,
+`[<chainId>.address]` and `[<chainId>.bytes32]` tables, read once by `_readKit` in `script/base/BaseScript.sol`
+(Cyfrin's HelperConfig, done with forge-std's `Config`). A missing key stops the script with its name
+(`config.toml: chain 130 has no pool_fee`); a value outside its range, or a set that does not fit together, stops
+with the rule it breaks, before anything is simulated or sent. The same values on every chain today:
+
+| Setting | Value | What it is |
+|---|---|---|
+| `pool_fee`, `pool_tick_spacing` | 3000, 60 | The pool key's LP fee (pips; 3000 = 0.30%) and tick spacing |
+| `pool_min_move` | 60 | Rules: a re-centre must move an edge by at least this many ticks |
+| `pool_fee_bps` | 1000 | Rules: the curator's performance fee, 10%, at most the hook's `MAX_FEE_BPS` (2000), read from the deployed hook |
+| `pool_vest_seconds` | 604800 | Rules: fee shares vest over 7 days |
+| `pool_cap_start`, `pool_cap_max` | 2^126 - 1, 2^127 - 1 | Rules: capacity in token1 value; at these values it does not bind |
+| `pool_credential`, `pool_credential_id`, `pool_plugin` | 0, 0, 0 | Rules: no LP gate, no plug-in (an address set here must have code on the chain) |
+| `pool_width_min`, `pool_width_max`, `pool_offset_max` | 600, 6000, 300 | Bounds: the range's width in ticks, and how far its centre may sit from Chainlink's |
+| `pool_price_age_margin` | 3600 | Bounds: a price may be this many seconds older than its feed's heartbeat |
+| `pool_stand_in_price_age` | 3600 | Bounds, plain anvil and the demo only: the stand-in feeds' age limit |
+| `strategy_base`, `strategy_k` | 600, 2 | The VolatilityStrategy the deploy makes: base width and slope |
+| `run_deposit_bps`, `run_swap_bps`, `run_withdraw_bps`, `run_cow_wait_bps` | 1000, 100, 5000, 1000 | The scripts' amounts, in parts of 10,000 of what the sender holds |
+| `run_share_margin_bps` | 100 | Shares asked for 1% under the estimate, so a deposit never asks for more than it pays for |
+| `run_swap_deadline`, `run_intent_deadline` | 300, 600 | Seconds a swap and a signed range stay valid |
+| `run_cow_wait_blocks`, `run_cow_limit_below` | 300, 120 | `06_CoW`: how long a wait lasts and how far under the price its limit sits, in ticks |
+| `run_rebalance_narrow`, `run_rebalance_wide` | 600, 1200 | `05_Rebalance` alternates between these widths |
+| `run_gas_reserve`, `run_token_batch` | 0.002 ETH, 25 | ETH kept for gas when sizing amounts; tokens per `addTokens` call |
+
+The hook's own limits are constants in the hook, not settings, because they are its safety: `MIN_SHARES` 1000,
+`MAX_FEE_BPS` 2000, `CAPACITY_GROWTH` 10, `RATIO_DEADBAND` 1e12, the gas each outside call may use (credential 60,000,
+strategy 100,000, registry read 60,000, price 300,000, plug-in 100,000), CoW mode's 96-byte wait, 4 slots per swap, 2
+bitmap words searched, 10 ticks of deviation and half the LP fee for a match; the price source's 3,600-second
+sequencer grace and the registry's 48-hour delay. The header of `config.toml` lists them with the settings, so the
+whole picture is in one file.
+
+`test/Config.t.sol` reads every chain's settings and opens a pool with them on a real hook and PoolManager; each
+check, broken on purpose, stops with its own message; and the Unichain mainnet values are pinned, because they are the
+calldata the Safe signs. The Safe's fork test builds its opening from the same helper.
+
 ## Deploy
 
 `script/deploy.sh <chain> <sender> <step>` is the only path to a public chain: the testnets below, and one mainnet,

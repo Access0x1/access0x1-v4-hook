@@ -25,7 +25,7 @@ contract SwapScript is BaseScript {
         Deployment memory d = _load();
         PoolKey memory key = _key(d);
         address tokenIn = zeroForOne ? d.token0 : d.token1;
-        uint256 amountIn = _spendable(tokenIn, msg.sender) / 100;
+        uint256 amountIn = _part(_spendable(tokenIn, msg.sender), _kit().swapBps);
         require(amountIn > 0, "hold some of the input token first");
         vm.startBroadcast();
         _approve(tokenIn, d.swapRouter);
@@ -37,7 +37,7 @@ contract SwapScript is BaseScript {
             poolKey: key,
             hookData: "",
             receiver: msg.sender,
-            deadline: block.timestamp + 300
+            deadline: block.timestamp + _kit().swapDeadline
         });
         vm.stopBroadcast();
         (, int24 tick,,) = _manager(d).getSlot0(key.toId());

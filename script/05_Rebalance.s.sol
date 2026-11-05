@@ -65,7 +65,7 @@ contract RebalanceScript is BaseScript {
             CuratorMath.inBounds(centre, p.lower, p.upper, p.key.tickSpacing, b.wMin, b.wMax, b.oMax),
             "the new range is outside the pool's bounds"
         );
-        p.deadline = block.timestamp + 10 minutes;
+        p.deadline = block.timestamp + _kit().intentDeadline;
         console.log("range before  ", vm.toString(s.lower), vm.toString(s.upper));
         console.log("chainlink tick", vm.toString(centre));
     }
