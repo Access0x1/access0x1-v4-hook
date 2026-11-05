@@ -37,6 +37,20 @@ went red; the sabotage is named in the commit that added it.
 | The lens reads what the hook does: holdings are what holders take out, volatility is the 1/8 average, a fresh deposit never reads as a gain, a stale price is refused | `test_lens_holdingsAreWhatTheHoldersTakeOut`, `test_lens_volatilityIsTheEighthAverage`, `test_lens_valuesOnlyOnALivePrice`, `test_lens_noRegistryIsNeverCloseOnly` |
 | A migration into a pool with no shares yet is refused whole | `test_migrateIntoAnEmptyPoolIsRefused` |
 | All six properties hold with a plug-in attached that flips between listening, reverting, burning its gas and answering 180,000 bytes | the invariant suite (`MoodyPlugin`, `pluginMood`) |
+| Born whole: the price source prices every token of its list from its first block, and refuses a list of unequal lengths, a repeated token or a bad feed; the strategy registry lists what it is given, with nothing queued, and refuses a zero strategy | `test_bornWithItsTokens`, `test_bornRefusesABadList`, `test_registry_bornWithItsList`, `test_registry_bornRefusesZero` |
+
+Sabotaged 2026-11-05: the price source's constructor adding nothing from its list, and the same without its length
+check; the registry's constructor listing nothing, and taking a zero strategy. Each named test went red.
+
+## On forks (`./run.sh fork`)
+
+| Property | Test |
+|---|---|
+| The price read fits its gas cap, which never changes after the deploy, four times over: every pair of the list, read cold against the live Chainlink feeds, on Unichain mainnet, Unichain Sepolia, Base Sepolia and Arbitrum Sepolia | `test/fork/PriceReadGas.fork.t.sol`: `test_unichain`, `test_unichainSepolia`, `test_baseSepolia`, `test_arbitrumSepolia` |
+| The measurement can tell a warm read from a cold one: the same read warmed inside the call needs far less (ETH/USDC on Unichain: 63,478 cold, 18,478 warm) | `test_unichain_instrumentSeesWarmReads` |
+
+Sabotaged 2026-11-05: `PRICE_GAS` set back to 60,000 failed all four chains (263,228 needed with headroom on Unichain
+mainnet); a probe that never warms failed the control (63,478 both ways).
 
 ## Not yet built, so not yet proven
 

@@ -15,9 +15,9 @@ Nothing to configure: no `.env` file, no environment variable, no key, no RPC. E
 check is a `cast call`.
 
 ```bash
-./run.sh container test     # 80 tests inside a container: no network, no access to your files (needs Docker)
-./run.sh test               # the same 80 tests on your machine (needs Foundry)
-./run.sh fork               # 3 tests on a Unichain Sepolia fork: live Chainlink feeds, Uniswap's own PoolManager and router
+./run.sh container test     # 131 tests inside a container: no network, no access to your files (needs Docker)
+./run.sh test               # the same 131 tests on your machine (needs Foundry)
+./run.sh fork               # 8 tests on forks: a pool's life on Unichain Sepolia, the price read's cold gas on four chains
 ./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
 ```
@@ -28,15 +28,15 @@ network off, no Linux capabilities and no privilege escalation, and `ffi` is off
 a shell command. `./run.sh container shell` opens a shell inside it, and `.devcontainer/` opens the same image in VS
 Code.
 
-The only step that signs is a deployment to a real testnet. It signs only from an encrypted Foundry keystore, never
-from a key in a file, a variable or a command line:
+The only step that signs is a deployment to a public chain: a testnet, or Unichain mainnet. It signs only from an
+encrypted Foundry keystore, never from a key in a file, a variable or a command line:
 
 ```bash
 cast wallet import deployer --interactive              # once; the key is typed, never echoed, stored encrypted
 script/deploy.sh unichain-sepolia <address> check      # then rehearse, send, read, verify
 ```
 
-See [Deploy to a testnet](#deploy-to-a-testnet).
+See [Deploy](#deploy).
 
 ## What it solves
 
@@ -196,14 +196,14 @@ elapsed.
 | Contract | Runtime size (bytes) | What it is |
 |---|---:|---|
 | `Access0x1V4Hook` | 24,041 | The hook: all state, ERC-6909 shares (named by ERC-165), the three callbacks |
-| `Access0x1Compass` | 6,193 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
+| `Access0x1Compass` | 6,215 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
 | `Access0x1Intents` | 1,549 | Linked library: curators' signed ranges and nonces |
 | `Access0x1Plugins` | 606 | Linked library: tells a pool's plug-in what providers did, with exactly 100,000 gas |
-| `Access0x1V4Lens` | 9,351 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign |
-| `ChainlinkReferencePrice` | 4,088 | The price source: one Chainlink feed per token (USD, or ETH then ETH/USD), sequencer check on rollups |
+| `Access0x1V4Lens` | 9,352 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign |
+| `ChainlinkReferencePrice` | 4,090 | The price source: one Chainlink feed per token (USD, or ETH then ETH/USD), sequencer check on rollups; born with its chain's list |
 | `WorldHumanRegistry` | 2,395 | Proven humans: World ID's Orb credential, one account per person, for pools that admit only humans |
 | `VolatilityStrategy` | 545 | The first strategy |
-| `StrategyRegistry` | 1,148 | A list of strategies kept by a Safe; removing one puts its pools in close-only |
+| `StrategyRegistry` | 1,148 | A list of strategies kept by a Safe, born listing the first; removing one puts its pools in close-only |
 
 Sizes are from `forge build --sizes` with the settings in `foundry.toml` (solc 0.8.38, optimizer 20 runs, no metadata
 hash); `Access0x1Plugins`, which forge 1.8.3's table leaves out, from `forge inspect ... deployedBytecode`. The three
@@ -217,6 +217,15 @@ The hook's address must carry its permissions in its lowest 14 bits: **0x2880**,
 Every call to an outside contract (strategy, price source, registry, credential registry) is gas-capped and reads
 the answer only when it has exactly the expected size (`ExactRead`). A strategy that reverts, burns its gas or returns
 a huge answer leaves the pool on its last good range and costs the swap nothing extra.
+
+The caps are constants, fixed for the hook's life, so each was measured where it will run. The price read gets
+300,000 gas (`Access0x1Compass.PRICE_GAS`): on a fork of Unichain mainnet, every pair of the chain's list read
+cold (the first read of a transaction, each feed's proxy and aggregator untouched) needed 65,807 gas at most, ETH/USDC
+63,478, and the testnets 49,523 (`test/fork/PriceReadGas.fork.t.sol`, 2026-11-05). The cap holds four times the
+worst, because Chainlink can point a feed's proxy at a new aggregator and a network upgrade can reprice cold reads.
+The first cap, 60,000, was found too small by the mainnet deploy rehearsal: `openPool` reverted `NoPrice`. The same
+test proves it can see the difference: warmed inside the same call, ETH/USDC needs 18,478. The strategy gets
+100,000 gas (`STRATEGY_GAS`), the registries 60,000 (`READ_GAS`, `CREDENTIAL_GAS`, one storage read each).
 
 ## Build and test
 
@@ -233,10 +242,12 @@ forge test
 v4-periphery, solmate and permit2). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 127 offline tests, plus 3 on a fork (`./run.sh fork`): 93 for the hook and its example plug-in, 1 for its ABI
-(no admin function), the invariant campaign (eight invariants, which forge counts as one test), 14 for the human
-registry, 12 for the Chainlink price source and 6 for the fee and bound arithmetic (`CuratorMath`). Eighteen of them are
-fuzz tests, at 10,000 runs each. Among them: no swap moves the range, however far or long it pushes the pool, and
+There are 131 offline tests, plus 8 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
+registry, 1 for its ABI (no admin function), the invariant campaign (eight invariants, which forge counts as one test),
+14 for the human registry, 14 for the Chainlink price source and 6 for the fee and bound arithmetic (`CuratorMath`).
+Eighteen of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
+with their lists, priced and listed from the first block with nothing left queued, and refuse a malformed list, a
+repeated token or a zero strategy; no swap moves the range, however far or long it pushes the pool, and
 Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero or failing price, swaps and
 exits go on while deposits, signed moves and checkpoints wait; whatever any feeds or a sequencer feed answer, by either
 route and with any token decimals, the price source never reverts and every price it gives is a valid pool price; a
@@ -273,12 +284,13 @@ the environment, and the few choices are arguments.
 
 | Step | What it does | Choices |
 |---|---|---|
-| `00_DeployHook` | Mines the salt for 0x2880, deploys the hook through the CREATE2 deployer, the lens, the strategy and the Chainlink price source (owned by the sender), and registers native ETH and the chain's tokens with it in the same run; checks the code, the bits and the PoolManager. On a plain anvil node, which has no v4, it first deploys the PoolManager and router from their official bytecode | none |
-| `AddTokens` | Registers native ETH and the chain's checked list with the price source, in batches; for a price source deployed before the deploy did it, or a list that grew; safe to run again | none |
+| `00_DeployHook` | Deploys the Chainlink price source born pricing native ETH and the chain's checked list, mines the salt for 0x2880 and deploys the hook through the CREATE2 deployer, then the lens, the strategy, and the strategy registry born listing it. The price source and the registry belong to `config.toml`'s `owner` from their first block (the Safe on a mainnet; the sender where none is set). Before it writes the record it reads every claim back: the bits, the PoolManager, the price source and its owner, every token's feed, the registry's Safe and listing. On a plain anvil node, which has no v4, it first deploys the PoolManager and router from their official bytecode | none |
+| `AddTokens` | Registers native ETH and the chain's checked list with the price source, in batches; for a price source born before its list grew, or deployed before the price source was born with one (Unichain Sepolia's); sent by the owner, so on a mainnet it is a Safe transaction; safe to run again | none |
 | `01_OpenPoolAndDeposit` | Opens a curated pool at Chainlink's price, the sender as curator, and deposits a tenth of the sender's balances. On a plain anvil node it makes two test tokens and stand-in feeds | `--sig 'openPair(string,string)' LINK USDC` (default: the chain's `pair` in `config.toml`, ETH/USDC) |
 | `02_Deposit` | Buys shares with a tenth of the sender's balances | none |
 | `03_Swap` | Swaps a hundredth of the sender's input token through Uniswap's v4 router | `--sig 'swap(bool)' false` for the other way |
 | `04_Withdraw` | Sells half the sender's shares, in kind | `--sig 'sell(uint256)' 10000` for all |
+| `05_Rebalance` | The curator signs a new range (EIP-712, the pool's next nonce, a deadline), centred on Chainlink's price at the other of two widths, checked against the pool's bounds before signing, and submits it through `execute` | none |
 | `Holdings` | Reads only: the sender's native ETH and listed tokens, valued by the same Chainlink feeds, largest first (the order to offer a person's tokens in) | `--sig 'show(address)' <address>` |
 | `Demo` | anvil only: the whole life of a pool with stand-in feeds, printed step by step | none |
 
@@ -292,33 +304,41 @@ does not move), one feed dropped by 10% (the next block's first swap re-centres 
 the curator signed and another account submitted, and a withdrawal of half, printing the range, the pool's tick,
 Chainlink's tick, the liquidity, the holdings, the value against holding and the fees after each step.
 
-`./run.sh fork` runs `test/fork/` against a Unichain Sepolia fork with nothing mocked: the official PoolManager and
-v4 router, Chainlink's live ETH/USD and USDC/USD feeds, the chain's own WETH and USDC. It checks the address bits, a
-pool's whole life (open at Chainlink's price, deposit, swap through Uniswap's router, withdraw every share), and fuzzes
-the deposit budget. It is its own Foundry profile (`FOUNDRY_PROFILE=fork`), so the offline suite never needs a network.
+`./run.sh fork` runs `test/fork/` with nothing mocked. Against a Unichain Sepolia fork, with the official PoolManager
+and v4 router, Chainlink's live ETH/USD and USDC/USD feeds and the chain's own WETH and USDC, it checks the address
+bits, a pool's whole life (open at Chainlink's price, deposit, swap through Uniswap's router, withdraw every share),
+and fuzzes the deposit budget. Against forks of Unichain mainnet and the three testnets the kit deploys to, it builds
+the price source as the deploy does and measures every pair's price read cold against its gas cap (above), with the
+control that proves it sees a warm read. It is its own Foundry profile (`FOUNDRY_PROFILE=fork`), so the offline suite
+never needs a network.
 
 Both `run.sh` targets pick a free port, refuse a node that is not anvil on the expected chain, and remove their run
 records on exit.
 
-## Deploy to a testnet
+## Deploy
 
-`script/deploy.sh <chain> <sender> <step>` is the only path to a public chain, and it refuses every mainnet. It runs
-the house sequence: predict, then send, then prove.
+`script/deploy.sh <chain> <sender> <step>` is the only path to a public chain: the testnets below, and one mainnet,
+Unichain (130). It runs the house sequence: predict, then send, then prove.
 
 | Step | What it does |
 |---|---|
-| `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case |
-| `rehearse` | The same deploy on a local fork of that chain with the sender impersonated, every receipt status 1, then the same read-back the live run ends with; the live run records are put back afterwards |
-| `send` | A real terminal only, after you type `SEND`; signs from the Foundry keystore `deployer` (or the name given as a fourth argument); `--verify --verifier sourcify` verifies every contract as it lands (keyless); then reads back and runs `verify` |
-| `read` | `cast call` on the chain: code at all five addresses, the permission bits, `poolManager()`, `referencePrice()`, the price source's owner and ETH/USD feed; ends in PASS or DIFFERENT |
-| `verify` | Every contract the deploy created (two libraries, the price source, the hook, the lens, the strategy), checked on Sourcify and verified if it is not yet |
+| `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case. On the mainnet also: every library and the compiler at its latest release (`script/tools-current.sh`, which also rebuilds the chain's feed list from Chainlink's directory and needs it byte for byte the same), `config.toml`'s owner a Safe (code, threshold, owners, version) and not the sender, and an Etherscan key present |
+| `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance). A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
+| `send` | A real terminal only, with no record for the chain yet and a clean tree; the stamp's commit, sender and nonce must match and be under an hour old, with nothing pending; on the mainnet a version tag at this commit that origin holds, and a phrase typed in full instead of `SEND`. It runs `check` again, signs from the Foundry keystore `deployer` (or the name given as a fourth argument), writes the record, reads back, compares every address with the rehearsal's, and runs `verify` |
+| `read` | `cast call` on the chain: code at every address, the permission bits, the PoolManager against `config.toml`, `poolManager()`, `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy; ends in PASS or DIFFERENT |
+| `verify` | Every contract the deploy created (the three libraries, the price source, the hook, the lens, the strategy, the registry), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
 
-Every chain Uniswap deploys v4 on as a testnet, plus Robinhood Chain's testnet, measured 2026-11-04 with
-`check` and `rehearse` (6 transactions, 10,008,029 to 10,008,281 gas, 10 of 10 read-back checks PASS):
+Unichain mainnet, every chain Uniswap deploys v4 on as a testnet, and Robinhood Chain's testnet, measured 2026-11-05
+with `rehearse` on this kit: 8 transactions, all status 1, 10,790,670 to 11,048,446 gas; every read-back line ok (14
+on Robinhood testnet, 18 or 19 on the testnets, 23 on Unichain mainnet); and the pool's life, `01` to `05`, wherever a
+pair can open. Six sabotages were each caught by their own guard: an owner that is not a Safe and an owner that is the
+sender (by `check`), two tokens born with each other's feeds and a price source and registry born to the sender (by
+`00_DeployHook`'s read-back, and with that switched off, by `deploy.sh`'s).
 
 | Chain | PoolManager | Chainlink (tokens priced) | Deploy |
 |---|---|---|---|
-| Unichain Sepolia (1301) | Uniswap's | ETH/USD, USDC/USD (WETH, USDC) | **live** since 2026-11-05: hook `0x18b2E0b2dd9A572eb798a3710C891C07C13De880`, all six contracts verified on Sourcify; addresses in `deployments/1301.json`, transactions in `deployments/1301.deploy.json` |
+| Unichain (130), mainnet | Uniswap's (`0x1F98400000000000000000000000000000000004`) | ETH/USD, sequencer uptime, and a feed for each of cbBTC, LINK, UNI, USDC, WBTC, WETH: 21 pairs | ready, for the owner's signature: `check` READY against the live chain, `rehearse` PASS at block 63,146,135 with the pool's whole life; the price source and registry belong to the Safe `0xF025EC0bB828dbFD896c22142a323dD8606F9A91` (Safe 1.5.0, 2 of 3) |
+| Unichain Sepolia (1301) | Uniswap's | ETH/USD, USDC/USD (WETH, USDC) | **live** since 2026-11-05 from the kit before birth lists: hook `0x18b2E0b2dd9A572eb798a3710C891C07C13De880`, six contracts verified on Sourcify and Etherscan (`deploy.sh verify`: VERIFIED); addresses in `deployments/1301.json`, transactions in `deployments/1301.deploy.json`. That hook carries the first price cap, 60,000 gas, which holds Unichain Sepolia's worst cold read (49,377) about 1.2 times, not four; a deploy from this kit gets 300,000 |
 | Base Sepolia (84532) | Uniswap's | ETH/USD, USDC/USD, LINK/USD (WETH, USDC, LINK) | ready |
 | Arbitrum Sepolia (421614) | Uniswap's | ETH/USD at a 120 s heartbeat, USDC/USD (WETH, USDC) | ready |
 | Robinhood Chain testnet (46630) | the same runtime as Uniswap's Robinhood mainnet PoolManager, at the same address; not on Uniswap's page | none: Chainlink has no Data Feeds on 46630 | the hook deploys; no pool can open until Chainlink lists the chain |

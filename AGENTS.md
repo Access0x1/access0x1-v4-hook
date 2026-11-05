@@ -30,10 +30,18 @@ If a change breaks one of these, it is wrong, whatever else it improves.
    withdrawals go on, while deposits, signed moves and checkpoints wait.
 7. **Outside contracts cannot hurt a swap.** Every external read is gas-capped and accepted only at its exact expected
    size (`ExactRead`). `test_hostileStrategiesNeverBlockSwaps` and `test_blobStrategyCostsTheSwapNothing` cover it.
+   The caps never change after the deploy, so the price cap (`PRICE_GAS`) must hold four times the worst cold read of
+   every pair on every chain the kit deploys to: `test/fork/PriceReadGas.fork.t.sol` measures it against live feeds,
+   and its own control proves it can tell a warm read from a cold one.
 8. **A plug-in is told, never obeyed.** A pool's plug-in hears deposits, withdrawals, migrations and share transfers after they are done,
    with exactly `PLUGIN_GAS` and no answer read, and is never called on the swap path. `test_plugin_hostileNeverBlocks`,
    `testFuzz_plugin_fullGasOrNothing` and `test_plugin_neverOnTheSwapPath` cover it, and every invariant runs with a
    plug-in that changes its behaviour at random.
+9. **What the deploy creates is born whole.** The price source is born pricing the chain's list and the strategy
+   registry born listing the strategy, both owned by `config.toml`'s owner (the Safe on a mainnet) from their first
+   block: there is no moment when the deployer holds them. `test_bornWithItsTokens` and `test_registry_bornWithItsList`
+   cover the contracts; `00_DeployHook` reads every claim back before it writes the record, and `deploy.sh read` again
+   on the chain.
 
 ## Where to look
 
@@ -49,10 +57,12 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 | `src/CuratorMath.sol` | The fee, high-water mark, vesting, clawback and tick arithmetic, as pure functions |
 | `src/ExactRead.sol` | The gas-capped, exact-size external read every outside call goes through |
 | `src/Access0x1V4Lens.sol` | Read helper: rules, bounds, live price, state, value against holding, the digest to sign |
-| `test/Access0x1V4Hook.invariant.t.sol` | Five invariants over 256 random sequences of 50 calls |
-| `test/fork/` | The same life on a real chain, with nothing mocked |
-| `script/00`–`04`, `script/base/` | The v4-template step scripts and what they share |
+| `src/StrategyRegistry.sol` | The Safe's list of strategies, born listing the first; a removal puts its pools in close-only |
+| `test/Access0x1V4Hook.invariant.t.sol` | Eight invariants over 256 random sequences of 50 calls |
+| `test/fork/` | The same life on a real chain, with nothing mocked, and the price read's cold gas on every chain the kit deploys to |
+| `script/00`–`05`, `script/base/` | The v4-template step scripts and what they share |
 | `script/deploy.sh` | The only path to a public chain: check, rehearse, send, read, verify |
+| `script/tools-current.sh` | Every library and the compiler against its latest release, and a chain's feed list against Chainlink's directory |
 | `feeds/<chainId>.json` | The checked Chainlink list per chain, written by `script/feeds/build.py` |
 
 ## Commands that prove it
@@ -60,13 +70,13 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 Nothing needs configuring. There is no `.env` file and no environment variable, and nothing asks for a key.
 
 ```bash
-./run.sh container test   # 80 tests, inside a container with no network (safest way to run code you did not write)
-./run.sh test             # the same 80 tests on the host
-./run.sh fork             # 3 tests on a Unichain Sepolia fork: live Chainlink, Uniswap's own PoolManager and router
+./run.sh container test   # 131 tests, inside a container with no network (safest way to run code you did not write)
+./run.sh test             # the same 131 tests on the host
+./run.sh fork             # 8 tests on forks: a pool's life on Unichain Sepolia, the price read's cold gas on four chains
 ./run.sh anvil            # a plain chain: v4 from its official bytecode, scripts 00 to 04, then a cast call read-back
 ./run.sh demo             # a fork: the whole life of a pool, printed step by step
 script/deploy.sh unichain-sepolia 0x<any address> check      # reads the live chain, sends nothing
-script/deploy.sh unichain-sepolia 0x<any address> rehearse   # the full deploy on a local fork, then 10 read-back checks
+script/deploy.sh unichain-sepolia 0x<any address> rehearse   # the full deploy on a local fork, the read-back, the pool's life
 ```
 
 To test a claim, break it: change the line that enforces it and run the suite. For example, set a hook flag the address
@@ -80,7 +90,9 @@ does not carry, let `beforeSwap` read the pool's tick, or remove a bound from `a
 - **No environment variables, no `.env`.** Choices are script arguments (`--sig 'swap(bool)' false`), and checks are
   `cast call`.
 - **Signing only from an encrypted Foundry keystore** (`--account`). No key goes in a file, a variable or a command
-  line. Testnets only: `deploy.sh` refuses every mainnet.
+  line. Testnets, and one mainnet: `deploy.sh` knows Unichain (130) and no other. There it also needs the tools
+  current, a Safe as owner, a fork rehearsal of the exact commit within the hour, a pushed version tag and a typed
+  phrase; every mainnet signature is the owner's.
 - **`ffi = false`.** No test may run a shell command. Read what a dependency's tests execute before running them.
 - **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,041 bytes against the
   24,576-byte limit, so measure with `forge build --sizes` after any change.
