@@ -28,6 +28,11 @@ went red; the sabotage is named in the commit that added it.
 | A new curator's capacity grows only with its record | `test_capacityGrowsOnlyWithFees` |
 | Exits stay open with no price, a removed strategy, or a hostile one | `test_withoutAPriceSwapsAndExitsGoOnAndNothingIsValued`, `test_delistedStrategyClosesPoolButExitsStayOpen` |
 | A credential gates LPs, never swaps | `test_credentialGatesLpsNotSwaps`, `test_worldHumanGatesLpsNotSwaps` |
+| Others build on a pool without a hook: a plug-in hears every deposit, withdrawal and migration, exactly | `test_plugin_hearsDepositAndWithdraw`, `test_plugin_hearsMigrateOnBothPools`, `test_plugin_isStoredAndReadByTheLens` |
+| A plug-in never blocks, never costs more than its 100,000 gas and the call, and cannot be skipped by short gas | `test_plugin_hostileNeverBlocks`, `testFuzz_plugin_fullGasOrNothing` |
+| A plug-in never touches a swap, takes nothing, and its calls back in keep the books | `test_plugin_neverOnTheSwapPath`, `test_plugin_cannotTakeAnything`, `test_plugin_reentryKeepsTheBooks` |
+| A pool with no plug-in never reaches the plug-in library; an address with no code is refused | `test_plugin_noneNeverReachesTheLibrary`, `test_plugin_mustBeAContract` |
+| All six properties hold with a plug-in attached that flips between listening, reverting, burning its gas and answering 180,000 bytes | the invariant suite (`MoodyPlugin`, `pluginMood`) |
 
 ## Not yet built, so not yet proven
 

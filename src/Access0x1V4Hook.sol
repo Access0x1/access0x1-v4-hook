@@ -24,6 +24,8 @@ import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmo
 import {ICredential} from "./interfaces/ICredential.sol";
 import {IReferencePrice} from "./interfaces/IReferencePrice.sol";
 import {CuratorMath} from "./CuratorMath.sol";
+import {Access0x1Plugins} from "./Access0x1Plugins.sol";
+import {IAccess0x1Plugin} from "./IAccess0x1Plugin.sol";
 import {Access0x1Compass} from "./Access0x1Compass.sol";
 import {Access0x1Intents} from "./Access0x1Intents.sol";
 import {ExactRead} from "./ExactRead.sol";
@@ -82,6 +84,7 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         uint32 vestPeriod; // seconds over which fee shares vest
         uint128 capStart; // capacity in token1 value at the centre price
         uint128 capMax;
+        address plugin; // its own word. 0 = none; told what LPs did, after, with capped gas, never able to block (IAccess0x1Plugin)
     }
 
     /// @notice A pool's live state.
@@ -203,6 +206,7 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         if (
             poolRules.curator == address(0) || poolRules.feeBps > MAX_FEE_BPS || poolRules.capStart == 0
                 || poolRules.capStart > poolRules.capMax
+                || (poolRules.plugin != address(0) && poolRules.plugin.code.length == 0)
         ) revert BadRules();
         id = key.toId();
         _rules[id] = poolRules;
@@ -297,6 +301,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             (uint256, uint256)
         );
         _refundEth();
+        PoolId id = key.toId();
+        _tell(id, abi.encodeCall(IAccess0x1Plugin.onDeposit, (id, msg.sender, shares, amount0, amount1)));
     }
 
     /// @notice What: sell `shares` for their part of the range and of the idle tokens, in kind, to `to`.
@@ -309,6 +315,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             poolManager.unlock(abi.encode(Action.Withdraw, key, abi.encode(msg.sender, shares, min0, min1, to))),
             (uint256, uint256)
         );
+        PoolId id = key.toId();
+        _tell(id, abi.encodeCall(IAccess0x1Plugin.onWithdraw, (id, msg.sender, shares, amount0, amount1)));
     }
 
     /// @notice What: move `shares` of pool `from` into pool `to` (same pair) in one call: this is how an LP fires a
@@ -325,6 +333,10 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             poolManager.unlock(abi.encode(Action.Migrate, from, abi.encode(to, msg.sender, shares, minSharesOut))),
             (uint256)
         );
+        (PoolId a, PoolId b) = (from.toId(), to.toId());
+        bytes memory told = abi.encodeCall(IAccess0x1Plugin.onMigrate, (a, b, msg.sender, shares, sharesOut));
+        _tell(a, told);
+        if (_rules[b].plugin != _rules[a].plugin) _tell(b, told);
     }
 
     /// @notice What: crystallise the pool's performance fee, clawback and vesting now. Anyone may call it.
@@ -787,6 +799,13 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             r.credential, CREDENTIAL_GAS, abi.encodeCall(ICredential.hasValidCredential, (who, r.credentialId)), 32
         );
         return ok && abi.decode(ret, (uint256)) == 1;
+    }
+
+    /// @dev The pool's plug-in, if it has one, hears what an LP just did: after the lock, with capped gas, never able
+    ///      to block (Access0x1Plugins).
+    function _tell(PoolId id, bytes memory data) internal {
+        address plugin = _rules[id].plugin;
+        if (plugin != address(0)) Access0x1Plugins.tell(plugin, id, data);
     }
 
     function _refundEth() internal {

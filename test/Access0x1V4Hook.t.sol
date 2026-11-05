@@ -18,6 +18,18 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {
+    RecordingPlugin,
+    RevertingPlugin,
+    BurnerPlugin,
+    BombPlugin,
+    ThiefPlugin,
+    ReentrantPlugin
+} from "test/utils/Plugins.sol";
+import {console} from "forge-std/console.sol";
+import {Vm, VmSafe} from "forge-std/Vm.sol";
+import {Access0x1Plugins} from "src/Access0x1Plugins.sol";
+import {IAccess0x1Plugin} from "src/IAccess0x1Plugin.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
@@ -1281,6 +1293,255 @@ contract Access0x1V4HookTest is HookTestBase {
             hook.checkpoint(key);
         }
         assertEq(_state().unvested, once, "repeated checkpoints at one ratio burned more of the curator's fee");
+    }
+
+    // ── plug-ins: another builder's contract on our pool, never able to block it ────────────────────────────────────
+
+    /// @dev A fresh pool (fee 500) whose rules name `plugin`, funded for alice and bob.
+    function _pluginPool(address plugin) internal returns (PoolKey memory k) {
+        k = _key(500);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.plugin = plugin;
+        _open(k, r, _bounds(address(strategy), address(0)));
+    }
+
+    function test_plugin_isStoredAndReadByTheLens() public {
+        RecordingPlugin p = new RecordingPlugin();
+        PoolKey memory k = _pluginPool(address(p));
+        assertEq(lens.rules(hook, k.toId()).plugin, address(p), "the lens does not read the plug-in");
+        assertEq(lens.rules(hook, k.toId()).capMax, 1e36, "capMax no longer reads right beside the plug-in");
+    }
+
+    function test_plugin_mustBeAContract() public {
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.plugin = makeAddr("anEOA");
+        vm.prank(curator);
+        vm.expectRevert(Access0x1V4Hook.BadRules.selector);
+        hook.openPool(_key(500), r, _bounds(address(strategy), address(0)));
+    }
+
+    function test_plugin_hearsDepositAndWithdraw() public {
+        RecordingPlugin p = new RecordingPlugin();
+        PoolKey memory k = _pluginPool(address(p));
+        PoolId pid = k.toId();
+        // The amounts are what deposit returns; read them from a dry run first, then expect exactly them.
+        uint256 snap = vm.snapshotState();
+        (uint256 a0, uint256 a1) = _deposit(k, alice, 1e21);
+        vm.revertToState(snap);
+        vm.expectEmit(address(p));
+        emit RecordingPlugin.Told(
+            IAccess0x1Plugin.onDeposit.selector, pid, PoolId.wrap(0), alice, 1e21, 0, a0, a1, address(hook)
+        );
+        _deposit(k, alice, 1e21);
+        assertEq(p.calls(), 1, "the deposit was not told");
+        // gasleft() is read inside the plug-in after its own dispatch and argument decoding (about 450 gas).
+        assertGe(p.gasAtEntry(), Access0x1Plugins.PLUGIN_GAS - 1000, "the plug-in got less than its gas");
+
+        uint256 mine = hook.balanceOf(alice, _sid(k));
+        snap = vm.snapshotState();
+        (uint256 o0, uint256 o1) = _withdraw(k, alice, mine);
+        vm.revertToState(snap);
+        vm.expectEmit(address(p));
+        emit RecordingPlugin.Told(
+            IAccess0x1Plugin.onWithdraw.selector, pid, PoolId.wrap(0), alice, mine, 0, o0, o1, address(hook)
+        );
+        _withdraw(k, alice, mine);
+        assertEq(p.calls(), 2, "the withdrawal was not told");
+    }
+
+    function test_plugin_hearsMigrateOnBothPools() public {
+        RecordingPlugin p = new RecordingPlugin();
+        RecordingPlugin q = new RecordingPlugin();
+        PoolKey memory from = _pluginPool(address(p));
+        PoolKey memory to = _key(400);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.plugin = address(q);
+        _open(to, r, _bounds(address(strategy), address(0)));
+        _deposit(to, bob, 1e21);
+        _deposit(from, alice, 1e21);
+        uint256 mine = hook.balanceOf(alice, _sid(from));
+        uint256 snap = vm.snapshotState();
+        vm.prank(alice);
+        uint256 out = hook.migrate(from, to, mine, 1);
+        vm.revertToState(snap);
+        vm.expectEmit(address(p));
+        emit RecordingPlugin.Told(
+            IAccess0x1Plugin.onMigrate.selector, from.toId(), to.toId(), alice, mine, out, 0, 0, address(hook)
+        );
+        vm.expectEmit(address(q));
+        emit RecordingPlugin.Told(
+            IAccess0x1Plugin.onMigrate.selector, from.toId(), to.toId(), alice, mine, out, 0, 0, address(hook)
+        );
+        vm.prank(alice);
+        hook.migrate(from, to, mine, 1);
+        assertEq(p.calls(), 2, "the old pool's plug-in did not hear the move");
+        assertEq(q.calls(), 2, "the new pool's plug-in did not hear the move");
+    }
+
+    function test_plugin_neverOnTheSwapPath() public {
+        RecordingPlugin p = new RecordingPlugin();
+        PoolKey memory k = _pluginPool(address(p));
+        _deposit(k, alice, 1e21);
+        uint256 before = p.calls();
+        _swap(k, true, 1e18);
+        _swap(k, false, 1e18);
+        assertEq(p.calls(), before, "a swap called the plug-in");
+    }
+
+    /// @dev Gas a plug-in call may add to an exit beyond the plug-in's own PLUGIN_GAS: the cold delegate call into the
+    ///      library, the calldata, the gas check, the cold call to the plug-in and PluginFailed. Measured 2026-11-05
+    ///      against a plain exit: 9,037 for a plug-in that reverts at once, 108,574 for one that burns its whole 100,000
+    ///      (8,574 above it), 85,488 for the 180,000-byte answer. The bound is the largest, 9,037, plus about one cold
+    ///      account access (2,600).
+    uint256 internal constant TELL_OVERHEAD = 12_000;
+
+    /// @dev Everything an exit touches, made cold again, so two exits are measured from the same start.
+    function _cool(address plugin) internal {
+        vm.cool(address(hook));
+        vm.cool(address(manager));
+        vm.cool(Currency.unwrap(currency0));
+        vm.cool(Currency.unwrap(currency1));
+        vm.cool(address(ref));
+        vm.cool(alice);
+        if (plugin != address(0)) vm.cool(plugin);
+    }
+
+    /// @dev Alice's whole exit from `k`, from cold, and the gas it took.
+    function _exitGas(PoolKey memory k, address plugin) internal returns (uint256 used) {
+        uint256 mine = hook.balanceOf(alice, _sid(k));
+        _cool(plugin);
+        uint256 g = gasleft();
+        _withdraw(k, alice, mine);
+        used = g - gasleft();
+        assertEq(hook.balanceOf(alice, _sid(k)), 0, "the exit did not complete");
+    }
+
+    /// @notice A plug-in that reverts, burns its whole gas, or answers with the most data its gas can buy never stops a
+    ///         deposit or a withdrawal, its failure is said in an event, and it costs the exit no more than its
+    ///         PLUGIN_GAS and the call itself: measured against the same exit from an identical pool with no plug-in.
+    function test_plugin_hostileNeverBlocks() public {
+        // The instrument first: the bomb really answers 180,000 bytes inside a plug-in's gas.
+        BombPlugin bomb = new BombPlugin();
+        (bool answered, bytes memory answer) = address(bomb).call{gas: Access0x1Plugins.PLUGIN_GAS}("");
+        assertTrue(answered && answer.length == bomb.SIZE(), "the bomb cannot answer inside a plug-in's gas");
+
+        address[3] memory bad = [address(new RevertingPlugin()), address(new BurnerPlugin()), address(bomb)];
+        for (uint256 i; i < 3; i++) {
+            PoolKey memory plain = _key(uint24(110 + i));
+            _open(plain, _rules(curator), _bounds(address(strategy), address(0)));
+            _deposit(plain, alice, 1e21);
+
+            PoolKey memory k = _key(uint24(100 + i));
+            Access0x1V4Hook.Rules memory r = _rules(curator);
+            r.plugin = bad[i];
+            _open(k, r, _bounds(address(strategy), address(0)));
+            // The reverting and the burning plug-in fail, and the hook says so; the bomb's answer is a success.
+            if (i < 2) {
+                vm.expectEmit(true, true, false, true, address(hook));
+                emit Access0x1Plugins.PluginFailed(k.toId(), bad[i], IAccess0x1Plugin.onDeposit.selector);
+            }
+            _deposit(k, alice, 1e21);
+
+            uint256 base = _exitGas(plain, address(0));
+            uint256 cost = _exitGas(k, bad[i]);
+            console.log("plug-in", i, "exit gas above a plain exit", cost - base);
+            assertLe(
+                cost,
+                base + Access0x1Plugins.PLUGIN_GAS + TELL_OVERHEAD,
+                "a hostile plug-in made the exit cost more than its gas and the call"
+            );
+        }
+    }
+
+    /// @notice For any gas the caller sends, either the whole withdrawal reverts, or it lands and the plug-in was told
+    ///         with its full gas: nobody can skip the plug-in by sending just too little.
+    function testFuzz_plugin_fullGasOrNothing(uint256 g) public {
+        RecordingPlugin p = new RecordingPlugin();
+        PoolKey memory k = _pluginPool(address(p));
+        _deposit(k, alice, 1e21);
+        uint256 mine = hook.balanceOf(alice, _sid(k));
+        g = bound(g, 150_000, 1_200_000);
+        uint256 told = p.calls();
+        // What the plug-in sees when the caller sends plenty: every landed call must give it exactly this.
+        uint256 snap = vm.snapshotState();
+        vm.prank(alice);
+        hook.withdraw(k, mine, 0, 0, alice);
+        uint256 full = p.gasAtEntry();
+        vm.revertToState(snap);
+        vm.prank(alice);
+        (bool ok,) = address(hook).call{gas: g}(abi.encodeCall(Access0x1V4Hook.withdraw, (k, mine, 0, 0, alice)));
+        if (ok) {
+            assertEq(p.calls(), told + 1, "the exit landed without telling the plug-in");
+            assertEq(p.gasAtEntry(), full, "the plug-in was told with less than its full gas");
+        } else {
+            assertEq(hook.balanceOf(alice, _sid(k)), mine, "a reverted exit moved shares");
+        }
+    }
+
+    function test_plugin_cannotTakeAnything() public {
+        ThiefPlugin t = new ThiefPlugin(hook);
+        PoolKey memory k = _pluginPool(address(t));
+        t.setKey(k);
+        _deposit(k, alice, 1e21);
+        uint256 mine = hook.balanceOf(alice, _sid(k));
+        assertEq(mine + hook.MIN_SHARES(), 1e21, "the thief changed the deposit");
+        _withdraw(k, alice, mine / 2);
+        assertEq(t.stolen(), 0, "the plug-in took shares or tokens");
+        assertEq(hook.balanceOf(address(t), _sid(k)), 0, "the plug-in holds shares");
+        assertEq(hook.balanceOf(alice, _sid(k)), mine - mine / 2, "alice's shares moved");
+    }
+
+    function test_plugin_reentryKeepsTheBooks() public {
+        ReentrantPlugin r = new ReentrantPlugin(hook);
+        PoolKey memory k = _pluginPool(address(r));
+        r.setKey(k);
+        _deposit(k, alice, 1e21);
+        _churn(3, 1e18);
+        uint256 mine = hook.balanceOf(alice, _sid(k));
+        _withdraw(k, alice, mine / 2);
+        assertEq(r.reentered(), 1, "the plug-in did not get back in");
+        Access0x1V4Hook.State memory s = lens.state(hook, k.toId());
+        assertEq(manager.balanceOf(address(hook), currency0.toId()) >= s.idle0, true, "claims below idle0");
+        _withdraw(k, alice, hook.balanceOf(alice, _sid(k)));
+        assertEq(hook.balanceOf(alice, _sid(k)), 0, "the exit after a re-entry did not complete");
+    }
+
+    /// @dev Every account an action reached, as the state-diff recorder saw it.
+    function _reached(PoolKey memory k, bool exit) internal returns (Vm.AccountAccess[] memory) {
+        vm.startStateDiffRecording();
+        if (exit) _withdraw(k, alice, hook.balanceOf(alice, _sid(k)));
+        else _deposit(k, alice, 1e21);
+        return vm.stopAndReturnStateDiff();
+    }
+
+    function _touches(Vm.AccountAccess[] memory acc, address a) internal pure returns (bool) {
+        for (uint256 i; i < acc.length; i++) {
+            if (acc[i].account == a) return true;
+        }
+        return false;
+    }
+
+    /// @notice A pool with no plug-in never reaches the plug-in library: the feature is not paid for by pools that do
+    ///         not use it. The detector is proven on a pool that has one.
+    function test_plugin_noneNeverReachesTheLibrary() public {
+        // The linked library's address: the one delegate call a direct `tell` from here makes.
+        RecordingPlugin p = new RecordingPlugin();
+        vm.startStateDiffRecording();
+        Access0x1Plugins.tell(address(p), id, abi.encodeCall(IAccess0x1Plugin.onDeposit, (id, alice, 0, 0, 0)));
+        Vm.AccountAccess[] memory direct = vm.stopAndReturnStateDiff();
+        address lib;
+        for (uint256 i; i < direct.length; i++) {
+            if (direct[i].kind == VmSafe.AccountAccessKind.DelegateCall) lib = direct[i].account;
+        }
+        assertTrue(lib != address(0) && lib.code.length > 0, "no library found");
+
+        PoolKey memory withOne = _pluginPool(address(p));
+        assertTrue(_touches(_reached(withOne, false), lib), "the detector missed a pool that has a plug-in");
+        assertTrue(_touches(_reached(withOne, true), lib), "the detector missed an exit that tells a plug-in");
+
+        assertEq(lens.rules(hook, id).plugin, address(0), "the default pool has a plug-in");
+        assertFalse(_touches(_reached(key, false), lib), "a deposit on a pool with no plug-in reached the library");
+        assertFalse(_touches(_reached(key, true), lib), "an exit on a pool with no plug-in reached the library");
     }
 }
 

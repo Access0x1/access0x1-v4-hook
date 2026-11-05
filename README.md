@@ -131,22 +131,58 @@ Two more things the hook does that the brief asked for and v4 leaves to the hook
 - **Moving between pools.** `migrate` moves shares from one pool to another of the same pair in one call.
 - **Nothing can stop an exit.** The hook declares no remove-liquidity callbacks and no returns-delta bits, so no
   setting, strategy, registry or price can block a withdrawal.
+- **Others build on it without a hook of their own.** A pool may name one plug-in when it opens. The hook tells it what
+  providers did, after the fact, with exactly 100,000 gas, and nothing the plug-in does can block, slow beyond that
+  gas, or take anything. See [Build on it](#build-on-it-plug-ins).
+
+## Build on it: plug-ins
+
+A builder who wants their own logic on a curated pool (points or rewards for providers, a loyalty tier, a register of
+who provides, a payout to a referrer from their own funds) writes a plain contract, not a v4 hook: no address to mine,
+no PoolManager lock, no settlement, no new hook for anyone to audit. The pool names it in `Rules.plugin` at `openPool`,
+fixed for the life of the pool (0 for none), and it implements `IAccess0x1Plugin`:
+
+| Call | When | What it is told |
+|---|---|---|
+| `onDeposit(id, owner, shares, amount0, amount1)` | after the deposit has settled and any ETH change is refunded | who bought how many shares, for what |
+| `onWithdraw(id, owner, shares, amount0, amount1)` | after the withdrawal has paid out | who sold how many shares, for what |
+| `onMigrate(from, to, owner, sharesIn, sharesOut)` | after the migration; both pools' plug-ins hear it, once if they are the same | the move |
+
+The call comes from `Access0x1Plugins`, a linked library: one plain `call` with exactly `PLUGIN_GAS` (100,000) gas and
+no return data copied. What a plug-in can never do, and the test that fails if it could:
+
+| It can never | Test |
+|---|---|
+| Block a deposit, a withdrawal or a migration: a revert, an out-of-gas or an answer is ignored, and `PluginFailed` says so | `test_plugin_hostileNeverBlocks` |
+| Cost the exit more than its gas and the call. Measured against the same exit from a pool with no plug-in: 9,037 gas more for one that reverts at once, 108,574 for one that burns all its 100,000, 85,488 for one that answers 180,000 bytes (the most its gas can buy) | `test_plugin_hostileNeverBlocks` |
+| Be skipped by a caller sending just too little gas: then the whole action reverts, and the caller sends more | `testFuzz_plugin_fullGasOrNothing` |
+| Touch a swap: it is never called on the swap path, which stays the hook's three callbacks | `test_plugin_neverOnTheSwapPath` |
+| Take shares or tokens: it gets no tokens, no approval and no authority over anyone's shares | `test_plugin_cannotTakeAnything` |
+| Break the books by calling back in: it is told after the PoolManager's lock has closed | `test_plugin_reentryKeepsTheBooks` |
+| Be an address with no code | `test_plugin_mustBeAContract` |
+| Cost a pool that has no plug-in anything: such a pool never reaches the library | `test_plugin_noneNeverReachesTheLibrary` |
+
+It hears exactly what happened (`test_plugin_hearsDepositAndWithdraw`, `test_plugin_hearsMigrateOnBothPools`), and
+every invariant below runs with a plug-in that the fuzzer flips at random between listening, reverting, burning its gas
+and answering 180,000 bytes. Each protection above was removed once on purpose and its test went red.
 
 ## Shape
 
 | Contract | Runtime size (bytes) | What it is |
 |---|---:|---|
-| `Access0x1V4Hook` | 23,080 | The hook: all state, ERC-6909 shares, the three callbacks |
+| `Access0x1V4Hook` | 23,846 | The hook: all state, ERC-6909 shares, the three callbacks |
 | `Access0x1Compass` | 6,193 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
 | `Access0x1Intents` | 1,529 | Linked library: curators' signed ranges and nonces |
-| `Access0x1V4Lens` | 9,259 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign |
+| `Access0x1Plugins` | 606 | Linked library: tells a pool's plug-in what providers did, with exactly 100,000 gas |
+| `Access0x1V4Lens` | 9,351 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign |
 | `ChainlinkReferencePrice` | 4,088 | The price source: one Chainlink feed per token (USD, or ETH then ETH/USD), sequencer check on rollups |
 | `WorldHumanRegistry` | 2,395 | Proven humans: World ID's Orb credential, one account per person, for pools that admit only humans |
 | `VolatilityStrategy` | 545 | The first strategy |
 | `StrategyRegistry` | 1,148 | A list of strategies kept by a Safe; removing one puts its pools in close-only |
 
 Sizes are from `forge build --sizes` with the settings in `foundry.toml` (solc 0.8.30, optimizer 20 runs, no metadata
-hash). The two libraries carry code only. They run on the hook's storage by DELEGATECALL, so the hook stays under the
+hash); `Access0x1Plugins`, which forge 1.8.3's table leaves out, from `forge inspect ... deployedBytecode`. The three
+libraries carry code only. They run on the hook's storage by DELEGATECALL, so the hook stays under the
 24,576-byte limit, and neither has state, an owner or a way to change.
 
 The hook's address must carry its permissions in its lowest 14 bits: **0x2880**, which is `beforeInitialize`,
@@ -171,8 +207,10 @@ forge test
 commits and checks every one, including the five nested libraries the build imports (solmate and permit2 among them). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 80 offline tests, plus 3 on a fork (`./run.sh fork`): 47 for the hook, 14 for the human registry, 12 for the Chainlink price source and 6 for the fee and
-bound arithmetic (`CuratorMath`). Twelve of them are fuzz tests, at 10,000 runs each. Among them: no swap moves the range, however far or
+There are 111 offline tests, plus 3 on a fork (`./run.sh fork`): 77 for the hook, 1 for its ABI (no admin function),
+the invariant campaign (eight invariants, which forge counts as one test), 14 for the human registry, 12 for the
+Chainlink price source and 6 for the fee and bound arithmetic (`CuratorMath`). Seventeen of them are fuzz tests, at
+10,000 runs each. Among them: no swap moves the range, however far or
 long it pushes the pool, and Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero
 or failing price, swaps and exits go on while deposits, signed moves and checkpoints wait; whatever any feeds or a
 sequencer feed answer, by either route and with any token decimals, the price source never reverts and every price it
@@ -181,15 +219,19 @@ returns 150,000 bytes cannot hurt a swap; a credential registry that answers 2 i
 oversized deposit reverts instead of being cut short; a signed range from a Safe curator and from a curator whose
 address carries an EIP-7702 delegation; a wrong key, a wrong chain, an expired or replayed signature are refused.
 
-Five invariants run over 256 random sequences of 50 calls each (deposits, withdrawals, swaps both ways, new blocks,
-Chainlink moving up to 3,000 ticks or going stale, checkpoints and curator-signed ranges), checked after every call:
+Eight invariants run over 256 random sequences of 50 calls each (deposits, withdrawals, swaps both ways, new blocks,
+Chainlink moving up to 3,000 ticks or going stale, checkpoints, curator-signed ranges, and the pool's plug-in changing
+how it behaves), checked after every call. `test/INVARIANTS.md` maps each to what it proves:
 
 - every share is accounted for: the LPs', the locked minimum, the curator's and the unvested add up to the supply;
 - the hook's claims on the PoolManager equal the idle amounts it records, and it holds no loose tokens;
 - the range is on the tick grid, inside the usable ticks, and its width inside the pool's bounds;
 - no swap reverts, except when the price already sits at the protocol's edge in that direction (the PoolManager's own
   refusal, which any v4 pool gives once one side is empty), and no holder's withdrawal ever reverts;
-- from any state reached, every holder can withdraw all their shares at once.
+- from any state reached, every holder can withdraw all their shares at once;
+- no exit is paid more than its share of the tokens the pool holds, the curator's exit included;
+- every move of the range holds Chainlink's price, never on a stale price, and its event says the range it stored;
+- no performance fee is above the pool's rate of the gain above the high-water mark.
 
 ## Scripts, the v4-template way
 

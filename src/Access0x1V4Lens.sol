@@ -33,7 +33,7 @@ contract Access0x1V4Lens {
     uint256 internal constant BOUNDS_SLOT = 6;
     uint256 internal constant SEEN_SLOT = 7;
     uint256 internal constant NONCES_SLOT = 8;
-    uint256 internal constant RULES_WORDS = 5;
+    uint256 internal constant RULES_WORDS = 6;
     uint256 internal constant STATE_WORDS = 13;
     // forge-lint: disable-next-line(unsafe-typecast)
     bytes32 internal constant SALT = bytes32("A0X1");
@@ -52,6 +52,7 @@ contract Access0x1V4Lens {
         r.vestPeriod = uint32(p >> 40);
         r.capStart = uint128(p >> 72);
         r.capMax = uint128(uint256(w[4]));
+        r.plugin = address(uint160(uint256(w[5])));
         // forge-lint: disable-end(unsafe-typecast)
     }
 

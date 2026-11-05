@@ -19,6 +19,7 @@ import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 import {CuratorMath} from "src/CuratorMath.sol";
+import {MoodyPlugin} from "test/utils/Plugins.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -225,6 +226,11 @@ contract PoolHandler is Test {
         _after(b, ok);
     }
 
+    /// @dev The pool's plug-in changes its behaviour: listening, reverting, burning its gas, or answering a megabyte.
+    function pluginMood(uint8 m) external {
+        MoodyPlugin(lens.rules(hook, id).plugin).setMood(m);
+    }
+
     function nextBlock(uint256 blocks) external {
         blocks = bound(blocks, 1, 50);
         vm.roll(block.number + blocks);
@@ -317,6 +323,8 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
         r.vestPeriod = 7 days;
         r.capStart = 1e36;
         r.capMax = 1e36;
+        // Every sequence runs with a plug-in whose behaviour the handler flips at random: no property may depend on it.
+        r.plugin = address(new MoodyPlugin());
         Access0x1Compass.Bounds memory b;
         b.strategy = address(new VolatilityStrategy(600, 2));
         b.wMin = 600;
