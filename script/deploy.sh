@@ -137,8 +137,13 @@ safe_owner() { # <rpc> <address>
 
 # Every receipt of a forge record, asked of the node: status 1. Prints the gas they used in all.
 receipts_ok() { # <record> <rpc>
-  local tx used=0
-  for tx in $(jq -r '.receipts[].transactionHash' "$1"); do
+  # A missing or empty record is a stop, never a pass: a jq failure inside `for ... in $(...)` does not trip set -e,
+  # and once let a record forge had filed under another name pass as 0 gas (2026-11-05).
+  local tx used=0 hashes
+  [ -f "$1" ] || { echo "STOP: no record at $1" >&2; exit 1; }
+  hashes=$(jq -r '.receipts[].transactionHash' "$1")
+  [ -n "$hashes" ] || { echo "STOP: no receipts in $1" >&2; exit 1; }
+  for tx in $hashes; do
     case "$(cast receipt "$tx" status --rpc-url "$2")" in 1*|true) ;; *) echo "STOP: $tx failed" >&2; exit 1 ;; esac
     used=$(( used + $(cast receipt "$tx" gasUsed --rpc-url "$2") ))
   done
@@ -220,6 +225,9 @@ deal() { # <fork rpc> <token> <holder> <amount>
 # The pool's life on the fork, after the deploy was rehearsed exactly as it will run: open the config's pair and
 # deposit, deposit again, swap, sell half, and the curator's rebalance (05 stands an ERC-1271 approver in for the
 # curator on the fork). The sender is given 10 ETH and 50,000 of each other token of the pair, on the fork only.
+# Each hook's life starts from the same snapshot of the fork, taken after that funding: 05 leaves the approver's code
+# at the curator's address, the sender here, and a contract with no receive() refuses the next life's ETH refund
+# (measured 2026-11-05: EthRefundFailed in the CoW hook's 01 after the routed hook's 05). Live, the sender has no code.
 life() { # <fork rpc>
   local fork=$1 pair sym tok s out
   pair=$(cfg_pair)
@@ -235,16 +243,23 @@ life() { # <fork rpc>
     [ -n "$tok" ] || { echo "STOP: $sym is not in feeds/$CHAIN.json" >&2; exit 1; }
     deal "$fork" "$tok" "$SENDER" "$(cast parse-units 50000 "$(cast call "$tok" 'decimals()(uint8)' --rpc-url "$fork")")"
   done
-  local mode sig
+  local mode sig rec snap
+  snap=$(cast rpc evm_snapshot --rpc-url "$fork" | tr -d '"')
   # The same life on each hook: 01 opens the pair on it and records which, and 02 to 05 follow the record.
   for mode in routed cow; do
     [ $mode = routed ] || [ -n "$(field cowHook "deployments/anvil-$CHAIN.json")" ] || continue
+    if [ $mode != routed ]; then
+      [ "$(cast rpc evm_revert "$snap" --rpc-url "$fork")" = true ] || { echo "STOP: the fork did not go back to its snapshot" >&2; exit 1; }
+      [ "$(cast code "$SENDER" --rpc-url "$fork")" = 0x ] || { echo "STOP: the sender has code on the fork" >&2; exit 1; }
+    fi
     echo "  on the $mode hook:"
     for s in $LIFE; do
       sig=(); [ "$s" != 01_OpenPoolAndDeposit ] || sig=(--sig 'open(bool)' "$([ $mode = cow ] && echo true || echo false)")
+      # forge files a run under its function's name: run-latest.json for run(), open-latest.json for open(bool).
+      rec=run; [ ${#sig[@]} = 0 ] || rec=${sig[1]%%(*}
       out=$(forge script "script/$s.s.sol" ${sig[@]+"${sig[@]}"} --rpc-url "$fork" --sender "$SENDER" --unlocked --broadcast --slow \
         --gas-estimate-multiplier $MULT 2>&1) || { echo "$out" | tail -15; echo "STOP: the pool's life failed at $s on the $mode hook on the fork" >&2; exit 1; }
-      receipts_ok "broadcast/rehearsal/$s.s.sol/$CHAIN/run-latest.json" "$fork" >/dev/null
+      receipts_ok "broadcast/rehearsal/$s.s.sol/$CHAIN/$rec-latest.json" "$fork" >/dev/null
       echo "    $s: $(grep -E 'opened pool|on hook|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity' <<<"$out" \
         | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')"
     done
