@@ -317,11 +317,11 @@ forge test
 v4-periphery, solmate and permit2). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 167 offline tests, plus 17 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
+There are 198 offline tests, plus 17 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
 registry, 35 for CoW mode, 1 for its ABI (no admin function), two invariant campaigns (eight invariants on the routed
 hook, thirteen on the CoW hook; forge counts each campaign as one test), 14 for the human registry, 14 for the Chainlink
-price source and 6 for the fee and bound arithmetic (`CuratorMath`). Twenty-three of them are fuzz tests, at 10,000 runs
-each. Among them: the price source and the strategy registry are born
+price source, 6 for the fee and bound arithmetic (`CuratorMath`), 18 for the settings in `config.toml` and 13 gas
+measurements. Twenty-four of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
 with their lists, priced and listed from the first block with nothing left queued, and refuse a malformed list, a
 repeated token or a zero strategy; no swap moves the range, however far or long it pushes the pool, and
 Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero or failing price, swaps and
@@ -332,6 +332,22 @@ bits; a strategy that reverts, burns gas, returns garbage or returns 150,000 byt
 registry that answers 2 instead of a bool counts as no; an oversized deposit reverts instead of being cut short; a
 signed range from a Safe curator and from a curator whose address carries an EIP-7702 delegation; a wrong key, a wrong
 chain, an expired or replayed signature are refused.
+
+What each hot path costs is measured by `test/Gas.t.sol` into `snapshots/GasTest.json` (`forge test --mc GasTest`),
+each call cold, as a user's transaction meets it. At 6741504 (mock price source; on a live chain the Chainlink read adds
+its own cost to every first swap of a block):
+
+| Path | Gas |
+|---|---|
+| A swap, second in its block (the hook only checks) | 147,105 |
+| A swap, first in its block, range stays | 203,865 |
+| A swap that re-centres the range (the pool's first move) | 459,609 |
+| A swap that re-centres again (a later move) | 486,227 |
+| A signed range (first; a later one) | 407,691; 293,589 |
+| Open a pool | 346,566 |
+| Deposit (the first LP; a second LP) | 456,197; 277,487 |
+| Withdraw half | 228,391 |
+| CoW mode: a swap with nothing waiting; a swap that waits; a swap filled from a wait | 228,710; 392,301; 250,975 |
 
 Eight invariants run over 256 random sequences of 50 calls each (deposits, withdrawals, swaps both ways, new blocks,
 Chainlink moving up to 3,000 ticks or going stale, checkpoints, curator-signed ranges, and the pool's plug-in changing
