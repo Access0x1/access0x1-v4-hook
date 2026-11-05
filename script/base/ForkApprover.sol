@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 /// @dev Rehearsal only, put on an anvil fork at the curator's address: approves any hash (ERC-1271).
 contract ForkApprover {

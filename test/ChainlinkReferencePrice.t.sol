@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -73,9 +73,9 @@ contract ChainlinkReferencePriceTest is Test {
 
     /// @notice $1 of a 6-decimal token buys 1/3000 of an 18-decimal ETH token: raw price 1e12 / 3000.
     function test_priceIsWhatTheFeedsSay() public view {
-        (uint160 sqrtP, uint256 at) = price.referencePrice(usdc, weth);
+        (uint160 sqrtP, uint256 madeAt) = price.referencePrice(usdc, weth);
         assertApproxEqRel(_price18(sqrtP), uint256(1e12) * 1e18 / 3000, 1e9, "wrong price"); // within 1e-9
-        assertEq(at, block.timestamp);
+        assertEq(madeAt, block.timestamp);
     }
 
     /// @notice Two tokens added one by one price as a pair in either order, with nothing set up for the pair.
@@ -112,22 +112,22 @@ contract ChainlinkReferencePriceTest is Test {
         stEth.set(1e18, block.timestamp - 100, block.timestamp - 100);
         Currency st = _token(18);
         _add(price, st, stEth, true);
-        (, uint256 at) = price.referencePrice(st, usdc);
-        assertEq(at, block.timestamp - 100, "the token feed's time is not used");
+        (, uint256 madeAt) = price.referencePrice(st, usdc);
+        assertEq(madeAt, block.timestamp - 100, "the token feed's time is not used");
         ethUsd.set(3000e8, block.timestamp - 500, block.timestamp - 500);
-        (, at) = price.referencePrice(st, usdc);
-        assertEq(at, block.timestamp - 500, "the ETH/USD feed's time is not used");
+        (, madeAt) = price.referencePrice(st, usdc);
+        assertEq(madeAt, block.timestamp - 500, "the ETH/USD feed's time is not used");
         usdcUsd.set(1e8, block.timestamp - 900, block.timestamp - 900);
-        (, at) = price.referencePrice(st, usdc);
-        assertEq(at, block.timestamp - 900, "the other token's time is not used");
+        (, madeAt) = price.referencePrice(st, usdc);
+        assertEq(madeAt, block.timestamp - 900, "the other token's time is not used");
     }
 
     /// @notice An unknown token, a zero or negative answer, a broken ETH/USD feed under an ETH-priced token: no price,
     ///         never a revert.
     function test_noPriceCases() public {
-        (uint160 p, uint256 at) = price.referencePrice(usdc, _token(18));
+        (uint160 p, uint256 madeAt) = price.referencePrice(usdc, _token(18));
         assertEq(p, 0, "an unknown token has a price");
-        assertEq(at, 0);
+        assertEq(madeAt, 0);
         (p,) = price.referencePrice(usdc, usdc);
         assertGt(p, 0, "a token against itself is 1:1"); // harmless: no pool has the same token twice
 

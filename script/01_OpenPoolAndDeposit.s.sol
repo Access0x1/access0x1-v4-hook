@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {console} from "forge-std/Script.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
@@ -123,14 +123,14 @@ contract OpenPoolAndDepositScript is BaseScript {
         bool native = keccak256(bytes(symbol)) == keccak256("ETH");
         address ethUsd = native ? vm.parseJsonAddress(j, ".ethUsd") : address(0);
         for (uint256 i;; i++) {
-            string memory at = string.concat(".tokens[", vm.toString(i), "]");
-            if (!vm.keyExistsJson(j, at)) break;
+            string memory path = string.concat(".tokens[", vm.toString(i), "]");
+            if (!vm.keyExistsJson(j, path)) break;
             bool hit = native
-                ? vm.parseJsonAddress(j, string.concat(at, ".feed")) == ethUsd
-                : keccak256(bytes(vm.parseJsonString(j, string.concat(at, ".symbol")))) == keccak256(bytes(symbol));
+                ? vm.parseJsonAddress(j, string.concat(path, ".feed")) == ethUsd
+                : keccak256(bytes(vm.parseJsonString(j, string.concat(path, ".symbol")))) == keccak256(bytes(symbol));
             if (hit) {
-                token = native ? address(0) : vm.parseJsonAddress(j, string.concat(at, ".token"));
-                return (token, vm.parseJsonUint(j, string.concat(at, ".heartbeat")));
+                token = native ? address(0) : vm.parseJsonAddress(j, string.concat(path, ".token"));
+                return (token, vm.parseJsonUint(j, string.concat(path, ".heartbeat")));
             }
         }
         revert(string.concat(symbol, " is not in this chain's list"));

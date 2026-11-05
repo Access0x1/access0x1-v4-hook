@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -33,12 +33,14 @@ contract Access0x1V4HookAbiTest is Test {
         string[13] memory allowed = _allowed();
         uint256 writes;
         for (uint256 i;; i++) {
-            string memory at = string.concat(".abi[", vm.toString(i), "]");
-            if (!vm.keyExistsJson(j, at)) break;
-            if (keccak256(bytes(vm.parseJsonString(j, string.concat(at, ".type")))) != keccak256("function")) continue;
-            bytes32 m = keccak256(bytes(vm.parseJsonString(j, string.concat(at, ".stateMutability"))));
+            string memory path = string.concat(".abi[", vm.toString(i), "]");
+            if (!vm.keyExistsJson(j, path)) break;
+            if (keccak256(bytes(vm.parseJsonString(j, string.concat(path, ".type")))) != keccak256("function")) {
+                continue;
+            }
+            bytes32 m = keccak256(bytes(vm.parseJsonString(j, string.concat(path, ".stateMutability"))));
             if (m == keccak256("view") || m == keccak256("pure")) continue;
-            string memory name = vm.parseJsonString(j, string.concat(at, ".name"));
+            string memory name = vm.parseJsonString(j, string.concat(path, ".name"));
             bool found;
             for (uint256 k; k < allowed.length; k++) {
                 if (keccak256(bytes(allowed[k])) == keccak256(bytes(name))) found = true;

@@ -159,7 +159,7 @@ no return data copied. What a plug-in can never do, and the test that fails if i
 | It can never | Test |
 |---|---|
 | Block a deposit, a withdrawal or a migration: a revert, an out-of-gas or an answer is ignored, and `PluginFailed` says so | `test_plugin_hostileNeverBlocks` |
-| Cost the exit more than its gas and the call. Measured against the same exit from a pool with no plug-in: 9,037 gas more for one that reverts at once, 108,574 for one that burns all its 100,000, 85,488 for one that answers 180,000 bytes (the most its gas can buy) | `test_plugin_hostileNeverBlocks` |
+| Cost the exit more than its gas and the call. Measured against the same exit from a pool with no plug-in: 9,059 gas more for one that reverts at once, 108,574 for one that burns all its 100,000, 85,488 for one that answers 180,000 bytes (the most its gas can buy) | `test_plugin_hostileNeverBlocks` |
 | Be skipped by a caller sending just too little gas: then the whole action reverts, and the caller sends more | `testFuzz_plugin_fullGasOrNothing` |
 | Touch a swap: it is never called on the swap path, which stays the hook's three callbacks | `test_plugin_neverOnTheSwapPath` |
 | Take shares or tokens: it gets no tokens, no approval and no authority over anyone's shares | `test_plugin_cannotTakeAnything` |
@@ -195,9 +195,9 @@ elapsed.
 
 | Contract | Runtime size (bytes) | What it is |
 |---|---:|---|
-| `Access0x1V4Hook` | 24,005 | The hook: all state, ERC-6909 shares, the three callbacks |
+| `Access0x1V4Hook` | 24,041 | The hook: all state, ERC-6909 shares (named by ERC-165), the three callbacks |
 | `Access0x1Compass` | 6,193 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
-| `Access0x1Intents` | 1,529 | Linked library: curators' signed ranges and nonces |
+| `Access0x1Intents` | 1,549 | Linked library: curators' signed ranges and nonces |
 | `Access0x1Plugins` | 606 | Linked library: tells a pool's plug-in what providers did, with exactly 100,000 gas |
 | `Access0x1V4Lens` | 9,351 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign |
 | `ChainlinkReferencePrice` | 4,088 | The price source: one Chainlink feed per token (USD, or ETH then ETH/USD), sequencer check on rollups |
@@ -205,7 +205,7 @@ elapsed.
 | `VolatilityStrategy` | 545 | The first strategy |
 | `StrategyRegistry` | 1,148 | A list of strategies kept by a Safe; removing one puts its pools in close-only |
 
-Sizes are from `forge build --sizes` with the settings in `foundry.toml` (solc 0.8.30, optimizer 20 runs, no metadata
+Sizes are from `forge build --sizes` with the settings in `foundry.toml` (solc 0.8.38, optimizer 20 runs, no metadata
 hash); `Access0x1Plugins`, which forge 1.8.3's table leaves out, from `forge inspect ... deployedBytecode`. The three
 libraries carry code only. They run on the hook's storage by DELEGATECALL, so the hook stays under the
 24,576-byte limit, and neither has state, an owner or a way to change.
@@ -228,11 +228,12 @@ forge build
 forge test
 ```
 
-`install-deps.sh` fetches forge-std, OpenZeppelin uniswap-hooks (with v4-core and v4-periphery) and hookmate at fixed
-commits and checks every one, including the five nested libraries the build imports (solmate and permit2 among them). `lib/` is not committed; that script is the record of what
+`install-deps.sh` fetches forge-std, OpenZeppelin uniswap-hooks (with v4-core and v4-periphery), OpenZeppelin Contracts
+5.7.0 and hookmate at fixed commits and checks every one, including the four nested libraries the build imports (v4-core,
+v4-periphery, solmate and permit2). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 126 offline tests, plus 3 on a fork (`./run.sh fork`): 92 for the hook and its example plug-in, 1 for its ABI
+There are 127 offline tests, plus 3 on a fork (`./run.sh fork`): 93 for the hook and its example plug-in, 1 for its ABI
 (no admin function), the invariant campaign (eight invariants, which forge counts as one test), 14 for the human
 registry, 12 for the Chainlink price source and 6 for the fee and bound arithmetic (`CuratorMath`). Eighteen of them are
 fuzz tests, at 10,000 runs each. Among them: no swap moves the range, however far or long it pushes the pool, and

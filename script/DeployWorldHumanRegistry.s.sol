@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {Script, console} from "forge-std/Script.sol";
 import {WorldHumanRegistry, IWorldIDVerifier} from "src/WorldHumanRegistry.sol";

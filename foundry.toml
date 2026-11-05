@@ -10,10 +10,10 @@ no_match_path = "test/fork/**"
 
 # One compiler everywhere. Nothing compiles v4-core's PoolManager (exact pragma 0.8.26): tests
 # deploy its official bytecode from hookmate.
-solc_version = "0.8.30"
+solc_version = "0.8.38"
 evm_version  = "cancun"       # v4 needs transient storage (EIP-1153)
 via_ir       = false
-# On with runs 20: the hook is 24,005 bytes of runtime against the 24,576-byte limit (EIP-170).
+# On with runs 20: the hook is 24,041 bytes of runtime against the 24,576-byte limit (EIP-170).
 optimizer      = true
 optimizer_runs = 20
 

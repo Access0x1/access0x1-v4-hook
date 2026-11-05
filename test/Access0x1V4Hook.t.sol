@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {HookTestBase} from "test/utils/HookTestBase.sol";
 import {SettableCredential} from "test/utils/SettableCredential.sol";
@@ -36,6 +36,8 @@ import {Access0x1Plugins} from "src/Access0x1Plugins.sol";
 import {IAccess0x1Plugin} from "src/IAccess0x1Plugin.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
+import {IERC6909, IERC6909Metadata, IERC6909TokenSupply} from "@openzeppelin/contracts/interfaces/IERC6909.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {ProviderPoints} from "src/examples/ProviderPoints.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
@@ -1395,8 +1397,8 @@ contract Access0x1V4HookTest is HookTestBase {
 
     /// @dev Gas a plug-in call may add to an exit beyond the plug-in's own PLUGIN_GAS: the cold delegate call into the
     ///      library, the calldata, the gas check, the cold call to the plug-in and PluginFailed. Measured 2026-11-05
-    ///      against a plain exit: 9,037 for a plug-in that reverts at once, 108,574 for one that burns its whole 100,000
-    ///      (8,574 above it), 85,488 for the 180,000-byte answer. The bound is the largest, 9,037, plus about one cold
+    ///      against a plain exit: 9,059 for a plug-in that reverts at once, 108,574 for one that burns its whole 100,000
+    ///      (8,574 above it), 85,488 for the 180,000-byte answer. The bound is the largest, 9,059, plus about one cold
     ///      account access (2,600).
     uint256 internal constant TELL_OVERHEAD = 12_000;
 
@@ -1769,6 +1771,18 @@ contract Access0x1V4HookTest is HookTestBase {
         vm.warp(block.timestamp + (seed % 1 days));
         uint256 sum = pts.points(pid, who[0]) + pts.points(pid, who[1]) + pts.points(pid, who[2]);
         assertEq(sum, mine * (block.timestamp - t0), "points were made or lost by moving shares");
+    }
+
+    // ── what the hook says it is: ERC-165, for a wallet, an indexer or another hook ─────────────────────────────────
+
+    /// @notice A wallet or an indexer asks the hook which share standards it speaks before it reads one: ERC-165 itself,
+    ///         ERC-6909 (the shares) and ERC-6909's token-supply extension (totalSupply per pool), and nothing it does not.
+    function test_erc165_theHookNamesItsShareStandards() public view {
+        assertTrue(hook.supportsInterface(type(IERC165).interfaceId), "ERC-165");
+        assertTrue(hook.supportsInterface(type(IERC6909).interfaceId), "ERC-6909");
+        assertTrue(hook.supportsInterface(type(IERC6909TokenSupply).interfaceId), "ERC-6909 token supply");
+        assertFalse(hook.supportsInterface(0xffffffff), "0xffffffff is never an interface (ERC-165)");
+        assertFalse(hook.supportsInterface(type(IERC6909Metadata).interfaceId), "names and decimals are not served");
     }
 
     // ── the lens: what a plug-in, a front end or a judge reads, checked against what the hook does ──────────────────

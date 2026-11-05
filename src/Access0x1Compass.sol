@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -100,16 +100,16 @@ library Access0x1Compass {
             address(ref), READ_GAS, abi.encodeCall(IReferencePrice.referencePrice, (s.currency0, s.currency1)), 64
         );
         if (ok) {
-            (uint256 p, uint256 at) = abi.decode(ret, (uint256, uint256));
-            (ok, sqrtP) = live(p, at, b.maxAge);
+            (uint256 p, uint256 updatedAt) = abi.decode(ret, (uint256, uint256));
+            (ok, sqrtP) = live(p, updatedAt, b.maxAge);
             if (ok) tick = TickMath.getTickAtSqrtPrice(sqrtP);
         }
     }
 
     /// @notice What: whether an answer (sqrt price, time) is a live price for a pool with `maxAge`.
-    function live(uint256 p, uint256 at, uint32 maxAge) internal view returns (bool ok, uint160 sqrtP) {
-        ok = p >= TickMath.MIN_SQRT_PRICE && p < TickMath.MAX_SQRT_PRICE && at <= block.timestamp
-            && block.timestamp - at <= maxAge;
+    function live(uint256 p, uint256 updatedAt, uint32 maxAge) internal view returns (bool ok, uint160 sqrtP) {
+        ok = p >= TickMath.MIN_SQRT_PRICE && p < TickMath.MAX_SQRT_PRICE && updatedAt <= block.timestamp
+            && block.timestamp - updatedAt <= maxAge;
         // p is inside the sqrt price bounds when ok, so it fits in uint160.
         // forge-lint: disable-next-line(unsafe-typecast)
         if (ok) sqrtP = uint160(p);

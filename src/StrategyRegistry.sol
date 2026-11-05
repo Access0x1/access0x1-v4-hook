@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {IStrategyRegistry} from "./IStrategy.sol";
 
@@ -33,10 +33,10 @@ contract StrategyRegistry is IStrategyRegistry {
     /// @notice What: queue listing or removing `strategy` (Safe only); it can be executed after DELAY.
     function queue(address strategy, bool listed) external {
         if (msg.sender != safe) revert NotSafe();
-        uint256 at = block.timestamp + DELAY;
-        readyAt[strategy] = at;
+        uint256 ready = block.timestamp + DELAY;
+        readyAt[strategy] = ready;
         queuedListing[strategy] = listed;
-        emit Queued(strategy, listed, at);
+        emit Queued(strategy, listed, ready);
     }
 
     /// @notice What: drop a queued change (Safe only).
@@ -49,9 +49,9 @@ contract StrategyRegistry is IStrategyRegistry {
 
     /// @notice What: apply a queued change once its delay has passed. Anyone may call it.
     function execute(address strategy) external {
-        uint256 at = readyAt[strategy];
-        if (at == 0) revert NothingQueued();
-        if (block.timestamp < at) revert TooEarly(at);
+        uint256 ready = readyAt[strategy];
+        if (ready == 0) revert NothingQueued();
+        if (block.timestamp < ready) revert TooEarly(ready);
         delete readyAt[strategy];
         bool listed = queuedListing[strategy];
         isListed[strategy] = listed;

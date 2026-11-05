@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";

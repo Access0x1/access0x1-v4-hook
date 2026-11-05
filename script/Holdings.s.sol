@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {console} from "forge-std/Script.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
@@ -37,17 +37,17 @@ contract Holdings is BaseScript {
         rows[0] = Row("ETH", address(0), who.balance, 18, 0);
         rows[0].usd = _value(who.balance, 18, ethUsd, false, ethUsd);
         for (uint256 i; i < n; i++) {
-            string memory at = string.concat(".tokens[", vm.toString(i), "]");
+            string memory path = string.concat(".tokens[", vm.toString(i), "]");
             Row memory r;
-            r.symbol = vm.parseJsonString(j, string.concat(at, ".symbol"));
-            r.token = vm.parseJsonAddress(j, string.concat(at, ".token"));
-            r.decimals = uint8(vm.parseJsonUint(j, string.concat(at, ".decimals")));
+            r.symbol = vm.parseJsonString(j, string.concat(path, ".symbol"));
+            r.token = vm.parseJsonAddress(j, string.concat(path, ".token"));
+            r.decimals = uint8(vm.parseJsonUint(j, string.concat(path, ".decimals")));
             r.amount = IERC20(r.token).balanceOf(who);
             r.usd = _value(
                 r.amount,
                 r.decimals,
-                vm.parseJsonAddress(j, string.concat(at, ".feed")),
-                vm.parseJsonBool(j, string.concat(at, ".inEth")),
+                vm.parseJsonAddress(j, string.concat(path, ".feed")),
+                vm.parseJsonBool(j, string.concat(path, ".inEth")),
                 ethUsd
             );
             rows[i + 1] = r;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 /// @title ICredential
 /// @notice The one question the hook asks of a credential registry.

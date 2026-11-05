@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
@@ -109,19 +109,19 @@ contract ChainlinkReferencePrice is IReferencePrice {
     }
 
     /// @dev One whole token in USD with 18 decimals and the time of the oldest feed used, or 0 when no answer is usable.
-    function _usd(Feed memory f) internal view returns (uint256 usd, uint256 at) {
-        (usd, at) = _read(f.feed);
-        if (usd == 0 || !f.inEth) return (usd, at);
+    function _usd(Feed memory f) internal view returns (uint256 usd, uint256 updatedAt) {
+        (usd, updatedAt) = _read(f.feed);
+        if (usd == 0 || !f.inEth) return (usd, updatedAt);
         (uint256 eth, uint256 ethAt) = _read(ethUsd);
         if (eth == 0) return (0, 0);
         // Both are below 2^128, so the product fits before the division.
         usd = FullMath.mulDiv(usd, eth, 1e18);
         if (usd == 0 || usd >= LIMIT) return (0, 0);
-        if (ethAt < at) at = ethAt;
+        if (ethAt < updatedAt) updatedAt = ethAt;
     }
 
     /// @dev A feed's answer with 18 decimals, or 0 when it is not positive or not below 2^128 once scaled.
-    function _read(IChainlinkFeed feed) internal view returns (uint256 v, uint256 at) {
+    function _read(IChainlinkFeed feed) internal view returns (uint256 v, uint256 updatedAt) {
         // Only the answer and its time are used; round ids are not needed to judge a price's age.
         // forge-lint: disable-next-line(unused-return)
         (, int256 a,, uint256 t,) = feed.latestRoundData();
@@ -132,7 +132,7 @@ contract ChainlinkReferencePrice is IReferencePrice {
         // forge-lint: disable-next-line(unsafe-typecast)
         v = uint256(a) * 10 ** (18 - feed.decimals());
         if (v >= LIMIT) return (0, 0);
-        at = t;
+        updatedAt = t;
     }
 
     /// @dev a0 / a1 * 10^(+-d) * 2^128, or 0 when it would not fit (no pool price is that large). Every product below

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
@@ -105,15 +105,15 @@ contract Access0x1V4Lens {
     ///         inside the protocol's price range, and no older than the pool's maxAge. The hook values everything at this
     ///         price and nothing else.
     function price(Access0x1V4Hook hook, PoolId id) public view returns (bool live, uint160 sqrtP, int24 tick) {
-        (bool ok, uint256 p, uint256 at) = _answer(hook, id);
+        (bool ok, uint256 p, uint256 updatedAt) = _answer(hook, id);
         if (ok) {
-            (live, sqrtP) = Access0x1Compass.live(p, at, bounds(hook, id).maxAge);
+            (live, sqrtP) = Access0x1Compass.live(p, updatedAt, bounds(hook, id).maxAge);
             if (live) tick = TickMath.getTickAtSqrtPrice(sqrtP);
         }
     }
 
     /// @dev The price source's raw answer for the pool's pair, read the hook's way (gas cap, exact size).
-    function _answer(Access0x1V4Hook hook, PoolId id) internal view returns (bool ok, uint256 p, uint256 at) {
+    function _answer(Access0x1V4Hook hook, PoolId id) internal view returns (bool ok, uint256 p, uint256 updatedAt) {
         bytes32[] memory slots = new bytes32[](2);
         uint256 base = uint256(keccak256(abi.encode(PoolId.unwrap(id), SEEN_SLOT)));
         slots[0] = bytes32(base + 1);
@@ -130,7 +130,7 @@ contract Access0x1V4Lens {
             ),
             64
         );
-        if (ok) (p, at) = abi.decode(ret, (uint256, uint256));
+        if (ok) (p, updatedAt) = abi.decode(ret, (uint256, uint256));
     }
 
     /// @notice What: the Chainlink price's tick at the pool's last re-centre.

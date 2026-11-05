@@ -82,7 +82,7 @@ does not carry, let `beforeSwap` read the pool's tick, or remove a bound from `a
 - **Signing only from an encrypted Foundry keystore** (`--account`). No key goes in a file, a variable or a command
   line. Testnets only: `deploy.sh` refuses every mainnet.
 - **`ffi = false`.** No test may run a shell command. Read what a dependency's tests execute before running them.
-- **solc 0.8.30, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 23,080 bytes against the
+- **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,041 bytes against the
   24,576-byte limit, so measure with `forge build --sizes` after any change.
 - **Fuzz it.** Every new path that moves money gets a fuzz test over amounts or ticks.
 - **Numbers in docs are measured, never estimated.** Each one names the command that produced it.

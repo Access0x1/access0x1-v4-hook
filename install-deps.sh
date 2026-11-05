@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# install-deps.sh — put the three libraries (and the five they need) into lib/ at pinned commits, then prove it.
+# install-deps.sh — put the four libraries (and the four they need) into lib/ at pinned commits, then prove it.
 #
 #   ./install-deps.sh
 #
 # lib/ is gitignored in this repo, so THIS FILE is the pin record. Each library is fetched
 # by full commit SHA, never by tag or branch name: OpenZeppelin/uniswap-hooks has both a
 # tag v1.1.1 (bd5287c) and a branch v1.1.1 (a5f8319), and a name can land on either.
-# Pins read from the GitHub API on 2026-10-01.
+# Pins read from the GitHub API on 2026-10-01; each checked against its latest release on 2026-11-05 (forge-std,
+# hookmate and uniswap-hooks were already the latest: uniswap-hooks v1.1.1 is its latest non-prerelease, and its
+# commit carries the v1.2.1 code plus three commits that change only package files).
 #
 # Safe to re-run: a library already at its pin is left alone; one at any other commit
 # stops the script instead of being replaced. A library at its pin with edited files fails
@@ -23,10 +25,16 @@ UNISWAP_HOOKS_SHA="bd5287c4a9f5c22c2393f7587a9b357662916115"        # tag v1.1.1
 HOOKMATE_URL="https://github.com/akshatmittal/hookmate"
 HOOKMATE_SHA="ef3e9845e0b2bc9cd5810644d7d337b00c47bc75"             # v0.6.0
 
+# OpenZeppelin Contracts at its latest release, ahead of the 5.5.0 that uniswap-hooks records (checked 2026-11-05):
+# 5.6/5.7 add ERC-165 to ERC6909TokenSupply and pad the ERC-1271 call in SignatureChecker. remappings.txt points
+# @openzeppelin/contracts here, so the 5.5.0 copy nested in uniswap-hooks is not fetched at all: nothing would read it
+# (measured 2026-11-05: 23 of the build's 142 source files come from this copy, none from the nested one).
+OZ_URL="https://github.com/OpenZeppelin/openzeppelin-contracts"
+OZ_SHA="cab19933c33c2ad1d4c7a84864a3601dddfd16f3"                   # v5.7.0
+
 # What uniswap-hooks@bd5287c records for its own submodules. Not chosen here; checked here.
 V4_CORE_SHA="d153b048868a60c2403a3ef5b2301bb247884d46"
 V4_PERIPHERY_SHA="7ebd04b161745b75ed0c24ba2df3bc7c25f65606"
-OZ_CONTRACTS_SHA="fcbae5394ae8ad52d8e580a3477db99814b9d565"
 SOLMATE_SHA="4b47a19038b798b4a33d9749d25e570443520647"              # recorded by v4-core
 PERMIT2_SHA="cc56ad0f3439c502c246fc5cfcc3db92bb8b7219"              # recorded by v4-periphery
 
@@ -71,10 +79,11 @@ check() { # <dir> <sha>
 fetch_at forge-std     "$FORGE_STD_URL"     "$FORGE_STD_SHA"
 fetch_at uniswap-hooks "$UNISWAP_HOOKS_URL" "$UNISWAP_HOOKS_SHA"
 fetch_at hookmate      "$HOOKMATE_URL"      "$HOOKMATE_SHA"
+fetch_at openzeppelin-contracts "$OZ_URL"   "$OZ_SHA"
 
-# Only the five nested libraries the build imports (see remappings.txt), each at the commit its parent
+# Only the four nested libraries the build imports (see remappings.txt), each at the commit its parent
 # records. A recursive update would fetch 31, mostly the libraries' own test kits and second copies.
-git -C lib/uniswap-hooks submodule update --init --depth 1 --jobs 3 --quiet lib/v4-core lib/v4-periphery lib/openzeppelin-contracts
+git -C lib/uniswap-hooks submodule update --init --depth 1 --jobs 3 --quiet lib/v4-core lib/v4-periphery
 git -C lib/uniswap-hooks/lib/v4-core submodule update --init --depth 1 --quiet lib/solmate
 git -C lib/uniswap-hooks/lib/v4-periphery submodule update --init --depth 1 --quiet lib/permit2
 
@@ -82,9 +91,9 @@ FAILED=0
 check lib/forge-std                                  "$FORGE_STD_SHA"
 check lib/uniswap-hooks                              "$UNISWAP_HOOKS_SHA"
 check lib/hookmate                                   "$HOOKMATE_SHA"
+check lib/openzeppelin-contracts                     "$OZ_SHA"
 check lib/uniswap-hooks/lib/v4-core                  "$V4_CORE_SHA"
 check lib/uniswap-hooks/lib/v4-periphery             "$V4_PERIPHERY_SHA"
-check lib/uniswap-hooks/lib/openzeppelin-contracts   "$OZ_CONTRACTS_SHA"
 check lib/uniswap-hooks/lib/v4-core/lib/solmate      "$SOLMATE_SHA"
 check lib/uniswap-hooks/lib/v4-periphery/lib/permit2 "$PERMIT2_SHA"
 

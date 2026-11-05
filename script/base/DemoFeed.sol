@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 /// @notice A stand-in Chainlink feed for local runs only (anvil): 8 decimals, the answer and its time set by whoever deployed it.
 contract DemoFeed {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity 0.8.30;
+pragma solidity 0.8.38;
 
 import {console} from "forge-std/Script.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
