@@ -30,7 +30,7 @@ If a change breaks one of these, it is wrong, whatever else it improves.
    withdrawals go on, while deposits, signed moves and checkpoints wait.
 7. **Outside contracts cannot hurt a swap.** Every external read is gas-capped and accepted only at its exact expected
    size (`ExactRead`). `test_hostileStrategiesNeverBlockSwaps` and `test_blobStrategyCostsTheSwapNothing` cover it.
-8. **A plug-in is told, never obeyed.** A pool's plug-in hears deposits, withdrawals and migrations after they are done,
+8. **A plug-in is told, never obeyed.** A pool's plug-in hears deposits, withdrawals, migrations and share transfers after they are done,
    with exactly `PLUGIN_GAS` and no answer read, and is never called on the swap path. `test_plugin_hostileNeverBlocks`,
    `testFuzz_plugin_fullGasOrNothing` and `test_plugin_neverOnTheSwapPath` cover it, and every invariant runs with a
    plug-in that changes its behaviour at random.
@@ -44,6 +44,7 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 | `src/Access0x1Intents.sol` | Linked library: the curator's EIP-712 signed ranges (plain key, EIP-7702 delegated key, ERC-1271 Safe) |
 | `src/Access0x1Plugins.sol` | Linked library: the one capped call that tells a pool's plug-in what providers did |
 | `src/IAccess0x1Plugin.sol` | What another builder implements to build on a pool without writing a v4 hook |
+| `src/examples/ProviderPoints.sol` | A plug-in to copy: points per share per second, trusting only the hook and its `balanceOf` |
 | `src/ChainlinkReferencePrice.sol` | One feed per token, every pair priced, ETH-routed tokens, sequencer check on rollups |
 | `src/CuratorMath.sol` | The fee, high-water mark, vesting, clawback and tick arithmetic, as pure functions |
 | `src/ExactRead.sol` | The gas-capped, exact-size external read every outside call goes through |
@@ -96,9 +97,16 @@ does not carry, let `beforeSwap` read the pool's tick, or remove a bound from `a
 - **Chainlink heartbeats.** Most testnet and mainnet feeds update on a 0.5% move or once a day. A pool's `maxAge` must
   be above its feeds' heartbeat, with a margin, or the pool goes stale in a quiet market.
 - **A plug-in costs its pool's providers gas.** With one, a withdrawal was measured at up to 108,574 more gas (the
-  plug-in's 100,000 and the call), and deposits and migrations pay the same call. A call sent with too little reverts whole and can be sent
-  again with more: the exit is priced, never blocked. A plug-in that needs more than 100,000 gas fails every time, and
+  plug-in's 100,000 and the call), and deposits and migrations pay the same call. A call sent with too little reverts
+  whole and can be sent again with more: the exit is priced, never blocked. A plug-in that needs more than 100,000 gas fails every time, and
   `PluginFailed` says so.
+- **A plug-in is told what providers do, not what the hook does.** Shares that vest to the curator inside a checkpoint
+  are not told; a plug-in that needs them reads `balanceOf`. Anyone can call a plug-in directly, so it must accept
+  calls only from its hook.
+- **A share transfer made inside another contract's PoolManager unlock tells the plug-in there.** A plug-in that opens
+  a delta of its own then fails that unlock at its end (`CurrencyNotSettled`); it takes nothing. Exits never run inside
+  another unlock. Skipping the tell there would let shares move unseen, so it is told
+  (`test_plugin_limitATransferInsideAnUnlock`).
 - **A plug-in is fixed for the life of its pool.** There is no setter, as for every other rule; a different plug-in
   means a new pool, and providers move with `migrate`.
 - **The curator's key is trusted inside the bounds and nowhere else.** A curator that goes rogue can move the range

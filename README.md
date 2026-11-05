@@ -132,8 +132,8 @@ Two more things the hook does that the brief asked for and v4 leaves to the hook
 - **Nothing can stop an exit.** The hook declares no remove-liquidity callbacks and no returns-delta bits, so no
   setting, strategy, registry or price can block a withdrawal.
 - **Others build on it without a hook of their own.** A pool may name one plug-in when it opens. The hook tells it what
-  providers did, after the fact, with exactly 100,000 gas, and nothing the plug-in does can block, slow beyond that
-  gas, or take anything. See [Build on it](#build-on-it-plug-ins).
+  providers did (deposits, withdrawals, migrations, share transfers), after the fact, with exactly 100,000 gas, and
+  nothing the plug-in does can block, slow beyond that gas, or take anything. See [Build on it](#build-on-it-plug-ins).
 
 ## Build on it: plug-ins
 
@@ -147,6 +147,11 @@ fixed for the life of the pool (0 for none), and it implements `IAccess0x1Plugin
 | `onDeposit(id, owner, shares, amount0, amount1)` | after the deposit has settled and any ETH change is refunded | who bought how many shares, for what |
 | `onWithdraw(id, owner, shares, amount0, amount1)` | after the withdrawal has paid out | who sold how many shares, for what |
 | `onMigrate(from, to, owner, sharesIn, sharesOut)` | after the migration; both pools' plug-ins hear it, once if they are the same | the move |
+| `onTransfer(id, from, to, shares)` | after an ERC-6909 `transfer` or `transferFrom` (by an operator or an allowance) | whose shares moved to whom |
+
+Anyone can call a plug-in's functions directly, so a plug-in accepts calls only from its hook (`msg.sender`), and it
+reads the hook's `balanceOf` rather than keeping counts of its own. Shares that vest to the curator inside a checkpoint
+are not told.
 
 The call comes from `Access0x1Plugins`, a linked library: one plain `call` with exactly `PLUGIN_GAS` (100,000) gas and
 no return data copied. What a plug-in can never do, and the test that fails if it could:
@@ -158,19 +163,39 @@ no return data copied. What a plug-in can never do, and the test that fails if i
 | Be skipped by a caller sending just too little gas: then the whole action reverts, and the caller sends more | `testFuzz_plugin_fullGasOrNothing` |
 | Touch a swap: it is never called on the swap path, which stays the hook's three callbacks | `test_plugin_neverOnTheSwapPath` |
 | Take shares or tokens: it gets no tokens, no approval and no authority over anyone's shares | `test_plugin_cannotTakeAnything` |
-| Break the books by calling back in: it is told after the PoolManager's lock has closed | `test_plugin_reentryKeepsTheBooks` |
+| Break the books by calling back in: a deposit, a withdrawal or a migration tells it after the PoolManager's lock has closed, so a call back in is a whole action of its own | `test_plugin_reentryKeepsTheBooks` |
+| Set off a told action from inside one: the nested action's own plug-in call never fits in 100,000 gas, so it reverts | `test_plugin_cannotNestAToldAction` |
+| Stop a share transfer made outside an unlock (the one limit is below) | `test_plugin_hostileNeverBlocksATransfer` |
 | Be an address with no code | `test_plugin_mustBeAContract` |
 | Cost a pool that has no plug-in anything: such a pool never reaches the library | `test_plugin_noneNeverReachesTheLibrary` |
 
-It hears exactly what happened (`test_plugin_hearsDepositAndWithdraw`, `test_plugin_hearsMigrateOnBothPools`), and
-every invariant below runs with a plug-in that the fuzzer flips at random between listening, reverting, burning its gas
-and answering 180,000 bytes. Each protection above was removed once on purpose and its test went red.
+It hears exactly what happened (`test_plugin_hearsDepositAndWithdraw`, `test_plugin_hearsMigrateOnBothPools`,
+`test_plugin_hearsTransfers`), and every invariant below runs with a plug-in that the fuzzer flips at random between
+listening, reverting, burning its gas and answering 180,000 bytes. Each protection above was removed once on purpose and
+its test went red.
+
+**The one limit.** A share transfer has no lock of its own, so a contract can make one from inside its own PoolManager
+`unlock` (a vault or router composing steps), and the plug-in is told there, while the manager is unlocked. A plug-in
+that opens a PoolManager delta of its own then fails that unlock at its end (`CurrencyNotSettled`): it takes nothing,
+because the delta is its own and the whole call reverts, but that composed call does not land. The same transfer made
+outside an unlock lands, and an exit can never run inside another contract's unlock at all (`AlreadyUnlocked`). Not
+telling the plug-in inside an unlock would let shares move unseen, which is worse: a points plug-in could then be
+gamed. Proven by `test_plugin_limitATransferInsideAnUnlock`; skipping the tell only inside an unlock turns it red.
+
+**A plug-in to copy: `src/examples/ProviderPoints.sol`.** Points for providers, one per share per second held, per
+pool; nothing paid out, nothing held, an app reads `points`. It accepts only its hook, takes the hook's `balanceOf` as
+the truth at every call, and fits its gas: the heaviest call, a transfer settling two accounts for the first time after
+a day, measured 60,101 gas above a plug-in that does nothing. Its tests: one point per share per second, points follow
+the shares and not the depositor (moving shares to a second address earns nothing twice), a migration ends the points
+in one pool and starts them in the other at the same moment, nobody but the hook is heard, and a fuzz test (10,000
+runs) that whatever transfers among three holders, their points add up exactly to the shares they hold times the time
+elapsed.
 
 ## Shape
 
 | Contract | Runtime size (bytes) | What it is |
 |---|---:|---|
-| `Access0x1V4Hook` | 23,846 | The hook: all state, ERC-6909 shares, the three callbacks |
+| `Access0x1V4Hook` | 24,005 | The hook: all state, ERC-6909 shares, the three callbacks |
 | `Access0x1Compass` | 6,193 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
 | `Access0x1Intents` | 1,529 | Linked library: curators' signed ranges and nonces |
 | `Access0x1Plugins` | 606 | Linked library: tells a pool's plug-in what providers did, with exactly 100,000 gas |
@@ -207,17 +232,18 @@ forge test
 commits and checks every one, including the five nested libraries the build imports (solmate and permit2 among them). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 116 offline tests, plus 3 on a fork (`./run.sh fork`): 82 for the hook, 1 for its ABI (no admin function),
-the invariant campaign (eight invariants, which forge counts as one test), 14 for the human registry, 12 for the
-Chainlink price source and 6 for the fee and bound arithmetic (`CuratorMath`). Seventeen of them are fuzz tests, at
-10,000 runs each. Among them: no swap moves the range, however far or
-long it pushes the pool, and Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero
-or failing price, swaps and exits go on while deposits, signed moves and checkpoints wait; whatever any feeds or a
-sequencer feed answer, by either route and with any token decimals, the price source never reverts and every price it
-gives is a valid pool price; a token priced in ETH goes through ETH/USD and takes that feed's time when it is older; the permissions match the address bits; a strategy that reverts, burns gas, returns garbage or
-returns 150,000 bytes cannot hurt a swap; a credential registry that answers 2 instead of a bool counts as no; an
-oversized deposit reverts instead of being cut short; a signed range from a Safe curator and from a curator whose
-address carries an EIP-7702 delegation; a wrong key, a wrong chain, an expired or replayed signature are refused.
+There are 126 offline tests, plus 3 on a fork (`./run.sh fork`): 92 for the hook and its example plug-in, 1 for its ABI
+(no admin function), the invariant campaign (eight invariants, which forge counts as one test), 14 for the human
+registry, 12 for the Chainlink price source and 6 for the fee and bound arithmetic (`CuratorMath`). Eighteen of them are
+fuzz tests, at 10,000 runs each. Among them: no swap moves the range, however far or long it pushes the pool, and
+Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero or failing price, swaps and
+exits go on while deposits, signed moves and checkpoints wait; whatever any feeds or a sequencer feed answer, by either
+route and with any token decimals, the price source never reverts and every price it gives is a valid pool price; a
+token priced in ETH goes through ETH/USD and takes that feed's time when it is older; the permissions match the address
+bits; a strategy that reverts, burns gas, returns garbage or returns 150,000 bytes cannot hurt a swap; a credential
+registry that answers 2 instead of a bool counts as no; an oversized deposit reverts instead of being cut short; a
+signed range from a Safe curator and from a curator whose address carries an EIP-7702 delegation; a wrong key, a wrong
+chain, an expired or replayed signature are refused.
 
 Eight invariants run over 256 random sequences of 50 calls each (deposits, withdrawals, swaps both ways, new blocks,
 Chainlink moving up to 3,000 ticks or going stale, checkpoints, curator-signed ranges, and the pool's plug-in changing
