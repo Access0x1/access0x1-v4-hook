@@ -26,10 +26,15 @@ contract OpenPoolAndDepositScript is BaseScript {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for *;
 
-    /// @dev The pair this chain's section of config.toml names (ETH/USDC on the testnets).
+    /// @dev The pair this chain's section of config.toml names (ETH/USDC on the testnets). A plain anvil has neither a
+    ///      section nor a token list: openPair makes its own test pair there and the symbols are not read.
     function run() external {
-        (string memory a, string memory b) = _pairSymbols();
-        openPair(a, b);
+        if (_isAnvil() && !_listed()) {
+            openPair("", "");
+        } else {
+            (string memory a, string memory b) = _pairSymbols();
+            openPair(a, b);
+        }
     }
 
     /// @param symbolA, symbolB two symbols from feeds/<chainId>.json; ignored on a plain anvil with no list.
