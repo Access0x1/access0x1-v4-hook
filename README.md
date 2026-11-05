@@ -207,7 +207,7 @@ forge test
 commits and checks every one, including the five nested libraries the build imports (solmate and permit2 among them). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 111 offline tests, plus 3 on a fork (`./run.sh fork`): 77 for the hook, 1 for its ABI (no admin function),
+There are 116 offline tests, plus 3 on a fork (`./run.sh fork`): 82 for the hook, 1 for its ABI (no admin function),
 the invariant campaign (eight invariants, which forge counts as one test), 14 for the human registry, 12 for the
 Chainlink price source and 6 for the fee and bound arithmetic (`CuratorMath`). Seventeen of them are fuzz tests, at
 10,000 runs each. Among them: no swap moves the range, however far or

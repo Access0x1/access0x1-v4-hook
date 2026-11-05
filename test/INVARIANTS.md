@@ -32,6 +32,8 @@ went red; the sabotage is named in the commit that added it.
 | A plug-in never blocks, never costs more than its 100,000 gas and the call, and cannot be skipped by short gas | `test_plugin_hostileNeverBlocks`, `testFuzz_plugin_fullGasOrNothing` |
 | A plug-in never touches a swap, takes nothing, and its calls back in keep the books | `test_plugin_neverOnTheSwapPath`, `test_plugin_cannotTakeAnything`, `test_plugin_reentryKeepsTheBooks` |
 | A pool with no plug-in never reaches the plug-in library; an address with no code is refused | `test_plugin_noneNeverReachesTheLibrary`, `test_plugin_mustBeAContract` |
+| The lens reads what the hook does: holdings are what holders take out, volatility is the 1/8 average, a fresh deposit never reads as a gain, a stale price is refused | `test_lens_holdingsAreWhatTheHoldersTakeOut`, `test_lens_volatilityIsTheEighthAverage`, `test_lens_valuesOnlyOnALivePrice`, `test_lens_noRegistryIsNeverCloseOnly` |
+| A migration into a pool with no shares yet is refused whole | `test_migrateIntoAnEmptyPoolIsRefused` |
 | All six properties hold with a plug-in attached that flips between listening, reverting, burning its gas and answering 180,000 bytes | the invariant suite (`MoodyPlugin`, `pluginMood`) |
 
 ## Not yet built, so not yet proven

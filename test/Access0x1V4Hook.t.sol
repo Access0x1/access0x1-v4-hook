@@ -28,6 +28,7 @@ import {
 } from "test/utils/Plugins.sol";
 import {console} from "forge-std/console.sol";
 import {Vm, VmSafe} from "forge-std/Vm.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {Access0x1Plugins} from "src/Access0x1Plugins.sol";
 import {IAccess0x1Plugin} from "src/IAccess0x1Plugin.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
@@ -1542,6 +1543,85 @@ contract Access0x1V4HookTest is HookTestBase {
         assertEq(lens.rules(hook, id).plugin, address(0), "the default pool has a plug-in");
         assertFalse(_touches(_reached(key, false), lib), "a deposit on a pool with no plug-in reached the library");
         assertFalse(_touches(_reached(key, true), lib), "an exit on a pool with no plug-in reached the library");
+    }
+
+    // ── the lens: what a plug-in, a front end or a judge reads, checked against what the hook does ──────────────────
+
+    /// @notice holdings() is what the holders take out: after the fees are collected, the only LP's whole exit is its
+    ///         share of holdings(), to the wei the PoolManager rounds down.
+    function test_lens_holdingsAreWhatTheHoldersTakeOut() public {
+        _deposit(key, alice, 1e21);
+        _churn(3, 1e18);
+        hook.checkpoint(key);
+        (uint256 h0, uint256 h1) = lens.holdings(hook, id);
+        uint256 mine = hook.balanceOf(alice, _sid(key));
+        uint256 supply = hook.totalSupply(_sid(key));
+        (uint256 o0, uint256 o1) = _withdraw(key, alice, mine);
+        uint256 s0 = FullMath.mulDiv(h0, mine, supply);
+        uint256 s1 = FullMath.mulDiv(h1, mine, supply);
+        assertLe(o0, s0 + 1, "the exit took more token0 than holdings() says it owns");
+        assertLe(o1, s1 + 1, "the exit took more token1 than holdings() says it owns");
+        assertGe(o0 + 2, s0, "holdings() says more token0 than the exit gets");
+        assertGe(o1 + 2, s1, "holdings() says more token1 than the exit gets");
+    }
+
+    /// @notice volatility() is the hook's average, moved 1/8 of the way to each re-centre's jump in Chainlink's tick.
+    function test_lens_volatilityIsTheEighthAverage() public {
+        _deposit(key, alice, 1e21);
+        int24[3] memory ticks = [int24(-1500), int24(1500), int24(-300)];
+        for (uint256 i; i < 3; i++) {
+            uint256 v = lens.volatility(hook, id);
+            int24 from = lens.priceTick(hook, id);
+            ref.setTick(ticks[i]);
+            _nextBlock();
+            // A one-wei swap towards Chainlink's tick, so the pool's price never reaches an edge: any swap re-centres.
+            (, int24 poolTick,,) = StateLibrary.getSlot0(manager, id);
+            _swap(key, poolTick > ticks[i], 1);
+            uint256 jump = uint256(int256(ticks[i] > from ? ticks[i] - from : from - ticks[i]));
+            assertEq(lens.volatility(hook, id), (v * 7 + jump) / 8, "the volatility is not the 1/8 average");
+            assertEq(lens.priceTick(hook, id), ticks[i], "the tick was not recorded");
+        }
+    }
+
+    /// @notice A pool with no strategy registry is never close-only, whatever happens.
+    function test_lens_noRegistryIsNeverCloseOnly() public {
+        assertEq(lens.bounds(hook, id).registry, address(0), "the default pool has a registry");
+        assertFalse(lens.closeOnly(hook, id), "a pool with no registry reads close-only");
+        _deposit(key, alice, 1e21);
+        vm.warp(block.timestamp + 2 hours);
+        ref.set(TickMath.getSqrtPriceAtTick(0), block.timestamp - 1 hours - 1);
+        assertFalse(lens.closeOnly(hook, id), "a stale price made a pool with no registry close-only");
+    }
+
+    /// @notice Before any deposit the ratio is 0 (nothing to compare); a fresh deposit never reads as a gain (its value
+    ///         rounds down, at most one part in 1e18 under holding); and every read that values money refuses a stale
+    ///         price instead of answering with it, as the hook does.
+    function test_lens_valuesOnlyOnALivePrice() public {
+        assertEq(lens.ratio(hook, id), 0, "a pool with no deposit has a ratio");
+        _deposit(key, alice, 1e21);
+        uint256 r = lens.ratio(hook, id);
+        assertLe(r, CuratorMath.ONE, "a fresh deposit reads as a gain");
+        assertGe(r, CuratorMath.ONE - 1, "a fresh deposit reads as a loss");
+        vm.warp(block.timestamp + 2 hours);
+        ref.set(TickMath.getSqrtPriceAtTick(0), block.timestamp - 1 hours - 1);
+        vm.expectRevert(Access0x1Compass.NoPrice.selector);
+        lens.ratio(hook, id);
+        vm.expectRevert(Access0x1Compass.NoPrice.selector);
+        lens.valueAndCap(hook, id);
+    }
+
+    /// @notice A migration into a pool that has no shares yet is refused whole: the first deposit sets a pool's share
+    ///         unit, and a move never does.
+    function test_migrateIntoAnEmptyPoolIsRefused() public {
+        _deposit(key, alice, 1e21);
+        PoolKey memory empty = _key(600);
+        _open(empty, _rules(curator), _bounds(address(strategy), address(0)));
+        uint256 mine = hook.balanceOf(alice, _sid(key));
+        vm.prank(alice);
+        vm.expectRevert(Access0x1V4Hook.Slippage.selector);
+        hook.migrate(key, empty, mine, 0);
+        assertEq(hook.balanceOf(alice, _sid(key)), mine, "a refused move took shares");
+        assertEq(hook.totalSupply(_sid(empty)), 0, "a refused move minted shares");
     }
 }
 
