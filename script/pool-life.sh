@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
-# pool-life.sh — the pool's life on a live testnet (open the config's pair and deposit, then one swap), made safe to run:
-# predict on a fork, then send, then read back. Testnets only.
+# pool-life.sh — the pool's life on a live testnet (open the config's pair and deposit, swap, the curator's rebalance;
+# on the CoW hook also a swap that waits, a swap the other way filled from it, and the order taken back), made safe to
+# run: predict on a fork, then send, then read back. Testnets only.
 #
-#   script/pool-life.sh <chain> <sender> check      the live chain: chain id, nonce, balances, and a dry run of each step
-#   script/pool-life.sh <chain> <sender> rehearse   both steps on a local fork, the sender impersonated; forge's records go
-#                                                   to broadcast/rehearsal and cache/rehearsal, never the live folders;
-#                                                   a pass is stamped for this commit
-#   script/pool-life.sh <chain> <sender> send [ks]  signs from the Foundry keystore [ks] (default `deployer`), in a real
-#                                                   terminal, after you type SEND; refuses unless this exact commit, with a
-#                                                   clean tree, passed a rehearsal in the last hour
-#   script/pool-life.sh <chain> <sender> read       the pool's record and the sender's holdings, from the chain
+#   script/pool-life.sh <chain> <sender> <hook> check      the live chain: chain id, nonce, balances, and a dry run of
+#                                                          each step
+#   script/pool-life.sh <chain> <sender> <hook> rehearse   every step on a local fork, the sender impersonated; forge's
+#                                                          records go to broadcast/rehearsal and cache/rehearsal, never
+#                                                          the live folders; a pass is stamped for this commit
+#   script/pool-life.sh <chain> <sender> <hook> send [ks]  signs from the Foundry keystore [ks] (default `deployer`), in a
+#                                                          real terminal, after you type SEND; refuses unless this exact
+#                                                          commit, with a clean tree, passed a rehearsal in the last hour
+#   script/pool-life.sh <chain> <sender> <hook> read       the pool's record and the sender's holdings, from the chain
 #
+# <hook> is `routed` (0x2880: 01 03 05) or `cow` (0x2888: 01 03, then 06 wait, cross, takeBack, then 05). 01 opens the
+# pair on that hook and records which; every later step follows the record.
 # 05 is the curator's rebalance: the keystore signs the new range (EIP-712) and sends it in one transaction.
 # One password per step: 01 registers any token the price source does not price yet (the owner's AddTokens, folded
-# in), opens the pool and deposits; 03 swaps native ETH in (one transaction, no approval).
+# in), opens the pool and deposits; 03 swaps native ETH in (one transaction, no approval); 06 wait sells a tenth of the
+# sender's token0 with the 96 bytes of hook data that make it wait, 06 cross sells token1 the other way with none (any
+# taker fills a wait, the sender included), 06 takeBack pays the order back as it stands.
 # Endpoint: the owner's Alchemy key from the login keychain; the public endpoint only when it is missing (said aloud).
 # Between steps it waits for the node to reach the last receipt's block; finished steps are remembered and skipped.
 # Gas: every transaction goes out at twice forge's estimate. Measured 2026-11-05 on a Unichain Sepolia fork: the swap
@@ -22,9 +28,9 @@ set -euo pipefail
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 cd "$(dirname "$self")/.."
 
-usage() { sed -n '2,24p' "$self" >&2; exit 2; }
-[ $# = 3 ] || [ $# = 4 ] || usage
-CHAIN_NAME=$1 SENDER=$2 MODE=$3
+usage() { sed -n '2,/^set -euo/p' "$self" | sed '$d' >&2; exit 2; }
+[ $# = 4 ] || [ $# = 5 ] || usage
+CHAIN_NAME=$1 SENDER=$2 HOOK_MODE=$3 MODE=$4
 case "$CHAIN_NAME" in
   unichain-sepolia) CHAIN=1301;   AN=unichain-sepolia; RPC=https://sepolia.unichain.org ;;
   base-sepolia)     CHAIN=84532;  AN=base-sepolia;     RPC=https://sepolia.base.org ;;
@@ -40,15 +46,20 @@ else
 fi
 unset key
 [[ "$SENDER" =~ ^0x[0-9a-fA-F]{40}$ ]] || { echo "STOP: <sender> must be an address" >&2; exit 2; }
-ACCOUNT=${4:-deployer}
+ACCOUNT=${5:-deployer}
 [[ "$ACCOUNT" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "STOP: keystore name must be letters, digits, . _ -" >&2; exit 2; }
 [ -f "deployments/$CHAIN.json" ] || { echo "STOP: no deployment record for chain $CHAIN; deploy first" >&2; exit 1; }
 
-STEPS=(script/01_OpenPoolAndDeposit.s.sol script/03_Swap.s.sol script/05_Rebalance.s.sol)
+# A step is <script>:<function>:<argument>; forge files its record under the function's name (open-latest.json).
+case "$HOOK_MODE" in
+  routed) STEPS=(01_OpenPoolAndDeposit:open:false 03_Swap:run: 05_Rebalance:run:) ;;
+  cow) STEPS=(01_OpenPoolAndDeposit:open:true 03_Swap:run: 06_CoW:wait: 06_CoW:cross: 06_CoW:takeBack: 05_Rebalance:run:) ;;
+  *) echo "STOP: the hook is routed or cow" >&2; exit 2 ;;
+esac
 MULT=200
 FORK_PORT=8563
-STAMP=cache/rehearsal/PASS-$CHAIN
-SENT=cache/rehearsal/SENT-$CHAIN   # steps already sent live on this chain: send and rehearse skip them (no second deposit)
+STAMP=cache/rehearsal/PASS-$CHAIN-$HOOK_MODE
+SENT=cache/rehearsal/SENT-$CHAIN-$HOOK_MODE   # steps already sent live: send and rehearse skip them (no second deposit)
 
 on_chain() {
   local label=$1; [ "$1" = "$RPC" ] && label=$ENDPOINT
@@ -81,13 +92,25 @@ settle() {
 
 holdings() { forge script script/Holdings.s.sol --rpc-url "$1" --sig 'show(address)' "$SENDER" 2>&1 | sed -n '/chain /,/^$/p'; }
 
+# One step: <rpc> <step> <forge flags...>. Its function's argument goes last, after "--" (forge reads a bare negative
+# number as a flag).
+step() {
+  local rpc=$1 st=$2 file fn arg sig; shift 2
+  IFS=: read -r file fn arg <<<"$st"
+  if [ "$fn" = open ]; then sig='open(bool)'; else sig="$fn()"; fi
+  forge script "script/$file.s.sol" --sig "$sig" --rpc-url "$rpc" --sender "$SENDER" --gas-estimate-multiplier $MULT "$@" \
+    -- ${arg:+"$arg"} 2>&1
+}
+record() { local file fn arg; IFS=: read -r file fn arg <<<"$1"; echo "broadcast/$file.s.sol/$CHAIN/$fn-latest.json"; }
+SHOW='registered|opened|paid|shares|swapped|pool tick|range|chainlink|liquidity|rehearsal:|order  |waits token|crossed in|taker got|order matched|order earned|took back|owed token|held fell|waiting held|limit tick|expiry'
+
 case "$MODE" in
   check)
     on_chain "$RPC"; state "$RPC"
     for s in "${STEPS[@]}"; do
       echo "== dry run: $s"
-      # A dry run of 03 before the pool exists stops at "no pool in the record": that is expected, 01 comes first.
-      forge script "$s" --rpc-url "$RPC" --sender "$SENDER" --gas-estimate-multiplier $MULT 2>&1 | grep -E 'registered|opened|paid|shares|swapped|Error|error' || true
+      # A dry run of a step after 01 before the pool exists stops at "no pool in the record": expected, 01 comes first.
+      step "$RPC" "$s" | grep -E "$SHOW|Error|error" || true
     done ;;
 
   rehearse)
@@ -110,9 +133,8 @@ case "$MODE" in
     for s in "${STEPS[@]}"; do
       if done_live "$s"; then echo "== already sent live: $s"; continue; fi
       echo "== rehearse: $s"
-      out=$(forge script "$s" --rpc-url $fork --broadcast --unlocked --sender "$SENDER" --gas-estimate-multiplier $MULT 2>&1) \
-        || { echo "$out" | tail -15; echo "REHEARSAL FAILED at $s: nothing to send" >&2; exit 1; }
-      echo "$out" | grep -E 'registered|opened|paid|shares|swapped|pool tick|range|chainlink|liquidity|rehearsal:' || true
+      out=$(step $fork "$s" --broadcast --unlocked) || { echo "$out" | tail -15; echo "REHEARSAL FAILED at $s: nothing to send" >&2; exit 1; }
+      echo "$out" | grep -E "$SHOW" || true
     done
     state $fork; holdings $fork
     echo "$(commit) $(date +%s)" > "$STAMP"
@@ -132,13 +154,12 @@ case "$MODE" in
     for s in "${STEPS[@]}"; do
       if done_live "$s"; then echo "== already sent live: $s"; continue; fi
       echo "== send: $s"
-      forge script "$s" --rpc-url "$RPC" --broadcast --account "$ACCOUNT" --sender "$SENDER" --gas-estimate-multiplier $MULT \
-        || { echo "STOPPED at $s: do not re-run; paste the output" >&2; exit 1; }
+      step "$RPC" "$s" --broadcast --account "$ACCOUNT" || { echo "STOPPED at $s: do not re-run; paste the output" >&2; exit 1; }
       echo "$s" >> "$SENT"
-      settle "$RPC" "broadcast/$(basename "$s")/$CHAIN/run-latest.json"
+      settle "$RPC" "$(record "$s")"
     done
     rm -f "$STAMP" "$SENT"
-    "$self" "$CHAIN_NAME" "$SENDER" read ;;
+    "$self" "$CHAIN_NAME" "$SENDER" "$HOOK_MODE" read ;;
 
   read)
     on_chain "$RPC"; state "$RPC"

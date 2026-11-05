@@ -77,8 +77,10 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 | `test/Access0x1V4Hook.cow.invariant.t.sol` | The same eight invariants again in CoW mode, plus five of its own, with orders waiting, matched, taken back and closed |
 | `test/fork/` | The same life on a real chain, with nothing mocked; the Treasury Safe's own code as a pool's curator on Unichain mainnet; the price read's cold gas on every chain the kit deploys to |
 | `script/00`–`05`, `script/base/` | The v4-template step scripts and what they share |
+| `script/06_CoW.s.sol` | Coincidence of wants live on the CoW hook: a swap waits, a swap the other way with no hook data is filled from it, the order is taken back or closed; each step read back through the lens |
+| `script/pool-life.sh` | A pool's life on a testnet, on the routed or the CoW hook: check, rehearse on a fork, send, read |
 | `script/deploy.sh` | The only path to a public chain: check, rehearse, send, read, verify |
-| `script/SafeCurator.s.sol`, `script/base/Safe.sol` | The Safe as a pool's curator: it opens the pool by a Safe transaction and signs ranges under ERC-1271; its owners' signature bytes, sorted as Safe 1.5.0 reads them; `custody`, the law that the hook holds every coin and the Safe none of the pool's |
+| `script/SafeCurator.s.sol`, `script/base/Safe.sol` | The Safe as a pool's curator: it opens the pool by a Safe transaction and signs ranges under ERC-1271; its owners' signature bytes, sorted as Safe 1.5.0 reads them; `custody`, the law that the hook holds every coin (its claims are the pool's idle plus what waits) and the Safe none of the pool's |
 | `script/safe-curator.sh` | The Safe's live steps: plan, rehearse on a fork with the Safe's real code, each owner signs (no gas), one owner executes; ranges the same way |
 | `script/tools-current.sh` | Every library and the compiler against its latest release, and a chain's feed list against Chainlink's directory |
 | `feeds/<chainId>.json` | The checked Chainlink list per chain, written by `script/feeds/build.py` |

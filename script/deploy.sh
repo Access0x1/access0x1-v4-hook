@@ -71,6 +71,9 @@ STAMP=cache/rehearsal/DEPLOY-$CHAIN   # a rehearsal's pass: commit, sender, nonc
 PHRASE="deploy Access0x1V4Hook to Unichain mainnet"
 ZERO=0x0000000000000000000000000000000000000000
 LIFE="01_OpenPoolAndDeposit 02_Deposit 03_Swap 04_Withdraw 05_Rebalance"
+# On the CoW hook the life also has coincidence of wants, through the chain's own v4 router: a swap waits, a swap the
+# other way with no hook data is filled from it, and its owner takes it back. Between the swap and the withdrawal.
+COW_LIFE="06_CoW:wait 06_CoW:cross 06_CoW:takeBack"
 
 # The public half of forge's record of the deploy, kept in the repository: no RPC URL, no key, nothing from cache/.
 record_deploy() {
@@ -274,10 +277,12 @@ life() { # <fork rpc>
     echo "  on the $mode hook:"
     if [ -n "$curator" ]; then
       steps="SafeCurator:rehearseOpen 01_OpenPoolAndDeposit 02_Deposit 03_Swap 04_Withdraw SafeCurator:rehearseIntent"
+      [ $mode = routed ] || steps=${steps/03_Swap/03_Swap $COW_LIFE}
       base=$(custody "$fork" "$cow") || exit 1
       echo "    before: $base"
     else
       steps=$LIFE
+      [ $mode = routed ] || steps=${steps/03_Swap/03_Swap $COW_LIFE}
     fi
     for s in $steps; do
       life_step "$fork" "$s" "$cow" "$who" "$mode"
@@ -290,13 +295,15 @@ life() { # <fork rpc>
   done
 }
 
-# One step of the life. <step> is a script of the life (run, or open(bool) for 01) or SafeCurator:<function>(bool).
-# The Safe's steps are sent by the sender (an owner, live); every other step by <who>, the LP.
+# One step of the life. <step> is a script of the life (run, or open(bool) for 01), SafeCurator:<function>(bool), or
+# 06_CoW:<function>() (no arguments). The Safe's steps are sent by the sender (an owner, live); every other step by
+# <who>, the LP, who is also the CoW trader: a taker may fill its own order.
 life_step() { # <fork rpc> <step> <cow> <who> <mode>
   local fork=$1 s=$2 cow=$3 who=$4 mode=$5 file from rec out
   local sig=()
   case "$s" in
     SafeCurator:*) file=SafeCurator from=$SENDER rec=${s#SafeCurator:}; sig=(--sig "$rec(bool)" "$cow") ;;
+    06_CoW:*) file=06_CoW from=$who rec=${s#06_CoW:}; sig=(--sig "$rec()") ;;
     01_OpenPoolAndDeposit) file=$s from=$who rec=open; sig=(--sig 'open(bool)' "$cow") ;;
     *) file=$s from=$who rec=run ;;
   esac
@@ -304,7 +311,7 @@ life_step() { # <fork rpc> <step> <cow> <who> <mode>
   out=$(forge script "script/$file.s.sol" ${sig[@]+"${sig[@]}"} --rpc-url "$fork" --sender "$from" --unlocked --broadcast --slow \
     --gas-estimate-multiplier $MULT 2>&1) || { echo "$out" | tail -15; echo "STOP: the pool's life failed at $s on the $mode hook on the fork" >&2; exit 1; }
   receipts_ok "broadcast/rehearsal/$file.s.sol/$CHAIN/$rec-latest.json" "$fork" >/dev/null
-  echo "    $s: $(grep -E 'opened pool|on hook|curator  |safe nonce|owners approved|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity' <<<"$out" \
+  echo "    $s: $(grep -E 'opened pool|on hook|curator  |safe nonce|owners approved|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity|order  |waits token|crossed in|taker got|order matched|order earned|took back|owed token|held fell|waiting held' <<<"$out" \
     | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')"
 }
 

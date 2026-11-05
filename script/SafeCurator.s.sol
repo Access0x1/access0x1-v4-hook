@@ -111,7 +111,8 @@ contract SafeCuratorScript is BaseScript {
     // ── who holds the coins ──────────────────────────────────────────────────────────────────
 
     /// @notice The custody law, read from the chain: the hook holds the pool's coins and none outside the PoolManager,
-    ///         and, the kit's one pool on this hook, its ERC-6909 claims there are exactly the pool's idle. The Safe's
+    ///         and, the kit's one pool on this hook, its ERC-6909 claims there are exactly the pool's idle plus what
+    ///         waits in CoW mode (`held`; always 0 in the routed mode). The Safe's
     ///         own balances of the pair and its shares are printed on one line each, for the caller to compare before
     ///         and after (script/deploy.sh does): the Safe's pay is fee shares, held by the hook until they vest.
     function custody(bool cow) external {
@@ -125,18 +126,27 @@ contract SafeCuratorScript is BaseScript {
         require(_held(t1, address(p.hook)) == 0, "the hook holds token1 outside the PoolManager");
         Access0x1V4Hook.State memory s = p.lens.state(p.hook, p.id);
         IPoolManager pm = _manager(p.d);
+        // In CoW mode every waiting order is held as claims too, counted in `held` (0 in the routed mode): the hook's
+        // claims in a currency are the pool's idle plus what waits (Access0x1CoW's own law).
+        uint256 w0 = p.lens.held(p.hook, p.key.currency0);
+        uint256 w1 = p.lens.held(p.hook, p.key.currency1);
         require(
-            pm.balanceOf(address(p.hook), uint256(uint160(t0))) == s.idle0, "the hook's token0 claims are not idle0"
+            pm.balanceOf(address(p.hook), uint256(uint160(t0))) == s.idle0 + w0,
+            "the hook's token0 claims are not idle0 plus what waits"
         );
         require(
-            pm.balanceOf(address(p.hook), uint256(uint160(t1))) == s.idle1, "the hook's token1 claims are not idle1"
+            pm.balanceOf(address(p.hook), uint256(uint160(t1))) == s.idle1 + w1,
+            "the hook's token1 claims are not idle1 plus what waits"
         );
+        console.log("waiting held  ", w0, w1);
         uint256 sid = uint256(PoolId.unwrap(p.id));
         console.log("safe coins    ", _held(t0, address(p.safe)), _held(t1, address(p.safe)));
         console.log("safe shares   ", p.hook.balanceOf(address(p.safe), sid));
         console.log("hook unvested ", p.hook.balanceOf(address(p.hook), sid), s.unvested);
         require(p.hook.balanceOf(address(p.hook), sid) == s.unvested, "the hook's own shares are not the unvested fee");
-        console.log("custody ok     the hook holds every coin of the pool, as its range and claims in the PoolManager");
+        console.log(
+            "custody ok     the hook holds every coin of the pool, as its range and claims in the PoolManager (waiting orders included)"
+        );
     }
 
     // ── internals ────────────────────────────────────────────────────────────────────────────
