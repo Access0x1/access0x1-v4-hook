@@ -22,7 +22,7 @@ contract WithdrawScript is BaseScript {
         require(bps > 0 && bps <= 10_000, "bps must be 1..10000");
         Deployment memory d = _load();
         PoolKey memory key = _key(d);
-        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.hook));
+        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.poolHook));
         uint256 held = hook.balanceOf(msg.sender, uint256(PoolId.unwrap(key.toId())));
         uint256 shares = held * bps / 10_000;
         require(shares > 0, "no shares of this pool to sell");

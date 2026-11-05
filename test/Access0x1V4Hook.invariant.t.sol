@@ -92,6 +92,11 @@ contract PoolHandler is Test {
         // edge kept the Moved its beforeSwap emitted, though the revert undid the move). Only a call that landed counts.
         Vm.Log[] memory logs = vm.getRecordedLogs();
         if (!ok) return;
+        _read(b, logs);
+    }
+
+    /// @dev Checks what a call that landed emitted. A handler for another mode adds its own events here.
+    function _read(Before memory b, Vm.Log[] memory logs) internal virtual {
         uint256 feeBps = lens.rules(hook, id).feeBps;
         for (uint256 i; i < logs.length; i++) {
             if (logs[i].emitter != address(hook) || logs[i].topics.length == 0) continue;
@@ -281,11 +286,11 @@ contract PoolHandler is Test {
 }
 
 /// @notice Properties of Access0x1V4Hook that hold after any sequence of deposits, withdrawals, swaps, blocks,
-///         checkpoints and signed ranges.
+///         checkpoints and signed ranges. Run here on the routed mode (0x2880); Access0x1V4HookCoWInvariantTest runs
+///         every one of them again on the CoW mode (0x2888), with orders waiting, matched and leaving in between.
 contract Access0x1V4HookInvariantTest is HookTestBase {
     using PoolIdLibrary for PoolKey;
 
-    uint160 internal constant FLAGS = 0x2880;
     address internal constant DEAD = address(0xdead);
 
     Access0x1V4Hook internal hook;
@@ -303,8 +308,8 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
         ref = new MockReference();
         uint256 curatorKey;
         (curator, curatorKey) = makeAddrAndKey("curator");
-        address where = _flagAddress(FLAGS | (uint160(1) << 20));
-        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)), where);
+        address where = _flagAddress(_flags() | (uint160(1) << 20));
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, _cowMode())), where);
         hook = Access0x1V4Hook(payable(where));
         lens = new Access0x1V4Lens();
         key = PoolKey({
@@ -335,7 +340,7 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
         hook.openPool(key, r, b);
 
         actors = [makeAddr("lp1"), makeAddr("lp2"), makeAddr("lp3")];
-        handler = new PoolHandler(hook, lens, swapRouter, key, curatorKey, actors, ref);
+        handler = _newHandler(curatorKey);
         _fund(address(handler));
         for (uint256 i; i < 3; i++) {
             _fund(actors[i]);
@@ -345,6 +350,19 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
         hook.deposit(key, 1e21, type(uint256).max, type(uint256).max);
 
         targetContract(address(handler));
+    }
+
+    /// @dev The mode under test: routed here.
+    function _cowMode() internal pure virtual returns (bool) {
+        return false;
+    }
+
+    function _flags() internal pure returns (uint160) {
+        return _cowMode() ? 0x2888 : 0x2880;
+    }
+
+    function _newHandler(uint256 curatorKey) internal virtual returns (PoolHandler) {
+        return new PoolHandler(hook, lens, swapRouter, key, curatorKey, actors, ref);
     }
 
     function _fund(address who) internal {
@@ -374,12 +392,15 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
         assertEq(hook.balanceOf(address(hook), sid), lens.state(hook, id).unvested, "unvested != hook's own shares");
     }
 
-    /// @notice The idle tokens in the state are exactly the hook's claims on the PoolManager, and the hook holds no
-    ///         loose ERC-20 balance.
+    /// @notice The hook's claims on the PoolManager are exactly the idle tokens in the state plus what waiting orders
+    ///         hold (nothing, in the routed mode), and the hook holds no loose ERC-20 balance.
     function invariant_claimsMatchIdle() public view {
         Access0x1V4Hook.State memory s = lens.state(hook, id);
-        assertEq(manager.balanceOf(address(hook), currency0.toId()), s.idle0, "claims0 != idle0");
-        assertEq(manager.balanceOf(address(hook), currency1.toId()), s.idle1, "claims1 != idle1");
+        uint256 held0 = lens.held(hook, currency0);
+        uint256 held1 = lens.held(hook, currency1);
+        if (!_cowMode()) assertEq(held0 + held1, 0, "the routed mode holds orders");
+        assertEq(manager.balanceOf(address(hook), currency0.toId()), s.idle0 + held0, "claims0 != idle0 + held0");
+        assertEq(manager.balanceOf(address(hook), currency1.toId()), s.idle1 + held1, "claims1 != idle1 + held1");
         assertEq(MockERC20(Currency.unwrap(currency0)).balanceOf(address(hook)), 0, "loose token0");
         assertEq(MockERC20(Currency.unwrap(currency1)).balanceOf(address(hook)), 0, "loose token1");
     }
@@ -488,7 +509,7 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
     }
 
     /// @notice The sequences did real work: swaps and withdrawals ran (a suite that only reverted would prove nothing).
-    function afterInvariant() external view {
+    function afterInvariant() external view virtual {
         // Per run of 50 random calls, a run with no swap happens now and then by chance; a run where nothing real
         // happened at all (no swap, no withdrawal, no signed range) would prove nothing.
         assertGt(handler.swaps() + handler.withdrawals() + handler.intents(), 0, "no real action ran");

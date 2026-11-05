@@ -29,6 +29,7 @@ import {Access0x1Plugins} from "./Access0x1Plugins.sol";
 import {IAccess0x1Plugin} from "./IAccess0x1Plugin.sol";
 import {Access0x1Compass} from "./Access0x1Compass.sol";
 import {Access0x1Intents} from "./Access0x1Intents.sol";
+import {Access0x1CoW} from "./Access0x1CoW.sol";
 import {ExactRead} from "./ExactRead.sol";
 
 /// @title Access0x1V4Hook
@@ -36,18 +37,26 @@ import {ExactRead} from "./ExactRead.sol";
 ///         that range, but only inside hard limits the hook enforces around a price no swap can move; the curator's record
 ///         is on chain; its pay is a performance fee above a high-water mark, vesting, and clawed back if the gain goes
 ///         away; and an LP's exit is never blocked.
-/// @dev Permissions 0x2880:
+/// @dev Two modes, one source, chosen once at deploy (`cow`, immutable):
+///      - routed, permissions 0x2880: every swap trades with the pool alone. Nothing a swapper sends changes anything, so
+///        Uniswap's routing can send any swap here.
+///      - CoW, permissions 0x2888 (0x2880 plus beforeSwapReturnDelta): a swap may ask to WAIT, and every later swap the
+///        other way is filled first from what waits, at the pool's own price for half its LP fee, donated to the range
+///        (Access0x1CoW). In the routed mode that library never runs and the returns-delta bit is not set.
+///      The callbacks:
 ///      - beforeInitialize: only this hook opens its pools (openPool fixes each pool's rules first).
 ///      - beforeAddLiquidity: outside liquidity (an Arrakis vault, a router) obeys the pool's credential gate and
 ///        close-only. The hook's own adds never reach it (v4 skips a hook's callbacks for its own calls).
-///      - beforeSwap: at the first swap of a block, re-centre by the rule on Chainlink's price (never the pool's).
+///      - beforeSwap: at the first swap of a block, re-centre by the rule on Chainlink's price (never the pool's); in CoW
+///        mode, then match and hold.
 ///      No remove callbacks, so nothing the hook does can block an exit, and Arrakis's UniV4 module accepts the pool
-///      (it refuses after-add, before-remove and after-remove hooks). No returns-delta bit, static LP fee.
+///      (it refuses after-add, before-remove and after-remove hooks). Static LP fee.
 ///      The hook has exactly these three callback functions and no others: v4 calls only the callbacks an address flags,
 ///      so the seven it does not declare do not exist on the contract, and a call to one reverts.
-///      One contract holds all state. Two linked libraries carry code only, to keep it under 24,576 bytes, and run on
-///      this contract's storage by DELEGATECALL: Access0x1Compass (where the range goes) and Access0x1Intents (curators'
-///      signatures). Neither has state, an owner or a way to change.
+///      One contract holds all state. Four linked libraries carry code only, to keep it under 24,576 bytes, and run on
+///      this contract's storage by DELEGATECALL: Access0x1Compass (where the range goes), Access0x1Intents (curators'
+///      signatures), Access0x1CoW (waiting orders, in its own ERC-7201 slot), and Access0x1Plugins (telling a pool's
+///      plug-in, with exactly 100,000 gas). None has state of its own, an owner or a way to change.
 contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
@@ -116,7 +125,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         Withdraw,
         Intent,
         Checkpoint,
-        Migrate
+        Migrate,
+        Order
     }
 
     // ── storage ──────────────────────────────────────────────────────────────────────────────
@@ -126,6 +136,9 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     /// @notice Where every pool's price comes from: Chainlink, through an adapter. It is the only price the hook uses;
     ///         the pool's own price is never used to value, centre or charge anything.
     IReferencePrice public immutable referencePrice;
+
+    /// @notice True when this hook was deployed in CoW mode (address flags 0x2888), false in the routed mode (0x2880).
+    bool internal immutable cow;
     mapping(PoolId => Rules) internal _rules;
     mapping(PoolId => State) internal _state;
     /// @dev Where the range may go and what the pool has seen; read and written only through Access0x1Compass.
@@ -167,19 +180,23 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     error EthRefundFailed();
     error NoPrice();
 
-    /// @dev Reverts unless this contract's address carries exactly the flags getHookPermissions declares (0x2880).
-    constructor(IPoolManager manager_, IReferencePrice referencePrice_) {
+    /// @dev Reverts unless this contract's address carries exactly the flags getHookPermissions declares: 0x2880 in the
+    ///      routed mode, 0x2888 in CoW mode. A CoW build at a routed address, or the reverse, never deploys.
+    constructor(IPoolManager manager_, IReferencePrice referencePrice_, bool cow_) {
         if (address(referencePrice_) == address(0)) revert NoPrice();
         poolManager = manager_;
+        cow = cow_;
         Hooks.validateHookPermissions(IHooks(address(this)), getHookPermissions());
         referencePrice = referencePrice_;
     }
 
-    /// @notice What: the callbacks this hook declares: beforeInitialize, beforeAddLiquidity, beforeSwap (0x2880).
-    function getHookPermissions() public pure returns (Hooks.Permissions memory p) {
+    /// @notice What: the callbacks this hook declares: beforeInitialize, beforeAddLiquidity, beforeSwap (0x2880), and in
+    ///         CoW mode the right to return a swap delta from beforeSwap (0x2888).
+    function getHookPermissions() public view returns (Hooks.Permissions memory p) {
         p.beforeInitialize = true;
         p.beforeAddLiquidity = true;
         p.beforeSwap = true;
+        p.beforeSwapReturnDelta = cow;
     }
 
     receive() external payable {}
@@ -252,7 +269,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
 
     /// @dev At the first swap of each block, before it trades: re-centre on the Chainlink price by the rule. Nothing a
     ///      swap does moves the range; only Chainlink does. The re-centre runs as a self-call inside try/catch, so whatever
-    ///      happens in it (a stale price, a bad strategy), the swap goes through.
+    ///      happens in it (a stale price, a bad strategy), the swap goes through. In CoW mode the swap then meets what
+    ///      waits (Access0x1CoW.onSwap), which reverts only a swap that asked to wait in a malformed way.
     function beforeSwap(address, PoolKey calldata key, SwapParams calldata, bytes calldata)
         external
         onlyPoolManager
@@ -268,7 +286,8 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
                 try this.recentre(key) {} catch {}
             }
         }
-        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
+        BeforeSwapDelta delta = cow ? _cow() : BeforeSwapDeltaLibrary.ZERO_DELTA;
+        return (IHooks.beforeSwap.selector, delta, 0);
     }
 
     /// @notice What: the rule re-centre. Only this hook may call it, from beforeSwap.
@@ -366,6 +385,24 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         poolManager.unlock(abi.encode(Action.Intent, key, abi.encode(tickLower, tickUpper)));
     }
 
+    // ── CoW mode: waiting orders ─────────────────────────────────────────────────────────────
+
+    /// @notice What: in CoW mode, close a waiting order or take it back. `sell`: anyone, from its expiry block: the
+    ///         unsold part is sold through the pool down to where its limit still holds after the pool's fees, and the
+    ///         rest and its proceeds are paid to its owner. Not `sell`: its owner only, at any time: paid back as it
+    ///         stands, its unsold part and its proceeds. In the routed mode no order exists and this reverts NoSuchOrder.
+    ///         Its arguments are (PoolKey key, uint256 orderId, bool sell); the library decodes them from this call's
+    ///         calldata.
+    function order(PoolKey calldata, uint256, bool) external {
+        _cow();
+    }
+
+    /// @dev The one call into Access0x1CoW (a byte budget): the library reads which part to run (beforeSwap, order,
+    ///      unlockCallback) from this call's own calldata, passed on whole.
+    function _cow() internal returns (BeforeSwapDelta) {
+        return Access0x1CoW.run(poolManager, msg.data, uint8(Action.Order));
+    }
+
     // ── the PoolManager callback ─────────────────────────────────────────────────────────────
 
     function unlockCallback(bytes calldata data) external onlyPoolManager returns (bytes memory) {
@@ -396,6 +433,10 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             uint160 sqrtP = _livePrice(key.toId());
             _collect(key, s, sqrtP);
             _checkpoint(key, s, sqrtP);
+            return "";
+        }
+        if (action == Action.Order) {
+            _cow();
             return "";
         }
         return abi.encode(_migrate(key, args));

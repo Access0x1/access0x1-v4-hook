@@ -74,7 +74,7 @@ contract Access0x1V4HookForkTest is Test {
         );
 
         // The same mining and the same CREATE2 deployer 00_DeployHook uses on a real chain.
-        bytes memory args = abi.encode(manager, price);
+        bytes memory args = abi.encode(manager, price, false);
         (address predicted, bytes32 salt) =
             HookMiner.find(CREATE2_DEPLOYER, FLAGS, type(Access0x1V4Hook).creationCode, args);
         (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Access0x1V4Hook).creationCode, args));

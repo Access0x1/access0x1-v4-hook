@@ -18,9 +18,12 @@ import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePri
 import {BaseScript} from "./base/BaseScript.sol";
 
 /// @title DeployHookScript
-/// @notice Deploys Access0x1V4Hook at a mined address whose low 14 bits are exactly its permissions (0x2880), plus the
-///         read helper, a volatility strategy, the Chainlink price source and the strategy registry, and records them
-///         in deployments/<chainId>.json for the scripts that follow.
+/// @notice Deploys Access0x1V4Hook twice, once in each mode, each at a mined address whose low 14 bits are exactly its
+///         permissions: routed (0x2880), the fund alone, which any router reaches; and CoW (0x2888), where a swap may
+///         also wait and is matched against swaps the other way (beforeSwapReturnDelta, so on Uniswap's own routing only
+///         once allowlisted). Both share one Chainlink price source, one strategy registry, one read helper and one
+///         volatility strategy, and the three linked libraries forge deploys once. All of it is recorded in
+///         deployments/<chainId>.json for the scripts that follow.
 /// @dev The PoolManager and the swap router are the chain's official ones (config.toml). On a plain anvil node,
 ///      which has neither, this script deploys both from their official bytecode first, as Uniswap's v4-template does.
 ///      The price source is born pricing native ETH and the chain's checked list (feeds/<chainId>.json), with the
@@ -31,10 +34,16 @@ contract DeployHookScript is BaseScript {
     /// @dev The deterministic CREATE2 deployer present on every public chain and on anvil: salt (32 bytes) then initcode.
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
 
+    /// @dev The routed mode, 0x2880.
     uint160 internal constant FLAGS =
         Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG;
+    /// @dev The CoW mode, 0x2888: the routed permissions and the one that lets beforeSwap return a delta.
+    uint160 internal constant COW_FLAGS = FLAGS | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG;
 
-    function run() external returns (Access0x1V4Hook hook, Access0x1V4Lens lens, VolatilityStrategy strategy) {
+    function run()
+        external
+        returns (Access0x1V4Hook hook, Access0x1V4Hook cowHook, Access0x1V4Lens lens, VolatilityStrategy strategy)
+    {
         Deployment memory d;
         d.poolManager = _officialPoolManager();
         d.swapRouter = _officialRouter();
@@ -50,7 +59,8 @@ contract DeployHookScript is BaseScript {
         d.owner = _owner();
         d.price = address(_deployPrice(d.owner));
 
-        hook = _deployHook(IPoolManager(d.poolManager), IReferencePrice(d.price));
+        hook = _deployHook(IPoolManager(d.poolManager), IReferencePrice(d.price), false);
+        cowHook = _deployHook(IPoolManager(d.poolManager), IReferencePrice(d.price), true);
         vm.startBroadcast();
         lens = new Access0x1V4Lens();
         strategy = new VolatilityStrategy(600, 2);
@@ -60,6 +70,8 @@ contract DeployHookScript is BaseScript {
         vm.stopBroadcast();
 
         d.hook = address(hook);
+        d.cowHook = address(cowHook);
+        d.poolHook = d.hook;
         d.lens = address(lens);
         d.strategy = address(strategy);
         _check(d);
@@ -68,13 +80,15 @@ contract DeployHookScript is BaseScript {
         console.log("chain id      ", block.chainid);
         console.log("PoolManager   ", d.poolManager);
         console.log("swap router   ", d.swapRouter);
-        console.log("hook          ", d.hook);
+        console.log("hook (routed) ", d.hook);
+        console.log("hook (CoW)    ", d.cowHook);
         console.log("lens          ", d.lens);
         console.log("price         ", d.price);
         console.log("strategy      ", d.strategy);
         console.log("registry      ", d.registry);
         console.log("owner         ", d.owner);
         console.log("hook runtime  ", d.hook.code.length);
+        console.log("CoW runtime   ", d.cowHook.code.length);
         console.log("record        ", _recordPath());
     }
 
@@ -90,12 +104,13 @@ contract DeployHookScript is BaseScript {
     }
 
     /// @dev Mine and deploy the same bytes: the creation code (linked to the libraries forge deployed) and the
-    ///      arguments. Salt then initcode to the CREATE2 deployer: the address HookMiner predicted, in a dry run, a
-    ///      rehearsal and the live run alike. forge records this as a call, so deploy.sh verifies the hook by name.
-    function _deployHook(IPoolManager manager, IReferencePrice ref) internal returns (Access0x1V4Hook hook) {
-        bytes memory args = abi.encode(manager, ref);
+    ///      arguments, the mode last. Salt then initcode to the CREATE2 deployer: the address HookMiner predicted, in a
+    ///      dry run, a rehearsal and the live run alike. forge records this as a call, so deploy.sh verifies the hooks by
+    ///      name. The two modes differ in their arguments, so each has its own salt and address.
+    function _deployHook(IPoolManager manager, IReferencePrice ref, bool cow) internal returns (Access0x1V4Hook hook) {
+        bytes memory args = abi.encode(manager, ref, cow);
         (address predicted, bytes32 salt) =
-            HookMiner.find(CREATE2_DEPLOYER, FLAGS, type(Access0x1V4Hook).creationCode, args);
+            HookMiner.find(CREATE2_DEPLOYER, cow ? COW_FLAGS : FLAGS, type(Access0x1V4Hook).creationCode, args);
         vm.broadcast();
         (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Access0x1V4Hook).creationCode, args));
         require(ok, "CREATE2 deployment failed");
@@ -105,10 +120,9 @@ contract DeployHookScript is BaseScript {
 
     /// @dev Everything the record will claim, read back from the chain before it is written.
     function _check(Deployment memory d) internal view {
-        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.hook));
-        require(uint160(d.hook) & Hooks.ALL_HOOK_MASK == FLAGS, "address does not carry the permissions");
-        require(address(hook.poolManager()) == d.poolManager, "hook is bound to another PoolManager");
-        require(address(hook.referencePrice()) == d.price, "hook reads another price source");
+        _checkHook(d, d.hook, false);
+        _checkHook(d, d.cowHook, true);
+        require(d.hook != d.cowHook, "the two modes are one address");
         ChainlinkReferencePrice price = ChainlinkReferencePrice(d.price);
         require(price.owner() == d.owner, "the price source belongs to someone else");
         (Currency[] memory tokens, IChainlinkFeed[] memory feeds,) = _bornList();
@@ -119,5 +133,17 @@ contract DeployHookScript is BaseScript {
         StrategyRegistry registry = StrategyRegistry(d.registry);
         require(registry.safe() == d.owner, "the registry is held by someone else");
         require(registry.isListed(d.strategy), "the strategy is not listed");
+    }
+
+    /// @dev One hook: its address carries exactly its mode's permissions, it declares the same, and it is bound to the
+    ///      chain's PoolManager and the shared price source.
+    function _checkHook(Deployment memory d, address where, bool cow) internal view {
+        Access0x1V4Hook hook = Access0x1V4Hook(payable(where));
+        uint160 want = cow ? COW_FLAGS : FLAGS;
+        require(uint160(where) & Hooks.ALL_HOOK_MASK == want, "address does not carry the permissions");
+        Hooks.Permissions memory p = hook.getHookPermissions();
+        require(p.beforeSwapReturnDelta == cow, "the hook declares the other mode");
+        require(address(hook.poolManager()) == d.poolManager, "hook is bound to another PoolManager");
+        require(address(hook.referencePrice()) == d.price, "hook reads another price source");
     }
 }

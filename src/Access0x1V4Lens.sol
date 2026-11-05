@@ -13,6 +13,7 @@ import {CuratorMath} from "./CuratorMath.sol";
 import {Access0x1V4Hook} from "./Access0x1V4Hook.sol";
 import {Access0x1Compass} from "./Access0x1Compass.sol";
 import {Access0x1Intents} from "./Access0x1Intents.sol";
+import {Access0x1CoW} from "./Access0x1CoW.sol";
 import {IStrategyRegistry} from "./IStrategy.sol";
 import {ExactRead} from "./ExactRead.sol";
 
@@ -215,6 +216,115 @@ contract Access0x1V4Lens {
         );
         a0 += s.idle0;
         a1 += s.idle1;
+    }
+
+    // ── CoW mode: the waiting orders, from Access0x1CoW's book at its ERC-7201 slot ─────────────
+
+    /// @dev The Book's fields, in order, from Access0x1CoW.BOOK: buckets, epochs, orders, lastOrderId, blockOpen, live,
+    ///      held.
+    uint256 internal constant BUCKETS = 0;
+    uint256 internal constant EPOCHS = 1;
+    uint256 internal constant ORDERS = 2;
+    uint256 internal constant LAST_ORDER_ID = 3;
+    uint256 internal constant HELD = 6;
+
+    /// @notice What: whether this hook was deployed in CoW mode (address flags 0x2888).
+    function cow(Access0x1V4Hook hook) external view returns (bool) {
+        return hook.getHookPermissions().beforeSwapReturnDelta;
+    }
+
+    /// @notice What: the hook data that asks a swap to wait in CoW mode: exactly 96 bytes, abi.encode(owner, blocks,
+    ///         limitTick). Send the swap with a router minimum of 0: a waiting swap receives nothing now.
+    function waitData(address owner, uint256 blocks, int24 limitTick) external pure returns (bytes memory) {
+        return abi.encode(owner, blocks, limitTick);
+    }
+
+    /// @notice What: the id the next waiting order will get.
+    function nextOrderId(Access0x1V4Hook hook) external view returns (uint256) {
+        return uint256(_word(hook, _field(LAST_ORDER_ID))) + 1;
+    }
+
+    /// @notice What: a waiting order as recorded (owner zero: no such order, or it has left).
+    function order(Access0x1V4Hook hook, uint256 orderId) public view returns (Access0x1CoW.Order memory o) {
+        bytes32[] memory w = hook.extsload(_run(keccak256(abi.encode(orderId, _field(ORDERS))), 3));
+        uint256 a = uint256(w[0]);
+        uint256 b = uint256(w[1]);
+        // Each field at its offset and width in the packed words: owner, expiry, sellsCurrency0, tick; epoch, deposit.
+        // forge-lint: disable-start(unsafe-typecast)
+        o.owner = address(uint160(a));
+        o.expiry = uint64(a >> 160);
+        o.sellsCurrency0 = uint8(a >> 224) != 0;
+        o.tick = int24(uint24(a >> 232));
+        o.epoch = uint64(b);
+        o.deposit = uint128(b >> 64);
+        // forge-lint: disable-end(unsafe-typecast)
+        o.poolId = PoolId.wrap(w[2]);
+    }
+
+    /// @notice What: one epoch of a bucket: what its orders put in, their part unsold, and their proceeds unpaid.
+    function epoch(Access0x1V4Hook hook, PoolId id, bool sellsCurrency0, int24 tick, uint64 index)
+        public
+        view
+        returns (Access0x1CoW.Epoch memory e)
+    {
+        bytes32 slot = keccak256(abi.encode(Access0x1CoW.epochKey(id, sellsCurrency0, tick, index), _field(EPOCHS)));
+        bytes32[] memory w = hook.extsload(_run(slot, 2));
+        // forge-lint: disable-start(unsafe-typecast)
+        e.input = uint128(uint256(w[0]));
+        e.remaining = uint128(uint256(w[0]) >> 128);
+        e.output = uint128(uint256(w[1]));
+        // forge-lint: disable-end(unsafe-typecast)
+    }
+
+    /// @notice What: the bucket of one pool, direction and limit tick: its oldest live epoch, its open epoch, and its
+    ///         unsold total.
+    function bucket(Access0x1V4Hook hook, PoolId id, bool sellsCurrency0, int24 tick)
+        public
+        view
+        returns (Access0x1CoW.Bucket memory b)
+    {
+        bytes32 inPool = keccak256(abi.encode(PoolId.unwrap(id), _field(BUCKETS)));
+        bytes32 inSide = keccak256(abi.encode(sellsCurrency0, inPool));
+        uint256 p = uint256(_word(hook, keccak256(abi.encode(tick, inSide))));
+        // forge-lint: disable-start(unsafe-typecast)
+        b.head = uint64(p);
+        b.tail = uint64(p >> 64);
+        b.live = uint128(p >> 128);
+        // forge-lint: disable-end(unsafe-typecast)
+    }
+
+    /// @notice What: the PoolManager claims the hook holds for waiting orders in `currency`, across all its pools. The
+    ///         hook's claims in a currency are always its pools' idle amounts plus this.
+    function held(Access0x1V4Hook hook, Currency currency) public view returns (uint256) {
+        return uint256(_word(hook, keccak256(abi.encode(Currency.unwrap(currency), _field(HELD)))));
+    }
+
+    /// @notice What: what an order would be paid if its owner took it back now: its unsold part and its proceeds, each
+    ///         its share of its epoch, rounded down (the last one out of an epoch takes the rest).
+    function owedTo(Access0x1V4Hook hook, uint256 orderId) external view returns (uint256 unsold, uint256 proceeds) {
+        Access0x1CoW.Order memory o = order(hook, orderId);
+        if (o.owner == address(0)) return (0, 0);
+        Access0x1CoW.Epoch memory e = epoch(hook, o.poolId, o.sellsCurrency0, o.tick, o.epoch);
+        unsold = uint256(e.remaining) * o.deposit / e.input;
+        proceeds = uint256(e.output) * o.deposit / e.input;
+    }
+
+    function _field(uint256 n) internal pure returns (bytes32) {
+        return bytes32(uint256(Access0x1CoW.BOOK) + n);
+    }
+
+    function _word(Access0x1V4Hook hook, bytes32 slot) internal view returns (bytes32) {
+        bytes32[] memory slots = new bytes32[](1);
+        slots[0] = slot;
+        return hook.extsload(slots)[0];
+    }
+
+    /// @dev `n` consecutive slots from `base`.
+    function _run(bytes32 base, uint256 n) internal pure returns (bytes32[] memory slots) {
+        slots = new bytes32[](n);
+        for (uint256 i; i < n; i++) {
+            slots[i] = bytes32(uint256(base) + i);
+        }
     }
 
     function _livePrice(Access0x1V4Hook hook, PoolId id) internal view returns (uint160 sqrtP) {

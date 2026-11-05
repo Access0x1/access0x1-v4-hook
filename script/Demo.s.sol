@@ -7,6 +7,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -23,7 +24,9 @@ import {DemoFeed} from "./base/DemoFeed.sol";
 /// @notice The whole life of a curated pool on a local anvil node, against a hook deployed by 00_DeployHook: two stand-in
 ///         Chainlink feeds price the pair, a curator opens a pool at their price, an LP deposits, a trader swaps, the
 ///         feeds move and the range follows them, the curator signs a range that anyone submits, the LP withdraws.
-///         Every step is read back.
+///         On the CoW hook (0x2888, used whenever the record has one) a trader's swap also waits, a swap the other way
+///         with no hook data is filled from it at the pool's own price, and the trader takes the order back. Every step
+///         is read back.
 /// @dev Local only: it refuses any node that is not anvil, and it signs with anvil's public development accounts.
 ///      The hook, lens, strategy and price source come from the record 00_DeployHook wrote (the price source owned by
 ///      anvil's first account).
@@ -52,7 +55,7 @@ contract Demo is BaseScript {
         require(vm.contains(client, "anvil"), "Demo runs only against a local anvil node");
 
         Deployment memory d = _load();
-        hook = Access0x1V4Hook(payable(d.hook));
+        hook = Access0x1V4Hook(payable(d.cowHook != address(0) ? d.cowHook : d.hook));
         lens = Access0x1V4Lens(d.lens);
         curatorKey = vm.deriveKey(ANVIL_MNEMONIC, 1);
         lpKey = vm.deriveKey(ANVIL_MNEMONIC, 2);
@@ -63,6 +66,7 @@ contract Demo is BaseScript {
         _open(d.strategy);
         _deposit();
         _trade();
+        if (lens.cow(hook)) _coincidence();
         _chainlinkMoves();
         _intent();
         _withdraw();
@@ -179,6 +183,53 @@ contract Demo is BaseScript {
             );
         }
         _show("3 traded");
+    }
+
+    /// @dev CoW mode: the trader's swap of token0 waits 20 blocks for at least a price a little under the pool's; in the
+    ///      next block the LP swaps token1 for token0 with no hook data, as any router would, and is filled from the
+    ///      waiting order at the pool's own price for half the pool's fee; then the trader takes the order back.
+    function _coincidence() internal {
+        _nextBlock();
+        (, int24 tick,,) = hook.poolManager().getSlot0(id);
+        uint256 orderId = lens.nextOrderId(hook);
+        bytes memory wait = lens.waitData(vm.addr(traderKey), 20, tick - 120);
+        vm.broadcast(traderKey);
+        router.swap(
+            key,
+            SwapParams({zeroForOne: true, amountSpecified: -1e19, sqrtPriceLimitX96: TickMath.MIN_SQRT_PRICE + 1}),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            wait
+        );
+        (uint256 unsold, uint256 proceeds) = lens.owedTo(hook, orderId);
+        console.log("3c a swap waits: order", orderId);
+        console.log("  waiting token0", unsold);
+
+        _nextBlock();
+        vm.startBroadcast(lpKey);
+        t1.approve(address(router), type(uint256).max);
+        BalanceDelta matched = router.swap(
+            key,
+            SwapParams({zeroForOne: false, amountSpecified: -5e18, sqrtPriceLimitX96: TickMath.MAX_SQRT_PRICE - 1}),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
+        vm.stopBroadcast();
+        (unsold, proceeds) = lens.owedTo(hook, orderId);
+        console.log("3d a swap the other way, no hook data, filled from it");
+        console.log("  taker got token0", uint256(int256(matched.amount0())));
+        console.log("  order unsold  ", unsold);
+        console.log("  order proceeds", proceeds);
+
+        _nextBlock();
+        address trader = vm.addr(traderKey);
+        uint256 b0 = t0.balanceOf(trader);
+        uint256 b1 = t1.balanceOf(trader);
+        vm.broadcast(traderKey);
+        hook.order(key, orderId, false);
+        console.log("3e the trader takes the order back");
+        console.log("  got token0    ", t0.balanceOf(trader) - b0);
+        console.log("  got token1    ", t1.balanceOf(trader) - b1);
+        console.log("  still held    ", lens.held(hook, key.currency0), lens.held(hook, key.currency1));
     }
 
     /// @dev The curator signs a range off chain; the trader (any address) submits it and pays the gas.

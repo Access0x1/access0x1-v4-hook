@@ -13,9 +13,9 @@
 #                                                only, when the commit, a clean tree, the sender and its nonce all match a
 #                                                rehearsal of the last hour and check passes again; then reads back,
 #                                                compares every address with the rehearsal's, and verifies
-#   script/deploy.sh <chain> <sender> read       cast calls against the chain: code, permission bits, PoolManager, the price
-#                                                source's owner, sequencer and every feed of the list, the registry; ends in
-#                                                PASS or DIFFERENT
+#   script/deploy.sh <chain> <sender> read       cast calls against the chain: code, permission bits of both hooks (routed
+#                                                0x2880, CoW 0x2888), PoolManager, the price source's owner, sequencer and
+#                                                every feed of the list, the registry; ends in PASS or DIFFERENT
 #   script/deploy.sh <chain> <sender> verify     every contract the deploy created, verified on Sourcify and on Etherscan
 #                                                (where Etherscan lists the chain) from the commit the record names, then
 #                                                each one asked of both; ends in VERIFIED or NOT ALL VERIFIED
@@ -32,6 +32,8 @@
 # (keyless public endpoints). <sender> is the keystore's address: `cast wallet address --account deployer` prints it.
 # The price source is born pricing the chain's list and the registry born listing the strategy, both the owner's from
 # the first block; then 01 to 05 run the pool's life, each with the same --account (script/pool-life.sh on a testnet).
+# The deploy makes the hook twice, one per mode, sharing the price source, registry, lens, strategy and the libraries:
+# `hook` (routed, 0x2880) and `cowHook` (CoW, 0x2888) in the record. The rehearsal runs the pool's life on each.
 # Nothing else is read from the environment, and no key appears in a file or a command line.
 set -euo pipefail
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -147,8 +149,8 @@ receipts_ok() { # <record> <rpc>
 read_back() {
   local rpc=$1 record=$2 ok=1
   [ -f "$record" ] || { echo "NOT YET: no record at $record"; return 1; }
-  local hook pm lens price strategy registry owner list want i n t f e have
-  hook=$(field hook "$record") pm=$(field poolManager "$record") lens=$(field lens "$record")
+  local hook cow pm lens price strategy registry owner list want i n t f e have
+  hook=$(field hook "$record") cow=$(field cowHook "$record") pm=$(field poolManager "$record") lens=$(field lens "$record")
   price=$(field price "$record") strategy=$(field strategy "$record") registry=$(field registry "$record")
   owner=$(field owner "$record")
   [ -n "$owner" ] || owner=$SENDER   # a record from before the owner was recorded: the sender was the owner
@@ -161,6 +163,13 @@ read_back() {
   [ -z "$(cfg_address pool_manager)" ] || check "the PoolManager is config.toml's" "$(sum "$pm")" "$(sum "$(cfg_address pool_manager)")"
   check "hook.poolManager()" "$(cast call "$hook" 'poolManager()(address)' --rpc-url "$rpc")" "$(sum "$pm")"
   check "hook.referencePrice()" "$(cast call "$hook" 'referencePrice()(address)' --rpc-url "$rpc")" "$(sum "$price")"
+  if [ -n "$cow" ] && [ "$cow" != "$ZERO" ]; then
+    [ "$(cast code "$cow" --rpc-url "$rpc")" != 0x ] && echo "  ok   code at cowHook $cow" || { echo "  FAIL no code at cowHook $cow"; ok=0; }
+    check "permission bits of $cow" "$(printf '%x' $(( 0x${cow: -4} & 0x3fff )))" 2888
+    check "cowHook.poolManager()" "$(cast call "$cow" 'poolManager()(address)' --rpc-url "$rpc")" "$(sum "$pm")"
+    check "cowHook.referencePrice()" "$(cast call "$cow" 'referencePrice()(address)' --rpc-url "$rpc")" "$(sum "$price")"
+  elif [ $MAINNET = 1 ]; then echo "  FAIL the record names no CoW hook"; ok=0
+  else echo "  --   no CoW hook in this record (deployed before CoW mode)"; fi
   check "price.owner()" "$(cast call "$price" 'owner()(address)' --rpc-url "$rpc")" "$owner"
   [ $MAINNET = 0 ] || safe_owner "$rpc" "$owner" || ok=0
   # A chain with no Chainlink list (Robinhood testnet has no Data Feeds at all) gets a price source with no feeds:
@@ -188,7 +197,7 @@ read_back() {
     check "registry.isListed(strategy)" "$(cast call "$registry" 'isListed(address)(bool)' "$strategy" --rpc-url "$rpc")" true
   elif [ $MAINNET = 1 ]; then echo "  FAIL the record names no registry"; ok=0
   else echo "  --   no registry in this record (deployed before registries were)"; fi
-  [ $ok = 1 ] && echo "PASS: Access0x1V4Hook is live on chain $CHAIN at $hook" || { echo "DIFFERENT: paste this output"; return 1; }
+  [ $ok = 1 ] && echo "PASS: Access0x1V4Hook is live on chain $CHAIN at $hook${cow:+ (routed) and $cow (CoW)}" || { echo "DIFFERENT: paste this output"; return 1; }
 }
 
 # Fork only: a balance written straight into a token's storage. The balance mapping's slot is found by trying each slot
@@ -226,12 +235,19 @@ life() { # <fork rpc>
     [ -n "$tok" ] || { echo "STOP: $sym is not in feeds/$CHAIN.json" >&2; exit 1; }
     deal "$fork" "$tok" "$SENDER" "$(cast parse-units 50000 "$(cast call "$tok" 'decimals()(uint8)' --rpc-url "$fork")")"
   done
-  for s in $LIFE; do
-    out=$(forge script "script/$s.s.sol" --rpc-url "$fork" --sender "$SENDER" --unlocked --broadcast --slow \
-      --gas-estimate-multiplier $MULT 2>&1) || { echo "$out" | tail -15; echo "STOP: the pool's life failed at $s on the fork" >&2; exit 1; }
-    receipts_ok "broadcast/rehearsal/$s.s.sol/$CHAIN/run-latest.json" "$fork" >/dev/null
-    echo "  $s: $(grep -E 'opened pool|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity' <<<"$out" \
-      | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')"
+  local mode sig
+  # The same life on each hook: 01 opens the pair on it and records which, and 02 to 05 follow the record.
+  for mode in routed cow; do
+    [ $mode = routed ] || [ -n "$(field cowHook "deployments/anvil-$CHAIN.json")" ] || continue
+    echo "  on the $mode hook:"
+    for s in $LIFE; do
+      sig=(); [ "$s" != 01_OpenPoolAndDeposit ] || sig=(--sig 'open(bool)' "$([ $mode = cow ] && echo true || echo false)")
+      out=$(forge script "script/$s.s.sol" ${sig[@]+"${sig[@]}"} --rpc-url "$fork" --sender "$SENDER" --unlocked --broadcast --slow \
+        --gas-estimate-multiplier $MULT 2>&1) || { echo "$out" | tail -15; echo "STOP: the pool's life failed at $s on the $mode hook on the fork" >&2; exit 1; }
+      receipts_ok "broadcast/rehearsal/$s.s.sol/$CHAIN/run-latest.json" "$fork" >/dev/null
+      echo "    $s: $(grep -E 'opened pool|on hook|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity' <<<"$out" \
+        | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')"
+    done
   done
 }
 
@@ -302,7 +318,7 @@ case "$MODE" in
     echo "fork: $(( $(cast nonce "$SENDER" --rpc-url "$FORK") - before )) transactions, all status 1, gasUsed $used in all"
     ANVIL_REC=deployments/anvil-$CHAIN.json
     read_back "$FORK" "$ANVIL_REC"
-    made=$(for k in hook price registry lens strategy; do echo "$k $(field $k "$ANVIL_REC")"; done)
+    made=$(for k in hook cowHook price registry lens strategy; do echo "$k $(field $k "$ANVIL_REC")"; done)
     life "$FORK"
     if [ $clean = 1 ] && [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ]; then
       { echo "commit $head"; echo "sender $(sum "$SENDER")"; echo "nonce $before"; echo "block $block"; echo "time $(date +%s)"
@@ -336,7 +352,7 @@ case "$MODE" in
     fi
     bash "$self" "$CHAIN_NAME" "$SENDER" check || { echo "STOP: check does not pass today"; exit 1; }
     echo "Deploying Access0x1V4Hook on chain $CHAIN from $SENDER (nonce $nonce) with the keystore '$ACCOUNT'${tag:+, version $tag}."
-    echo "The rehearsal created:"; awk '$1 ~ /^(hook|price|registry|lens|strategy)$/ {print "  " $1 " " $2}' "$STAMP"
+    echo "The rehearsal created:"; awk '$1 ~ /^(hook|cowHook|price|registry|lens|strategy)$/ {print "  " $1 " " $2}' "$STAMP"
     printf 'Type "%s" to sign: ' "$word"; read -r typed; [ "$typed" = "$word" ] || { echo "not sent"; exit 1; }
     forge script "$SCRIPT" --rpc-url "$RPC" --sender "$SENDER" --account "$ACCOUNT" --broadcast --slow \
       --gas-estimate-multiplier $MULT \
@@ -347,7 +363,7 @@ case "$MODE" in
     while read -r k want; do
       have=$(field "$k" "deployments/$CHAIN.json")
       if [ "$(sum "$have")" = "$(sum "$want")" ]; then echo "  ok   $k $have, as rehearsed"; else echo "  DIFFERENT $k: $have, rehearsed $want"; same=0; fi
-    done < <(awk '$1 ~ /^(hook|price|registry|lens|strategy)$/' "$STAMP")
+    done < <(awk '$1 ~ /^(hook|cowHook|price|registry|lens|strategy)$/' "$STAMP")
     [ $same = 1 ] || echo "DIFFERENT from the rehearsal: paste this output"
     rm -f "$STAMP"
     bash "$self" "$CHAIN_NAME" "$SENDER" verify
@@ -361,10 +377,12 @@ case "$MODE" in
     read_back "$RPC" "deployments/$CHAIN.json" >/dev/null || { echo "STOP: read does not PASS; deploy first"; exit 1; }
     [ -f "$DEP" ] || { echo "STOP: no record of what the deploy created at $DEP"; exit 1; }
     [ $ETHERSCAN = 0 ] || etherscan_key
-    hook=$(field hook "deployments/$CHAIN.json")
-    # Everything to verify: the contracts the deploy created (the libraries first), then the hook, which went out
-    # through the CREATE2 deployer and is in no creation list.
-    targets=$( { jq -r '.contracts[] | select(.name != "Access0x1V4Hook") | "\(.name) \(.address)"' "$DEP"; echo "Access0x1V4Hook $hook"; } )
+    hook=$(field hook "deployments/$CHAIN.json") cow=$(field cowHook "deployments/$CHAIN.json")
+    [ "$cow" != "$ZERO" ] || cow=
+    # Everything to verify: the contracts the deploy created (the libraries first), then the hooks, which went out
+    # through the CREATE2 deployer and are in no creation list.
+    targets=$( { jq -r '.contracts[] | select(.name != "Access0x1V4Hook") | "\(.name) \(.address)"' "$DEP"
+                 echo "Access0x1V4Hook $hook"; [ -z "$cow" ] || echo "Access0x1V4Hook $cow"; } )
     commit=$(jq -r '.commit // empty' "$DEP")
     root=. submit=1
     if [ -z "$commit" ]; then
@@ -381,12 +399,19 @@ case "$MODE" in
       libs=()
       while read -r l; do [ -n "$l" ] && libs+=(--libraries "$l"); done < <(jq -r '.libraries[]?' "$DEP")
       verifiers=sourcify; [ $ETHERSCAN = 0 ] || verifiers="sourcify etherscan"
-      args=$(cast abi-encode 'f(address,address)' "$(field poolManager "deployments/$CHAIN.json")" "$(field price "deployments/$CHAIN.json")")
+      pm=$(field poolManager "deployments/$CHAIN.json") pr=$(field price "deployments/$CHAIN.json")
+      # The constructor's arguments, the mode last; a record from before CoW mode was built with the two-argument one.
+      if [ -n "$cow" ]; then
+        args=$(cast abi-encode 'f(address,address,bool)' "$pm" "$pr" false)
+        cow_args=$(cast abi-encode 'f(address,address,bool)' "$pm" "$pr" true)
+      else args=$(cast abi-encode 'f(address,address)' "$pm" "$pr"); fi
       for v in $verifiers; do
         while read -r name addr; do
           path=$(cd "$root" && { grep -rl "^\(contract\|library\) $name\b" src || true; } | head -1)
           [ -n "$path" ] || { echo "  skip $name $addr (not in src)"; continue; }
-          if [ "$name" = Access0x1V4Hook ]; then how=(--constructor-args "$args"); else how=(--guess-constructor-args --rpc-url "$RPC"); fi
+          if [ "$name" != Access0x1V4Hook ]; then how=(--guess-constructor-args --rpc-url "$RPC")
+          elif [ -n "$cow" ] && [ "$(sum "$addr")" = "$(sum "$cow")" ]; then how=(--constructor-args "$cow_args")
+          else how=(--constructor-args "$args"); fi
           # forge asks the verifier first and skips a contract it already holds.
           if out=$(cd "$root" && forge verify-contract "$addr" "$path:$name" --chain "$CHAIN" --verifier "$v" \
               "${how[@]}" ${libs[@]+"${libs[@]}"} --watch 2>&1 </dev/null); then

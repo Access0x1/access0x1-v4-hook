@@ -21,7 +21,9 @@ import {DemoFeed} from "./base/DemoFeed.sol";
 /// @dev On a real chain the pair is the one config.toml names for the chain (ETH and USDC: native ether, never
 ///      WETH), or two other symbols through `--sig 'openPair(string,string)' LINK USDC`, registered by the deploy, and
 ///      the deposit is a tenth of the sender's balance of each (ETH less a gas reserve, sent with the call). On anvil, which has no Chainlink feeds of its own, it makes two test tokens priced by stand-in feeds at
-///      $2,000 each. The pair is written to the deployment record for 02, 03 and 04.
+///      $2,000 each. The pair, and the hook it was opened on, are written to the deployment record for 02, 03, 04 and 05.
+///      The pool opens on the routed hook (0x2880); `--sig 'open(bool)' true`, or `openPair(string,string,bool)` with
+///      true, opens it on the CoW hook (0x2888) instead, where swaps may wait and are matched against each other.
 contract OpenPoolAndDepositScript is BaseScript {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for *;
@@ -29,17 +31,29 @@ contract OpenPoolAndDepositScript is BaseScript {
     /// @dev The pair this chain's section of config.toml names (ETH/USDC on the testnets). A plain anvil has neither a
     ///      section nor a token list: openPair makes its own test pair there and the symbols are not read.
     function run() external {
+        open(false);
+    }
+
+    /// @param cow true to open the pair on the CoW hook, false on the routed one. (forge refuses a second `run`.)
+    function open(bool cow) public {
         if (_isAnvil() && !_listed()) {
-            openPair("", "");
+            openPair("", "", cow);
         } else {
             (string memory a, string memory b) = _pairSymbols();
-            openPair(a, b);
+            openPair(a, b, cow);
         }
     }
 
+    function openPair(string memory symbolA, string memory symbolB) external {
+        openPair(symbolA, symbolB, false);
+    }
+
     /// @param symbolA, symbolB two symbols from feeds/<chainId>.json; ignored on a plain anvil with no list.
-    function openPair(string memory symbolA, string memory symbolB) public {
+    /// @param cow true to open the pair on the CoW hook (the record must name one), false on the routed one.
+    function openPair(string memory symbolA, string memory symbolB, bool cow) public {
         Deployment memory d = _load();
+        d.poolHook = cow ? d.cowHook : d.hook;
+        require(d.poolHook != address(0), "the record names no CoW hook: deploy with this version of 00_DeployHook");
         uint32 maxAge;
         if (_isAnvil() && !_listed()) {
             (d.token0, d.token1) = _testPair(ChainlinkReferencePrice(d.price));
@@ -49,7 +63,7 @@ contract OpenPoolAndDepositScript is BaseScript {
         }
         _save(d);
         PoolKey memory key = _key(d);
-        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.hook));
+        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.poolHook));
 
         _priced(ChainlinkReferencePrice(d.price), d.token0, d.token1);
 
@@ -74,6 +88,7 @@ contract OpenPoolAndDepositScript is BaseScript {
             vm.broadcast();
             hook.openPool(key, r, b);
             console.log("opened pool   ", vm.toString(PoolId.unwrap(key.toId())));
+            console.log("on hook       ", d.poolHook, cow ? "CoW mode, 0x2888" : "routed, 0x2880");
         }
 
         uint256 a0 = _spendable(d.token0, msg.sender) / 10;
@@ -81,8 +96,8 @@ contract OpenPoolAndDepositScript is BaseScript {
         require(a0 > 0 && a1 > 0, "hold some of both tokens on this chain first");
         uint256 shares = _sharesFor(d, key, a0, a1);
         vm.startBroadcast();
-        _approve(d.token0, d.hook);
-        _approve(d.token1, d.hook);
+        _approve(d.token0, d.poolHook);
+        _approve(d.token1, d.poolHook);
         // Native ETH (always token0: the zero address sorts first) goes with the call; the hook refunds what it does
         // not use.
         (uint256 in0, uint256 in1) = hook.deposit{value: d.token0 == address(0) ? a0 : 0}(key, shares, a0, a1);

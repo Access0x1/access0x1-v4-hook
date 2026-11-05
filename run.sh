@@ -4,7 +4,7 @@
 #
 #   ./run.sh test                 install the pinned libraries if missing, build, run the offline suite (no network)
 #   ./run.sh fork                 the fork suite: real Chainlink feeds, the official PoolManager and router, Unichain Sepolia
-#   ./run.sh anvil                a plain local chain: deploy v4 itself, then scripts 00 to 04, the v4-template way
+#   ./run.sh anvil                a plain local chain: deploy v4 itself, then scripts 00 to 04 on each hook mode, the v4-template way
 #   ./run.sh demo                 fork Unichain Sepolia locally, deploy at the real PoolManager, run a pool's whole life
 #   ./run.sh container test       the offline suite inside a container with no network and no access to your files
 #   ./run.sh container fork|demo  the same inside a container (network on, for the public endpoint only)
@@ -67,13 +67,22 @@ plain_anvil() {
   step 03_Swap.s.sol
   step 03_Swap.s.sol --sig 'swap(bool)' false
   step 04_Withdraw.s.sol --sig 'sell(uint256)' 10000
+  # The same pair on the CoW hook: 01 records it, and 02 to 04 follow the record.
+  step 01_OpenPoolAndDeposit.s.sol --sig 'open(bool)' true
+  step 02_Deposit.s.sol
+  step 03_Swap.s.sol
+  step 03_Swap.s.sol --sig 'swap(bool)' false
+  step 04_Withdraw.s.sol --sig 'sell(uint256)' 10000
   # Read back from the chain, not from the scripts' own logs.
-  local hook pm
+  local hook cow pm
   hook="$(sed -n 's/.*"hook": *"\(0x[0-9a-fA-F]\{40\}\)".*/\1/p' deployments/anvil-31337.json)"
+  cow="$(sed -n 's/.*"cowHook": *"\(0x[0-9a-fA-F]\{40\}\)".*/\1/p' deployments/anvil-31337.json)"
   pm="$(sed -n 's/.*"poolManager": *"\(0x[0-9a-fA-F]\{40\}\)".*/\1/p' deployments/anvil-31337.json)"
   [ "$(printf '%x' $(( 0x${hook: -4} & 0x3fff )))" = 2880 ] || { echo "FAIL: $hook does not carry 0x2880" >&2; exit 1; }
+  [ "$(printf '%x' $(( 0x${cow: -4} & 0x3fff )))" = 2888 ] || { echo "FAIL: $cow does not carry 0x2888" >&2; exit 1; }
   [ "$(cast call "$hook" 'poolManager()(address)' --rpc-url "$RPC")" = "$pm" ] || { echo "FAIL: hook bound elsewhere" >&2; exit 1; }
-  echo "PASS: hook $hook carries 0x2880 and is bound to PoolManager $pm"
+  [ "$(cast call "$cow" 'poolManager()(address)' --rpc-url "$RPC")" = "$pm" ] || { echo "FAIL: CoW hook bound elsewhere" >&2; exit 1; }
+  echo "PASS: hook $hook carries 0x2880, CoW hook $cow carries 0x2888, both bound to PoolManager $pm"
 }
 
 demo() {

@@ -155,7 +155,7 @@ contract Access0x1V4HookTest is HookTestBase {
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
     function _initcode() internal view returns (bytes memory) {
-        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
+        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, false));
     }
 
     function _key(uint24 fee) internal view returns (PoolKey memory) {
@@ -580,7 +580,7 @@ contract Access0x1V4HookTest is HookTestBase {
 
     function test_hookNeedsAPriceSource() public {
         vm.expectRevert(Access0x1V4Hook.NoPrice.selector);
-        new Access0x1V4Hook(manager, IReferencePrice(address(0)));
+        new Access0x1V4Hook(manager, IReferencePrice(address(0)), false);
     }
 
     /// @notice A pool opens at Chainlink's price, never at one the curator picks.

@@ -41,7 +41,8 @@ abstract contract BaseScript is Script, Config {
     /// @dev Tokens per addTokens transaction; each one costs two external reads and a storage write.
     uint256 internal constant BATCH = 25;
 
-    /// @notice What 00_DeployHook deployed, and the pair 01_OpenPoolAndDeposit opened.
+    /// @notice What 00_DeployHook deployed (both modes of the hook), and the pair 01_OpenPoolAndDeposit opened and on
+    ///         which of the two.
     struct Deployment {
         address poolManager;
         address swapRouter;
@@ -53,6 +54,8 @@ abstract contract BaseScript is Script, Config {
         address token1;
         address registry; // the strategy registry (0 in a record written before registries were deployed)
         address owner; // who owns the price source and holds the registry
+        address cowHook; // the hook in CoW mode, 0x2888 (0 in a record written before CoW mode); `hook` is the routed one
+        address poolHook; // the hook the recorded pair was opened on (01 sets it): `hook` in a record written before
     }
 
     /// @notice Whether the node is anvil (a local chain or a fork), asked of the node itself.
@@ -84,6 +87,9 @@ abstract contract BaseScript is Script, Config {
         // A record written before registries were deployed (the 1301 deploy of 2026-11-05) has neither key.
         if (vm.keyExistsJson(j, ".registry")) d.registry = vm.parseJsonAddress(j, ".registry");
         if (vm.keyExistsJson(j, ".owner")) d.owner = vm.parseJsonAddress(j, ".owner");
+        // A record written before CoW mode has one hook, the routed one, and its pair was opened on it.
+        if (vm.keyExistsJson(j, ".cowHook")) d.cowHook = vm.parseJsonAddress(j, ".cowHook");
+        d.poolHook = vm.keyExistsJson(j, ".poolHook") ? vm.parseJsonAddress(j, ".poolHook") : d.hook;
     }
 
     /// @dev A dry run (no --broadcast) writes nothing: only what was really sent may become a chain's record.
@@ -102,6 +108,8 @@ abstract contract BaseScript is Script, Config {
         vm.serializeAddress(k, "token0", d.token0);
         vm.serializeAddress(k, "registry", d.registry);
         vm.serializeAddress(k, "owner", d.owner);
+        vm.serializeAddress(k, "cowHook", d.cowHook);
+        vm.serializeAddress(k, "poolHook", d.poolHook);
         string memory j = vm.serializeAddress(k, "token1", d.token1);
         vm.writeJson(j, _recordPath());
     }
@@ -264,7 +272,7 @@ abstract contract BaseScript is Script, Config {
             currency1: Currency.wrap(d.token1),
             fee: FEE,
             tickSpacing: TICK_SPACING,
-            hooks: IHooks(d.hook)
+            hooks: IHooks(d.poolHook)
         });
     }
 
@@ -277,7 +285,7 @@ abstract contract BaseScript is Script, Config {
         view
         returns (uint256 shares)
     {
-        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.hook));
+        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.poolHook));
         Access0x1V4Lens lens = Access0x1V4Lens(d.lens);
         PoolId id = key.toId();
         Access0x1V4Hook.State memory s = lens.state(hook, id);

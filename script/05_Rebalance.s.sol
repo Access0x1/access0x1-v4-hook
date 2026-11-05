@@ -50,7 +50,7 @@ contract RebalanceScript is BaseScript {
         Deployment memory d = _load();
         p.key = _key(d);
         p.id = p.key.toId();
-        p.hook = Access0x1V4Hook(payable(d.hook));
+        p.hook = Access0x1V4Hook(payable(d.poolHook));
         p.lens = Access0x1V4Lens(d.lens);
         require(
             p.lens.rules(p.hook, p.id).curator == msg.sender,
