@@ -215,7 +215,7 @@ deal() { # <fork rpc> <token> <holder> <amount>
     old=$(cast storage "$t" "$key" --rpc-url "$rpc")
     cast rpc anvil_setStorageAt "$t" "$key" "$want" --rpc-url "$rpc" >/dev/null
     if [ "$(cast call "$t" 'balanceOf(address)(uint256)' "$who" --rpc-url "$rpc" | cut -d' ' -f1)" = "$amt" ]; then
-      echo "  fork only: the sender holds $amt of $t (balance slot $slot)"; return 0
+      echo "  fork only: $who holds $amt of $t (balance slot $slot)"; return 0
     fi
     cast rpc anvil_setStorageAt "$t" "$key" "$old" --rpc-url "$rpc" >/dev/null
   done
@@ -228,42 +228,95 @@ deal() { # <fork rpc> <token> <holder> <amount>
 # Each hook's life starts from the same snapshot of the fork, taken after that funding: 05 leaves the approver's code
 # at the curator's address, the sender here, and a contract with no receive() refuses the next life's ETH refund
 # (measured 2026-11-05: EthRefundFailed in the CoW hook's 01 after the routed hook's 05). Live, the sender has no code.
+#
+# A chain whose config.toml names a `curator` (the Treasury Safe, on the mainnet) lives the Safe's life instead, the
+# one it will live: the Safe opens the pool (SafeCurator rehearseOpen: as many owners as its threshold approve the
+# hash on the fork, impersonated, and the sender executes, as an owner will), an LP that is nobody's (an address made
+# from a hash, no key) deposits by 01, deposits again, swaps and sells half, and the Safe signs the next range in place
+# of 05 (SafeCurator rehearseIntent, answered by the Safe's own fallback handler under ERC-1271). Before the pool opens
+# and after every step, SafeCurator custody: the hook holds every coin of the pool, as its range and its claims in the
+# PoolManager, and the Safe's coins are the ones it had before the pool opened. The sender is never an LP there.
+FORK_LP_SEED="access0x1-v4-hook fork-only LP"
 life() { # <fork rpc>
-  local fork=$1 pair sym tok s out
+  local fork=$1 pair sym tok s out curator who
   pair=$(cfg_pair)
   if [ -z "$pair" ] || [ ! -f "feeds/$CHAIN.json" ] || [ -z "$(cfg_address swap_router)" ]; then
     echo "no pool's life on chain $CHAIN: config.toml names no pair or swap router, or there is no feed list"; return 0
   fi
   echo "the pool's life, $pair:"
-  cast rpc anvil_setBalance "$SENDER" 0x8ac7230489e80000 --rpc-url "$fork" >/dev/null
-  echo "  fork only: the sender holds 10 ETH"
+  curator=$(cfg_address curator) who=$SENDER
+  if [ -n "$curator" ]; then
+    [ "$(cast code "$curator" --rpc-url "$fork")" != 0x ] || { echo "STOP: the curator $curator has no code: not a Safe" >&2; exit 1; }
+    who=$(sum "0x$(cast keccak "$FORK_LP_SEED" | cut -c27-)")
+    [ "$(cast code "$who" --rpc-url "$fork")" = 0x ] || { echo "STOP: the fork-only LP $who has code" >&2; exit 1; }
+    cast rpc anvil_impersonateAccount "$who" --rpc-url "$fork" >/dev/null
+    echo "  the curator is $curator (config.toml): the Safe opens the pool and signs its range"
+    echo "  fork only: the LP is $who, an address made from a hash, no key; the sender is never an LP"
+  fi
+  cast rpc anvil_setBalance "$who" 0x8ac7230489e80000 --rpc-url "$fork" >/dev/null
+  echo "  fork only: $who holds 10 ETH"
   for sym in $pair; do
     [ "$sym" = ETH ] && continue
     tok=$(jq -r --arg s "$sym" '.tokens[] | select(.symbol == $s) | .token' "feeds/$CHAIN.json")
     [ -n "$tok" ] || { echo "STOP: $sym is not in feeds/$CHAIN.json" >&2; exit 1; }
-    deal "$fork" "$tok" "$SENDER" "$(cast parse-units 50000 "$(cast call "$tok" 'decimals()(uint8)' --rpc-url "$fork")")"
+    deal "$fork" "$tok" "$who" "$(cast parse-units 50000 "$(cast call "$tok" 'decimals()(uint8)' --rpc-url "$fork")")"
   done
-  local mode sig rec snap
+  local mode cow snap steps base now
   snap=$(cast rpc evm_snapshot --rpc-url "$fork" | tr -d '"')
-  # The same life on each hook: 01 opens the pair on it and records which, and 02 to 05 follow the record.
+  # The same life on each hook: 01 (or the Safe) opens the pair on it and records which, and the rest follow the record.
   for mode in routed cow; do
     [ $mode = routed ] || [ -n "$(field cowHook "deployments/anvil-$CHAIN.json")" ] || continue
+    cow=$([ $mode = cow ] && echo true || echo false)
     if [ $mode != routed ]; then
       [ "$(cast rpc evm_revert "$snap" --rpc-url "$fork")" = true ] || { echo "STOP: the fork did not go back to its snapshot" >&2; exit 1; }
-      [ "$(cast code "$SENDER" --rpc-url "$fork")" = 0x ] || { echo "STOP: the sender has code on the fork" >&2; exit 1; }
+      [ "$(cast code "$who" --rpc-url "$fork")" = 0x ] || { echo "STOP: $who has code on the fork" >&2; exit 1; }
     fi
     echo "  on the $mode hook:"
-    for s in $LIFE; do
-      sig=(); [ "$s" != 01_OpenPoolAndDeposit ] || sig=(--sig 'open(bool)' "$([ $mode = cow ] && echo true || echo false)")
-      # forge files a run under its function's name: run-latest.json for run(), open-latest.json for open(bool).
-      rec=run; [ ${#sig[@]} = 0 ] || rec=${sig[1]%%(*}
-      out=$(forge script "script/$s.s.sol" ${sig[@]+"${sig[@]}"} --rpc-url "$fork" --sender "$SENDER" --unlocked --broadcast --slow \
-        --gas-estimate-multiplier $MULT 2>&1) || { echo "$out" | tail -15; echo "STOP: the pool's life failed at $s on the $mode hook on the fork" >&2; exit 1; }
-      receipts_ok "broadcast/rehearsal/$s.s.sol/$CHAIN/$rec-latest.json" "$fork" >/dev/null
-      echo "    $s: $(grep -E 'opened pool|on hook|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity' <<<"$out" \
-        | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')"
+    if [ -n "$curator" ]; then
+      steps="SafeCurator:rehearseOpen 01_OpenPoolAndDeposit 02_Deposit 03_Swap 04_Withdraw SafeCurator:rehearseIntent"
+      base=$(custody "$fork" "$cow") || exit 1
+      echo "    before: $base"
+    else
+      steps=$LIFE
+    fi
+    for s in $steps; do
+      life_step "$fork" "$s" "$cow" "$who" "$mode"
+      if [ -n "$curator" ]; then
+        now=$(custody "$fork" "$cow") || { echo "STOP: custody failed after $s on the $mode hook" >&2; exit 1; }
+        [ "$now" = "$base" ] || { echo "STOP: the Safe's coins moved at $s on the $mode hook: $base, then $now" >&2; exit 1; }
+      fi
     done
+    [ -z "$curator" ] || echo "    custody: after every step the hook held every coin and the Safe's coins were unchanged ($base)"
   done
+}
+
+# One step of the life. <step> is a script of the life (run, or open(bool) for 01) or SafeCurator:<function>(bool).
+# The Safe's steps are sent by the sender (an owner, live); every other step by <who>, the LP.
+life_step() { # <fork rpc> <step> <cow> <who> <mode>
+  local fork=$1 s=$2 cow=$3 who=$4 mode=$5 file from rec out
+  local sig=()
+  case "$s" in
+    SafeCurator:*) file=SafeCurator from=$SENDER rec=${s#SafeCurator:}; sig=(--sig "$rec(bool)" "$cow") ;;
+    01_OpenPoolAndDeposit) file=$s from=$who rec=open; sig=(--sig 'open(bool)' "$cow") ;;
+    *) file=$s from=$who rec=run ;;
+  esac
+  # forge files a run under its function's name: run-latest.json for run(), open-latest.json for open(bool).
+  out=$(forge script "script/$file.s.sol" ${sig[@]+"${sig[@]}"} --rpc-url "$fork" --sender "$from" --unlocked --broadcast --slow \
+    --gas-estimate-multiplier $MULT 2>&1) || { echo "$out" | tail -15; echo "STOP: the pool's life failed at $s on the $mode hook on the fork" >&2; exit 1; }
+  receipts_ok "broadcast/rehearsal/$file.s.sol/$CHAIN/$rec-latest.json" "$fork" >/dev/null
+  echo "    $s: $(grep -E 'opened pool|on hook|curator  |safe nonce|owners approved|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity' <<<"$out" \
+    | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')"
+}
+
+# Read only: SafeCurator custody on the fork; prints its line on the Safe's coins of the pair. --sender is needed:
+# without it the read reverted at its first CREATE (the config reader) on a Unichain mainnet fork, and passed with
+# the funded sender (measured 2026-11-05).
+custody() { # <fork rpc> <cow>
+  local out
+  out=$(forge script script/SafeCurator.s.sol --sig 'custody(bool)' "$2" --rpc-url "$1" --sender "$SENDER" 2>&1) \
+    || { echo "$out" | tail -8 >&2; echo "STOP: SafeCurator custody refused" >&2; return 1; }
+  grep -q 'custody ok' <<<"$out" || { echo "$out" | tail -8 >&2; return 1; }
+  grep -E 'safe coins' <<<"$out" | sed 's/^ *//; s/  */ /g'
 }
 
 case "$MODE" in
@@ -313,7 +366,11 @@ case "$MODE" in
     FORK=http://127.0.0.1:$FORK_PORT
     # forge files a fork run under the live chain id: every rehearsal record goes to broadcast/rehearsal and
     # cache/rehearsal instead, never to the folders a live run (and its --resume) reads.
-    export FOUNDRY_BROADCAST=broadcast/rehearsal FOUNDRY_CACHE_PATH=cache/rehearsal
+    # A fork keeps the live chain's id, and forge caches RPC state by chain id and block number (~/.foundry/cache/rpc),
+    # for the local fork too: a second run at a block number the fork reached before, after evm_revert, read an owner's
+    # balance from that cache, not the fork (measured 2026-11-05: a Safe owner's approval failed, "Insufficient funds"). No
+    # fork run reads or writes that cache.
+    export FOUNDRY_BROADCAST=broadcast/rehearsal FOUNDRY_CACHE_PATH=cache/rehearsal FOUNDRY_NO_STORAGE_CACHING=true
     mkdir -p cache/rehearsal; rm -f "$STAMP"
     anvil --fork-url "$RPC" --port "$FORK_PORT" --silent & PID=$!
     trap 'kill $PID 2>/dev/null; rm -rf broadcast/rehearsal/*/'"$CHAIN"' cache/rehearsal/*.s.sol/'"$CHAIN"' deployments/anvil-'"$CHAIN"'.json' EXIT

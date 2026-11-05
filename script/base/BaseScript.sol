@@ -16,6 +16,7 @@ import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmo
 import {IUniswapV4Router04} from "hookmate/interfaces/router/IUniswapV4Router04.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
+import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
 
@@ -254,6 +255,78 @@ abstract contract BaseScript is Script, Config {
             }
             price.addTokens(t, f, e);
         }
+    }
+
+    // ── the kit's pool: its rules, its bounds, its pair ──────────────────────────────────────
+
+    /// @notice The rules every pool of this kit opens with, for `curator` (the sender on a testnet, the Safe that
+    ///         config.toml names as `curator` on a mainnet): a range move of at least 60 ticks, 10% of the gain above
+    ///         the high-water mark vesting over 7 days, and a capacity that does not bind.
+    function _kitRules(address curator) internal pure returns (Access0x1V4Hook.Rules memory r) {
+        r.curator = curator;
+        r.minMove = 60;
+        r.feeBps = 1000; // 10% of gains above the high-water mark
+        r.vestPeriod = 7 days;
+        r.capStart = type(uint128).max / 4;
+        r.capMax = type(uint128).max / 2;
+    }
+
+    /// @notice Where the range may go: each side 600 to 6000 ticks wide, at most 300 off centre, on the deploy's
+    ///         strategy. The registry is the deploy's (none in a record from before registries): if its owner ever
+    ///         removes the strategy, the pool goes close-only, with withdraw and migrate open.
+    function _kitBounds(Deployment memory d, uint32 maxAge) internal pure returns (Access0x1Compass.Bounds memory b) {
+        b.strategy = d.strategy;
+        b.registry = d.registry;
+        b.wMin = 600;
+        b.wMax = 6000;
+        b.oMax = 300;
+        b.maxAge = maxAge;
+    }
+
+    /// @notice The pool's curator on this chain: config.toml's `curator` (the Safe, on a mainnet), or none (0), when
+    ///         the sender of 01 opens and curates the pool itself (the testnets).
+    function _chainCurator() internal returns (address) {
+        return _chainAddress("curator");
+    }
+
+    /// @dev Two listed tokens, sorted, and a maxAge an hour above the slower feed's heartbeat.
+    function _listedPair(string memory symbolA, string memory symbolB)
+        internal
+        view
+        returns (address t0, address t1, uint32 maxAge)
+    {
+        string memory j = vm.readFile(_listPath());
+        (address a, uint256 ha) = _find(j, symbolA);
+        (address b, uint256 hb) = _find(j, symbolB);
+        (t0, t1) = a < b ? (a, b) : (b, a);
+        maxAge = uint32((ha > hb ? ha : hb) + 1 hours);
+    }
+
+    /// @dev "ETH" is native ether (the zero address), timed by the chain's ETH/USD feed; any other symbol is a listed
+    ///      token. Walked by index: forge's JSON readers refuse a `[*]` path that matches more than one value.
+    function _find(string memory j, string memory symbol) internal view returns (address token, uint256 heartbeat) {
+        bool native = keccak256(bytes(symbol)) == keccak256("ETH");
+        address ethUsd = native ? vm.parseJsonAddress(j, ".ethUsd") : address(0);
+        for (uint256 i;; i++) {
+            string memory path = string.concat(".tokens[", vm.toString(i), "]");
+            if (!vm.keyExistsJson(j, path)) break;
+            bool hit = native
+                ? vm.parseJsonAddress(j, string.concat(path, ".feed")) == ethUsd
+                : keccak256(bytes(vm.parseJsonString(j, string.concat(path, ".symbol")))) == keccak256(bytes(symbol));
+            if (hit) {
+                token = native ? address(0) : vm.parseJsonAddress(j, string.concat(path, ".token"));
+                return (token, vm.parseJsonUint(j, string.concat(path, ".heartbeat")));
+            }
+        }
+        revert(string.concat(symbol, " is not in this chain's list"));
+    }
+
+    /// @dev Centred on the price's tick floored to the grid, each side 600 or 1200 ticks: the width the range does not
+    ///      have now, so every rebalance really moves it.
+    function _nextRange(int24 centre, int24 spacing, int24 lo, int24 hi) internal pure returns (int24, int24) {
+        int24 c = centre >= 0 ? (centre / spacing) * spacing : ((centre - spacing + 1) / spacing) * spacing;
+        int24 half = (hi - lo) / 2 == 600 ? int24(1200) : int24(600);
+        return (c - half, c + half);
     }
 
     // ── tokens, native ETH included ──────────────────────────────────────────────────────────

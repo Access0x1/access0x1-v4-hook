@@ -23,7 +23,7 @@ check is a `cast call`.
 ```bash
 ./run.sh container test     # 167 tests inside a container: no network, no access to your files (needs Docker)
 ./run.sh test               # the same 167 tests on your machine (needs Foundry)
-./run.sh fork               # 8 tests on forks: a pool's life on Unichain Sepolia, the price read's cold gas on four chains
+./run.sh fork               # 17 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains
 ./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
 ```
@@ -317,7 +317,7 @@ forge test
 v4-periphery, solmate and permit2). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 167 offline tests, plus 8 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
+There are 167 offline tests, plus 17 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
 registry, 35 for CoW mode, 1 for its ABI (no admin function), two invariant campaigns (eight invariants on the routed
 hook, thirteen on the CoW hook; forge counts each campaign as one test), 14 for the human registry, 14 for the Chainlink
 price source and 6 for the fee and bound arithmetic (`CuratorMath`). Twenty-three of them are fuzz tests, at 10,000 runs
@@ -380,6 +380,7 @@ the environment, and the few choices are arguments.
 | `03_Swap` | Swaps a hundredth of the sender's input token through Uniswap's v4 router | `--sig 'swap(bool)' false` for the other way |
 | `04_Withdraw` | Sells half the sender's shares, in kind | `--sig 'sell(uint256)' 10000` for all |
 | `05_Rebalance` | The curator signs a new range (EIP-712, the pool's next nonce, a deadline), centred on Chainlink's price at the other of two widths, checked against the pool's bounds before signing, and submits it through `execute` | none |
+| `SafeCurator` | The Safe as curator (the chain's `curator` in `config.toml`): `planOpen` (the Safe transaction and the hash the Safe itself computes), `rehearseOpen` (a fork: its owners approve the hash on chain, impersonated, and the sender executes), `open` (live: the other owners' signatures over that hash, plus the sender's own approval as the executor, sorted, checked by the Safe before anything is sent); `planIntent`, `rehearseIntent` and `intent` for a range (the hook's EIP-712 digest, then the Safe's message hash over it); `custody` (reads only: the hook holds every coin of the pool, its claims equal the idle, the Safe's coins and shares) | `(bool cow)` first: false for the routed hook, true for CoW; `script/safe-curator.sh` runs them |
 | `Holdings` | Reads only: the sender's native ETH and listed tokens, valued by the same Chainlink feeds, largest first (the order to offer a person's tokens in) | `--sig 'show(address)' <address>` |
 | `Demo` | anvil only: the whole life of a pool with stand-in feeds, printed step by step, on the CoW hook where the record has one, with a coincidence of wants in the middle | none |
 
@@ -407,6 +408,19 @@ the price source as the deploy does and measures every pair's price read cold ag
 control that proves it sees a warm read. It is its own Foundry profile (`FOUNDRY_PROFILE=fork`), so the offline suite
 never needs a network.
 
+Against a Unichain mainnet fork, `SafeCurator.fork.t.sol` (9 tests) makes the Treasury Safe's curatorship real on its
+own code: the test asserts that the Treasury Safe's proxy and the chain's Safe 1.5.0 singleton, proxy factory and
+fallback handler carry the code hashes it expects, then creates a fresh Safe through that factory, three owners and two
+to sign, and opens a pool with it. A Safe transaction calls `openPool`, since only a pool's curator may open it. One
+owner alone is refused (`GS020`), unsorted signatures are refused (`GS026`) and then pass sorted, and a stranger's key
+is caught before anything is sent. The Safe then signs a range through its own fallback handler under ERC-1271; one
+owner's key alone, and the opening's signature reused for a range, are both refused `BadSignature`. A fuzzed life
+(any deposit, any swap, either way) checks custody after every step: the Safe holds no ETH and no USDC, the hook holds
+none outside the PoolManager, its ERC-6909 claims there equal the pool's idle, its own shares are the curator's
+unvested fee, and an LP's exit pays that LP exactly while leaving the Safe's shares as they were. Two sabotages, each
+caught: the signature sort reversed (six tests failed `GS026`), and a withdrawal paid to the curator instead of the LP
+(the fuzzed life failed, the LP's ETH gone elsewhere).
+
 Both `run.sh` targets pick a free port, refuse a node that is not anvil on the expected chain, and remove their run
 records on exit.
 
@@ -418,7 +432,7 @@ Unichain (130). It runs the house sequence: predict, then send, then prove.
 | Step | What it does |
 |---|---|
 | `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case. On the mainnet also: every library and the compiler at its latest release (`script/tools-current.sh`, which also rebuilds the chain's feed list from Chainlink's directory and needs it byte for byte the same), `config.toml`'s owner a Safe (code, threshold, owners, version) and not the sender, and an Etherscan key present |
-| `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance), once on each hook. A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
+| `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance), once on each hook. On a chain whose `config.toml` names a `curator` (Unichain mainnet: the Treasury Safe) it is the Safe's life instead: the Safe opens the pool (`SafeCurator rehearseOpen`), an LP that is nobody's (an address made from a hash, with no key) runs `01` to `04`, and the Safe signs the next range in place of `05`; `SafeCurator custody` runs before the opening and after every step, and the Safe's coins must not move. Forge's RPC cache is off for every fork run (`FOUNDRY_NO_STORAGE_CACHING`): it is keyed by chain id and block number, the fork keeps the chain's id, and after the fork went back to its snapshot a second life read an owner's balance from it (measured 2026-11-05). A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
 | `send` | A real terminal only, with no record for the chain yet and a clean tree; the stamp's commit, sender and nonce must match and be under an hour old, with nothing pending; on the mainnet a version tag at this commit that origin holds, and a phrase typed in full instead of `SEND`. It runs `check` again, signs from the Foundry keystore `deployer` (or the name given as a fourth argument), writes the record, reads back, compares every address with the rehearsal's, and runs `verify` |
 | `read` | `cast call` on the chain: code at every address, the permission bits of both hooks (0x2880 and 0x2888), the PoolManager against `config.toml`, each hook's `poolManager()` and `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy; ends in PASS or DIFFERENT |
 | `verify` | Every contract the deploy created (the four libraries, the price source, both hooks, the lens, the strategy, the registry), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
@@ -435,12 +449,33 @@ by `deploy.sh`'s).
 
 | Chain | PoolManager | Chainlink (tokens priced) | Deploy |
 |---|---|---|---|
-| Unichain (130), mainnet | Uniswap's (`0x1F98400000000000000000000000000000000004`) | ETH/USD, sequencer uptime, and a feed for each of cbBTC, LINK, UNI, USDC, WBTC, WETH: 21 pairs | ready, for the owner's signature: `check` READY against the live chain at block 63,156,494 (every tool CURRENT; 10 transactions, worst case 0.000180870396319744 ETH at twice the day's gas price, the sender holding 0.000468598772847967), `rehearse` PASS at block 63,156,176 with the pool's whole life on both hooks; the price source and registry belong to the Safe `0xF025EC0bB828dbFD896c22142a323dD8606F9A91` (Safe 1.5.0, 2 of 3) |
+| Unichain (130), mainnet | Uniswap's (`0x1F98400000000000000000000000000000000004`) | ETH/USD, sequencer uptime, and a feed for each of cbBTC, LINK, UNI, USDC, WBTC, WETH: 21 pairs | ready, for the owner's signature: `check` READY against the live chain at block 63,156,494 (every tool CURRENT; 10 transactions, worst case 0.000180870396319744 ETH at twice the day's gas price, the sender holding 0.000468598772847967), `rehearse` PASS at block 63,156,176 with the pool's whole life on both hooks; the price source and registry belong to the Safe `0xF025EC0bB828dbFD896c22142a323dD8606F9A91` (Safe 1.5.0, 2 of 3). The same Safe is the first pool's curator (owner's decision, 2026-11-05): `rehearse` PASS at block 63,163,202 with the Safe's life on both hooks, the same numbers on each. The Safe opened the pool (its nonce 5 to 6, two of its three owners approving on the fork), a keyless LP deposited twice (1,550,091,897,291,771 shares, then 1,396,632,728,924,392), swapped to tick -199181 and sold 1,473,362,313,107,581 shares, and the Safe signed the range -199800 to -198600. After every step the hook held every coin of the pool, and the Safe held 0 ETH and 0 USDC |
 | Unichain Sepolia (1301) | Uniswap's | ETH/USD, USDC/USD (WETH, USDC) | the two-hook kit goes out next, for the demo on the CoW hook (owner's go, 2026-11-05). The routed-only kit sent there earlier on 2026-11-05 (hook `0x18b2E0b2dd9A572eb798a3710C891C07C13De880`, six contracts verified on Sourcify and Etherscan) stays on chain and is used by nothing here; its records are `deployments/1301.json` and `deployments/1301.deploy.json` at commit `3393b33` |
 | Base Sepolia (84532) | Uniswap's | ETH/USD, USDC/USD, LINK/USD (WETH, USDC, LINK) | ready |
 | Arbitrum Sepolia (421614) | Uniswap's | ETH/USD at a 120 s heartbeat, USDC/USD (WETH, USDC) | ready |
 | Robinhood Chain testnet (46630) | the same runtime as Uniswap's Robinhood mainnet PoolManager, at the same address; not on Uniswap's page | none: Chainlink has no Data Feeds on 46630 | the hook deploys; no pool can open until Chainlink lists the chain |
 | Sepolia (11155111) | Uniswap's | ETH/USD, USDC/USD, LINK/USD | refused: the hook's creation costs 36,205,255 gas on Sepolia, over the 16,777,216 cap on one transaction (EIP-7825) |
+
+### The Safe as curator
+
+A pool on a chain whose `config.toml` names a `curator` is opened by that Safe and steered by it. On Unichain mainnet
+that is the Treasury Safe (2 of 3). The hook holds every coin of the pool, as its range and its ERC-6909 claims in the
+PoolManager. The Safe holds none of them, and neither does the deployer. The Safe's pay is fee shares of the pool,
+held by the hook until they vest. `01_OpenPoolAndDeposit` refuses to open such a pool for anyone else, and only
+deposits once it is open. `script/safe-curator.sh <chain> <sender> <routed|cow> <step>` runs the Safe's steps, with
+the same predict, then sign, then send, then prove:
+
+| Step | What it does |
+|---|---|
+| `plan` | The Safe transaction that calls `openPool` (to the hook, value 0, a call), and the hash the Safe itself computes for it at its current nonce |
+| `rehearse` | A fork at the latest block, run on the Safe's own code: its owners approve the hash on the fork, the sender executes, then the Safe signs the next range. Custody is read before and after each step. A pass is stamped with the commit, the Safe's nonce and the hash |
+| `sign <keystore>` | An owner signs the stamped hash with his own keystore: no transaction, no gas (`cast wallet sign --no-hash`). Prints the signature and the owner it recovers to |
+| `open <keystore> <signature>` | The sender, an owner with gas, executes. Its own approval counts as one owner (v = 1, as the executor) and the signature passed in as the other; both are sorted as the Safe reads them. Before the phrase: a fork rehearsal with that very signature, and the node's gas estimate against forge's limit. Then the send, every receipt by hash, the Safe's nonce up by one, and `read` |
+| `plan-range`, `sign-range <keystore>`, `range <keystore> <signature>...` | A range the Safe signs: the next range on Chainlink's price, held to the pool's bounds; the Safe's message hash over the hook's EIP-712 digest; one signature per owner, as many as the threshold; anyone submits, after a fork rehearsal with those signatures |
+| `read` | The pool, its hook and curator, the Safe's coins and shares, the hook's unvested fee, and custody |
+
+Nothing is sent until the Safe has checked the signatures itself (`checkSignatures`, the same check `execTransaction`
+makes). A signature is not a secret, and each keystore asks for its own password.
 
 ### Which chain, and why
 

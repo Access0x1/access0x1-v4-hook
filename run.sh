@@ -43,7 +43,11 @@ start_anvil() {
   # A local chain's forge records go to folders of their own, never the live ones. The demo forks Unichain Sepolia and
   # keeps its chain id (1301), so its records would otherwise land in broadcast/<script>/1301 beside the live deploy's,
   # and this cleanup deleted the live ones with them (measured 2026-11-05). It now removes only the local folders.
-  export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=cache/local
+  # A fork keeps the live chain's id, and forge caches RPC state by chain id and block number (~/.foundry/cache/rpc),
+  # for the local fork too: a second run at a block number the fork reached before, after evm_revert, read an owner's
+  # balance from that cache, not the fork (measured 2026-11-05: a Safe owner's approval failed, "Insufficient funds"). No
+  # fork run reads or writes that cache.
+  export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=cache/local FOUNDRY_NO_STORAGE_CACHING=true
   trap 'kill "$ANVIL_PID" 2>/dev/null || true; rm -rf broadcast/local/*/"$WANT" cache/local/*/"$WANT" deployments/anvil-"$WANT".json' EXIT
   for _ in $(seq 1 60); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
   kill -0 "$ANVIL_PID" 2>/dev/null || { echo "anvil did not start" >&2; exit 1; }

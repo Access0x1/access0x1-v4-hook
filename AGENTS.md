@@ -75,9 +75,11 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 | `test/Access0x1V4Hook.invariant.t.sol` | Eight invariants over 256 random sequences of 50 calls, routed mode |
 | `test/Access0x1V4Hook.cow.t.sol` | CoW mode: permissions both ways, waits, matches, epochs, leaving, closing at the limit and at its edge, native ETH, re-entry, gas, beside the fund |
 | `test/Access0x1V4Hook.cow.invariant.t.sol` | The same eight invariants again in CoW mode, plus five of its own, with orders waiting, matched, taken back and closed |
-| `test/fork/` | The same life on a real chain, with nothing mocked, and the price read's cold gas on every chain the kit deploys to |
+| `test/fork/` | The same life on a real chain, with nothing mocked; the Treasury Safe's own code as a pool's curator on Unichain mainnet; the price read's cold gas on every chain the kit deploys to |
 | `script/00`–`05`, `script/base/` | The v4-template step scripts and what they share |
 | `script/deploy.sh` | The only path to a public chain: check, rehearse, send, read, verify |
+| `script/SafeCurator.s.sol`, `script/base/Safe.sol` | The Safe as a pool's curator: it opens the pool by a Safe transaction and signs ranges under ERC-1271; its owners' signature bytes, sorted as Safe 1.5.0 reads them; `custody`, the law that the hook holds every coin and the Safe none of the pool's |
+| `script/safe-curator.sh` | The Safe's live steps: plan, rehearse on a fork with the Safe's real code, each owner signs (no gas), one owner executes; ranges the same way |
 | `script/tools-current.sh` | Every library and the compiler against its latest release, and a chain's feed list against Chainlink's directory |
 | `feeds/<chainId>.json` | The checked Chainlink list per chain, written by `script/feeds/build.py` |
 
@@ -88,7 +90,7 @@ Nothing needs configuring. There is no `.env` file and no environment variable, 
 ```bash
 ./run.sh container test   # 167 tests, inside a container with no network (safest way to run code you did not write)
 ./run.sh test             # the same 167 tests on the host
-./run.sh fork             # 8 tests on forks: a pool's life on Unichain Sepolia, the price read's cold gas on four chains
+./run.sh fork             # 17 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains
 ./run.sh anvil            # a plain chain: v4 from its official bytecode, scripts 00 to 04, then a cast call read-back
 ./run.sh demo             # a fork: the whole life of a pool, printed step by step
 script/deploy.sh unichain-sepolia 0x<any address> check      # reads the live chain, sends nothing

@@ -70,14 +70,6 @@ contract RebalanceScript is BaseScript {
         console.log("chainlink tick", vm.toString(centre));
     }
 
-    /// @dev Centred on the price's tick floored to the grid, each side 600 or 1200 ticks: the width the range does not
-    ///      have now.
-    function _nextRange(int24 centre, int24 spacing, int24 lo, int24 hi) internal pure returns (int24, int24) {
-        int24 c = centre >= 0 ? (centre / spacing) * spacing : ((centre - spacing + 1) / spacing) * spacing;
-        int24 half = (hi - lo) / 2 == 600 ? int24(1200) : int24(600);
-        return (c - half, c + half);
-    }
-
     /// @dev The script's own wallet signs (the keystore given with --account). A fork run has no key: it stands an
     ///      ERC-1271 approver in for the curator on that fork, and nowhere else.
     function _sign(bytes32 digest, address curator) internal returns (bytes memory) {

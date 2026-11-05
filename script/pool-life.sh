@@ -100,7 +100,11 @@ case "$MODE" in
     vm=$(cast rpc web3_clientVersion --rpc-url $fork)
     [[ "$vm" == *anvil* ]] || { echo "STOP: $fork is not anvil ($vm)" >&2; exit 1; }
     cp "deployments/$CHAIN.json" "deployments/anvil-$CHAIN.json"
-    export FOUNDRY_BROADCAST=broadcast/rehearsal FOUNDRY_CACHE_PATH=cache/rehearsal
+    # A fork keeps the live chain's id, and forge caches RPC state by chain id and block number (~/.foundry/cache/rpc),
+    # for the local fork too: a second run at a block number the fork reached before, after evm_revert, read an owner's
+    # balance from that cache, not the fork (measured 2026-11-05: a Safe owner's approval failed, "Insufficient funds"). No
+    # fork run reads or writes that cache.
+    export FOUNDRY_BROADCAST=broadcast/rehearsal FOUNDRY_CACHE_PATH=cache/rehearsal FOUNDRY_NO_STORAGE_CACHING=true
     mkdir -p cache/rehearsal; rm -f "$STAMP"
     state $fork
     for s in "${STEPS[@]}"; do

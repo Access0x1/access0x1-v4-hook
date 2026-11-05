@@ -9,7 +9,6 @@ import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
-import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
 import {BaseScript} from "./base/BaseScript.sol";
 import {DemoFeed} from "./base/DemoFeed.sol";
@@ -69,24 +68,15 @@ contract OpenPoolAndDepositScript is BaseScript {
 
         (uint160 sqrtP,,,) = _manager(d).getSlot0(key.toId());
         if (sqrtP == 0) {
-            Access0x1V4Hook.Rules memory r;
-            r.curator = msg.sender;
-            r.minMove = 60;
-            r.feeBps = 1000; // 10% of gains above the high-water mark
-            r.vestPeriod = 7 days;
-            r.capStart = type(uint128).max / 4;
-            r.capMax = type(uint128).max / 2;
-            Access0x1Compass.Bounds memory b;
-            b.strategy = d.strategy;
-            // The registry the deploy made (none in a record from before registries): if its owner ever removes the
-            // strategy, the pool goes close-only, with withdraw and migrate open.
-            b.registry = d.registry;
-            b.wMin = 600;
-            b.wMax = 6000;
-            b.oMax = 300;
-            b.maxAge = maxAge;
+            // A chain whose config.toml names a curator (the Safe, on a mainnet) has its pools opened by that curator,
+            // through script/safe-curator.sh; 01 then only deposits.
+            address named = _chainCurator();
+            require(
+                named == address(0) || named == msg.sender,
+                "this chain's pools are opened by the curator config.toml names (the Safe): script/safe-curator.sh"
+            );
             vm.broadcast();
-            hook.openPool(key, r, b);
+            hook.openPool(key, _kitRules(msg.sender), _kitBounds(d, maxAge));
             console.log("opened pool   ", vm.toString(PoolId.unwrap(key.toId())));
             console.log("on hook       ", d.poolHook, cow ? "CoW mode, 0x2888" : "routed, 0x2880");
         }
@@ -120,38 +110,6 @@ contract OpenPoolAndDepositScript is BaseScript {
         uint256 n = _registerTokens(price);
         vm.stopBroadcast();
         console.log("registered    ", n, "tokens");
-    }
-
-    /// @dev Two listed tokens, sorted, and a maxAge an hour above the slower feed's heartbeat.
-    function _listedPair(string memory symbolA, string memory symbolB)
-        internal
-        view
-        returns (address t0, address t1, uint32 maxAge)
-    {
-        string memory j = vm.readFile(_listPath());
-        (address a, uint256 ha) = _find(j, symbolA);
-        (address b, uint256 hb) = _find(j, symbolB);
-        (t0, t1) = a < b ? (a, b) : (b, a);
-        maxAge = uint32((ha > hb ? ha : hb) + 1 hours);
-    }
-
-    /// @dev "ETH" is native ether (the zero address), timed by the chain's ETH/USD feed; any other symbol is a listed
-    ///      token. Walked by index: forge's JSON readers refuse a `[*]` path that matches more than one value.
-    function _find(string memory j, string memory symbol) internal view returns (address token, uint256 heartbeat) {
-        bool native = keccak256(bytes(symbol)) == keccak256("ETH");
-        address ethUsd = native ? vm.parseJsonAddress(j, ".ethUsd") : address(0);
-        for (uint256 i;; i++) {
-            string memory path = string.concat(".tokens[", vm.toString(i), "]");
-            if (!vm.keyExistsJson(j, path)) break;
-            bool hit = native
-                ? vm.parseJsonAddress(j, string.concat(path, ".feed")) == ethUsd
-                : keccak256(bytes(vm.parseJsonString(j, string.concat(path, ".symbol")))) == keccak256(bytes(symbol));
-            if (hit) {
-                token = native ? address(0) : vm.parseJsonAddress(j, string.concat(path, ".token"));
-                return (token, vm.parseJsonUint(j, string.concat(path, ".heartbeat")));
-            }
-        }
-        revert(string.concat(symbol, " is not in this chain's list"));
     }
 
     /// @dev anvil only: two test tokens minted to the sender, priced at $2,000 each by stand-in feeds the sender sets.
