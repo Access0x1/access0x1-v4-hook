@@ -1090,4 +1090,182 @@ contract Access0x1V4HookTest is HookTestBase {
         vm.warp(ready);
         registry.execute(strat);
     }
+
+    // ── every entry point: before, during (the event), after ─────────────────────────────────────
+
+    function test_method_openPool() public {
+        PoolKey memory k = _key(500);
+        (uint160 before,,,) = manager.getSlot0(k.toId());
+        assertEq(before, 0, "before: the pool exists");
+        vm.expectEmit(true, true, false, true, address(hook));
+        emit Access0x1V4Hook.PoolOpened(k.toId(), curator, address(strategy));
+        _open(k, _rules(curator), _bounds(address(strategy), address(0)));
+        (uint160 sqrtP, int24 tick,,) = manager.getSlot0(k.toId());
+        assertEq(sqrtP, TickMath.getSqrtPriceAtTick(0), "after: not opened at Chainlink's price");
+        Access0x1V4Hook.State memory s = lens.state(hook, k.toId());
+        assertTrue(s.lower <= tick && tick < s.upper, "after: first range is not around the price");
+        assertEq(lens.rules(hook, k.toId()).curator, curator, "after: curator not stored");
+    }
+
+    function test_method_openPool_refusesAnotherHooksKey() public {
+        PoolKey memory k = _key(500);
+        k.hooks = IHooks(address(0xdead));
+        vm.prank(curator);
+        vm.expectRevert(Access0x1V4Hook.NotThisHook.selector);
+        hook.openPool(k, _rules(curator), _bounds(address(strategy), address(0)));
+    }
+
+    function test_method_deposit() public {
+        uint256 sid = _sid(key);
+        uint256 t0 = _token(currency0).balanceOf(alice);
+        uint256 t1 = _token(currency1).balanceOf(alice);
+        assertEq(hook.balanceOf(alice, sid), 0, "before: alice holds shares");
+        vm.expectEmit(true, true, false, false, address(hook));
+        emit Access0x1V4Hook.Deposited(id, alice, 0, 0, 0);
+        (uint256 a0, uint256 a1) = _deposit(key, alice, 1e21);
+        assertEq(hook.balanceOf(alice, sid) + hook.MIN_SHARES(), 1e21, "after: shares not minted (less the locked)");
+        assertEq(t0 - _token(currency0).balanceOf(alice), a0, "after: token0 paid is not what deposit said");
+        assertEq(t1 - _token(currency1).balanceOf(alice), a1, "after: token1 paid is not what deposit said");
+        assertGt(lens.liquidity(hook, id), 0, "after: nothing in the range");
+    }
+
+    function test_method_withdraw() public {
+        _deposit(key, alice, 1e21);
+        uint256 sid = _sid(key);
+        uint256 mine = hook.balanceOf(alice, sid);
+        uint256 t0 = _token(currency0).balanceOf(alice);
+        vm.expectEmit(true, true, false, false, address(hook));
+        emit Access0x1V4Hook.Withdrawn(id, alice, 0, 0, 0);
+        (uint256 o0,) = _withdraw(key, alice, mine);
+        assertEq(hook.balanceOf(alice, sid), 0, "after: shares not burned");
+        assertEq(_token(currency0).balanceOf(alice) - t0, o0, "after: token0 out is not what withdraw said");
+    }
+
+    function test_method_migrate() public {
+        PoolKey memory k = _key(500);
+        _open(k, _rules(makeAddr("curator2")), _bounds(address(strategy), address(0)));
+        _deposit(k, bob, 1e21);
+        _deposit(key, alice, 1e21);
+        uint256 mine = hook.balanceOf(alice, _sid(key));
+        vm.expectEmit(true, true, true, false, address(hook));
+        emit Access0x1V4Hook.Migrated(id, k.toId(), alice, 0, 0);
+        vm.prank(alice);
+        uint256 out = hook.migrate(key, k, mine, 1);
+        assertEq(hook.balanceOf(alice, _sid(key)), 0, "after: old shares left");
+        assertEq(hook.balanceOf(alice, _sid(k)), out, "after: new shares not minted");
+    }
+
+    function test_method_migrate_slippageRefused() public {
+        PoolKey memory k = _key(500);
+        _open(k, _rules(makeAddr("curator2")), _bounds(address(strategy), address(0)));
+        _deposit(k, bob, 1e21);
+        _deposit(key, alice, 1e21);
+        uint256 mine = hook.balanceOf(alice, _sid(key));
+        vm.prank(alice);
+        vm.expectRevert(Access0x1V4Hook.Slippage.selector);
+        hook.migrate(key, k, mine, type(uint256).max);
+        assertEq(hook.balanceOf(alice, _sid(key)), mine, "after a refusal: shares moved");
+    }
+
+    function test_method_checkpoint() public {
+        _deposit(key, alice, 1e21);
+        hook.checkpoint(key); // the first checkpoint only sets the high-water mark: no gain yet, no fee
+        assertEq(_state().unvested, 0, "before: a fee with no gain");
+        uint256 hwm = _state().hwm;
+        _churn(20, 1e19);
+        vm.expectEmit(true, false, false, false, address(hook));
+        emit Access0x1V4Hook.FeesCollected(id, 0, 0);
+        vm.prank(makeAddr("anyone"));
+        hook.checkpoint(key);
+        assertGt(_state().unvested, 0, "after: a gain was not charged as unvested fee");
+        assertGt(_state().hwm, hwm, "after: the high-water mark did not rise");
+    }
+
+    function test_method_execute() public {
+        _deposit(key, alice, 1e21);
+        Access0x1V4Hook.State memory b = _state();
+        uint256 deadline = block.timestamp + 1 hours;
+        vm.expectEmit(true, false, false, true, address(hook));
+        emit Access0x1V4Hook.Moved(id, -1200, 1260, true);
+        hook.execute(key, -1200, 1260, deadline, _sign(curatorKey, id, -1200, 1260, 0, deadline));
+        Access0x1V4Hook.State memory a = _state();
+        assertTrue(a.lower != b.lower || a.upper != b.upper, "after: the range did not change");
+        assertEq(a.intentMoves, b.intentMoves + 1, "after: the move is not on the record");
+        assertEq(lens.nonce(hook, id), 1, "after: the nonce was not used");
+    }
+
+    function test_method_execute_unknownPoolRefused() public {
+        PoolKey memory k = _key(500);
+        vm.expectRevert(Access0x1V4Hook.UnknownPool.selector);
+        hook.execute(k, -1200, 1260, block.timestamp + 1, "");
+    }
+
+    /// @notice beforeSwap: when Chainlink has moved past minMove, the next swap re-centres the range by the rule.
+    function test_method_beforeSwap_recentres() public {
+        _deposit(key, alice, 1e21);
+        Access0x1V4Hook.State memory b = _state();
+        ref.setTick(900);
+        _nextBlock();
+        vm.expectEmit(true, false, false, false, address(hook));
+        emit Access0x1V4Hook.Moved(id, 0, 0, false);
+        _swap(key, true, 1e15);
+        Access0x1V4Hook.State memory a = _state();
+        assertGt(a.lower, b.lower, "after: the range did not follow Chainlink up");
+        assertEq(a.lastMoved, block.number, "after: the move is not stamped with this block");
+    }
+
+    /// @notice beforeAddLiquidity: liquidity added from outside the hook is checked; beforeInitialize: only the hook
+    ///         opens pools; unlockCallback: only the PoolManager calls back.
+    function test_method_unlockCallback_onlyPoolManager() public {
+        vm.expectRevert(Access0x1V4Hook.NotPoolManager.selector);
+        hook.unlockCallback(abi.encode(uint8(0), key, ""));
+    }
+
+    function test_method_deposit_refundRefusedRevertsWholeDeposit() public {
+        PoolKey memory k = PoolKey({
+            currency0: Currency.wrap(address(0)),
+            currency1: currency1,
+            fee: FEE,
+            tickSpacing: TICK_SPACING,
+            hooks: IHooks(address(hook))
+        });
+        _open(k, _rules(curator), _bounds(address(strategy), address(0)));
+        NoEth payer = new NoEth();
+        _token(currency1).mint(address(payer), FUNDS);
+        vm.deal(address(payer), 10 ether);
+        vm.expectRevert(Access0x1V4Hook.EthRefundFailed.selector);
+        payer.deposit(hook, k, 1e20);
+        assertEq(address(payer).balance, 10 ether, "after a refusal: ETH was kept");
+        assertEq(hook.balanceOf(address(payer), _sid(k)), 0, "after a refusal: shares were minted");
+    }
+
+    function test_registry_cancelAndRefusals() public {
+        address safe = makeAddr("listSafe");
+        StrategyRegistry registry = new StrategyRegistry(safe);
+        address strat = makeAddr("strategy");
+        vm.expectRevert(StrategyRegistry.NothingQueued.selector);
+        registry.execute(strat);
+        vm.prank(safe);
+        vm.expectRevert(StrategyRegistry.NothingQueued.selector);
+        registry.cancel(strat);
+        vm.prank(safe);
+        registry.queue(strat, true);
+        vm.expectRevert(StrategyRegistry.NotSafe.selector);
+        registry.cancel(strat);
+        vm.expectEmit(true, false, false, false, address(registry));
+        emit StrategyRegistry.Cancelled(strat);
+        vm.prank(safe);
+        registry.cancel(strat);
+        vm.warp(block.timestamp + 48 hours);
+        vm.expectRevert(StrategyRegistry.NothingQueued.selector);
+        registry.execute(strat);
+    }
+}
+
+/// @dev A depositor that cannot take ETH back: the hook's refund must fail loudly, never keep the change.
+contract NoEth {
+    function deposit(Access0x1V4Hook hook, PoolKey calldata k, uint256 shares) external {
+        MockERC20(Currency.unwrap(k.currency1)).approve(address(hook), type(uint256).max);
+        hook.deposit{value: 10 ether}(k, shares, type(uint256).max, type(uint256).max);
+    }
 }
