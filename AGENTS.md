@@ -11,17 +11,26 @@ range the hook owns. The range is re-centred on **Chainlink's price only**, insi
 curator may move it with an EIP-712 signed range, inside the same bounds. The curator is paid a performance fee that
 vests and is clawed back, and no setting, strategy, registry or price can stop a withdrawal.
 
+One source deploys in two modes, fixed in the constructor: **routed** (0x2880), where every swap trades with the pool
+alone, and **CoW** (0x2888), where a swap may wait and later swaps the other way are filled from it first, at the
+pool's own price for half its fee, donated to the range (`Access0x1CoW`). The deploy makes both.
+
 ## Rules that must never break
 
 If a change breaks one of these, it is wrong, whatever else it improves.
 
 1. **The pool's own price never values, centres or charges anything.** Only `IReferencePrice` (Chainlink) does.
    `test_swapsNeverMoveTheRange` pushes the pool to its limits and the range must not move.
-2. **Exits are never blocked.** The hook declares no remove-liquidity callback and no returns-delta bit.
-   `invariant_everyoneCanExitNow` and `invariant_swapsAndExitsNeverFail` hold after every random call.
-3. **The address is the permissions.** The low 14 bits of the hook's address are exactly `0x2880`
-   (beforeInitialize, beforeAddLiquidity, beforeSwap), and the hook has exactly those three callbacks.
-   `test_fork_addressCarriesExactlyThePermissions` checks this on a real chain, and `deploy.sh read` checks it again with `cast call`.
+2. **Exits are never blocked.** The hook declares no remove-liquidity callback. The routed mode has no returns-delta
+   bit; CoW mode's one, `beforeSwapReturnDelta`, acts on swaps only. `invariant_everyoneCanExitNow` and
+   `invariant_swapsAndExitsNeverFail` hold after every random call, in both modes, and in CoW mode
+   `invariant_everyOwnerCanLeaveNow` holds for every waiting order too.
+3. **The address is the permissions.** The low 14 bits of the hook's address are exactly `0x2880` in the routed mode
+   (beforeInitialize, beforeAddLiquidity, beforeSwap) and `0x2888` in CoW mode (the same plus beforeSwapReturnDelta),
+   and the hook has exactly those three callbacks. `test_Address_MatchesDeclaredPermissions` and
+   `test_RevertWhen_AModeIsPlacedAtTheOtherModesAddress_OrAnyOtherMask` cover both modes,
+   `test_fork_addressCarriesExactlyThePermissions` checks it on a real chain, and `deploy.sh read` checks both hooks
+   again with `cast call`.
 4. **Every delta settles.** All PoolManager work happens in `unlockCallback`, which only the PoolManager can call.
    The hook's claims equal the idle amounts it records, and it holds no loose tokens: `invariant` suite.
 5. **The curator stays inside the bounds.** `openPool` fixes the width, the offset from Chainlink and the oldest price
@@ -37,7 +46,11 @@ If a change breaks one of these, it is wrong, whatever else it improves.
    with exactly `PLUGIN_GAS` and no answer read, and is never called on the swap path. `test_plugin_hostileNeverBlocks`,
    `testFuzz_plugin_fullGasOrNothing` and `test_plugin_neverOnTheSwapPath` cover it, and every invariant runs with a
    plug-in that changes its behaviour at random.
-9. **What the deploy creates is born whole.** The price source is born pricing the chain's list and the strategy
+9. **A maker is never filled below its limit, and every owner is paid exactly what the book owes** (CoW mode). Matched
+   or closed, every unit fetches at least its limit price; the hook's claims are always the fund's idle claims plus what
+   the orders hold. `invariant_everyFillHonoursItsLimit`, `invariant_ownersArePaidWhatTheyAreOwed`,
+   `invariant_claimsMatchIdle` and `test_AnLpExit_TakesNoneOfTheOrders_AndEveryOwnerIsPaidInFull` cover it.
+10. **What the deploy creates is born whole.** The price source is born pricing the chain's list and the strategy
    registry born listing the strategy, both owned by `config.toml`'s owner (the Safe on a mainnet) from their first
    block: there is no moment when the deployer holds them. `test_bornWithItsTokens` and `test_registry_bornWithItsList`
    cover the contracts; `00_DeployHook` reads every claim back before it writes the record, and `deploy.sh read` again
@@ -47,10 +60,11 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 
 | File | What to read it for |
 |---|---|
-| `src/Access0x1V4Hook.sol` | All state, the three callbacks, `openPool`, `deposit` / `withdraw` / `migrate`, `unlockCallback` (settle and take) |
+| `src/Access0x1V4Hook.sol` | All state, the three callbacks, `openPool`, `deposit` / `withdraw` / `migrate` / `order`, `unlockCallback` (settle and take), the mode |
 | `src/Access0x1Compass.sol` | Linked library: the Chainlink price and its age, the rule's range, the bounds check |
 | `src/Access0x1Intents.sol` | Linked library: the curator's EIP-712 signed ranges (plain key, EIP-7702 delegated key, ERC-1271 Safe) |
 | `src/Access0x1Plugins.sol` | Linked library: the one capped call that tells a pool's plug-in what providers did |
+| `src/Access0x1CoW.sol` | Linked library, CoW mode only: waiting orders in buckets of epochs, matching on the pool's curve, closing and withdrawing, in its own ERC-7201 slot |
 | `src/IAccess0x1Plugin.sol` | What another builder implements to build on a pool without writing a v4 hook |
 | `src/examples/ProviderPoints.sol` | A plug-in to copy: points per share per second, trusting only the hook and its `balanceOf` |
 | `src/ChainlinkReferencePrice.sol` | One feed per token, every pair priced, ETH-routed tokens, sequencer check on rollups |
@@ -58,7 +72,9 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 | `src/ExactRead.sol` | The gas-capped, exact-size external read every outside call goes through |
 | `src/Access0x1V4Lens.sol` | Read helper: rules, bounds, live price, state, value against holding, the digest to sign |
 | `src/StrategyRegistry.sol` | The Safe's list of strategies, born listing the first; a removal puts its pools in close-only |
-| `test/Access0x1V4Hook.invariant.t.sol` | Eight invariants over 256 random sequences of 50 calls |
+| `test/Access0x1V4Hook.invariant.t.sol` | Eight invariants over 256 random sequences of 50 calls, routed mode |
+| `test/Access0x1V4Hook.cow.t.sol` | CoW mode: permissions both ways, waits, matches, epochs, leaving, closing at the limit and at its edge, native ETH, re-entry, gas, beside the fund |
+| `test/Access0x1V4Hook.cow.invariant.t.sol` | The same eight invariants again in CoW mode, plus five of its own, with orders waiting, matched, taken back and closed |
 | `test/fork/` | The same life on a real chain, with nothing mocked, and the price read's cold gas on every chain the kit deploys to |
 | `script/00`–`05`, `script/base/` | The v4-template step scripts and what they share |
 | `script/deploy.sh` | The only path to a public chain: check, rehearse, send, read, verify |
@@ -70,8 +86,8 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 Nothing needs configuring. There is no `.env` file and no environment variable, and nothing asks for a key.
 
 ```bash
-./run.sh container test   # 131 tests, inside a container with no network (safest way to run code you did not write)
-./run.sh test             # the same 131 tests on the host
+./run.sh container test   # 167 tests, inside a container with no network (safest way to run code you did not write)
+./run.sh test             # the same 167 tests on the host
 ./run.sh fork             # 8 tests on forks: a pool's life on Unichain Sepolia, the price read's cold gas on four chains
 ./run.sh anvil            # a plain chain: v4 from its official bytecode, scripts 00 to 04, then a cast call read-back
 ./run.sh demo             # a fork: the whole life of a pool, printed step by step
@@ -94,8 +110,8 @@ does not carry, let `beforeSwap` read the pool's tick, or remove a bound from `a
   current, a Safe as owner, a fork rehearsal of the exact commit within the hour, a pushed version tag and a typed
   phrase; every mainnet signature is the owner's.
 - **`ffi = false`.** No test may run a shell command. Read what a dependency's tests execute before running them.
-- **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,041 bytes against the
-  24,576-byte limit, so measure with `forge build --sizes` after any change.
+- **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,529 bytes in either mode
+  against the 24,576-byte limit, 47 to spare, so measure with `forge build --sizes` after any change.
 - **Fuzz it.** Every new path that moves money gets a fuzz test over amounts or ticks.
 - **Numbers in docs are measured, never estimated.** Each one names the command that produced it.
 
@@ -121,5 +137,11 @@ does not carry, let `beforeSwap` read the pool's tick, or remove a bound from `a
   (`test_plugin_limitATransferInsideAnUnlock`).
 - **A plug-in is fixed for the life of its pool.** There is no setter, as for every other rule; a different plug-in
   means a new pool, and providers move with `migrate`.
+- **CoW mode: a close at the very edge of the limit refuses.** There the pool can take only a few units and its
+  rounding can pay a unit under the limit, so the close reverts `BelowLimit`, nothing moves, and the owner can take the
+  order back at any time (`test_CloseAtTheEdge_RefusesWithBelowLimit_AndTheOwnerTakesTheOrderBackWhole`).
+- **CoW mode: an owner that refuses native ETH blocks only its own order**, which cannot leave until the owner can be
+  paid. No other order and no provider is touched.
+- **CoW mode needs Uniswap's allowlist to be routed** (a returns-delta bit); the routed mode needs nothing.
 - **The curator's key is trusted inside the bounds and nowhere else.** A curator that goes rogue can move the range
   only within the limits `openPool` fixed, and cannot touch a withdrawal.
