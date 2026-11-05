@@ -64,6 +64,9 @@ contract OpenPoolAndDepositScript is BaseScript {
             r.capMax = type(uint128).max / 2;
             Access0x1Compass.Bounds memory b;
             b.strategy = d.strategy;
+            // The registry the deploy made (none in a record from before registries): if its owner ever removes the
+            // strategy, the pool goes close-only, with withdraw and migrate open.
+            b.registry = d.registry;
             b.wMin = 600;
             b.wMax = 6000;
             b.oMax = 300;

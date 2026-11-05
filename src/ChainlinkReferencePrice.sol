@@ -21,7 +21,9 @@ interface IChainlinkFeed {
 /// @notice Every token's dollar price from Chainlink, and from those any pair's price as the sqrtPriceX96 a Uniswap v4
 ///         pool of that pair uses. A token is priced by its own USD feed, or by its ETH feed times the chain's ETH/USD
 ///         feed. Once two tokens are added, every pool of the pair is priced: nothing is set up per pair.
-/// @dev Tokens are added by the owner, once each: a token's feed can never be changed or removed, so a pool always reads
+/// @dev Tokens are given at birth or added by the owner, once each, through the same checks: on a mainnet the owner is a
+///      Safe, and the list it starts with needs no transaction of its own. A token's feed can never be changed or
+///      removed, so a pool always reads
 ///      the feeds it opened with. The time reported is the oldest of the feeds used. On a rollup, an optional sequencer
 ///      uptime feed makes every price stale while the sequencer is down and for GRACE seconds after it comes back. The
 ///      hook decides what is too old (each pool's maxAge); this contract reports when each answer was made, and never
@@ -53,11 +55,24 @@ contract ChainlinkReferencePrice is IReferencePrice {
     error TokenExists();
     error BadToken();
 
-    constructor(address owner_, IChainlinkFeed sequencer_, IChainlinkFeed ethUsd_) {
+    /// @param tokens, feeds_, inEth The tokens priced from the first block, as `addTokens` takes them (may be empty).
+    constructor(
+        address owner_,
+        IChainlinkFeed sequencer_,
+        IChainlinkFeed ethUsd_,
+        Currency[] memory tokens,
+        IChainlinkFeed[] memory feeds_,
+        bool[] memory inEth
+    ) {
         if (owner_ == address(0)) revert NotOwner();
         owner = owner_;
         sequencer = sequencer_;
         ethUsd = ethUsd_;
+        if (tokens.length != feeds_.length || tokens.length != inEth.length) revert BadToken();
+        // An immutable cannot be read during construction, so the ETH/USD feed is handed to each check.
+        for (uint256 i; i < tokens.length; i++) {
+            _add(tokens[i], feeds_[i], inEth[i], ethUsd_);
+        }
     }
 
     /// @notice What: add tokens and their feeds, for ever, in one call. Each token's decimals are read from the token
@@ -66,17 +81,18 @@ contract ChainlinkReferencePrice is IReferencePrice {
         if (msg.sender != owner) revert NotOwner();
         if (tokens.length != feeds_.length || tokens.length != inEth.length) revert BadToken();
         for (uint256 i; i < tokens.length; i++) {
-            _add(tokens[i], feeds_[i], inEth[i]);
+            _add(tokens[i], feeds_[i], inEth[i], ethUsd);
         }
     }
 
-    /// @dev Called once per token from the owner's batch; any bad token reverts the whole batch, so a partial list is
-    ///      never added. The reads of the feed's and token's decimals are the check that the addresses are what they say.
-    function _add(Currency token, IChainlinkFeed feed, bool inEth) internal {
+    /// @dev Called once per token from the constructor's list or the owner's batch; any bad token reverts the whole list,
+    ///      so a partial list is never added. The reads of the feed's and token's decimals are the check that the
+    ///      addresses are what they say. `eth` is the ETH/USD feed, passed in because the constructor cannot read it.
+    function _add(Currency token, IChainlinkFeed feed, bool inEth, IChainlinkFeed eth) internal {
         // forge-lint: disable-next-line(require-revert-in-loop)
         if (address(feeds[token].feed) != address(0)) revert TokenExists();
         // forge-lint: disable-next-line(calls-loop)
-        if (address(feed) == address(0) || feed.decimals() > 18 || (inEth && address(ethUsd) == address(0))) {
+        if (address(feed) == address(0) || feed.decimals() > 18 || (inEth && address(eth) == address(0))) {
             // forge-lint: disable-next-line(require-revert-in-loop)
             revert BadToken();
         }

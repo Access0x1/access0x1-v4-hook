@@ -46,7 +46,9 @@ contract ChainlinkReferencePriceTest is Test {
         ethUsd = new FakeFeed(8);
         usdcUsd.set(1e8, block.timestamp, block.timestamp);
         ethUsd.set(3000e8, block.timestamp, block.timestamp);
-        price = new ChainlinkReferencePrice(owner, IChainlinkFeed(address(0)), IChainlinkFeed(address(ethUsd)));
+        price = new ChainlinkReferencePrice(
+            owner, IChainlinkFeed(address(0)), IChainlinkFeed(address(ethUsd)), _no(), _noFeeds(), _noRoute()
+        );
         usdc = Currency.wrap(address(new MockERC20("Dollar", "USD", 6)));
         weth = Currency.wrap(address(new MockERC20("Ether", "ETH", 18)));
         _add(price, usdc, usdcUsd, false);
@@ -60,6 +62,29 @@ contract ChainlinkReferencePriceTest is Test {
         (tokens[0], feeds[0], route[0]) = (token, IChainlinkFeed(address(feed)), inEth);
         vm.prank(owner);
         p.addTokens(tokens, feeds, route);
+    }
+
+    /// @dev The empty list: a price source born with no tokens, which the owner adds with addTokens.
+    function _no() internal pure returns (Currency[] memory) {
+        return new Currency[](0);
+    }
+
+    function _noFeeds() internal pure returns (IChainlinkFeed[] memory) {
+        return new IChainlinkFeed[](0);
+    }
+
+    function _noRoute() internal pure returns (bool[] memory) {
+        return new bool[](0);
+    }
+
+    /// @dev A price source built with `tokens` already added, on a chain with an ETH/USD feed and no sequencer.
+    function _bornWith(Currency[] memory tokens, IChainlinkFeed[] memory feeds, bool[] memory route)
+        internal
+        returns (ChainlinkReferencePrice)
+    {
+        return new ChainlinkReferencePrice(
+            owner, IChainlinkFeed(address(0)), IChainlinkFeed(address(ethUsd)), tokens, feeds, route
+        );
     }
 
     function _token(uint8 decimals) internal returns (Currency) {
@@ -181,15 +206,92 @@ contract ChainlinkReferencePriceTest is Test {
         price.addTokens(tokens, feeds, new bool[](2)); // lengths differ
         vm.stopPrank();
 
-        ChainlinkReferencePrice noEth =
-            new ChainlinkReferencePrice(owner, IChainlinkFeed(address(0)), IChainlinkFeed(address(0)));
+        ChainlinkReferencePrice noEth = new ChainlinkReferencePrice(
+            owner, IChainlinkFeed(address(0)), IChainlinkFeed(address(0)), _no(), _noFeeds(), _noRoute()
+        );
         (tokens[0], route[0]) = (_token(18), true);
         vm.prank(owner);
         vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
         noEth.addTokens(tokens, feeds, route); // priced in ETH on a chain with no ETH/USD feed
 
         vm.expectRevert(ChainlinkReferencePrice.NotOwner.selector);
-        new ChainlinkReferencePrice(address(0), IChainlinkFeed(address(0)), IChainlinkFeed(address(0)));
+        new ChainlinkReferencePrice(
+            address(0), IChainlinkFeed(address(0)), IChainlinkFeed(address(0)), _no(), _noFeeds(), _noRoute()
+        );
+    }
+
+    // ── born with its tokens: on a mainnet the owner is a Safe, and it never has to send a transaction to start ──
+
+    /// @notice Tokens given to the constructor are priced from the first block, through the same checks and with the
+    ///         same event as addTokens, an ETH-priced one through the ETH/USD feed; the owner can still add more after.
+    function test_bornWithItsTokens() public {
+        FakeFeed stEth = new FakeFeed(18);
+        stEth.set(0.999e18, block.timestamp, block.timestamp);
+        Currency st = _token(18);
+        Currency[] memory tokens = new Currency[](3);
+        IChainlinkFeed[] memory feeds = new IChainlinkFeed[](3);
+        bool[] memory route = new bool[](3);
+        (tokens[0], feeds[0]) = (usdc, IChainlinkFeed(address(usdcUsd)));
+        (tokens[1], feeds[1]) = (NATIVE, IChainlinkFeed(address(ethUsd)));
+        (tokens[2], feeds[2], route[2]) = (st, IChainlinkFeed(address(stEth)), true);
+
+        // The new contract's address is not known before it exists, so the emitter is not checked; the events are.
+        vm.expectEmit(true, false, false, true);
+        emit ChainlinkReferencePrice.TokenAdded(usdc, address(usdcUsd), false, 6);
+        vm.expectEmit(true, false, false, true);
+        emit ChainlinkReferencePrice.TokenAdded(NATIVE, address(ethUsd), false, 18);
+        vm.expectEmit(true, false, false, true);
+        emit ChainlinkReferencePrice.TokenAdded(st, address(stEth), true, 18);
+        ChainlinkReferencePrice born = _bornWith(tokens, feeds, route);
+
+        (uint160 sqrtP, uint256 madeAt) = born.referencePrice(NATIVE, usdc);
+        assertApproxEqRel(_price18(sqrtP), 3000e6, 1e9, "a token given at birth has no price");
+        assertEq(madeAt, block.timestamp);
+        (sqrtP,) = born.referencePrice(st, usdc);
+        assertApproxEqRel(
+            _price18(sqrtP), 2997e6, 1e9, "an ETH-priced token given at birth is not priced through ETH/USD"
+        );
+        (,, uint8 dec) = born.feeds(usdc);
+        assertEq(dec, 6, "the decimals were not read from the token");
+
+        _add(born, weth, ethUsd, false);
+        (sqrtP,) = born.referencePrice(weth, usdc);
+        assertGt(sqrtP, 0, "the owner cannot add a token after birth");
+    }
+
+    /// @notice A bad list at birth deploys nothing: lists of different lengths, a token given twice, no feed, a feed
+    ///         or a token with more than 18 decimals, or an ETH-priced token on a chain with no ETH/USD feed.
+    function test_bornRefusesABadList() public {
+        Currency[] memory one = new Currency[](1);
+        IChainlinkFeed[] memory feeds = new IChainlinkFeed[](1);
+        bool[] memory route = new bool[](1);
+        (one[0], feeds[0]) = (usdc, IChainlinkFeed(address(usdcUsd)));
+        IChainlinkFeed[] memory two = new IChainlinkFeed[](2);
+        (two[0], two[1]) = (feeds[0], feeds[0]);
+
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        _bornWith(one, two, route); // more feeds than tokens
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        _bornWith(one, feeds, new bool[](2)); // more routes than tokens
+
+        Currency[] memory twice = new Currency[](2);
+        (twice[0], twice[1]) = (usdc, usdc);
+        vm.expectRevert(ChainlinkReferencePrice.TokenExists.selector);
+        _bornWith(twice, two, new bool[](2));
+
+        feeds[0] = IChainlinkFeed(address(0));
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        _bornWith(one, feeds, route); // no feed
+        feeds[0] = IChainlinkFeed(address(new FakeFeed(19)));
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        _bornWith(one, feeds, route); // a feed with more than 18 decimals
+        (one[0], feeds[0]) = (_token(19), IChainlinkFeed(address(usdcUsd)));
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        _bornWith(one, feeds, route); // a token with more than 18 decimals
+
+        (one[0], route[0]) = (_token(18), true);
+        vm.expectRevert(ChainlinkReferencePrice.BadToken.selector);
+        new ChainlinkReferencePrice(owner, IChainlinkFeed(address(0)), IChainlinkFeed(address(0)), one, feeds, route);
     }
 
     /// @notice Many tokens in one call, each priced against every other.
@@ -217,8 +319,9 @@ contract ChainlinkReferencePriceTest is Test {
     /// @notice On a rollup: no price while the sequencer is down, nor for an hour after it comes back.
     function test_sequencerDownOrJustBackIsNoPrice() public {
         FakeFeed seq = new FakeFeed(0);
-        ChainlinkReferencePrice l2 =
-            new ChainlinkReferencePrice(owner, IChainlinkFeed(address(seq)), IChainlinkFeed(address(ethUsd)));
+        ChainlinkReferencePrice l2 = new ChainlinkReferencePrice(
+            owner, IChainlinkFeed(address(seq)), IChainlinkFeed(address(ethUsd)), _no(), _noFeeds(), _noRoute()
+        );
         _add(l2, usdc, usdcUsd, false);
         _add(l2, weth, ethUsd, false);
 
@@ -268,8 +371,9 @@ contract ChainlinkReferencePriceTest is Test {
     ///         reverts, and it gives a price only when the sequencer has been up for longer than the grace period.
     function testFuzz_anySequencerAnswer(int256 status, uint256 since) public {
         FakeFeed seq = new FakeFeed(0);
-        ChainlinkReferencePrice l2 =
-            new ChainlinkReferencePrice(owner, IChainlinkFeed(address(seq)), IChainlinkFeed(address(ethUsd)));
+        ChainlinkReferencePrice l2 = new ChainlinkReferencePrice(
+            owner, IChainlinkFeed(address(seq)), IChainlinkFeed(address(ethUsd)), _no(), _noFeeds(), _noRoute()
+        );
         _add(l2, usdc, usdcUsd, false);
         _add(l2, weth, ethUsd, false);
         seq.set(status, since, since);

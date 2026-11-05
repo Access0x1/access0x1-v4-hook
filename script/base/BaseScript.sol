@@ -51,6 +51,8 @@ abstract contract BaseScript is Script, Config {
         address strategy;
         address token0;
         address token1;
+        address registry; // the strategy registry (0 in a record written before registries were deployed)
+        address owner; // who owns the price source and holds the registry
     }
 
     /// @notice Whether the node is anvil (a local chain or a fork), asked of the node itself.
@@ -79,6 +81,9 @@ abstract contract BaseScript is Script, Config {
         d.strategy = vm.parseJsonAddress(j, ".strategy");
         d.token0 = vm.parseJsonAddress(j, ".token0");
         d.token1 = vm.parseJsonAddress(j, ".token1");
+        // A record written before registries were deployed (the 1301 deploy of 2026-11-05) has neither key.
+        if (vm.keyExistsJson(j, ".registry")) d.registry = vm.parseJsonAddress(j, ".registry");
+        if (vm.keyExistsJson(j, ".owner")) d.owner = vm.parseJsonAddress(j, ".owner");
     }
 
     /// @dev A dry run (no --broadcast) writes nothing: only what was really sent may become a chain's record.
@@ -95,6 +100,8 @@ abstract contract BaseScript is Script, Config {
         vm.serializeAddress(k, "price", d.price);
         vm.serializeAddress(k, "strategy", d.strategy);
         vm.serializeAddress(k, "token0", d.token0);
+        vm.serializeAddress(k, "registry", d.registry);
+        vm.serializeAddress(k, "owner", d.owner);
         string memory j = vm.serializeAddress(k, "token1", d.token1);
         vm.writeJson(j, _recordPath());
     }
@@ -121,6 +128,13 @@ abstract contract BaseScript is Script, Config {
     /// @notice The chain's official v4 swap router (config.toml); 0 where none is known.
     function _officialRouter() internal returns (address) {
         return _chainAddress("swap_router");
+    }
+
+    /// @notice Who owns the price source and holds the registry: this chain's `owner` in config.toml (a Safe on a
+    ///         mainnet), or the sender where none is set.
+    function _owner() internal returns (address o) {
+        o = _chainAddress("owner");
+        if (o == address(0)) o = msg.sender;
     }
 
     /// @notice The two symbols of the pool the numbered scripts open on this chain ("ETH" is native ether).
@@ -174,10 +188,29 @@ abstract contract BaseScript is Script, Config {
         }
     }
 
+    /// @notice This chain's list as the price source's constructor takes it: it is born pricing every token on it.
+    function _bornList()
+        internal
+        view
+        returns (Currency[] memory tokens, IChainlinkFeed[] memory feeds, bool[] memory inEth)
+    {
+        (address[] memory t, address[] memory f, bool[] memory e) = _registerList();
+        tokens = new Currency[](t.length);
+        feeds = new IChainlinkFeed[](t.length);
+        for (uint256 i; i < t.length; i++) {
+            (tokens[i], feeds[i]) = (Currency.wrap(t[i]), IChainlinkFeed(f[i]));
+        }
+        inEth = e;
+    }
+
     /// @notice What: registers this chain's tokens (native ETH included) with the price source, in batches; a token
     ///         already there with the same feed is skipped, one with another feed stops the run before anything is sent.
-    /// @dev Run as the price source's owner, inside the caller's broadcast. Returns how many were added.
+    /// @dev Run as the price source's owner, inside the caller's broadcast. Returns how many were added. A price source
+    ///      owned by a Safe is refused before anything is sent: the Safe adds tokens by a Safe transaction of its own.
     function _registerTokens(ChainlinkReferencePrice price) internal returns (uint256 n) {
+        require(
+            price.owner() == msg.sender, "the sender does not own the price source (a Safe adds by a Safe transaction)"
+        );
         (address[] memory tokens, address[] memory feeds, bool[] memory inEth) = _registerList();
         bool[] memory todo = new bool[](tokens.length);
         for (uint256 i; i < tokens.length; i++) {

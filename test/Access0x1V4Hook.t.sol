@@ -806,7 +806,7 @@ contract Access0x1V4HookTest is HookTestBase {
 
     function test_delistedStrategyClosesPoolButExitsStayOpen() public {
         address safe = makeAddr("registrySafe");
-        StrategyRegistry registry = new StrategyRegistry(safe);
+        StrategyRegistry registry = new StrategyRegistry(safe, new address[](0));
         vm.prank(safe);
         registry.queue(address(strategy), true);
         vm.expectRevert();
@@ -839,7 +839,7 @@ contract Access0x1V4HookTest is HookTestBase {
     }
 
     function test_unlistedStrategyCannotOpen() public {
-        StrategyRegistry registry = new StrategyRegistry(makeAddr("registrySafe"));
+        StrategyRegistry registry = new StrategyRegistry(makeAddr("registrySafe"), new address[](0));
         vm.prank(curator);
         vm.expectRevert(Access0x1Compass.StrategyNotListed.selector);
         hook.openPool(_key(500), _rules(curator), _bounds(address(strategy), address(registry)));
@@ -848,7 +848,48 @@ contract Access0x1V4HookTest is HookTestBase {
     /// @notice A registry with no Safe could never list or remove a strategy: it cannot be deployed.
     function test_registryRefusesZeroSafe() public {
         vm.expectRevert(StrategyRegistry.NotSafe.selector);
-        new StrategyRegistry(address(0));
+        new StrategyRegistry(address(0), new address[](0));
+    }
+
+    /// @notice A registry born with its list serves it from the first block: a pool opens on a listed strategy with no
+    ///         48-hour wait, each listing is said by the same event a queued one is (replaying `Executed` rebuilds the
+    ///         list), and removing one still waits 48 hours in public.
+    function test_registry_bornWithItsList() public {
+        address safe = makeAddr("listSafe");
+        address other = makeAddr("otherStrategy");
+        address[] memory list = new address[](2);
+        (list[0], list[1]) = (address(strategy), other);
+        vm.expectEmit(true, false, false, true);
+        emit StrategyRegistry.Executed(address(strategy), true);
+        vm.expectEmit(true, false, false, true);
+        emit StrategyRegistry.Executed(other, true);
+        StrategyRegistry registry = new StrategyRegistry(safe, list);
+        assertTrue(registry.isListed(address(strategy)), "a strategy given at birth is not listed");
+        assertTrue(registry.isListed(other), "the second strategy given at birth is not listed");
+        assertFalse(registry.isListed(makeAddr("neverGiven")), "a strategy never given is listed");
+        assertEq(registry.readyAt(address(strategy)), 0, "a listing at birth left a change queued");
+
+        PoolKey memory k = _key(520);
+        _open(k, _rules(curator), _bounds(address(strategy), address(registry)));
+        _deposit(k, alice, 1e21);
+
+        vm.prank(safe);
+        registry.queue(address(strategy), false);
+        uint256 ready = block.timestamp + 48 hours;
+        vm.warp(ready - 1);
+        vm.expectRevert(abi.encodeWithSelector(StrategyRegistry.TooEarly.selector, ready));
+        registry.execute(address(strategy));
+        assertFalse(lens.closeOnly(hook, k.toId()), "a removal took effect before 48 hours");
+        vm.warp(ready);
+        registry.execute(address(strategy));
+        assertTrue(lens.closeOnly(hook, k.toId()), "a strategy listed at birth could not be removed");
+    }
+
+    /// @notice The zero address in the list at birth deploys nothing: no pool could ever run it.
+    function test_registry_bornRefusesZero() public {
+        address[] memory list = new address[](1);
+        vm.expectRevert(StrategyRegistry.BadStrategy.selector);
+        new StrategyRegistry(makeAddr("listSafe"), list);
     }
 
     function test_credentialGatesLpsNotSwaps() public {
@@ -1094,7 +1135,7 @@ contract Access0x1V4HookTest is HookTestBase {
     ///         its Safe can queue one.
     function test_strategyChangeNeverBefore48Hours() public {
         address safe = makeAddr("listSafe");
-        StrategyRegistry registry = new StrategyRegistry(safe);
+        StrategyRegistry registry = new StrategyRegistry(safe, new address[](0));
         address strat = makeAddr("strategy");
 
         vm.expectRevert(StrategyRegistry.NotSafe.selector);
@@ -1260,7 +1301,7 @@ contract Access0x1V4HookTest is HookTestBase {
 
     function test_registry_cancelAndRefusals() public {
         address safe = makeAddr("listSafe");
-        StrategyRegistry registry = new StrategyRegistry(safe);
+        StrategyRegistry registry = new StrategyRegistry(safe, new address[](0));
         address strat = makeAddr("strategy");
         vm.expectRevert(StrategyRegistry.NothingQueued.selector);
         registry.execute(strat);

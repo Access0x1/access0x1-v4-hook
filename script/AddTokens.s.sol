@@ -14,8 +14,9 @@ import {ChainlinkReferencePrice} from "src/ChainlinkReferencePrice.sol";
 ///      again; a token already added with a different feed stops the run before anything is sent, because a token's
 ///      feed can never be changed. The price source is the one in the deployment record.
 contract AddTokens is BaseScript {
-    /// @dev 00_DeployHook already does this in the deploy run; this script is for a price source deployed before it
-    ///      did, or a list that grew since.
+    /// @dev 00_DeployHook's price source is born with the list; this script is for one born before its list grew, or
+    ///      deployed before price sources were born with one (Unichain Sepolia's). Only the owner can add, so on a
+    ///      mainnet, where the Safe owns, this is a Safe transaction, not a keystore run.
     function run() external {
         ChainlinkReferencePrice price = ChainlinkReferencePrice(_load().price);
         require(address(price).code.length > 0, "no price source at that address");

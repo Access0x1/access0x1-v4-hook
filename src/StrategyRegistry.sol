@@ -7,7 +7,10 @@ import {IStrategyRegistry} from "./IStrategy.sol";
 /// @notice A curator's allowlist of strategies, held by its Safe. Every change waits 48 hours in public before it takes
 ///         effect, so LPs see a listing or a removal two days ahead.
 /// @dev Removing a strategy puts every pool that names it in close-only: no new deposits, the range falls back to full
-///      range, and withdraw and migrate keep working. A change never touches a live position directly.
+///      range, and withdraw and migrate keep working. A change never touches a live position directly. The first list
+///      is given at birth and takes effect at once: no pool can name a registry before it exists, so nobody is
+///      surprised, and the Safe needs no transaction to start. Each listing at birth emits `Executed`, as a queued one
+///      does, so replaying `Executed` from the creation block rebuilds `isListed` exactly.
 contract StrategyRegistry is IStrategyRegistry {
     uint256 public constant DELAY = 48 hours;
 
@@ -24,10 +27,18 @@ contract StrategyRegistry is IStrategyRegistry {
     error NotSafe();
     error NothingQueued();
     error TooEarly(uint256 readyAt);
+    error BadStrategy();
 
-    constructor(address safe_) {
+    /// @param listed The strategies listed from the first block (the zero address is refused).
+    constructor(address safe_, address[] memory listed) {
         if (safe_ == address(0)) revert NotSafe();
         safe = safe_;
+        for (uint256 i; i < listed.length; i++) {
+            // forge-lint: disable-next-line(require-revert-in-loop)
+            if (listed[i] == address(0)) revert BadStrategy();
+            isListed[listed[i]] = true;
+            emit Executed(listed[i], true);
+        }
     }
 
     /// @notice What: queue listing or removing `strategy` (Safe only); it can be executed after DELAY.

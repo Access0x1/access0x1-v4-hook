@@ -56,9 +56,7 @@ contract Access0x1V4HookForkTest is Test {
         assertGt(address(manager).code.length, 0, "no official PoolManager");
         assertGt(address(router).code.length, 0, "no official v4 router");
 
-        price = new ChainlinkReferencePrice(
-            address(this), IChainlinkFeed(address(0)), IChainlinkFeed(vm.parseJsonAddress(list, ".ethUsd"))
-        );
+        // Born pricing the chain's list, as 00_DeployHook makes it.
         address[] memory t = vm.parseJsonAddressArray(list, ".register.tokens");
         address[] memory f = vm.parseJsonAddressArray(list, ".register.feeds");
         Currency[] memory tokens = new Currency[](t.length);
@@ -66,7 +64,14 @@ contract Access0x1V4HookForkTest is Test {
         for (uint256 i; i < t.length; i++) {
             (tokens[i], feeds[i]) = (Currency.wrap(t[i]), IChainlinkFeed(f[i]));
         }
-        price.addTokens(tokens, feeds, new bool[](t.length));
+        price = new ChainlinkReferencePrice(
+            address(this),
+            IChainlinkFeed(address(0)),
+            IChainlinkFeed(vm.parseJsonAddress(list, ".ethUsd")),
+            tokens,
+            feeds,
+            vm.parseJsonBoolArray(list, ".register.inEth")
+        );
 
         // The same mining and the same CREATE2 deployer 00_DeployHook uses on a real chain.
         bytes memory args = abi.encode(manager, price);
