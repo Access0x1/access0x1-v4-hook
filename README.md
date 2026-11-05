@@ -424,16 +424,19 @@ Unichain (130). It runs the house sequence: predict, then send, then prove.
 | `verify` | Every contract the deploy created (the four libraries, the price source, both hooks, the lens, the strategy, the registry), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
 
 Unichain mainnet, every chain Uniswap deploys v4 on as a testnet, and Robinhood Chain's testnet, measured 2026-11-05
-with `rehearse` on this kit: 8 transactions, all status 1, 10,790,670 to 11,048,446 gas; every read-back line ok (14
-on Robinhood testnet, 18 or 19 on the testnets, 23 on Unichain mainnet); and the pool's life, `01` to `05`, wherever a
-pair can open. Six sabotages were each caught by their own guard: an owner that is not a Safe and an owner that is the
-sender (by `check`), two tokens born with each other's feeds and a price source and registry born to the sender (by
-`00_DeployHook`'s read-back, and with that switched off, by `deploy.sh`'s).
+with `rehearse` at `4f69576` (both hooks): 10 transactions, all status 1, 20,174,812 to 20,432,396 gas in all; every
+read-back line ok (18 on Robinhood testnet, 22 or 23 on the testnets, 27 on Unichain mainnet); and the pool's life,
+`01` to `05`, on each hook from the same snapshot of the fork, wherever a pair can open, with the same numbers on both
+(on Unichain mainnet: 1,513,895,601,888,550 shares opened, the swap to tick -199138, the range after the rebalance
+-199740 to -198540). Earlier the same day, on the kit with one hook, six sabotages were each caught by their own
+guard: an owner that is not a Safe and an owner that is the sender (by `check`), two tokens born with each other's
+feeds and a price source and registry born to the sender (by `00_DeployHook`'s read-back, and with that switched off,
+by `deploy.sh`'s).
 
 | Chain | PoolManager | Chainlink (tokens priced) | Deploy |
 |---|---|---|---|
-| Unichain (130), mainnet | Uniswap's (`0x1F98400000000000000000000000000000000004`) | ETH/USD, sequencer uptime, and a feed for each of cbBTC, LINK, UNI, USDC, WBTC, WETH: 21 pairs | ready, for the owner's signature: `check` READY against the live chain, `rehearse` PASS at block 63,146,135 with the pool's whole life; the price source and registry belong to the Safe `0xF025EC0bB828dbFD896c22142a323dD8606F9A91` (Safe 1.5.0, 2 of 3) |
-| Unichain Sepolia (1301) | Uniswap's | ETH/USD, USDC/USD (WETH, USDC) | **live** since 2026-11-05 from the kit before birth lists: hook `0x18b2E0b2dd9A572eb798a3710C891C07C13De880`, six contracts verified on Sourcify and Etherscan (`deploy.sh verify`: VERIFIED); addresses in `deployments/1301.json`, transactions in `deployments/1301.deploy.json`. That hook carries the first price cap, 60,000 gas, which holds Unichain Sepolia's worst cold read (49,377) about 1.2 times, not four; a deploy from this kit gets 300,000 |
+| Unichain (130), mainnet | Uniswap's (`0x1F98400000000000000000000000000000000004`) | ETH/USD, sequencer uptime, and a feed for each of cbBTC, LINK, UNI, USDC, WBTC, WETH: 21 pairs | ready, for the owner's signature: `check` READY against the live chain at block 63,156,494 (every tool CURRENT; 10 transactions, worst case 0.000180870396319744 ETH at twice the day's gas price, the sender holding 0.000468598772847967), `rehearse` PASS at block 63,156,176 with the pool's whole life on both hooks; the price source and registry belong to the Safe `0xF025EC0bB828dbFD896c22142a323dD8606F9A91` (Safe 1.5.0, 2 of 3) |
+| Unichain Sepolia (1301) | Uniswap's | ETH/USD, USDC/USD (WETH, USDC) | **live** since 2026-11-05 from the kit before birth lists and before CoW mode (routed only, no CoW hook here yet): hook `0x18b2E0b2dd9A572eb798a3710C891C07C13De880`, six contracts verified on Sourcify and Etherscan (`deploy.sh verify`: VERIFIED); addresses in `deployments/1301.json`, transactions in `deployments/1301.deploy.json`. That hook carries the first price cap, 60,000 gas, which holds Unichain Sepolia's worst cold read (49,377) about 1.2 times, not four; a deploy from this kit gets 300,000 |
 | Base Sepolia (84532) | Uniswap's | ETH/USD, USDC/USD, LINK/USD (WETH, USDC, LINK) | ready |
 | Arbitrum Sepolia (421614) | Uniswap's | ETH/USD at a 120 s heartbeat, USDC/USD (WETH, USDC) | ready |
 | Robinhood Chain testnet (46630) | the same runtime as Uniswap's Robinhood mainnet PoolManager, at the same address; not on Uniswap's page | none: Chainlink has no Data Feeds on 46630 | the hook deploys; no pool can open until Chainlink lists the chain |
