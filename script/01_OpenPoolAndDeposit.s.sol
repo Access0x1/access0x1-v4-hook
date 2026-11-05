@@ -46,6 +46,8 @@ contract OpenPoolAndDepositScript is BaseScript {
         PoolKey memory key = _key(d);
         Access0x1V4Hook hook = Access0x1V4Hook(payable(d.hook));
 
+        _priced(ChainlinkReferencePrice(d.price), d.token0, d.token1);
+
         (uint160 sqrtP,,,) = _manager(d).getSlot0(key.toId());
         if (sqrtP == 0) {
             Access0x1V4Hook.Rules memory r;
@@ -82,6 +84,19 @@ contract OpenPoolAndDepositScript is BaseScript {
         console.log("shares        ", shares);
         console.log("paid token0   ", in0);
         console.log("paid token1   ", in1);
+    }
+
+    /// @dev When the price source does not price the pair yet, its owner registers the chain's list in this same run
+    ///      (one password, not two: AddTokens is folded in); anyone else is told who has to.
+    function _priced(ChainlinkReferencePrice price, address t0, address t1) internal {
+        (IChainlinkFeed f0,,) = price.feeds(Currency.wrap(t0));
+        (IChainlinkFeed f1,,) = price.feeds(Currency.wrap(t1));
+        if (address(f0) != address(0) && address(f1) != address(0)) return;
+        require(price.owner() == msg.sender, "the price source does not price this pair yet: its owner runs AddTokens");
+        vm.startBroadcast();
+        uint256 n = _registerTokens(price);
+        vm.stopBroadcast();
+        console.log("registered    ", n, "tokens");
     }
 
     /// @dev Two listed tokens, sorted, and a maxAge an hour above the slower feed's heartbeat.

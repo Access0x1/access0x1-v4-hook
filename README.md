@@ -274,13 +274,15 @@ Every chain Uniswap deploys v4 on as a testnet, plus Robinhood Chain's testnet, 
   chain to open pools on once Chainlink prices its tokens; until then the hook would deploy and refuse every pool,
   as on Robinhood Chain.
 
-After a deploy, run a pool's life with the same keystore (the deploy already registered the tokens; Unichain
-Sepolia's first deploy predates that, so it needs `AddTokens` once):
+After a deploy, run a pool's life with the same keystore through `script/pool-life.sh`: it opens the config's pair
+and deposits (registering any token the price source does not price yet, in the same run), then swaps. Every
+transaction goes out at twice forge's gas estimate, the rehearsal's records stay in `broadcast/rehearsal` and
+`cache/rehearsal`, and `send` refuses unless this exact commit, with a clean tree, passed a rehearsal in the last hour:
 
 ```bash
 forge script script/Holdings.s.sol --rpc-url unichain-sepolia --sig 'show(address)' <address>
-forge script script/01_OpenPoolAndDeposit.s.sol --rpc-url unichain-sepolia --broadcast --account deployer
-forge script script/03_Swap.s.sol --rpc-url unichain-sepolia --broadcast --account deployer
+script/pool-life.sh unichain-sepolia <address> rehearse
+script/pool-life.sh unichain-sepolia <address> send <keystore>
 ```
 
 ## Chainlink feeds for every chain
