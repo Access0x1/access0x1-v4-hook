@@ -16,7 +16,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 ///      shares, and it cannot set off a told action from inside one (the nested plug-in call never fits its gas).
 ///      Anyone can call these functions directly: a plug-in must accept calls only from its hook (`msg.sender`), and
 ///      should read the hook's `balanceOf` rather than keep counts of its own. Shares that vest to a curator inside a
-///      checkpoint are not told.
+///      checkpoint are not told. `src/examples/ProviderPoints.sol` does all of this.
 interface IAccess0x1Plugin {
     function onDeposit(PoolId id, address owner, uint256 shares, uint256 amount0, uint256 amount1) external;
 

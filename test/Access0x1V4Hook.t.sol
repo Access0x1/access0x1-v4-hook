@@ -37,6 +37,7 @@ import {IAccess0x1Plugin} from "src/IAccess0x1Plugin.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
+import {ProviderPoints} from "src/examples/ProviderPoints.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {Access0x1Intents} from "src/Access0x1Intents.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
@@ -1644,6 +1645,130 @@ contract Access0x1V4HookTest is HookTestBase {
         assertEq(lens.rules(hook, id).plugin, address(0), "the default pool has a plug-in");
         assertFalse(_touches(_reached(key, false), lib), "a deposit on a pool with no plug-in reached the library");
         assertFalse(_touches(_reached(key, true), lib), "an exit on a pool with no plug-in reached the library");
+    }
+
+    // ── the example plug-in: points for providers (src/examples/ProviderPoints.sol) ──────────────────────────────────
+
+    function _pointsPool(uint24 fee) internal returns (ProviderPoints pts, PoolKey memory k) {
+        pts = new ProviderPoints(hook);
+        k = _key(fee);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.plugin = address(pts);
+        _open(k, r, _bounds(address(strategy), address(0)));
+    }
+
+    /// @notice One point per share per second held.
+    function test_points_onePerSharePerSecond() public {
+        (ProviderPoints pts, PoolKey memory k) = _pointsPool(500);
+        _deposit(k, alice, 1e21);
+        uint256 mine = hook.balanceOf(alice, _sid(k));
+        vm.warp(block.timestamp + 100);
+        assertEq(pts.points(k.toId(), alice), mine * 100, "not one point per share per second");
+        _withdraw(k, alice, mine / 2);
+        vm.warp(block.timestamp + 50);
+        assertEq(pts.points(k.toId(), alice), mine * 100 + (mine - mine / 2) * 50, "a withdrawal was not counted");
+    }
+
+    /// @notice Points follow the shares, not the depositor: moving shares away stops them, and the receiver earns from
+    ///         the moment it holds them. Depositing, then moving the shares to a second address, earns nothing twice.
+    function test_points_followTheShares() public {
+        (ProviderPoints pts, PoolKey memory k) = _pointsPool(500);
+        PoolId pid = k.toId();
+        _deposit(k, alice, 1e21);
+        uint256 mine = hook.balanceOf(alice, _sid(k));
+        vm.warp(block.timestamp + 100);
+        vm.prank(alice);
+        hook.transfer(bob, _sid(k), mine);
+        vm.warp(block.timestamp + 150);
+        assertEq(pts.points(pid, alice), mine * 100, "the sender kept earning on shares it no longer holds");
+        assertEq(pts.points(pid, bob), mine * 150, "the receiver did not earn from the moment it held the shares");
+    }
+
+    /// @notice A migration ends the points in the old pool and starts them in the new one, from the same moment.
+    function test_points_carryOnAfterAMigration() public {
+        (ProviderPoints pts, PoolKey memory from) = _pointsPool(500);
+        PoolKey memory to = _key(400);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.plugin = address(pts);
+        _open(to, r, _bounds(address(strategy), address(0)));
+        _deposit(to, bob, 1e21);
+        _deposit(from, alice, 1e21);
+        uint256 mine = hook.balanceOf(alice, _sid(from));
+        vm.warp(block.timestamp + 100);
+        vm.prank(alice);
+        uint256 out = hook.migrate(from, to, mine, 1);
+        vm.warp(block.timestamp + 40);
+        assertEq(pts.points(from.toId(), alice), mine * 100, "points went on in the pool the shares left");
+        assertEq(pts.points(to.toId(), alice), out * 40, "points did not start in the new pool");
+    }
+
+    /// @notice Only the hook is heard: anyone else calling the plug-in is refused.
+    function test_points_onlyTheHookIsHeard() public {
+        (ProviderPoints pts, PoolKey memory k) = _pointsPool(500);
+        vm.expectRevert(ProviderPoints.NotTheHook.selector);
+        pts.onDeposit(k.toId(), alice, 1e30, 0, 0);
+        vm.expectRevert(ProviderPoints.NotTheHook.selector);
+        pts.onTransfer(k.toId(), alice, bob, 1e30);
+    }
+
+    /// @dev Alice's transfer of 1e20 shares of `k` to `to`, from cold, and the gas it took.
+    function _transferGas(PoolKey memory k, address plugin, address to) internal returns (uint256 used) {
+        _cool(plugin);
+        vm.cool(to);
+        vm.prank(alice);
+        uint256 g = gasleft();
+        hook.transfer(to, _sid(k), 1e20);
+        used = g - gasleft();
+    }
+
+    /// @notice The heaviest call, a transfer that settles two accounts for the first time after a day (two slots
+    ///         written from zero), fits the plug-in's gas with a quarter to spare and never fails. Measured against the
+    ///         same transfer in a pool whose plug-in does nothing.
+    function test_points_fitTheirGas() public {
+        (ProviderPoints pts, PoolKey memory k) = _pointsPool(500);
+        ReentrantPlugin quiet = new ReentrantPlugin(hook);
+        PoolKey memory kq = _key(510);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.plugin = address(quiet);
+        _open(kq, r, _bounds(address(strategy), address(0)));
+        _deposit(k, alice, 1e21);
+        _deposit(kq, alice, 1e21);
+        vm.warp(block.timestamp + 1 days);
+
+        uint256 base = _transferGas(kq, address(quiet), makeAddr("quietReceiver"));
+        vm.recordLogs();
+        uint256 cost = _transferGas(k, address(pts), makeAddr("freshReceiver"));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; i++) {
+            assertTrue(logs[i].topics[0] != Access0x1Plugins.PluginFailed.selector, "the example plug-in failed");
+        }
+        console.log("ProviderPoints: gas above a plug-in that does nothing", cost - base);
+        assertLt(cost - base, Access0x1Plugins.PLUGIN_GAS * 3 / 4, "the example plug-in leaves no room to grow");
+        assertGt(pts.points(k.toId(), alice), 0, "the transfer did not settle the sender");
+    }
+
+    /// @notice Whatever transfers among three holders, and however long between them, their points add up exactly to
+    ///         the shares they hold together times the time elapsed: points are neither made nor lost by moving shares.
+    function testFuzz_points_addUpExactly(uint256 seed) public {
+        (ProviderPoints pts, PoolKey memory k) = _pointsPool(500);
+        PoolId pid = k.toId();
+        uint256 sid = _sid(k);
+        _deposit(k, alice, 1e21);
+        uint256 mine = hook.balanceOf(alice, sid);
+        uint256 t0 = block.timestamp;
+        address[3] memory who = [alice, bob, makeAddr("carol")];
+        for (uint256 i; i < 8; i++) {
+            uint256 r = uint256(keccak256(abi.encode(seed, i)));
+            address a = who[r % 3];
+            address b = who[(r >> 8) % 3];
+            uint256 amount = (r >> 16) % (hook.balanceOf(a, sid) + 1);
+            vm.warp(block.timestamp + ((r >> 128) % 1 days));
+            vm.prank(a);
+            hook.transfer(b, sid, amount);
+        }
+        vm.warp(block.timestamp + (seed % 1 days));
+        uint256 sum = pts.points(pid, who[0]) + pts.points(pid, who[1]) + pts.points(pid, who[2]);
+        assertEq(sum, mine * (block.timestamp - t0), "points were made or lost by moving shares");
     }
 
     // ── the lens: what a plug-in, a front end or a judge reads, checked against what the hook does ──────────────────
