@@ -1260,6 +1260,28 @@ contract Access0x1V4HookTest is HookTestBase {
         vm.expectRevert(StrategyRegistry.NothingQueued.selector);
         registry.execute(strat);
     }
+
+    /// @notice A clawback is set by how far the ratio fell, not by how many times anyone calls checkpoint: at one
+    ///         ratio, the second and later checkpoints burn nothing more. (Found by invariant_noExitPaysMoreThanItsShare:
+    ///         without this, anyone could call checkpoint again and again after a small dip and burn the curator's
+    ///         whole unvested fee.)
+    function test_clawbackIsByLevelNotByCalls() public {
+        _deposit(key, alice, 1e21);
+        hook.checkpoint(key);
+        _churn(20, 1e19);
+        hook.checkpoint(key);
+        uint256 level = _state().clawLevel;
+        assertGt(_state().unvested, 0, "no fee minted");
+        ref.setTick(-240); // a dip: the ratio falls below the level, not all the way to the base
+        assertLt(lens.ratio(hook, id), level, "no dip");
+        hook.checkpoint(key);
+        uint256 once = _state().unvested;
+        assertGt(once, 0, "a small dip clawed back everything");
+        for (uint256 k; k < 10; k++) {
+            hook.checkpoint(key);
+        }
+        assertEq(_state().unvested, once, "repeated checkpoints at one ratio burned more of the curator's fee");
+    }
 }
 
 /// @dev A depositor that cannot take ETH back: the hook's refund must fail loudly, never keep the change.

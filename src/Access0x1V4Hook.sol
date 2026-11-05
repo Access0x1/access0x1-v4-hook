@@ -675,6 +675,10 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             ratio + RATIO_DEADBAND < s.clawLevel ? CuratorMath.clawback(s.unvested, ratio, s.clawBase, s.clawLevel) : 0;
         if (claw > 0) {
             s.unvested -= claw;
+            // The claw is set by how far the ratio fell, not by how often anyone calls: the level comes down to the
+            // ratio, so a second checkpoint at the same ratio burns nothing more, and two dips burn exactly what one
+            // dip to the same ratio would.
+            s.clawLevel = ratio;
             _burn(address(this), sid, claw);
             emit Clawback(id, claw, ratio);
         }
