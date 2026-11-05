@@ -24,7 +24,10 @@ import {
     BurnerPlugin,
     BombPlugin,
     ThiefPlugin,
-    ReentrantPlugin
+    ReentrantPlugin,
+    RecursivePlugin,
+    DeltaPlugin,
+    UnlockComposer
 } from "test/utils/Plugins.sol";
 import {console} from "forge-std/console.sol";
 import {Vm, VmSafe} from "forge-std/Vm.sol";
@@ -1505,6 +1508,104 @@ contract Access0x1V4HookTest is HookTestBase {
         assertEq(manager.balanceOf(address(hook), currency0.toId()) >= s.idle0, true, "claims below idle0");
         _withdraw(k, alice, hook.balanceOf(alice, _sid(k)));
         assertEq(hook.balanceOf(alice, _sid(k)), 0, "the exit after a re-entry did not complete");
+    }
+
+    /// @notice Moving shares is a provider's action too: transfer and transferFrom (by an operator or an allowance) are
+    ///         told with who sent, who received and how many, after the balances moved.
+    function test_plugin_hearsTransfers() public {
+        RecordingPlugin p = new RecordingPlugin();
+        PoolKey memory k = _pluginPool(address(p));
+        PoolId pid = k.toId();
+        uint256 sid = _sid(k);
+        _deposit(k, alice, 1e21);
+        vm.expectEmit(address(p));
+        emit RecordingPlugin.Moved(pid, alice, bob, 1e20, address(hook));
+        vm.prank(alice);
+        hook.transfer(bob, sid, 1e20);
+        assertEq(p.calls(), 2, "the transfer was not told");
+
+        address carol = makeAddr("carol");
+        vm.prank(bob);
+        hook.approve(carol, sid, 4e19);
+        vm.expectEmit(address(p));
+        emit RecordingPlugin.Moved(pid, bob, carol, 4e19, address(hook));
+        vm.prank(carol);
+        hook.transferFrom(bob, carol, sid, 4e19);
+
+        vm.prank(alice);
+        hook.setOperator(carol, true);
+        vm.expectEmit(address(p));
+        emit RecordingPlugin.Moved(pid, alice, bob, 1, address(hook));
+        vm.prank(carol);
+        hook.transferFrom(alice, bob, sid, 1);
+        assertEq(p.calls(), 4, "every transfer is told once");
+        assertEq(hook.balanceOf(bob, sid), 1e20 - 4e19 + 1, "the shares did not move as told");
+    }
+
+    /// @notice A plug-in that reverts or burns its gas never stops a transfer, and its failure is said.
+    function test_plugin_hostileNeverBlocksATransfer() public {
+        address[2] memory bad = [address(new RevertingPlugin()), address(new BurnerPlugin())];
+        for (uint256 i; i < 2; i++) {
+            PoolKey memory k = _key(uint24(120 + i));
+            Access0x1V4Hook.Rules memory r = _rules(curator);
+            r.plugin = bad[i];
+            _open(k, r, _bounds(address(strategy), address(0)));
+            _deposit(k, alice, 1e21);
+            vm.expectEmit(true, true, false, true, address(hook));
+            emit Access0x1Plugins.PluginFailed(k.toId(), bad[i], IAccess0x1Plugin.onTransfer.selector);
+            vm.prank(alice);
+            assertTrue(hook.transfer(bob, _sid(k), 1e20), "the transfer did not return true");
+            assertEq(hook.balanceOf(bob, _sid(k)), 1e20, "a hostile plug-in stopped a transfer");
+        }
+    }
+
+    /// @notice No plug-in can set off a told action from inside one: the nested action's own plug-in call needs more
+    ///         than the 100,000 gas the plug-in has, so it reverts, and the outer action lands. The detector is proven
+    ///         by calling the plug-in directly with plenty of gas, where the same nested transfer goes through.
+    function test_plugin_cannotNestAToldAction() public {
+        RecursivePlugin rp = new RecursivePlugin(hook);
+        PoolKey memory k = _pluginPool(address(rp));
+        uint256 sid = _sid(k);
+        _deposit(k, alice, 1e21);
+        vm.prank(alice);
+        hook.transfer(address(rp), sid, 10);
+        assertEq(rp.nested(), 0, "a plug-in made a told action from inside one");
+        assertEq(hook.balanceOf(address(rp), sid), 10, "the outer transfer did not land whole");
+
+        rp.onTransfer(k.toId(), alice, address(rp), 10);
+        assertEq(rp.nested(), 1, "the detector cannot see a nested transfer");
+        assertEq(hook.balanceOf(address(rp), sid), 9, "the direct call did not move a share");
+    }
+
+    /// @notice A known limit, proven. A share transfer has no lock of its own: made from inside another contract's
+    ///         PoolManager unlock, its plug-in is told there, and a plug-in that opens a PoolManager delta of its own
+    ///         fails that unlock at its end (CurrencyNotSettled). It takes nothing: the delta is the plug-in's own and
+    ///         the whole call reverts. The same plug-in told outside an unlock is refused by the manager and ignored, so
+    ///         the transfer lands; and an exit can never run inside another contract's unlock at all.
+    function test_plugin_limitATransferInsideAnUnlock() public {
+        DeltaPlugin dp = new DeltaPlugin(manager);
+        PoolKey memory k = _pluginPool(address(dp));
+        uint256 sid = _sid(k);
+        UnlockComposer c = new UnlockComposer(manager, hook);
+        _deposit(k, alice, 1e21);
+
+        vm.expectEmit(true, true, false, true, address(hook));
+        emit Access0x1Plugins.PluginFailed(k.toId(), address(dp), IAccess0x1Plugin.onTransfer.selector);
+        vm.prank(alice);
+        hook.transfer(address(c), sid, 1e20);
+        assertEq(hook.balanceOf(address(c), sid), 1e20, "a transfer outside an unlock did not land");
+
+        vm.expectRevert(IPoolManager.CurrencyNotSettled.selector);
+        c.transferInside(k, bob, 1e19);
+        assertEq(hook.balanceOf(bob, sid), 0, "a failed unlock still moved shares");
+        assertEq(hook.balanceOf(address(c), sid), 1e20, "a failed unlock still took shares");
+
+        vm.expectRevert(IPoolManager.AlreadyUnlocked.selector);
+        c.withdrawInside(k, 1e19);
+
+        vm.prank(address(c));
+        hook.transfer(bob, sid, 1e19);
+        assertEq(hook.balanceOf(bob, sid), 1e19, "the composer could not move its shares outside an unlock");
     }
 
     /// @dev Every account an action reached, as the state-diff recorder saw it.

@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {CurrencySettler} from "@openzeppelin/uniswap-hooks/src/utils/CurrencySettler.sol";
 import {ERC6909} from "@openzeppelin/contracts/token/ERC6909/ERC6909.sol";
+import {IERC6909} from "@openzeppelin/contracts/interfaces/IERC6909.sol";
 import {ERC6909TokenSupply} from "@openzeppelin/contracts/token/ERC6909/extensions/ERC6909TokenSupply.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -799,6 +800,33 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             r.credential, CREDENTIAL_GAS, abi.encodeCall(ICredential.hasValidCredential, (who, r.credentialId)), 32
         );
         return ok && abi.decode(ret, (uint256)) == 1;
+    }
+
+    /// @notice What: an ERC-6909 transfer of `amount` shares; the pool's plug-in is told after the shares moved.
+    function transfer(address receiver, uint256 id, uint256 amount) public override(ERC6909, IERC6909) returns (bool) {
+        // OpenZeppelin's transfer returns true or reverts.
+        // forge-lint: disable-next-line(unused-return)
+        super.transfer(receiver, id, amount);
+        _toldMoved(id, msg.sender, receiver, amount);
+        return true;
+    }
+
+    /// @notice What: an ERC-6909 transfer by an operator or an allowance; the pool's plug-in is told after.
+    function transferFrom(address sender, address receiver, uint256 id, uint256 amount)
+        public
+        override(ERC6909, IERC6909)
+        returns (bool)
+    {
+        // OpenZeppelin's transferFrom returns true or reverts.
+        // forge-lint: disable-next-line(unused-return)
+        super.transferFrom(sender, receiver, id, amount);
+        _toldMoved(id, sender, receiver, amount);
+        return true;
+    }
+
+    function _toldMoved(uint256 sid, address from, address to, uint256 amount) internal {
+        PoolId id = PoolId.wrap(bytes32(sid));
+        _tell(id, abi.encodeCall(IAccess0x1Plugin.onTransfer, (id, from, to, amount)));
     }
 
     /// @dev The pool's plug-in, if it has one, hears what an LP just did: after the lock, with capped gas, never able
