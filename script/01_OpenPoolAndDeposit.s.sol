@@ -97,11 +97,12 @@ contract OpenPoolAndDepositScript is BaseScript {
         maxAge = uint32((ha > hb ? ha : hb) + 1 hours);
     }
 
-    function _find(string memory j, string memory symbol) internal pure returns (address token, uint256 heartbeat) {
-        string[] memory symbols = vm.parseJsonStringArray(j, ".tokens[*].symbol");
-        for (uint256 i; i < symbols.length; i++) {
-            if (keccak256(bytes(symbols[i])) == keccak256(bytes(symbol))) {
-                string memory at = string.concat(".tokens[", vm.toString(i), "]");
+    function _find(string memory j, string memory symbol) internal view returns (address token, uint256 heartbeat) {
+        // Walked by index: forge's JSON readers refuse a `[*]` path that matches more than one value.
+        for (uint256 i;; i++) {
+            string memory at = string.concat(".tokens[", vm.toString(i), "]");
+            if (!vm.keyExistsJson(j, at)) break;
+            if (keccak256(bytes(vm.parseJsonString(j, string.concat(at, ".symbol")))) == keccak256(bytes(symbol))) {
                 return (vm.parseJsonAddress(j, string.concat(at, ".token")), vm.parseJsonUint(j, string.concat(at, ".heartbeat")));
             }
         }
