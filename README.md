@@ -237,7 +237,7 @@ the house sequence: predict, then send, then prove.
 |---|---|
 | `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case |
 | `rehearse` | The same deploy on a local fork of that chain with the sender impersonated, every receipt status 1, then the same read-back the live run ends with; the live run records are put back afterwards |
-| `send` | A real terminal only, after you type `SEND`; signs from the Foundry keystore `deployer`; `--verify --verifier sourcify` verifies every contract as it lands (keyless); then reads back and runs `verify` |
+| `send` | A real terminal only, after you type `SEND`; signs from the Foundry keystore `deployer` (or the name given as a fourth argument); `--verify --verifier sourcify` verifies every contract as it lands (keyless); then reads back and runs `verify` |
 | `read` | `cast call` on the chain: code at all five addresses, the permission bits, `poolManager()`, `referencePrice()`, the price source's owner and ETH/USD feed; ends in PASS or DIFFERENT |
 | `verify` | Every contract the deploy created (two libraries, the price source, the hook, the lens, the strategy), checked on Sourcify and verified if it is not yet |
 

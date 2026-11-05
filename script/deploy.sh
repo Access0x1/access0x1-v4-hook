@@ -5,7 +5,7 @@
 #                                                gas estimate for every transaction against the limit forge will send
 #   script/deploy.sh <chain> <sender> rehearse   the same deploy on a local fork of that chain, the sender impersonated;
 #                                                ends with the same read-back the live run ends with
-#   script/deploy.sh <chain> <sender> send       signs from the Foundry keystore `deployer`, in a real terminal only,
+#   script/deploy.sh <chain> <sender> send [ks]  signs from the Foundry keystore [ks] (default `deployer`), in a real terminal only,
 #                                                after you type SEND; then reads back
 #   script/deploy.sh <chain> <sender> read       cast calls against the chain: code, permission bits, PoolManager,
 #                                                price owner and feeds; ends in PASS or DIFFERENT
@@ -22,7 +22,7 @@ self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 cd "$(dirname "$self")/.."
 
 usage() { sed -n '2,21p' "$self" >&2; exit 2; }
-[ $# = 3 ] || usage
+[ $# = 3 ] || [ $# = 4 ] || usage
 CHAIN_NAME=$1 SENDER=$2 MODE=$3
 case "$CHAIN_NAME" in
   unichain-sepolia) CHAIN=1301;     RPC=https://sepolia.unichain.org ;;
@@ -38,7 +38,8 @@ case "$CHAIN_NAME" in
 esac
 [[ "$SENDER" =~ ^0x[0-9a-fA-F]{40}$ ]] || { echo "STOP: <sender> must be an address" >&2; exit 2; }
 
-ACCOUNT=deployer
+ACCOUNT=${4:-deployer}
+[[ "$ACCOUNT" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "STOP: keystore name must be letters, digits, . _ -" >&2; exit 2; }
 SCRIPT=script/00_DeployHook.s.sol
 MULT=200   # forge's gas estimate × 2: testnets price contract creation above forge's own EVM (tx-handoff, 2026-10-06)
 REC=broadcast/00_DeployHook.s.sol/$CHAIN
