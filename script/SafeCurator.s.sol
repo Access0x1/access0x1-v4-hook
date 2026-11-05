@@ -212,7 +212,7 @@ contract SafeCuratorScript is BaseScript {
             Access0x1V4Hook.State memory s = p.lens.state(p.hook, p.id);
             (lower, upper) = _nextRange(centre, p.key.tickSpacing, s.lower, s.upper);
         }
-        if (deadline == 0) deadline = block.timestamp + 1 days;
+        if (deadline == 0) deadline = block.timestamp + _kit().safeDeadline; // run_safe_deadline
         Access0x1Compass.Bounds memory b = p.lens.bounds(p.hook, p.id);
         require(
             CuratorMath.inBounds(centre, lower, upper, p.key.tickSpacing, b.wMin, b.wMax, b.oMax),

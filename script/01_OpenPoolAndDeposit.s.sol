@@ -117,18 +117,23 @@ contract OpenPoolAndDepositScript is BaseScript {
         console.log("registered    ", n, "tokens");
     }
 
-    /// @dev anvil only: two test tokens minted to the sender, priced at $2,000 each by stand-in feeds the sender sets.
+    /// @dev anvil only: two test tokens minted to the sender, priced alike by stand-in feeds the sender sets (both from
+    ///      config.toml's [31337]: standin_mint and standin_feed_answer, an 8-decimal USD answer).
     function _testPair(ChainlinkReferencePrice price) internal returns (address, address) {
+        uint256 mint = _setting("standin_mint", type(uint128).max);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        int256 answer = int256(_setting("standin_feed_answer", type(uint128).max));
+        require(answer > 0, "config.toml: standin_feed_answer must be above 0");
         vm.startBroadcast();
         MockERC20 a = new MockERC20("Test A", "TA", 18);
         MockERC20 b = new MockERC20("Test B", "TB", 18);
         (MockERC20 t0, MockERC20 t1) = address(a) < address(b) ? (a, b) : (b, a);
-        t0.mint(msg.sender, 1e24);
-        t1.mint(msg.sender, 1e24);
+        t0.mint(msg.sender, mint);
+        t1.mint(msg.sender, mint);
         DemoFeed f0 = new DemoFeed();
         DemoFeed f1 = new DemoFeed();
-        f0.set(2000e8);
-        f1.set(2000e8);
+        f0.set(answer);
+        f1.set(answer);
         Currency[] memory tokens = new Currency[](2);
         IChainlinkFeed[] memory feeds = new IChainlinkFeed[](2);
         (tokens[0], tokens[1]) = (Currency.wrap(address(t0)), Currency.wrap(address(t1)));

@@ -71,6 +71,7 @@ contract ConfigTest is HookTestBase {
         assertEq(k.priceAgeMargin, 1 hours, "pool_price_age_margin");
         assertEq(k.strategyBase, 600, "strategy_base");
         assertEq(k.strategyK, 2, "strategy_k");
+        assertEq(k.safeDeadline, 1 days, "run_safe_deadline");
     }
 
     /// @dev The settings are only right if the hook agrees: a pool opened with them on a real hook and PoolManager.
@@ -210,12 +211,15 @@ contract ConfigTest is HookTestBase {
 
     function test_zeroDeadlinesStop() public {
         string memory why =
-            "config.toml: run_swap_deadline, run_intent_deadline, run_cow_wait_blocks and run_token_batch must be above 0";
+            "config.toml: run_swap_deadline, run_intent_deadline, run_safe_deadline, run_cow_wait_blocks and run_token_batch must be above 0";
         BaseScript.Kit memory k = good;
         k.swapDeadline = 0;
         _broken(k, why);
         k = good;
         k.intentDeadline = 0;
+        _broken(k, why);
+        k = good;
+        k.safeDeadline = 0;
         _broken(k, why);
         k = good;
         k.cowWaitBlocks = 0;

@@ -50,12 +50,31 @@
 #     run_share_margin_bps     shares asked for are this much under what the budget buys, for rounding
 #     run_swap_deadline        seconds a swap stays valid
 #     run_intent_deadline      seconds a signed range stays valid
+#     run_safe_deadline        seconds the curator Safe's owners have to sign and send a planned range (86400 = a day)
 #     run_cow_wait_blocks      blocks a CoW wait waits
 #     run_cow_limit_below      ticks under the pool's price a CoW wait accepts at worst
 #     run_rebalance_narrow     05_Rebalance alternates the range between these two half-widths, in ticks
 #     run_rebalance_wide
 #     run_gas_reserve          wei of native ETH a script never spends, for gas
 #     run_token_batch          tokens per addTokens transaction when the price source learns a chain's list
+#   Plain anvil only ([31337]), where 01 makes its own test pair
+#     standin_mint             each test token minted to the sender
+#     standin_feed_answer      both stand-in USD feeds' answer, 8 decimals (200000000000 = $2,000.00)
+#   The demo's story (script/Demo.s.sol, ./run.sh demo, which forks Unichain Sepolia: [1301] only)
+#     demo_mint                each test token minted to the LP and to the trader
+#     demo_feed_answer         both stand-in feeds at the start, 8 decimals: the pair opens at tick 0
+#     demo_feed_moved          token0's feed after Chainlink moves (1,800 dollars: a 10% fall, about 1,054 ticks)
+#     demo_deposit_shares      shares the LP buys
+#     demo_trade_rounds        swaps back and forth, one per block, each of demo_trade_in
+#     demo_trade_in
+#     demo_nudge_in            the small swap after the feed moves, which lets the range follow Chainlink
+#     demo_wait_in             token0 the waiting swap sells (CoW mode), for demo_wait_blocks blocks
+#     demo_wait_blocks
+#     demo_match_in            token1 the swap the other way sells, filled from the wait
+#     demo_block_seconds       seconds per simulated block
+#     demo_withdraw_bps        part of the LP's shares withdrawn at the end (5000 = half)
+#     demo_intent_lower        the curator's signed range, in ticks ([1301.int])
+#     demo_intent_upper
 #
 # ── Fixed in the hook, not settings (each protects an LP or a swapper; changing one is a new hook) ───────────────────
 #     MAX_FEE_BPS 2000         a curator's fee is never more than 20% of the gain
@@ -118,6 +137,7 @@ run_cow_wait_bps = 1000
 run_share_margin_bps = 100
 run_swap_deadline = 300
 run_intent_deadline = 600
+run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
 run_rebalance_narrow = 600
@@ -164,12 +184,30 @@ run_cow_wait_bps = 1000
 run_share_margin_bps = 100
 run_swap_deadline = 300
 run_intent_deadline = 600
+run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
 run_rebalance_narrow = 600
 run_rebalance_wide = 1200
 run_gas_reserve = 2000000000000000
 run_token_batch = 25
+
+demo_mint = "1000000000000000000000000"             # the demo's story (see the top of this file)
+demo_feed_answer = 200000000000
+demo_feed_moved = 180000000000
+demo_deposit_shares = "1000000000000000000000"
+demo_trade_rounds = 4
+demo_trade_in = "20000000000000000000"
+demo_nudge_in = 1000000000000000
+demo_wait_in = "10000000000000000000"
+demo_wait_blocks = 20
+demo_match_in = 5000000000000000000
+demo_block_seconds = 2
+demo_withdraw_bps = 5000
+
+[1301.int] # the demo's signed range
+demo_intent_lower = -2400
+demo_intent_upper = 0
 
 [1301.bytes32]
 pool_credential_id = "0x0000000000000000000000000000000000000000000000000000000000000000"
@@ -210,6 +248,7 @@ run_cow_wait_bps = 1000
 run_share_margin_bps = 100
 run_swap_deadline = 300
 run_intent_deadline = 600
+run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
 run_rebalance_narrow = 600
@@ -256,6 +295,7 @@ run_cow_wait_bps = 1000
 run_share_margin_bps = 100
 run_swap_deadline = 300
 run_intent_deadline = 600
+run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
 run_rebalance_narrow = 600
@@ -300,6 +340,7 @@ run_cow_wait_bps = 1000
 run_share_margin_bps = 100
 run_swap_deadline = 300
 run_intent_deadline = 600
+run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
 run_rebalance_narrow = 600
@@ -342,12 +383,16 @@ run_cow_wait_bps = 1000
 run_share_margin_bps = 100
 run_swap_deadline = 300
 run_intent_deadline = 600
+run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
 run_rebalance_narrow = 600
 run_rebalance_wide = 1200
 run_gas_reserve = 2000000000000000
 run_token_batch = 25
+
+standin_mint = "1000000000000000000000000"          # plain anvil's test pair (see the top of this file)
+standin_feed_answer = 200000000000
 
 [31337.bytes32]
 pool_credential_id = "0x0000000000000000000000000000000000000000000000000000000000000000"

@@ -68,6 +68,7 @@ abstract contract BaseScript is Script, Config {
         uint16 shareMarginBps; // run_share_margin_bps
         uint32 swapDeadline; // run_swap_deadline
         uint32 intentDeadline; // run_intent_deadline
+        uint32 safeDeadline; // run_safe_deadline
         uint64 cowWaitBlocks; // run_cow_wait_blocks
         uint24 cowLimitBelow; // run_cow_limit_below
         uint24 rebalanceNarrow; // run_rebalance_narrow
@@ -344,6 +345,7 @@ abstract contract BaseScript is Script, Config {
         k.shareMarginBps = uint16(_setting("run_share_margin_bps", BPS - 1));
         k.swapDeadline = uint32(_setting("run_swap_deadline", type(uint32).max));
         k.intentDeadline = uint32(_setting("run_intent_deadline", type(uint32).max));
+        k.safeDeadline = uint32(_setting("run_safe_deadline", type(uint32).max));
         k.cowWaitBlocks = uint64(_setting("run_cow_wait_blocks", type(uint64).max));
         k.cowLimitBelow = uint24(_setting("run_cow_limit_below", uint24(TickMath.MAX_TICK)));
         k.rebalanceNarrow = uint24(_setting("run_rebalance_narrow", uint24(TickMath.MAX_TICK)));
@@ -376,8 +378,9 @@ abstract contract BaseScript is Script, Config {
             "config.toml: run_deposit_bps, run_swap_bps, run_withdraw_bps and run_cow_wait_bps must be 1 to 10000"
         );
         require(
-            k.swapDeadline != 0 && k.intentDeadline != 0 && k.cowWaitBlocks != 0 && k.tokenBatch != 0,
-            "config.toml: run_swap_deadline, run_intent_deadline, run_cow_wait_blocks and run_token_batch must be above 0"
+            k.swapDeadline != 0 && k.intentDeadline != 0 && k.safeDeadline != 0 && k.cowWaitBlocks != 0
+                && k.tokenBatch != 0,
+            "config.toml: run_swap_deadline, run_intent_deadline, run_safe_deadline, run_cow_wait_blocks and run_token_batch must be above 0"
         );
         require(
             k.rebalanceNarrow != k.rebalanceWide && k.rebalanceNarrow % sp == 0 && k.rebalanceWide % sp == 0
@@ -393,6 +396,17 @@ abstract contract BaseScript is Script, Config {
         require(c.exists(key), string.concat("config.toml: chain ", vm.toString(block.chainid), " has no ", key));
         v = c.get(key).toUint256();
         require(v <= max, string.concat("config.toml: ", key, " is above ", vm.toString(max)));
+    }
+
+    /// @dev One int setting of this chain, from `min` to `max`.
+    function _settingInt(string memory key, int256 min, int256 max) internal returns (int256 v) {
+        StdConfig c = _chain();
+        require(c.exists(key), string.concat("config.toml: chain ", vm.toString(block.chainid), " has no ", key));
+        v = c.get(key).toInt256();
+        require(
+            v >= min && v <= max,
+            string.concat("config.toml: ", key, " is outside ", vm.toString(min), " to ", vm.toString(max))
+        );
     }
 
     function _settingAddress(string memory key) internal returns (address) {

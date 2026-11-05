@@ -448,9 +448,24 @@ with the rule it breaks, before anything is simulated or sent. The same values o
 | `run_deposit_bps`, `run_swap_bps`, `run_withdraw_bps`, `run_cow_wait_bps` | 1000, 100, 5000, 1000 | The scripts' amounts, in parts of 10,000 of what the sender holds |
 | `run_share_margin_bps` | 100 | Shares asked for 1% under the estimate, so a deposit never asks for more than it pays for |
 | `run_swap_deadline`, `run_intent_deadline` | 300, 600 | Seconds a swap and a signed range stay valid |
+| `run_safe_deadline` | 86400 | Seconds the curator Safe's owners have to sign and send a planned range (a day) |
 | `run_cow_wait_blocks`, `run_cow_limit_below` | 300, 120 | `06_CoW`: how long a wait lasts and how far under the price its limit sits, in ticks |
 | `run_rebalance_narrow`, `run_rebalance_wide` | 600, 1200 | `05_Rebalance` alternates between these widths |
 | `run_gas_reserve`, `run_token_batch` | 0.002 ETH, 25 | ETH kept for gas when sizing amounts; tokens per `addTokens` call |
+
+Two chains carry settings of their own, for the runs that make their own tokens and prices:
+
+| Chain | Setting | Value | What it is |
+|---|---|---|---|
+| 31337 | `standin_mint`, `standin_feed_answer` | 10^24, 2000e8 | Plain anvil's test pair: each token minted to the sender, and both stand-in USD feeds' answer (8 decimals, $2,000.00) |
+| 1301 | `demo_mint` | 10^24 | `Demo.s.sol`: each test token minted to the LP and to the trader |
+| 1301 | `demo_feed_answer`, `demo_feed_moved` | 2000e8, 1800e8 | Both stand-in feeds at the start (the pair opens at tick 0); token0's feed after it moves, a 10% fall |
+| 1301 | `demo_deposit_shares` | 10^21 | The shares the LP buys |
+| 1301 | `demo_trade_rounds`, `demo_trade_in` | 4, 20e18 | Swaps back and forth, one per block, each this size |
+| 1301 | `demo_nudge_in` | 1e15 | The small swap after the feed moves, which lets the range follow Chainlink |
+| 1301 | `demo_wait_in`, `demo_wait_blocks`, `demo_match_in` | 10e18, 20, 5e18 | CoW mode: the token0 a waiting swap sells and for how many blocks; the token1 the swap the other way sells, filled from the wait |
+| 1301 | `demo_block_seconds`, `demo_withdraw_bps` | 2, 5000 | Seconds per simulated block; the part of the LP's shares withdrawn at the end (half) |
+| 1301 | `demo_intent_lower`, `demo_intent_upper` (in `[1301.int]`) | -2400, 0 | The range the curator signs, in ticks |
 
 The hook's own limits are constants in the hook, not settings, because they are its safety: `MIN_SHARES` 1000,
 `MAX_FEE_BPS` 2000, `CAPACITY_GROWTH` 10, `RATIO_DEADBAND` 1e12, the gas each outside call may use (credential 60,000,

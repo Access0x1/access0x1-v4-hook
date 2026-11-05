@@ -50,11 +50,32 @@ contract Demo is BaseScript {
     uint256 internal lpKey;
     uint256 internal traderKey;
 
+    /// @dev The demo's story: config.toml's demo_* settings of the chain it forks (Unichain Sepolia, [1301]).
+    struct Story {
+        uint256 mint; // each test token minted to the LP and to the trader
+        int256 feedAnswer; // both stand-in USD feeds at the start (8 decimals), so the pair opens at tick 0
+        int256 feedMoved; // token0's feed after Chainlink moves
+        uint256 depositShares; // shares the LP buys
+        uint256 tradeRounds; // swaps back and forth, one per block
+        uint256 tradeIn; // token in per trade
+        uint256 nudgeIn; // the small swap that lets the range follow Chainlink
+        uint256 waitIn; // token0 the waiting swap sells (CoW mode)
+        uint256 waitBlocks; // how long it waits
+        uint256 matchIn; // token1 the swap the other way sells
+        uint256 blockSeconds; // seconds per simulated block
+        uint256 withdrawBps; // part of the LP's shares withdrawn at the end
+        int24 intentLower; // the curator's signed range
+        int24 intentUpper;
+    }
+
+    Story internal story;
+
     function run() external {
         string memory client = abi.decode(vm.rpc("web3_clientVersion", "[]"), (string));
         require(vm.contains(client, "anvil"), "Demo runs only against a local anvil node");
 
         Deployment memory d = _load();
+        _readStory();
         hook = Access0x1V4Hook(payable(d.cowHook != address(0) ? d.cowHook : d.hook));
         lens = Access0x1V4Lens(d.lens);
         curatorKey = vm.deriveKey(ANVIL_MNEMONIC, 1);
@@ -72,6 +93,39 @@ contract Demo is BaseScript {
         _withdraw();
     }
 
+    /// @dev Every number of the story, from config.toml; a missing one stops the demo with its name.
+    function _readStory() internal {
+        Story memory st;
+        uint256 big = type(uint128).max;
+        st.mint = _setting("demo_mint", big);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        st.feedAnswer = int256(_setting("demo_feed_answer", big));
+        // forge-lint: disable-next-line(unsafe-typecast)
+        st.feedMoved = int256(_setting("demo_feed_moved", big));
+        st.depositShares = _setting("demo_deposit_shares", big);
+        st.tradeRounds = _setting("demo_trade_rounds", 100);
+        st.tradeIn = _setting("demo_trade_in", big);
+        st.nudgeIn = _setting("demo_nudge_in", big);
+        st.waitIn = _setting("demo_wait_in", big);
+        st.waitBlocks = _setting("demo_wait_blocks", type(uint64).max);
+        st.matchIn = _setting("demo_match_in", big);
+        st.blockSeconds = _setting("demo_block_seconds", 3600);
+        st.withdrawBps = _setting("demo_withdraw_bps", BPS);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        st.intentLower = int24(_settingInt("demo_intent_lower", TickMath.MIN_TICK, TickMath.MAX_TICK));
+        // forge-lint: disable-next-line(unsafe-typecast)
+        st.intentUpper = int24(_settingInt("demo_intent_upper", TickMath.MIN_TICK, TickMath.MAX_TICK));
+        require(
+            st.feedAnswer > 0 && st.feedMoved > 0, "config.toml: demo_feed_answer and demo_feed_moved must be above 0"
+        );
+        require(st.intentLower < st.intentUpper, "config.toml: demo_intent_lower must be below demo_intent_upper");
+        require(
+            st.blockSeconds != 0 && st.withdrawBps != 0,
+            "config.toml: demo_block_seconds and demo_withdraw_bps must be above 0"
+        );
+        story = st;
+    }
+
     /// @dev Two test tokens, the LP and the trader funded, a swap router.
     function _tokens() internal {
         address lp = vm.addr(lpKey);
@@ -81,10 +135,10 @@ contract Demo is BaseScript {
         MockERC20 b = new MockERC20("Demo B", "DB", 18);
         (t0, t1) = address(a) < address(b) ? (a, b) : (b, a);
         router = new PoolSwapTest(hook.poolManager());
-        t0.mint(lp, 1e24);
-        t1.mint(lp, 1e24);
-        t0.mint(trader, 1e24);
-        t1.mint(trader, 1e24);
+        t0.mint(lp, story.mint);
+        t1.mint(lp, story.mint);
+        t0.mint(trader, story.mint);
+        t1.mint(trader, story.mint);
         t0.approve(address(router), type(uint256).max);
         t1.approve(address(router), type(uint256).max);
         vm.stopBroadcast();
@@ -98,15 +152,15 @@ contract Demo is BaseScript {
         id = key.toId();
     }
 
-    /// @dev Two stand-in USD feeds at $2,000.00 each, so the pair opens at 1:1 (tick 0); the adapter's owner adds both
-    ///      tokens, and that alone prices the pair.
+    /// @dev Two stand-in USD feeds at the same answer (demo_feed_answer), so the pair opens at 1:1 (tick 0); the adapter's
+    ///      owner adds both tokens, and that alone prices the pair.
     function _feeds(ChainlinkReferencePrice price) internal {
         uint256 ownerKey = vm.deriveKey(ANVIL_MNEMONIC, 0);
         vm.startBroadcast(ownerKey);
         feed0 = new DemoFeed();
         feed1 = new DemoFeed();
-        feed0.set(2000e8);
-        feed1.set(2000e8);
+        feed0.set(story.feedAnswer);
+        feed1.set(story.feedAnswer);
         Currency[] memory tokens = new Currency[](2);
         IChainlinkFeed[] memory feeds = new IChainlinkFeed[](2);
         bool[] memory inEth = new bool[](2);
@@ -116,17 +170,22 @@ contract Demo is BaseScript {
         vm.stopBroadcast();
     }
 
-    /// @dev Chainlink's price of token0 falls 10% (about 1,054 ticks): the next block's first swap re-centres the range
-    ///      on it. No swap moves the range; only the feed does.
+    /// @dev Chainlink's price of token0 moves to demo_feed_moved (from 2,000 to 1,800 dollars in config.toml: a 10% fall,
+    ///      about 1,054 ticks): the next block's first swap re-centres the range on it. No swap moves the range; only the
+    ///      feed does.
     function _chainlinkMoves() internal {
         _nextBlock();
         vm.broadcast(vm.deriveKey(ANVIL_MNEMONIC, 0));
-        feed0.set(1800e8);
+        feed0.set(story.feedMoved);
         _nextBlock();
         vm.broadcast(traderKey);
         router.swap(
             key,
-            SwapParams({zeroForOne: true, amountSpecified: -1e15, sqrtPriceLimitX96: TickMath.MIN_SQRT_PRICE + 1}),
+            SwapParams({
+                zeroForOne: true,
+                amountSpecified: -_signed(story.nudgeIn),
+                sqrtPriceLimitX96: TickMath.MIN_SQRT_PRICE + 1
+            }),
             PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
             ""
         );
@@ -148,7 +207,7 @@ contract Demo is BaseScript {
         vm.startBroadcast(lpKey);
         t0.approve(address(hook), type(uint256).max);
         t1.approve(address(hook), type(uint256).max);
-        (uint256 in0, uint256 in1) = hook.deposit(key, 1e21, type(uint256).max, type(uint256).max);
+        (uint256 in0, uint256 in1) = hook.deposit(key, story.depositShares, type(uint256).max, type(uint256).max);
         vm.stopBroadcast();
         console.log("  LP paid token0", in0);
         console.log("  LP paid token1", in1);
@@ -157,7 +216,7 @@ contract Demo is BaseScript {
 
     /// @dev A trader swaps back and forth over several blocks: fees accrue; the range stays where Chainlink puts it.
     function _trade() internal {
-        for (uint256 i; i < 4; i++) {
+        for (uint256 i; i < story.tradeRounds; i++) {
             _nextBlock();
             bool down = i % 2 == 0;
             vm.broadcast(traderKey);
@@ -165,7 +224,7 @@ contract Demo is BaseScript {
                 key,
                 SwapParams({
                     zeroForOne: down,
-                    amountSpecified: -2e19,
+                    amountSpecified: -_signed(story.tradeIn),
                     sqrtPriceLimitX96: down ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
                 }),
                 PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
@@ -175,18 +234,24 @@ contract Demo is BaseScript {
         _show("3 traded");
     }
 
-    /// @dev CoW mode: the trader's swap of token0 waits 20 blocks for at least a price a little under the pool's; in the
+    /// @dev CoW mode: the trader's swap of token0 waits demo_wait_blocks for at least a price run_cow_limit_below ticks
+    ///      under the pool's; in the
     ///      next block the LP swaps token1 for token0 with no hook data, as any router would, and is filled from the
     ///      waiting order at the pool's own price for half the pool's fee; then the trader takes the order back.
     function _coincidence() internal {
         _nextBlock();
         (, int24 tick,,) = hook.poolManager().getSlot0(id);
         uint256 orderId = lens.nextOrderId(hook);
-        bytes memory wait = lens.waitData(vm.addr(traderKey), 20, tick - 120);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        bytes memory wait = lens.waitData(vm.addr(traderKey), story.waitBlocks, tick - int24(_kit().cowLimitBelow));
         vm.broadcast(traderKey);
         router.swap(
             key,
-            SwapParams({zeroForOne: true, amountSpecified: -1e19, sqrtPriceLimitX96: TickMath.MIN_SQRT_PRICE + 1}),
+            SwapParams({
+                zeroForOne: true,
+                amountSpecified: -_signed(story.waitIn),
+                sqrtPriceLimitX96: TickMath.MIN_SQRT_PRICE + 1
+            }),
             PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
             wait
         );
@@ -199,7 +264,11 @@ contract Demo is BaseScript {
         t1.approve(address(router), type(uint256).max);
         BalanceDelta matched = router.swap(
             key,
-            SwapParams({zeroForOne: false, amountSpecified: -5e18, sqrtPriceLimitX96: TickMath.MAX_SQRT_PRICE - 1}),
+            SwapParams({
+                zeroForOne: false,
+                amountSpecified: -_signed(story.matchIn),
+                sqrtPriceLimitX96: TickMath.MAX_SQRT_PRICE - 1
+            }),
             PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
             ""
         );
@@ -226,20 +295,20 @@ contract Demo is BaseScript {
     function _intent() internal {
         _nextBlock();
         uint256 deadline = block.timestamp + _kit().intentDeadline;
-        bytes32 digest = lens.digest(hook, id, -2400, 0, lens.nonce(hook, id), deadline);
+        bytes32 digest = lens.digest(hook, id, story.intentLower, story.intentUpper, lens.nonce(hook, id), deadline);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(curatorKey, digest);
         vm.broadcast(traderKey);
-        hook.execute(key, -2400, 0, deadline, abi.encodePacked(r, s, v));
+        hook.execute(key, story.intentLower, story.intentUpper, deadline, abi.encodePacked(r, s, v));
         _show("4 curator's signed range");
     }
 
-    /// @dev The LP takes half out, in kind.
+    /// @dev The LP takes demo_withdraw_bps of its shares out (5000 = half), in kind.
     function _withdraw() internal {
         _nextBlock();
         address lp = vm.addr(lpKey);
         uint256 shares = hook.balanceOf(lp, uint256(PoolId.unwrap(id)));
         vm.broadcast(lpKey);
-        (uint256 out0, uint256 out1) = hook.withdraw(key, shares / 2, 0, 0, lp);
+        (uint256 out0, uint256 out1) = hook.withdraw(key, _part(shares, story.withdrawBps), 0, 0, lp);
         console.log("  LP got token0 ", out0);
         console.log("  LP got token1 ", out1);
         _show("5 half withdrawn");
@@ -248,7 +317,13 @@ contract Demo is BaseScript {
     /// @dev anvil mines each sent transaction in its own block; the simulation steps one block to match.
     function _nextBlock() internal {
         vm.roll(block.number + 1);
-        vm.warp(block.timestamp + 2);
+        vm.warp(block.timestamp + story.blockSeconds);
+    }
+
+    /// @dev An amount read from config.toml (at most type(uint128).max) as a swap's exact-input amount.
+    function _signed(uint256 amount) internal pure returns (int256) {
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return int256(amount);
     }
 
     function _show(string memory step) internal view {
