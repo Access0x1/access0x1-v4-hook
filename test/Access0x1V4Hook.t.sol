@@ -960,4 +960,134 @@ contract Access0x1V4HookTest is HookTestBase {
         assertEq(_token(currency0).balanceOf(address(hook)), 0);
         assertEq(_token(currency1).balanceOf(address(hook)), 0);
     }
+
+    // ── must never happen (written test-first, from the outside, 2026-11-05) ────────────────────
+    // Each test states something no caller may ever achieve. None was tuned to pass: a failure is a finding.
+
+    /// @dev A grid-aligned range around the price, fuzzed wide on both sides (in, at and past the bounds).
+    function _anyRange(int24 a, int24 b) internal pure returns (int24 lower, int24 upper) {
+        lower = int24(bound(a, -200, 0)) * TICK_SPACING;
+        upper = int24(bound(b, 0, 200)) * TICK_SPACING;
+    }
+
+    /// @notice A rebalance never changes how many shares any holder has: it moves the range, not the holders. This is
+    ///         what lets a share be wrapped and carried across chains (it never rebases). The only new shares a
+    ///         rebalance can make are the curator's performance fee on a gain (the move settles the fee first), minted
+    ///         to the hook itself and held unvested, exactly as the vesting record says.
+    /// @dev Written first as "the total never changes"; the fuzzer showed the fee settling inside the move
+    ///      (29019760325400507 new shares after three round trips). The claim below is the true one.
+    function testFuzz_rebalanceNeverChangesAHoldersBalance(int24 a, int24 b) public {
+        _deposit(key, alice, 1e21);
+        _deposit(key, bob, 3e20);
+        _churn(3, 1e18);
+        _nextBlock();
+        uint256 sid = _sid(key);
+        uint256 al = hook.balanceOf(alice, sid);
+        uint256 bo = hook.balanceOf(bob, sid);
+        uint256 cu = hook.balanceOf(curator, sid);
+        uint256 hk = hook.balanceOf(address(hook), sid);
+        uint256 total = hook.totalSupply(sid);
+        uint256 unvested = _state().unvested;
+        (int24 lower, int24 upper) = _anyRange(a, b);
+        uint256 deadline = block.timestamp + 1 hours;
+        try hook.execute(key, lower, upper, deadline, _sign(curatorKey, id, lower, upper, 0, deadline)) {} catch {}
+        assertEq(hook.balanceOf(alice, sid), al, "alice's shares changed");
+        assertEq(hook.balanceOf(bob, sid), bo, "bob's shares changed");
+        assertEq(hook.balanceOf(curator, sid), cu, "the curator was paid outside the vesting");
+        uint256 minted = hook.totalSupply(sid) - total;
+        assertEq(hook.balanceOf(address(hook), sid) - hk, minted, "new shares went somewhere other than the hook");
+        assertEq(_state().unvested - unvested, minted, "new shares are not the curator's unvested fee");
+    }
+
+    /// @notice With no gain to charge for, a rebalance makes no shares at all.
+    function testFuzz_rebalanceWithoutGainMakesNoShares(int24 a, int24 b) public {
+        _deposit(key, alice, 1e21);
+        _nextBlock();
+        uint256 sid = _sid(key);
+        uint256 total = hook.totalSupply(sid);
+        (int24 lower, int24 upper) = _anyRange(a, b);
+        uint256 deadline = block.timestamp + 1 hours;
+        try hook.execute(key, lower, upper, deadline, _sign(curatorKey, id, lower, upper, 0, deadline)) {} catch {}
+        assertEq(hook.totalSupply(sid), total, "shares were made without a gain");
+    }
+
+    /// @notice A rogue curator, signing anything at all, never puts the range outside the pool's bounds.
+    function testFuzz_rogueCuratorNeverLeavesTheBounds(int24 a, int24 b) public {
+        _deposit(key, alice, 1e21);
+        _nextBlock();
+        (int24 lower, int24 upper) = _anyRange(a, b);
+        uint256 deadline = block.timestamp + 1 hours;
+        try hook.execute(key, lower, upper, deadline, _sign(curatorKey, id, lower, upper, 0, deadline)) {} catch {}
+        Access0x1V4Hook.State memory s = _state();
+        (,, int24 centre) = lens.price(hook, id);
+        Access0x1Compass.Bounds memory bd = lens.bounds(hook, id);
+        assertTrue(
+            CuratorMath.inBounds(centre, s.lower, s.upper, TICK_SPACING, bd.wMin, bd.wMax, bd.oMax),
+            "the range left the pool's bounds"
+        );
+    }
+
+    /// @notice A rebalance never takes value from the LPs: valued at Chainlink's price, the pool holds what it held,
+    ///         less at most rounding. Only ranges the bounds accept are drawn, and each one must really move: a move
+    ///         that reverts is a failure here, never a silent pass.
+    function testFuzz_rebalanceNeverTakesValue(uint24 w, int24 o) public {
+        _deposit(key, alice, 1e21);
+        _churn(3, 1e18);
+        _nextBlock();
+        (,, int24 centre) = lens.price(hook, id);
+        Access0x1Compass.Bounds memory bd = lens.bounds(hook, id);
+        int24 c = (centre / TICK_SPACING) * TICK_SPACING;
+        int24 half = int24(int256(bound(w, bd.wMin / 60, bd.wMax / 60))) * TICK_SPACING;
+        int24 off = int24(bound(o, -int24(bd.oMax / 60), int24(bd.oMax / 60))) * TICK_SPACING;
+        int24 lower = c + off - half;
+        int24 upper = c + off + half;
+        vm.assume(lower <= centre && upper > centre);
+        (uint256 before,) = lens.valueAndCap(hook, id);
+        uint256 deadline = block.timestamp + 1 hours;
+        hook.execute(key, lower, upper, deadline, _sign(curatorKey, id, lower, upper, 0, deadline));
+        assertEq(_state().lower, lower, "the range did not move");
+        (uint256 afterV,) = lens.valueAndCap(hook, id);
+        assertGe(afterV + 4, before, "a rebalance took value from the LPs");
+    }
+
+    /// @notice One LP moving out never changes what another LP in the pool it moves into can take out.
+    function test_migrateLeavesOtherLpsWhole() public {
+        PoolKey memory k = _key(500);
+        _open(k, _rules(makeAddr("curator2")), _bounds(address(strategy), address(0)));
+        _deposit(k, bob, 1e21);
+        _deposit(key, alice, 1e21);
+        uint256 bobShares = hook.balanceOf(bob, _sid(k));
+
+        uint256 snap = vm.snapshotState();
+        (uint256 b0, uint256 b1) = _withdraw(k, bob, bobShares);
+        vm.revertToState(snap);
+
+        uint256 mine = hook.balanceOf(alice, _sid(key));
+        vm.prank(alice);
+        hook.migrate(key, k, mine, 1);
+        assertEq(hook.balanceOf(bob, _sid(k)), bobShares, "bob's shares changed");
+        (uint256 a0, uint256 a1) = _withdraw(k, bob, bobShares);
+        assertGe(a0 + 1, b0, "bob lost token0 to alice's move");
+        assertGe(a1 + 1, b1, "bob lost token1 to alice's move");
+    }
+
+    /// @notice A curator's allowlist never changes sooner than 48 hours after the change is queued in public, and only
+    ///         its Safe can queue one.
+    function test_strategyChangeNeverBefore48Hours() public {
+        address safe = makeAddr("listSafe");
+        StrategyRegistry registry = new StrategyRegistry(safe);
+        address strat = makeAddr("strategy");
+
+        vm.expectRevert(StrategyRegistry.NotSafe.selector);
+        registry.queue(strat, true);
+
+        vm.prank(safe);
+        registry.queue(strat, true);
+        uint256 ready = block.timestamp + 48 hours;
+        vm.warp(ready - 1);
+        vm.expectRevert(abi.encodeWithSelector(StrategyRegistry.TooEarly.selector, ready));
+        registry.execute(strat);
+        vm.warp(ready);
+        registry.execute(strat);
+    }
 }
