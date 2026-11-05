@@ -79,14 +79,16 @@ owners() { cast call "$SAFE" 'getOwners()(address[])' --rpc-url "$RPC" | tr -d '
 logs() { awk '/== Logs ==/ {p=1; next} p' <<<"$1"; }
 say() { logs "$1" | grep -E "$2" | sed 's/^ */  /'; }
 
-# A forge run of SafeCurator: <rpc> <signature> <args...>, the rest of forge's flags after "--".
+# A forge run of SafeCurator: <rpc> <signature> <args...>, the rest of forge's flags after "--". The function's
+# arguments go to forge last, after its own "--": a range's ticks are negative here (ETH/USDC near -199000), and forge
+# reads a bare -199800 as a flag ("unexpected argument '-1'", measured 2026-11-05 on forge 1.8.3).
 curate() {
   local rpc=$1 sig=$2; shift 2
   local args=() extra=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
   [ $# -eq 0 ] || { shift; extra=("$@"); }
-  forge script script/SafeCurator.s.sol --sig "$sig" "${args[@]}" --rpc-url "$rpc" --sender "$SENDER" \
-    --gas-estimate-multiplier $MULT ${extra[@]+"${extra[@]}"} 2>&1
+  forge script script/SafeCurator.s.sol --sig "$sig" --rpc-url "$rpc" --sender "$SENDER" \
+    --gas-estimate-multiplier $MULT ${extra[@]+"${extra[@]}"} -- ${args[@]+"${args[@]}"} 2>&1
 }
 
 # The planned opening on the live chain: sets HASH and NONCE.
@@ -170,16 +172,38 @@ node_gas() { # <dry-run record>: the node's own estimate of every transaction, a
   done
 }
 
-receipts() { # <record> : every receipt of a live run, by hash: status 1, from the sender
-  local f=$1 h st from
-  for h in $(jq -r '.transactions[].hash' "$f"); do
+# <record>: every receipt of a live run, by hash: succeeded, from the sender. Sets BLOCK, the last receipt's block.
+# cast 1.8.3 prints a receipt's status as "true" (measured 2026-11-05); older ones "1 (success)". A missing or empty
+# record is a stop, never a pass.
+receipts() {
+  local f=$1 h st from hashes
+  [ -f "$f" ] || { echo "STOP: no record at $f" >&2; exit 1; }
+  hashes=$(jq -r '.transactions[].hash' "$f")
+  [ -n "$hashes" ] || { echo "STOP: no transactions in $f" >&2; exit 1; }
+  for h in $hashes; do
     st=$(cast receipt "$h" status --rpc-url "$RPC"); from=$(cast receipt "$h" from --rpc-url "$RPC")
-    echo "  tx $h: status $st, from $from"
-    [ "$st" = 1 ] || [ "$st" = "1 (success)" ] || { echo "STOP: $h did not succeed" >&2; exit 1; }
+    BLOCK=$(cast receipt "$h" blockNumber --rpc-url "$RPC")
+    echo "  tx $h: status $st, from $from, block $BLOCK"
+    case "$st" in 1*|true) ;; *) echo "STOP: $h did not succeed" >&2; exit 1 ;; esac
+    [ "$(sum "$from")" = "$(sum "$SENDER")" ] || { echo "STOP: $h was sent from $from, not $SENDER" >&2; exit 1; }
+  done
+}
+
+# A load-balanced endpoint can answer a receipt before its latest state holds it (measured 2026-10-12, Unichain): read
+# a send's result at the receipt's block, then wait for the node's latest to reach it before the read-back.
+reach() { # <block>
+  local t=0
+  until [ "$(cast block-number --rpc-url "$RPC")" -ge "$1" ]; do
+    t=$((t + 2)); [ $t -le 90 ] || { echo "the node is still behind block $1 after 90 s; read again later: script/safe-curator.sh $CHAIN_NAME $SENDER $HOOK_MODE read"; return 0; }
+    sleep 2
   done
 }
 
 on_chain "$RPC"
+# forge runs every step as the sender, reads included, and refuses one that cannot pay gas ("lack of funds (0) for max
+# fee", measured 2026-11-05 on a Unichain stand-in).
+[ "$(cast balance "$SENDER" --rpc-url "$RPC")" != 0 ] \
+  || { echo "STOP: $SENDER holds no ETH on chain $CHAIN; forge runs every step as the sender: pick one with gas" >&2; exit 1; }
 case "$MODE" in
   plan)
     plan_open
@@ -242,8 +266,10 @@ case "$MODE" in
     curate "$RPC" 'open(bool,bytes)' "$COW" "$SIG" -- --account "$KS" --broadcast --slow \
       || { echo "STOPPED: do not run open again. Paste this output; what landed is in broadcast/SafeCurator.s.sol/$CHAIN/open-latest.json" >&2; exit 1; }
     receipts "broadcast/SafeCurator.s.sol/$CHAIN/open-latest.json"
-    [ "$(safe_nonce "$RPC")" = $((NONCE + 1)) ] || { echo "DIFFERENT: the Safe's nonce did not move to $((NONCE + 1))" >&2; exit 1; }
+    now=$(cast call "$SAFE" 'nonce()(uint256)' --block "$BLOCK" --rpc-url "$RPC" | cut -d' ' -f1)
+    [ "$now" = $((NONCE + 1)) ] || { echo "DIFFERENT: at block $BLOCK the Safe's nonce is $now, not $((NONCE + 1))" >&2; exit 1; }
     rm -f "$STAMP"
+    reach "$BLOCK"
     bash "$self" "$CHAIN_NAME" "$SENDER" "$HOOK_MODE" read
     echo "commit $REC: it now names the pool's pair and hook"
     ;;
@@ -294,6 +320,7 @@ case "$MODE" in
       || { echo "STOPPED: do not run range again. Paste this output" >&2; exit 1; }
     receipts "broadcast/SafeCurator.s.sol/$CHAIN/intent-latest.json"
     rm -f "$RANGE"
+    reach "$BLOCK"
     bash "$self" "$CHAIN_NAME" "$SENDER" "$HOOK_MODE" read
     ;;
 
