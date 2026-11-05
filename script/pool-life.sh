@@ -11,6 +11,7 @@
 #                                                   clean tree, passed a rehearsal in the last hour
 #   script/pool-life.sh <chain> <sender> read       the pool's record and the sender's holdings, from the chain
 #
+# 05 is the curator's rebalance: the keystore signs the new range (EIP-712) and sends it in one transaction.
 # One password per step: 01 registers any token the price source does not price yet (the owner's AddTokens, folded
 # in), opens the pool and deposits; 03 swaps native ETH in (one transaction, no approval).
 # Endpoint: the owner's Alchemy key from the login keychain; the public endpoint only when it is missing (said aloud).
@@ -21,7 +22,7 @@ set -euo pipefail
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 cd "$(dirname "$self")/.."
 
-usage() { sed -n '2,21p' "$self" >&2; exit 2; }
+usage() { sed -n '2,24p' "$self" >&2; exit 2; }
 [ $# = 3 ] || [ $# = 4 ] || usage
 CHAIN_NAME=$1 SENDER=$2 MODE=$3
 case "$CHAIN_NAME" in
@@ -43,7 +44,7 @@ ACCOUNT=${4:-deployer}
 [[ "$ACCOUNT" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "STOP: keystore name must be letters, digits, . _ -" >&2; exit 2; }
 [ -f "deployments/$CHAIN.json" ] || { echo "STOP: no deployment record for chain $CHAIN; deploy first" >&2; exit 1; }
 
-STEPS=(script/01_OpenPoolAndDeposit.s.sol script/03_Swap.s.sol)
+STEPS=(script/01_OpenPoolAndDeposit.s.sol script/03_Swap.s.sol script/05_Rebalance.s.sol)
 MULT=200
 FORK_PORT=8563
 STAMP=cache/rehearsal/PASS-$CHAIN
@@ -107,7 +108,7 @@ case "$MODE" in
       echo "== rehearse: $s"
       out=$(forge script "$s" --rpc-url $fork --broadcast --unlocked --sender "$SENDER" --gas-estimate-multiplier $MULT 2>&1) \
         || { echo "$out" | tail -15; echo "REHEARSAL FAILED at $s: nothing to send" >&2; exit 1; }
-      echo "$out" | grep -E 'registered|opened|paid|shares|swapped|pool tick'
+      echo "$out" | grep -E 'registered|opened|paid|shares|swapped|pool tick|range|chainlink|liquidity|rehearsal:' || true
     done
     state $fork; holdings $fork
     echo "$(commit) $(date +%s)" > "$STAMP"
