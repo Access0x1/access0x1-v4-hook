@@ -1,0 +1,36 @@
+# Invariants and the tests that prove them
+
+Every property below is run by `forge test`. Each one was sabotaged once (the code broken on purpose) and the test
+went red; the sabotage is named in the commit that added it.
+
+## The six properties, under the fuzzer (256 runs x 50 calls, every property checked after every call)
+
+| # | Property | Test |
+|---|---|---|
+| 1 | Conservation: no exit is paid more than its share of what the pool holds | `invariant_noExitPaysMoreThanItsShare`, `invariant_sharesAddUp`, `invariant_claimsMatchIdle` |
+| 2 | Exit: every holder, the curator included, can take out everything, in every reachable state | `invariant_everyoneCanExitNow`, `invariant_noExitPaysMoreThanItsShare`, `invariant_swapsAndExitsNeverFail` |
+| 3 | No swap reverts because of the hook | `invariant_swapsAndExitsNeverFail`, `test_hostileStrategiesNeverBlockSwaps` |
+| 4 | Every move holds Chainlink's price, never on a stale price, its event says the stored range, its width in bounds | `invariant_everyMoveHoldsTheCentre`, `invariant_rangeInBounds` |
+| 5 | Fee: never above the pool's rate (at most 20%) of the gain above the high-water mark | `invariant_feeNeverAboveItsShareOfTheGain`, `testFuzz_FeeNeverAboveCap` |
+| 6 | No admin: the only state-changing functions are the pool's actions, the share moves and the PoolManager's calls | `test_abiSurface_noAdminFunction` |
+
+## What each promise needs, and its test
+
+| Promise | Test |
+|---|---|
+| Liquidity managed inside the pool, many LPs, ERC-6909 shares | `invariant_sharesAddUp`, `invariant_claimsMatchIdle` |
+| Fee only above the peak; a lost gain is clawed back, by how far it fell | `test_noFeeWithoutGain`, `test_clawbackInLivePoolKeepsVested`, `test_clawbackIsByLevelNotByCalls` |
+| A strategy change waits 48 h; a removed strategy can only close | `test_strategyChangeNeverBefore48Hours`, `test_delistedStrategyClosesPoolButExitsStayOpen` |
+| Signed ranges: bad signature, old nonce, past deadline, out of bounds all refused | `test_intentRefusals`, `test_intentWrongChainRefused`, `test_intentFromSafeCurator` |
+| A rogue curator cannot leave the bounds | `testFuzz_rogueCuratorNeverLeavesTheBounds` |
+| A rebalance never changes a holder's balance, never takes value | `testFuzz_rebalanceNeverChangesAHoldersBalance`, `testFuzz_rebalanceNeverTakesValue` |
+| Migration in one call keeps every LP whole | `test_migrateMovesSharesInOneCall`, `test_migrateLeavesOtherLpsWhole` |
+| A new curator's capacity grows only with its record | `test_capacityGrowsOnlyWithFees` |
+| Exits stay open with no price, a removed strategy, or a hostile one | `test_withoutAPriceSwapsAndExitsGoOnAndNothingIsValued`, `test_delistedStrategyClosesPoolButExitsStayOpen` |
+| A credential gates LPs, never swaps | `test_credentialGatesLpsNotSwaps`, `test_worldHumanGatesLpsNotSwaps` |
+
+## Not yet built, so not yet proven
+
+- The curator's record equals the sum of its moves (the record is not built).
+- Shadow fees equal L x the change in fee growth inside the range (shadow mode is not built).
+- A fork test against Arrakis's live contracts (open: how to reach a private vault on a fork).
