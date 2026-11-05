@@ -72,8 +72,7 @@ contract Access0x1V4HookForkTest is Test {
         bytes memory args = abi.encode(manager, price);
         (address predicted, bytes32 salt) =
             HookMiner.find(CREATE2_DEPLOYER, FLAGS, type(Access0x1V4Hook).creationCode, args);
-        (bool ok,) =
-            CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Access0x1V4Hook).creationCode, args));
+        (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Access0x1V4Hook).creationCode, args));
         require(ok, "CREATE2 failed");
         hook = Access0x1V4Hook(payable(predicted));
         lens = new Access0x1V4Lens();

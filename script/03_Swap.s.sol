@@ -25,11 +25,12 @@ contract SwapScript is BaseScript {
         Deployment memory d = _load();
         PoolKey memory key = _key(d);
         address tokenIn = zeroForOne ? d.token0 : d.token1;
-        uint256 amountIn = IERC20(tokenIn).balanceOf(msg.sender) / 100;
+        uint256 amountIn = _spendable(tokenIn, msg.sender) / 100;
         require(amountIn > 0, "hold some of the input token first");
         vm.startBroadcast();
         _approve(tokenIn, d.swapRouter);
-        _router(d).swapExactTokensForTokens({
+        // Native ETH in is sent with the call: one transaction, no approval.
+        _router(d).swapExactTokensForTokens{value: tokenIn == address(0) ? amountIn : 0}({
             amountIn: amountIn,
             amountOutMin: 0, // a demonstration: no price limit
             zeroForOne: zeroForOne,

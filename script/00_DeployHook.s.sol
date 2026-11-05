@@ -19,12 +19,11 @@ import {BaseScript} from "./base/BaseScript.sol";
 /// @notice Deploys Access0x1V4Hook at a mined address whose low 14 bits are exactly its permissions (0x2880), plus the
 ///         read helper, a volatility strategy and the Chainlink price source, and records them in
 ///         deployments/<chainId>.json for the scripts that follow.
-/// @dev The PoolManager and the swap router are the chain's official ones (hookmate's table). On a plain anvil node,
+/// @dev The PoolManager and the swap router are the chain's official ones (config.toml). On a plain anvil node,
 ///      which has neither, this script deploys both from their official bytecode first, as Uniswap's v4-template does.
 ///      The price source takes the chain's sequencer uptime feed and ETH/USD feed from feeds/<chainId>.json; its
-///      owner is the sender. Run script/AddTokens.s.sol next to register the chain's checked list of tokens.
-///      Nothing is read from the environment: the PoolManager and router come from hookmate's table of official
-///      addresses, the feeds from feeds/<chainId>.json, and the price source's owner is the sender.
+///      owner is the sender, and the same run registers native ETH and the chain's checked list of tokens with it.
+///      Nothing is read from the environment: the PoolManager and router come from this chain's section of config.toml, the feeds from feeds/<chainId>.json, and the price source's owner is the sender.
 contract DeployHookScript is BaseScript {
     /// @dev The deterministic CREATE2 deployer present on every public chain and on anvil: salt (32 bytes) then initcode.
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
@@ -67,6 +66,8 @@ contract DeployHookScript is BaseScript {
         require(address(hook).code.length > 0, "the hook did not land at the mined address");
         lens = new Access0x1V4Lens();
         strategy = new VolatilityStrategy(600, 2);
+        // The chain's tokens, native ETH first, in the same run: a pool can open straight after the deploy.
+        _registerTokens(ChainlinkReferencePrice(address(ref)));
         vm.stopBroadcast();
 
         require(address(hook).code.length > 0, "no hook at the mined address");
@@ -88,17 +89,5 @@ contract DeployHookScript is BaseScript {
         console.log("strategy      ", d.strategy);
         console.log("hook runtime  ", address(hook).code.length);
         console.log("record        ", _recordPath());
-    }
-
-    /// @dev A feed from this chain's list in feeds/<chainId>.json, or the zero address when the list or the entry is
-    ///      missing (a chain with no sequencer feed, or no ETH/USD feed).
-    function _fromList(string memory key) internal view returns (address) {
-        string memory path = string.concat(vm.projectRoot(), "/feeds/", vm.toString(block.chainid), ".json");
-        if (!vm.exists(path)) return address(0);
-        try vm.parseJsonAddress(vm.readFile(path), key) returns (address a) {
-            return a;
-        } catch {
-            return address(0);
-        }
     }
 }

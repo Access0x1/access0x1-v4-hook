@@ -18,16 +18,18 @@ import {DemoFeed} from "./base/DemoFeed.sol";
 /// @notice Opens a curated pool at Chainlink's price, with the sender as its curator, and makes the first deposit.
 ///         The counterpart of v4-template's 01_CreatePoolAndAddLiquidity: a pool on this hook is opened through the
 ///         hook's openPool, never through the PoolManager, and liquidity goes in as a deposit for shares.
-/// @dev On a real chain the pair is two tokens from feeds/<chainId>.json (WETH and USDC, or two other symbols through
-///      `--sig 'openPair(string,string)' LINK USDC`), already registered by AddTokens, and the deposit is a tenth of the sender's balance of
-///      each. On anvil, which has no Chainlink feeds of its own, it makes two test tokens priced by stand-in feeds at
+/// @dev On a real chain the pair is the one config.toml names for the chain (ETH and USDC: native ether, never
+///      WETH), or two other symbols through `--sig 'openPair(string,string)' LINK USDC`, registered by the deploy, and
+///      the deposit is a tenth of the sender's balance of each (ETH less a gas reserve, sent with the call). On anvil, which has no Chainlink feeds of its own, it makes two test tokens priced by stand-in feeds at
 ///      $2,000 each. The pair is written to the deployment record for 02, 03 and 04.
 contract OpenPoolAndDepositScript is BaseScript {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for *;
 
+    /// @dev The pair this chain's section of config.toml names (ETH/USDC on the testnets).
     function run() external {
-        openPair("WETH", "USDC");
+        (string memory a, string memory b) = _pairSymbols();
+        openPair(a, b);
     }
 
     /// @param symbolA, symbolB two symbols from feeds/<chainId>.json; ignored on a plain anvil with no list.
@@ -64,14 +66,16 @@ contract OpenPoolAndDepositScript is BaseScript {
             console.log("opened pool   ", vm.toString(PoolId.unwrap(key.toId())));
         }
 
-        uint256 a0 = IERC20(d.token0).balanceOf(msg.sender) / 10;
-        uint256 a1 = IERC20(d.token1).balanceOf(msg.sender) / 10;
+        uint256 a0 = _spendable(d.token0, msg.sender) / 10;
+        uint256 a1 = _spendable(d.token1, msg.sender) / 10;
         require(a0 > 0 && a1 > 0, "hold some of both tokens on this chain first");
         uint256 shares = _sharesFor(d, key, a0, a1);
         vm.startBroadcast();
         _approve(d.token0, d.hook);
         _approve(d.token1, d.hook);
-        (uint256 in0, uint256 in1) = hook.deposit(key, shares, a0, a1);
+        // Native ETH (always token0: the zero address sorts first) goes with the call; the hook refunds what it does
+        // not use.
+        (uint256 in0, uint256 in1) = hook.deposit{value: d.token0 == address(0) ? a0 : 0}(key, shares, a0, a1);
         vm.stopBroadcast();
         console.log("token0        ", d.token0);
         console.log("token1        ", d.token1);
@@ -80,16 +84,12 @@ contract OpenPoolAndDepositScript is BaseScript {
         console.log("paid token1   ", in1);
     }
 
-    function _listPath() internal view returns (string memory) {
-        return string.concat(vm.projectRoot(), "/feeds/", vm.toString(block.chainid), ".json");
-    }
-
-    function _listed() internal view returns (bool) {
-        return vm.exists(_listPath());
-    }
-
     /// @dev Two listed tokens, sorted, and a maxAge an hour above the slower feed's heartbeat.
-    function _listedPair(string memory symbolA, string memory symbolB) internal view returns (address t0, address t1, uint32 maxAge) {
+    function _listedPair(string memory symbolA, string memory symbolB)
+        internal
+        view
+        returns (address t0, address t1, uint32 maxAge)
+    {
         string memory j = vm.readFile(_listPath());
         (address a, uint256 ha) = _find(j, symbolA);
         (address b, uint256 hb) = _find(j, symbolB);
@@ -97,13 +97,20 @@ contract OpenPoolAndDepositScript is BaseScript {
         maxAge = uint32((ha > hb ? ha : hb) + 1 hours);
     }
 
+    /// @dev "ETH" is native ether (the zero address), timed by the chain's ETH/USD feed; any other symbol is a listed
+    ///      token. Walked by index: forge's JSON readers refuse a `[*]` path that matches more than one value.
     function _find(string memory j, string memory symbol) internal view returns (address token, uint256 heartbeat) {
-        // Walked by index: forge's JSON readers refuse a `[*]` path that matches more than one value.
+        bool native = keccak256(bytes(symbol)) == keccak256("ETH");
+        address ethUsd = native ? vm.parseJsonAddress(j, ".ethUsd") : address(0);
         for (uint256 i;; i++) {
             string memory at = string.concat(".tokens[", vm.toString(i), "]");
             if (!vm.keyExistsJson(j, at)) break;
-            if (keccak256(bytes(vm.parseJsonString(j, string.concat(at, ".symbol")))) == keccak256(bytes(symbol))) {
-                return (vm.parseJsonAddress(j, string.concat(at, ".token")), vm.parseJsonUint(j, string.concat(at, ".heartbeat")));
+            bool hit = native
+                ? vm.parseJsonAddress(j, string.concat(at, ".feed")) == ethUsd
+                : keccak256(bytes(vm.parseJsonString(j, string.concat(at, ".symbol")))) == keccak256(bytes(symbol));
+            if (hit) {
+                token = native ? address(0) : vm.parseJsonAddress(j, string.concat(at, ".token"));
+                return (token, vm.parseJsonUint(j, string.concat(at, ".heartbeat")));
             }
         }
         revert(string.concat(symbol, " is not in this chain's list"));

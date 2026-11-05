@@ -196,18 +196,21 @@ Chainlink moving up to 3,000 ticks or going stale, checkpoints and curator-signe
 The scripts follow Uniswap's [v4-template](https://github.com/uniswapfoundation/v4-template): numbered steps that share
 `script/base/BaseScript.sol`. `00_DeployHook` writes what it deployed to `deployments/<chainId>.json` (a run against
 anvil writes `deployments/anvil-<chainId>.json`, so a rehearsal can never pass for a real record, and a dry run writes
-nothing), and every later step reads it. Nothing is read from the environment: the PoolManager and swap router come
-from hookmate's table of Uniswap's own addresses, the feeds from `feeds/<chainId>.json`, and the few choices are
-arguments.
+nothing), and every later step reads it. Every script asks the node its chain id and reads that chain's section of
+`config.toml` (forge-std's `Config`: Uniswap's PoolManager, v4 router, PositionManager and Permit2 there, and the pair
+the scripts open) and its list in `feeds/<chainId>.json`; adding a chain is adding a section. Native ETH is the zero
+address, priced by the chain's ETH/USD feed, and is never wrapped: the default pair is ETH/USDC. Nothing is read from
+the environment, and the few choices are arguments.
 
 | Step | What it does | Choices |
 |---|---|---|
-| `00_DeployHook` | Mines the salt for 0x2880, deploys the hook through the CREATE2 deployer, the lens, the strategy and the Chainlink price source (owned by the sender); checks the code, the bits and the PoolManager. On a plain anvil node, which has no v4, it first deploys the PoolManager and router from their official bytecode | none |
-| `AddTokens` | Registers the chain's checked list with the price source, in batches; safe to run again | none |
-| `01_OpenPoolAndDeposit` | Opens a curated pool at Chainlink's price, the sender as curator, and deposits a tenth of the sender's balances. On a plain anvil node it makes two test tokens and stand-in feeds | `--sig 'openPair(string,string)' LINK USDC` (default WETH, USDC) |
+| `00_DeployHook` | Mines the salt for 0x2880, deploys the hook through the CREATE2 deployer, the lens, the strategy and the Chainlink price source (owned by the sender), and registers native ETH and the chain's tokens with it in the same run; checks the code, the bits and the PoolManager. On a plain anvil node, which has no v4, it first deploys the PoolManager and router from their official bytecode | none |
+| `AddTokens` | Registers native ETH and the chain's checked list with the price source, in batches; for a price source deployed before the deploy did it, or a list that grew; safe to run again | none |
+| `01_OpenPoolAndDeposit` | Opens a curated pool at Chainlink's price, the sender as curator, and deposits a tenth of the sender's balances. On a plain anvil node it makes two test tokens and stand-in feeds | `--sig 'openPair(string,string)' LINK USDC` (default: the chain's `pair` in `config.toml`, ETH/USDC) |
 | `02_Deposit` | Buys shares with a tenth of the sender's balances | none |
 | `03_Swap` | Swaps a hundredth of the sender's input token through Uniswap's v4 router | `--sig 'swap(bool)' false` for the other way |
 | `04_Withdraw` | Sells half the sender's shares, in kind | `--sig 'sell(uint256)' 10000` for all |
+| `Holdings` | Reads only: the sender's native ETH and listed tokens, valued by the same Chainlink feeds, largest first (the order to offer a person's tokens in) | `--sig 'show(address)' <address>` |
 | `Demo` | anvil only: the whole life of a pool with stand-in feeds, printed step by step | none |
 
 `./run.sh anvil` runs 00 to 04 on a plain local chain and reads the result back with `cast call`. Measured 2026-11-04:
@@ -271,11 +274,13 @@ Every chain Uniswap deploys v4 on as a testnet, plus Robinhood Chain's testnet, 
   chain to open pools on once Chainlink prices its tokens; until then the hook would deploy and refuse every pool,
   as on Robinhood Chain.
 
-After a deploy, as the price source's owner, register the chain's tokens and run a pool's life with the same keystore:
+After a deploy, run a pool's life with the same keystore (the deploy already registered the tokens; Unichain
+Sepolia's first deploy predates that, so it needs `AddTokens` once):
 
 ```bash
-forge script script/AddTokens.s.sol --rpc-url unichain-sepolia --broadcast --account deployer
+forge script script/Holdings.s.sol --rpc-url unichain-sepolia --sig 'show(address)' <address>
 forge script script/01_OpenPoolAndDeposit.s.sol --rpc-url unichain-sepolia --broadcast --account deployer
+forge script script/03_Swap.s.sol --rpc-url unichain-sepolia --broadcast --account deployer
 ```
 
 ## Chainlink feeds for every chain

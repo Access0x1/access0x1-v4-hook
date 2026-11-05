@@ -1,0 +1,56 @@
+# Every chain this repository deploys to, by chain id (forge-std's Config). Each script reads the section of the chain
+# it runs on: the node is asked its chain id, so the same script works on any chain listed here and refuses one that
+# is not. Tokens and their Chainlink feeds are in feeds/<chainId>.json (written and checked by script/feeds/build.py).
+#
+#   pool_manager, swap_router, position_manager   Uniswap v4 on that chain
+#   permit2                                       Uniswap's Permit2 (one standing approval, then signatures only)
+#   pair                                          the pool the numbered scripts open: "ETH" is native ether, never WETH
+#
+# Every address was checked on its chain on 2026-11-05 (code present): PoolManager 24,009 bytes, v4 router 10,317,
+# PositionManager 23,877, Permit2 9,152.
+
+[1301] # Unichain Sepolia
+endpoint_url = "https://sepolia.unichain.org"
+
+[1301.address]
+pool_manager = "0x00B036B58a818B1BC34d502D3fE730Db729e62AC"
+swap_router = "0x9cD2b0a732dd5e023a5539921e0FD1c30E198Dba"
+position_manager = "0xf969Aee60879C54bAAed9F3eD26147Db216Fd664"
+permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+
+[1301.string]
+pair = ["ETH", "USDC"]
+
+[84532] # Base Sepolia
+endpoint_url = "https://sepolia.base.org"
+
+[84532.address]
+pool_manager = "0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408"
+swap_router = "0x71cD4Ea054F9Cb3D3BF6251A00673303411A7DD9"
+position_manager = "0x4B2C77d209D3405F41a037Ec6c77F7F5b8e2ca80"
+permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+
+[84532.string]
+pair = ["ETH", "USDC"]
+
+[421614] # Arbitrum Sepolia
+endpoint_url = "https://sepolia-rollup.arbitrum.io/rpc"
+
+[421614.address]
+pool_manager = "0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317"
+swap_router = "0xcD8D7e10A7aA794C389d56A07d85d63E28780220"
+position_manager = "0xAc631556d3d4019C95769033B5E719dD77124BAc"
+permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+
+[421614.string]
+pair = ["ETH", "USDC"]
+
+# Robinhood Chain testnet: not on Uniswap's deployments page, yet it carries the PoolManager runtime Uniswap lists for
+# Robinhood Chain mainnet (4663), at the same address and the same keccak; used as "the same bytecode", never called
+# Uniswap's official deployment. No v4 router is known there, and Chainlink has no feeds, so no pool opens yet.
+[46630]
+endpoint_url = "https://rpc.testnet.chain.robinhood.com"
+
+[46630.address]
+pool_manager = "0x8366a39CC670B4001A1121B8F6A443A643e40951"
+permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"

@@ -33,6 +33,7 @@ ffi = false
 fs_permissions = [
   { access = "read", path = "./out" },
   { access = "read", path = "./feeds" },
+  { access = "read", path = "./config.toml" },
   { access = "read-write", path = "./deployments" },
 ]
 

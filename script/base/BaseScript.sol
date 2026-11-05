@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.30;
 
-import {Script} from "forge-std/Script.sol";
+import {Script, console} from "forge-std/Script.sol";
+import {Config} from "forge-std/Config.sol";
+import {StdConfig} from "forge-std/StdConfig.sol";
+import {LibVariable, Variable} from "forge-std/LibVariable.sol";
 import {VmSafe} from "forge-std/Vm.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
@@ -10,41 +13,33 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
-import {AddressConstants} from "hookmate/constants/AddressConstants.sol";
 import {IUniswapV4Router04} from "hookmate/interfaces/router/IUniswapV4Router04.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
-
-/// @notice hookmate's tables, behind an external call so a revert on an unknown chain can be caught. Created outside
-///         any broadcast, so it exists only in the script's simulation and is never sent.
-contract OfficialAddresses {
-    /// @dev Robinhood Chain testnet (46630) is not in hookmate's table or on Uniswap's deployments page, yet it carries
-    ///      the PoolManager runtime that page lists for Robinhood Chain mainnet (4663), at the same address: 24,009 bytes,
-    ///      the same keccak (checked 2026-09-04 and 2026-11-04). Its owner is not Uniswap's usual testnet owner, so it is
-    ///      used here as "the same bytecode", never called Uniswap's official deployment.
-    function poolManager(uint256 chainId) external pure returns (address) {
-        if (chainId == 46630) return 0x8366a39CC670B4001A1121B8F6A443A643e40951;
-        return AddressConstants.getPoolManagerAddress(chainId);
-    }
-
-    function router(uint256 chainId) external pure returns (address) {
-        return AddressConstants.getV4SwapRouterAddress(chainId);
-    }
-}
+import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
 
 /// @title BaseScript
 /// @notice What every numbered script shares, as in Uniswap's v4-template: where the deployment is recorded, the
 ///         chain's PoolManager and swap router, the pool's key, and how many shares a budget of tokens buys.
-/// @dev Nothing is read from the environment. 00_DeployHook writes `deployments/<chainId>.json`, and every later
+/// @dev The chain decides: the node's chain id picks its section of config.toml (forge-std's Config: v4 addresses,
+///      Permit2, the default pair) and its list in feeds/<chainId>.json (tokens and Chainlink feeds). Native ETH is
+///      the zero address, priced by the chain's ETH/USD feed; it is never wrapped. Nothing is read from the environment. 00_DeployHook writes `deployments/<chainId>.json`, and every later
 ///      script reads it. A run against anvil (a plain node or a fork) writes `deployments/anvil-<chainId>.json`
 ///      instead, so a rehearsal can never overwrite or be mistaken for a real chain's record.
-abstract contract BaseScript is Script {
+abstract contract BaseScript is Script, Config {
     using PoolIdLibrary for PoolKey;
+    using LibVariable for Variable;
 
     /// @dev The pool every numbered script works on: 0.30%, spacing 60.
     uint24 internal constant FEE = 3000;
     int24 internal constant TICK_SPACING = 60;
+
+    /// @dev Native ETH kept back for gas when a script spends "a part of the sender's ETH".
+    uint256 internal constant GAS_RESERVE = 0.002 ether;
+
+    /// @dev Tokens per addTokens transaction; each one costs two external reads and a storage write.
+    uint256 internal constant BATCH = 25;
 
     /// @notice What 00_DeployHook deployed, and the pair 01_OpenPoolAndDeposit opened.
     struct Deployment {
@@ -88,7 +83,9 @@ abstract contract BaseScript is Script {
 
     /// @dev A dry run (no --broadcast) writes nothing: only what was really sent may become a chain's record.
     function _save(Deployment memory d) internal {
-        if (!vm.isContext(VmSafe.ForgeContext.ScriptBroadcast) && !vm.isContext(VmSafe.ForgeContext.ScriptResume)) return;
+        if (!vm.isContext(VmSafe.ForgeContext.ScriptBroadcast) && !vm.isContext(VmSafe.ForgeContext.ScriptResume)) {
+            return;
+        }
         string memory k = "deployment";
         vm.serializeUint(k, "chainId", block.chainid);
         vm.serializeAddress(k, "poolManager", d.poolManager);
@@ -102,26 +99,133 @@ abstract contract BaseScript is Script {
         vm.writeJson(j, _recordPath());
     }
 
-    /// @notice The chain's official PoolManager (hookmate's table); 0 on a chain the table does not know.
+    // ── the chain ────────────────────────────────────────────────────────────────────────────
+
+    /// @dev config.toml, loaded once. Call it before any broadcast: loading deploys the reader in the simulation only.
+    function _chain() internal returns (StdConfig) {
+        if (address(config) == address(0)) _loadConfig(string.concat(vm.projectRoot(), "/config.toml"), false);
+        return config;
+    }
+
+    /// @notice An address from this chain's section of config.toml; 0 when the chain or the key is not there.
+    function _chainAddress(string memory key) internal returns (address) {
+        StdConfig c = _chain();
+        return c.exists(key) ? c.get(key).toAddress() : address(0);
+    }
+
+    /// @notice The chain's official PoolManager (config.toml); 0 on a chain the file does not list, such as plain anvil.
     function _officialPoolManager() internal returns (address) {
-        try new OfficialAddresses().poolManager(block.chainid) returns (address a) {
+        return _chainAddress("pool_manager");
+    }
+
+    /// @notice The chain's official v4 swap router (config.toml); 0 where none is known.
+    function _officialRouter() internal returns (address) {
+        return _chainAddress("swap_router");
+    }
+
+    /// @notice The two symbols of the pool the numbered scripts open on this chain ("ETH" is native ether).
+    function _pairSymbols() internal returns (string memory, string memory) {
+        StdConfig c = _chain();
+        require(c.exists("pair"), string.concat("config.toml names no pair for chain ", vm.toString(block.chainid)));
+        string[] memory p = c.get("pair").toStringArray();
+        require(p.length == 2, "config.toml: pair must name two tokens");
+        return (p[0], p[1]);
+    }
+
+    // ── the chain's token list ───────────────────────────────────────────────────────────────
+
+    function _listPath() internal view returns (string memory) {
+        return string.concat(vm.projectRoot(), "/feeds/", vm.toString(block.chainid), ".json");
+    }
+
+    function _listed() internal view returns (bool) {
+        return vm.exists(_listPath());
+    }
+
+    /// @dev A feed from this chain's list, or the zero address when the list or the entry is missing (a chain with no
+    ///      sequencer feed, or no ETH/USD feed).
+    function _fromList(string memory key) internal view returns (address) {
+        if (!_listed()) return address(0);
+        try vm.parseJsonAddress(vm.readFile(_listPath()), key) returns (address a) {
             return a;
         } catch {
             return address(0);
         }
     }
 
-    /// @notice The chain's official v4 swap router (hookmate's table); 0 on a chain the table does not know.
-    function _officialRouter() internal returns (address) {
-        try new OfficialAddresses().router(block.chainid) returns (address a) {
-            return a;
-        } catch {
-            return address(0);
+    /// @notice Everything the price source should know on this chain: native ETH first (by the ETH/USD feed, when the
+    ///         chain has one), then every checked token of the list.
+    function _registerList() internal view returns (address[] memory t, address[] memory f, bool[] memory e) {
+        if (!_listed()) return (t, f, e);
+        string memory json = vm.readFile(_listPath());
+        require(vm.parseJsonUint(json, ".chainId") == block.chainid, "the list is for another chain");
+        address[] memory lt = vm.parseJsonAddressArray(json, ".register.tokens");
+        address[] memory lf = vm.parseJsonAddressArray(json, ".register.feeds");
+        bool[] memory le = vm.parseJsonBoolArray(json, ".register.inEth");
+        require(lf.length == lt.length && le.length == lt.length, "the list is malformed");
+        address ethUsd = _fromList(".ethUsd");
+        uint256 extra = ethUsd == address(0) ? 0 : 1;
+        t = new address[](lt.length + extra);
+        f = new address[](lt.length + extra);
+        e = new bool[](lt.length + extra);
+        if (extra == 1) (t[0], f[0]) = (address(0), ethUsd);
+        for (uint256 i; i < lt.length; i++) {
+            (t[i + extra], f[i + extra], e[i + extra]) = (lt[i], lf[i], le[i]);
         }
+    }
+
+    /// @notice What: registers this chain's tokens (native ETH included) with the price source, in batches; a token
+    ///         already there with the same feed is skipped, one with another feed stops the run before anything is sent.
+    /// @dev Run as the price source's owner, inside the caller's broadcast. Returns how many were added.
+    function _registerTokens(ChainlinkReferencePrice price) internal returns (uint256 n) {
+        (address[] memory tokens, address[] memory feeds, bool[] memory inEth) = _registerList();
+        bool[] memory todo = new bool[](tokens.length);
+        for (uint256 i; i < tokens.length; i++) {
+            if (inEth[i]) {
+                require(address(price.ethUsd()) == _fromList(".ethUsd"), "price source's ETH/USD is not the list's");
+            }
+            (IChainlinkFeed have,,) = price.feeds(Currency.wrap(tokens[i]));
+            if (address(have) == address(0)) {
+                todo[i] = true;
+                n++;
+            } else {
+                require(address(have) == feeds[i], string.concat("added with another feed: ", vm.toString(tokens[i])));
+            }
+        }
+        console.log("tokens listed   ", tokens.length);
+        console.log("to add          ", n);
+        uint256 k;
+        while (k < tokens.length) {
+            uint256 m;
+            Currency[] memory t = new Currency[](BATCH);
+            IChainlinkFeed[] memory f = new IChainlinkFeed[](BATCH);
+            bool[] memory e = new bool[](BATCH);
+            for (; k < tokens.length && m < BATCH; k++) {
+                if (!todo[k]) continue;
+                (t[m], f[m], e[m]) = (Currency.wrap(tokens[k]), IChainlinkFeed(feeds[k]), inEth[k]);
+                m++;
+            }
+            if (m == 0) break;
+            assembly ("memory-safe") {
+                mstore(t, m)
+                mstore(f, m)
+                mstore(e, m)
+            }
+            price.addTokens(t, f, e);
+        }
+    }
+
+    // ── tokens, native ETH included ──────────────────────────────────────────────────────────
+
+    /// @notice What the sender can spend of a token; for native ETH, its balance less GAS_RESERVE.
+    function _spendable(address token, address who) internal view returns (uint256) {
+        if (token == address(0)) return who.balance > GAS_RESERVE ? who.balance - GAS_RESERVE : 0;
+        return IERC20(token).balanceOf(who);
     }
 
     function _key(Deployment memory d) internal pure returns (PoolKey memory) {
-        require(d.token0 != address(0), "no pool in the record: run 01_OpenPoolAndDeposit first");
+        // token1 is never native ETH (the zero address sorts first), so it alone says whether a pool was recorded.
+        require(d.token1 != address(0), "no pool in the record: run 01_OpenPoolAndDeposit first");
         return PoolKey({
             currency0: Currency.wrap(d.token0),
             currency1: Currency.wrap(d.token1),
@@ -155,7 +259,9 @@ abstract contract BaseScript is Script {
         shares = shares * 99 / 100;
     }
 
+    /// @dev Native ETH needs no approval: it is sent with the call.
     function _approve(address token, address spender) internal {
+        if (token == address(0)) return;
         if (IERC20(token).allowance(msg.sender, spender) < type(uint128).max) {
             IERC20(token).approve(spender, type(uint256).max);
         }
