@@ -1,0 +1,287 @@
+{
+  "chainId": 1301,
+  "what": "the CoW (0x2888) pool life on Unichain Sepolia: open the ETH/USDC pool on the CoW hook and deposit, swap, a swap that waits, the swap the other way that fills part of it, the owner taking the rest back, the curator's signed rebalance",
+  "commit": "09322f93c8114bec0fbeca9f7f881d189abdf16e",
+  "sender": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
+  "hook": "0x5b6960Fa2DCfAbB8ff0692C02Bc0642e8A0da888",
+  "pool": {
+    "id": "0xaddeacdae2c1015bcd53a00373a4da6e662a666013f260d14602f8db65952fa1",
+    "currency0": "0x0000000000000000000000000000000000000000",
+    "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+    "fee": 500,
+    "tickSpacing": 10,
+    "hooks": "0x5b6960Fa2DCfAbB8ff0692C02Bc0642e8A0da888"
+  },
+  "firstTransactionAt": "2026-11-06 13:06:08 UTC",
+  "lastTransactionAt": "2026-11-06 13:07:25 UTC",
+  "waitHookDataBytes": 96,
+  "transactions": [
+    {
+      "step": "01 open",
+      "nonce": 157,
+      "hash": "0xd4e2cdf597af11797a62b6e80c376e1d562ed3471f6ea0a39270c88a6666c027",
+      "block": 67117940,
+      "timestamp": 1793970368,
+      "to": "0x5b6960fa2dcfabb8ff0692c02bc0642e8a0da888",
+      "method": "openPool",
+      "valueWei": "0",
+      "gasUsed": 358040,
+      "effectiveGasPriceWei": "500001",
+      "status": 1,
+      "l1Fee": "517",
+      "l1GasUsed": "3534",
+      "hookEvents": [
+        {
+          "event": "PoolOpened",
+          "args": {
+            "id": "0xaddeacdae2c1015bcd53a00373a4da6e662a666013f260d14602f8db65952fa1",
+            "curator": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+            "strategy": "0xeb8e14d976dabb6b951b18ba352e5bb49ba32364"
+          }
+        }
+      ]
+    },
+    {
+      "step": "01 approve",
+      "nonce": 158,
+      "hash": "0x38a5b706a2b8ece34cdf9884fb037d75a5768dbb6db6530066fda873a3b06888",
+      "block": 67117940,
+      "timestamp": 1793970368,
+      "to": "0x31d0220469e10c4e71834a79b1f276d740d3768f",
+      "method": "approve",
+      "valueWei": "0",
+      "gasUsed": 55785,
+      "effectiveGasPriceWei": "500001",
+      "status": 1,
+      "l1Fee": "234",
+      "l1GasUsed": "1600",
+      "approval": {
+        "token": "0x31d0220469e10c4e71834a79b1f276d740d3768f",
+        "spender": "0x5b6960fa2dcfabb8ff0692c02bc0642e8a0da888",
+        "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      }
+    },
+    {
+      "step": "01 deposit",
+      "nonce": 159,
+      "hash": "0xba1ae7e59b4f8347153f69063fd3b80355f2d68ff71e8dc55c9a029dcd59cc5d",
+      "block": 67117940,
+      "timestamp": 1793970368,
+      "to": "0x5b6960fa2dcfabb8ff0692c02bc0642e8a0da888",
+      "method": "deposit",
+      "valueWei": "708768180555259",
+      "gasUsed": 482321,
+      "effectiveGasPriceWei": "500001",
+      "status": 1,
+      "l1Fee": "292",
+      "l1GasUsed": "1995",
+      "hookEvents": [
+        {
+          "event": "Transfer",
+          "args": {
+            "caller": "0x00b036b58a818b1bc34d502d3fe730db729e62ac",
+            "sender": "0x0000000000000000000000000000000000000000",
+            "receiver": "0x000000000000000000000000000000000000dead",
+            "id": "78643555854805883620737055400736717857272302425343610744947735898955407765409",
+            "amount": "1000"
+          }
+        },
+        {
+          "event": "Transfer",
+          "args": {
+            "caller": "0x00b036b58a818b1bc34d502d3fe730db729e62ac",
+            "sender": "0x0000000000000000000000000000000000000000",
+            "receiver": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+            "id": "78643555854805883620737055400736717857272302425343610744947735898955407765409",
+            "amount": "1113810396953"
+          }
+        },
+        {
+          "event": "Deposited",
+          "args": {
+            "id": "0xaddeacdae2c1015bcd53a00373a4da6e662a666013f260d14602f8db65952fa1",
+            "owner": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+            "shares": "1113810397953",
+            "amount0": "701680498749043",
+            "amount1": "1569590"
+          }
+        }
+      ]
+    },
+    {
+      "step": "03 swap",
+      "nonce": 160,
+      "hash": "0x4cacd5845a06b37dea73309ffd00ce9d8326c60abfd1b92d6c5c0e6d783714d8",
+      "block": 67117955,
+      "timestamp": 1793970383,
+      "to": "0x9cd2b0a732dd5e023a5539921e0fd1c30e198dba",
+      "method": "swapExactTokensForTokens",
+      "valueWei": "63855532329063",
+      "gasUsed": 269917,
+      "effectiveGasPriceWei": "500001",
+      "status": 1,
+      "l1Fee": "246",
+      "l1GasUsed": "2731"
+    },
+    {
+      "step": "06 wait",
+      "nonce": 161,
+      "hash": "0x94dd2276d2f27abf097c59327dfc498caa4a9f174572070ac821d5908c23e7c4",
+      "block": 67117971,
+      "timestamp": 1793970399,
+      "to": "0x9cd2b0a732dd5e023a5539921e0fd1c30e198dba",
+      "method": "swapExactTokensForTokens",
+      "valueWei": "632156274180713",
+      "gasUsed": 412093,
+      "effectiveGasPriceWei": "500001",
+      "status": 1,
+      "l1Fee": "421",
+      "l1GasUsed": "2878",
+      "hookEvents": [
+        {
+          "event": "Waiting",
+          "args": {
+            "orderId": "1",
+            "owner": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+            "poolId": "0xaddeacdae2c1015bcd53a00373a4da6e662a666013f260d14602f8db65952fa1",
+            "sellsCurrency0": true,
+            "limitTick": "-199340",
+            "epoch": "0",
+            "amount": "632156274180713",
+            "expiry": "67118271"
+          }
+        }
+      ]
+    },
+    {
+      "step": "06 cross",
+      "nonce": 162,
+      "hash": "0xc825d05af482410842c00022ff463e2fc23f677b1c7a7fe784ed31029e7ccc9f",
+      "block": 67117986,
+      "timestamp": 1793970414,
+      "to": "0x9cd2b0a732dd5e023a5539921e0fd1c30e198dba",
+      "method": "swapExactTokensForTokens",
+      "valueWei": "0",
+      "gasUsed": 374068,
+      "effectiveGasPriceWei": "500001",
+      "status": 1,
+      "l1Fee": "376",
+      "l1GasUsed": "2570",
+      "hookEvents": [
+        {
+          "event": "Matched",
+          "args": {
+            "poolId": "0xaddeacdae2c1015bcd53a00373a4da6e662a666013f260d14602f8db65952fa1",
+            "sellsCurrency0": true,
+            "limitTick": "-199340",
+            "epoch": "0",
+            "makersSold": "11785897049064",
+            "makersGot": "26303"
+          }
+        }
+      ]
+    },
+    {
+      "step": "06 takeBack",
+      "nonce": 163,
+      "hash": "0xa46a409d6678473b62391c862dcee09e747fef00071faf6e59849c84ddad9564",
+      "block": 67118000,
+      "timestamp": 1793970428,
+      "to": "0x5b6960fa2dcfabb8ff0692c02bc0642e8a0da888",
+      "method": "order",
+      "valueWei": "0",
+      "gasUsed": 121472,
+      "effectiveGasPriceWei": "500001",
+      "status": 1,
+      "l1Fee": "249",
+      "l1GasUsed": "1700",
+      "hookEvents": [
+        {
+          "event": "Closed",
+          "args": {
+            "orderId": "1",
+            "owner": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+            "returned": "620370377131649",
+            "proceeds": "26303",
+            "soldNow": "0",
+            "gotNow": "0"
+          }
+        }
+      ]
+    },
+    {
+      "step": "05 rebalance",
+      "nonce": 164,
+      "hash": "0x059f7fa6f28c92704248740b798c51741a51c29a3ce6277093de8d1e399e22f6",
+      "block": 67118017,
+      "timestamp": 1793970445,
+      "to": "0x5b6960fa2dcfabb8ff0692c02bc0642e8a0da888",
+      "method": "execute",
+      "valueWei": "0",
+      "gasUsed": 565746,
+      "effectiveGasPriceWei": "500001",
+      "status": 1,
+      "l1Fee": "448",
+      "l1GasUsed": "3106",
+      "hookEvents": [
+        {
+          "event": "IntentExecuted",
+          "args": {
+            "id": "0xaddeacdae2c1015bcd53a00373a4da6e662a666013f260d14602f8db65952fa1",
+            "curator": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+            "nonce": "0",
+            "tickLower": "-199770",
+            "tickUpper": "-198570"
+          }
+        },
+        {
+          "event": "FeesCollected",
+          "args": {
+            "id": "0xaddeacdae2c1015bcd53a00373a4da6e662a666013f260d14602f8db65952fa1",
+            "amount0": "31927766164",
+            "amount1": "346"
+          }
+        },
+        {
+          "event": "Moved",
+          "args": {
+            "id": "0xaddeacdae2c1015bcd53a00373a4da6e662a666013f260d14602f8db65952fa1",
+            "lower": "-199770",
+            "upper": "-198570",
+            "byIntent": true
+          }
+        }
+      ]
+    }
+  ],
+  "senderNonceAfter": 165,
+  "lens": {
+    "address": "0x82f7126f657A9FF55FE1607D9e2BA0E027470A41",
+    "readAtBlock": 67118194,
+    "state": {
+      "lower": "-199770",
+      "upper": "-198570",
+      "lastObserved": "67117986",
+      "lastMoved": "67118017",
+      "moves": "1",
+      "intentMoves": "1",
+      "idle0": "11368759628623",
+      "idle1": "1",
+      "hold0": "701680498749043",
+      "hold1": "1569590",
+      "hwm": "1000132347050871852",
+      "unvested": "0",
+      "clawBase": "0",
+      "clawLevel": "0",
+      "vestFrom": "0",
+      "vestUntil": "0",
+      "fees0": "31927766164",
+      "fees1": "346",
+      "feesValue": "417"
+    },
+    "heldEth": "0",
+    "heldUsdc": "0",
+    "nextOrderId": "2"
+  },
+  "source": "every field read from the public node https://sepolia.unichain.org with cast tx, receipt, block and call; hook events decoded from the receipts' logs with the ABIs; step names from script/pool-life.sh"
+}

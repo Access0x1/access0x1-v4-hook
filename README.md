@@ -653,7 +653,7 @@ Unichain (130). It runs the house sequence: predict, then send, then prove.
 |---|---|
 | `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case. On the mainnet also: every library and the compiler at its latest release (`script/tools-current.sh`, which also rebuilds the chain's feed list from Chainlink's directory and needs it byte for byte the same), `config.toml`'s owner a Safe (code, threshold, owners, version) and not the sender, and an Etherscan key present |
 | `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance), once on each hook; on the routed hook the swap is followed by `07_Limit` `place`, `cross` and `take` (an ask above the price, a plain swap that carries the price past it and fills it, its owner takes the proceeds), on the CoW hook by `06_CoW` `wait`, `cross` and `takeBack` (a swap waits, a swap the other way with no hook data is filled from it, its owner takes it back). On a chain whose `config.toml` names a `curator` (Unichain mainnet: the Treasury Safe) it is the Safe's life instead: the Safe opens the pool (`SafeCurator rehearseOpen`), an LP that is nobody's (an address made from a hash, with no key) runs `01` to `04` (with `07_Limit` on the routed hook and `06_CoW` on the CoW hook), and the Safe signs the next range in place of `05`; `SafeCurator custody` runs before the opening and after every step (the hook's claims must be the pool's idle plus what its orders hold, CoW waits or limit orders), and the Safe's coins must not move. Forge's RPC cache is off for every fork run (`FOUNDRY_NO_STORAGE_CACHING`): it is keyed by chain id and block number, the fork keeps the chain's id, and after the fork went back to its snapshot a second life read an owner's balance from it (measured 2026-11-05). A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
-| `send` | A real terminal only, with no record for the chain yet and a clean tree; the stamp's commit, sender and nonce must match and be under an hour old, with nothing pending; on the mainnet a version tag at this commit that origin holds, and a phrase typed in full instead of `SEND`. It runs `check` again, signs from the Foundry keystore `deployer` (or the name given as a fourth argument), writes the record, reads back, compares every address with the rehearsal's, and runs `verify` |
+| `send` | A real terminal only, with no record for the chain yet and a clean tree; the stamp's commit, sender and nonce must match and be under an hour old, with nothing pending; on the mainnet a version tag at this commit that origin holds, and a phrase typed in full instead of `SEND`. It runs `check` again, signs from the Foundry keystore named by the fourth argument (default `deployer`; `send` first refuses, before any prompt, a name that `cast wallet list` does not show, and lists the ones it does), writes the record, reads back, compares every address with the rehearsal's, and runs `verify` |
 | `read` | `cast call` on the chain: code at every address, the permission bits of both hooks (0x28C0 and 0x2888), the PoolManager against `config.toml`, each hook's `poolManager()` and `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy; ends in PASS or DIFFERENT |
 | `verify` | Every contract the deploy created (the five libraries, the price source, both hooks, the lens, the strategy, the registry), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
 
@@ -736,13 +736,47 @@ runs a limit order (`07_Limit` place, cross, take: an ask above the price, fille
 taken), and rebalances. `cow` does the same on the CoW hook, and after the swap runs the coincidence of wants: a swap waits, a
 swap the other way with no hook data is filled from it, and the order is taken back (`06_CoW`). Every transaction
 goes out at twice forge's gas estimate, the rehearsal's records stay in `broadcast/rehearsal` and `cache/rehearsal`,
-and `send` refuses unless this exact commit, with a clean tree, passed a rehearsal in the last hour:
+and `send` refuses unless the keystore named as its last argument exists (default `deployer`; `cast wallet list` shows what this machine has) and this exact commit, with a clean tree, passed a rehearsal in the last hour:
 
 ```bash
 forge script script/Holdings.s.sol --rpc-url unichain-sepolia --sig 'show(address)' <address>
 script/pool-life.sh unichain-sepolia <address> cow rehearse
 script/pool-life.sh unichain-sepolia <address> cow send <keystore>
 ```
+
+### Live on Unichain Sepolia: the routed pool's life
+
+On 2026-11-06 the owner signed `script/pool-life.sh unichain-sepolia <address> routed send` at commit `64cb193`: eight transactions, nonces 149 to 156, every one status 1. The rehearsal on a fork of the chain, run minutes before, had printed the same pool id and, after the rebalance, the same range. The lens reads that range back from the chain: lower -199770, upper -198570, one move, and it was an intent move (the curator's signed range). `deployments/1301.pool-life.routed.json` holds every hash, block and receipt figure, read back from the node. The run wrote `deployments/1301.json` too; the CoW life below moved its pointer to the CoW hook, so the routed life stays recorded in its own file.
+
+The pool is `0x527d30a4fdb7ea6ae83b217d0154857a75178f1fa8b06e2174da07df2cb055bc`: native ETH and USDC `0x31d0…768F`, fee 500 (0.05%), tick spacing 10, on the routed hook `0xFD16…E8C0`.
+
+| Step | Transaction | Block | What it did |
+|---|---|---|---|
+| 01 open | [`0x7545…feb5`](https://unichain-sepolia.blockscout.com/tx/0x754575cc15c5dd61ce3175fac417385c82e2882f0214501546d3e1d60bdffeb5) | 67115295 | `openPool`: the pool above, on the routed hook |
+| 01 approve | [`0xfcd9…844b`](https://unichain-sepolia.blockscout.com/tx/0xfcd9281fb338949d2682d7aaa88c27a8fa42d609d90d4c810a93a9f24e82844b) | 67115295 | `approve` on USDC: the hook as spender, the maximum amount |
+| 01 deposit | [`0xdda9…6dee`](https://unichain-sepolia.blockscout.com/tx/0xdda9e7764152bb341c5c91e1d76c74ba955cbc0b9de121e0002244e857026dee) | 67115295 | `deposit`, ETH sent with the call |
+| 03 swap | [`0x96f5…9027`](https://unichain-sepolia.blockscout.com/tx/0x96f5a167a1995c8627a496fbce23d0a6f67810ead4ef1ca619f05b1148ca9027) | 67115320 | native ETH in, through the swap router |
+| 07 place | [`0x3973…767e`](https://unichain-sepolia.blockscout.com/tx/0x3973e8547c311cb48293f144d3fd7f82161dc1004bc784808fb580c9e93d767e) | 67115338 | `place`: a limit order in a one-tick bucket above the price, ETH sent with the call |
+| 07 cross | [`0x8fcf…7071`](https://unichain-sepolia.blockscout.com/tx/0x8fcffafec23577b3ed1b6c4900624c27dbeaf2c59de4127c6db4dde3f8d77071) | 67115385 | a plain swap, no hook data, that carries the price past the order; the hook fills it in `afterSwap` |
+| 07 take | [`0xd1cb…c68c`](https://unichain-sepolia.blockscout.com/tx/0xd1cb080acc14156118c26a7ff5fc05aca85355a47bb8b6fd81bcab219bf1c68c) | 67115405 | `take`: the order's owner takes the proceeds |
+| 05 rebalance | [`0x5aaf…2a80`](https://unichain-sepolia.blockscout.com/tx/0x5aaf3303286cad072f5d7862b7517327b9c6e628d19a5dec66d7bead51142a80) | 67115421 | `execute`: the range the curator signed |
+
+### Live on Unichain Sepolia: the CoW pool's life
+
+The owner then signed `script/pool-life.sh unichain-sepolia <address> cow send` at commit `09322f9`: eight transactions, nonces 157 to 164, every one status 1. The rehearsal on a fork, run minutes before, had printed the same pool id, the same deposit (1,113,810,397,953 shares for 701,680,498,749,043 wei and 1,569,590 USDC units) and, after the rebalance, the same range. The lens reads that range back (lower -199770, upper -198570, one move, an intent move), reads nothing held by the hook in ETH or in USDC, and the one order it ever held is gone. `deployments/1301.pool-life.cow.json` holds every hash, block and receipt figure, the hook's events decoded from the receipts, and the lens reads, from the node.
+
+The pool is `0xaddeacdae2c1015bcd53a00373a4da6e662a666013f260d14602f8db65952fa1`: native ETH and USDC `0x31d0…768F`, fee 500 (0.05%), tick spacing 10, on the CoW hook `0x5b69…a888`. The waiting order (id 1) offered 632,156,274,180,713 wei at limit tick -199340; the swap the other way matched 11,785,897,049,064 wei of it for 26,303 USDC units; the owner took back the other 620,370,377,131,649 wei and the 26,303 USDC units.
+
+| Step | Transaction | Block | What it did |
+|---|---|---|---|
+| 01 open | [`0xd4e2…c027`](https://unichain-sepolia.blockscout.com/tx/0xd4e2cdf597af11797a62b6e80c376e1d562ed3471f6ea0a39270c88a6666c027) | 67117940 | `openPool`: the pool above, on the CoW hook |
+| 01 approve | [`0x38a5…6888`](https://unichain-sepolia.blockscout.com/tx/0x38a5b706a2b8ece34cdf9884fb037d75a5768dbb6db6530066fda873a3b06888) | 67117940 | `approve` on USDC: the CoW hook as spender, the maximum amount |
+| 01 deposit | [`0xba1a…cc5d`](https://unichain-sepolia.blockscout.com/tx/0xba1ae7e59b4f8347153f69063fd3b80355f2d68ff71e8dc55c9a029dcd59cc5d) | 67117940 | `deposit`, ETH sent with the call |
+| 03 swap | [`0x4cac…14d8`](https://unichain-sepolia.blockscout.com/tx/0x4cacd5845a06b37dea73309ffd00ce9d8326c60abfd1b92d6c5c0e6d783714d8) | 67117955 | native ETH in, through the swap router |
+| 06 wait | [`0x94dd…e7c4`](https://unichain-sepolia.blockscout.com/tx/0x94dd2276d2f27abf097c59327dfc498caa4a9f174572070ac821d5908c23e7c4) | 67117971 | a swap that waits: it sells ETH with 96 bytes of hook data, and the hook holds the order |
+| 06 cross | [`0xc825…cc9f`](https://unichain-sepolia.blockscout.com/tx/0xc825d05af482410842c00022ff463e2fc23f677b1c7a7fe784ed31029e7ccc9f) | 67117986 | the swap the other way, no hook data; it fills part of the waiting order |
+| 06 takeBack | [`0xa46a…9564`](https://unichain-sepolia.blockscout.com/tx/0xa46a409d6678473b62391c862dcee09e747fef00071faf6e59849c84ddad9564) | 67118000 | `order` with `sell` false: the order's owner takes back what is left |
+| 05 rebalance | [`0x059f…22f6`](https://unichain-sepolia.blockscout.com/tx/0x059f7fa6f28c92704248740b798c51741a51c29a3ce6277093de8d1e399e22f6) | 67118017 | `execute`: the range the curator signed |
 
 ## Chainlink feeds for every chain
 
