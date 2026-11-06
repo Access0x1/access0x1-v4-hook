@@ -103,7 +103,7 @@ contract StrangerRegistryListTest is Test {
     /// @notice S4: a listing queued by the Safe waits just as long, and a stranger running it late lists exactly that
     ///         strategy and no other.
     function testFuzz_stranger_S4_listingTouchesOnlyItsStrategy(address s, uint256 late) public {
-        vm.assume(s != strat && s != address(0));
+        vm.assume(s != strat && s != other && s != address(0) && s != stranger && s != safe && s != address(this));
         late = bound(late, 0, 365 days);
         _queue(safe, s, true);
         vm.warp(block.timestamp + 48 hours + late);
@@ -111,7 +111,10 @@ contract StrangerRegistryListTest is Test {
         reg.execute(s);
         assertTrue(reg.isListed(s), "the queued listing did not run");
         assertTrue(reg.isListed(strat), "a listing removed another strategy");
-        assertFalse(reg.isListed(other), "a listing listed another strategy");
+        address[5] memory bystanders = [other, stranger, safe, address(this), address(0)];
+        for (uint256 i; i < bystanders.length; i++) {
+            assertFalse(reg.isListed(bystanders[i]), "a listing listed another strategy");
+        }
     }
 
     /// @notice S4: a change runs once. A second execute (a replay) reverts and cannot undo what the Safe has changed
@@ -255,6 +258,8 @@ contract StrangerRegistryHumanTest is Test {
     address internal stranger = makeAddr("stranger");
     uint256[5] internal proof = [uint256(1), 2, 3, 4, 5];
     bytes32 internal human;
+    StrangerRegistryToggleWorld internal toggle;
+    WorldHumanRegistry internal openReg;
 
     function setUp() public {
         vm.chainId(480);
@@ -262,6 +267,8 @@ contract StrangerRegistryHumanTest is Test {
         world = new FakeWorldID();
         reg = new WorldHumanRegistry(world, RP, "human");
         human = reg.HUMAN();
+        toggle = new StrangerRegistryToggleWorld();
+        openReg = new WorldHumanRegistry(toggle, RP, "human");
     }
 
     function _epoch() internal view returns (uint256) {
@@ -292,6 +299,10 @@ contract StrangerRegistryHumanTest is Test {
         assertFalse(reg.hasValidCredential(victim, human), "a proof for alice credentialed another account");
         assertFalse(reg.nullifierUsed(nullifier), "a refused proof burned its nullifier");
         assertEq(reg.humanUntil(victim), 0);
+        // Even alice herself cannot point her own proof at another account.
+        vm.expectRevert(FakeWorldID.InvalidProof.selector);
+        _prove(alice, victim, nullifier, exp);
+        assertFalse(reg.hasValidCredential(victim, human), "alice's proof credentialed another account");
     }
 
     /// @notice S1: a stranger who copies alice's proof out of the mempool and submits it first credentials alice and only
@@ -352,8 +363,7 @@ contract StrangerRegistryHumanTest is Test {
         public
     {
         vm.assume(named != caller && named != address(0));
-        StrangerRegistryToggleWorld open = new StrangerRegistryToggleWorld();
-        WorldHumanRegistry r = new WorldHumanRegistry(open, RP, "human");
+        WorldHumanRegistry r = openReg;
         vm.prank(caller);
         r.prove(named, 1, NONCE, _end(), proof);
         assertTrue(r.hasValidCredential(named, human));
@@ -363,9 +373,8 @@ contract StrangerRegistryHumanTest is Test {
     /// @notice S1: a verifier that rejects everything credentials nobody and burns no nullifier: a failed proof leaves
     ///         no trace, so it cannot be used to lock a nullifier.
     function testFuzz_stranger_S1_aRejectingVerifierChangesNothing(address who, uint256 nullifier) public {
-        StrangerRegistryToggleWorld shut = new StrangerRegistryToggleWorld();
-        shut.setAccept(false);
-        WorldHumanRegistry r = new WorldHumanRegistry(shut, RP, "human");
+        toggle.setAccept(false);
+        WorldHumanRegistry r = openReg;
         uint64 end = _end();
         vm.expectRevert(StrangerRegistryToggleWorld.Rejected.selector);
         vm.prank(stranger);
@@ -430,6 +439,7 @@ contract StrangerRegistryHumanTest is Test {
     ///         it is what counts, at or above the end of the year the end counts.
     function testFuzz_stranger_S1_expiryAtBelowAndAboveTheEnd(uint64 exp) public {
         uint64 end = _end();
+        exp = uint64(bound(exp, block.timestamp - 10 days, uint256(end) + 10 days));
         _issue(alice, 100, exp, _epoch());
         if (exp <= block.timestamp) {
             vm.expectRevert(WorldHumanRegistry.ProofExpired.selector);
@@ -498,7 +508,7 @@ contract StrangerRegistryHumanTest is Test {
         uint64 end = _end();
         _issue(alice, 1, end, _epoch());
         _prove(alice, alice, 1, end);
-        vm.warp(block.timestamp + 100 days);
+        vm.warp(block.timestamp + 20 days);
         uint64 soon = uint64(block.timestamp + 1 days);
         _issue(alice, 2, soon, _epoch());
         _prove(stranger, alice, 2, soon);

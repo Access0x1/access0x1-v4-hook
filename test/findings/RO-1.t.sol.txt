@@ -1,0 +1,24 @@
+// Finding RO-1 (Info, S9): ChainlinkReferencePrice copies an oversize answer from a feed.
+//
+// A feed that returns a valid answer followed by 100,000 extra bytes makes one referencePrice read cost about
+// 179,000 gas instead of about 25,000 (the feed is read twice here), because the price source's own call to
+// latestRoundData() copies the whole return data into its memory. ExactRead's promise ("copies nothing but the
+// size it expects") holds for the hook's reads of the price source, a strategy and a registry, but not for the
+// price source's reads of its feeds.
+//
+// Bounded and not reachable by a stranger: the hook gives the whole price read PRICE_GAS (300,000) and treats a
+// failure as "no price" (deposits wait, swaps and exits go on), and a feed is added only by the owner (the Safe on
+// a mainnet) and is a Chainlink feed. It would matter only if a feed proxy were repointed at an aggregator that
+// returns a large blob.
+//
+// Reproduction (fails today; it would pass if the source read its feeds with ExactRead at 160 bytes):
+//
+//   function test_finding_RO1_feedBlobIsNotCopied() public {
+//       StrangerRegistryFeed f = new StrangerRegistryFeed(8);            // test/utils/StrangerRegistry.sol
+//       f.set(1e8, block.timestamp, block.timestamp);
+//       // ... add two tokens priced by f to a ChainlinkReferencePrice, then:
+//       uint256 g = gasleft(); price.referencePrice(a, b); uint256 honest = g - gasleft();   // ~24,800
+//       f.setMode(4);                                                    // answer + 100,000 extra bytes
+//       g = gasleft(); price.referencePrice(a, b); uint256 blob = g - gasleft();             // ~179,000
+//       assertLt(blob, honest + 20_000, "the source paid to copy the feed's blob");          // FAILS
+//   }

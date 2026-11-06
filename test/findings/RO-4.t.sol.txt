@@ -1,0 +1,16 @@
+// Finding RO-4 (Low, S10): Access0x1V4Lens.sharesFor answers a share count the hook refuses, on a pool with no shares yet.
+//
+// `sharesFor` is documented as "the most shares amount0 and amount1 buy now". For a pool with no shares it prices the first
+// deposit from the range alone, and with a budget of one wei of each token it answers 16 shares. The hook's first deposit
+// must be more than MIN_SHARES (1,000): `deposit(k, 16, ...)` reverts TooFewShares. Access0x1Migrate (which calls
+// `sharesFor`) is protected by its own `minShares` argument; any other caller that trusts the lens deposits a count that
+// reverts. No funds are at risk. The honest answer for a count at or below MIN_SHARES is 0.
+//
+// Reproduction against test/utils/StrangerRegistry.sol's StrangerRegistryBase (fails today):
+//
+//   function test_finding_RO4_sharesForOfAFreshPool() public {
+//       _nextBlock();
+//       PoolKey memory fresh = _open(1210, address(strategy), address(0), address(0));
+//       uint256 s = lens.sharesFor(hook, fresh.toId(), 1, 1);
+//       assertTrue(s == 0 || s > hook.MIN_SHARES(), "an answer the hook cannot take");   // FAILS: s == 16
+//   }
