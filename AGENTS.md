@@ -83,6 +83,7 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 | `test/fork/` | The same life on a real chain, with nothing mocked; the Treasury Safe's own code as a pool's curator on Unichain mainnet; the price read's cold gas on every chain the kit deploys to |
 | `script/00`–`05`, `script/base/` | The v4-template step scripts and what they share |
 | `script/06_CoW.s.sol` | Coincidence of wants live on the CoW hook: a swap waits, a swap the other way with no hook data is filled from it, the order is taken back or closed; each step read back through the lens |
+| `script/07_Limit.s.sol` | A limit order live on the routed hook: an ask placed above the price, a plain swap worked out from the pool's own liquidity that carries the price past it (sent with `run_limit_cross_gas`, since forge sizes gas from what its simulation used and a filling swap needs `FILL_GAS_NEEDED` left at afterSwap), the proceeds taken or the order cancelled; each step read back through the lens |
 | `script/pool-life.sh` | A pool's life on a testnet, on the routed or the CoW hook: check, rehearse on a fork, send, read |
 | `script/deploy.sh` | The only path to a public chain: check, rehearse, send, read, verify |
 | `script/SafeCurator.s.sol`, `script/base/Safe.sol` | The Safe as a pool's curator: it opens the pool by a Safe transaction and signs ranges under ERC-1271; its owners' signature bytes, sorted as Safe 1.5.0 reads them; `custody`, the law that the hook holds every coin (its claims are the pool's idle plus what waits) and the Safe none of the pool's |

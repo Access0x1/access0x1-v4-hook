@@ -9,6 +9,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
+import {Access0x1Limits} from "src/Access0x1Limits.sol";
 import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 import {BaseScript} from "script/base/BaseScript.sol";
 import {KitReader} from "test/utils/KitReader.sol";
@@ -195,7 +196,7 @@ contract ConfigTest is HookTestBase {
 
     function test_zeroRunPartsStop() public {
         string memory why =
-            "config.toml: run_deposit_bps, run_swap_bps, run_withdraw_bps and run_cow_wait_bps must be 1 to 10000";
+            "config.toml: run_deposit_bps, run_swap_bps, run_withdraw_bps, run_cow_wait_bps and run_limit_bps must be 1 to 10000";
         BaseScript.Kit memory k = good;
         k.depositBps = 0;
         _broken(k, why);
@@ -207,6 +208,35 @@ contract ConfigTest is HookTestBase {
         _broken(k, why);
         k = good;
         k.cowWaitBps = 0;
+        _broken(k, why);
+        k = good;
+        k.limitBps = 0;
+        _broken(k, why);
+    }
+
+    function test_crossGasAtOrBelowTheFillFloorStops() public {
+        BaseScript.Kit memory k = good;
+        k.limitCrossGas = uint32(Access0x1Limits.FILL_GAS_NEEDED);
+        _broken(
+            k,
+            "config.toml: run_limit_cross_gas must be above Access0x1Limits.FILL_GAS_NEEDED, the gas a fill needs left at afterSwap"
+        );
+        k.limitCrossGas++;
+        reader.check(k);
+    }
+
+    function test_badLimitSpacingsStop() public {
+        string memory why =
+            "config.toml: run_limit_spacings must be above 0, and that many spacings and two more must fit in pool_width_min less pool_offset_max";
+        BaseScript.Kit memory k = good;
+        k.limitSpacings = 0;
+        _broken(k, why);
+        // The most that fits, then one more.
+        k = good;
+        uint256 fit = (k.wMin - k.oMax) / uint24(k.tickSpacing) - 2;
+        k.limitSpacings = uint24(fit);
+        reader.check(k);
+        k.limitSpacings = uint24(fit + 1);
         _broken(k, why);
     }
 
@@ -257,6 +287,9 @@ contract ConfigTest is HookTestBase {
         k.rebalanceNarrow = k.wMin;
         k.rebalanceWide = k.wMax;
         if (k.wMin == k.wMax) return; // the rebalance pair must differ; that rule is tested above
+        // 07_Limit's order and its cross need three spacings inside wMin less oMax; that rule is tested above.
+        k.limitSpacings = 1;
+        if (k.wMin - k.oMax < 3 * uint24(k.tickSpacing)) return;
         reader.check(k);
         VolatilityStrategy strategy = new VolatilityStrategy(k.strategyBase, k.strategyK);
         address curator = makeAddr("fuzz curator");

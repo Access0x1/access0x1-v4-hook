@@ -4,7 +4,7 @@
 #
 #   ./run.sh test                 install the pinned libraries if missing, build, run the offline suite (no network)
 #   ./run.sh fork                 the fork suite: real Chainlink feeds, the official PoolManager and router, Unichain Sepolia
-#   ./run.sh anvil                a plain local chain: deploy v4 itself, then scripts 00 to 04 on each hook mode, the v4-template way
+#   ./run.sh anvil                a plain local chain: deploy v4 itself, then scripts 00 to 04 on each hook mode and 07's limit order, the v4-template way
 #   ./run.sh demo                 fork Unichain Sepolia locally, deploy at the real PoolManager, run a pool's whole life
 #   ./run.sh container test       the offline suite inside a container with no network and no access to your files
 #   ./run.sh container fork|demo  the same inside a container (network on, for the public endpoint only)
@@ -48,7 +48,7 @@ start_anvil() {
   # balance from that cache, not the fork (measured 2026-11-05: a Safe owner's approval failed, "Insufficient funds"). No
   # fork run reads or writes that cache.
   export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=cache/local FOUNDRY_NO_STORAGE_CACHING=true
-  trap 'kill "$ANVIL_PID" 2>/dev/null || true; rm -rf broadcast/local/*/"$WANT" cache/local/*/"$WANT" deployments/anvil-"$WANT".json' EXIT
+  trap 'kill "$ANVIL_PID" 2>/dev/null || true; rm -rf broadcast/local/*/"$WANT" cache/local/*/"$WANT" deployments/anvil-"$WANT".json deployments/anvil-"$WANT"-limit.json' EXIT
   for _ in $(seq 1 60); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
   kill -0 "$ANVIL_PID" 2>/dev/null || { echo "anvil did not start" >&2; exit 1; }
   [ "$(cast chain-id --rpc-url "$RPC")" = "$want" ] || { echo "the node at $RPC is not chain $want" >&2; exit 1; }
@@ -71,6 +71,13 @@ plain_anvil() {
   step 03_Swap.s.sol
   step 03_Swap.s.sol --sig 'swap(bool)' false
   step 04_Withdraw.s.sol --sig 'sell(uint256)' 10000
+  # A limit order on the routed hook: placed, crossed by a plain swap, taken; then a second one placed and cancelled.
+  step 07_Limit.s.sol --sig 'place()'
+  step 07_Limit.s.sol --sig 'cross()'
+  step 07_Limit.s.sol --sig 'take()'
+  step 07_Limit.s.sol --sig 'place()'
+  step 07_Limit.s.sol --sig 'cancel()'
+  [ ! -e deployments/anvil-31337-limit.json ] || { echo "FAIL: the limit order's record is still there" >&2; exit 1; }
   # The same pair on the CoW hook: 01 records it, and 02 to 04 follow the record.
   step 01_OpenPoolAndDeposit.s.sol --sig 'open(bool)' true
   step 02_Deposit.s.sol

@@ -74,6 +74,9 @@ LIFE="01_OpenPoolAndDeposit 02_Deposit 03_Swap 04_Withdraw 05_Rebalance"
 # On the CoW hook the life also has coincidence of wants, through the chain's own v4 router: a swap waits, a swap the
 # other way with no hook data is filled from it, and its owner takes it back. Between the swap and the withdrawal.
 COW_LIFE="06_CoW:wait 06_CoW:cross 06_CoW:takeBack"
+# On the routed hook the life has a limit order after the swap: an ask placed above the price, a plain swap with no
+# hook data that carries the price past it (the hook fills it in afterSwap), and its owner taking the proceeds.
+LIMIT_LIFE="07_Limit:place 07_Limit:cross 07_Limit:take"
 
 # The public half of forge's record of the deploy, kept in the repository: no RPC URL, no key, nothing from cache/.
 record_deploy() {
@@ -277,12 +280,12 @@ life() { # <fork rpc>
     echo "  on the $mode hook:"
     if [ -n "$curator" ]; then
       steps="SafeCurator:rehearseOpen 01_OpenPoolAndDeposit 02_Deposit 03_Swap 04_Withdraw SafeCurator:rehearseIntent"
-      [ $mode = routed ] || steps=${steps/03_Swap/03_Swap $COW_LIFE}
+      if [ $mode = routed ]; then steps=${steps/03_Swap/03_Swap $LIMIT_LIFE}; else steps=${steps/03_Swap/03_Swap $COW_LIFE}; fi
       base=$(custody "$fork" "$cow") || exit 1
       echo "    before: $base"
     else
       steps=$LIFE
-      [ $mode = routed ] || steps=${steps/03_Swap/03_Swap $COW_LIFE}
+      if [ $mode = routed ]; then steps=${steps/03_Swap/03_Swap $LIMIT_LIFE}; else steps=${steps/03_Swap/03_Swap $COW_LIFE}; fi
     fi
     for s in $steps; do
       life_step "$fork" "$s" "$cow" "$who" "$mode"
@@ -296,7 +299,7 @@ life() { # <fork rpc>
 }
 
 # One step of the life. <step> is a script of the life (run, or open(bool) for 01), SafeCurator:<function>(bool), or
-# 06_CoW:<function>() (no arguments). The Safe's steps are sent by the sender (an owner, live); every other step by
+# 06_CoW:<function>() or 07_Limit:<function>() (no arguments). The Safe's steps are sent by the sender (an owner, live); every other step by
 # <who>, the LP, who is also the CoW trader: a taker may fill its own order.
 life_step() { # <fork rpc> <step> <cow> <who> <mode>
   local fork=$1 s=$2 cow=$3 who=$4 mode=$5 file from rec out
@@ -304,6 +307,7 @@ life_step() { # <fork rpc> <step> <cow> <who> <mode>
   case "$s" in
     SafeCurator:*) file=SafeCurator from=$SENDER rec=${s#SafeCurator:}; sig=(--sig "$rec(bool)" "$cow") ;;
     06_CoW:*) file=06_CoW from=$who rec=${s#06_CoW:}; sig=(--sig "$rec()") ;;
+    07_Limit:*) file=07_Limit from=$who rec=${s#07_Limit:}; sig=(--sig "$rec()") ;;
     01_OpenPoolAndDeposit) file=$s from=$who rec=open; sig=(--sig 'open(bool)' "$cow") ;;
     *) file=$s from=$who rec=run ;;
   esac
@@ -311,7 +315,7 @@ life_step() { # <fork rpc> <step> <cow> <who> <mode>
   out=$(forge script "script/$file.s.sol" ${sig[@]+"${sig[@]}"} --rpc-url "$fork" --sender "$from" --unlocked --broadcast --slow \
     --gas-estimate-multiplier $MULT 2>&1) || { echo "$out" | tail -15; echo "STOP: the pool's life failed at $s on the $mode hook on the fork" >&2; exit 1; }
   receipts_ok "broadcast/rehearsal/$file.s.sol/$CHAIN/$rec-latest.json" "$fork" >/dev/null
-  echo "    $s: $(grep -E 'opened pool|on hook|curator  |safe nonce|owners approved|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity|order  |waits token|crossed in|taker got|order matched|order earned|took back|owed token|held fell|waiting held' <<<"$out" \
+  echo "    $s: $(grep -E 'opened pool|on hook|curator  |safe nonce|owners approved|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity|order  |waits token|crossed in|taker got|order matched|order earned|took back|owed token|held fell|waiting held|limit (bucket|paid|filled|crossed|took|owed)' <<<"$out" \
     | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')"
 }
 
@@ -380,7 +384,7 @@ case "$MODE" in
     export FOUNDRY_BROADCAST=broadcast/rehearsal FOUNDRY_CACHE_PATH=cache/rehearsal FOUNDRY_NO_STORAGE_CACHING=true
     mkdir -p cache/rehearsal; rm -f "$STAMP"
     anvil --fork-url "$RPC" --port "$FORK_PORT" --silent & PID=$!
-    trap 'kill $PID 2>/dev/null; rm -rf broadcast/rehearsal/*/'"$CHAIN"' cache/rehearsal/*.s.sol/'"$CHAIN"' deployments/anvil-'"$CHAIN"'.json' EXIT
+    trap 'kill $PID 2>/dev/null; rm -rf broadcast/rehearsal/*/'"$CHAIN"' cache/rehearsal/*.s.sol/'"$CHAIN"' deployments/anvil-'"$CHAIN"'.json deployments/anvil-'"$CHAIN"'-limit.json' EXIT
     for _ in $(seq 1 120); do cast chain-id --rpc-url "$FORK" >/dev/null 2>&1 && break; sleep 1; done
     on_chain "$FORK"
     case "$(cast rpc web3_clientVersion --rpc-url "$FORK")" in *anvil*) ;; *) echo "STOP: not anvil" >&2; exit 1 ;; esac

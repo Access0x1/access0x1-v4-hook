@@ -53,6 +53,10 @@
 #     run_safe_deadline        seconds the curator Safe's owners have to sign and send a planned range (86400 = a day)
 #     run_cow_wait_blocks      blocks a CoW wait waits
 #     run_cow_limit_below      ticks under the pool's price a CoW wait accepts at worst
+#     run_limit_bps            part of token0 07_Limit's ask sells (routed mode)
+#     run_limit_spacings       how many spacings above the price's bucket the ask's bucket lies
+#     run_limit_cross_gas      gas limit of 07_Limit's filling swap: forge sizes a transaction from the gas its simulation
+#                              used, and a swap that fills orders must still have FILL_GAS_NEEDED (1,533,809) at afterSwap
 #     run_rebalance_narrow     05_Rebalance alternates the range between these two half-widths, in ticks
 #     run_rebalance_wide
 #     run_gas_reserve          wei of native ETH a script never spends, for gas
@@ -140,6 +144,9 @@ run_intent_deadline = 600
 run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
+run_limit_bps = 100
+run_limit_spacings = 2
+run_limit_cross_gas = 3000000
 run_rebalance_narrow = 600
 run_rebalance_wide = 1200
 run_gas_reserve = 2000000000000000
@@ -187,6 +194,9 @@ run_intent_deadline = 600
 run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
+run_limit_bps = 100
+run_limit_spacings = 2
+run_limit_cross_gas = 3000000
 run_rebalance_narrow = 600
 run_rebalance_wide = 1200
 run_gas_reserve = 2000000000000000
@@ -251,6 +261,9 @@ run_intent_deadline = 600
 run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
+run_limit_bps = 100
+run_limit_spacings = 2
+run_limit_cross_gas = 3000000
 run_rebalance_narrow = 600
 run_rebalance_wide = 1200
 run_gas_reserve = 2000000000000000
@@ -298,6 +311,9 @@ run_intent_deadline = 600
 run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
+run_limit_bps = 100
+run_limit_spacings = 2
+run_limit_cross_gas = 3000000
 run_rebalance_narrow = 600
 run_rebalance_wide = 1200
 run_gas_reserve = 2000000000000000
@@ -343,6 +359,9 @@ run_intent_deadline = 600
 run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
+run_limit_bps = 100
+run_limit_spacings = 2
+run_limit_cross_gas = 3000000
 run_rebalance_narrow = 600
 run_rebalance_wide = 1200
 run_gas_reserve = 2000000000000000
@@ -386,6 +405,9 @@ run_intent_deadline = 600
 run_safe_deadline = 86400
 run_cow_wait_blocks = 300
 run_cow_limit_below = 120
+run_limit_bps = 100
+run_limit_spacings = 2
+run_limit_cross_gas = 3000000
 run_rebalance_narrow = 600
 run_rebalance_wide = 1200
 run_gas_reserve = 2000000000000000

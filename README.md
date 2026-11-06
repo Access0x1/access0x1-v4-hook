@@ -25,7 +25,7 @@ check is a `cast call`.
 ./run.sh container test     # 167 tests inside a container: no network, no access to your files (needs Docker)
 ./run.sh test               # the same 167 tests on your machine (needs Foundry)
 ./run.sh fork               # 17 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains
-./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04
+./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04 and 07
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
 ```
 
@@ -182,6 +182,13 @@ library.
   every account and slot cold, is 566,284 gas (four bids across two bitmap words, each bucket holding fees in both
   currencies); `test_TheFill_*` measures it again on every run and fails above half of `FILL_GAS`. Gas not used is not
   paid, and a swap that crosses no order never makes the call.
+- **A swap that fills needs a gas limit from the node, not from the gas it used.** Measured 2026-11-05 on anvil: the
+  node's `eth_estimateGas` for a swap that filled one bucket said 1,904,598, and the swap sent with exactly that limit
+  filled it (status 1, one `LimitFilled`) and used 353,469. A wallet that asks the node gets a limit that fills.
+  `forge script` does not ask the node: it sized the same kind of swap from its own simulation (488,572 for the whole
+  script) and it reverted `FillOutOfGas` on chain. So `07_Limit` sends its filling swap with `run_limit_cross_gas`
+  (3,000,000, checked above `FILL_GAS_NEEDED`); set to 1,533,810 it reverted `FillOutOfGas` again. Any tool that sizes a
+  swap from the gas a simulation used, plus a margin, must do the same when the swap crosses orders.
 - **Orders never crowd out the fund.** A bucket's open epoch holds at most an eighth (`BUCKET_SHARE`) of the most
   liquidity one tick can carry at the pool's spacing (`maxBucketLiquidity`). A tick is the edge of at most four buckets
   (an ask and a bid on each side of it), so orders hold at most half of any tick, and the fund always has room to take
@@ -415,11 +422,11 @@ forge test
 v4-periphery, solmate and permit2). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 249 offline tests, plus 17 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
+There are 251 offline tests, plus 17 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
 registry, 41 for the routed mode's limit orders, 35 for CoW mode, 2 for its ABI (no admin function; the fallback takes
 only its mode's order calls), three invariant campaigns (eight invariants on the routed hook, fifteen on the routed hook
 with limit orders, thirteen on the CoW hook; forge counts each campaign as one test), 14 for the human registry, 14 for
-the Chainlink price source, 6 for the fee and bound arithmetic (`CuratorMath`), 18 for the settings in `config.toml`
+the Chainlink price source, 6 for the fee and bound arithmetic (`CuratorMath`), 20 for the settings in `config.toml`
 and 21 gas measurements. Twenty-eight of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
 with their lists, priced and listed from the first block with nothing left queued, and refuse a malformed list, a
 repeated token or a zero strategy; no swap moves the range, however far or long it pushes the pool, and
@@ -533,6 +540,7 @@ the environment, and the few choices are arguments.
 | `04_Withdraw` | Sells half the sender's shares, in kind | `--sig 'sell(uint256)' 10000` for all |
 | `05_Rebalance` | The curator signs a new range (EIP-712, the pool's next nonce, a deadline), centred on Chainlink's price at the other of two widths, checked against the pool's bounds before signing, and submits it through `execute` | none |
 | `06_CoW` | Coincidence of wants on the CoW hook, through the chain's own v4 router, one transaction a step: `wait()` sells a tenth of the sender's token0 with the 96 bytes of hook data that make it wait (300 blocks, a limit 120 ticks under the pool's price; the hook keeps the input, nothing comes out yet); `cross()` sells token1 the other way, half the order's value at the pool's price, with no hook data, and stops unless the order's proceeds grew; `takeBack()` pays the order back to its owner as it stands, and the hook's waiting claims fall by exactly that; `close()` lets anyone close it from its expiry block. Each acts on the latest order | `--sig 'wait()'`, `'cross()'`, `'takeBack()'`, `'close()'`; the recorded pool must be on the CoW hook |
+| `07_Limit` | A limit order on the routed hook, through the chain's own v4 router, one transaction a step: `place()` puts a hundredth of the sender's token0 (`run_limit_bps`) in the one-tick bucket two spacings above the price's bucket (`run_limit_spacings`; native ETH goes with the call, the rest is refunded; a part per bucket if it spills) and writes `deployments/<chainId>-limit.json`; `cross()` sells token1 with no hook data, worked out from the pool's own liquidity, spacing by spacing, with its fee, to carry the price to the middle of the spacing above the order, and stops unless every part filled; `take()` pays each filled part, and the hook's order claims fall by exactly that; `cancel()` takes back each part still waiting. Each reads back through the lens | `--sig 'place()'`, `'cross()'`, `'take()'`, `'cancel()'`; the recorded pool must be on the routed hook |
 | `SafeCurator` | The Safe as curator (the chain's `curator` in `config.toml`): `planOpen` (the Safe transaction and the hash the Safe itself computes), `rehearseOpen` (a fork: its owners approve the hash on chain, impersonated, and the sender executes), `open` (live: the other owners' signatures over that hash, plus the sender's own approval as the executor, sorted, checked by the Safe before anything is sent); `planIntent`, `rehearseIntent` and `intent` for a range (the hook's EIP-712 digest, then the Safe's message hash over it); `custody` (reads only: the hook holds every coin of the pool, its claims equal the idle plus what waits in CoW mode, the Safe's coins and shares) | `(bool cow)` first: false for the routed hook, true for CoW; `script/safe-curator.sh` runs them |
 | `Holdings` | Reads only: the sender's native ETH and listed tokens, valued by the same Chainlink feeds, largest first (the order to offer a person's tokens in) | `--sig 'show(address)' <address>` |
 | `Demo` | anvil only: the whole life of a pool with stand-in feeds, printed step by step, on the CoW hook where the record has one, with a coincidence of wants in the middle | none |
@@ -542,7 +550,10 @@ Measured 2026-11-05, the same on both hooks: the first deposit paid 99,000 and 9
 for its shares, the two swaps moved the tick to -28 and back to 0, and selling every share returned
 187,960.886898289531472929 and 171,628.100871211135927086. Measured again the same day with limit orders in the routed
 mode, to the unit the same; both runtimes 24,564 bytes, the routed hook carries 0x28C0 (its address ends `e8c0`: the
-two bits above the 14 are free), the CoW hook 0x2888, both bound to the same PoolManager.
+two bits above the 14 are free), the CoW hook 0x2888, both bound to the same PoolManager. Then `07_Limit` on the routed
+hook: an ask of 9,999.974149119724529721 token0 in the bucket [120, 180) at tick 0; the cross sold
+10,182.482296370427837281 token1 and ended on tick 210, its target; the bucket filled with 10,181.641716923729865930
+token1, `take()` paid exactly that and removed the record; a second ask in [300, 360) was cancelled whole.
 
 `./run.sh demo` forks Unichain Sepolia, deploys at Uniswap's own PoolManager there, and runs `Demo.s.sol`: two stand-in
 Chainlink feeds for its test tokens, a pool opened at their price, a deposit, four trades over four blocks (the range
@@ -603,6 +614,8 @@ with the rule it breaks, before anything is simulated or sent. The values today,
 | `run_swap_deadline`, `run_intent_deadline` | 300, 600 | Seconds a swap and a signed range stay valid |
 | `run_safe_deadline` | 86400 | Seconds the curator Safe's owners have to sign and send a planned range (a day) |
 | `run_cow_wait_blocks`, `run_cow_limit_below` | 300, 120 | `06_CoW`: how long a wait lasts and how far under the price its limit sits, in ticks |
+| `run_limit_bps`, `run_limit_spacings` | 100, 2 | `07_Limit`: the ask's part of token0, and how many spacings above the price's bucket it sits (checked so the order and its cross fit in `pool_width_min` less `pool_offset_max`) |
+| `run_limit_cross_gas` | 3,000,000 | `07_Limit`: the filling swap's gas limit, checked above `FILL_GAS_NEEDED` (forge would size it from the gas used, too low) |
 | `run_rebalance_narrow`, `run_rebalance_wide` | 600, 1200 | `05_Rebalance` alternates between these widths |
 | `run_gas_reserve`, `run_token_batch` | 0.002 ETH, 25 | ETH kept for gas when sizing amounts; tokens per `addTokens` call |
 
@@ -639,7 +652,7 @@ Unichain (130). It runs the house sequence: predict, then send, then prove.
 | Step | What it does |
 |---|---|
 | `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case. On the mainnet also: every library and the compiler at its latest release (`script/tools-current.sh`, which also rebuilds the chain's feed list from Chainlink's directory and needs it byte for byte the same), `config.toml`'s owner a Safe (code, threshold, owners, version) and not the sender, and an Etherscan key present |
-| `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance), once on each hook; on the CoW hook the swap is followed by `06_CoW` `wait`, `cross` and `takeBack` (a swap waits, a swap the other way with no hook data is filled from it, its owner takes it back). On a chain whose `config.toml` names a `curator` (Unichain mainnet: the Treasury Safe) it is the Safe's life instead: the Safe opens the pool (`SafeCurator rehearseOpen`), an LP that is nobody's (an address made from a hash, with no key) runs `01` to `04` (and `06_CoW` on the CoW hook), and the Safe signs the next range in place of `05`; `SafeCurator custody` runs before the opening and after every step, and the Safe's coins must not move. Forge's RPC cache is off for every fork run (`FOUNDRY_NO_STORAGE_CACHING`): it is keyed by chain id and block number, the fork keeps the chain's id, and after the fork went back to its snapshot a second life read an owner's balance from it (measured 2026-11-05). A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
+| `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance), once on each hook; on the routed hook the swap is followed by `07_Limit` `place`, `cross` and `take` (an ask above the price, a plain swap that carries the price past it and fills it, its owner takes the proceeds), on the CoW hook by `06_CoW` `wait`, `cross` and `takeBack` (a swap waits, a swap the other way with no hook data is filled from it, its owner takes it back). On a chain whose `config.toml` names a `curator` (Unichain mainnet: the Treasury Safe) it is the Safe's life instead: the Safe opens the pool (`SafeCurator rehearseOpen`), an LP that is nobody's (an address made from a hash, with no key) runs `01` to `04` (with `07_Limit` on the routed hook and `06_CoW` on the CoW hook), and the Safe signs the next range in place of `05`; `SafeCurator custody` runs before the opening and after every step (the hook's claims must be the pool's idle plus what its orders hold, CoW waits or limit orders), and the Safe's coins must not move. Forge's RPC cache is off for every fork run (`FOUNDRY_NO_STORAGE_CACHING`): it is keyed by chain id and block number, the fork keeps the chain's id, and after the fork went back to its snapshot a second life read an owner's balance from it (measured 2026-11-05). A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
 | `send` | A real terminal only, with no record for the chain yet and a clean tree; the stamp's commit, sender and nonce must match and be under an hour old, with nothing pending; on the mainnet a version tag at this commit that origin holds, and a phrase typed in full instead of `SEND`. It runs `check` again, signs from the Foundry keystore `deployer` (or the name given as a fourth argument), writes the record, reads back, compares every address with the rehearsal's, and runs `verify` |
 | `read` | `cast call` on the chain: code at every address, the permission bits of both hooks (0x28C0 and 0x2888), the PoolManager against `config.toml`, each hook's `poolManager()` and `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy; ends in PASS or DIFFERENT |
 | `verify` | Every contract the deploy created (the five libraries, the price source, both hooks, the lens, the strategy, the registry), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
@@ -719,7 +732,8 @@ paths with their fork rehearsal and the node's gas. The run found three defects 
 
 After a deploy, run a pool's life with the same keystore through `script/pool-life.sh`, on either hook. `routed` opens
 the config's pair and deposits (registering any token the price source does not price yet, in the same run), swaps,
-and rebalances. `cow` does the same on the CoW hook, and after the swap runs the coincidence of wants: a swap waits, a
+runs a limit order (`07_Limit` place, cross, take: an ask above the price, filled by a plain swap past it, its proceeds
+taken), and rebalances. `cow` does the same on the CoW hook, and after the swap runs the coincidence of wants: a swap waits, a
 swap the other way with no hook data is filled from it, and the order is taken back (`06_CoW`). Every transaction
 goes out at twice forge's gas estimate, the rehearsal's records stay in `broadcast/rehearsal` and `cache/rehearsal`,
 and `send` refuses unless this exact commit, with a clean tree, passed a rehearsal in the last hour:

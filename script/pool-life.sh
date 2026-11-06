@@ -13,13 +13,16 @@
 #                                                          commit, with a clean tree, passed a rehearsal in the last hour
 #   script/pool-life.sh <chain> <sender> <hook> read       the pool's record and the sender's holdings, from the chain
 #
-# <hook> is `routed` (0x28C0: 01 03 05) or `cow` (0x2888: 01 03, then 06 wait, cross, takeBack, then 05). 01 opens the
-# pair on that hook and records which; every later step follows the record.
+# <hook> is `routed` (0x28C0: 01 03, then 07 place, cross, take, then 05) or `cow` (0x2888: 01 03, then 06 wait, cross,
+# takeBack, then 05). 01 opens the pair on that hook and records which; every later step follows the record.
 # 05 is the curator's rebalance: the keystore signs the new range (EIP-712) and sends it in one transaction.
 # One password per step: 01 registers any token the price source does not price yet (the owner's AddTokens, folded
 # in), opens the pool and deposits; 03 swaps native ETH in (one transaction, no approval); 06 wait sells a tenth of the
 # sender's token0 with the 96 bytes of hook data that make it wait, 06 cross sells token1 the other way with none (any
-# taker fills a wait, the sender included), 06 takeBack pays the order back as it stands.
+# taker fills a wait, the sender included), 06 takeBack pays the order back as it stands. 07 place puts a hundredth of
+# the sender's token0 in a one-tick bucket two spacings above the price (native ETH goes with the call), 07 cross sells
+# just enough token1, with no hook data, to carry the price past it (the hook fills it in afterSwap), 07 take pays the
+# order's token1 and fees; its record is deployments/<chain>-limit.json.
 # Endpoint: the owner's Alchemy key from the login keychain; the public endpoint only when it is missing (said aloud).
 # Between steps it waits for the node to reach the last receipt's block; finished steps are remembered and skipped.
 # Gas: every transaction goes out at twice forge's estimate. Measured 2026-11-05 on a Unichain Sepolia fork: the swap
@@ -52,7 +55,7 @@ ACCOUNT=${5:-deployer}
 
 # A step is <script>:<function>:<argument>; forge files its record under the function's name (open-latest.json).
 case "$HOOK_MODE" in
-  routed) STEPS=(01_OpenPoolAndDeposit:open:false 03_Swap:run: 05_Rebalance:run:) ;;
+  routed) STEPS=(01_OpenPoolAndDeposit:open:false 03_Swap:run: 07_Limit:place: 07_Limit:cross: 07_Limit:take: 05_Rebalance:run:) ;;
   cow) STEPS=(01_OpenPoolAndDeposit:open:true 03_Swap:run: 06_CoW:wait: 06_CoW:cross: 06_CoW:takeBack: 05_Rebalance:run:) ;;
   *) echo "STOP: the hook is routed or cow" >&2; exit 2 ;;
 esac
@@ -102,7 +105,7 @@ step() {
     -- ${arg:+"$arg"} 2>&1
 }
 record() { local file fn arg; IFS=: read -r file fn arg <<<"$1"; echo "broadcast/$file.s.sol/$CHAIN/$fn-latest.json"; }
-SHOW='registered|opened|paid|shares|swapped|pool tick|range|chainlink|liquidity|rehearsal:|order  |waits token|crossed in|taker got|order matched|order earned|took back|owed token|held fell|waiting held|limit tick|expiry'
+SHOW='registered|opened|paid|shares|swapped|pool tick|range|chainlink|liquidity|rehearsal:|order  |waits token|crossed in|taker got|order matched|order earned|took back|owed token|held fell|waiting held|limit |expiry'
 
 case "$MODE" in
   check)
@@ -117,7 +120,7 @@ case "$MODE" in
     on_chain "$RPC"
     anvil --fork-url "$RPC" --port $FORK_PORT --auto-impersonate --silent >/dev/null 2>&1 &
     ap=$!
-    trap 'kill $ap 2>/dev/null; rm -f deployments/anvil-$CHAIN.json' EXIT
+    trap 'kill $ap 2>/dev/null; rm -f deployments/anvil-$CHAIN.json deployments/anvil-$CHAIN-limit.json' EXIT
     fork=http://127.0.0.1:$FORK_PORT
     for _ in $(seq 1 30); do cast chain-id --rpc-url $fork >/dev/null 2>&1 && break; sleep 1; done
     vm=$(cast rpc web3_clientVersion --rpc-url $fork)

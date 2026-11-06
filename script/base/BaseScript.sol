@@ -18,6 +18,7 @@ import {IUniswapV4Router04} from "hookmate/interfaces/router/IUniswapV4Router04.
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
+import {Access0x1Limits} from "src/Access0x1Limits.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
 
@@ -65,12 +66,15 @@ abstract contract BaseScript is Script, Config {
         uint16 swapBps; // run_swap_bps
         uint16 withdrawBps; // run_withdraw_bps
         uint16 cowWaitBps; // run_cow_wait_bps
+        uint16 limitBps; // run_limit_bps
         uint16 shareMarginBps; // run_share_margin_bps
         uint32 swapDeadline; // run_swap_deadline
         uint32 intentDeadline; // run_intent_deadline
         uint32 safeDeadline; // run_safe_deadline
         uint64 cowWaitBlocks; // run_cow_wait_blocks
         uint24 cowLimitBelow; // run_cow_limit_below
+        uint24 limitSpacings; // run_limit_spacings
+        uint32 limitCrossGas; // run_limit_cross_gas
         uint24 rebalanceNarrow; // run_rebalance_narrow
         uint24 rebalanceWide; // run_rebalance_wide
         uint256 gasReserve; // run_gas_reserve
@@ -342,12 +346,15 @@ abstract contract BaseScript is Script, Config {
         k.swapBps = uint16(_setting("run_swap_bps", BPS));
         k.withdrawBps = uint16(_setting("run_withdraw_bps", BPS));
         k.cowWaitBps = uint16(_setting("run_cow_wait_bps", BPS));
+        k.limitBps = uint16(_setting("run_limit_bps", BPS));
         k.shareMarginBps = uint16(_setting("run_share_margin_bps", BPS - 1));
         k.swapDeadline = uint32(_setting("run_swap_deadline", type(uint32).max));
         k.intentDeadline = uint32(_setting("run_intent_deadline", type(uint32).max));
         k.safeDeadline = uint32(_setting("run_safe_deadline", type(uint32).max));
         k.cowWaitBlocks = uint64(_setting("run_cow_wait_blocks", type(uint64).max));
         k.cowLimitBelow = uint24(_setting("run_cow_limit_below", uint24(TickMath.MAX_TICK)));
+        k.limitSpacings = uint24(_setting("run_limit_spacings", uint24(TickMath.MAX_TICK)));
+        k.limitCrossGas = uint32(_setting("run_limit_cross_gas", type(uint32).max));
         k.rebalanceNarrow = uint24(_setting("run_rebalance_narrow", uint24(TickMath.MAX_TICK)));
         k.rebalanceWide = uint24(_setting("run_rebalance_wide", uint24(TickMath.MAX_TICK)));
         k.gasReserve = _setting("run_gas_reserve", type(uint128).max);
@@ -374,8 +381,19 @@ abstract contract BaseScript is Script, Config {
         require(k.standInPriceAge != 0, "config.toml: pool_stand_in_price_age must be above 0");
         require(k.strategyBase != 0, "config.toml: strategy_base must be above 0");
         require(
-            k.depositBps != 0 && k.swapBps != 0 && k.withdrawBps != 0 && k.cowWaitBps != 0,
-            "config.toml: run_deposit_bps, run_swap_bps, run_withdraw_bps and run_cow_wait_bps must be 1 to 10000"
+            k.depositBps != 0 && k.swapBps != 0 && k.withdrawBps != 0 && k.cowWaitBps != 0 && k.limitBps != 0,
+            "config.toml: run_deposit_bps, run_swap_bps, run_withdraw_bps, run_cow_wait_bps and run_limit_bps must be 1 to 10000"
+        );
+        // 07_Limit's ask sits run_limit_spacings above the price's bucket and its cross ends half a spacing above it:
+        // both inside the narrowest range, even at its widest offset from Chainlink's price.
+        require(
+            k.limitSpacings != 0 && (uint256(k.limitSpacings) + 2) * sp <= k.wMin - k.oMax,
+            "config.toml: run_limit_spacings must be above 0, and that many spacings and two more must fit in pool_width_min less pool_offset_max"
+        );
+        // A swap that fills orders reverts FillOutOfGas unless the fill's fixed stipend is left at afterSwap.
+        require(
+            k.limitCrossGas > Access0x1Limits.FILL_GAS_NEEDED,
+            "config.toml: run_limit_cross_gas must be above Access0x1Limits.FILL_GAS_NEEDED, the gas a fill needs left at afterSwap"
         );
         require(
             k.swapDeadline != 0 && k.intentDeadline != 0 && k.safeDeadline != 0 && k.cowWaitBlocks != 0
