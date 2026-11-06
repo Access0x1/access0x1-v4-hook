@@ -208,6 +208,12 @@ read_back() {
     check "registry.isListed(strategy)" "$(cast call "$registry" 'isListed(address)(bool)' "$strategy" --rpc-url "$rpc")" true
   elif [ $MAINNET = 1 ]; then echo "  FAIL the record names no registry"; ok=0
   else echo "  --   no registry in this record (deployed before registries were)"; fi
+  # Nothing in the kit can be upgraded (owner, 2026-11-05): read from the code at every address, and at every library
+  # a hook's code names. The same rule, with its controls, is test/NoUpgrade.t.sol.
+  local nu=(hook="$hook" lens="$lens" price="$price" strategy="$strategy")
+  [ -z "$cow" ] || [ "$cow" = "$ZERO" ] || nu+=(cowHook="$cow")
+  [ -z "$registry" ] || [ "$registry" = "$ZERO" ] || nu+=(registry="$registry")
+  python3 -I script/no-upgrade.py "$rpc" "${nu[@]}" || ok=0
   [ $ok = 1 ] && echo "PASS: Access0x1V4Hook is live on chain $CHAIN at $hook${cow:+ (routed) and $cow (CoW)}" || { echo "DIFFERENT: paste this output"; return 1; }
 }
 
