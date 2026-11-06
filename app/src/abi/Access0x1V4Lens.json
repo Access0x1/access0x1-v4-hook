@@ -1,0 +1,1130 @@
+[
+  {
+    "type": "function",
+    "name": "bounds",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "b",
+        "type": "tuple",
+        "internalType": "struct Access0x1Compass.Bounds",
+        "components": [
+          {
+            "name": "strategy",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "registry",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "wMin",
+            "type": "uint24",
+            "internalType": "uint24"
+          },
+          {
+            "name": "wMax",
+            "type": "uint24",
+            "internalType": "uint24"
+          },
+          {
+            "name": "oMax",
+            "type": "uint24",
+            "internalType": "uint24"
+          },
+          {
+            "name": "maxAge",
+            "type": "uint24",
+            "internalType": "uint24"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "bucket",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      },
+      {
+        "name": "sellsCurrency0",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "tick",
+        "type": "int24",
+        "internalType": "int24"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "b",
+        "type": "tuple",
+        "internalType": "struct Access0x1CoW.Bucket",
+        "components": [
+          {
+            "name": "head",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "tail",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "live",
+            "type": "uint128",
+            "internalType": "uint128"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "closeOnly",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "cow",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "digest",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      },
+      {
+        "name": "tickLower",
+        "type": "int24",
+        "internalType": "int24"
+      },
+      {
+        "name": "tickUpper",
+        "type": "int24",
+        "internalType": "int24"
+      },
+      {
+        "name": "n",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "deadline",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "epoch",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      },
+      {
+        "name": "sellsCurrency0",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "tick",
+        "type": "int24",
+        "internalType": "int24"
+      },
+      {
+        "name": "index",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "e",
+        "type": "tuple",
+        "internalType": "struct Access0x1CoW.Epoch",
+        "components": [
+          {
+            "name": "input",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "remaining",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "output",
+            "type": "uint128",
+            "internalType": "uint128"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "held",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "currency",
+        "type": "address",
+        "internalType": "Currency"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "holdings",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "a0",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "a1",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "limitEpoch",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      },
+      {
+        "name": "zeroForOne",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "tickLower",
+        "type": "int24",
+        "internalType": "int24"
+      },
+      {
+        "name": "index",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "e",
+        "type": "tuple",
+        "internalType": "struct Access0x1Limits.Epoch",
+        "components": [
+          {
+            "name": "liquidity",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "out",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "back",
+            "type": "uint128",
+            "internalType": "uint128"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "limitHeld",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "currency",
+        "type": "address",
+        "internalType": "Currency"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "limitLive",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      },
+      {
+        "name": "zeroForOne",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "tickLower",
+        "type": "int24",
+        "internalType": "int24"
+      },
+      {
+        "name": "tickSpacing",
+        "type": "int24",
+        "internalType": "int24"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "limitOpenEpoch",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      },
+      {
+        "name": "zeroForOne",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "tickLower",
+        "type": "int24",
+        "internalType": "int24"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "index",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "used",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "limitOwed",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      },
+      {
+        "name": "zeroForOne",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "tickLower",
+        "type": "int24",
+        "internalType": "int24"
+      },
+      {
+        "name": "index",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "amount0",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "amount1",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "limitSides",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "s",
+        "type": "tuple",
+        "internalType": "struct Access0x1Limits.Side",
+        "components": [
+          {
+            "name": "asks",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "bids",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "askFloor",
+            "type": "int24",
+            "internalType": "int24"
+          },
+          {
+            "name": "bidTop",
+            "type": "int24",
+            "internalType": "int24"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "limitSize",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      },
+      {
+        "name": "zeroForOne",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "tickLower",
+        "type": "int24",
+        "internalType": "int24"
+      },
+      {
+        "name": "index",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint128",
+        "internalType": "uint128"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "liquidity",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint128",
+        "internalType": "uint128"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "nextOrderId",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "nonce",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "order",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "orderId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "o",
+        "type": "tuple",
+        "internalType": "struct Access0x1CoW.Order",
+        "components": [
+          {
+            "name": "owner",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "expiry",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "sellsCurrency0",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "tick",
+            "type": "int24",
+            "internalType": "int24"
+          },
+          {
+            "name": "epoch",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "deposit",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "poolId",
+            "type": "bytes32",
+            "internalType": "PoolId"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "owedTo",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "orderId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "unsold",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "proceeds",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "price",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "live",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "sqrtP",
+        "type": "uint160",
+        "internalType": "uint160"
+      },
+      {
+        "name": "tick",
+        "type": "int24",
+        "internalType": "int24"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "priceTick",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "int24",
+        "internalType": "int24"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "ratio",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "rules",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "r",
+        "type": "tuple",
+        "internalType": "struct Access0x1V4Hook.Rules",
+        "components": [
+          {
+            "name": "curator",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "credential",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "credentialId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "minMove",
+            "type": "uint24",
+            "internalType": "uint24"
+          },
+          {
+            "name": "feeBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "vestPeriod",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "capStart",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "capMax",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "plugin",
+            "type": "address",
+            "internalType": "address"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "state",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "s",
+        "type": "tuple",
+        "internalType": "struct Access0x1V4Hook.State",
+        "components": [
+          {
+            "name": "lower",
+            "type": "int24",
+            "internalType": "int24"
+          },
+          {
+            "name": "upper",
+            "type": "int24",
+            "internalType": "int24"
+          },
+          {
+            "name": "lastObserved",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "lastMoved",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "moves",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "intentMoves",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "idle0",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "idle1",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "hold0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "hold1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "hwm",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "unvested",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "clawBase",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "clawLevel",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "vestFrom",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "vestUntil",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "fees0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "fees1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "feesValue",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "valueAndCap",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "v",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "cap",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "volatility",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "contract Access0x1V4Hook"
+      },
+      {
+        "name": "id",
+        "type": "bytes32",
+        "internalType": "PoolId"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint24",
+        "internalType": "uint24"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "waitData",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "blocks",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "limitTick",
+        "type": "int24",
+        "internalType": "int24"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "stateMutability": "pure"
+  },
+  {
+    "type": "error",
+    "name": "NoCurator",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NoPrice",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotIncreasing",
+    "inputs": []
+  }
+]
