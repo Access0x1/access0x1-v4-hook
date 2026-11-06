@@ -3,6 +3,7 @@ pragma solidity 0.8.38;
 
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -22,7 +23,7 @@ import {Access0x1V4Lens} from "./Access0x1V4Lens.sol";
 /// @dev Why: an LP on another venue, or on a plain v3 pool, should not need a withdrawal, two approvals and a deposit
 ///      to come to a curated Uniswap v4 pool. This contract is immutable, holds nothing between calls and has no role.
 ///      A pool gated by a credential refuses it, as it refuses any address without the credential.
-contract Access0x1Migrate is IERC721Receiver {
+contract Access0x1Migrate is IERC721Receiver, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
     using CurrencyLibrary for Currency;
     using PoolIdLibrary for PoolKey;
@@ -65,7 +66,11 @@ contract Access0x1Migrate is IERC721Receiver {
 
     /// @notice What: the one-signature way. The holder sends the NFT here with the plan as the transfer's data; the
     ///         position manager calls this, and the move runs before the transfer returns.
-    function onERC721Received(address, address from, uint256 tokenId, bytes calldata data) external returns (bytes4) {
+    function onERC721Received(address, address from, uint256 tokenId, bytes calldata data)
+        external
+        nonReentrant
+        returns (bytes4)
+    {
         Plan memory p = abi.decode(data, (Plan));
         if (p.to == address(0)) p.to = from;
         _migrate(IV3PositionManager(msg.sender), tokenId, p);
@@ -73,7 +78,7 @@ contract Access0x1Migrate is IERC721Receiver {
     }
 
     /// @notice What: the two-step way: the holder approved this contract for the NFT (or for all its NFTs) and calls.
-    function migrate(IV3PositionManager positionManager, uint256 tokenId, Plan calldata plan) external {
+    function migrate(IV3PositionManager positionManager, uint256 tokenId, Plan calldata plan) external nonReentrant {
         if (positionManager.ownerOf(tokenId) != msg.sender) revert NotTheOwner();
         positionManager.transferFrom(msg.sender, address(this), tokenId);
         Plan memory p = plan;

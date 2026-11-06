@@ -3,6 +3,7 @@ pragma solidity 0.8.38;
 
 import {CurrencySettler} from "@openzeppelin/uniswap-hooks/src/utils/CurrencySettler.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
@@ -29,7 +30,11 @@ import {Access0x1V4Lens} from "./Access0x1V4Lens.sol";
 ///      an exit: withdraw is always on the hook. A pool gated by a credential refuses this contract, as it refuses any
 ///      address without the credential: such pools take direct deposits. The plug-in of a pool hears the deposit as this
 ///      contract's and the shares' transfer to `to` right after, both in the same call.
-contract Access0x1Deposits is IUnlockCallback {
+///      That plug-in is code the pool's curator chose, and it runs while this contract holds the payer's change, so two
+///      things keep the change safe: the three deposit calls cannot be re-entered (a re-entry would be refunded this
+///      contract's whole balance), and the hook is approved for exactly the budget, during its one call, and for
+///      nothing after (an approval left to a caller-named address would let it pull the change from inside that call).
+contract Access0x1Deposits is IUnlockCallback, ReentrancyGuardTransient {
     using CurrencySettler for Currency;
     using CurrencyLibrary for Currency;
     using SafeERC20 for IERC20;
@@ -50,6 +55,9 @@ contract Access0x1Deposits is IUnlockCallback {
     IPoolManager public immutable poolManager;
     IAllowanceTransfer public immutable permit2;
     Access0x1V4Lens public immutable lens;
+    /// @dev The ETH balance a stranger had left here before the current call began (a donation, never the payer's money).
+    ///      Transient: set at the start of each deposit call, gone when the transaction ends.
+    uint256 private transient _stray;
     /// @notice Access0x1's swap executor on this chain: the only contract `depositThrough` will call. It is fixed at
     ///         deployment, because a caller who could name any contract and any calldata would make this contract spend,
     ///         for them, every standing allowance anyone has given it (a standing Permit2 allowance is exactly that).
@@ -90,7 +98,8 @@ contract Access0x1Deposits is IUnlockCallback {
         uint256 max1,
         address to,
         Funds calldata funds
-    ) external payable returns (uint256 amount0, uint256 amount1) {
+    ) external payable nonReentrant returns (uint256 amount0, uint256 amount1) {
+        _stray = address(this).balance - msg.value;
         _permit(funds);
         _pull(key.currency0, max0, funds.pay);
         _pull(key.currency1, max1, funds.pay);
@@ -113,7 +122,8 @@ contract Access0x1Deposits is IUnlockCallback {
         PoolKey calldata leg1,
         address to,
         Funds calldata funds
-    ) external payable returns (uint256 amount0, uint256 amount1) {
+    ) external payable nonReentrant returns (uint256 amount0, uint256 amount1) {
+        _stray = address(this).balance - msg.value;
         _permit(funds);
         _pull(tokenIn, maxIn, funds.pay);
         hook.checkpoint(key);
@@ -152,8 +162,9 @@ contract Access0x1Deposits is IUnlockCallback {
         Through calldata via,
         address to,
         Funds calldata funds
-    ) external payable returns (uint256 amount0, uint256 amount1) {
+    ) external payable nonReentrant returns (uint256 amount0, uint256 amount1) {
         if (via.swapper != executor) revert NotTheExecutor(via.swapper);
+        _stray = address(this).balance - msg.value;
         _permit(funds);
         _pull(via.tokenIn, via.maxIn, funds.pay);
         hook.checkpoint(key);
@@ -238,9 +249,12 @@ contract Access0x1Deposits is IUnlockCallback {
         if (to == address(0)) revert NoRecipient();
         uint256 value;
         if (key.currency0.isAddressZero()) value = max0;
-        else _allow(key.currency0, address(hook), max0);
-        _allow(key.currency1, address(hook), max1);
+        else IERC20(Currency.unwrap(key.currency0)).forceApprove(address(hook), max0);
+        IERC20(Currency.unwrap(key.currency1)).forceApprove(address(hook), max1);
         (amount0, amount1) = hook.deposit{value: value}(key, shares, max0, max1);
+        // Nothing stays approved: the hook is a caller's choice, and this contract holds other balances in later calls.
+        if (!key.currency0.isAddressZero()) IERC20(Currency.unwrap(key.currency0)).forceApprove(address(hook), 0);
+        IERC20(Currency.unwrap(key.currency1)).forceApprove(address(hook), 0);
         uint256 sid = uint256(PoolId.unwrap(key.toId()));
         // The first deposit of a pool leaves MIN_SHARES locked in the hook, so what arrived is what is handed on.
         hook.transfer(to, sid, hook.balanceOf(address(this), sid));
@@ -249,7 +263,10 @@ contract Access0x1Deposits is IUnlockCallback {
 
     function _permit(Funds calldata funds) internal {
         if (funds.pay == Pay.Permit2 && funds.permit.details.length > 0) {
-            permit2.permit(msg.sender, funds.permit, funds.signature);
+            // Anyone who sees the signature may submit it first, which only sets the same allowance and spends its nonce.
+            // That must not make the payer's own call revert, so a refusal here is not final: the pull below decides, and
+            // it reverts unless the allowance is there.
+            try permit2.permit(msg.sender, funds.permit, funds.signature) {} catch {}
         }
     }
 
@@ -259,13 +276,14 @@ contract Access0x1Deposits is IUnlockCallback {
         else permit2.transferFrom(msg.sender, address(this), SafeCast.toUint160(amount), Currency.unwrap(c));
     }
 
-    function _allow(Currency c, address spender, uint256 amount) internal {
-        IERC20 token = IERC20(Currency.unwrap(c));
-        if (token.allowance(address(this), spender) < amount) token.forceApprove(spender, type(uint256).max);
-    }
-
+    /// @dev Sends the payer what this call left of `c`. For native ETH that is what is above `_stray`, the balance a stranger
+    ///      had left here before the call: a donation must not decide whether a payer that cannot take ETH back may deposit.
     function _refund(Currency c) internal {
         uint256 bal = c.balanceOfSelf();
+        if (c.isAddressZero()) {
+            uint256 stray = _stray;
+            bal = bal > stray ? bal - stray : 0;
+        }
         if (bal > 0) c.transfer(msg.sender, bal);
     }
 }

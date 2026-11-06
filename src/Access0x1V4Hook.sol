@@ -889,9 +889,9 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     }
 
     function _refundEth() internal {
-        uint256 bal = address(this).balance;
-        if (bal == 0) return;
-        (bool ok,) = msg.sender.call{value: bal}("");
+        // Only a caller who sent ETH is refunded: a stray wei sent to the hook never makes another caller's deposit revert.
+        if (msg.value == 0) return;
+        (bool ok,) = msg.sender.call{value: address(this).balance}("");
         if (!ok) revert EthRefundFailed();
     }
 

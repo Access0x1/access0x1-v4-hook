@@ -770,6 +770,8 @@ contract Access0x1V4HookTest is HookTestBase {
         assertGt(s.fees0 + s.fees1, 0, "no fees earned");
         assertGt(s.hwm, hwm, "the mark did not rise");
         assertGt(s.unvested, 0, "no fee minted");
+        assertEq(s.vestFrom, block.timestamp, "the lens misreads when the fee began vesting");
+        assertEq(s.vestUntil, block.timestamp + 7 days, "the lens misreads when the fee finishes vesting");
         assertEq(hook.balanceOf(address(hook), _sid(key)), s.unvested, "unvested shares held by the hook");
 
         vm.warp(block.timestamp + 7 days);
@@ -1318,6 +1320,20 @@ contract Access0x1V4HookTest is HookTestBase {
         payer.deposit(hook, k, 1e20);
         assertEq(address(payer).balance, 10 ether, "after a refusal: ETH was kept");
         assertEq(hook.balanceOf(address(payer), _sid(k)), 0, "after a refusal: shares were minted");
+    }
+
+    /// @notice One wei sent to the hook by a stranger (a plain transfer, or forced in) must not stop a deposit that sent
+    ///         no ETH: a contract that cannot take ETH back deposits into an ERC-20 pool all the same, and the hook
+    ///         refunds only a caller who sent ETH.
+    function test_method_deposit_aStrayWeiNeverBlocksADepositThatSentNoEth() public {
+        (bool sent,) = address(hook).call{value: 1}("");
+        assertTrue(sent, "the hook refused a plain transfer");
+        NoEthPlain payer = new NoEthPlain();
+        _token(currency0).mint(address(payer), FUNDS);
+        _token(currency1).mint(address(payer), FUNDS);
+        payer.deposit(hook, key, 1e20);
+        assertGt(hook.balanceOf(address(payer), _sid(key)), 0, "the deposit did not go through");
+        assertEq(address(hook).balance, 1, "the stray wei moved");
     }
 
     function test_registry_cancelAndRefusals() public {
@@ -2092,5 +2108,14 @@ contract NoEth {
     function deposit(Access0x1V4Hook hook, PoolKey calldata k, uint256 shares) external {
         MockERC20(Currency.unwrap(k.currency1)).approve(address(hook), type(uint256).max);
         hook.deposit{value: 10 ether}(k, shares, type(uint256).max, type(uint256).max);
+    }
+}
+
+/// @dev A depositor that cannot take ETH back and sends none: an ERC-20 pool's deposit must not need a refund.
+contract NoEthPlain {
+    function deposit(Access0x1V4Hook hook, PoolKey calldata k, uint256 shares) external {
+        MockERC20(Currency.unwrap(k.currency0)).approve(address(hook), type(uint256).max);
+        MockERC20(Currency.unwrap(k.currency1)).approve(address(hook), type(uint256).max);
+        hook.deposit(k, shares, type(uint256).max, type(uint256).max);
     }
 }
