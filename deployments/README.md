@@ -17,4 +17,4 @@ the two-hook kit's (sent at `edd1bd1`) at commit `88dda71`.
 `<chainId>.pool-life.<routed|cow>.json` is the public half of a pool's life sent live with `script/pool-life.sh`: the pool, every
 transaction (step, nonce, hash, block, receipt figures) and the lens state after, all read back from the node. `<chainId>.json`
 is rewritten by each life (the pair, the fee, the tick spacing and the hook the pair was opened on), so the second life on a chain
-moves its pointer: the first life's facts stay in its own file. `1301.pool-life.routed.json` is the routed life of 2026-11-06.
+moves its pointer: the first life's facts stay in its own file. `1301.pool-life.routed.json` and `1301.pool-life.cow.json` are the routed and the CoW life of 2026-11-06.
