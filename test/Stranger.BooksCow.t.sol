@@ -120,9 +120,9 @@ contract StrangerBooksCowTest is StrangerBooksCowBase {
 
     function _isHookFunction(bytes4 selector) internal returns (bool) {
         uint256 snap = vm.snapshotState();
-        (bool ok, bytes memory ret) = address(hook).call{value: 1}(abi.encodePacked(selector));
+        (bool ok, bytes memory ret) = address(hook).call(abi.encodePacked(selector));
         vm.revertToState(snap);
-        return ok || bytes4(ret) != Access0x1CoW.NoEther.selector;
+        return ok || bytes4(ret) != Access0x1CoW.UnknownCall.selector;
     }
 
     // ── S1: whose waiting order is whose ─────────────────────────────────────────────────────

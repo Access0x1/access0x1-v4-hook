@@ -104,13 +104,13 @@ contract StrangerBooksRoutedTest is StrangerBooksRoutedBase {
         assertEq(address(hook).balance, 0, "the hook kept ETH sent to an unknown call");
     }
 
-    /// @dev A selector of one of the hook's own functions never reaches the order library. Told apart by sending one wei:
-    ///      the library answers any unknown selector with NoEther, a function of the hook answers in its own way.
+    /// @dev A selector of one of the hook's own functions never reaches the order library. Told apart by calling it with
+    ///      no value: the library answers any unknown selector with UnknownCall, a function of the hook in its own way.
     function _isHookFunction(bytes4 selector) internal returns (bool) {
         uint256 snap = vm.snapshotState();
-        (bool ok, bytes memory ret) = address(hook).call{value: 1}(abi.encodePacked(selector));
+        (bool ok, bytes memory ret) = address(hook).call(abi.encodePacked(selector));
         vm.revertToState(snap);
-        return ok || bytes4(ret) != Access0x1Limits.NoEther.selector;
+        return ok || bytes4(ret) != Access0x1Limits.UnknownCall.selector;
     }
 
     /// @notice The CoW mode's `order` on the routed hook, with and without ETH, and the three routed calls with ETH that
