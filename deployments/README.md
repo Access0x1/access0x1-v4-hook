@@ -11,4 +11,5 @@ chain. `deploy.sh verify` reads this file first.
 
 A chain is deployed to once per kit: `send` refuses while `<chainId>.json` exists. To replace a testnet's kit, its two
 records are removed in a commit of their own (git keeps them; the README says at which commit), then rehearse and send.
-Unichain Sepolia's routed-only kit was replaced this way on 2026-11-05: its records are at commit `3393b33`.
+Unichain Sepolia's kits were replaced this way on 2026-11-05: the routed-only kit's records are at commit `3393b33`,
+the two-hook kit's (sent at `edd1bd1`) at commit `88dda71`.
