@@ -50,24 +50,31 @@ contract Access0x1Deposits is IUnlockCallback {
     IPoolManager public immutable poolManager;
     IAllowanceTransfer public immutable permit2;
     Access0x1V4Lens public immutable lens;
+    /// @notice Access0x1's swap executor on this chain: the only contract `depositThrough` will call. It is fixed at
+    ///         deployment, because a caller who could name any contract and any calldata would make this contract spend,
+    ///         for them, every standing allowance anyone has given it (a standing Permit2 allowance is exactly that).
+    address public immutable executor;
 
     error NotPoolManager();
     error NoRecipient();
     error NotALeg(Currency tokenIn);
     error ShortOutput(Currency token, uint256 got, uint256 needed);
     error AddressZero();
+    error NotTheExecutor(address given);
 
     event Deposited(
         PoolId indexed id, address indexed payer, address indexed to, uint256 shares, uint256 amount0, uint256 amount1
     );
 
-    constructor(IPoolManager manager, IAllowanceTransfer permit, Access0x1V4Lens lens_) {
-        if (address(manager) == address(0) || address(permit) == address(0) || address(lens_) == address(0)) {
-            revert AddressZero();
-        }
+    constructor(IPoolManager manager, IAllowanceTransfer permit, Access0x1V4Lens lens_, address executor_) {
+        if (
+            address(manager) == address(0) || address(permit) == address(0) || address(lens_) == address(0)
+                || executor_ == address(0)
+        ) revert AddressZero();
         poolManager = manager;
         permit2 = permit;
         lens = lens_;
+        executor = executor_;
     }
 
     /// @dev The hook's ETH refund and the PoolManager's native take land here, and leave in the same call.
@@ -124,7 +131,7 @@ contract Access0x1Deposits is IUnlockCallback {
     struct Through {
         Currency tokenIn;
         uint256 maxIn;
-        address swapper; // Access0x1's swap executor on this chain
+        address swapper; // must be `executor`: any other address is refused
         bytes call0; // the executor's calldata that buys the pool's currency0 for this contract; empty = not needed
         bytes call1; // the same for currency1
     }
@@ -134,7 +141,10 @@ contract Access0x1Deposits is IUnlockCallback {
     ///         executor may spend at most `maxIn` of it, its two calls run, and what arrived must cover what the shares
     ///         cost after a checkpoint; the outputs are checked here, not trusted. The leftover goes back to the payer.
     /// @dev Why a calldata hand-off and not the executor's interface: the executor is a separate kit with its own
-    ///      versions; this contract stays bound to none.
+    ///      versions, so its calls arrive as bytes. Which contract receives them is not the caller's choice: it is the
+    ///      `executor` set at deployment. This contract is the spender of every standing Permit2 allowance and plain
+    ///      approval given to it, and the calls run as this contract; if the caller could name the target, one call to
+    ///      Permit2 or to a token would move another person's tokens here and refund them to the caller.
     function depositThrough(
         Access0x1V4Hook hook,
         PoolKey calldata key,
@@ -143,7 +153,7 @@ contract Access0x1Deposits is IUnlockCallback {
         address to,
         Funds calldata funds
     ) external payable returns (uint256 amount0, uint256 amount1) {
-        if (via.swapper == address(0)) revert AddressZero();
+        if (via.swapper != executor) revert NotTheExecutor(via.swapper);
         _permit(funds);
         _pull(via.tokenIn, via.maxIn, funds.pay);
         hook.checkpoint(key);

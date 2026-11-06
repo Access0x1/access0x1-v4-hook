@@ -22,8 +22,8 @@ Nothing to configure: no `.env` file, no environment variable, no key, no RPC. E
 check is a `cast call`.
 
 ```bash
-./run.sh container test     # 280 tests inside a container: no network, no access to your files (needs Docker)
-./run.sh test               # the same 280 tests on your machine (needs Foundry)
+./run.sh container test     # 284 tests inside a container: no network, no access to your files (needs Docker)
+./run.sh test               # the same 284 tests on your machine (needs Foundry)
 ./run.sh fork               # 19 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04 and 07
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
@@ -425,13 +425,13 @@ forge test
 v4-periphery, solmate, permit2 and permit2's own OpenZeppelin copy, which only the Permit2 test helpers read). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 280 offline tests, plus 19 on forks (`./run.sh fork`): 100 for the hook, its example plug-in, the strategy
+There are 284 offline tests, plus 19 on forks (`./run.sh fork`): 100 for the hook, its example plug-in, the strategy
 registry and the lens, 41 for the routed mode's limit orders, 35 for CoW mode, 2 for its ABI (no admin function; the fallback takes
 only its mode's order calls), three invariant campaigns (eight invariants on the routed hook, fifteen on the routed hook
 with limit orders, thirteen on the CoW hook; forge counts each campaign as one test), 14 for the human registry, 14 for
 the Chainlink price source, 6 for the fee and bound arithmetic (`CuratorMath`), 20 for the settings in `config.toml`,
-21 gas measurements, 10 for `Access0x1Deposits`, 7 for `Access0x1Migrate`, 4 for `Access0x1Share` and 3 for the no-upgrade proof.
-Thirty-three of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
+21 gas measurements, 14 for `Access0x1Deposits`, 7 for `Access0x1Migrate`, 4 for `Access0x1Share` and 3 for the no-upgrade proof.
+Thirty-four of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
 with their lists, priced and listed from the first block with nothing left queued, and refuse a malformed list, a
 repeated token or a zero strategy; no swap moves the range, however far or long it pushes the pool, and
 Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero or failing price, swaps and
@@ -877,7 +877,7 @@ Three immutable contracts around the hook, none needed for an exit (withdraw is 
 
 | Contract | What it does | Proof |
 |---|---|---|
-| `src/Access0x1Deposits.sol` | One signature in. An ERC-20 comes by a standing Permit2 allowance (set once by a signature carried in the first deposit) or a plain approval (a contract, or a wallet batch); native ETH is the call's value. `depositThrough` pays with any token Uniswap swaps, through Access0x1's own swap executor (the contract ClickReserv and Colmado pay through), the outputs checked here against what the shares cost; `depositAny` does the same on named v4 pools. The cost is exact to the wei after a checkpoint (`lens.cost`). Nothing stays in the contract. | `test/Access0x1Deposits.t.sol`: 10 tests, the fuzz at 10,000 runs; a first deposit is two signatures, a second is one, native ETH is one |
+| `src/Access0x1Deposits.sol` | One signature in. An ERC-20 comes by a standing Permit2 allowance (set once by a signature carried in the first deposit) or a plain approval (a contract, or a wallet batch); native ETH is the call's value. `depositThrough` pays with any token Uniswap swaps, through Access0x1's own swap executor (the contract ClickReserv and Colmado pay through), which is fixed at deployment (`executor`) and the only address it will call (`NotTheExecutor` for any other: this contract is the spender of standing allowances, so a caller who could name the target could move other people's tokens), the outputs checked here against what the shares cost; `depositAny` does the same on named v4 pools. The cost is exact to the wei after a checkpoint (`lens.cost`). Nothing stays in the contract. | `test/Access0x1Deposits.t.sol`: 14 tests, the fuzz tests at 10,000 runs; a first deposit is two signatures, a second is one, native ETH is one; the theft of a standing allowance, through Permit2 and through a plain approval, is refused (`test_attack_*`, sabotaged: red on the old check) |
 | `src/Access0x1Migrate.sol` | Liquidity comes back to Uniswap. A Uniswap v3, PancakeSwap v3 or SushiSwap v3 position NFT (one position-manager ABI) is moved into a curated pool in one `safeTransferFrom`: principal and fees out, WETH to ETH where the pool holds ETH, the most shares the amounts buy (`lens.sharesFor`), the dust back, the NFT burned; `minShares` and a deadline protect the holder. | `test/Access0x1Migrate.t.sol`: 7 tests, the fuzz at 10,000 runs; `test/fork/Migrate.fork.t.sol`: a real position minted on PancakeSwap v3 (Base) and on Uniswap v3 (Unichain), moved on a fork of each chain |
 | `src/Access0x1Share.sol` | One pool's shares as an ERC-20, one for one with the hook's ERC-6909 shares, for CCIP cross-chain tokens, wallets and lending. A rebalance never changes a balance. | `test/Access0x1Share.t.sol`: 4 tests |
 

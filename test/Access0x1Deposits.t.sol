@@ -37,6 +37,7 @@ contract Access0x1DepositsTest is HookTestBase, DeployPermit2, PermitSignature {
     VolatilityStrategy internal strategy;
     IAllowanceTransfer internal permit2;
     Access0x1Deposits internal deposits;
+    StandInExecutor internal exec; // the executor the deposits contract is bound to
     MockERC20 internal t; // the token a person pays with that the pool does not hold
     PoolKey internal key; // currency0 / currency1 on the hook
     PoolKey internal keyN; // native ETH / currency1 on the hook
@@ -64,7 +65,8 @@ contract Access0x1DepositsTest is HookTestBase, DeployPermit2, PermitSignature {
         lens = new Access0x1V4Lens();
         strategy = new VolatilityStrategy(600, 2);
         permit2 = IAllowanceTransfer(deployPermit2());
-        deposits = new Access0x1Deposits(manager, permit2, lens);
+        exec = new StandInExecutor(manager, swapRouter);
+        deposits = new Access0x1Deposits(manager, permit2, lens, address(exec));
         t = new MockERC20("Any", "ANY", 18);
 
         key = PoolKey(currency0, currency1, FEE, TICK_SPACING, IHooks(address(hook)));
@@ -270,7 +272,7 @@ contract Access0x1DepositsTest is HookTestBase, DeployPermit2, PermitSignature {
     ///         handed the input token and two calls; the outputs are checked against the cost, the shares land, the
     ///         unspent input comes back, and the executor keeps no allowance.
     function test_depositThrough_anyTokenByOurOwnExecutor() public {
-        StandInExecutor ex = new StandInExecutor(manager, swapRouter);
+        StandInExecutor ex = exec;
         vm.startPrank(alice);
         t.approve(address(deposits), type(uint256).max);
         hook.checkpoint(key);
@@ -298,7 +300,7 @@ contract Access0x1DepositsTest is HookTestBase, DeployPermit2, PermitSignature {
 
     /// @notice An executor that delivers less than the cost is refused, and nothing is deposited.
     function test_depositThrough_refusesAShortExecutor() public {
-        StandInExecutor ex = new StandInExecutor(manager, swapRouter);
+        StandInExecutor ex = exec;
         vm.startPrank(alice);
         t.approve(address(deposits), type(uint256).max);
         (uint256 c0, uint256 c1) = lens.cost(hook, key.toId(), 1e21);
@@ -360,6 +362,92 @@ contract Access0x1DepositsTest is HookTestBase, DeployPermit2, PermitSignature {
         assertEq(b1 - _token(currency1).balanceOf(alice), c1, "token1 budget not returned to the wei");
         assertEq(hook.balanceOf(bob, _sid(key)), shares);
         _nothingStays();
+    }
+
+    // ── The one way in that could take other people's tokens ─────────────────────────────────────────────────────────
+    // `depositThrough` once let the caller name the contract it calls and the calldata, and the calls run as this contract,
+    // which is the spender of every standing Permit2 allowance and plain approval given to it. Found by Slither's
+    // arbitrary-send flag on `_call` (2026-11-06). The attack below passed on that code (Mallory, with no tokens and no
+    // allowance, got 1,000 shares and 10,000 tokens of Alice's, and Alice lost 10,062); each now reverts, and each fails
+    // again when the old check is put back.
+
+    /// @dev Alice does what the contract is built for: her first deposit leaves a standing Permit2 allowance.
+    function _aliceLeavesAStandingAllowance() internal {
+        vm.startPrank(alice);
+        _token(currency0).approve(address(permit2), type(uint256).max);
+        _token(currency1).approve(address(permit2), type(uint256).max);
+        vm.stopPrank();
+        // Built before the prank: the helper makes calls of its own, and a prank covers only the next call.
+        Access0x1Deposits.Funds memory first = _permitAll();
+        vm.prank(alice);
+        deposits.deposit(hook, key, 1e21, 1e22, 1e22, alice, first);
+    }
+
+    function _theft(address swapper, bytes memory call0, bytes memory call1, address mallory) internal {
+        vm.prank(mallory);
+        deposits.depositThrough(
+            hook,
+            key,
+            1e21,
+            Access0x1Deposits.Through(Currency.wrap(address(0)), 0, swapper, call0, call1),
+            mallory,
+            _approval()
+        );
+    }
+
+    /// @notice The attack through Permit2: the "swapper" is Permit2 itself and the call moves Alice's tokens here.
+    function test_attack_permit2AsTheSwapperIsRefused_AndAliceKeepsEverything() public {
+        _aliceLeavesAStandingAllowance();
+        address mallory = makeAddr("mallory");
+        uint256 a0 = _token(currency0).balanceOf(alice);
+        uint256 a1 = _token(currency1).balanceOf(alice);
+        bytes memory call0 = abi.encodeWithSignature(
+            "transferFrom(address,address,uint160,address)",
+            alice,
+            address(deposits),
+            uint160(6e21),
+            Currency.unwrap(currency0)
+        );
+        bytes memory call1 = abi.encodeWithSignature(
+            "transferFrom(address,address,uint160,address)",
+            alice,
+            address(deposits),
+            uint160(6e21),
+            Currency.unwrap(currency1)
+        );
+        vm.expectRevert(abi.encodeWithSelector(Access0x1Deposits.NotTheExecutor.selector, address(permit2)));
+        _theft(address(permit2), call0, call1, mallory);
+        assertEq(_token(currency0).balanceOf(alice), a0, "Alice lost token0");
+        assertEq(_token(currency1).balanceOf(alice), a1, "Alice lost token1");
+        assertEq(hook.balanceOf(mallory, _sid(key)), 0, "Mallory got shares");
+        _nothingStays();
+    }
+
+    /// @notice The same attack through a plain ERC-20 approval Alice left to the deposits contract.
+    function test_attack_aTokenAsTheSwapperIsRefused_AndAliceKeepsEverything() public {
+        vm.prank(alice);
+        _token(currency0).approve(address(deposits), type(uint256).max);
+        address mallory = makeAddr("mallory");
+        uint256 a0 = _token(currency0).balanceOf(alice);
+        bytes memory call0 =
+            abi.encodeWithSignature("transferFrom(address,address,uint256)", alice, address(deposits), uint256(6e21));
+        vm.expectRevert(abi.encodeWithSelector(Access0x1Deposits.NotTheExecutor.selector, Currency.unwrap(currency0)));
+        _theft(Currency.unwrap(currency0), call0, "", mallory);
+        assertEq(_token(currency0).balanceOf(alice), a0, "Alice lost token0");
+        assertEq(hook.balanceOf(mallory, _sid(key)), 0, "Mallory got shares");
+    }
+
+    /// @notice Any address but the executor is refused, including an empty one and the caller's own contract.
+    function testFuzz_attack_noAddressButTheExecutorIsAccepted(address swapper) public {
+        vm.assume(swapper != address(exec));
+        vm.expectRevert(abi.encodeWithSelector(Access0x1Deposits.NotTheExecutor.selector, swapper));
+        _theft(swapper, hex"deadbeef", "", makeAddr("mallory"));
+    }
+
+    function test_theExecutorIsFixedAtDeployment_AndNeverZero() public {
+        assertEq(deposits.executor(), address(exec));
+        vm.expectRevert(Access0x1Deposits.AddressZero.selector);
+        new Access0x1Deposits(manager, permit2, lens, address(0));
     }
 }
 
