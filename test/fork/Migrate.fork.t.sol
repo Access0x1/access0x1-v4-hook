@@ -149,37 +149,7 @@ contract MigrateForkTest is Test {
     // ── a real v3 position of alice's, then the move ──────────────────────────────────────────────
 
     function _migrateFrom(IV3PositionManager nfpm, IV3PoolSlot0 pool, uint24 fee, int24 spacing) internal {
-        assertGt(address(nfpm).code.length, 0, "no position manager here");
-        assertEq(nfpm.WETH9(), WETH, "the venue's WETH is not the chain's");
-        (, int24 tick) = pool.slot0();
-        int24 lower = (tick / spacing - 60) * spacing;
-        int24 upper = (tick / spacing + 60) * spacing;
-        (address t0, address t1) = WETH < usdc ? (WETH, usdc) : (usdc, WETH);
-        deal(WETH, alice, 2 ether);
-        deal(usdc, alice, 6000e6);
-        vm.startPrank(alice);
-        IERC20(WETH).approve(address(nfpm), type(uint256).max);
-        IERC20(usdc).approve(address(nfpm), type(uint256).max);
-        (uint256 tokenId, uint128 liquidity,,) = IV3Mint(address(nfpm))
-            .mint(
-                IV3Mint.MintParams(
-                    t0,
-                    t1,
-                    fee,
-                    lower,
-                    upper,
-                    t0 == WETH ? 2 ether : 6000e6,
-                    t0 == WETH ? 6000e6 : 2 ether,
-                    0,
-                    0,
-                    alice,
-                    block.timestamp + 300
-                )
-            );
-        vm.stopPrank();
-        assertGt(liquidity, 0, "the venue minted no liquidity");
-        assertEq(nfpm.ownerOf(tokenId), alice);
-
+        uint256 tokenId = _mintOnTheVenue(nfpm, pool, fee, spacing);
         uint256 ethBefore = alice.balance;
         uint256 usdcBefore = IERC20(usdc).balanceOf(alice);
         bytes memory plan = abi.encode(Access0x1Migrate.Plan(hook, key, 1, block.timestamp + 300, address(0)));
@@ -187,42 +157,73 @@ contract MigrateForkTest is Test {
         uint256 gasBefore = gasleft();
         vm.prank(alice);
         nfpm.safeTransferFrom(alice, address(migrate), tokenId, plan);
-        uint256 gasUsed = gasBefore - gasleft();
+        emit log_named_uint("gas for the whole move (take out, unwrap, most shares, deposit, dust back)", gasBefore - gasleft());
+        _assertMoved(nfpm, tokenId, ethBefore, usdcBefore);
+    }
 
-        // The move's own record: shares, what the pool took, what came back.
+    /// @dev A real position of alice's on the venue: 2 ETH as WETH and 6,000 USDC around the pool's current tick.
+    function _mintOnTheVenue(IV3PositionManager nfpm, IV3PoolSlot0 pool, uint24 fee, int24 spacing)
+        internal
+        returns (uint256 tokenId)
+    {
+        assertGt(address(nfpm).code.length, 0, "no position manager here");
+        assertEq(nfpm.WETH9(), WETH, "the venue's WETH is not the chain's");
+        (, int24 tick) = pool.slot0();
+        (address t0, address t1) = WETH < usdc ? (WETH, usdc) : (usdc, WETH);
+        deal(WETH, alice, 2 ether);
+        deal(usdc, alice, 6000e6);
+        vm.startPrank(alice);
+        IERC20(WETH).approve(address(nfpm), type(uint256).max);
+        IERC20(usdc).approve(address(nfpm), type(uint256).max);
+        uint128 liquidity;
+        (tokenId, liquidity,,) = IV3Mint(address(nfpm)).mint(
+            IV3Mint.MintParams(
+                t0,
+                t1,
+                fee,
+                (tick / spacing - 60) * spacing,
+                (tick / spacing + 60) * spacing,
+                t0 == WETH ? 2 ether : 6000e6,
+                t0 == WETH ? 6000e6 : 2 ether,
+                0,
+                0,
+                alice,
+                block.timestamp + 300
+            )
+        );
+        vm.stopPrank();
+        assertGt(liquidity, 0, "the venue minted no liquidity");
+        assertEq(nfpm.ownerOf(tokenId), alice);
+    }
+
+    /// @dev The move's own record against the chain: shares, what the pool took, what came back, nothing left.
+    function _assertMoved(IV3PositionManager nfpm, uint256 tokenId, uint256 ethBefore, uint256 usdcBefore) internal {
+        uint256[5] memory r; // shares, used0, used1, back0, back1
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        uint256 shares;
-        uint256 used0;
-        uint256 used1;
-        uint256 back0;
-        uint256 back1;
         for (uint256 i; i < logs.length; i++) {
             if (logs[i].emitter == address(migrate) && logs[i].topics[0] == Access0x1Migrate.Migrated.selector) {
-                (, shares, used0, used1, back0, back1) =
+                (, r[0], r[1], r[2], r[3], r[4]) =
                     abi.decode(logs[i].data, (address, uint256, uint256, uint256, uint256, uint256));
             }
         }
         uint256 sid = uint256(PoolId.unwrap(key.toId()));
-        assertGt(shares, 0, "no shares");
-        assertEq(
-            hook.balanceOf(alice, sid), shares - hook.MIN_SHARES(), "alice's shares (the first deposit locks 1,000)"
-        );
-        assertGt(used0, 0, "no ETH went into the pool");
-        assertGt(used1, 0, "no USDC went into the pool");
-        assertEq(alice.balance - ethBefore, back0, "the ETH dust did not come back as ETH");
-        assertEq(IERC20(usdc).balanceOf(alice) - usdcBefore, back1, "the USDC dust did not come back");
+        assertGt(r[0], 0, "no shares");
+        assertEq(hook.balanceOf(alice, sid), r[0] - hook.MIN_SHARES(), "alice's shares (the first deposit locks 1,000)");
+        assertGt(r[1], 0, "no ETH went into the pool");
+        assertGt(r[2], 0, "no USDC went into the pool");
+        assertEq(alice.balance - ethBefore, r[3], "the ETH dust did not come back as ETH");
+        assertEq(IERC20(usdc).balanceOf(alice) - usdcBefore, r[4], "the USDC dust did not come back");
         assertEq(IERC20(WETH).balanceOf(alice), 0, "alice has WETH left outside the position");
         assertEq(IERC20(WETH).balanceOf(address(migrate)), 0, "WETH stayed in the migrator");
         assertEq(address(migrate).balance, 0, "ETH stayed in the migrator");
         assertEq(IERC20(usdc).balanceOf(address(migrate)), 0, "USDC stayed in the migrator");
         vm.expectRevert();
         nfpm.ownerOf(tokenId);
-        (uint256 c0, uint256 c1) = lens.cost(hook, key.toId(), shares);
-        assertEq(c0, used0, "what the pool took is not the shares' cost");
-        assertEq(c1, used1, "what the pool took is not the shares' cost");
-        emit log_named_uint("gas for the whole move (take out, unwrap, most shares, deposit, dust back)", gasUsed);
-        emit log_named_uint("shares", shares);
-        emit log_named_uint("ETH into the pool (wei)", used0);
-        emit log_named_uint("USDC into the pool (units)", used1);
+        (uint256 c0, uint256 c1) = lens.cost(hook, key.toId(), r[0]);
+        assertEq(c0, r[1], "what the pool took is not the shares' cost");
+        assertEq(c1, r[2], "what the pool took is not the shares' cost");
+        emit log_named_uint("shares", r[0]);
+        emit log_named_uint("ETH into the pool (wei)", r[1]);
+        emit log_named_uint("USDC into the pool (units)", r[2]);
     }
 }
