@@ -1,0 +1,119 @@
+# Unichain mainnet (chain 130). NOT DEPLOYED: every address and startBlock below is a TODO-mainnet placeholder.
+specVersion: 1.2.0
+indexerHints:
+  prune: never
+schema:
+  file: ./schema.graphql
+dataSources:
+  - kind: ethereum
+    name: Hook
+    network: unichain
+    source:
+      # TODO-mainnet: placeholder, replace with the audited mainnet deployment from deployments/130.json
+      address: "0x0000000000000000000000000000000000000000"
+      abi: Access0x1V4Hook
+      startBlock: 0
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.9
+      language: wasm/assemblyscript
+      file: ./src/mapping.ts
+      entities:
+        - Pool
+        - Curator
+        - Move
+        - ShareBalance
+      abis:
+        - name: Access0x1V4Hook
+          file: ./abis/Access0x1V4Hook.json
+      eventHandlers:
+        - event: PoolOpened(indexed bytes32,indexed address,address)
+          handler: handlePoolOpened
+        - event: Deposited(indexed bytes32,indexed address,uint256,uint256,uint256)
+          handler: handleDeposited
+        - event: Withdrawn(indexed bytes32,indexed address,uint256,uint256,uint256)
+          handler: handleWithdrawn
+        - event: Moved(indexed bytes32,int24,int24,bool)
+          handler: handleMoved
+        - event: FeesCollected(indexed bytes32,uint256,uint256)
+          handler: handleFeesCollected
+        - event: PerformanceFee(indexed bytes32,uint256,uint256)
+          handler: handlePerformanceFee
+        - event: Clawback(indexed bytes32,uint256,uint256)
+          handler: handleClawback
+        - event: Vested(indexed bytes32,indexed address,uint256)
+          handler: handleVested
+        - event: Migrated(indexed bytes32,indexed bytes32,indexed address,uint256,uint256)
+          handler: handleMigrated
+        - event: Transfer(address,indexed address,indexed address,indexed uint256,uint256)
+          handler: handleTransfer
+        - event: Waiting(indexed uint256,indexed address,indexed bytes32,bool,int24,uint64,uint256,uint64)
+          handler: handleWaiting
+        - event: Matched(indexed bytes32,bool,int24,uint64,uint256,uint256)
+          handler: handleMatched
+        - event: Closed(indexed uint256,indexed address,uint256,uint256,uint256,uint256)
+          handler: handleClosed
+        - event: LimitPlaced(indexed bytes32,indexed address,bool,int24,uint64,uint128,uint256)
+          handler: handleLimitPlaced
+        - event: LimitCancelled(indexed bytes32,indexed address,bool,int24,uint64,uint128,uint256,uint256)
+          handler: handleLimitCancelled
+        - event: LimitFilled(indexed bytes32,bool,int24,uint64,uint256,uint256)
+          handler: handleLimitFilled
+        - event: LimitTaken(indexed bytes32,indexed address,bool,int24,uint64,uint256,uint256)
+          handler: handleLimitTaken
+  - kind: ethereum
+    name: CowHook
+    network: unichain
+    source:
+      # TODO-mainnet: placeholder, replace with the audited mainnet deployment from deployments/130.json
+      address: "0x0000000000000000000000000000000000000000"
+      abi: Access0x1V4Hook
+      startBlock: 0
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.9
+      language: wasm/assemblyscript
+      file: ./src/mapping.ts
+      entities:
+        - Pool
+        - Curator
+        - Move
+        - ShareBalance
+      abis:
+        - name: Access0x1V4Hook
+          file: ./abis/Access0x1V4Hook.json
+      eventHandlers:
+        - event: PoolOpened(indexed bytes32,indexed address,address)
+          handler: handlePoolOpened
+        - event: Deposited(indexed bytes32,indexed address,uint256,uint256,uint256)
+          handler: handleDeposited
+        - event: Withdrawn(indexed bytes32,indexed address,uint256,uint256,uint256)
+          handler: handleWithdrawn
+        - event: Moved(indexed bytes32,int24,int24,bool)
+          handler: handleMoved
+        - event: FeesCollected(indexed bytes32,uint256,uint256)
+          handler: handleFeesCollected
+        - event: PerformanceFee(indexed bytes32,uint256,uint256)
+          handler: handlePerformanceFee
+        - event: Clawback(indexed bytes32,uint256,uint256)
+          handler: handleClawback
+        - event: Vested(indexed bytes32,indexed address,uint256)
+          handler: handleVested
+        - event: Migrated(indexed bytes32,indexed bytes32,indexed address,uint256,uint256)
+          handler: handleMigrated
+        - event: Transfer(address,indexed address,indexed address,indexed uint256,uint256)
+          handler: handleTransfer
+        - event: Waiting(indexed uint256,indexed address,indexed bytes32,bool,int24,uint64,uint256,uint64)
+          handler: handleWaiting
+        - event: Matched(indexed bytes32,bool,int24,uint64,uint256,uint256)
+          handler: handleMatched
+        - event: Closed(indexed uint256,indexed address,uint256,uint256,uint256,uint256)
+          handler: handleClosed
+        - event: LimitPlaced(indexed bytes32,indexed address,bool,int24,uint64,uint128,uint256)
+          handler: handleLimitPlaced
+        - event: LimitCancelled(indexed bytes32,indexed address,bool,int24,uint64,uint128,uint256,uint256)
+          handler: handleLimitCancelled
+        - event: LimitFilled(indexed bytes32,bool,int24,uint64,uint256,uint256)
+          handler: handleLimitFilled
+        - event: LimitTaken(indexed bytes32,indexed address,bool,int24,uint64,uint256,uint256)
+          handler: handleLimitTaken

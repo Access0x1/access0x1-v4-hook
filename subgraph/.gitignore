@@ -1,0 +1,9 @@
+# Installed and generated: `npm install`, `graph codegen`, `graph build`, `graph test` remake all of it.
+node_modules/
+generated/
+build/
+tests/.bin/
+tests/.latest.json
+# graph-cli's own scratch
+.docker/
+build-unichain/

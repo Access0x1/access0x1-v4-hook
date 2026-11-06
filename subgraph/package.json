@@ -1,0 +1,20 @@
+{
+  "name": "access0x1-v4-hook-subgraph",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Graph subgraph of Access0x1V4Hook: every pool, move, fee, clawback, vesting, migration, deposit, withdrawal, share balance and order on the hook, as the public curator leaderboard and track record.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "abi": "python3 -I scripts/abi.py",
+    "check": "python3 -I scripts/check-manifest.py",
+    "codegen": "graph codegen",
+    "build": "graph build",
+    "test": "graph test",
+    "deploy": "graph deploy --node https://api.studio.thegraph.com/deploy/ access0x1-v4-hook-unichain-sepolia"
+  },
+  "devDependencies": {
+    "@graphprotocol/graph-cli": "0.98.1",
+    "@graphprotocol/graph-ts": "0.38.2",
+    "matchstick-as": "0.6.0"
+  }
+}

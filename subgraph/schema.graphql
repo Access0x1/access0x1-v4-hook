@@ -1,0 +1,253 @@
+# Access0x1V4Hook subgraph: the public curator leaderboard and track record.
+#
+# Ids: a Pool is its 32-byte v4 PoolId. Every event record is `txHash ++ logIndex`. A ShareBalance is `poolId ++ holder`.
+# Fees are kept PER POOL: a pool has one fixed token pair, so its fees0/fees1 mean something; a sum across pools of
+# different pairs would not, so Curator carries counts only.
+
+type Pool @entity(immutable: false) {
+  "The v4 PoolId (bytes32); also the ERC-6909 share id."
+  id: Bytes!
+  curator: Bytes!
+  curatorEntity: Curator!
+  strategy: Bytes!
+  "The hook address that emitted PoolOpened (the routed 0x28C0 hook or the CoW 0x2888 hook)."
+  hook: Bytes!
+  openedAt: BigInt!
+  openedAtBlock: BigInt!
+  openedTx: Bytes!
+  moves: Int!
+  intentMoves: Int!
+  "Sum of FeesCollected.amount0 / amount1 for this pool (token0 / token1 of this pool only)."
+  fees0: BigInt!
+  fees1: BigInt!
+  feeCollections: Int!
+  "Sum of PerformanceFee.shares (shares minted to the hook as the curator's unvested fee)."
+  performanceFeeShares: BigInt!
+  "Sum of Clawback.shares (unvested fee shares burned back to depositors)."
+  clawbackShares: BigInt!
+  "Sum of Vested.shares (fee shares released to the curator)."
+  vestedShares: BigInt!
+  "Net of ERC-6909 mints and burns for this pool's share id, from Transfer."
+  totalShares: BigInt!
+  deposits: Int!
+  withdrawals: Int!
+  lastMove: Move
+  movesList: [Move!]! @derivedFrom(field: "pool")
+  feeCollectionList: [FeeCollection!]! @derivedFrom(field: "pool")
+  performanceFeeList: [PerformanceFee!]! @derivedFrom(field: "pool")
+  clawbacks: [Clawback!]! @derivedFrom(field: "pool")
+  vests: [Vest!]! @derivedFrom(field: "pool")
+  depositList: [Deposit!]! @derivedFrom(field: "pool")
+  withdrawalList: [Withdrawal!]! @derivedFrom(field: "pool")
+  balances: [ShareBalance!]! @derivedFrom(field: "pool")
+}
+
+type Curator @entity(immutable: false) {
+  "The curator address."
+  id: Bytes!
+  poolCount: Int!
+  "Moves across all of this curator's pools (a count; fees are not summed across pairs)."
+  moves: Int!
+  intentMoves: Int!
+  firstPoolAt: BigInt!
+  pools: [Pool!]! @derivedFrom(field: "curatorEntity")
+}
+
+type Move @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  curator: Bytes!
+  lower: Int!
+  upper: Int!
+  byIntent: Boolean!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type FeeCollection @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  amount0: BigInt!
+  amount1: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type PerformanceFee @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  shares: BigInt!
+  ratio: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type Clawback @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  shares: BigInt!
+  ratio: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type Vest @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  curator: Bytes!
+  shares: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type Migration @entity(immutable: true) {
+  id: Bytes!
+  fromPool: Pool!
+  toPool: Pool!
+  owner: Bytes!
+  sharesIn: BigInt!
+  sharesOut: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type Deposit @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  owner: Bytes!
+  shares: BigInt!
+  amount0: BigInt!
+  amount1: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type Withdrawal @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  owner: Bytes!
+  shares: BigInt!
+  amount0: BigInt!
+  amount1: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+"Shares of one pool held by one address, kept only from ERC-6909 Transfer (mints and burns are Transfers from/to zero)."
+type ShareBalance @entity(immutable: false) {
+  "poolId ++ holder"
+  id: Bytes!
+  pool: Pool!
+  holder: Bytes!
+  balance: BigInt!
+  updatedAtBlock: BigInt!
+}
+
+# ── CoW orders (Access0x1CoW events, emitted from the hook address) ──────────────────────────
+
+type CowWaiting @entity(immutable: true) {
+  id: Bytes!
+  orderId: BigInt!
+  owner: Bytes!
+  pool: Pool!
+  sellsCurrency0: Boolean!
+  limitTick: Int!
+  epoch: BigInt!
+  amount: BigInt!
+  expiry: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type CowMatched @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  sellsCurrency0: Boolean!
+  limitTick: Int!
+  epoch: BigInt!
+  makersSold: BigInt!
+  makersGot: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type CowClosed @entity(immutable: true) {
+  id: Bytes!
+  orderId: BigInt!
+  owner: Bytes!
+  returned: BigInt!
+  proceeds: BigInt!
+  soldNow: BigInt!
+  gotNow: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+# ── limit orders (Access0x1Limits events, emitted from the hook address) ─────────────────────
+
+type LimitPlaced @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  owner: Bytes!
+  zeroForOne: Boolean!
+  tickLower: Int!
+  epoch: BigInt!
+  liquidity: BigInt!
+  paid: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type LimitCancelled @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  owner: Bytes!
+  zeroForOne: Boolean!
+  tickLower: Int!
+  epoch: BigInt!
+  liquidity: BigInt!
+  amount0: BigInt!
+  amount1: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type LimitFilled @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  zeroForOne: Boolean!
+  tickLower: Int!
+  epoch: BigInt!
+  amount0: BigInt!
+  amount1: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
+
+type LimitTaken @entity(immutable: true) {
+  id: Bytes!
+  pool: Pool!
+  owner: Bytes!
+  zeroForOne: Boolean!
+  tickLower: Int!
+  epoch: BigInt!
+  amount0: BigInt!
+  amount1: BigInt!
+  block: BigInt!
+  timestamp: BigInt!
+  tx: Bytes!
+}
