@@ -8,3 +8,4 @@ solmate/=lib/uniswap-hooks/lib/v4-core/lib/solmate/
 hookmate/=lib/hookmate/src/
 src/=src/
 test/=test/
+lib/uniswap-hooks/lib/v4-periphery/lib/permit2/:openzeppelin-contracts/=lib/uniswap-hooks/lib/v4-periphery/lib/permit2/lib/openzeppelin-contracts/

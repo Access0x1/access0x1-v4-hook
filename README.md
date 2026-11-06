@@ -22,9 +22,9 @@ Nothing to configure: no `.env` file, no environment variable, no key, no RPC. E
 check is a `cast call`.
 
 ```bash
-./run.sh container test     # 167 tests inside a container: no network, no access to your files (needs Docker)
-./run.sh test               # the same 167 tests on your machine (needs Foundry)
-./run.sh fork               # 17 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains
+./run.sh container test     # 280 tests inside a container: no network, no access to your files (needs Docker)
+./run.sh test               # the same 280 tests on your machine (needs Foundry)
+./run.sh fork               # 19 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04 and 07
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
 ```
@@ -421,16 +421,17 @@ forge test
 ```
 
 `install-deps.sh` fetches forge-std, OpenZeppelin uniswap-hooks (with v4-core and v4-periphery), OpenZeppelin Contracts
-5.7.0 and hookmate at fixed commits and checks every one, including the four nested libraries the build imports (v4-core,
-v4-periphery, solmate and permit2). `lib/` is not committed; that script is the record of what
+5.7.0 and hookmate at fixed commits and checks every one, including the five nested libraries the build imports (v4-core,
+v4-periphery, solmate, permit2 and permit2's own OpenZeppelin copy, which only the Permit2 test helpers read). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 251 offline tests, plus 17 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
-registry, 41 for the routed mode's limit orders, 35 for CoW mode, 2 for its ABI (no admin function; the fallback takes
+There are 280 offline tests, plus 19 on forks (`./run.sh fork`): 100 for the hook, its example plug-in, the strategy
+registry and the lens, 41 for the routed mode's limit orders, 35 for CoW mode, 2 for its ABI (no admin function; the fallback takes
 only its mode's order calls), three invariant campaigns (eight invariants on the routed hook, fifteen on the routed hook
 with limit orders, thirteen on the CoW hook; forge counts each campaign as one test), 14 for the human registry, 14 for
-the Chainlink price source, 6 for the fee and bound arithmetic (`CuratorMath`), 20 for the settings in `config.toml`
-and 21 gas measurements. Twenty-eight of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
+the Chainlink price source, 6 for the fee and bound arithmetic (`CuratorMath`), 20 for the settings in `config.toml`,
+21 gas measurements, 10 for `Access0x1Deposits`, 7 for `Access0x1Migrate`, 4 for `Access0x1Share` and 3 for the no-upgrade proof.
+Thirty-three of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
 with their lists, priced and listed from the first block with nothing left queued, and refuse a malformed list, a
 repeated token or a zero strategy; no swap moves the range, however far or long it pushes the pool, and
 Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero or failing price, swaps and

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install-deps.sh — put the four libraries (and the four they need) into lib/ at pinned commits, then prove it.
+# install-deps.sh — put the four libraries (and the five they need) into lib/ at pinned commits, then prove it.
 #
 #   ./install-deps.sh
 #
@@ -37,6 +37,12 @@ V4_CORE_SHA="d153b048868a60c2403a3ef5b2301bb247884d46"
 V4_PERIPHERY_SHA="7ebd04b161745b75ed0c24ba2df3bc7c25f65606"
 SOLMATE_SHA="4b47a19038b798b4a33d9749d25e570443520647"              # recorded by v4-core
 PERMIT2_SHA="cc56ad0f3439c502c246fc5cfcc3db92bb8b7219"              # recorded by v4-periphery
+# Permit2's own copy of OpenZeppelin (4.7.0). Only Permit2's test helpers read it: test/Access0x1Deposits.t.sol imports
+# permit2/test/utils/DeployPermit2.sol and PermitSignature.sol, and those import draft-EIP712.sol, which OpenZeppelin 5
+# no longer has. Found 2026-11-06 when a fresh clone failed to build (a worktree installed earlier had the copy).
+# remappings.txt maps it for permit2's own files: a recursive install makes forge generate that context mapping by itself,
+# this minimal one does not, and without it the import falls through to OpenZeppelin 5 above.
+PERMIT2_OZ_SHA="d3ff81b37f3c773b44dcaf5fda212c7176eef0e2"           # recorded by permit2
 
 fetch_at() { # <dir> <url> <sha>
   local dir="lib/$1" url="$2" sha="$3"
@@ -81,11 +87,12 @@ fetch_at uniswap-hooks "$UNISWAP_HOOKS_URL" "$UNISWAP_HOOKS_SHA"
 fetch_at hookmate      "$HOOKMATE_URL"      "$HOOKMATE_SHA"
 fetch_at openzeppelin-contracts "$OZ_URL"   "$OZ_SHA"
 
-# Only the four nested libraries the build imports (see remappings.txt), each at the commit its parent
+# Only the five nested libraries the build imports (see remappings.txt), each at the commit its parent
 # records. A recursive update would fetch 31, mostly the libraries' own test kits and second copies.
 git -C lib/uniswap-hooks submodule update --init --depth 1 --jobs 3 --quiet lib/v4-core lib/v4-periphery
 git -C lib/uniswap-hooks/lib/v4-core submodule update --init --depth 1 --quiet lib/solmate
 git -C lib/uniswap-hooks/lib/v4-periphery submodule update --init --depth 1 --quiet lib/permit2
+git -C lib/uniswap-hooks/lib/v4-periphery/lib/permit2 submodule update --init --depth 1 --quiet lib/openzeppelin-contracts
 
 FAILED=0
 check lib/forge-std                                  "$FORGE_STD_SHA"
@@ -96,6 +103,7 @@ check lib/uniswap-hooks/lib/v4-core                  "$V4_CORE_SHA"
 check lib/uniswap-hooks/lib/v4-periphery             "$V4_PERIPHERY_SHA"
 check lib/uniswap-hooks/lib/v4-core/lib/solmate      "$SOLMATE_SHA"
 check lib/uniswap-hooks/lib/v4-periphery/lib/permit2 "$PERMIT2_SHA"
+check lib/uniswap-hooks/lib/v4-periphery/lib/permit2/lib/openzeppelin-contracts "$PERMIT2_OZ_SHA"
 
 if [ "$FAILED" -ne 0 ]; then echo "pins do not match, or a library was modified; nothing in lib/ is trusted" >&2; exit 1; fi
-echo "8 checked, 8 at their pins and unmodified"
+echo "9 checked, 9 at their pins and unmodified"
