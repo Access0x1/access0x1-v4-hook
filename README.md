@@ -744,6 +744,23 @@ script/pool-life.sh unichain-sepolia <address> cow rehearse
 script/pool-life.sh unichain-sepolia <address> cow send <keystore>
 ```
 
+### Live on Unichain Sepolia: the routed pool's life
+
+On 2026-11-06 the owner signed `script/pool-life.sh unichain-sepolia <address> routed send` at commit `64cb193`: eight transactions, nonces 149 to 156, every one status 1. The rehearsal on a fork of the chain, run minutes before, had printed the same pool id and, after the rebalance, the same range. The lens reads that range back from the chain: lower -199770, upper -198570, one move, and it was an intent move (the curator's signed range). `deployments/1301.pool-life.routed.json` holds every hash, block and receipt figure, read back from the node; `deployments/1301.json` is the record the run wrote.
+
+The pool is `0x527d30a4fdb7ea6ae83b217d0154857a75178f1fa8b06e2174da07df2cb055bc`: native ETH and USDC `0x31d0…768F`, fee 500 (0.05%), tick spacing 10, on the routed hook `0xFD16…E8C0`.
+
+| Step | Transaction | Block | What it did |
+|---|---|---|---|
+| 01 open | [`0x7545…feb5`](https://unichain-sepolia.blockscout.com/tx/0x754575cc15c5dd61ce3175fac417385c82e2882f0214501546d3e1d60bdffeb5) | 67115295 | `openPool`: the pool above, on the routed hook |
+| 01 approve | [`0xfcd9…844b`](https://unichain-sepolia.blockscout.com/tx/0xfcd9281fb338949d2682d7aaa88c27a8fa42d609d90d4c810a93a9f24e82844b) | 67115295 | `approve` on USDC: the hook as spender, the maximum amount |
+| 01 deposit | [`0xdda9…6dee`](https://unichain-sepolia.blockscout.com/tx/0xdda9e7764152bb341c5c91e1d76c74ba955cbc0b9de121e0002244e857026dee) | 67115295 | `deposit`, ETH sent with the call |
+| 03 swap | [`0x96f5…9027`](https://unichain-sepolia.blockscout.com/tx/0x96f5a167a1995c8627a496fbce23d0a6f67810ead4ef1ca619f05b1148ca9027) | 67115320 | native ETH in, through the swap router |
+| 07 place | [`0x3973…767e`](https://unichain-sepolia.blockscout.com/tx/0x3973e8547c311cb48293f144d3fd7f82161dc1004bc784808fb580c9e93d767e) | 67115338 | `place`: a limit order in a one-tick bucket above the price, ETH sent with the call |
+| 07 cross | [`0x8fcf…7071`](https://unichain-sepolia.blockscout.com/tx/0x8fcffafec23577b3ed1b6c4900624c27dbeaf2c59de4127c6db4dde3f8d77071) | 67115385 | a plain swap, no hook data, that carries the price past the order; the hook fills it in `afterSwap` |
+| 07 take | [`0xd1cb…c68c`](https://unichain-sepolia.blockscout.com/tx/0xd1cb080acc14156118c26a7ff5fc05aca85355a47bb8b6fd81bcab219bf1c68c) | 67115405 | `take`: the order's owner takes the proceeds |
+| 05 rebalance | [`0x5aaf…2a80`](https://unichain-sepolia.blockscout.com/tx/0x5aaf3303286cad072f5d7862b7517327b9c6e628d19a5dec66d7bead51142a80) | 67115421 | `execute`: the range the curator signed |
+
 ## Chainlink feeds for every chain
 
 `feeds/<chainId>.json` lists, for each Uniswap v4 chain, every token on the Uniswap default token list that Chainlink
