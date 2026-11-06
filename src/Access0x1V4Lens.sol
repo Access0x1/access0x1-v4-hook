@@ -6,6 +6,9 @@ import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {Position} from "@uniswap/v4-core/src/libraries/Position.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
+import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IReferencePrice} from "./interfaces/IReferencePrice.sol";
@@ -253,6 +256,105 @@ contract Access0x1V4Lens {
         v = CuratorMath.value(a0, a1, sqrtP);
         uint256 grown = uint256(r.capStart) + hook.CAPACITY_GROWTH() * s.feesValue;
         cap = grown < r.capMax ? grown : r.capMax;
+    }
+
+    /// @notice What: what `shares` of the pool cost now, to the wei the hook takes: the range part rounded up as the
+    ///         PoolManager rounds an add, the idle part rounded up as the hook does. Reverts NoPrice when the price is
+    ///         stale, because the hook would. A first deposit (no shares yet) costs nothing but the liquidity itself.
+    /// @dev Why: a depositor, a zap or a migration must know the two amounts before it sends them; the hook keeps no view
+    ///      code. Mirrors Access0x1V4Hook._plan and _addRange.
+    function cost(Access0x1V4Hook hook, PoolId id, uint256 shares)
+        public
+        view
+        returns (uint256 amount0, uint256 amount1)
+    {
+        _livePrice(hook, id);
+        Access0x1V4Hook.State memory s = state(hook, id);
+        uint256 supply = hook.totalSupply(uint256(PoolId.unwrap(id)));
+        if (supply == 0) {
+            (amount0, amount1) = _rangeCost(hook, id, s, shares);
+            return (amount0, amount1);
+        }
+        uint256 dL = FullMath.mulDiv(shares, liquidity(hook, id), supply);
+        (amount0, amount1) = _rangeCost(hook, id, s, dL);
+        amount0 += FullMath.mulDivRoundingUp(shares, s.idle0, supply);
+        amount1 += FullMath.mulDivRoundingUp(shares, s.idle1, supply);
+    }
+
+    /// @notice What: the most shares `amount0` and `amount1` buy now, so that `cost(shares)` fits in both. Zero when the
+    ///         pool has shares and one budget is zero while that side is needed.
+    /// @dev Why: a migration brings two amounts, not a share count. The linear per-share cost gives a guess that is off
+    ///      by the rounding of one share's cost; a search within a millionth of it makes it exact.
+    function sharesFor(Access0x1V4Hook hook, PoolId id, uint256 amount0, uint256 amount1)
+        external
+        view
+        returns (uint256 shares)
+    {
+        uint256 supply = hook.totalSupply(uint256(PoolId.unwrap(id)));
+        if (supply == 0) {
+            // The first deposit: shares are liquidity. The pool's price is the Chainlink price it opens at.
+            Access0x1V4Hook.State memory s = state(hook, id);
+            shares = LiquidityAmounts.getLiquidityForAmounts(
+                _livePrice(hook, id),
+                TickMath.getSqrtPriceAtTick(s.lower),
+                TickMath.getSqrtPriceAtTick(s.upper),
+                amount0,
+                amount1
+            );
+            return _fits(hook, id, amount0, amount1, shares) ? shares : 0;
+        }
+        (uint256 c0, uint256 c1) = cost(hook, id, supply);
+        uint256 guess = c0 == 0 ? type(uint256).max : FullMath.mulDiv(amount0, supply, c0);
+        uint256 by1 = c1 == 0 ? type(uint256).max : FullMath.mulDiv(amount1, supply, c1);
+        if (by1 < guess) guess = by1;
+        if (guess == type(uint256).max) return 0;
+        return _search(hook, id, amount0, amount1, guess);
+    }
+
+    /// @dev The largest share count within a millionth of `guess` (plus two) whose cost fits both amounts.
+    function _search(Access0x1V4Hook hook, PoolId id, uint256 amount0, uint256 amount1, uint256 guess)
+        internal
+        view
+        returns (uint256 lo)
+    {
+        uint256 slack = guess / 1e6 + 2;
+        lo = guess > slack ? guess - slack : 0;
+        uint256 hi = guess + slack;
+        if (!_fits(hook, id, amount0, amount1, lo)) lo = 0; // the rounding of tiny amounts: search from nothing
+        while (lo < hi) {
+            uint256 mid = (lo + hi + 1) / 2;
+            if (_fits(hook, id, amount0, amount1, mid)) lo = mid;
+            else hi = mid - 1;
+        }
+    }
+
+    function _fits(Access0x1V4Hook hook, PoolId id, uint256 amount0, uint256 amount1, uint256 shares)
+        internal
+        view
+        returns (bool)
+    {
+        (uint256 n0, uint256 n1) = cost(hook, id, shares);
+        return n0 <= amount0 && n1 <= amount1;
+    }
+
+    function _rangeCost(Access0x1V4Hook hook, PoolId id, Access0x1V4Hook.State memory s, uint256 dL)
+        internal
+        view
+        returns (uint256 a0, uint256 a1)
+    {
+        if (dL == 0) return (0, 0);
+        (uint160 sqrtP,,,) = hook.poolManager().getSlot0(id);
+        uint160 sqrtA = TickMath.getSqrtPriceAtTick(s.lower);
+        uint160 sqrtB = TickMath.getSqrtPriceAtTick(s.upper);
+        uint128 l = SafeCast.toUint128(dL);
+        if (sqrtP <= sqrtA) {
+            a0 = SqrtPriceMath.getAmount0Delta(sqrtA, sqrtB, l, true);
+        } else if (sqrtP >= sqrtB) {
+            a1 = SqrtPriceMath.getAmount1Delta(sqrtA, sqrtB, l, true);
+        } else {
+            a0 = SqrtPriceMath.getAmount0Delta(sqrtP, sqrtB, l, true);
+            a1 = SqrtPriceMath.getAmount1Delta(sqrtA, sqrtP, l, true);
+        }
     }
 
     function _holdings(Access0x1V4Hook hook, PoolId id, uint160 sqrtP) internal view returns (uint256 a0, uint256 a1) {

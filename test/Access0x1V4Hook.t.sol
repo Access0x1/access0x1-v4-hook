@@ -1958,6 +1958,57 @@ contract Access0x1V4HookTest is HookTestBase {
         assertEq(r.priced, 0, "a stale price was judged");
     }
 
+    /// @notice cost() is exactly what a deposit takes, to the wei, right after a checkpoint (which collects the fees
+    ///         and mints the curator's fee shares, as the deposit itself would first): fuzzed over the share count, with
+    ///         fees earned, idle tokens from a move, and the price moved.
+    function testFuzz_lens_costIsWhatADepositTakes(uint256 shares, int24 t) public {
+        shares = bound(shares, 1, 1e22);
+        t = int24(bound(t, -900, 900)) / 60 * 60;
+        _deposit(key, alice, 1e21);
+        _churn(3, 1e18); // fees
+        ref.setTick(t);
+        _nextBlock();
+        _swap(key, t < 0, 1e15); // a rule move may leave idle tokens
+        hook.checkpoint(key);
+        (uint256 c0, uint256 c1) = lens.cost(hook, id, shares);
+        (uint256 a0, uint256 a1) = _deposit(key, bob, shares);
+        assertEq(a0, c0, "cost0 is not what the deposit took");
+        assertEq(a1, c1, "cost1 is not what the deposit took");
+    }
+
+    /// @notice sharesFor() is the most shares two amounts buy: the deposit of that many fits the amounts, one more does not.
+    function testFuzz_lens_sharesForIsTheMost(uint256 a0, uint256 a1) public {
+        a0 = bound(a0, 1, 1e24);
+        a1 = bound(a1, 1, 1e24);
+        _deposit(key, alice, 1e21);
+        _churn(2, 1e18);
+        hook.checkpoint(key);
+        uint256 n = lens.sharesFor(hook, id, a0, a1);
+        if (n == 0) {
+            (uint256 c0, uint256 c1) = lens.cost(hook, id, 1);
+            assertTrue(c0 > a0 || c1 > a1, "one share fits, yet sharesFor said none");
+            return;
+        }
+        vm.prank(bob);
+        (uint256 p0, uint256 p1) = hook.deposit(key, n, a0, a1);
+        assertLe(p0, a0, "the deposit took more than the budget");
+        assertLe(p1, a1, "the deposit took more than the budget");
+        (uint256 m0, uint256 m1) = lens.cost(hook, id, n + 1);
+        assertTrue(m0 > a0 || m1 > a1, "one more share would have fit");
+    }
+
+    /// @notice On an empty pool, sharesFor is the liquidity the amounts make at the opening price and cost is its price.
+    function test_lens_costAndSharesForOnAnEmptyPool() public {
+        uint256 n = lens.sharesFor(hook, id, 1e21, 1e21);
+        assertGt(n, hook.MIN_SHARES(), "the first deposit would be refused");
+        (uint256 c0, uint256 c1) = lens.cost(hook, id, n);
+        (uint256 a0, uint256 a1) = _deposit(key, alice, n);
+        assertEq(a0, c0);
+        assertEq(a1, c1);
+        assertLe(a0, 1e21);
+        assertLe(a1, 1e21);
+    }
+
     /// @notice holdings() is what the holders take out: after the fees are collected, the only LP's whole exit is its
     ///         share of holdings(), to the wei the PoolManager rounds down.
     function test_lens_holdingsAreWhatTheHoldersTakeOut() public {
