@@ -371,3 +371,25 @@ abstract contract StrangerHookCuratorBase is HookTestBase {
             keccak256(abi.encode(s, hook.totalSupply(_sid(k)), lens.nonce(hook, k.toId()), lens.rules(hook, k.toId())));
     }
 }
+
+/// @dev A Chainlink feed (AggregatorV3 read side) whose answer and time the test sets; it can also revert.
+contract StrangerHookCuratorFeed {
+    uint8 public decimals = 8;
+    int256 public answer = 1e8;
+    uint256 public updatedAt;
+    bool public broken;
+
+    function set(int256 a, uint256 t) external {
+        answer = a;
+        updatedAt = t;
+    }
+
+    function setBroken(bool b) external {
+        broken = b;
+    }
+
+    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
+        if (broken) revert("down");
+        return (1, answer, updatedAt, updatedAt, 1);
+    }
+}
