@@ -890,6 +890,14 @@ The public record is a subgraph (`subgraph/`, The Graph, both hooks on Unichain 
 green, 5 matchstick tests; the deploy is the owner's Studio key), and the capstone app is `app/` (Next.js, viem and the
 injected wallet only; the four screens: pool, curators, money, sign; `npm run build` green).
 
+## Choosing a curator
+
+The curator is one address, set when the pool is opened, and it cannot be replaced: the pool's rules are fixed for ever. It signs ranges inside the bounds, earns the performance fee, and can never stop a withdrawal.
+
+- **Do not use a single personal wallet as curator.** If that key is lost, or its holder dies, the pool keeps working (it re-centres on Chainlink's price and every provider can still exit), but the curator's signed moves stop and its vesting fee goes to an address nobody controls.
+- **Use a Safe.** The hook accepts a curator that signs through ERC-1271, so the curator can be a Safe whose signers include co-managers or heirs. Succession then happens inside the Safe (an owner is replaced) and the pool never changes. Pick the threshold so that one lost or coerced key can neither act alone nor lock the others out.
+- **Say who the curator is.** Providers choose a pool by its curator, and the first address to open a pool key owns it, so check `lens.rules` for the curator before depositing.
+
 ## Hookathon fork statement
 
 This repository is the UHI11 Hookathon entry. The entry's window starts at the tag `hookathon-start` (to be set on
