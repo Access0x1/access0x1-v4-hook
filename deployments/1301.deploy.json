@@ -1,0 +1,133 @@
+{
+  "chainId": 1301,
+  "commit": "b70b453a51c7ae037db5990b7eee1d3b55ab7df1",
+  "source": "forge broadcast record of script/00_DeployHook.s.sol (run-latest.json), public half",
+  "libraries": [
+    "src/Access0x1CoW.sol:Access0x1CoW:0x22Fa81c51bC424b526cD78dC4E03790819b6E620",
+    "src/Access0x1Compass.sol:Access0x1Compass:0x7baFc57d7bcc5A7aeAe390528AFdf3AdF44BF223",
+    "src/Access0x1Intents.sol:Access0x1Intents:0xfE03BEa271d6A6BC19dbAA431b14F01bbCB256A2",
+    "src/Access0x1Limits.sol:Access0x1Limits:0x6537041e8E6e1468481f47c775aac202136C3D5C",
+    "src/Access0x1Plugins.sol:Access0x1Plugins:0xA6aB3d62369Fbfa32Ce050CEC6e6d66d44be4ede"
+  ],
+  "contracts": [
+    {
+      "name": "Access0x1CoW",
+      "address": "0x22fa81c51bc424b526cd78dc4e03790819b6e620",
+      "tx": "0x3f8be5d320ea3299095b49dfcc20b06fded25bf16be7e0de774575b9e3bd8522"
+    },
+    {
+      "name": "Access0x1Limits",
+      "address": "0x6537041e8e6e1468481f47c775aac202136c3d5c",
+      "tx": "0x4a4d352410d925d6aed127b38e55c0280ea73a9fb7a0c33d037de6e191f565eb"
+    },
+    {
+      "name": "Access0x1Compass",
+      "address": "0x7bafc57d7bcc5a7aeae390528afdf3adf44bf223",
+      "tx": "0xcabc798d9aaba6733bc80009de45c9bceeed4a86947d6cfa619bce969fbadbf9"
+    },
+    {
+      "name": "ChainlinkReferencePrice",
+      "address": "0xf6e45bc345e05fea3d53c1d14ce4d10785aa7cf8",
+      "tx": "0x2197ccfe00972c0e166184b89ff441908a9a37483c08136a0f30ae1ce5276d31"
+    },
+    {
+      "name": "Access0x1V4Hook",
+      "address": "0xfd1600c94658c1cbe3ddba293aafbb01b2a8e8c0",
+      "tx": "0x2beb9cd57df28ecdb07e9bbf1108036da239d86bcf5deffe3f67d5467afe6d58"
+    },
+    {
+      "name": "Access0x1V4Hook",
+      "address": "0x5b6960fa2dcfabb8ff0692c02bc0642e8a0da888",
+      "tx": "0x6d529a38b4d63cb62715fa232c038bf87cabc6ff01370e6fd504cbae6087dff7"
+    },
+    {
+      "name": "Access0x1V4Lens",
+      "address": "0x82f7126f657a9ff55fe1607d9e2ba0e027470a41",
+      "tx": "0x0534821fc4552b18d273f56fa826be792e53a312180d3b9bc67562c4968a2063"
+    },
+    {
+      "name": "VolatilityStrategy",
+      "address": "0xeb8e14d976dabb6b951b18ba352e5bb49ba32364",
+      "tx": "0x56d85b987a87846bf9aa4b5af608eefb20cf96b325a0d50d99432319bdcf0ac6"
+    },
+    {
+      "name": "StrategyRegistry",
+      "address": "0xe204e9efb9745400c7792068381c928077cc7b66",
+      "tx": "0x368b4fdb05ccec863e31e2eff4e4816d81367a83fcd2fe7768a9d3481b8a106d"
+    }
+  ],
+  "receipts": [
+    {
+      "tx": "0x3f8be5d320ea3299095b49dfcc20b06fded25bf16be7e0de774575b9e3bd8522",
+      "block": "0x3ff8889",
+      "status": "0x1",
+      "gasUsed": "0x311dc9",
+      "from": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+      "to": "0x4e59b44847b379578588920ca78fbf26c0b4956c"
+    },
+    {
+      "tx": "0x4a4d352410d925d6aed127b38e55c0280ea73a9fb7a0c33d037de6e191f565eb",
+      "block": "0x3ff888b",
+      "status": "0x1",
+      "gasUsed": "0x316895",
+      "from": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+      "to": "0x4e59b44847b379578588920ca78fbf26c0b4956c"
+    },
+    {
+      "tx": "0xcabc798d9aaba6733bc80009de45c9bceeed4a86947d6cfa619bce969fbadbf9",
+      "block": "0x3ff888d",
+      "status": "0x1",
+      "gasUsed": "0x154873",
+      "from": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+      "to": "0x4e59b44847b379578588920ca78fbf26c0b4956c"
+    },
+    {
+      "tx": "0x2197ccfe00972c0e166184b89ff441908a9a37483c08136a0f30ae1ce5276d31",
+      "block": "0x3ff888f",
+      "status": "0x1",
+      "gasUsed": "0x106865",
+      "from": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+      "to": null
+    },
+    {
+      "tx": "0x2beb9cd57df28ecdb07e9bbf1108036da239d86bcf5deffe3f67d5467afe6d58",
+      "block": "0x3ff8891",
+      "status": "0x1",
+      "gasUsed": "0x52205d",
+      "from": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+      "to": "0x4e59b44847b379578588920ca78fbf26c0b4956c"
+    },
+    {
+      "tx": "0x6d529a38b4d63cb62715fa232c038bf87cabc6ff01370e6fd504cbae6087dff7",
+      "block": "0x3ff8894",
+      "status": "0x1",
+      "gasUsed": "0x522069",
+      "from": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+      "to": "0x4e59b44847b379578588920ca78fbf26c0b4956c"
+    },
+    {
+      "tx": "0x0534821fc4552b18d273f56fa826be792e53a312180d3b9bc67562c4968a2063",
+      "block": "0x3ff8896",
+      "status": "0x1",
+      "gasUsed": "0x2fb741",
+      "from": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+      "to": null
+    },
+    {
+      "tx": "0x56d85b987a87846bf9aa4b5af608eefb20cf96b325a0d50d99432319bdcf0ac6",
+      "block": "0x3ff8898",
+      "status": "0x1",
+      "gasUsed": "0x2a29c",
+      "from": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+      "to": null
+    },
+    {
+      "tx": "0x368b4fdb05ccec863e31e2eff4e4816d81367a83fcd2fe7768a9d3481b8a106d",
+      "block": "0x3ff889a",
+      "status": "0x1",
+      "gasUsed": "0x52481",
+      "from": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+      "to": null
+    }
+  ]
+}
