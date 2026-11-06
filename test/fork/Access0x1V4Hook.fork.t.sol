@@ -159,7 +159,7 @@ contract Access0x1V4HookForkTest is Test {
         b.wMin = 600;
         b.wMax = 6000;
         b.oMax = 300;
-        b.maxAge = uint32(vm.parseJsonUint(list, ".tokens[0].heartbeat") + 1 hours);
+        b.maxAge = uint24(vm.parseJsonUint(list, ".tokens[0].heartbeat") + 1 hours);
         vm.prank(curator);
         hook.openPool(key, r, b);
     }

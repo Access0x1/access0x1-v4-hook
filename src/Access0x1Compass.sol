@@ -34,7 +34,7 @@ library Access0x1Compass {
         uint24 wMin; // half-width bounds in ticks, multiples of the spacing
         uint24 wMax;
         uint24 oMax; // largest offset of the range's middle from the centre; < wMin
-        uint32 maxAge; // seconds: an older price is no price
+        uint24 maxAge; // seconds: an older price is no price (uint24, up to 194 days, so Bounds fits 2 slots, not 3)
     }
 
     /// @notice What the pool has seen.
@@ -113,7 +113,7 @@ library Access0x1Compass {
     }
 
     /// @notice What: whether an answer (sqrt price, time) is a live price for a pool with `maxAge`.
-    function live(uint256 p, uint256 updatedAt, uint32 maxAge) internal view returns (bool ok, uint160 sqrtP) {
+    function live(uint256 p, uint256 updatedAt, uint24 maxAge) internal view returns (bool ok, uint160 sqrtP) {
         ok = p >= TickMath.MIN_SQRT_PRICE && p < TickMath.MAX_SQRT_PRICE && updatedAt <= block.timestamp
             && block.timestamp - updatedAt <= maxAge;
         // p is inside the sqrt price bounds when ok, so it fits in uint160.

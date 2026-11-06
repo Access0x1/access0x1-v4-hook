@@ -114,8 +114,8 @@ does not carry, let `beforeSwap` read the pool's tick, or remove a bound from `a
   current, a Safe as owner, a fork rehearsal of the exact commit within the hour, a pushed version tag and a typed
   phrase; every mainnet signature is the owner's.
 - **`ffi = false`.** No test may run a shell command. Read what a dependency's tests execute before running them.
-- **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,529 bytes in either mode
-  against the 24,576-byte limit, 47 to spare, so measure with `forge build --sizes` after any change.
+- **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,508 bytes in either mode
+  against the 24,576-byte limit, 68 to spare, so measure with `forge build --sizes` after any change.
 - **Fuzz it.** Every new path that moves money gets a fuzz test over amounts or ticks.
 - **Numbers in docs are measured, never estimated.** Each one names the command that produced it.
 

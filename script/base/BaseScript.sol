@@ -475,7 +475,10 @@ abstract contract BaseScript is Script, Config {
         b.wMin = k.wMin;
         b.wMax = k.wMax;
         b.oMax = k.oMax;
-        b.maxAge = maxAge;
+        require(
+            maxAge <= type(uint24).max, "config.toml: the price age does not fit the pool's bounds (uint24 seconds)"
+        );
+        b.maxAge = uint24(maxAge);
     }
 
     /// @notice The pool's curator on this chain: config.toml's `curator` (the Safe, on a mainnet), or none (0), when

@@ -97,12 +97,16 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         address plugin; // its own word. 0 = none; told what LPs did, after, with capped gas, never able to block (IAccess0x1Plugin)
     }
 
-    /// @notice A pool's live state.
+    /// @notice A pool's live state, 12 storage slots. The first holds everything a swap reads and a move writes (the
+    ///         range, the two block marks and the move counters, 30 bytes), so a re-centre writes no slot of its own for
+    ///         its counters (measured: 6,792 gas less on a later move, 23,892 on the first; test/Gas.t.sol).
     struct State {
         int24 lower; // the managed range
         int24 upper;
         uint64 lastObserved; // block of the last observation of the settled tick
         uint64 lastMoved; // block of the last move
+        uint32 moves; // record: range moves (rule and intent)
+        uint32 intentMoves;
         uint128 idle0; // tokens not in the range, held as ERC-6909 claims on the PoolManager
         uint128 idle1;
         uint256 hold0; // what the LPs' basket would be if they had just held it (scaled with shares)
@@ -116,8 +120,6 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         uint256 fees0; // record: fees the range has earned, ever
         uint256 fees1;
         uint256 feesValue; // the same in token1 value at the Chainlink price when collected (0 added while it is stale)
-        uint32 moves; // record: range moves (rule and intent)
-        uint32 intentMoves;
     }
 
     enum Action {

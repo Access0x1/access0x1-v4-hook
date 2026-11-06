@@ -150,7 +150,7 @@ Two more things the hook does that the brief asked for and v4 leaves to the hook
 Coincidence of wants inside the pool, from UHI11's Workshop 10, built into the one hook as a fourth linked library,
 `Access0x1CoW`. The mode is a constructor argument, fixed for the hook's life: `cow = true` needs an address whose low
 14 bits are 0x2888 (the routed 0x2880 plus `beforeSwapReturnDelta`), `false` one with 0x2880, and either build at the
-other's address never deploys. Both modes are the same 24,529 bytes of runtime. In the routed mode the library never
+other's address never deploys. Both modes are the same 24,508 bytes of runtime. In the routed mode the library never
 runs and `order` reverts `NoSuchOrder`.
 
 - **Asking to wait.** The hook data is exactly 96 bytes, `abi.encode(address owner, uint256 blocks, int24 limitTick)`
@@ -268,12 +268,12 @@ elapsed.
 
 | Contract | Runtime size (bytes) | What it is |
 |---|---:|---|
-| `Access0x1V4Hook` | 24,529 | The hook, the same bytes in either mode: all state, ERC-6909 shares (named by ERC-165), the three callbacks, `order` |
-| `Access0x1Compass` | 6,215 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
+| `Access0x1V4Hook` | 24,508 | The hook, the same bytes in either mode: all state, ERC-6909 shares (named by ERC-165), the three callbacks, `order` |
+| `Access0x1Compass` | 6,192 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
 | `Access0x1Intents` | 1,549 | Linked library: curators' signed ranges and nonces |
 | `Access0x1Plugins` | 606 | Linked library: tells a pool's plug-in what providers did, with exactly 100,000 gas |
 | `Access0x1CoW` | 14,569 | Linked library: CoW mode's waiting orders, matching, closing, in its own ERC-7201 slot |
-| `Access0x1V4Lens` | 12,556 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign, orders and what they are owed |
+| `Access0x1V4Lens` | 12,486 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign, orders and what they are owed |
 | `ChainlinkReferencePrice` | 4,090 | The price source: one Chainlink feed per token (USD, or ETH then ETH/USD), sequencer check on rollups; born with its chain's list |
 | `WorldHumanRegistry` | 2,395 | Proven humans: World ID's Orb credential, one account per person, for pools that admit only humans |
 | `VolatilityStrategy` | 545 | The first strategy |
@@ -282,7 +282,7 @@ elapsed.
 Sizes are from `forge build --sizes` with the settings in `foundry.toml` (solc 0.8.38, optimizer 20 runs, no metadata
 hash); `Access0x1Plugins` and `Access0x1CoW`, which forge 1.8.3's table leaves out, from `forge inspect ...
 deployedBytecode`. The four libraries carry code only. They run on the hook's storage by DELEGATECALL, so the hook
-stays 47 bytes under the 24,576-byte limit, and none has state of its own, an owner or a way to change.
+stays 68 bytes under the 24,576-byte limit, and none has state of its own, an owner or a way to change.
 
 The hook's address must carry its permissions in its lowest 14 bits: **0x2880** in the routed mode, which is
 `beforeInitialize`, `beforeAddLiquidity` and `beforeSwap`, and **0x2888** in CoW mode, which adds
@@ -334,20 +334,26 @@ signed range from a Safe curator and from a curator whose address carries an EIP
 chain, an expired or replayed signature are refused.
 
 What each hot path costs is measured by `test/Gas.t.sol` into `snapshots/GasTest.json` (`forge test --mc GasTest`),
-each call cold, as a user's transaction meets it. At 6741504 (mock price source; on a live chain the Chainlink read adds
-its own cost to every first swap of a block):
+each call cold, as a user's transaction meets it (mock price source; on a live chain the Chainlink read adds its own
+cost to every first swap of a block). The storage is packed so the hot paths touch few slots: a pool's bounds fit 2
+slots (the price age is a `uint24` of seconds, up to 194 days), and its state 12, the first holding everything a swap
+reads and a move writes (the range, the two block marks and both move counters, 30 bytes). Before the packing (e4b819c)
+and after:
 
-| Path | Gas |
-|---|---|
-| A swap, second in its block (the hook only checks) | 147,105 |
-| A swap, first in its block, range stays | 203,865 |
-| A swap that re-centres the range (the pool's first move) | 459,609 |
-| A swap that re-centres again (a later move) | 486,227 |
-| A signed range (first; a later one) | 407,691; 293,589 |
-| Open a pool | 346,566 |
-| Deposit (the first LP; a second LP) | 456,197; 277,487 |
-| Withdraw half | 228,391 |
-| CoW mode: a swap with nothing waiting; a swap that waits; a swap filled from a wait | 228,710; 392,301; 250,975 |
+| Path | Gas, e4b819c | Gas, packed |
+|---|---:|---:|
+| A swap, second in its block (the hook only checks) | 147,105 | 147,105 |
+| A swap, first in its block, range stays | 203,865 | 201,911 |
+| A swap that re-centres the range (the pool's first move) | 459,609 | 435,717 |
+| A swap that re-centres again (a later move) | 486,227 | 479,435 |
+| A signed range (first; a later one) | 407,691; 293,589 | 383,790; 286,788 |
+| Open a pool | 346,566 | 324,866 |
+| Deposit (the first LP; a second LP) | 456,197; 277,487 | 454,243; 275,533 |
+| Withdraw half | 228,391 | 228,437 |
+| CoW mode: a swap with nothing waiting; a swap that waits; a swap filled from a wait | 228,710; 392,301; 250,975 | 226,756; 390,347; 250,975 |
+
+Withdrawing half costs 46 gas more; every other path costs the same or less. The first re-centre, which no longer
+writes a zero slot for its counters (22,100 gas for that first write), saves the most: 23,892.
 
 Eight invariants run over 256 random sequences of 50 calls each (deposits, withdrawals, swaps both ways, new blocks,
 Chainlink moving up to 3,000 ticks or going stale, checkpoints, curator-signed ranges, and the pool's plug-in changing
@@ -404,7 +410,7 @@ the environment, and the few choices are arguments.
 `./run.sh anvil` runs 00 to 04 on a plain local chain, once on each hook, and reads the result back with `cast call`.
 Measured 2026-11-05, the same on both hooks: the first deposit paid 99,000 and 90,134.384812624424655976 test tokens
 for its shares, the two swaps moved the tick to -28 and back to 0, and selling every share returned
-187,960.886898289531472929 and 171,628.100871211135927086. Both runtimes 24,529 bytes; the routed hook carries 0x2880,
+187,960.886898289531472929 and 171,628.100871211135927086. Both runtimes were 24,529 bytes then (6741504); the routed hook carries 0x2880,
 the CoW hook 0x2888, both bound to the same PoolManager.
 
 `./run.sh demo` forks Unichain Sepolia, deploys at Uniswap's own PoolManager there, and runs `Demo.s.sol`: two stand-in

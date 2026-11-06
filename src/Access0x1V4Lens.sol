@@ -35,7 +35,7 @@ contract Access0x1V4Lens {
     uint256 internal constant SEEN_SLOT = 7;
     uint256 internal constant NONCES_SLOT = 8;
     uint256 internal constant RULES_WORDS = 6;
-    uint256 internal constant STATE_WORDS = 13;
+    uint256 internal constant STATE_WORDS = 12;
     // forge-lint: disable-next-line(unsafe-typecast)
     bytes32 internal constant SALT = bytes32("A0X1");
 
@@ -67,6 +67,8 @@ contract Access0x1V4Lens {
         s.upper = int24(uint24(p >> 24));
         s.lastObserved = uint64(p >> 48);
         s.lastMoved = uint64(p >> 112);
+        s.moves = uint32(p >> 176);
+        s.intentMoves = uint32(p >> 208);
         p = uint256(w[1]);
         s.idle0 = uint128(p);
         s.idle1 = uint128(p >> 128);
@@ -82,15 +84,12 @@ contract Access0x1V4Lens {
         s.fees0 = uint256(w[9]);
         s.fees1 = uint256(w[10]);
         s.feesValue = uint256(w[11]);
-        p = uint256(w[12]);
-        s.moves = uint32(p);
-        s.intentMoves = uint32(p >> 32);
         // forge-lint: disable-end(unsafe-typecast)
     }
 
     /// @notice What: where a pool's range may go, as fixed at openPool.
     function bounds(Access0x1V4Hook hook, PoolId id) public view returns (Access0x1Compass.Bounds memory b) {
-        bytes32[] memory w = hook.extsload(_slots(id, BOUNDS_SLOT, 3));
+        bytes32[] memory w = hook.extsload(_slots(id, BOUNDS_SLOT, 2));
         // forge-lint: disable-start(unsafe-typecast)
         b.strategy = address(uint160(uint256(w[0])));
         uint256 p = uint256(w[1]);
@@ -98,7 +97,7 @@ contract Access0x1V4Lens {
         b.wMin = uint24(p >> 160);
         b.wMax = uint24(p >> 184);
         b.oMax = uint24(p >> 208);
-        b.maxAge = uint32(uint256(w[2]));
+        b.maxAge = uint24(p >> 232);
         // forge-lint: disable-end(unsafe-typecast)
     }
 

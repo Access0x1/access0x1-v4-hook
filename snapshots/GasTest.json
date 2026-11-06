@@ -1,15 +1,15 @@
 {
   "CoW: a swap filled from a wait": "250975",
-  "CoW: a swap that waits": "392301",
-  "CoW: a swap, nothing waiting": "228710",
-  "deposit, first LP": "456197",
-  "deposit, second LP": "277487",
-  "execute, a later signed range": "293589",
-  "execute, signed range": "407691",
-  "openPool": "346566",
-  "swap, first in block, range stays": "203865",
-  "swap, re-centres again (a later move)": "486227",
-  "swap, re-centres the range": "459609",
+  "CoW: a swap that waits": "390347",
+  "CoW: a swap, nothing waiting": "226756",
+  "deposit, first LP": "454243",
+  "deposit, second LP": "275533",
+  "execute, a later signed range": "286788",
+  "execute, signed range": "383790",
+  "openPool": "324866",
+  "swap, first in block, range stays": "201911",
+  "swap, re-centres again (a later move)": "479435",
+  "swap, re-centres the range": "435717",
   "swap, second in block": "147105",
-  "withdraw, half": "228391"
+  "withdraw, half": "228437"
 }
