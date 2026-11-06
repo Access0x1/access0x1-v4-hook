@@ -65,8 +65,10 @@ contract MigrateForkTest is Test {
     Access0x1Migrate internal migrate;
     PoolKey internal key;
     address internal usdc;
+    uint256 internal wethAfterMint;
     address internal curator = makeAddr("curator");
-    address internal alice = makeAddr("alice");
+    /// @dev A label of its own: on Base and Unichain, makeAddr("alice") is a deployed contract that forwards ETH.
+    address internal alice = makeAddr("the holder who brings a v3 position to Access0x1V4Hook");
 
     receive() external payable {}
 
@@ -129,14 +131,14 @@ contract MigrateForkTest is Test {
         key = PoolKey(Currency.wrap(address(0)), Currency.wrap(usdc), 500, 10, IHooks(address(hook)));
         Access0x1V4Hook.Rules memory r;
         r.curator = curator;
-        r.minMove = 20;
+        r.minMove = 60;
         r.feeBps = 1000;
         r.vestPeriod = 7 days;
         r.capStart = 1e36;
         r.capMax = 1e36;
         Access0x1Compass.Bounds memory b;
         b.strategy = address(new VolatilityStrategy(600, 2));
-        b.wMin = 200;
+        b.wMin = 600;
         b.wMax = 6000;
         b.oMax = 300;
         b.maxAge = 2 days;
@@ -150,6 +152,7 @@ contract MigrateForkTest is Test {
 
     function _migrateFrom(IV3PositionManager nfpm, IV3PoolSlot0 pool, uint24 fee, int24 spacing) internal {
         uint256 tokenId = _mintOnTheVenue(nfpm, pool, fee, spacing);
+        wethAfterMint = IERC20(WETH).balanceOf(alice); // the venue takes what the range needs; the rest stays hers
         uint256 ethBefore = alice.balance;
         uint256 usdcBefore = IERC20(usdc).balanceOf(alice);
         bytes memory plan = abi.encode(Access0x1Migrate.Plan(hook, key, 1, block.timestamp + 300, address(0)));
@@ -157,7 +160,9 @@ contract MigrateForkTest is Test {
         uint256 gasBefore = gasleft();
         vm.prank(alice);
         nfpm.safeTransferFrom(alice, address(migrate), tokenId, plan);
-        emit log_named_uint("gas for the whole move (take out, unwrap, most shares, deposit, dust back)", gasBefore - gasleft());
+        emit log_named_uint(
+            "gas for the whole move (take out, unwrap, most shares, deposit, dust back)", gasBefore - gasleft()
+        );
         _assertMoved(nfpm, tokenId, ethBefore, usdcBefore);
     }
 
@@ -167,6 +172,7 @@ contract MigrateForkTest is Test {
         returns (uint256 tokenId)
     {
         assertGt(address(nfpm).code.length, 0, "no position manager here");
+        assertEq(alice.code.length, 0, "the holder must be a plain account on this fork");
         assertEq(nfpm.WETH9(), WETH, "the venue's WETH is not the chain's");
         (, int24 tick) = pool.slot0();
         (address t0, address t1) = WETH < usdc ? (WETH, usdc) : (usdc, WETH);
@@ -176,21 +182,22 @@ contract MigrateForkTest is Test {
         IERC20(WETH).approve(address(nfpm), type(uint256).max);
         IERC20(usdc).approve(address(nfpm), type(uint256).max);
         uint128 liquidity;
-        (tokenId, liquidity,,) = IV3Mint(address(nfpm)).mint(
-            IV3Mint.MintParams(
-                t0,
-                t1,
-                fee,
-                (tick / spacing - 60) * spacing,
-                (tick / spacing + 60) * spacing,
-                t0 == WETH ? 2 ether : 6000e6,
-                t0 == WETH ? 6000e6 : 2 ether,
-                0,
-                0,
-                alice,
-                block.timestamp + 300
-            )
-        );
+        (tokenId, liquidity,,) = IV3Mint(address(nfpm))
+            .mint(
+                IV3Mint.MintParams(
+                    t0,
+                    t1,
+                    fee,
+                    (tick / spacing - 60) * spacing,
+                    (tick / spacing + 60) * spacing,
+                    t0 == WETH ? 2 ether : 6000e6,
+                    t0 == WETH ? 6000e6 : 2 ether,
+                    0,
+                    0,
+                    alice,
+                    block.timestamp + 300
+                )
+            );
         vm.stopPrank();
         assertGt(liquidity, 0, "the venue minted no liquidity");
         assertEq(nfpm.ownerOf(tokenId), alice);
@@ -198,14 +205,19 @@ contract MigrateForkTest is Test {
 
     /// @dev The move's own record against the chain: shares, what the pool took, what came back, nothing left.
     function _assertMoved(IV3PositionManager nfpm, uint256 tokenId, uint256 ethBefore, uint256 usdcBefore) internal {
+        uint256 wethKept = wethAfterMint;
         uint256[5] memory r; // shares, used0, used1, back0, back1
+        address to;
         Vm.Log[] memory logs = vm.getRecordedLogs();
         for (uint256 i; i < logs.length; i++) {
             if (logs[i].emitter == address(migrate) && logs[i].topics[0] == Access0x1Migrate.Migrated.selector) {
-                (, r[0], r[1], r[2], r[3], r[4]) =
+                (to, r[0], r[1], r[2], r[3], r[4]) =
                     abi.decode(logs[i].data, (address, uint256, uint256, uint256, uint256, uint256));
             }
         }
+        assertEq(to, alice, "the shares and the dust went to someone else");
+        emit log_named_uint("alice ETH now", alice.balance);
+        emit log_named_uint("migrate ETH now", address(migrate).balance);
         uint256 sid = uint256(PoolId.unwrap(key.toId()));
         assertGt(r[0], 0, "no shares");
         assertEq(hook.balanceOf(alice, sid), r[0] - hook.MIN_SHARES(), "alice's shares (the first deposit locks 1,000)");
@@ -213,7 +225,7 @@ contract MigrateForkTest is Test {
         assertGt(r[2], 0, "no USDC went into the pool");
         assertEq(alice.balance - ethBefore, r[3], "the ETH dust did not come back as ETH");
         assertEq(IERC20(usdc).balanceOf(alice) - usdcBefore, r[4], "the USDC dust did not come back");
-        assertEq(IERC20(WETH).balanceOf(alice), 0, "alice has WETH left outside the position");
+        assertEq(IERC20(WETH).balanceOf(alice), wethKept, "the move touched the WETH the mint left with alice");
         assertEq(IERC20(WETH).balanceOf(address(migrate)), 0, "WETH stayed in the migrator");
         assertEq(address(migrate).balance, 0, "ETH stayed in the migrator");
         assertEq(IERC20(usdc).balanceOf(address(migrate)), 0, "USDC stayed in the migrator");

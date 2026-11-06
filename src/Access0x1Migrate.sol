@@ -102,7 +102,7 @@ contract Access0x1Migrate is IERC721Receiver {
         (a0, a1) =
             pm.collect(IV3PositionManager.CollectParams(tokenId, address(this), type(uint128).max, type(uint128).max));
         pm.burn(tokenId);
-        _matchPair(pm, key, t0, t1, a0, a1);
+        if (_matchPair(pm, key, t0, t1, a0, a1)) (a0, a1) = (a1, a0); // WETH was v3's token1: the pool holds ETH first
     }
 
     /// @dev The most shares the two amounts buy, to `to`; the dust of each token follows them.
@@ -136,21 +136,22 @@ contract Access0x1Migrate is IERC721Receiver {
     /// @dev The pool's pair must be the position's pair; WETH on the v3 side becomes native ETH on the pool's side.
     function _matchPair(IV3PositionManager pm, PoolKey memory key, address t0, address t1, uint256 a0, uint256 a1)
         internal
+        returns (bool swapped)
     {
         address c0 = Currency.unwrap(key.currency0);
         address c1 = Currency.unwrap(key.currency1);
-        if (c0 == t0 && c1 == t1) return;
+        if (c0 == t0 && c1 == t1) return false;
         // A v3 pair sorts WETH by address; ETH (address zero) is always the pool's currency0. So WETH/x in v3 becomes
         // ETH/x in the pool when x is the other token, whichever side WETH sat on.
         address weth = pm.WETH9();
         if (c0 == address(0)) {
             if (t0 == weth && c1 == t1) {
                 IWETH9(weth).withdraw(a0);
-                return;
+                return false;
             }
             if (t1 == weth && c1 == t0) {
                 IWETH9(weth).withdraw(a1);
-                return;
+                return true;
             }
         }
         revert PairMismatch(t0, t1);

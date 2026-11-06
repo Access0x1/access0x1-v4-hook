@@ -833,6 +833,32 @@ forge script script/DeployWorldHumanRegistry.s.sol --sig 'run(uint64,string)' <r
   --rpc-url <chain> --broadcast --account deployer --verify --verifier sourcify
 ```
 
+## The way in, the way back, and the share as an ERC-20
+
+Three immutable contracts around the hook, none needed for an exit (withdraw is always on the hook), none with a role:
+
+| Contract | What it does | Proof |
+|---|---|---|
+| `src/Access0x1Deposits.sol` | One signature in. An ERC-20 comes by a standing Permit2 allowance (set once by a signature carried in the first deposit) or a plain approval (a contract, or a wallet batch); native ETH is the call's value. `depositThrough` pays with any token Uniswap swaps, through Access0x1's own swap executor (the contract ClickReserv and Colmado pay through), the outputs checked here against what the shares cost; `depositAny` does the same on named v4 pools. The cost is exact to the wei after a checkpoint (`lens.cost`). Nothing stays in the contract. | `test/Access0x1Deposits.t.sol`: 10 tests, the fuzz at 10,000 runs; a first deposit is two signatures, a second is one, native ETH is one |
+| `src/Access0x1Migrate.sol` | Liquidity comes back to Uniswap. A Uniswap v3, PancakeSwap v3 or SushiSwap v3 position NFT (one position-manager ABI) is moved into a curated pool in one `safeTransferFrom`: principal and fees out, WETH to ETH where the pool holds ETH, the most shares the amounts buy (`lens.sharesFor`), the dust back, the NFT burned; `minShares` and a deadline protect the holder. | `test/Access0x1Migrate.t.sol`: 7 tests, the fuzz at 10,000 runs; `test/fork/Migrate.fork.t.sol`: a real position minted on PancakeSwap v3 (Base) and on Uniswap v3 (Unichain), moved on a fork of each chain |
+| `src/Access0x1Share.sol` | One pool's shares as an ERC-20, one for one with the hook's ERC-6909 shares, for CCIP cross-chain tokens, wallets and lending. A rebalance never changes a balance. | `test/Access0x1Share.t.sol`: 4 tests |
+
+The lens gained `cost(shares)` (what a deposit takes, to the wei, right after a checkpoint), `sharesFor(amount0, amount1)`
+(the most shares two amounts buy, exact by search) and `record(curator, ids)` (a curator's record across its pools, the
+sum of the hook's own counters). The Ledger clear-signing descriptor of the range intent is `erc7730/eip712-Access0x1V4Hook.json`
+(lint clean with Ledger's `erc7730` tool), so a hardware wallet shows the pool, the range and the deadline, not hex.
+
+The public record is a subgraph (`subgraph/`, The Graph, both hooks on Unichain Sepolia from block 67,078,281; `graph build`
+green, 5 matchstick tests; the deploy is the owner's Studio key), and the capstone app is `app/` (Next.js, viem and the
+injected wallet only; the four screens: pool, curators, money, sign; `npm run build` green).
+
+## Hookathon fork statement
+
+This repository is the UHI11 Hookathon entry. The entry's window starts at the tag `hookathon-start` (to be set on
+2026-11-16) and ends at the submitted commit, which the submission names. Reused code, with its source commit, is
+listed here when the tag is set; nothing is reused from another entry. Part of the code is written inside the window,
+shown by the history between the two commits.
+
 ## Licence
 
 All rights reserved (`UNLICENSED`).
