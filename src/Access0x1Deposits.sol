@@ -25,7 +25,7 @@ import {Access0x1V4Lens} from "./Access0x1V4Lens.sol";
 ///         (EIP-5792 / EIP-7702), buys the shares and hands them to `to`. It also pays with any token Uniswap swaps:
 ///         the input token is swapped on the v4 pools the caller names for exactly what the shares cost, then deposited.
 ///         Nothing stays here: every leftover goes back to the payer in the same call.
-/// @dev Why a separate contract: the hook is 12 bytes under the size limit, and the hook's own path must stay the plain
+/// @dev Why a separate contract: the hook is 15 bytes under the size limit, and the hook's own path must stay the plain
 ///      one every integrator can read. This contract is immutable, holds no state and no role, and is not needed for
 ///      an exit: withdraw is always on the hook. A pool gated by a credential refuses this contract, as it refuses any
 ///      address without the credential: such pools take direct deposits. The plug-in of a pool hears the deposit as this
