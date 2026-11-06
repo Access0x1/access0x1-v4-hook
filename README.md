@@ -879,7 +879,7 @@ Three immutable contracts around the hook, none needed for an exit (withdraw is 
 
 The lens gained `cost(shares)` (what a deposit takes, to the wei, right after a checkpoint), `sharesFor(amount0, amount1)`
 (the most shares two amounts buy, exact by search) and `record(curator, ids)` (a curator's record across its pools, the
-sum of the hook's own counters). The Ledger clear-signing descriptor of the range intent is `erc7730/eip712-Access0x1V4Hook.json`
+sum of the hook's own counters). The lens live on Unichain Sepolia (its address is in `deployments/1301.json`) was deployed before these three: its code has `state` and `holdings` but not `cost`, `sharesFor` or `record`, so the app reads only what it has, and a lens with them comes with the next kit. The Ledger clear-signing descriptor of the range intent is `erc7730/eip712-Access0x1V4Hook.json`
 (lint clean with Ledger's `erc7730` tool), so a hardware wallet shows the pool, the range and the deadline, not hex.
 
 The public record is a subgraph (`subgraph/`, The Graph, both hooks on Unichain Sepolia from block 67,078,281; `graph build`
