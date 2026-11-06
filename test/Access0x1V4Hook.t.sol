@@ -255,6 +255,19 @@ contract Access0x1V4HookTest is HookTestBase {
         }
     }
 
+    /// @dev The four pools' ids in increasing order, as the record takes them.
+    function _increasing(PoolKey[4] memory ks) internal pure returns (PoolId[] memory ids) {
+        ids = new PoolId[](4);
+        for (uint256 i; i < 4; i++) {
+            ids[i] = ks[i].toId();
+        }
+        for (uint256 i = 1; i < 4; i++) {
+            for (uint256 j = i; j > 0 && PoolId.unwrap(ids[j - 1]) > PoolId.unwrap(ids[j]); j--) {
+                (ids[j - 1], ids[j]) = (ids[j], ids[j - 1]);
+            }
+        }
+    }
+
     // ── permissions ↔ address ────────────────────────────────────────────────────────────────
 
     function test_permissions_matchAddress() public view {
@@ -1835,6 +1848,115 @@ contract Access0x1V4HookTest is HookTestBase {
     }
 
     // ── the lens: what a plug-in, a front end or a judge reads, checked against what the hook does ──────────────────
+
+    /// @notice The curator's record is the sum of its own pools' moves, as the hook's public log tells them: every move
+    ///         once, the signed ones apart, another curator's pool never; and over its pools holding money at a live
+    ///         price, how many and their value/hold ratios, added up from the lens's own per-pool read.
+    function testFuzz_recordEqualsSumOfMoves(uint256 seed) public {
+        (address other, uint256 otherKey) = makeAddrAndKey("another curator");
+        PoolKey[4] memory ks = [key, _key(500), _key(10_000), _key(100)];
+        _open(ks[1], _rules(curator), _bounds(address(strategy), address(0)));
+        _open(ks[2], _rules(curator), _bounds(address(strategy), address(0)));
+        _open(ks[3], _rules(other), _bounds(address(strategy), address(0)));
+        for (uint256 p; p < 4; p++) {
+            _deposit(ks[p], alice, 1e21);
+        }
+
+        vm.recordLogs();
+        for (uint256 r; r < 8; r++) {
+            uint256 h = uint256(keccak256(abi.encode(seed, r)));
+            // Chainlink anywhere in +-1800 on the 60 grid; the first round always away from where the pools opened.
+            // forge-lint: disable-next-line(unsafe-typecast)
+            int24 t = r == 0 ? int24(-1500) : int24(int256(h % 61)) * 60 - 1800;
+            ref.setTick(t);
+            _nextBlock();
+            for (uint256 p; p < 4; p++) {
+                // The first round moves every pool by the rule, the second by intent, then either, by the seed.
+                if (r == 1 || (r > 1 && (h >> (16 + p)) & 1 == 1)) {
+                    PoolId pid = ks[p].toId();
+                    uint256 deadline = block.timestamp + 1 hours;
+                    bytes memory sig =
+                        _sign(p == 3 ? otherKey : curatorKey, pid, t - 1200, t + 1260, lens.nonce(hook, pid), deadline);
+                    hook.execute(ks[p], t - 1200, t + 1260, deadline, sig);
+                } else {
+                    // A trade towards Chainlink's price, as an arbitrageur makes it; its beforeSwap re-centres by rule.
+                    (uint160 sqrtNow,,,) = manager.getSlot0(ks[p].toId());
+                    uint160 target = TickMath.getSqrtPriceAtTick(t);
+                    if (sqrtNow == target) target = TickMath.getSqrtPriceAtTick(t + 60);
+                    _swap(ks[p], sqrtNow > target, 1e15 + (h >> 128) % 1e18, target);
+                }
+            }
+        }
+
+        uint256[4] memory moved;
+        uint256[4] memory signed;
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter != address(hook) || logs[i].topics.length < 2) continue;
+            if (logs[i].topics[0] != Access0x1V4Hook.Moved.selector) continue;
+            (,, bool byIntent) = abi.decode(logs[i].data, (int24, int24, bool));
+            for (uint256 p; p < 4; p++) {
+                if (logs[i].topics[1] != PoolId.unwrap(ks[p].toId())) continue;
+                moved[p]++;
+                if (byIntent) signed[p]++;
+            }
+        }
+
+        PoolId[] memory ids = _increasing(ks);
+        Access0x1V4Lens.Record memory mine = lens.record(hook, curator, ids);
+        Access0x1V4Lens.Record memory theirs = lens.record(hook, other, ids);
+        assertEq(mine.pools, 3, "the curator's pools");
+        assertEq(mine.moves, moved[0] + moved[1] + moved[2], "the record is not the sum of the curator's moves");
+        assertEq(mine.intentMoves, signed[0] + signed[1] + signed[2], "the signed moves are not the sum");
+        assertEq(theirs.pools, 1, "another curator's pools");
+        assertEq(theirs.moves, moved[3], "another curator's record is not its own pool's moves");
+        assertEq(theirs.intentMoves, signed[3], "another curator's signed moves");
+        assertGt(mine.intentMoves, 0, "no signed move: the test proves nothing about them");
+        assertGt(mine.moves, mine.intentMoves, "no rule move: the test proves nothing about them");
+
+        uint256 sum;
+        uint256 above;
+        for (uint256 p; p < 3; p++) {
+            uint256 x = lens.ratio(hook, ks[p].toId());
+            sum += x;
+            if (x > 1e18) above++;
+        }
+        assertEq(mine.priced, 3, "pools holding money at a live price");
+        assertEq(mine.ratioSum, sum, "the ratios do not add up");
+        assertEq(mine.aboveHold, above, "the pools above holding");
+    }
+
+    /// @notice The record takes each pool once, in order, and only for a real curator: a list out of order or naming a
+    ///         pool twice is refused (one pool would count twice), and so is the zero address (every pool the hook never
+    ///         opened has no curator, so it would count pools that are nobody's). An empty pool counts as the
+    ///         curator's, with no ratio to judge until money is in it; without a live price nothing is judged.
+    function test_record_refusesARepeatOrNoCurator() public {
+        PoolKey memory k = _key(500);
+        _open(k, _rules(curator), _bounds(address(strategy), address(0)));
+        _deposit(key, alice, 1e21);
+        PoolId[] memory ids = new PoolId[](2);
+        (ids[0], ids[1]) = (id, id);
+        vm.expectRevert(Access0x1V4Lens.NotIncreasing.selector);
+        lens.record(hook, curator, ids);
+        (ids[0], ids[1]) = PoolId.unwrap(id) < PoolId.unwrap(k.toId()) ? (k.toId(), id) : (id, k.toId());
+        vm.expectRevert(Access0x1V4Lens.NotIncreasing.selector);
+        lens.record(hook, curator, ids);
+        (ids[0], ids[1]) = (ids[1], ids[0]);
+        vm.expectRevert(Access0x1V4Lens.NoCurator.selector);
+        lens.record(hook, address(0), ids);
+
+        Access0x1V4Lens.Record memory r = lens.record(hook, curator, ids);
+        assertEq(r.pools, 2, "in order, both pools are the curator's");
+        assertEq(r.priced, 1, "the empty pool was judged");
+        assertEq(r.ratioSum, lens.ratio(hook, id), "the ratio is not the one pool's");
+        assertEq(lens.record(hook, makeAddr("nobody"), ids).pools, 0, "a stranger has a record");
+
+        vm.warp(block.timestamp + 2 hours);
+        ref.set(TickMath.getSqrtPriceAtTick(0), block.timestamp - 1 hours - 1);
+        r = lens.record(hook, curator, ids);
+        assertEq(r.pools, 2, "a stale price hid the pools");
+        assertEq(r.priced, 0, "a stale price was judged");
+    }
 
     /// @notice holdings() is what the holders take out: after the fees are collected, the only LP's whole exit is its
     ///         share of holdings(), to the wei the PoolManager rounds down.

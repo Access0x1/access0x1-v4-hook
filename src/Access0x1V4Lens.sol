@@ -198,6 +198,48 @@ contract Access0x1V4Lens {
         return FullMath.mulDiv(CuratorMath.value(a0, a1, sqrtP), CuratorMath.ONE, hold);
     }
 
+    /// @notice A curator's record over its pools, every field unit-free so pools of different pairs add up.
+    struct Record {
+        uint256 pools; // the curator's own pools among those named
+        uint256 moves; // range moves in them, by rule and by the curator's signed intent
+        uint256 intentMoves; // of which by intent
+        uint256 priced; // of the pools, those holding money with a live Chainlink price now (the base of the two below)
+        uint256 aboveHold; // of those, the pools whose value is above what holding would be worth now
+        uint256 ratioSum; // the sum of their value/hold ratios (1e18 = holding); the average is ratioSum / priced
+    }
+
+    error NotIncreasing();
+    error NoCurator();
+
+    /// @notice What: `curator`'s record over the pools named: the sum of each pool's own counters, kept by the hook on
+    ///         every move. A pool another curator runs (or no pool at all) adds nothing; each pool counts once, because
+    ///         the ids must be strictly increasing. The complete list of a curator's pools is the hook's PoolOpened log
+    ///         with the curator as its second topic.
+    /// @dev Why a read and not a counter in the hook: the hook already writes every move's counters into the pool's
+    ///      first slot (no extra write on the swap path), and has 12 bytes to spare. Summing at read time costs a move
+    ///      nothing. Fees stay per pool (`state`): each is in its own pool's token1.
+    function record(Access0x1V4Hook hook, address curator, PoolId[] calldata ids) external view returns (Record memory r) {
+        if (curator == address(0)) revert NoCurator();
+        uint256 last;
+        for (uint256 i; i < ids.length; i++) {
+            uint256 k = uint256(PoolId.unwrap(ids[i]));
+            if (i > 0 && k <= last) revert NotIncreasing();
+            last = k;
+            if (rules(hook, ids[i]).curator != curator) continue;
+            Access0x1V4Hook.State memory s = state(hook, ids[i]);
+            r.pools++;
+            r.moves += s.moves;
+            r.intentMoves += s.intentMoves;
+            (bool live,,) = price(hook, ids[i]);
+            if (!live) continue;
+            uint256 x = ratio(hook, ids[i]);
+            if (x == 0) continue; // nothing in it yet: no record to judge
+            r.priced++;
+            r.ratioSum += x;
+            if (x > CuratorMath.ONE) r.aboveHold++;
+        }
+    }
+
     /// @notice What: the pool's value in token1 at the live Chainlink price and the capacity it may grow to now.
     function valueAndCap(Access0x1V4Hook hook, PoolId id) external view returns (uint256 v, uint256 cap) {
         Access0x1V4Hook.Rules memory r = rules(hook, id);

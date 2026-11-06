@@ -57,11 +57,16 @@ delegates"); a SELFDESTRUCT in a linked library broke it ("library: it can SELFD
 | A pool with no plug-in never reaches the plug-in library; an address with no code is refused | `test_plugin_noneNeverReachesTheLibrary`, `test_plugin_mustBeAContract` |
 | The lens reads what the hook does: holdings are what holders take out, volatility is the 1/8 average, a fresh deposit never reads as a gain, a stale price is refused | `test_lens_holdingsAreWhatTheHoldersTakeOut`, `test_lens_volatilityIsTheEighthAverage`, `test_lens_valuesOnlyOnALivePrice`, `test_lens_noRegistryIsNeverCloseOnly` |
 | A migration into a pool with no shares yet is refused whole | `test_migrateIntoAnEmptyPoolIsRefused` |
+| The curator's record (`lens.record`) is the sum of its own pools' moves as the hook's `Moved` log tells them, signed moves apart, another curator's pool never counted; its ratios add up from the lens's per-pool read; a list out of order or naming a pool twice, or the zero curator, is refused; an empty pool is not judged, nor any pool without a live price | `testFuzz_recordEqualsSumOfMoves` (four pools, two curators, eight rounds of Chainlink moves, rule and signed moves by the seed), `test_record_refusesARepeatOrNoCurator` |
 | All six properties hold with a plug-in attached that flips between listening, reverting, burning its gas and answering 180,000 bytes | the invariant suite (`MoodyPlugin`, `pluginMood`) |
 | Born whole: the price source prices every token of its list from its first block, and refuses a list of unequal lengths, a repeated token or a bad feed; the strategy registry lists what it is given, with nothing queued, and refuses a zero strategy | `test_bornWithItsTokens`, `test_bornRefusesABadList`, `test_registry_bornWithItsList`, `test_registry_bornRefusesZero` |
 
 Sabotaged 2026-11-05: the price source's constructor adding nothing from its list, and the same without its length
 check; the registry's constructor listing nothing, and taking a zero strategy. Each named test went red.
+
+Sabotaged 2026-11-05 (the record): signed moves not added (0 != 12), the order not checked (a repeat was taken), another
+curator's pools counted (4 != 3, and a stranger had a record of 2), an empty pool judged (2 != 1). Each named test went
+red.
 
 ## The two order books, under the fuzzer
 
@@ -108,6 +113,5 @@ mainnet); a probe that never warms failed the control (63,478 both ways).
 
 ## Not yet built, so not yet proven
 
-- The curator's record equals the sum of its moves (the record is not built).
 - Shadow fees equal L x the change in fee growth inside the range (shadow mode is not built).
 - A fork test against Arrakis's live contracts (open: how to reach a private vault on a fork).
