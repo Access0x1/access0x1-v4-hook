@@ -96,8 +96,8 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 Nothing needs configuring. There is no `.env` file and no environment variable, and nothing asks for a key.
 
 ```bash
-./run.sh container test   # 294 tests, inside a container with no network (safest way to run code you did not write)
-./run.sh test             # the same 294 tests on the host
+./run.sh container test   # 371 tests, inside a container with no network (safest way to run code you did not write)
+./run.sh test             # the same 371 tests on the host
 ./run.sh fork             # 19 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil            # a plain chain: v4 from its official bytecode, scripts 00 to 04, then a cast call read-back
 ./run.sh demo             # a fork: the whole life of a pool, printed step by step
@@ -120,8 +120,8 @@ does not carry, let `beforeSwap` read the pool's tick, or remove a bound from `a
   current, a Safe as owner, a fork rehearsal of the exact commit within the hour, a pushed version tag and a typed
   phrase; every mainnet signature is the owner's.
 - **`ffi = false`.** No test may run a shell command. Read what a dependency's tests execute before running them.
-- **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,561 bytes in either mode
-  against the 24,576-byte limit, 15 to spare, so measure with `forge build --sizes` after any change. New behaviour goes
+- **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,533 bytes in either mode
+  against the 24,576-byte limit, 43 to spare, so measure with `forge build --sizes` after any change. New behaviour goes
   into a linked library, never into the hook.
 - **Fuzz it.** Every new path that moves money gets a fuzz test over amounts or ticks.
 - **Numbers in docs are measured, never estimated.** Each one names the command that produced it.
