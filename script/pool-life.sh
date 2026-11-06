@@ -11,6 +11,7 @@
 #   script/pool-life.sh <chain> <sender> <hook> send [ks]  signs from the Foundry keystore [ks] (default `deployer`), in a
 #                                                          real terminal, after you type SEND; refuses unless this exact
 #                                                          commit, with a clean tree, passed a rehearsal in the last hour
+#                                                          and [ks] is a keystore on this machine (`cast wallet list`)
 #   script/pool-life.sh <chain> <sender> <hook> read       the pool's record and the sender's holdings, from the chain
 #
 # <hook> is `routed` (0x28C0: 01 03, then 07 place, cross, take, then 05) or `cow` (0x2888: 01 03, then 06 wait, cross,
@@ -51,6 +52,16 @@ unset key
 [[ "$SENDER" =~ ^0x[0-9a-fA-F]{40}$ ]] || { echo "STOP: <sender> must be an address" >&2; exit 2; }
 ACCOUNT=${5:-deployer}
 [[ "$ACCOUNT" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "STOP: keystore name must be letters, digits, . _ -" >&2; exit 2; }
+# A keystore name that is not in the Foundry keystore folder fails only at the first signature, after SEND is typed
+# (2026-11-06: the default `deployer` does not exist on the owner's Mac; nothing was signed). send refuses it first and
+# names the keystores that do exist. `cast wallet list` prints one "<name> (Local)" line per keystore.
+keystore_here() {
+  local names; names=$(cast wallet list 2>/dev/null | awk '{print $1}') || names=""
+  grep -Fxq -- "$ACCOUNT" <<<"$names" && return 0
+  echo "STOP: no Foundry keystore named $ACCOUNT. The keystores here: $(tr '\n' ' ' <<<"$names")" >&2
+  echo "      name one as the last argument, for example: send <keystore>" >&2
+  return 1
+}
 [ -f "deployments/$CHAIN.json" ] || { echo "STOP: no deployment record for chain $CHAIN; deploy first" >&2; exit 1; }
 
 # A step is <script>:<function>:<argument>; forge files its record under the function's name (open-latest.json).
@@ -144,6 +155,7 @@ case "$MODE" in
     echo "REHEARSAL PASS for $(commit | cut -c1-7): send is open for one hour" ;;
 
   send)
+    keystore_here || exit 1
     on_chain "$RPC"
     [ -t 0 ] || { echo "STOP: run this in a real terminal (the keystore asks for its password)" >&2; exit 1; }
     [ -z "$(git status --porcelain -- . ':!deployments')" ] || { echo "STOP: the working tree is not clean; commit, then rehearse again" >&2; exit 1; }

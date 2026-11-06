@@ -12,7 +12,8 @@
 #   script/deploy.sh <chain> <sender> send [ks]  signs from the Foundry keystore [ks] (default `deployer`), in a real terminal
 #                                                only, when the commit, a clean tree, the sender and its nonce all match a
 #                                                rehearsal of the last hour and check passes again; then reads back,
-#                                                compares every address with the rehearsal's, and verifies
+#                                                compares every address with the rehearsal's, and verifies; it first
+#                                                refuses a [ks] that `cast wallet list` does not show
 #   script/deploy.sh <chain> <sender> read       cast calls against the chain: code, permission bits of both hooks (routed
 #                                                0x28C0, CoW 0x2888), PoolManager, the price source's owner, sequencer and
 #                                                every feed of the list, the registry; ends in PASS or DIFFERENT
@@ -61,6 +62,16 @@ esac
 
 ACCOUNT=${4:-deployer}
 [[ "$ACCOUNT" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "STOP: keystore name must be letters, digits, . _ -" >&2; exit 2; }
+# A keystore name that is not in the Foundry keystore folder fails only at the first signature, after SEND is typed
+# (2026-11-06: the default `deployer` does not exist on the owner's Mac; nothing was signed). send refuses it first and
+# names the keystores that do exist. `cast wallet list` prints one "<name> (Local)" line per keystore.
+keystore_here() {
+  local names; names=$(cast wallet list 2>/dev/null | awk '{print $1}') || names=""
+  grep -Fxq -- "$ACCOUNT" <<<"$names" && return 0
+  echo "STOP: no Foundry keystore named $ACCOUNT. The keystores here: $(tr '\n' ' ' <<<"$names")" >&2
+  echo "      name one as the last argument, for example: send <keystore>" >&2
+  return 1
+}
 SCRIPT=script/00_DeployHook.s.sol
 MULT=200   # forge's gas estimate × 2: testnets price contract creation above forge's own EVM (tx-handoff, 2026-10-06)
 REC=broadcast/00_DeployHook.s.sol/$CHAIN
@@ -412,6 +423,7 @@ case "$MODE" in
     fi
     ;;
   send)
+    keystore_here || exit 1
     [ -t 0 ] || { echo "STOP: run this in a real terminal"; exit 1; }
     on_chain "$RPC"
     [ ! -f "deployments/$CHAIN.json" ] || { echo "STOP: deployments/$CHAIN.json exists: already deployed? Run read"; exit 1; }
