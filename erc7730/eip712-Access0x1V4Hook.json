@@ -1,0 +1,54 @@
+{
+  "$schema": "https://eips.ethereum.org/assets/eip-7730/erc7730-v1.schema.json",
+  "context": {
+    "eip712": {
+      "domain": { "name": "Access0x1V4Hook", "version": "1" },
+      "deployments": [
+        { "chainId": 1301, "address": "0xFD1600C94658C1cBe3DDba293aafbb01b2A8E8C0" },
+        { "chainId": 1301, "address": "0x5b6960Fa2DCfAbB8ff0692C02Bc0642e8A0da888" }
+      ],
+      "schemas": [
+        {
+          "primaryType": "RangeIntent",
+          "types": {
+            "EIP712Domain": [
+              { "name": "name", "type": "string" },
+              { "name": "version", "type": "string" },
+              { "name": "chainId", "type": "uint256" },
+              { "name": "verifyingContract", "type": "address" }
+            ],
+            "RangeIntent": [
+              { "name": "poolId", "type": "bytes32" },
+              { "name": "tickLower", "type": "int24" },
+              { "name": "tickUpper", "type": "int24" },
+              { "name": "nonce", "type": "uint256" },
+              { "name": "deadline", "type": "uint256" }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "metadata": {
+    "owner": "Access0x1",
+    "info": {
+      "legalName": "Access0x1",
+      "url": "https://access0x1.click"
+    }
+  },
+  "display": {
+    "formats": {
+      "RangeIntent": {
+        "intent": "Set a pool's curated range",
+        "fields": [
+          { "path": "poolId", "label": "Pool", "format": "raw" },
+          { "path": "tickLower", "label": "Range lower tick", "format": "raw" },
+          { "path": "tickUpper", "label": "Range upper tick", "format": "raw" },
+          { "path": "nonce", "label": "Intent number", "format": "raw" },
+          { "path": "deadline", "label": "Valid until", "format": "date", "params": { "encoding": "timestamp" } }
+        ],
+        "required": ["poolId", "tickLower", "tickUpper", "deadline"]
+      }
+    }
+  }
+}

@@ -72,6 +72,7 @@ depth = 50
 # Keyless public endpoints only; a keyed endpoint is given on the command line, never written here.
 [rpc_endpoints]
 unichain         = "https://mainnet.unichain.org"
+base             = "https://mainnet.base.org"
 unichain-sepolia = "https://sepolia.unichain.org"
 base-sepolia     = "https://sepolia.base.org"
 sepolia          = "https://ethereum-sepolia-rpc.publicnode.com"
