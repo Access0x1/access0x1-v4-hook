@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Access0x1Deposits} from "src/Access0x1Deposits.sol";
+import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
+import {StrangerPeripheryDepositsBase} from "./utils/StrangerPeriphery.sol";
+
+// FINDING PERIPHERY-DEP-3 (Low, S3). Not compiled (.txt). To run: copy to test/, rename to .t.sol, forge test.
+// This test FAILS on the tree at 0623cf8: one wei of ETH sent to the contract makes a native-pool deposit by a contract
+// that cannot receive ETH revert, because `_refund` sends the whole ETH balance (the donation too) to the caller.
+
+/// @dev A smart account that can pay ETH but has no way to receive it.
+contract StrangerPeripheryNoReceive {
+    function go(Access0x1Deposits d, Access0x1V4Hook h, PoolKey calldata k, uint256 shares, uint256 eth, address token1)
+        external
+    {
+        IERC20(token1).approve(address(d), type(uint256).max);
+        Access0x1Deposits.Funds memory f; // pay by plain approval
+        d.deposit{value: eth}(h, k, shares, eth, 1e22, address(this), f);
+    }
+
+    function fund() external payable {}
+}
+
+contract StrangerPeripheryDepositsFindingThree is StrangerPeripheryDepositsBase {
+    using PoolIdLibrary for PoolKey;
+
+    function setUp() public {
+        _depositsSetUp();
+    }
+
+    /// @notice A stranger's wei makes every contract caller that cannot receive ETH revert on a native pool, even when
+    ///         it sent exactly the cost (nothing to refund of its own).
+    function test_finding_aDonatedWeiBlocksAContractThatCannotReceiveEth() public {
+        vm.deal(alice, 1e25);
+        vm.startPrank(alice);
+        _token(currency1).approve(address(deposits), type(uint256).max);
+        deposits.deposit{value: 1e22}(hook, keyN, 1e21, 1e22, 1e22, alice, _approval());
+        vm.stopPrank();
+        StrangerPeripheryNoReceive w = new StrangerPeripheryNoReceive();
+        _token(currency1).mint(address(w), 1e23);
+        hook.checkpoint(keyN);
+        (uint256 c0,) = lens.cost(hook, keyN.toId(), 1e20);
+        w.fund{value: 2 * c0}();
+        // Control: with nothing donated, the exact-cost deposit works.
+        w.go(deposits, hook, keyN, 1e20, c0, address(_token(currency1)));
+        // The stranger sends one wei.
+        vm.deal(mallory, 1);
+        vm.prank(mallory);
+        (bool ok,) = address(deposits).call{value: 1}("");
+        assertTrue(ok);
+        // The same call, by the same contract, must still work: it is owed no refund.
+        (uint256 d0,) = lens.cost(hook, keyN.toId(), 1e20);
+        w.go(deposits, hook, keyN, 1e20, d0, address(_token(currency1)));
+    }
+}
