@@ -12,6 +12,8 @@ import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
 import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
 import {Position} from "@uniswap/v4-core/src/libraries/Position.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -558,6 +560,45 @@ contract StrangerBooksRoutedMoreTest is StrangerBooksRoutedBase {
         vm.stopPrank();
         assertEq(lens.limitHeld(hook, currency0) + lens.limitHeld(hook, currency1), 0, "the book holds a remainder");
         _booksBalance();
+    }
+
+    /// @notice A stranger with all the funds it wants fills the four buckets that meet at the fund's own upper tick, two
+    ///         asks and two bids, each to its cap: they take at most half of that tick, an LP still deposits, and swaps
+    ///         still go through. No order takes a tick the fund needs.
+    function test_stranger_S3_aStrangerFillingEveryBucketAtTheFundsEdgeLeavesTheFundItsRoom() public {
+        int24 u = lens.state(hook, id).upper;
+        uint256 cap = Access0x1Limits.maxBucketLiquidity(S);
+        assertLe(4 * cap, Pool.tickSpacingToMaxLiquidityPerTick(S) / 2, "four full buckets take more than half a tick");
+        MockERC20(Currency.unwrap(currency0)).mint(mallory, 1e33);
+        MockERC20(Currency.unwrap(currency1)).mint(mallory, 1e33);
+        // Small asks nearer the price, so the swap below fills those and leaves the full asks past the price.
+        for (int24 l = u - 5 * S; l < u - S; l += S) {
+            _put(mallory, l, true, 1e17);
+        }
+        _put(mallory, u - S, true, _amountFor(true, u - S, cap));
+        _put(mallory, u, true, _amountFor(true, u, cap));
+        _swap(key, false, 1e34, _sqrt(u + 2 * S));
+        _put(mallory, u - S, false, _amountFor(false, u - S, cap));
+        _put(mallory, u, false, _amountFor(false, u, cap));
+        (uint128 gross,) = manager.getTickLiquidity(id, u);
+        assertLe(
+            gross - lens.liquidity(hook, id), Pool.tickSpacingToMaxLiquidityPerTick(S) / 2, "orders hold over half"
+        );
+        uint128 before = lens.liquidity(hook, id);
+        vm.prank(lp);
+        hook.deposit(key, LIQ, type(uint256).max, type(uint256).max);
+        assertGt(lens.liquidity(hook, id), before, "the LP's deposit did not land");
+        _swap(key, true, 1e34, _sqrt(u - 7 * S));
+        _booksBalance();
+    }
+
+    function _amountFor(bool asks, int24 lower, uint256 liquidity) internal pure returns (uint256) {
+        uint160 a = TickMath.getSqrtPriceAtTick(lower);
+        uint160 b = TickMath.getSqrtPriceAtTick(lower + S);
+        // A bucket's cap is below 2^128.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint128 l = uint128(liquidity);
+        return asks ? SqrtPriceMath.getAmount0Delta(a, b, l, false) : SqrtPriceMath.getAmount1Delta(a, b, l, false);
     }
 
     /// @notice A fill that fails (here: the PoolManager refuses the removal) leaves the swap whole and every order
