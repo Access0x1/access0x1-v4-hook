@@ -13,7 +13,7 @@ no_match_path = "test/fork/**"
 solc_version = "0.8.38"
 evm_version  = "cancun"       # v4 needs transient storage (EIP-1153)
 via_ir       = false
-# On with runs 20: the hook is 24,508 bytes of runtime in either mode against the 24,576-byte limit (EIP-170).
+# On with runs 20: the hook is 24,564 bytes of runtime in either mode against the 24,576-byte limit (EIP-170).
 optimizer      = true
 optimizer_runs = 20
 

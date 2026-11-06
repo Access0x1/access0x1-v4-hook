@@ -286,7 +286,7 @@ contract PoolHandler is Test {
 }
 
 /// @notice Properties of Access0x1V4Hook that hold after any sequence of deposits, withdrawals, swaps, blocks,
-///         checkpoints and signed ranges. Run here on the routed mode (0x2880); Access0x1V4HookCoWInvariantTest runs
+///         checkpoints and signed ranges. Run here on the routed mode (0x28C0); Access0x1V4HookCoWInvariantTest runs
 ///         every one of them again on the CoW mode (0x2888), with orders waiting, matched and leaving in between.
 contract Access0x1V4HookInvariantTest is HookTestBase {
     using PoolIdLibrary for PoolKey;
@@ -358,7 +358,7 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
     }
 
     function _flags() internal pure returns (uint160) {
-        return _cowMode() ? 0x2888 : 0x2880;
+        return _cowMode() ? 0x2888 : 0x28C0;
     }
 
     function _newHandler(uint256 curatorKey) internal virtual returns (PoolHandler) {
@@ -392,13 +392,19 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
         assertEq(hook.balanceOf(address(hook), sid), lens.state(hook, id).unvested, "unvested != hook's own shares");
     }
 
-    /// @notice The hook's claims on the PoolManager are exactly the idle tokens in the state plus what waiting orders
-    ///         hold (nothing, in the routed mode), and the hook holds no loose ERC-20 balance.
+    /// @notice The hook's claims on the PoolManager are exactly the idle tokens in the state plus what the mode's own
+    ///         orders hold (the routed mode's limit book, the CoW mode's waiting orders; never the other mode's), and the
+    ///         hook holds no loose ERC-20 balance.
     function invariant_claimsMatchIdle() public view {
         Access0x1V4Hook.State memory s = lens.state(hook, id);
-        uint256 held0 = lens.held(hook, currency0);
-        uint256 held1 = lens.held(hook, currency1);
-        if (!_cowMode()) assertEq(held0 + held1, 0, "the routed mode holds orders");
+        uint256 cow0 = lens.held(hook, currency0);
+        uint256 cow1 = lens.held(hook, currency1);
+        uint256 limit0 = lens.limitHeld(hook, currency0);
+        uint256 limit1 = lens.limitHeld(hook, currency1);
+        if (_cowMode()) assertEq(limit0 + limit1, 0, "the CoW mode holds limit orders");
+        else assertEq(cow0 + cow1, 0, "the routed mode holds CoW orders");
+        uint256 held0 = cow0 + limit0;
+        uint256 held1 = cow1 + limit1;
         assertEq(manager.balanceOf(address(hook), currency0.toId()), s.idle0 + held0, "claims0 != idle0 + held0");
         assertEq(manager.balanceOf(address(hook), currency1.toId()), s.idle1 + held1, "claims1 != idle1 + held1");
         assertEq(MockERC20(Currency.unwrap(currency0)).balanceOf(address(hook)), 0, "loose token0");

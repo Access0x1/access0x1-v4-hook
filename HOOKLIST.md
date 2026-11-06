@@ -4,7 +4,7 @@ Two filings, both made by the owner after the Unichain mainnet send, from `deplo
 filed by a script. Read 2026-11-05 from github.com/Uniswap/hooklist.
 
 1. **The hooklist** ("Submit a Hook" issue, github.com/Uniswap/hooklist/issues/new/choose), once per hook: the routed
-   hook (`hook`, an address ending `2880`) and the CoW hook (`cowHook`, ending `2888`). The issue opens a review that
+   hook (`hook`, whose address's low 14 bits are `0x28C0`) and the CoW hook (`cowHook`, `0x2888`). The issue opens a review that
    reads the flag bits from the address and the verified source from the Etherscan V2 API (chain 130). A hook whose
    source Etherscan does not hold is labelled `unverified` and stops: run `script/deploy.sh unichain … verify` first
    and see every contract verified on Etherscan, not Sourcify alone.
@@ -19,7 +19,7 @@ filed by a script. Read 2026-11-05 from github.com/Uniswap/hooklist.
 | Chain | Unichain (130) | Unichain (130) |
 | Hook address | `hook` in `deployments/130.json` | `cowHook` in `deployments/130.json` |
 | Name | Access0x1V4Hook (routed) | Access0x1V4Hook (CoW) |
-| Description | Curated liquidity: many LPs hold ERC-6909 shares of one range the hook owns, re-centred on Chainlink's price within hard bounds; a curator Safe steers it by signed intents; an LP's exit is never blocked. | The same, plus coincidence of wants: a swap may wait (96 bytes of hook data) and a later swap the other way is filled from it at the pool's price for half the LP fee, donated to the range. A swap with no hook data trades as usual. |
+| Description | Curated liquidity: many LPs hold ERC-6909 shares of one range the hook owns, re-centred on Chainlink's price within hard bounds; a curator Safe steers it by signed intents; an LP's exit is never blocked. One-tick limit orders wait in the pool as liquidity and are filled in afterSwap once the price has passed them; no swap carries hook data or meets a returned delta. | The same, plus coincidence of wants: a swap may wait (96 bytes of hook data) and a later swap the other way is filled from it at the pool's price for half the LP fee, donated to the range. A swap with no hook data trades as usual. |
 | Deployer | the sender of `deploy.sh send` (`0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73`) | the same |
 | Audit URL | none (optional) | none (optional) |
 
@@ -30,13 +30,13 @@ The review classifies five properties. Our reading of each, so a wrong label can
 | Property | Routed | CoW | Why (source at the deployed commit) |
 |---|---|---|---|
 | `dynamicFee` | false | false | `beforeInitialize` refuses a dynamic-fee key (`DynamicFeeNotSupported`, `src/Access0x1V4Hook.sol`); `beforeSwap` returns fee override 0 |
-| `upgradeable` | false | false | No proxy, no owner, no setter for code. The four libraries (Compass, Intents, CoW, Plugins) are linked at compile time and run by DELEGATECALL; the review's own rule counts that as not upgradeable |
+| `upgradeable` | false | false | No proxy, no owner, no setter for code. The five libraries (Compass, Intents, CoW, Limits, Plugins) are linked at compile time and run by DELEGATECALL; the review's own rule counts that as not upgradeable |
 | `requiresCustomSwapData` | false | false | Empty hook data swaps normally on both. In CoW mode a wait is asked for by exactly 96 bytes; any other length is an ordinary swap (`Access0x1CoW.onSwap`, `WAIT_DATA_LENGTH`) |
-| `vanillaSwap` | false | false | At the first swap of a block `beforeSwap` may re-centre the hook's range on Chainlink's price (a self-call in try/catch, so the swap never fails because of it). In CoW mode it also matches waiting orders and returns a delta |
+| `vanillaSwap` | false | false | At the first swap of a block `beforeSwap` may re-centre the hook's range on Chainlink's price (a self-call in try/catch, so the swap never fails because of it). In the routed mode `afterSwap` fills the limit orders the swap's price has passed, by a self-call with a fixed 1,500,000 gas (`Access0x1Limits.FILL_GAS`): a fill that fails leaves the swap whole (`FillSkipped`), and a swap that crosses orders with too little gas left for that call reverts `FillOutOfGas`. In CoW mode `beforeSwap` also matches waiting orders and returns a delta |
 | `swapAccess` | none | none | Anyone may swap. The credential gate in `beforeAddLiquidity` applies to outside liquidity only, never to swaps |
 
-The 14 flag bits: routed `0x2880` (beforeInitialize, beforeAddLiquidity, beforeSwap); CoW `0x2888` (the same plus
-beforeSwapReturnDelta). `deploy.sh read` checks both against `getHookPermissions()`.
+The 14 flag bits: routed `0x28C0` (beforeInitialize, beforeAddLiquidity, beforeSwap, afterSwap); CoW `0x2888`
+(beforeInitialize, beforeAddLiquidity, beforeSwap, beforeSwapReturnDelta). `deploy.sh read` checks both against `getHookPermissions()`.
 
 ## After the listing: the route check
 

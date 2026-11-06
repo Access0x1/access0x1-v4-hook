@@ -14,6 +14,10 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {Access0x1Limits} from "src/Access0x1Limits.sol";
+import {IAccess0x1Book} from "src/interfaces/IAccess0x1Book.sol";
 
 /// @notice What each hot path costs: `forge test --mc GasTest` writes `snapshots/GasTest.json` (run the whole suite: a
 ///         run of one test rewrites the file with that test alone). Each number is the gas of one call, measured cold as
@@ -26,7 +30,7 @@ contract GasTest is HookTestBase {
     uint256 internal constant FUNDS = 1e30;
     uint256 internal constant LIQ = 1e21;
 
-    Access0x1V4Hook internal hook; // routed, 0x2880
+    Access0x1V4Hook internal hook; // routed, 0x28C0
     Access0x1V4Hook internal cow; // CoW mode, 0x2888
     Access0x1V4Lens internal lens;
     MockReference internal ref;
@@ -45,7 +49,7 @@ contract GasTest is HookTestBase {
         ref = new MockReference();
         lens = new Access0x1V4Lens();
         strategy = new VolatilityStrategy(600, 2);
-        hook = _hookAt(0x2880, 1, false);
+        hook = _hookAt(0x28C0, 1, false);
         cow = _hookAt(0x2888, 2, true);
         key = _keyOn(hook, FEE);
         cowKey = _keyOn(cow, FEE);
@@ -274,5 +278,122 @@ contract GasTest is HookTestBase {
         _nextBlock();
         _swapAs(bob, cowKey, true, 1e17, "");
         vm.snapshotGasLastFrame("CoW: a swap, nothing waiting");
+    }
+
+    // ── limit orders on the routed hook ──────────────────────────────────────────────────────
+
+    function _book() internal view returns (IAccess0x1Book) {
+        return IAccess0x1Book(address(hook));
+    }
+
+    /// @dev A live fund, the price moved off tick 0 so [60, 120) lies wholly above it, and a new block.
+    function _ordersReady() internal {
+        _deposit(key, alice, LIQ);
+        _swapAs(bob, key, false, 1e16, "");
+        _nextBlock();
+    }
+
+    function _askAs(address who, int24 lower, uint256 amount) internal {
+        vm.prank(who);
+        _book().place(key, lower, true, amount);
+    }
+
+    /// @dev A swap up to exactly the price at `tick`.
+    function _swapUpTo(int24 tick) internal {
+        vm.prank(bob);
+        swapRouter.swap(
+            key,
+            SwapParams({
+                zeroForOne: false, amountSpecified: -1e24, sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(tick)
+            }),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
+    }
+
+    function test_gas_limitPlaceFirst() public {
+        _ordersReady();
+        _askAs(alice, 60, 1e18);
+        vm.snapshotGasLastFrame("limit: place, first order in its bucket");
+        assertEq(lens.limitSides(hook, key.toId()).asks, 1, "not placed");
+    }
+
+    function test_gas_limitPlaceJoin() public {
+        _ordersReady();
+        _askAs(alice, 60, 1e18);
+        _askAs(bob, 60, 1e18);
+        vm.snapshotGasLastFrame("limit: place, joins its bucket's open epoch");
+        assertGt(lens.limitSize(hook, key.toId(), true, 60, 0, bob), 0, "not placed");
+    }
+
+    /// @dev One order more than its bucket may hold: it fills three buckets to their cap and goes into a fourth.
+    function test_gas_limitPlaceFourBuckets() public {
+        _ordersReady();
+        uint256 cap = Access0x1Limits.maxBucketLiquidity(TICK_SPACING);
+        uint256 amount;
+        for (int24 l = 60; l <= 240; l += 60) {
+            amount += SqrtPriceMath.getAmount0Delta(
+                TickMath.getSqrtPriceAtTick(l), TickMath.getSqrtPriceAtTick(l + 60), uint128(cap * 7 / 8), false
+            );
+        }
+        MockERC20(Currency.unwrap(currency0)).mint(alice, amount);
+        _askAs(alice, 60, amount);
+        vm.snapshotGasLastFrame("limit: place, one order over four buckets");
+        assertEq(lens.limitSides(hook, key.toId()).asks, 4, "not over four buckets");
+    }
+
+    function test_gas_limitCancelLastOut() public {
+        _ordersReady();
+        _askAs(alice, 60, 1e18);
+        _nextBlock();
+        vm.prank(alice);
+        _book().cancel(key, 60, true);
+        vm.snapshotGasLastFrame("limit: cancel, the last order out");
+        assertEq(lens.limitSides(hook, key.toId()).asks, 0, "not cancelled");
+    }
+
+    function test_gas_limitCancelOthersStay() public {
+        _ordersReady();
+        _askAs(alice, 60, 1e18);
+        _askAs(bob, 60, 1e18);
+        _nextBlock();
+        vm.prank(alice);
+        _book().cancel(key, 60, true);
+        vm.snapshotGasLastFrame("limit: cancel, others stay");
+        assertEq(lens.limitSize(hook, key.toId(), true, 60, 0, alice), 0, "not cancelled");
+    }
+
+    /// @dev The first swap of a block, past one order: the fill runs in afterSwap.
+    function test_gas_limitSwapFillsOne() public {
+        _ordersReady();
+        _askAs(alice, 60, 1e18);
+        _nextBlock();
+        _swapUpTo(180);
+        vm.snapshotGasLastFrame("limit: swap that fills one bucket");
+        assertEq(lens.limitSides(hook, key.toId()).asks, 0, "not filled");
+    }
+
+    /// @dev The same past four orders in four buckets: the most one swap fills.
+    function test_gas_limitSwapFillsFour() public {
+        _ordersReady();
+        for (int24 l = 60; l <= 240; l += 60) {
+            _askAs(alice, l, 1e18);
+        }
+        _nextBlock();
+        _swapUpTo(360);
+        vm.snapshotGasLastFrame("limit: swap that fills four buckets");
+        assertEq(lens.limitSides(hook, key.toId()).asks, 0, "not filled");
+    }
+
+    function test_gas_limitTake() public {
+        _ordersReady();
+        _askAs(alice, 60, 1e18);
+        _nextBlock();
+        _swapUpTo(180);
+        _nextBlock();
+        vm.prank(alice);
+        _book().take(key, 60, true, 0);
+        vm.snapshotGasLastFrame("limit: take a filled order");
+        assertEq(lens.limitHeld(hook, currency1), 0, "not taken");
     }
 }

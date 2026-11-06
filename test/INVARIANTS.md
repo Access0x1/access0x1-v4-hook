@@ -42,6 +42,39 @@ went red; the sabotage is named in the commit that added it.
 Sabotaged 2026-11-05: the price source's constructor adding nothing from its list, and the same without its length
 check; the registry's constructor listing nothing, and taking a zero strategy. Each named test went red.
 
+## The two order books, under the fuzzer
+
+Each mode's campaign runs the six properties above again, on a hook of that mode, with a handler that also uses its
+orders. In both, `invariant_claimsMatchIdle` says the hook's PoolManager claims in a currency are the pools' idle amounts
+plus what the orders hold, and the other mode's book holds nothing.
+
+**CoW mode** (`test/Access0x1V4Hook.cow.invariant.t.sol`: swaps that wait, owners taking orders back, anyone closing
+them, every plain swap possibly matched):
+
+| Property | Test |
+|---|---|
+| A valid wait and an owner's withdrawal never revert; a close reverts only `BelowLimit` at the limit's edge, with nothing moved | `invariant_waitsAndOrderExitsNeverFail` |
+| Every match and every closing sale pays the maker at least its limit, to the unit | `invariant_everyFillHonoursItsLimit` |
+| Every owner leaving is paid exactly what the book owed | `invariant_ownersArePaidWhatTheyAreOwed` |
+| What the orders hold covers every open order's unsold part and proceeds | `invariant_heldCoversWhatIsOwed` |
+| From any state reached, every owner takes every order back at once, paid exactly, and then nothing is held | `invariant_everyOwnerCanLeaveNow` |
+
+**Routed mode, limit orders** (`test/Access0x1V4Hook.limits.invariant.t.sol`: orders from dust to four and a half
+buckets' caps, cancels while open, takes once filled, swaps of 1 to 12 spacings):
+
+| Property | Test |
+|---|---|
+| No place (other than one refused `TooSmall` or `TooLarge`), cancel or take reverts, and no fill that had its full gas fails | `invariant_orderCallsNeverFail` |
+| Every fill happens only once the price has passed its whole bucket, at no worse than the bucket's own price | `invariant_everyFillIsPastItsBucket_AtNoWorseThanItsPrice` |
+| Every owner leaving is paid exactly what the book owed; every cancel and take moves exactly what its event says | `invariant_ownersArePaidWhatTheyAreOwed` |
+| Each bucket's position is exactly its open epoch's liquidity, its bitmap bit set exactly when it holds any, each side's counts and bounds right | `invariant_bucketsAreExactlyTheirOpenEpochs` |
+| What the hook holds for orders is exactly what the filled epochs keep | `invariant_heldIsExactlyWhatTheEpochsKeep` |
+| From any state reached, every owner takes every order back at once, paid exactly, and then nothing is held | `invariant_everyOwnerCanLeaveNow` |
+| No bucket's open epoch holds more than its cap (an eighth of a tick's most liquidity), so the fund always has half of every tick | `invariant_noBucketHoldsMoreThanItsCap` |
+
+Sabotaged 2026-11-05: a bucket's room doubled broke `invariant_noBucketHoldsMoreThanItsCap`; a fill that leaves the
+bucket's bitmap bit set broke `invariant_bucketsAreExactlyTheirOpenEpochs` and `invariant_orderCallsNeverFail`.
+
 ## On forks (`./run.sh fork`)
 
 | Property | Test |

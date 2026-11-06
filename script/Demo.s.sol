@@ -15,6 +15,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
+import {IAccess0x1Book} from "src/interfaces/IAccess0x1Book.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
@@ -284,7 +285,7 @@ contract Demo is BaseScript {
         uint256 b0 = t0.balanceOf(trader);
         uint256 b1 = t1.balanceOf(trader);
         vm.broadcast(traderKey);
-        hook.order(key, orderId, false);
+        IAccess0x1Book(address(hook)).order(key, orderId, false);
         console.log("3e the trader takes the order back");
         console.log("  got token0    ", t0.balanceOf(trader) - b0);
         console.log("  got token1    ", t1.balanceOf(trader) - b1);
@@ -316,8 +317,8 @@ contract Demo is BaseScript {
 
     /// @dev anvil mines each sent transaction in its own block; the simulation steps one block to match.
     function _nextBlock() internal {
-        vm.roll(block.number + 1);
-        vm.warp(block.timestamp + story.blockSeconds);
+        vm.roll(vm.getBlockNumber() + 1);
+        vm.warp(vm.getBlockTimestamp() + story.blockSeconds);
     }
 
     /// @dev An amount read from config.toml (at most type(uint128).max) as a swap's exact-input amount.

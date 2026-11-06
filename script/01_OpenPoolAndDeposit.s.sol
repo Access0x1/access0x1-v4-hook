@@ -22,7 +22,7 @@ import {DemoFeed} from "./base/DemoFeed.sol";
 ///      WETH), or two other symbols through `--sig 'openPair(string,string)' LINK USDC`, registered by the deploy, and
 ///      the deposit is a tenth of the sender's balance of each (ETH less a gas reserve, sent with the call). On anvil, which has no Chainlink feeds of its own, it makes two test tokens priced by stand-in feeds at
 ///      $2,000 each. The pair, and the hook it was opened on, are written to the deployment record for 02, 03, 04 and 05.
-///      The pool opens on the routed hook (0x2880); `--sig 'open(bool)' true`, or `openPair(string,string,bool)` with
+///      The pool opens on the routed hook (0x28C0); `--sig 'open(bool)' true`, or `openPair(string,string,bool)` with
 ///      true, opens it on the CoW hook (0x2888) instead, where swaps may wait and are matched against each other.
 contract OpenPoolAndDepositScript is BaseScript {
     using PoolIdLibrary for PoolKey;
@@ -83,7 +83,7 @@ contract OpenPoolAndDepositScript is BaseScript {
             vm.broadcast();
             hook.openPool(key, rules, bounds);
             console.log("opened pool   ", vm.toString(PoolId.unwrap(key.toId())));
-            console.log("on hook       ", d.poolHook, cow ? "CoW mode, 0x2888" : "routed, 0x2880");
+            console.log("on hook       ", d.poolHook, cow ? "CoW mode, 0x2888" : "routed, 0x28C0");
         }
 
         uint256 a0 = _part(_spendable(d.token0, msg.sender), _kit().depositBps);

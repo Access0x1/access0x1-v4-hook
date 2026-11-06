@@ -14,6 +14,7 @@ import {Access0x1V4Hook} from "./Access0x1V4Hook.sol";
 import {Access0x1Compass} from "./Access0x1Compass.sol";
 import {Access0x1Intents} from "./Access0x1Intents.sol";
 import {Access0x1CoW} from "./Access0x1CoW.sol";
+import {Access0x1Limits} from "./Access0x1Limits.sol";
 import {IStrategyRegistry} from "./IStrategy.sol";
 import {ExactRead} from "./ExactRead.sol";
 
@@ -227,7 +228,7 @@ contract Access0x1V4Lens {
     uint256 internal constant LAST_ORDER_ID = 3;
     uint256 internal constant HELD = 6;
 
-    /// @notice What: whether this hook was deployed in CoW mode (address flags 0x2888).
+    /// @notice What: whether this hook was deployed in CoW mode (address flags 0x2888); false in the routed mode (0x28C0).
     function cow(Access0x1V4Hook hook) external view returns (bool) {
         return hook.getHookPermissions().beforeSwapReturnDelta;
     }
@@ -306,6 +307,117 @@ contract Access0x1V4Lens {
         Access0x1CoW.Epoch memory e = epoch(hook, o.poolId, o.sellsCurrency0, o.tick, o.epoch);
         unsold = uint256(e.remaining) * o.deposit / e.input;
         proceeds = uint256(e.output) * o.deposit / e.input;
+    }
+
+    // ── routed mode: the limit orders, from Access0x1Limits's book at its ERC-7201 slot ─────────
+
+    /// @dev The Book's fields, in order, from Access0x1Limits.BOOK: sides, open, epochs, sizes, live, held.
+    uint256 internal constant LIMIT_SIDES = 0;
+    uint256 internal constant LIMIT_OPEN = 1;
+    uint256 internal constant LIMIT_EPOCHS = 2;
+    uint256 internal constant LIMIT_SIZES = 3;
+    uint256 internal constant LIMIT_LIVE = 4;
+    uint256 internal constant LIMIT_HELD = 5;
+
+    /// @notice What: a pool's two sides of limit orders: how many buckets hold asks (selling currency0, above the price)
+    ///         and bids (selling currency1, below it), and the bounds the fill walks from.
+    function limitSides(Access0x1V4Hook hook, PoolId id) public view returns (Access0x1Limits.Side memory s) {
+        uint256 p = uint256(_word(hook, keccak256(abi.encode(PoolId.unwrap(id), _limitField(LIMIT_SIDES)))));
+        // forge-lint: disable-start(unsafe-typecast)
+        s.asks = uint32(p);
+        s.bids = uint32(p >> 32);
+        s.askFloor = int24(uint24(p >> 64));
+        s.bidTop = int24(uint24(p >> 88));
+        // forge-lint: disable-end(unsafe-typecast)
+    }
+
+    /// @notice What: the epoch a new order in this bucket joins now. Every epoch below it has been filled; `used` is
+    ///         false for a bucket no order was ever placed in.
+    function limitOpenEpoch(Access0x1V4Hook hook, PoolId id, bool zeroForOne, int24 tickLower)
+        public
+        view
+        returns (uint64 index, bool used)
+    {
+        bytes32 b = Access0x1Limits.bucketKey(id, zeroForOne, tickLower);
+        uint256 stored = uint256(_word(hook, keccak256(abi.encode(b, _limitField(LIMIT_OPEN)))));
+        used = stored != 0;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        if (used) index = uint64(stored - 1);
+    }
+
+    /// @notice What: one epoch of a bucket. Open: the liquidity its orders hold in the pool, and the fees it kept.
+    ///         Filled: the liquidity still owed a share, and what is left to share: `out` in the currency the orders
+    ///         buy, `back` in the one they sell.
+    function limitEpoch(Access0x1V4Hook hook, PoolId id, bool zeroForOne, int24 tickLower, uint64 index)
+        public
+        view
+        returns (Access0x1Limits.Epoch memory e)
+    {
+        bytes32 ek = Access0x1Limits.epochKey(Access0x1Limits.bucketKey(id, zeroForOne, tickLower), index);
+        bytes32[] memory w = hook.extsload(_run(keccak256(abi.encode(ek, _limitField(LIMIT_EPOCHS))), 2));
+        // forge-lint: disable-start(unsafe-typecast)
+        e.liquidity = uint128(uint256(w[0]));
+        e.out = uint128(uint256(w[0]) >> 128);
+        e.back = uint128(uint256(w[1]));
+        // forge-lint: disable-end(unsafe-typecast)
+    }
+
+    /// @notice What: an owner's order in one epoch of a bucket, as liquidity (zero: none, or it has left).
+    function limitSize(Access0x1V4Hook hook, PoolId id, bool zeroForOne, int24 tickLower, uint64 index, address owner)
+        public
+        view
+        returns (uint128)
+    {
+        bytes32 ek = Access0x1Limits.epochKey(Access0x1Limits.bucketKey(id, zeroForOne, tickLower), index);
+        bytes32 sk = Access0x1Limits.sizeKey(ek, owner);
+        return uint128(uint256(_word(hook, keccak256(abi.encode(sk, _limitField(LIMIT_SIZES))))));
+    }
+
+    /// @notice What: whether the bucket holds orders waiting to fill (its bit in the side's bitmap).
+    function limitLive(Access0x1V4Hook hook, PoolId id, bool zeroForOne, int24 tickLower, int24 tickSpacing)
+        public
+        view
+        returns (bool)
+    {
+        int24 compressed = tickLower / tickSpacing;
+        if (tickLower < 0 && tickLower % tickSpacing != 0) compressed--;
+        // The bitmap's word and bit, as TickBitmap.position computes them.
+        // forge-lint: disable-start(unsafe-typecast)
+        int16 wordPos = int16(compressed >> 8);
+        uint8 bitPos = uint8(uint24(compressed) & 0xff);
+        // forge-lint: disable-end(unsafe-typecast)
+        bytes32 inPool = keccak256(abi.encode(PoolId.unwrap(id), _limitField(LIMIT_LIVE)));
+        bytes32 inSide = keccak256(abi.encode(zeroForOne, inPool));
+        uint256 word = uint256(_word(hook, keccak256(abi.encode(wordPos, inSide))));
+        return (word >> bitPos) & 1 == 1;
+    }
+
+    /// @notice What: the PoolManager claims the hook holds for limit orders in `currency`, across all its pools: the
+    ///         fees open epochs kept and what filled epochs are owed. The hook's claims in a currency are always its
+    ///         pools' idle amounts plus this (and, in CoW mode, `held`).
+    function limitHeld(Access0x1V4Hook hook, Currency currency) public view returns (uint256) {
+        return uint256(_word(hook, keccak256(abi.encode(Currency.unwrap(currency), _limitField(LIMIT_HELD)))));
+    }
+
+    /// @notice What: what `take` pays `owner` now for its order in a filled epoch, in each currency: its share of what
+    ///         the epoch has left, rounded down, or all of it for the last order. Nothing for an epoch still open.
+    function limitOwed(Access0x1V4Hook hook, PoolId id, bool zeroForOne, int24 tickLower, uint64 index, address owner)
+        external
+        view
+        returns (uint256 amount0, uint256 amount1)
+    {
+        (uint64 open,) = limitOpenEpoch(hook, id, zeroForOne, tickLower);
+        if (index >= open) return (0, 0);
+        uint128 size = limitSize(hook, id, zeroForOne, tickLower, index, owner);
+        if (size == 0) return (0, 0);
+        Access0x1Limits.Epoch memory e = limitEpoch(hook, id, zeroForOne, tickLower, index);
+        uint256 out = FullMath.mulDiv(e.out, size, e.liquidity);
+        uint256 back = FullMath.mulDiv(e.back, size, e.liquidity);
+        (amount0, amount1) = zeroForOne ? (back, out) : (out, back);
+    }
+
+    function _limitField(uint256 n) internal pure returns (bytes32) {
+        return bytes32(uint256(Access0x1Limits.BOOK) + n);
     }
 
     function _field(uint256 n) internal pure returns (bytes32) {

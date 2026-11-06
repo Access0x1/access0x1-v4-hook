@@ -14,7 +14,7 @@
 #                                                rehearsal of the last hour and check passes again; then reads back,
 #                                                compares every address with the rehearsal's, and verifies
 #   script/deploy.sh <chain> <sender> read       cast calls against the chain: code, permission bits of both hooks (routed
-#                                                0x2880, CoW 0x2888), PoolManager, the price source's owner, sequencer and
+#                                                0x28C0, CoW 0x2888), PoolManager, the price source's owner, sequencer and
 #                                                every feed of the list, the registry; ends in PASS or DIFFERENT
 #   script/deploy.sh <chain> <sender> verify     every contract the deploy created, verified on Sourcify and on Etherscan
 #                                                (where Etherscan lists the chain) from the commit the record names, then
@@ -33,7 +33,7 @@
 # The price source is born pricing the chain's list and the registry born listing the strategy, both the owner's from
 # the first block; then 01 to 05 run the pool's life, each with the same --account (script/pool-life.sh on a testnet).
 # The deploy makes the hook twice, one per mode, sharing the price source, registry, lens, strategy and the libraries:
-# `hook` (routed, 0x2880) and `cowHook` (CoW, 0x2888) in the record. The rehearsal runs the pool's life on each.
+# `hook` (routed, 0x28C0) and `cowHook` (CoW, 0x2888) in the record. The rehearsal runs the pool's life on each.
 # Nothing else is read from the environment, and no key appears in a file or a command line.
 set -euo pipefail
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -167,7 +167,7 @@ read_back() {
   for c in hook pm lens price strategy; do
     [ "$(cast code "${!c}" --rpc-url "$rpc")" != 0x ] && echo "  ok   code at $c ${!c}" || { echo "  FAIL no code at $c ${!c}"; ok=0; }
   done
-  check "permission bits of $hook" "$(printf '%x' $(( 0x${hook: -4} & 0x3fff )))" 2880
+  check "permission bits of $hook" "$(printf '%x' $(( 0x${hook: -4} & 0x3fff )))" 28c0
   [ -z "$(cfg_address pool_manager)" ] || check "the PoolManager is config.toml's" "$(sum "$pm")" "$(sum "$(cfg_address pool_manager)")"
   check "hook.poolManager()" "$(cast call "$hook" 'poolManager()(address)' --rpc-url "$rpc")" "$(sum "$pm")"
   check "hook.referencePrice()" "$(cast call "$hook" 'referencePrice()(address)' --rpc-url "$rpc")" "$(sum "$price")"

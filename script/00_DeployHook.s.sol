@@ -19,9 +19,9 @@ import {BaseScript} from "./base/BaseScript.sol";
 
 /// @title DeployHookScript
 /// @notice Deploys Access0x1V4Hook twice, once in each mode, each at a mined address whose low 14 bits are exactly its
-///         permissions: routed (0x2880), the fund alone, which any router reaches; and CoW (0x2888), where a swap may
-///         also wait and is matched against swaps the other way (beforeSwapReturnDelta, so on Uniswap's own routing only
-///         once allowlisted). Both share one Chainlink price source, one strategy registry, one read helper and one
+///         permissions: routed (0x28C0), the fund and one-tick limit orders filled in afterSwap, which any router
+///         reaches; and CoW (0x2888), where a swap may also wait and is matched against swaps the other way
+///         (beforeSwapReturnDelta, so on Uniswap's own routing only once allowlisted). Both share one Chainlink price source, one strategy registry, one read helper and one
 ///         volatility strategy, and the three linked libraries forge deploys once. All of it is recorded in
 ///         deployments/<chainId>.json for the scripts that follow.
 /// @dev The PoolManager and the swap router are the chain's official ones (config.toml). On a plain anvil node,
@@ -34,11 +34,13 @@ contract DeployHookScript is BaseScript {
     /// @dev The deterministic CREATE2 deployer present on every public chain and on anvil: salt (32 bytes) then initcode.
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
 
-    /// @dev The routed mode, 0x2880.
-    uint160 internal constant FLAGS =
+    /// @dev What both modes declare, 0x2880: beforeInitialize, beforeAddLiquidity, beforeSwap.
+    uint160 internal constant SHARED =
         Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG;
-    /// @dev The CoW mode, 0x2888: the routed permissions and the one that lets beforeSwap return a delta.
-    uint160 internal constant COW_FLAGS = FLAGS | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG;
+    /// @dev The routed mode, 0x28C0: the shared permissions and afterSwap, which fills the one-tick limit orders.
+    uint160 internal constant FLAGS = SHARED | Hooks.AFTER_SWAP_FLAG;
+    /// @dev The CoW mode, 0x2888: the shared permissions and the one that lets beforeSwap return a delta.
+    uint160 internal constant COW_FLAGS = SHARED | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG;
 
     function run()
         external
@@ -143,7 +145,7 @@ contract DeployHookScript is BaseScript {
         uint160 want = cow ? COW_FLAGS : FLAGS;
         require(uint160(where) & Hooks.ALL_HOOK_MASK == want, "address does not carry the permissions");
         Hooks.Permissions memory p = hook.getHookPermissions();
-        require(p.beforeSwapReturnDelta == cow, "the hook declares the other mode");
+        require(p.beforeSwapReturnDelta == cow && p.afterSwap == !cow, "the hook declares the other mode");
         require(address(hook.poolManager()) == d.poolManager, "hook is bound to another PoolManager");
         require(address(hook.referencePrice()) == d.price, "hook reads another price source");
     }

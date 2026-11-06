@@ -11,9 +11,10 @@ range the hook owns. The range is re-centred on **Chainlink's price only**, insi
 curator may move it with an EIP-712 signed range, inside the same bounds. The curator is paid a performance fee that
 vests and is clawed back, and no setting, strategy, registry or price can stop a withdrawal.
 
-One source deploys in two modes, fixed in the constructor: **routed** (0x2880), where every swap trades with the pool
-alone, and **CoW** (0x2888), where a swap may wait and later swaps the other way are filled from it first, at the
-pool's own price for half its fee, donated to the range (`Access0x1CoW`). The deploy makes both.
+One source deploys in two modes, fixed in the constructor: **routed** (0x28C0), where every swap trades with the pool
+alone and one-tick limit orders wait in the pool as liquidity, filled in `afterSwap` once the price has passed them
+(`Access0x1Limits`), and **CoW** (0x2888), where a swap may wait and later swaps the other way are filled from it
+first, at the pool's own price for half its fee, donated to the range (`Access0x1CoW`). The deploy makes both.
 
 ## Rules that must never break
 
@@ -23,11 +24,13 @@ If a change breaks one of these, it is wrong, whatever else it improves.
    `test_swapsNeverMoveTheRange` pushes the pool to its limits and the range must not move.
 2. **Exits are never blocked.** The hook declares no remove-liquidity callback. The routed mode has no returns-delta
    bit; CoW mode's one, `beforeSwapReturnDelta`, acts on swaps only. `invariant_everyoneCanExitNow` and
-   `invariant_swapsAndExitsNeverFail` hold after every random call, in both modes, and in CoW mode
-   `invariant_everyOwnerCanLeaveNow` holds for every waiting order too.
-3. **The address is the permissions.** The low 14 bits of the hook's address are exactly `0x2880` in the routed mode
-   (beforeInitialize, beforeAddLiquidity, beforeSwap) and `0x2888` in CoW mode (the same plus beforeSwapReturnDelta),
-   and the hook has exactly those three callbacks. `test_Address_MatchesDeclaredPermissions` and
+   `invariant_swapsAndExitsNeverFail` hold after every random call, in both modes, and `invariant_everyOwnerCanLeaveNow`
+   holds for every order too, waiting (CoW) or limit (routed). No order may take a tick the fund needs: a bucket holds
+   at most an eighth of a tick's most liquidity (`invariant_noBucketHoldsMoreThanItsCap`).
+3. **The address is the permissions.** The low 14 bits of the hook's address are exactly `0x28C0` in the routed mode
+   (beforeInitialize, beforeAddLiquidity, beforeSwap, afterSwap) and `0x2888` in CoW mode (the first three plus
+   beforeSwapReturnDelta), and the hook has exactly those callbacks (afterSwap through the fallback).
+   `test_Address_MatchesDeclaredPermissions` (in both mode suites), `test_RevertWhen_TheRoutedBuildSitsAtAnyOtherMask` and
    `test_RevertWhen_AModeIsPlacedAtTheOtherModesAddress_OrAnyOtherMask` cover both modes,
    `test_fork_addressCarriesExactlyThePermissions` checks it on a real chain, and `deploy.sh read` checks both hooks
    again with `cast call`.
@@ -60,11 +63,13 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 
 | File | What to read it for |
 |---|---|
-| `src/Access0x1V4Hook.sol` | All state, the three callbacks, `openPool`, `deposit` / `withdraw` / `migrate` / `order`, `unlockCallback` (settle and take), the mode |
+| `src/Access0x1V4Hook.sol` | All state, the callbacks, `openPool`, `deposit` / `withdraw` / `migrate`, `unlockCallback` (settle and take), the mode, and the fallback that hands the order calls (`IAccess0x1Book`) and the routed mode's `afterSwap` to the mode's library |
 | `src/Access0x1Compass.sol` | Linked library: the Chainlink price and its age, the rule's range, the bounds check |
 | `src/Access0x1Intents.sol` | Linked library: the curator's EIP-712 signed ranges (plain key, EIP-7702 delegated key, ERC-1271 Safe) |
 | `src/Access0x1Plugins.sol` | Linked library: the one capped call that tells a pool's plug-in what providers did |
 | `src/Access0x1CoW.sol` | Linked library, CoW mode only: waiting orders in buckets of epochs, matching on the pool's curve, closing and withdrawing, in its own ERC-7201 slot |
+| `src/Access0x1Limits.sol` | Linked library, routed mode only: one-tick limit orders in buckets of epochs (after Cyfrin's LimitOrder), filled in `afterSwap` with a fixed `FILL_GAS`, bucket caps and spill over up to four buckets, cancel and take, in its own ERC-7201 slot |
+| `src/interfaces/IAccess0x1Book.sol` | The order calls on the hook's address: `order` (CoW), `place` / `cancel` / `take` (routed) |
 | `src/IAccess0x1Plugin.sol` | What another builder implements to build on a pool without writing a v4 hook |
 | `src/examples/ProviderPoints.sol` | A plug-in to copy: points per share per second, trusting only the hook and its `balanceOf` |
 | `src/ChainlinkReferencePrice.sol` | One feed per token, every pair priced, ETH-routed tokens, sequencer check on rollups |
@@ -114,8 +119,9 @@ does not carry, let `beforeSwap` read the pool's tick, or remove a bound from `a
   current, a Safe as owner, a fork rehearsal of the exact commit within the hour, a pushed version tag and a typed
   phrase; every mainnet signature is the owner's.
 - **`ffi = false`.** No test may run a shell command. Read what a dependency's tests execute before running them.
-- **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,508 bytes in either mode
-  against the 24,576-byte limit, 68 to spare, so measure with `forge build --sizes` after any change.
+- **solc 0.8.38, `via_ir = false`, optimizer 20 runs, no metadata hash.** The hook is 24,564 bytes in either mode
+  against the 24,576-byte limit, 12 to spare, so measure with `forge build --sizes` after any change. New behaviour goes
+  into a linked library, never into the hook.
 - **Fuzz it.** Every new path that moves money gets a fuzz test over amounts or ticks.
 - **Numbers in docs are measured, never estimated.** Each one names the command that produced it.
 

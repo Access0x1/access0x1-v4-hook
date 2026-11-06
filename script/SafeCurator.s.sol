@@ -120,7 +120,7 @@ contract SafeCuratorScript is BaseScript {
         (address t0, address t1) = (p.d.token0, p.d.token1);
         (uint160 sqrtP,,,) = _manager(p.d).getSlot0(p.id);
         console.log("pool          ", vm.toString(PoolId.unwrap(p.id)), sqrtP == 0 ? "not open" : "open");
-        console.log("on hook       ", address(p.hook), cow ? "CoW mode, 0x2888" : "routed, 0x2880");
+        console.log("on hook       ", address(p.hook), cow ? "CoW mode, 0x2888" : "routed, 0x28C0");
         console.log("curator       ", p.lens.rules(p.hook, p.id).curator);
         require(_held(t0, address(p.hook)) == 0, "the hook holds token0 outside the PoolManager");
         require(_held(t1, address(p.hook)) == 0, "the hook holds token1 outside the PoolManager");

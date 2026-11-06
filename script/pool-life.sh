@@ -13,7 +13,7 @@
 #                                                          commit, with a clean tree, passed a rehearsal in the last hour
 #   script/pool-life.sh <chain> <sender> <hook> read       the pool's record and the sender's holdings, from the chain
 #
-# <hook> is `routed` (0x2880: 01 03 05) or `cow` (0x2888: 01 03, then 06 wait, cross, takeBack, then 05). 01 opens the
+# <hook> is `routed` (0x28C0: 01 03 05) or `cow` (0x2888: 01 03, then 06 wait, cross, takeBack, then 05). 01 opens the
 # pair on that hook and records which; every later step follows the record.
 # 05 is the curator's rebalance: the keystore signs the new range (EIP-712) and sends it in one transaction.
 # One password per step: 01 registers any token the price source does not price yet (the owner's AddTokens, folded

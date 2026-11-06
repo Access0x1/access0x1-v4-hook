@@ -30,7 +30,7 @@ contract ConfigTest is HookTestBase {
     function setUp() public {
         _deployV4();
         ref = new MockReference();
-        address where = _flagAddress(0x2880 | (uint160(1) << 20));
+        address where = _flagAddress(0x28C0 | (uint160(1) << 20));
         _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, false)), where);
         hook = Access0x1V4Hook(payable(where));
         vm.chainId(1301);

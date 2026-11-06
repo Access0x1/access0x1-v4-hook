@@ -31,7 +31,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 ///         returned. Its owner may take it back at any time.
 /// @dev A linked library: deployed once, no owner, no way to change. Access0x1V4Hook calls it by DELEGATECALL, so all
 ///      it reads and writes is the hook's own storage, kept at one ERC-7201 slot (BOOK) so that no slot of the hook moves.
-///      The hook calls it only when it was deployed in CoW mode; in the routed mode (0x2880) nothing here ever runs.
+///      The hook calls it only when it was deployed in CoW mode; in the routed mode (0x28C0) nothing here ever runs.
 ///
 ///      A wait is asked for in the hook data, exactly 96 bytes: abi.encode(address owner, uint256 blocks, int24 limitTick).
 ///      Hook data of any other length (empty, as a router sends) is an ordinary swap, so no router is ever refused. Hook
@@ -82,7 +82,8 @@ library Access0x1CoW {
 
     /// @dev keccak256(abi.encode(uint256(keccak256("access0x1.cow")) - 1)) & ~bytes32(uint256(0xff)), as ERC-7201 says.
     bytes32 internal constant BOOK = 0xefc28c222861c83ab0b9c5f82f5f3d42ccff32493c913e2a04bea93e3dcf1000;
-    /// @notice The selector of the hook's order(PoolKey key, uint256 orderId, bool sell).
+    /// @notice The selector of order(PoolKey key, uint256 orderId, bool sell) (IAccess0x1Book), which reaches this
+    ///         library through the hook's fallback.
     // The first four bytes of the hash, by definition of a selector.
     // forge-lint: disable-next-line(unsafe-typecast)
     bytes4 internal constant ORDER = bytes4(keccak256("order((address,address,uint24,int24,address),uint256,bool)"));
@@ -169,6 +170,7 @@ library Access0x1CoW {
     error BelowLimit();
     error Reentered();
     error UnknownCall();
+    error NoEther();
 
     event Waiting(
         uint256 indexed orderId,
@@ -202,6 +204,12 @@ library Access0x1CoW {
     /// @param data The hook's msg.data, exactly as the hook received it.
     /// @param orderAction The hook's Action value for orders, with which the PoolManager's unlock comes back to the hook.
     function run(IPoolManager pm, bytes calldata data, uint8 orderAction) external returns (BeforeSwapDelta) {
+        // order reaches here through the hook's payable fallback; nothing here takes native ETH.
+        uint256 value;
+        assembly ("memory-safe") {
+            value := callvalue()
+        }
+        if (value != 0) revert NoEther();
         bytes4 selector = bytes4(data[0:4]);
         if (selector == IHooks.beforeSwap.selector) return _onSwap(pm, data[4:]);
         if (selector == IUnlockCallback.unlockCallback.selector) _closeOrder(pm, abi.decode(data[4:], (bytes)));

@@ -5,6 +5,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {Access0x1V4HookInvariantTest, PoolHandler} from "test/Access0x1V4Hook.invariant.t.sol";
 import {MockReference} from "test/utils/MockReference.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
+import {IAccess0x1Book} from "src/interfaces/IAccess0x1Book.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {Access0x1CoW} from "src/Access0x1CoW.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
@@ -117,7 +118,7 @@ contract CoWPoolHandler is PoolHandler {
         orderExits++;
         Before memory b = _before();
         vm.prank(sell ? address(this) : o.owner);
-        try hook.order(key, orderId, sell) {
+        try IAccess0x1Book(address(hook)).order(key, orderId, sell) {
             ok = true;
         } catch (bytes memory why) {
             // The one refusal allowed: a close at the very edge of the limit, where the pool can take only a few units
@@ -160,7 +161,7 @@ contract CoWPoolHandler is PoolHandler {
         uint256 s0 = sold.balanceOf(o.owner);
         uint256 b0 = bought.balanceOf(o.owner);
         vm.prank(o.owner);
-        (bool ok,) = address(hook).call(abi.encodeCall(Access0x1V4Hook.order, (key, orderId, false)));
+        (bool ok,) = address(hook).call(abi.encodeCall(IAccess0x1Book.order, (key, orderId, false)));
         ok = ok && sold.balanceOf(o.owner) - s0 == unsold && bought.balanceOf(o.owner) - b0 == proceeds;
         vm.revertToState(snap);
         return ok;
@@ -284,7 +285,7 @@ contract Access0x1V4HookCoWInvariantTest is Access0x1V4HookInvariantTest {
             uint256 s0 = sold.balanceOf(o.owner);
             uint256 g0 = bought.balanceOf(o.owner);
             vm.prank(o.owner);
-            hook.order(key, ids[i], false);
+            IAccess0x1Book(address(hook)).order(key, ids[i], false);
             assertEq(sold.balanceOf(o.owner) - s0, unsold, "an owner's unsold part");
             assertEq(bought.balanceOf(o.owner) - g0, proceeds, "an owner's proceeds");
         }

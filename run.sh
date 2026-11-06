@@ -82,11 +82,11 @@ plain_anvil() {
   hook="$(sed -n 's/.*"hook": *"\(0x[0-9a-fA-F]\{40\}\)".*/\1/p' deployments/anvil-31337.json)"
   cow="$(sed -n 's/.*"cowHook": *"\(0x[0-9a-fA-F]\{40\}\)".*/\1/p' deployments/anvil-31337.json)"
   pm="$(sed -n 's/.*"poolManager": *"\(0x[0-9a-fA-F]\{40\}\)".*/\1/p' deployments/anvil-31337.json)"
-  [ "$(printf '%x' $(( 0x${hook: -4} & 0x3fff )))" = 2880 ] || { echo "FAIL: $hook does not carry 0x2880" >&2; exit 1; }
+  [ "$(printf '%x' $(( 0x${hook: -4} & 0x3fff )))" = 28c0 ] || { echo "FAIL: $hook does not carry 0x28C0" >&2; exit 1; }
   [ "$(printf '%x' $(( 0x${cow: -4} & 0x3fff )))" = 2888 ] || { echo "FAIL: $cow does not carry 0x2888" >&2; exit 1; }
   [ "$(cast call "$hook" 'poolManager()(address)' --rpc-url "$RPC")" = "$pm" ] || { echo "FAIL: hook bound elsewhere" >&2; exit 1; }
   [ "$(cast call "$cow" 'poolManager()(address)' --rpc-url "$RPC")" = "$pm" ] || { echo "FAIL: CoW hook bound elsewhere" >&2; exit 1; }
-  echo "PASS: hook $hook carries 0x2880, CoW hook $cow carries 0x2888, both bound to PoolManager $pm"
+  echo "PASS: hook $hook carries 0x28C0, CoW hook $cow carries 0x2888, both bound to PoolManager $pm"
 }
 
 demo() {

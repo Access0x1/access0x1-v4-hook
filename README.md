@@ -9,11 +9,12 @@ hook uses.
 The curator's record is on chain, its pay is a performance fee that vests and is clawed back if the gain goes away,
 and a provider's exit is never blocked.
 
-One source, two modes, chosen once at deploy. The **routed** hook (address bits 0x2880) trades every swap with the pool
-alone, so Uniswap's routing can send it any swap. The **CoW** hook (0x2888) also lets a swap wait, and fills later swaps
+One source, two modes, chosen once at deploy. The **routed** hook (address bits 0x28C0) trades every swap with the pool
+alone, so Uniswap's routing can send it any swap, and holds one-tick limit orders as liquidity in the pool, filled in
+`afterSwap` once the price has passed them. The **CoW** hook (0x2888) instead lets a swap wait, and fills later swaps
 the other way from what waits before they reach the pool, at the pool's own price for half its fee, which goes to the
 fund's providers. The deploy makes both, sharing the price source, the strategy registry and the libraries. See
-[CoW mode](#cow-mode-swaps-that-wait).
+[Limit orders](#routed-mode-limit-orders) and [CoW mode](#cow-mode-swaps-that-wait).
 
 ## Quick start
 
@@ -138,6 +139,9 @@ Two more things the hook does that the brief asked for and v4 leaves to the hook
 - **Nothing can stop an exit.** The hook declares no remove-liquidity callbacks, so no setting, strategy, registry or
   price can block a withdrawal. The routed mode has no returns-delta bit at all; the CoW mode's one,
   `beforeSwapReturnDelta`, acts on swaps only, and a withdrawal is no swap.
+- **Limit orders, in the routed mode.** Anyone may place an order in a one-tick bucket on either side of the price;
+  until the price passes it, it is depth in the pool and earns the pool's fee, and the first swap that carries the price
+  past it fills it. See [Limit orders](#routed-mode-limit-orders).
 - **Swaps that wait, in CoW mode.** A swap may ask to wait for a price; any later swap the other way, from any router
   and with no hook data, is filled from it first, and the fund's providers earn half the pool's fee on that flow. See
   [CoW mode](#cow-mode-swaps-that-wait).
@@ -145,13 +149,105 @@ Two more things the hook does that the brief asked for and v4 leaves to the hook
   providers did (deposits, withdrawals, migrations, share transfers), after the fact, with exactly 100,000 gas, and
   nothing the plug-in does can block, slow beyond that gas, or take anything. See [Build on it](#build-on-it-plug-ins).
 
+## Routed mode: limit orders
+
+One-tick limit orders, after Cyfrin's LimitOrder hook (github.com/Cyfrin/defi-uniswap-v4,
+`foundry/src/solutions/LimitOrder.sol`), built into the routed hook as a linked library of its own, `Access0x1Limits`.
+The routed hook's address carries 0x28C0: the shared 0x2880 plus `afterSwap`. That is no returns-delta bit: no swap
+carries hook data or meets a returned delta, so Uniswap's routing can send it any swap. The order calls are
+`IAccess0x1Book`'s `place`, `cancel` and `take`, made on the hook's own address; the hook's fallback hands them to the
+library.
+
+- **An order is liquidity in one bucket.** `place(key, tickLower, zeroForOne, amount)` puts what the order sells into the
+  bucket `[tickLower, tickLower + tickSpacing)`, wholly on its side of the price: above it to sell currency0, below it
+  to sell currency1. The hook holds the position in the pool under a salt of its own per side, never the fund's. Until
+  it fills, it is depth: swaps through it get a better price, and the order earns the pool's fee.
+- **Placed by the amount it sells.** The order pays at most `amount` (approve the hook for an ERC-20; native ETH comes
+  with the call, and the rest is refunded by `call`).
+- **Filled once the price has passed the whole bucket.** After every swap, `afterSwap` looks at the side the swap moved
+  the price towards. A bucket the price now stands past is all the other currency. The hook takes it out of the pool
+  whole, at no worse than the bucket's own price, and keeps the proceeds as PoolManager claims, counted per currency
+  (`held`) apart from the fund's idle claims. Its owners take them when they like. A price inside the bucket fills
+  nothing.
+- **Many orders, one bucket.** Orders in the same bucket share its open epoch. An epoch takes new orders only until it
+  fills, so no order shares proceeds earned before it came. Each order owns its share of its epoch's liquidity.
+- **Bounded work per swap.** The fill walks a bitmap of the buckets that hold orders, nearest first, from a bound kept
+  per side (`askFloor`, `bidTop`): at most 4 buckets (`MAX_FILLS_PER_SWAP`) and 2 bitmap words with no order
+  (`MAX_WORDS_SEARCHED`) per swap. What a swap leaves, the next swap fills the same way while the price is still past it.
+- **The fill always has the same gas.** The fill is the hook's call to itself with exactly 1,500,000 gas (`FILL_GAS`),
+  whatever the swap was sent with. A swap that cannot give it that much (1,533,809 left at `afterSwap`,
+  `FILL_GAS_NEEDED`) reverts `FillOutOfGas` before anything is spent, so no gas limit a swapper picks lets a swap pass
+  orders and leave them unfilled. A fill that had its full gas and failed anyway leaves the swap whole, emits
+  `FillSkipped`, and its orders wait, in their open epoch, for the next swap. The most a fill was measured to cost,
+  every account and slot cold, is 566,284 gas (four bids across two bitmap words, each bucket holding fees in both
+  currencies); `test_TheFill_*` measures it again on every run and fails above half of `FILL_GAS`. Gas not used is not
+  paid, and a swap that crosses no order never makes the call.
+- **Orders never crowd out the fund.** A bucket's open epoch holds at most an eighth (`BUCKET_SHARE`) of the most
+  liquidity one tick can carry at the pool's spacing (`maxBucketLiquidity`). A tick is the edge of at most four buckets
+  (an ask and a bid on each side of it), so orders hold at most half of any tick, and the fund always has room to take
+  deposits and move its range.
+- **A large order spreads.** An order more than its bucket has room for fills it to the cap and goes on into the next
+  bucket away from the price, each at a better price for the order, up to four buckets (`MAX_BUCKETS_PER_ORDER`). Each
+  part is an order of its own (one `LimitPlaced` each), cancelled and taken bucket by bucket. An order four buckets
+  cannot hold, or one that would run past the usable ticks, reverts `TooLarge` and nothing moves.
+- **Leaving.** `cancel(key, tickLower, zeroForOne)`: the owner takes its order out of the open epoch as it stands, sold
+  and unsold. The fees it earned stay with the epoch's other orders; the last order out takes them and everything the
+  epoch kept. `take(key, tickLower, zeroForOne, epoch)`: after a fill, each owner takes its share of the proceeds and the
+  fees, the last one the rest.
+
+What it can never do, and the test that fails if it could:
+
+| It can never | Test |
+|---|---|
+| Fill an order before the price has passed its whole bucket, or below the bucket's price | `test_AnAskFills_WhenASwapStopsExactlyAtItsUpperTick_AtNoWorseThanItsPrice`, `test_ABidFills_WhenASwapStopsExactlyAtItsLowerTick_AtNoWorseThanItsPrice`, `test_APriceInsideTheBucket_FillsNothing_AndTheOrderCancelsInBothCurrencies`, `testFuzz_AnyAsk_PaysAtMostItsAmount_AndFillsAtNoWorseThanItsPrice`, `testFuzz_AnyBid_PaysAtMostItsAmount_AndFillsAtNoWorseThanItsPrice`, `invariant_everyFillIsPastItsBucket_AtNoWorseThanItsPrice` |
+| Take more than the amount its owner set | `test_PlaceAnAsk_PaysAtMostItsAmount_AndIsLiquidityInItsBucket`, `test_PlaceABid_PaysAtMostItsAmount_AndIsLiquidityInItsBucket`, `test_NativeEth_AnAskSellingEth_PaysWhatItOwes_AndGetsTheRestBack` |
+| Give a late order proceeds earned before it came | `test_AnOrderAfterAFill_NeverSharesTheProceedsBeforeIt` |
+| Pay an owner other than what the book owes | `test_TakeAfterAFill_PaysEachOwnerItsShare_AndTheLastTakesTheRest`, `invariant_ownersArePaidWhatTheyAreOwed`, `invariant_heldIsExactlyWhatTheEpochsKeep` |
+| Keep an owner from leaving, from any state | `invariant_everyOwnerCanLeaveNow`, `invariant_orderCallsNeverFail` |
+| Touch the fund's money, or stop a provider's exit | `test_OrdersNeverTouchTheFund_AndEveryLpExitsWithOrdersLive`, `invariant_claimsMatchIdle` |
+| Fill a tick so that the fund cannot take deposits or move | `test_OrdersAtTheirCaps_LeaveTheFundHalfOfEveryTick`, `invariant_noBucketHoldsMoreThanItsCap` |
+| Lose a part of a large order, or fill a far bucket before a near one | `test_AnOrderMoreThanItsBucketHolds_GoesOnIntoTheNextBuckets_AwayFromThePrice`, `testFuzz_AnyLargeOrder_FillsTheNearestBucketsFirst_EachFullBeforeTheNext` |
+| Let a swapper's gas limit carry the price past an order and leave it unfilled | `test_NoGasLimit_LetsASwapThroughPastAnOrderItLeavesUnfilled`, `test_TheFillRunsWithExactlyItsFixedGas_WhateverTheSwapWasSentWith` |
+| Grow a swap's work with how many orders wait | `test_OneSwapFillsAtMostFourBuckets_AndTheNextSwapFillsTheRest`, `test_OneSwapSearchesAtMostTwoEmptyWords_AndTheNextSearchesOn` |
+| Revert a swap because a fill failed | `test_AFillThatFails_IsSkipped_TheSwapGoesThrough_AndTheNextSwapFills` |
+| Be reached by anyone but the PoolManager, the hook and an order's owner | `test_RevertWhen_AfterSwapTheFillOrTheCallbackCome_FromAnyoneElse`, `test_RevertWhen_SomeoneElseCancels_OrTheOrderFilled_OrThereIsNone`, `test_RevertWhen_TakingAnOpenEpoch_OrTwice_OrSomeoneElses`, `test_RevertWhen_AnUnknownCallReachesTheFallback` |
+| Keep a book that disagrees with the pool | `invariant_bucketsAreExactlyTheirOpenEpochs` (each bucket's position is its open epoch's liquidity, its bitmap bit set exactly when it holds any, the side's counts and bounds right) |
+| Run at an address without the afterSwap bit | `test_Address_MatchesDeclaredPermissions`, `test_RevertWhen_TheRoutedBuildSitsAtAnyOtherMask`, `test_Sabotage_WithoutTheAfterSwapBit_AnOrderThePriceHasPassedNeverFills` |
+
+The seven invariants run on top of the routed hook's eight, over 256 random sequences of 50 calls each, where the
+handler also places orders of every size (from dust to four and a half buckets' caps), cancels, takes, and swaps the
+price up to 12 spacings at a time. Two were sabotaged on purpose and went red: doubling a bucket's room broke
+`invariant_noBucketHoldsMoreThanItsCap`, and leaving a filled bucket's bitmap bit set broke
+`invariant_bucketsAreExactlyTheirOpenEpochs` and `invariant_orderCallsNeverFail`.
+
+The limits, stated plainly:
+
+- **Every routed swap pays for the check.** `afterSwap` runs on every swap: 10,175 gas more for a swap that crosses no
+  order (212,086 against 201,911 before limit orders), most of it the PoolManager's call, the first touch of the library
+  (2,600) and one storage read (2,100). A swap that crosses orders pays for their fill: 326,832 for one bucket, 529,819
+  for four.
+- **A swap that crosses orders needs a higher gas limit.** It must arrive at `afterSwap` with 1,533,809 gas left, though
+  it uses far less; a wallet's or router's gas estimate finds that limit by itself, as the swap reverts below it.
+- **Orders are not gated.** Anyone may place an order in any pool of the hook, including a pool whose liquidity is
+  credential-gated and one in close-only. The credential registry and close-only govern the fund's deposits and
+  liquidity added from outside the hook; v4 calls no hook for the hook's own liquidity, and an order is that.
+- **A leaving order forfeits its fees.** `cancel` returns the order's principal as it stands; its share of the fees the
+  epoch earned stays with the orders that remain, and the last order out takes all of them
+  (`test_ALeavingOrderForfeitsTheFees_AndTheLastOneOutTakesThemAll`).
+- **A skipped fill waits.** After `FillSkipped` the orders are still in their open epoch: the next swap past them fills
+  them, and their owners can always cancel.
+- **An owner that refuses native ETH blocks only its own order.** Orders are paid with the PoolManager's `take`; an owner
+  contract that reverts on receiving ETH cannot be paid, and its order cannot leave until it can. A place whose refund
+  of extra ETH fails reverts whole (`test_NativeEth_RevertWhen_TheRefundCannotBePaid`).
+
 ## CoW mode: swaps that wait
 
-Coincidence of wants inside the pool, from UHI11's Workshop 10, built into the one hook as a fourth linked library,
+Coincidence of wants inside the pool, from UHI11's Workshop 10, built into the one hook as a linked library of its own,
 `Access0x1CoW`. The mode is a constructor argument, fixed for the hook's life: `cow = true` needs an address whose low
-14 bits are 0x2888 (the routed 0x2880 plus `beforeSwapReturnDelta`), `false` one with 0x2880, and either build at the
-other's address never deploys. Both modes are the same 24,508 bytes of runtime. In the routed mode the library never
-runs and `order` reverts `NoSuchOrder`.
+14 bits are 0x2888 (the shared 0x2880 plus `beforeSwapReturnDelta`), `false` one with 0x28C0 (the shared 0x2880 plus
+`afterSwap`), and either build at the other's address never deploys. Both modes are the same 24,564 bytes of runtime.
+In the routed mode this library never runs and `order` reverts `UnknownCall`; in CoW mode the limit orders' library
+never runs and `place`, `cancel` and `take` revert `UnknownCall`.
 
 - **Asking to wait.** The hook data is exactly 96 bytes, `abi.encode(address owner, uint256 blocks, int24 limitTick)`
   (`Access0x1V4Lens.waitData` builds it), on an exact-input swap sent with a router minimum of 0. The hook keeps the
@@ -206,7 +302,7 @@ The limits, stated plainly:
 - **A match stays inside the current tick-spacing interval**, so a large taker is matched in part and the rest trades
   with the pool.
 - **Routing.** Uniswap's routing sends swaps to a hook with a returns-delta bit only once the hook is allowlisted, so the
-  hooklist form asks for the CoW hook (0x2888); the routed hook (0x2880) needs nothing. Both filings, field by field, and what the review should find in the source: [HOOKLIST.md](HOOKLIST.md).
+  hooklist form asks for the CoW hook (0x2888); the routed hook (0x28C0) needs nothing. Both filings, field by field, and what the review should find in the source: [HOOKLIST.md](HOOKLIST.md).
 
 ## Build on it: plug-ins
 
@@ -234,7 +330,7 @@ no return data copied. What a plug-in can never do, and the test that fails if i
 | Block a deposit, a withdrawal or a migration: a revert, an out-of-gas or an answer is ignored, and `PluginFailed` says so | `test_plugin_hostileNeverBlocks` |
 | Cost the exit more than its gas and the call. Measured against the same exit from a pool with no plug-in: 9,059 gas more for one that reverts at once, 108,574 for one that burns all its 100,000, 85,488 for one that answers 180,000 bytes (the most its gas can buy) | `test_plugin_hostileNeverBlocks` |
 | Be skipped by a caller sending just too little gas: then the whole action reverts, and the caller sends more | `testFuzz_plugin_fullGasOrNothing` |
-| Touch a swap: it is never called on the swap path, which stays the hook's three callbacks | `test_plugin_neverOnTheSwapPath` |
+| Touch a swap: it is never called on the swap path, which stays the hook's own callbacks | `test_plugin_neverOnTheSwapPath` |
 | Take shares or tokens: it gets no tokens, no approval and no authority over anyone's shares | `test_plugin_cannotTakeAnything` |
 | Break the books by calling back in: a deposit, a withdrawal or a migration tells it after the PoolManager's lock has closed, so a call back in is a whole action of its own | `test_plugin_reentryKeepsTheBooks` |
 | Set off a told action from inside one: the nested action's own plug-in call never fits in 100,000 gas, so it reverts | `test_plugin_cannotNestAToldAction` |
@@ -268,26 +364,28 @@ elapsed.
 
 | Contract | Runtime size (bytes) | What it is |
 |---|---:|---|
-| `Access0x1V4Hook` | 24,508 | The hook, the same bytes in either mode: all state, ERC-6909 shares (named by ERC-165), the three callbacks, `order` |
+| `Access0x1V4Hook` | 24,564 | The hook, the same bytes in either mode: all state, ERC-6909 shares (named by ERC-165), its callbacks, and a fallback that hands its mode's order calls to its mode's library |
 | `Access0x1Compass` | 6,192 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
 | `Access0x1Intents` | 1,549 | Linked library: curators' signed ranges and nonces |
 | `Access0x1Plugins` | 606 | Linked library: tells a pool's plug-in what providers did, with exactly 100,000 gas |
-| `Access0x1CoW` | 14,569 | Linked library: CoW mode's waiting orders, matching, closing, in its own ERC-7201 slot |
-| `Access0x1V4Lens` | 12,486 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign, orders and what they are owed |
+| `Access0x1CoW` | 14,611 | Linked library: CoW mode's waiting orders, matching, closing, in its own ERC-7201 slot |
+| `Access0x1Limits` | 14,698 | Linked library: the routed mode's one-tick limit orders, placing, filling in `afterSwap`, cancelling and taking, in its own ERC-7201 slot |
+| `Access0x1V4Lens` | 14,214 | Read helper: rules, bounds, the live price, state, value against holding, the digest to sign, both modes' orders and what they are owed |
 | `ChainlinkReferencePrice` | 4,090 | The price source: one Chainlink feed per token (USD, or ETH then ETH/USD), sequencer check on rollups; born with its chain's list |
 | `WorldHumanRegistry` | 2,395 | Proven humans: World ID's Orb credential, one account per person, for pools that admit only humans |
 | `VolatilityStrategy` | 545 | The first strategy |
 | `StrategyRegistry` | 1,148 | A list of strategies kept by a Safe, born listing the first; removing one puts its pools in close-only |
 
 Sizes are from `forge build --sizes` with the settings in `foundry.toml` (solc 0.8.38, optimizer 20 runs, no metadata
-hash); `Access0x1Plugins` and `Access0x1CoW`, which forge 1.8.3's table leaves out, from `forge inspect ...
-deployedBytecode`. The four libraries carry code only. They run on the hook's storage by DELEGATECALL, so the hook
-stays 68 bytes under the 24,576-byte limit, and none has state of its own, an owner or a way to change.
+hash); `Access0x1Plugins`, `Access0x1CoW` and `Access0x1Limits`, which forge 1.8.3's table leaves out, from `forge
+inspect ... deployedBytecode`. The five libraries carry code only. They run on the hook's storage by DELEGATECALL, so
+the hook stays 12 bytes under the 24,576-byte limit, and none has state of its own, an owner or a way to change.
 
-The hook's address must carry its permissions in its lowest 14 bits: **0x2880** in the routed mode, which is
-`beforeInitialize`, `beforeAddLiquidity` and `beforeSwap`, and **0x2888** in CoW mode, which adds
-`beforeSwapReturnDelta`. The hook has exactly these three callbacks. Pools can be opened only through `openPool`,
-never by calling the PoolManager directly.
+The hook's address must carry its permissions in its lowest 14 bits: **0x28C0** in the routed mode, which is
+`beforeInitialize`, `beforeAddLiquidity`, `beforeSwap` and `afterSwap`, and **0x2888** in CoW mode, which is the first
+three and `beforeSwapReturnDelta`. The hook has exactly those callbacks: `afterSwap` has no function of its own and
+reaches the routed mode's library through the fallback, which returns its selector. Pools can be opened only through
+`openPool`, never by calling the PoolManager directly.
 
 Every call to an outside contract (strategy, price source, registry, credential registry) is gas-capped and reads
 the answer only when it has exactly the expected size (`ExactRead`). A strategy that reverts, burns its gas or returns
@@ -317,11 +415,12 @@ forge test
 v4-periphery, solmate and permit2). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 198 offline tests, plus 17 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
-registry, 35 for CoW mode, 1 for its ABI (no admin function), two invariant campaigns (eight invariants on the routed
-hook, thirteen on the CoW hook; forge counts each campaign as one test), 14 for the human registry, 14 for the Chainlink
-price source, 6 for the fee and bound arithmetic (`CuratorMath`), 18 for the settings in `config.toml` and 13 gas
-measurements. Twenty-four of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
+There are 249 offline tests, plus 17 on forks (`./run.sh fork`): 95 for the hook, its example plug-in and the strategy
+registry, 41 for the routed mode's limit orders, 35 for CoW mode, 2 for its ABI (no admin function; the fallback takes
+only its mode's order calls), three invariant campaigns (eight invariants on the routed hook, fifteen on the routed hook
+with limit orders, thirteen on the CoW hook; forge counts each campaign as one test), 14 for the human registry, 14 for
+the Chainlink price source, 6 for the fee and bound arithmetic (`CuratorMath`), 18 for the settings in `config.toml`
+and 21 gas measurements. Twenty-eight of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
 with their lists, priced and listed from the first block with nothing left queued, and refuse a malformed list, a
 repeated token or a zero strategy; no swap moves the range, however far or long it pushes the pool, and
 Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero or failing price, swaps and
@@ -337,23 +436,39 @@ What each hot path costs is measured by `test/Gas.t.sol` into `snapshots/GasTest
 each call cold, as a user's transaction meets it (mock price source; on a live chain the Chainlink read adds its own
 cost to every first swap of a block). The storage is packed so the hot paths touch few slots: a pool's bounds fit 2
 slots (the price age is a `uint24` of seconds, up to 194 days), and its state 12, the first holding everything a swap
-reads and a move writes (the range, the two block marks and both move counters, 30 bytes). Before the packing (e4b819c)
-and after:
+reads and a move writes (the range, the two block marks and both move counters, 30 bytes). Before the packing (e4b819c),
+after it (847dcf4), and now, with limit orders in the routed mode:
 
-| Path | Gas, e4b819c | Gas, packed |
-|---|---:|---:|
-| A swap, second in its block (the hook only checks) | 147,105 | 147,105 |
-| A swap, first in its block, range stays | 203,865 | 201,911 |
-| A swap that re-centres the range (the pool's first move) | 459,609 | 435,717 |
-| A swap that re-centres again (a later move) | 486,227 | 479,435 |
-| A signed range (first; a later one) | 407,691; 293,589 | 383,790; 286,788 |
-| Open a pool | 346,566 | 324,866 |
-| Deposit (the first LP; a second LP) | 456,197; 277,487 | 454,243; 275,533 |
-| Withdraw half | 228,391 | 228,437 |
-| CoW mode: a swap with nothing waiting; a swap that waits; a swap filled from a wait | 228,710; 392,301; 250,975 | 226,756; 390,347; 250,975 |
+| Path | Gas, e4b819c | Gas, packed | Gas, with limit orders |
+|---|---:|---:|---:|
+| A swap, second in its block (the hook only checks) | 147,105 | 147,105 | 157,264 |
+| A swap, first in its block, range stays | 203,865 | 201,911 | 212,086 |
+| A swap that re-centres the range (the pool's first move) | 459,609 | 435,717 | 445,892 |
+| A swap that re-centres again (a later move) | 486,227 | 479,435 | 489,610 |
+| A signed range (first; a later one) | 407,691; 293,589 | 383,790; 286,788 | 383,790; 286,788 |
+| Open a pool | 346,566 | 324,866 | 324,837 |
+| Deposit (the first LP; a second LP) | 456,197; 277,487 | 454,243; 275,533 | 454,221; 275,511 |
+| Withdraw half | 228,391 | 228,437 | 228,415 |
+| CoW mode: a swap with nothing waiting; a swap that waits; a swap filled from a wait | 228,710; 392,301; 250,975 | 226,756; 390,347; 250,975 | 226,786; 390,377; 251,005 |
 
-Withdrawing half costs 46 gas more; every other path costs the same or less. The first re-centre, which no longer
-writes a zero slot for its counters (22,100 gas for that first write), saves the most: 23,892.
+The packing cost withdrawing half 46 gas more and every other path the same or less; the first re-centre, which no
+longer writes a zero slot for its counters (22,100 gas for that first write), saved the most: 23,892. Limit orders add
+`afterSwap` to every routed swap: 10,159 gas on the second swap of a block and 10,175 on the others, with no order
+waiting. The CoW mode, which never runs them, moved by 30 gas; deposits, withdrawals and opening a pool cost 22 to 29
+less.
+
+The limit orders' own paths, measured the same way:
+
+| Limit orders (routed mode) | Gas |
+|---|---:|
+| Place: the first order in its bucket | 289,105 |
+| Place: an order joining its bucket's open epoch | 149,721 |
+| Place: one order spread over four buckets | 721,116 |
+| Cancel: the last order out | 112,888 |
+| Cancel: other orders stay | 115,775 |
+| A swap that fills one bucket | 326,832 |
+| A swap that fills four buckets | 529,819 |
+| Take a filled order | 77,516 |
 
 Eight invariants run over 256 random sequences of 50 calls each (deposits, withdrawals, swaps both ways, new blocks,
 Chainlink moving up to 3,000 ticks or going stale, checkpoints, curator-signed ranges, and the pool's plug-in changing
@@ -382,6 +497,21 @@ claims equal the idle amounts plus what the orders hold. Five more hold there:
 
 Measured 2026-11-05 at 1,024 sequences of 50 calls on seeds 101, 202 and 303: all thirteen hold.
 
+The same eight run a third time on the routed hook with limit orders (`test/Access0x1V4Hook.limits.invariant.t.sol`),
+where the handler also places orders from dust to four and a half buckets' caps, cancels and takes them, and swaps the
+price up to 12 spacings at a time; there too the claims equal the idle amounts plus what the orders hold. Seven more
+hold there:
+
+- no place (other than one refused `TooSmall` or `TooLarge`), cancel or take ever reverts, and no fill that had its
+  full gas fails;
+- every fill happens only once the price has passed its whole bucket, and pays at least the bucket's own price;
+- every owner leaving is paid exactly what the book owed, and every cancel and take moves exactly what its event says;
+- each bucket's position in the pool is exactly its open epoch's liquidity, its bitmap bit is set exactly when it holds
+  any, and each side's counts and bounds are right;
+- what the hook holds for orders is exactly what the filled epochs keep;
+- from any state reached, every owner takes every order back at once, paid exactly, and then nothing is held;
+- no bucket's open epoch holds more than its cap.
+
 ## Scripts, the v4-template way
 
 The scripts follow Uniswap's [v4-template](https://github.com/uniswapfoundation/v4-template): numbered steps that share
@@ -395,7 +525,7 @@ the environment, and the few choices are arguments.
 
 | Step | What it does | Choices |
 |---|---|---|
-| `00_DeployHook` | Deploys the Chainlink price source born pricing native ETH and the chain's checked list, mines a salt for 0x2880 and one for 0x2888 and deploys the hook twice through the CREATE2 deployer, routed (`hook` in the record) and CoW (`cowHook`), then the lens, the strategy, and the strategy registry born listing it. The price source and the registry belong to `config.toml`'s `owner` from their first block (the Safe on a mainnet; the sender where none is set). Before it writes the record it reads every claim back, for both hooks: the bits, the mode, the PoolManager and the price source; then the price source's owner, every token's feed, the registry's Safe and listing. On a plain anvil node, which has no v4, it first deploys the PoolManager and router from their official bytecode | none |
+| `00_DeployHook` | Deploys the Chainlink price source born pricing native ETH and the chain's checked list, mines a salt for 0x28C0 and one for 0x2888 and deploys the hook twice through the CREATE2 deployer, routed (`hook` in the record) and CoW (`cowHook`), then the lens, the strategy, and the strategy registry born listing it. The price source and the registry belong to `config.toml`'s `owner` from their first block (the Safe on a mainnet; the sender where none is set). Before it writes the record it reads every claim back, for both hooks: the bits, the mode, the PoolManager and the price source; then the price source's owner, every token's feed, the registry's Safe and listing. On a plain anvil node, which has no v4, it first deploys the PoolManager and router from their official bytecode | none |
 | `AddTokens` | Registers native ETH and the chain's checked list with the price source, in batches; for a price source born before its list grew, or deployed before the price source was born with one (Unichain Sepolia's); sent by the owner, so on a mainnet it is a Safe transaction; safe to run again | none |
 | `01_OpenPoolAndDeposit` | Opens a curated pool at Chainlink's price, the sender as curator, on the routed hook, and deposits a tenth of the sender's balances; the record keeps the hook it opened on (`poolHook`), which the later steps use. On a plain anvil node it makes two test tokens and stand-in feeds | `--sig 'open(bool)' true` for the CoW hook; `--sig 'openPair(string,string)' LINK USDC` (default: the chain's `pair` in `config.toml`, ETH/USDC) |
 | `02_Deposit` | Buys shares with a tenth of the sender's balances | none |
@@ -410,8 +540,9 @@ the environment, and the few choices are arguments.
 `./run.sh anvil` runs 00 to 04 on a plain local chain, once on each hook, and reads the result back with `cast call`.
 Measured 2026-11-05, the same on both hooks: the first deposit paid 99,000 and 90,134.384812624424655976 test tokens
 for its shares, the two swaps moved the tick to -28 and back to 0, and selling every share returned
-187,960.886898289531472929 and 171,628.100871211135927086. Both runtimes were 24,529 bytes then (6741504); the routed hook carries 0x2880,
-the CoW hook 0x2888, both bound to the same PoolManager.
+187,960.886898289531472929 and 171,628.100871211135927086. Measured again the same day with limit orders in the routed
+mode, to the unit the same; both runtimes 24,564 bytes, the routed hook carries 0x28C0 (its address ends `e8c0`: the
+two bits above the 14 are free), the CoW hook 0x2888, both bound to the same PoolManager.
 
 `./run.sh demo` forks Unichain Sepolia, deploys at Uniswap's own PoolManager there, and runs `Demo.s.sol`: two stand-in
 Chainlink feeds for its test tokens, a pool opened at their price, a deposit, four trades over four blocks (the range
@@ -510,8 +641,8 @@ Unichain (130). It runs the house sequence: predict, then send, then prove.
 | `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case. On the mainnet also: every library and the compiler at its latest release (`script/tools-current.sh`, which also rebuilds the chain's feed list from Chainlink's directory and needs it byte for byte the same), `config.toml`'s owner a Safe (code, threshold, owners, version) and not the sender, and an Etherscan key present |
 | `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance), once on each hook; on the CoW hook the swap is followed by `06_CoW` `wait`, `cross` and `takeBack` (a swap waits, a swap the other way with no hook data is filled from it, its owner takes it back). On a chain whose `config.toml` names a `curator` (Unichain mainnet: the Treasury Safe) it is the Safe's life instead: the Safe opens the pool (`SafeCurator rehearseOpen`), an LP that is nobody's (an address made from a hash, with no key) runs `01` to `04` (and `06_CoW` on the CoW hook), and the Safe signs the next range in place of `05`; `SafeCurator custody` runs before the opening and after every step, and the Safe's coins must not move. Forge's RPC cache is off for every fork run (`FOUNDRY_NO_STORAGE_CACHING`): it is keyed by chain id and block number, the fork keeps the chain's id, and after the fork went back to its snapshot a second life read an owner's balance from it (measured 2026-11-05). A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
 | `send` | A real terminal only, with no record for the chain yet and a clean tree; the stamp's commit, sender and nonce must match and be under an hour old, with nothing pending; on the mainnet a version tag at this commit that origin holds, and a phrase typed in full instead of `SEND`. It runs `check` again, signs from the Foundry keystore `deployer` (or the name given as a fourth argument), writes the record, reads back, compares every address with the rehearsal's, and runs `verify` |
-| `read` | `cast call` on the chain: code at every address, the permission bits of both hooks (0x2880 and 0x2888), the PoolManager against `config.toml`, each hook's `poolManager()` and `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy; ends in PASS or DIFFERENT |
-| `verify` | Every contract the deploy created (the four libraries, the price source, both hooks, the lens, the strategy, the registry), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
+| `read` | `cast call` on the chain: code at every address, the permission bits of both hooks (0x28C0 and 0x2888), the PoolManager against `config.toml`, each hook's `poolManager()` and `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy; ends in PASS or DIFFERENT |
+| `verify` | Every contract the deploy created (the five libraries, the price source, both hooks, the lens, the strategy, the registry), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
 
 Unichain mainnet, every chain Uniswap deploys v4 on as a testnet, and Robinhood Chain's testnet, measured 2026-11-05
 with `rehearse` at `4f69576` (both hooks): 10 transactions, all status 1, 20,174,812 to 20,432,396 gas in all; every

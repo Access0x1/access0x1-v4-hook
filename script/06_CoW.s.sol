@@ -8,6 +8,7 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {Access0x1V4Hook} from "../src/Access0x1V4Hook.sol";
+import {IAccess0x1Book} from "../src/interfaces/IAccess0x1Book.sol";
 import {Access0x1V4Lens} from "../src/Access0x1V4Lens.sol";
 import {Access0x1CoW} from "../src/Access0x1CoW.sol";
 import {BaseScript} from "./base/BaseScript.sol";
@@ -158,7 +159,7 @@ contract CoWScript is BaseScript {
         (uint256 unsold, uint256 proceeds) = c.lens.owedTo(c.hook, id);
         (uint256 h0, uint256 h1) = _held(c);
         vm.startBroadcast();
-        c.hook.order(c.key, id, sell);
+        IAccess0x1Book(address(c.hook)).order(c.key, id, sell);
         vm.stopBroadcast();
         require(c.lens.order(c.hook, id).owner == address(0), "the order is still there");
         (uint256 h0After, uint256 h1After) = _held(c);

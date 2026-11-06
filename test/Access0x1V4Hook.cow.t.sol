@@ -5,6 +5,8 @@ import {Vm} from "forge-std/Vm.sol";
 import {HookTestBase} from "test/utils/HookTestBase.sol";
 import {MockReference} from "test/utils/MockReference.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
+import {IAccess0x1Book} from "src/interfaces/IAccess0x1Book.sol";
+import {Access0x1Limits} from "src/Access0x1Limits.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {Access0x1CoW} from "src/Access0x1CoW.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
@@ -49,7 +51,7 @@ contract ReentrantOwner {
 
     function withdraw(uint256 orderId) external {
         armed = true;
-        hook.order(key, orderId, false);
+        IAccess0x1Book(address(hook)).order(key, orderId, false);
     }
 
     receive() external payable {
@@ -77,7 +79,7 @@ contract ReentrantOwner {
 ///         waits, any swap the other way filled from what waits at the pool's own price for half its fee, epochs,
 ///         leaving, native ETH, re-entry, bounded gas, and how all of it sits beside the fund: the hook's claims are
 ///         always the fund's idle claims plus what the orders hold, an LP exit takes none of the orders' money, matched
-///         flow pays the fund's LPs, and a re-centre and a match share one swap. The routed mode (0x2880) ignores wait
+///         flow pays the fund's LPs, and a re-centre and a match share one swap. The routed mode (0x28C0) ignores wait
 ///         data. These are Workshop 10's waiting-hook tests (uniswap-uhi11 test/W10CoWWait.t.sol), carried over to the
 ///         one hook.
 contract Access0x1V4HookCoWTest is HookTestBase {
@@ -86,7 +88,9 @@ contract Access0x1V4HookCoWTest is HookTestBase {
 
     /// @dev beforeInitialize | beforeAddLiquidity | beforeSwap | beforeSwapReturnDelta.
     uint160 internal constant FLAGS = 0x2888;
-    uint160 internal constant ROUTED = 0x2880;
+    uint160 internal constant ROUTED = 0x28C0;
+    /// @dev The three callbacks both modes declare: beforeInitialize, beforeAddLiquidity, beforeSwap.
+    uint160 internal constant SHARED = 0x2880;
     uint256 internal constant Q96 = 0x1000000000000000000000000;
     uint24 internal constant HALF_FEE = FEE / 2;
     /// @dev The fund's liquidity near the price, the same depth the workshop's pool had.
@@ -386,18 +390,19 @@ contract Access0x1V4HookCoWTest is HookTestBase {
 
     function _withdraw(address who, uint256 orderId) internal {
         vm.prank(who);
-        hook.order(key, orderId, false);
+        IAccess0x1Book(address(hook)).order(key, orderId, false);
     }
 
     function _close(address who, uint256 orderId) internal {
         vm.prank(who);
-        hook.order(key, orderId, true);
+        IAccess0x1Book(address(hook)).order(key, orderId, true);
     }
 
     // ── 1. permissions <-> address: the first test of every hook ─────────────────────────────
 
     function test_Address_MatchesDeclaredPermissions() public view {
-        assertEq(FLAGS, ROUTED | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG, "CoW mode is the routed mask plus returns-delta");
+        assertEq(FLAGS, SHARED | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG, "CoW mode is the shared mask plus returns-delta");
+        assertEq(ROUTED, SHARED | Hooks.AFTER_SWAP_FLAG, "the routed mode is the shared mask plus afterSwap");
         assertEq(uint160(address(hook)) & Hooks.ALL_HOOK_MASK, FLAGS, "address does not carry 0x2888");
         assertEq(_maskOf(hook.getHookPermissions()), FLAGS, "the CoW build declares something other than 0x2888");
         assertTrue(lens.cow(hook), "the lens does not see CoW mode");
@@ -426,7 +431,7 @@ contract Access0x1V4HookCoWTest is HookTestBase {
 
     /// @notice The library dispatches the hook's order() by its selector: the two must be the same four bytes.
     function test_TheLibrarysOrderSelector_IsTheHooksOrder() public pure {
-        assertEq(Access0x1CoW.ORDER, Access0x1V4Hook.order.selector, "the library would refuse the hook's own order()");
+        assertEq(Access0x1CoW.ORDER, IAccess0x1Book.order.selector, "the library would refuse the book's order()");
     }
 
     /// @notice The library runs only on the hook's storage, by DELEGATECALL: called directly, anything reverts.
@@ -743,7 +748,7 @@ contract Access0x1V4HookCoWTest is HookTestBase {
         other.fee = 500;
         vm.expectRevert(Access0x1CoW.NoSuchOrder.selector);
         vm.prank(alice);
-        hook.order(other, orderId, false);
+        IAccess0x1Book(address(hook)).order(other, orderId, false);
 
         (uint256 unsold, uint256 proceeds) = lens.owedTo(hook, orderId);
         uint256 a0 = _bal(currency0, alice);
@@ -874,7 +879,7 @@ contract Access0x1V4HookCoWTest is HookTestBase {
             uint256 a0 = _bal(currency0, alice);
             uint256 a1 = _bal(currency1, alice);
             vm.prank(carol);
-            try hook.order(key, orderId, true) {
+            try IAccess0x1Book(address(hook)).order(key, orderId, true) {
                 uint256 back = _bal(currency0, alice) - a0;
                 _assertAtLeastLimit(
                     1e17 - back, _bal(currency1, alice) - a1, true, -120, "a close paid below the limit"
@@ -910,7 +915,7 @@ contract Access0x1V4HookCoWTest is HookTestBase {
         }
         uint256 orderId = _wait(alice, true, 7e17, 5, -12180);
         vm.roll(106);
-        bytes memory call = abi.encodeCall(Access0x1V4Hook.order, (key, orderId, true));
+        bytes memory call = abi.encodeCall(IAccess0x1Book.order, (key, orderId, true));
 
         uint256 full;
         {
@@ -995,7 +1000,7 @@ contract Access0x1V4HookCoWTest is HookTestBase {
         uint256 a = alice.balance;
         uint256 a1 = _bal(currency1, alice);
         vm.prank(alice);
-        hook.order(ethKey, orderId, false);
+        IAccess0x1Book(address(hook)).order(ethKey, orderId, false);
         assertEq(alice.balance - a, unsold, "alice's unsold ETH");
         assertEq(_bal(currency1, alice) - a1, proceeds, "alice's token proceeds");
         assertEq(lens.held(hook, eth), 0, "the hook kept her ETH");
@@ -1052,7 +1057,7 @@ contract Access0x1V4HookCoWTest is HookTestBase {
     function testFuzz_RevertWhen_NoSuchOrder(uint256 orderId, bool sell) public {
         vm.assume(orderId != 0);
         vm.expectRevert(Access0x1CoW.NoSuchOrder.selector);
-        hook.order(key, orderId, sell);
+        IAccess0x1Book(address(hook)).order(key, orderId, sell);
     }
 
     // ── 7. gas does not grow with what is waiting ────────────────────────────────────────────
@@ -1171,14 +1176,14 @@ contract Access0x1V4HookCoWTest is HookTestBase {
         _assertBooks(_ticks(0), _none());
     }
 
-    /// @notice The routed mode (0x2880) never runs the CoW library: a 96-byte wait is an ordinary swap, it gets the
+    /// @notice The routed mode (0x28C0) never runs the CoW library: a 96-byte wait is an ordinary swap, it gets the
     ///         pool's price, no order is recorded, and order() finds nothing.
     function test_RoutedMode_IgnoresAWait_AndHasNoOrders() public {
         address where = _flagAddress(ROUTED | (uint160(3) << 20));
         _place(_initcode(false), where);
         Access0x1V4Hook routed = Access0x1V4Hook(payable(where));
         assertFalse(lens.cow(routed), "the routed build says CoW");
-        assertEq(_maskOf(routed.getHookPermissions()), ROUTED, "the routed build declares something other than 0x2880");
+        assertEq(_maskOf(routed.getHookPermissions()), ROUTED, "the routed build declares something other than 0x28C0");
 
         vm.startPrank(lp);
         MockERC20(Currency.unwrap(currency0)).approve(where, type(uint256).max);
@@ -1204,9 +1209,9 @@ contract Access0x1V4HookCoWTest is HookTestBase {
         assertEq(lens.nextOrderId(routed), 1, "the routed mode recorded an order");
         assertEq(lens.held(routed, currency0), 0, "the routed mode holds something");
 
-        vm.expectRevert(Access0x1CoW.NoSuchOrder.selector);
+        vm.expectRevert(Access0x1Limits.UnknownCall.selector); // the routed library has no CoW order call
         vm.prank(alice);
-        routed.order(k, 1, false);
+        IAccess0x1Book(address(routed)).order(k, 1, false);
     }
 
     // ── 9. fuzz ──────────────────────────────────────────────────────────────────────────────
