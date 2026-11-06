@@ -218,7 +218,11 @@ contract Access0x1V4Lens {
     /// @dev Why a read and not a counter in the hook: the hook already writes every move's counters into the pool's
     ///      first slot (no extra write on the swap path), and has 12 bytes to spare. Summing at read time costs a move
     ///      nothing. Fees stay per pool (`state`): each is in its own pool's token1.
-    function record(Access0x1V4Hook hook, address curator, PoolId[] calldata ids) external view returns (Record memory r) {
+    function record(Access0x1V4Hook hook, address curator, PoolId[] calldata ids)
+        external
+        view
+        returns (Record memory r)
+    {
         if (curator == address(0)) revert NoCurator();
         uint256 last;
         for (uint256 i; i < ids.length; i++) {
