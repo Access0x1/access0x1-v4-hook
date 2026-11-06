@@ -36,6 +36,7 @@ contract ConfigTest is HookTestBase {
         vm.chainId(1301);
         reader = new KitReader();
         good = reader.read();
+        assertGt(good.tickSpacing, 1, "the off-grid checks below need a spacing above 1");
     }
 
     // ── every chain ──────────────────────────────────────────────────────────────────────────
@@ -55,8 +56,8 @@ contract ConfigTest is HookTestBase {
     function test_unichainMainnetSettingsArePinned() public {
         vm.chainId(130);
         BaseScript.Kit memory k = new KitReader().read();
-        assertEq(k.fee, 3000, "pool_fee");
-        assertEq(k.tickSpacing, 60, "pool_tick_spacing");
+        assertEq(k.fee, 500, "pool_fee");
+        assertEq(k.tickSpacing, 10, "pool_tick_spacing");
         assertEq(k.minMove, 60, "pool_min_move");
         assertEq(k.feeBps, 1000, "pool_fee_bps");
         assertEq(k.vestPeriod, 7 days, "pool_vest_seconds");
@@ -167,10 +168,10 @@ contract ConfigTest is HookTestBase {
         k.wMin = 0;
         _broken(k, why);
         k = good;
-        k.wMin = 601;
+        k.wMin = k.wMin + 1; // off the tick grid
         _broken(k, why);
         k = good;
-        k.wMax = 6001;
+        k.wMax = k.wMax + 1;
         _broken(k, why);
         k = good;
         k.wMin = k.wMax + 60;
@@ -236,7 +237,7 @@ contract ConfigTest is HookTestBase {
         k.rebalanceWide = k.rebalanceNarrow;
         _broken(k, why);
         k = good;
-        k.rebalanceNarrow = 630;
+        k.rebalanceNarrow = k.wMin + 1; // off the tick grid (the settings read here have a spacing above 1)
         _broken(k, why);
         k = good;
         k.rebalanceWide = k.wMax + 60;

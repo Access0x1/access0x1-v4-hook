@@ -447,11 +447,11 @@ Every number a pool opens or runs with is a setting in `config.toml`, in each ch
 `[<chainId>.address]` and `[<chainId>.bytes32]` tables, read once by `_readKit` in `script/base/BaseScript.sol`
 (Cyfrin's HelperConfig, done with forge-std's `Config`). A missing key stops the script with its name
 (`config.toml: chain 130 has no pool_fee`); a value outside its range, or a set that does not fit together, stops
-with the rule it breaks, before anything is simulated or sent. The same values on every chain today:
+with the rule it breaks, before anything is simulated or sent. The values today, the same on every chain unless the row says:
 
 | Setting | Value | What it is |
 |---|---|---|
-| `pool_fee`, `pool_tick_spacing` | 3000, 60 | The pool key's LP fee (pips; 3000 = 0.30%) and tick spacing |
+| `pool_fee`, `pool_tick_spacing` | 3000, 60; on Unichain (130) and Unichain Sepolia (1301) 500, 10 | The pool key's LP fee (pips; 3000 = 0.30%, 500 = 0.05%) and tick spacing. Unichain opens at 0.05%: of the ETH/USDC pools there, the 0.05% one pays the most (2,226.674289 USDC for 1 ETH against 2,213.186230 at 0.30%, block 63,173,013), and a 0.30% pool cannot be the best price |
 | `pool_min_move` | 60 | Rules: a re-centre must move an edge by at least this many ticks |
 | `pool_fee_bps` | 1000 | Rules: the curator's performance fee, 10%, at most the hook's `MAX_FEE_BPS` (2000), read from the deployed hook |
 | `pool_vest_seconds` | 604800 | Rules: fee shares vest over 7 days |

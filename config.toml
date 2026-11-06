@@ -116,8 +116,8 @@ pool_plugin = "0x0000000000000000000000000000000000000000"
 pair = ["ETH", "USDC"]
 
 [130.uint] # the settings (see the top of this file)
-pool_fee = 3000
-pool_tick_spacing = 60
+pool_fee = 500                                      # 0.05%: the ETH/USDC tier that pays the most on Unichain (block 63,173,013); owner 2026-11-05
+pool_tick_spacing = 10
 pool_min_move = 60
 pool_fee_bps = 1000
 pool_vest_seconds = 604800
@@ -163,8 +163,8 @@ pool_plugin = "0x0000000000000000000000000000000000000000"
 pair = ["ETH", "USDC"]
 
 [1301.uint] # the settings (see the top of this file)
-pool_fee = 3000
-pool_tick_spacing = 60
+pool_fee = 500                                      # as on Unichain mainnet, so the testnet kit rehearses the mainnet tier
+pool_tick_spacing = 10
 pool_min_move = 60
 pool_fee_bps = 1000
 pool_vest_seconds = 604800
