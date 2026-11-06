@@ -338,6 +338,26 @@ contract StrangerBooksCowMoreTest is StrangerBooksCowBase {
 
     bytes4 internal constant CustomRevertWrapped = CustomRevert.WrappedError.selector;
 
+    /// @notice A maker is never matched below its limit, whatever a stranger does to the price first: the stranger pushes
+    ///         the price down through the maker's limit and another taker then buys; whatever was sold of the maker's
+    ///         order fetched at least its limit price.
+    /// forge-config: default.fuzz.runs = 2000
+    function testFuzz_stranger_S2_aMakerIsNeverMatchedBelowItsLimit(uint256 push, uint256 buy, uint256 pushBack)
+        public
+    {
+        uint256 orderId = _wait(alice, true, 5e17, 50, 0);
+        // The maker sells currency0 and wants at least the price of tick 0: the stranger pushes the price below it.
+        _take(mallory, true, bound(push, 1e15, 6e16));
+        _take(bob, false, bound(buy, 1e14, 3e16));
+        _take(mallory, false, bound(pushBack, 1e3, 6e16));
+        (uint256 unsold, uint256 proceeds) = lens.owedTo(hook, orderId);
+        assertLe(unsold, 5e17, "the order holds more than it was given");
+        _assertAtLeastLimit(5e17 - unsold, proceeds, true, 0, "the maker was matched below its limit");
+        _exit(alice, key, orderId, false);
+        _assertClaims(currency0);
+        _assertClaims(currency1);
+    }
+
     /// @notice A taker matched against waiting orders never buys at a price better than the pool's spot with the half
     ///         fee taken off: it gets no more than its input at the starting price, less half the pool's fee.
     /// forge-config: default.fuzz.runs = 2000

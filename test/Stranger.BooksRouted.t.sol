@@ -189,6 +189,34 @@ contract StrangerBooksRoutedTest is StrangerBooksRoutedBase {
         vm.stopPrank();
     }
 
+    /// @notice Taking an epoch that is not filled reverts for everyone, its owner included, for the open epoch, the next
+    ///         one and the largest epoch number; an epoch number beyond 64 bits does not decode. Nothing moves. After the
+    ///         fill the owner takes once, and the epoch that opened behind it is still not filled.
+    function test_stranger_S1_takingAnEpochThatIsNotFilledRevertsForEveryone() public {
+        _put(alice, S, true, 1e18);
+        bytes32 before = _digest(key);
+        uint64[3] memory epochs = [uint64(0), 1, type(uint64).max];
+        address[2] memory who = [alice, mallory];
+        for (uint256 i; i < 3; i++) {
+            for (uint256 w; w < 2; w++) {
+                vm.prank(who[w]);
+                vm.expectRevert(Access0x1Limits.NotFilled.selector);
+                book.take(key, S, true, epochs[i]);
+            }
+        }
+        (bool ok,) = address(hook)
+            .call(abi.encodeWithSelector(IAccess0x1Book.take.selector, key, S, true, uint256(type(uint64).max) + 1));
+        assertFalse(ok, "an epoch number beyond 64 bits was accepted");
+        assertEq(_digest(key), before, "a refused take changed the book");
+        _swapTo(false, _sqrt(3 * S));
+        vm.prank(alice);
+        book.take(key, S, true, 0);
+        vm.prank(alice);
+        vm.expectRevert(Access0x1Limits.NotFilled.selector);
+        book.take(key, S, true, 1);
+        _booksBalance();
+    }
+
     /// @notice A stranger with an order of its own in the same epoch leaves with its own share and no more: cancelling
     ///         pays at most what it paid and never touches the other order, and after a fill each takes its part
     ///         rounded down, the last one the remainder, together exactly what the epoch held.
