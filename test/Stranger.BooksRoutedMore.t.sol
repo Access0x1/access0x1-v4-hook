@@ -219,4 +219,134 @@ contract StrangerBooksRoutedMoreTest is StrangerBooksRoutedBase {
         assertEq(_bal(currency0, address(hook)) + _bal(currency1, address(hook)), 0, "the hook holds loose tokens");
         assertEq(address(hook).balance, 0, "the hook holds ETH");
     }
+
+    // ── S3 and S8: exits and swaps with a stranger's orders live ─────────────────────────────
+
+    /// @notice With a stranger's orders live in many buckets on both sides, dust and large, beside the victims' own,
+    ///         every LP still withdraws everything, and every owner, the stranger and the victims, still cancels.
+    function test_stranger_S3_withStrangerOrdersEverywhere_everyOwnerLeavesAndEveryLpWithdraws() public {
+        for (int24 b = 1; b <= 6; b++) {
+            _put(mallory, b * S, true, b % 2 == 0 ? 1 : 1e20);
+            _put(mallory, -(b + 1) * S, false, b % 2 == 0 ? 1 : 1e20);
+        }
+        _put(alice, 2 * S, true, 1e18);
+        _put(bob, -3 * S, false, 1e18);
+        uint256 shares = hook.balanceOf(lp, uint256(PoolId.unwrap(id)));
+        vm.prank(lp);
+        hook.withdraw(key, shares, 0, 0, lp);
+        assertEq(hook.balanceOf(lp, uint256(PoolId.unwrap(id))), 0, "the LP could not take everything out");
+        vm.prank(alice);
+        book.cancel(key, 2 * S, true);
+        vm.prank(bob);
+        book.cancel(key, -3 * S, false);
+        vm.startPrank(mallory);
+        for (int24 b = 1; b <= 6; b++) {
+            book.cancel(key, b * S, true);
+            book.cancel(key, -(b + 1) * S, false);
+        }
+        vm.stopPrank();
+        assertEq(lens.limitHeld(hook, currency0) + lens.limitHeld(hook, currency1), 0, "the book holds a remainder");
+        assertEq(lens.limitSides(hook, id).asks + lens.limitSides(hook, id).bids, 0, "buckets are still counted");
+        _booksBalance();
+    }
+
+    /// @notice Dust orders at thirty buckets on each side never make a swap revert or run past the documented gas: each
+    ///         swap that crosses them fills at most four buckets, the next swap carries on, and a victim's order among
+    ///         them is filled and paid in full once the price has passed it.
+    function test_stranger_S8_dustOrdersAtEveryBucketNeverBreakASwap() public {
+        for (int24 b = 1; b <= 30; b++) {
+            if (b != 17) _put(mallory, b * S, true, 1);
+            _put(mallory, -(b + 1) * S, false, 1);
+        }
+        _put(alice, 17 * S, true, 1e18);
+        uint256 fills;
+        uint256 swaps;
+        uint256 maxGas;
+        while (lens.limitSides(hook, id).asks != 0 && swaps < 20) {
+            uint256 left = lens.limitSides(hook, id).asks;
+            uint256 g = gasleft();
+            // The first swap carries the price past every bucket; each later one goes one spacing further, and still fills.
+            _swap(key, false, 1e30, _sqrt(int24(uint24(32 + swaps)) * S));
+            maxGas = maxGas > g - gasleft() ? maxGas : g - gasleft();
+            uint256 now_ = lens.limitSides(hook, id).asks;
+            assertLe(left - now_, Access0x1Limits.MAX_FILLS_PER_SWAP, "one swap filled more buckets than the cap");
+            fills += left - now_;
+            swaps++;
+        }
+        assertEq(fills, 30, "not every bucket filled");
+        assertLe(maxGas, 2_500_000, "a swap over dust orders cost more than the documented fill gas allows");
+        uint256 c1 = _bal(currency1, alice);
+        vm.prank(alice);
+        book.take(key, 17 * S, true, 0);
+        assertGt(_bal(currency1, alice), c1, "the victim was not paid");
+        // And the same down the bids.
+        swaps = 0;
+        while (lens.limitSides(hook, id).bids != 0 && swaps < 20) {
+            _swap(key, true, 1e30, _sqrt(-int24(uint24(32 + swaps)) * S));
+            swaps++;
+        }
+        assertEq(lens.limitSides(hook, id).bids, 0, "not every bid filled");
+        vm.startPrank(mallory);
+        for (int24 b = 1; b <= 30; b++) {
+            if (b != 17) book.take(key, b * S, true, 0);
+            book.take(key, -(b + 1) * S, false, 0);
+        }
+        vm.stopPrank();
+        assertEq(lens.limitHeld(hook, currency0) + lens.limitHeld(hook, currency1), 0, "the book holds a remainder");
+        _booksBalance();
+    }
+
+    /// @notice A fill that fails (here: the PoolManager refuses the removal) leaves the swap whole and every order
+    ///         where it was: the owner cancels at once with its principal, and a stranger's order beside it changes
+    ///         neither; once the failure is gone the next swap fills what is left and its owner is paid in full.
+    function test_stranger_S3_aSkippedFillNeverStrandsAnOrder() public {
+        _put(alice, S, true, 1e18);
+        _put(mallory, S, true, 1e18);
+        uint128 both = _inPool(key, true, S);
+        _swap(key, false, 1); // this block's re-centre, out of the way of the mock
+        vm.mockCallRevert(address(manager), abi.encodeWithSelector(IPoolManager.modifyLiquidity.selector), "no");
+        vm.expectEmit(address(hook));
+        emit Access0x1Limits.FillSkipped(id, true, 120);
+        _swapTo(false, _sqrt(120));
+        vm.clearMockedCalls();
+        assertEq(_tick(), 120, "the swap did not go through");
+        assertEq(_inPool(key, true, S), both, "a skipped fill took the orders out");
+        uint256 snap = vm.snapshotState();
+        uint256 before = _bal(currency0, alice) + _bal(currency1, alice);
+        vm.prank(alice);
+        book.cancel(key, S, true);
+        assertGt(_bal(currency0, alice) + _bal(currency1, alice), before, "no order back after a skipped fill");
+        vm.revertToState(snap);
+
+        _swap(key, false, 1);
+        assertEq(_inPool(key, true, S), 0, "the next swap did not fill");
+        vm.prank(alice);
+        book.take(key, S, true, 0);
+        vm.prank(mallory);
+        book.take(key, S, true, 0);
+        assertEq(lens.limitHeld(hook, currency0) + lens.limitHeld(hook, currency1), 0, "the book holds a remainder");
+        _booksBalance();
+    }
+
+    /// @dev A stranger's large orders on both sides, at random distances: the fund can still take a deposit and every
+    ///      share still comes out, so no order takes a tick the fund needs.
+    /// forge-config: default.fuzz.runs = 300
+    function testFuzz_stranger_S3_theFundDepositsAndExitsBesideAStrangersLargeOrders(
+        uint256 ask,
+        uint256 bid,
+        uint8 askBucket,
+        uint8 bidBucket
+    ) public {
+        _put(mallory, S * int24(uint24(bound(askBucket, 1, 6))), true, bound(ask, 1e18, 5e29));
+        _put(mallory, -S * int24(uint24(bound(bidBucket, 2, 7))), false, bound(bid, 1e18, 5e29));
+        vm.prank(lp);
+        hook.deposit(key, LIQ, type(uint256).max, type(uint256).max);
+        uint256 shares = hook.balanceOf(lp, uint256(PoolId.unwrap(id)));
+        vm.prank(lp);
+        hook.withdraw(key, shares, 0, 0, lp);
+        assertEq(hook.balanceOf(lp, uint256(PoolId.unwrap(id))), 0, "the LP could not take everything out");
+        _swap(key, false, 1e18);
+        _swap(key, true, 1e18);
+        _booksBalance();
+    }
 }
