@@ -125,7 +125,10 @@ Two more things the hook does that the brief asked for and v4 leaves to the hook
   with `execute`. The signature is accepted when it recovers to the curator's own key, including a key whose address
   carries an EIP-7702 delegation, or when a contract curator such as a Safe approves it under ERC-1271.
 - **Pay for real gains only.** The curator earns a performance fee (at most 20%) on the pool's value against simply
-  holding the tokens, above a high-water mark. The fee vests over the pool's vesting period and unvested fee is clawed
+  holding the tokens, above a high-water mark. The mark starts at the pool's first checkpoint with shares outstanding (a checkpoint
+  runs on a deposit, on a withdrawal while the price is live, on a signed range and on `checkpoint()`; the first deposit into an
+  empty pool has nothing to value): that first checkpoint sets the mark and charges nothing, so what the pool earned before it is
+  outside the fee base. The fee vests over the pool's vesting period and unvested fee is clawed
   back when the gain disappears. Moves smaller than one part per million earn nothing and claw nothing back.
 - **Capacity grows with fees earned.** A pool starts at a capacity cap and may grow only by a multiple of the fees it
   has really earned, up to a maximum.
