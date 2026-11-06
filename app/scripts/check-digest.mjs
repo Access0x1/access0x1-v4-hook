@@ -59,6 +59,21 @@ try {
   console.error(`[check-digest] cannot read ${RPC}: ${e.message}`);
   process.exit(2);
 }
+// The public endpoint sits behind a load balancer: a read pinned to the block number an earlier call returned can reach a node that
+// has not caught up yet. Try three times, then say the chain could not be read (exit 2), never "a mismatch" (exit 1).
+async function readLens(args) {
+  let last;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await client.readContract({ address: lens, abi: digestAbi, functionName: "digest", args, blockNumber: block });
+    } catch (e) {
+      last = e;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+  console.error(`[check-digest] cannot read lens.digest at block ${block} after 3 tries: ${last.shortMessage ?? last.message}`);
+  process.exit(2);
+}
 const chainId = await client.getChainId();
 console.log(`[check-digest] chain ${chainId}, block ${block}, pool id ${id}`);
 let bad = 0;
@@ -69,13 +84,7 @@ for (const [lower, upper, nonce, deadline] of cases) {
     primaryType: "RangeIntent",
     message: { poolId: id, tickLower: lower, tickUpper: upper, nonce, deadline },
   });
-  const onChain = await client.readContract({
-    address: lens,
-    abi: digestAbi,
-    functionName: "digest",
-    args: [hook, id, lower, upper, nonce, deadline],
-    blockNumber: block,
-  });
+  const onChain = await readLens([hook, id, lower, upper, nonce, deadline]);
   const ok = local === onChain;
   if (!ok) bad++;
   console.log(`${ok ? "ok  " : "FAIL"} [${lower}, ${upper}) nonce ${nonce} deadline ${deadline}: app ${local} lens ${onChain}`);
