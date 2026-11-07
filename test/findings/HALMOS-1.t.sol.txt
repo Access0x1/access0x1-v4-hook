@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+// HALMOS-1 (Info). Found by dropping the "away from the price edges" precondition of
+// check_place_passesInBounds: near the ends of the price range the range the RULE places is refused by the very
+// check a CURATOR's range must pass, and when the price sits in the last partial spacing the rule's range does not
+// contain it at all. Nothing is lost: ruleRange never calls the check, and a pool whose price is within one
+// wMax of MIN_TICK/MAX_TICK is far outside any real market. It is reported because the comment on
+// CuratorMath.place says "the range always contains `centre`" and CuratorMath.inBounds says a curator is held to
+// "exactly what the rule could have placed", and neither holds there. To run: copy to test/HalmosEdge.t.sol and
+// `forge test --match-path test/HalmosEdge.t.sol`.
+
+import {Test} from "forge-std/Test.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {CuratorMath} from "src/CuratorMath.sol";
+
+contract HalmosEdgeFinding is Test {
+    int24 internal constant SPACING = 60;
+
+    /// @notice The rule's own range, placed one spacing below the top usable tick, is narrower than the narrowest range
+    ///         the bounds allow, so the curator check refuses it.
+    function test_ruleRangeAtTheTopEdgeFailsInBounds() public pure {
+        (, int24 hi) = CuratorMath.usableTicks(SPACING); // 887220
+        int24 centre = hi - SPACING;
+        (int24 lower, int24 upper) = CuratorMath.place(centre, 600, 0, SPACING);
+        assertEq(upper, hi, "clipped at the top usable tick");
+        assertEq(int256(upper) - lower, 660, "only 660 ticks wide");
+        // wMin = wMax = 600 means every range must be at least 1200 wide.
+        assertFalse(CuratorMath.inBounds(centre, lower, upper, SPACING, 600, 600, 0), "refused by the bounds check");
+    }
+
+    /// @notice A price in the last partial spacing (above the top usable tick) is not inside the rule's range.
+    function test_priceAboveTopUsableTickIsOutsideTheRuleRange() public pure {
+        (, int24 hi) = CuratorMath.usableTicks(SPACING);
+        int24 centre = TickMath.MAX_TICK - 1; // 887271, above hi = 887220
+        (, int24 upper) = CuratorMath.place(centre, 600, 0, SPACING);
+        assertLe(upper, hi);
+        assertLt(upper, centre, "the placed range ends below the price");
+    }
+}

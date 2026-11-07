@@ -1,0 +1,11 @@
+# Symbolic checks of the pure arithmetic (CuratorMath, the Compass bounds check). Run from the repo root:
+#   halmos
+# Every check_ function in test/halmos is proved for ALL inputs inside its stated domain, not sampled. forge's own runner
+# ignores check_ functions, so the normal suite is unaffected.
+[global]
+root                      = "."
+solver                    = "yices"
+solver-timeout-assertion  = "300s"
+solver-timeout-branching  = "20s"
+loop                      = 4
+# An assert(false) in a catch block is how "this call must not revert" is stated; a revert on a path is not a failure.
