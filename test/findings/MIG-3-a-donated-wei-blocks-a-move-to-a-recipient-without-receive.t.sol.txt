@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {StrangerMigrateGapsBase} from "./utils/StrangerMigrateGaps.sol";
+import {IV3PositionManager} from "src/interfaces/IV3PositionManager.sol";
+
+// FINDING MIG-3 (Low, S3). Not compiled (.txt). To run: copy to test/, rename to .t.sol, forge test.
+// This test FAILS on the tree at 22bdd3d: one wei of ETH sent to the migrator makes a native-pool move revert (with
+// NativeTransferFailed) when the recipient is a contract that cannot receive ETH and the move leaves no ETH dust of its
+// own, because `_giveBack` pays the migrator's whole ETH balance, the donated wei included, to the recipient. The same
+// move without the wei succeeds. It is the class fixed in Access0x1Deposits (PERIPHERY-DEP-3: refund only above the
+// balance held before the call). The holder is not locked out (naming another recipient, or leaving through the
+// position manager, works; the compiled test test_stranger_S3_aDonatedWeiNeverCostsTheHolderHerPositionOrHerWayOut
+// pins that), and a move that leaves ETH dust already needs a recipient that can receive ETH, so this is narrow.
+
+contract StrangerMigrateGapsNoReceiveTwo {}
+
+contract StrangerMigrateGapsFindingThree is StrangerMigrateGapsBase {
+    using PoolIdLibrary for PoolKey;
+
+    function setUp() public {
+        _gapsSetUp();
+    }
+
+    function test_finding_aDonatedWeiBlocksAMoveToARecipientThatCannotReceiveEth() public {
+        StrangerMigrateGapsNoReceiveTwo noReceive = new StrangerMigrateGapsNoReceiveTwo();
+        hook.checkpoint(keyN);
+        (uint256 c0, uint256 c1) = lens.cost(hook, keyN.toId(), 1e20);
+        vm.deal(address(this), c0);
+        weth.deposit{value: c0}();
+        weth.transfer(address(pm), c0);
+        _token(currency1).mint(address(pm), c1);
+        uint256 id = pm.mint(alice, address(weth), _t1(), 1e18, c0, c1, 0, 0);
+        vm.deal(thief, 1);
+        vm.prank(thief);
+        (bool sent,) = address(migrate).call{value: 1}("");
+        assertTrue(sent);
+        vm.startPrank(alice);
+        pm.approve(address(migrate), id);
+        migrate.migrate(IV3PositionManager(address(pm)), id, _planFor(keyN, 0, address(noReceive)));
+        vm.stopPrank();
+        assertGt(hook.balanceOf(address(noReceive), _sid(keyN)), 0);
+    }
+}
