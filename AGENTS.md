@@ -96,8 +96,8 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 Nothing needs configuring. There is no `.env` file and no environment variable, and nothing asks for a key.
 
 ```bash
-./run.sh container test   # 695 tests, inside a container with no network (safest way to run code you did not write)
-./run.sh test             # the same 695 tests on the host
+./run.sh container test   # 829 tests, inside a container with no network (safest way to run code you did not write)
+./run.sh test             # the same 829 tests on the host
 ./run.sh fork             # 19 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil            # a plain chain: v4 from its official bytecode, scripts 00 to 04, then a cast call read-back
 ./run.sh demo             # a fork: the whole life of a pool, printed step by step
