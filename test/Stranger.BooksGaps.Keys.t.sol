@@ -417,13 +417,14 @@ contract StrangerBooksGapsKeysCowTest is StrangerBooksCowBase {
         uint256 a = _wait(alice, true, 1e17, 10, 0); // pool A
         uint256 b = _wait(bob, false, 1e17, 10, -600); // pool A
         uint256 m = _waitIn(keyB, mallory, true, 1e17, 10, 0); // pool B
-        PoolKey[3] memory foreign;
+        PoolKey[4] memory foreign;
         for (uint256 i; i < foreign.length; i++) {
             foreign[i] = key;
         }
         foreign[0].hooks = IHooks(address(0));
         foreign[1].hooks = IHooks(address(0xbeef));
         foreign[2].hooks = IHooks(address(manager));
+        foreign[3].fee = 777; // this hook's, never opened
         uint256[3] memory ids = [a, b, m];
         address[3] memory callers = [alice, bob, mallory];
         bytes32 before = _world();
