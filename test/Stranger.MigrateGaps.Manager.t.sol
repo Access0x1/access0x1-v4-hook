@@ -251,4 +251,27 @@ contract StrangerMigrateGapsManagerTest is StrangerMigrateGapsBase {
         assertEq(hook.balanceOf(mallory, _sid(key)), expect, "the plain move did not go through");
         _nothingStays();
     }
+
+    // ── S5: a manager that names tokens that are not the pool's ──────────────────────────────
+
+    /// @notice A manager that names another pair than the pool's is refused with the pair it named, by either entry
+    ///         path: another token, or the pool's two tokens the wrong way round. Nothing is minted and nothing stays.
+    function test_stranger_S5_aManagerNamingAnotherPairIsRefusedWithThePairItNamed() public {
+        address other = makeAddr("gapsOtherToken");
+        for (uint8 v; v < 4; v++) {
+            StrangerMigrateGapsPM h = _liar(1e19, 1e19);
+            (address a, address b) = v & 1 == 0 ? (other, _t1()) : (_t1(), _t0());
+            h.setPay(a, b, 0, 0, 1e19, 1e19);
+            uint256 supply = hook.totalSupply(_sid(key));
+            vm.expectRevert(abi.encodeWithSelector(Access0x1Migrate.PairMismatch.selector, a, b));
+            if (v & 2 == 0) {
+                vm.prank(mallory);
+                migrate.migrate(IV3PositionManager(address(h)), 1, _planTo(mallory));
+            } else {
+                h.fire(mallory, 1, abi.encode(_planTo(mallory)));
+            }
+            assertEq(hook.totalSupply(_sid(key)), supply, "shares were minted");
+            _nothingStays();
+        }
+    }
 }
