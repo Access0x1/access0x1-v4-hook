@@ -1,0 +1,23 @@
+// Finding RO-3 (Info, S10): Access0x1V4Lens.cost is not "to the wei the hook takes" before a checkpoint.
+//
+// The NatSpec of `cost` says it returns what `shares` cost "to the wei the hook takes". The hook's deposit first collects
+// the range's earned fees into the pool's idle tokens and runs the checkpoint (which can mint the curator's performance
+// fee shares), and only then prices the shares. The lens prices them from the state before that. After any trade the two
+// differ: in the reproduction below the deposit took 119286659894916945430 in all and the lens had said
+// 119286299894916945431 (about 3 parts per million less). Access0x1Deposits and Access0x1Migrate call
+// `hook.checkpoint` first, so the periphery is exact; a wallet or app that reads the lens alone is shown a price slightly
+// under what it pays (and a `max1` set to the shown cost reverts Slippage). No funds are lost; the NatSpec should say "after
+// a checkpoint".
+//
+// Reproduction against test/utils/StrangerRegistry.sol's StrangerRegistryBase (fails today; passes with the checkpoint line):
+//
+//   function test_finding_RO3_costBeforeACheckpoint() public {
+//       PoolKey memory k = _open(1200, address(strategy), address(0), address(0));
+//       _deposit(k, alice, 1e21);
+//       for (uint256 i; i < 3; i++) { _nextBlock(); _swap(k, true, 1e17); }
+//       _nextBlock();
+//       (uint256 c0, uint256 c1) = lens.cost(hook, k.toId(), 1e21);
+//       vm.prank(bob);
+//       (uint256 a0, uint256 a1) = hook.deposit(k, 1e21, type(uint256).max, type(uint256).max);
+//       assertEq(a0 + a1, c0 + c1, "the lens did not predict what the hook took");        // FAILS
+//   }

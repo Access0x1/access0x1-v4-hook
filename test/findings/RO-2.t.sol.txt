@@ -1,0 +1,22 @@
+// Finding RO-2 (Info, S9): a feed answer dated in the future is hidden when the pair's other feed is honest.
+//
+// ChainlinkReferencePrice reports the OLDER of the two feeds' times (`t0 < t1 ? t0 : t1`), and the hook refuses a time
+// after block.timestamp (Access0x1Compass.live: `updatedAt <= block.timestamp`). With one feed dated one second ahead and
+// the other made now, the reported time is "now", so the price is live and a pool values deposits on an answer whose own
+// timestamp is impossible. The same holds for the ETH/USD feed under an ETH-priced token.
+//
+// Not reachable by a stranger: Chainlink aggregators cannot report a round after the block that includes it, and a feed is
+// added only by the owner. It is an incompleteness in "a future answer stops valuation" (AGENTS.md rule 6) that holds
+// only when every feed used is dated in the future.
+//
+// Reproduction against test/utils/StrangerRegistry.sol's StrangerRegistryBase (fails today):
+//
+//   function test_finding_RO2_oneFutureFeedIsNotLive() public {
+//       PoolKey memory k = _open(800, address(strategy), address(registry), address(0));
+//       _deposit(k, alice, 1e21);
+//       _nextBlock();
+//       feed1.set(answer1, block.timestamp + 1, block.timestamp + 1);   // one feed dated in the future, the other honest
+//       vm.expectRevert(Access0x1V4Hook.NoPrice.selector);               // FAILS: the deposit goes through
+//       vm.prank(carol);
+//       hook.deposit(k, 1e18, type(uint256).max, type(uint256).max);
+//   }
