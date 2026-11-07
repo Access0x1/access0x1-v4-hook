@@ -140,8 +140,7 @@ contract FixLimits03 is StrangerBooksRoutedBase {
         _booksBalance();
     }
 
-    /// @notice The lens says what a take pays, to the unit, when the orders came together. (When they came at different
-    ///         times the lens, which shares by liquidity alone, is not exact: see the result's gaps.)
+    /// @notice The lens says what a take pays, to the unit, when the orders came together.
     function test_theLensSaysWhatATakePays_WhenOrdersCameTogether() public {
         _put(alice, S, true, 1e18);
         _put(bob, S, true, 3e18);
@@ -156,6 +155,30 @@ contract FixLimits03 is StrangerBooksRoutedBase {
             book.take(key, S, true, 0);
             assertApproxEqAbs(_bal(currency0, who[i]) - b0, o0, 2, "the lens said another amount (currency0)");
             assertApproxEqAbs(_bal(currency1, who[i]) - b1, o1, 2, "the lens said another amount (currency1)");
+        }
+        assertEq(lens.limitHeld(hook, currency0), 0, "claims left behind (currency0)");
+        assertEq(lens.limitHeld(hook, currency1), 0, "claims left behind (currency1)");
+    }
+
+    /// @notice The same when the orders came at different times, in a different size, with fees before, between and
+    ///         after: the lens mirrors the epoch's per-order fee accounting.
+    function test_theLensSaysWhatATakePays_WhenOrdersCameAtDifferentTimes() public {
+        _put(alice, S, true, 1e18);
+        _earn(3);
+        _put(bob, S, true, 5e17);
+        _earn(3);
+        _put(mallory, S, true, 7e17);
+        _earn(2);
+        _swapTo(false, _sqrt(3 * S));
+        address[3] memory who = [bob, alice, mallory];
+        for (uint256 i; i < 3; i++) {
+            (uint256 o0, uint256 o1) = lens.limitOwed(hook, id, true, S, 0, who[i]);
+            uint256 b0 = _bal(currency0, who[i]);
+            uint256 b1 = _bal(currency1, who[i]);
+            vm.prank(who[i]);
+            book.take(key, S, true, 0);
+            assertEq(_bal(currency0, who[i]) - b0, o0, "the lens said another amount (currency0)");
+            assertEq(_bal(currency1, who[i]) - b1, o1, "the lens said another amount (currency1)");
         }
         assertEq(lens.limitHeld(hook, currency0), 0, "claims left behind (currency0)");
         assertEq(lens.limitHeld(hook, currency1), 0, "claims left behind (currency1)");
