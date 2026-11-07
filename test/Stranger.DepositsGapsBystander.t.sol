@@ -136,8 +136,9 @@ contract StrangerDepositsGapsBystanderTest is StrangerDepositsGapsBase {
     ///         the pull then fails, and Alice's nonce and allowance are as they were.
     function test_stranger_S11_aStrangerCannotSpendAPermitAliceSigned() public {
         Snap memory s = _snap();
-        Access0x1Deposits.Funds memory f =
-            _signed(aliceKey, address(deposits), 1e30, uint48(block.timestamp + 1 days), s.nonce, block.timestamp + 1 days);
+        Access0x1Deposits.Funds memory f = _signed(
+            aliceKey, address(deposits), 1e30, uint48(block.timestamp + 1 days), s.nonce, block.timestamp + 1 days
+        );
         for (uint256 which; which < 2; which++) {
             bytes memory data = _entry(which, mallory, f, BUDGET, SHARES);
             vm.prank(mallory);
@@ -179,7 +180,9 @@ contract StrangerDepositsGapsBystanderTest is StrangerDepositsGapsBase {
             vm.prank(mallory);
             (bool ok,) = address(deposits).call(data);
             assertTrue(ok, "the deposit failed");
-            assertEq(hook.balanceOf(alice, _sid(key)) - s.aShares, SHARES, "the recipient did not get exactly the shares");
+            assertEq(
+                hook.balanceOf(alice, _sid(key)) - s.aShares, SHARES, "the recipient did not get exactly the shares"
+            );
             uint256 paid = had - t.balanceOf(mallory);
             assertGe(paid, c0 + c1, "the caller paid less than the shares cost");
             assertLe(paid, BUDGET, "the caller paid more than his budget");
@@ -219,7 +222,9 @@ contract StrangerDepositsGapsBystanderTest is StrangerDepositsGapsBase {
         assertEq(t.balanceOf(to), 0, "the recipient received the input token");
         uint256 paid = had - t.balanceOf(mallory);
         assertGe(paid, c0 + c1, "the payer paid less than the shares cost");
-        assertLe(paid * 1000, (c0 + c1) * 1010, "the payer was charged more than the cost: the change did not come back");
+        assertLe(
+            paid * 1000, (c0 + c1) * 1010, "the payer was charged more than the cost: the change did not come back"
+        );
         _nothingStays();
     }
 }

@@ -79,7 +79,9 @@ contract StrangerDepositsGapsLegsTest is StrangerDepositsGapsBase {
     {
         vm.prank(who);
         (ok, ret) = address(deposits)
-            .call(abi.encodeCall(Access0x1Deposits.depositAny, (hook, key, SHARES, tIn, maxIn, l0, l1, who, _approval())));
+            .call(
+                abi.encodeCall(Access0x1Deposits.depositAny, (hook, key, SHARES, tIn, maxIn, l0, l1, who, _approval()))
+            );
     }
 
     // ── a leg hook that attacks from inside the swap (S1, S5, S6) ────────────────────────────
@@ -127,7 +129,9 @@ contract StrangerDepositsGapsLegsTest is StrangerDepositsGapsBase {
         (bool ok,) = _call(mallory, hl0, hl1, BUDGET);
         assertTrue(ok, "the deposit failed");
         assertEq(h.swaps(), 2, "the hook did not see both legs (the test proves nothing)");
-        assertEq(t.balanceOf(address(h)), 2 * surcharge, "the hook did not collect the surcharge (the test proves nothing)");
+        assertEq(
+            t.balanceOf(address(h)), 2 * surcharge, "the hook did not collect the surcharge (the test proves nothing)"
+        );
         uint256 paid = s.m - t.balanceOf(mallory);
         assertGe(paid, c0 + c1 + 2 * surcharge, "the caller was not charged the surcharge");
         assertLe(paid, BUDGET, "the caller paid more than the budget");
@@ -218,9 +222,7 @@ contract StrangerDepositsGapsLegsTest is StrangerDepositsGapsBase {
     function test_stranger_S2_aLegThatCannotDeliverIsRefusedWithWhatItDelivered() public {
         (uint256 c0,) = _cost();
         PoolKey memory dry = _poolWithHook(tIn, currency0, address(0), 0, 500);
-        _refused(
-            dry, hl1, abi.encodeWithSelector(Access0x1Deposits.ShortOutput.selector, currency0, uint256(0), c0)
-        );
+        _refused(dry, hl1, abi.encodeWithSelector(Access0x1Deposits.ShortOutput.selector, currency0, uint256(0), c0));
         PoolKey memory thin = _poolWithHook(tIn, currency0, address(0), 1e18, 600);
         Snap memory s = _snap();
         (bool ok, bytes memory ret) = _call(mallory, thin, hl1, BUDGET);
@@ -261,29 +263,31 @@ contract StrangerDepositsGapsLegsTest is StrangerDepositsGapsBase {
 
     // ── the real hook's own pool as a leg, native input, and a leg that pays part of the input ─
 
-    /// @notice A leg may name a pool of the real hook itself (here the very pool being bought into). Whatever the
-    ///         hook's own swap rules do to it, the caller pays no more than the budget and gets exactly the shares or
-    ///         nothing; Alice is untouched and nothing stays.
-    function test_stranger_S1_theHooksOwnPoolAsALegCostsOnlyTheCaller() public {
+    /// @notice A leg may name a pool of the real hook itself (here the very pool being bought into). The swap moves that
+    ///         pool's price, so the shares then cost more than the cost fixed before the swap; the contract approves the
+    ///         hook for that fixed cost and no more, so the hook's pull fails and the whole deposit reverts. The caller is
+    ///         whole, Alice is untouched, nothing stays and nothing is approved.
+    function test_stranger_S2_aLegOnTheHooksOwnPoolCannotRaiseWhatTheSharesCost() public {
         _token(currency0).mint(mallory, 1e24);
-        vm.startPrank(mallory);
+        vm.prank(mallory);
         _token(currency0).approve(address(deposits), type(uint256).max);
-        vm.stopPrank();
-        (uint256 c0, uint256 c1) = _cost();
+        _cost();
         Snap memory s = _snap();
         uint256 before = _token(currency0).balanceOf(mallory);
+        // Both the swap on the hook's own pool and the hook's pull happen: the refusal is the pull exceeding the approval.
+        vm.expectCall(address(manager), abi.encodeWithSelector(manager.swap.selector), 1);
+        vm.expectCall(address(hook), abi.encodeWithSelector(Access0x1V4Hook.deposit.selector), 1);
         vm.prank(mallory);
-        (bool ok,) = address(deposits)
-            .call(abi.encodeCall(Access0x1Deposits.depositAny, (hook, key, SHARES, currency0, BUDGET, hl0, key, mallory, _approval())));
-        uint256 paid = before - _token(currency0).balanceOf(mallory);
-        if (ok) {
-            assertGe(paid, c0 + c1, "the shares were bought for less than they cost");
-            assertLe(paid, BUDGET, "the caller paid more than the budget");
-            assertEq(hook.balanceOf(mallory, _sid(key)) - s.mShares, SHARES, "not exactly the shares asked for");
-        } else {
-            assertEq(paid, 0, "the caller lost tokens in a refused call");
-        }
-        assertEq(t.balanceOf(mallory), s.m, "the caller's other tokens moved");
+        (bool ok, bytes memory ret) = address(deposits)
+            .call(
+                abi.encodeCall(
+                    Access0x1Deposits.depositAny, (hook, key, SHARES, currency0, BUDGET, hl0, key, mallory, _approval())
+                )
+            );
+        assertFalse(ok, "the shares were bought through the hook's own pool at a cost above the approval");
+        assertEq(ret, abi.encodeWithSignature("Panic(uint256)", 0x11), "refused for another reason");
+        assertEq(_token(currency0).balanceOf(mallory), before, "the caller lost tokens in a refused call");
+        assertEq(hook.balanceOf(mallory, _sid(key)), s.mShares, "shares came from a refused call");
         _aliceWhole(s);
         _theftBalances();
         _nothingStays();
