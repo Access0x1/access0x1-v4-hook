@@ -562,10 +562,15 @@ abstract contract StrangerPeripheryDepositsBase is StrangerPeripheryBase, Deploy
     }
 
     function _nothingStays() internal view {
+        _nothingStaysExceptEth(0);
+    }
+
+    /// @dev The same, allowing the ETH a stranger donated before the call (it is nobody's and is never paid out).
+    function _nothingStaysExceptEth(uint256 donated) internal view {
         assertEq(_token(currency0).balanceOf(address(deposits)), 0, "token0 stayed in the contract");
         assertEq(_token(currency1).balanceOf(address(deposits)), 0, "token1 stayed in the contract");
         assertEq(t.balanceOf(address(deposits)), 0, "the input token stayed in the contract");
-        assertEq(address(deposits).balance, 0, "ETH stayed in the contract");
+        assertEq(address(deposits).balance, donated, "ETH other than the donation stayed in the contract");
         assertEq(hook.balanceOf(address(deposits), _sid(key)), 0, "shares stayed in the contract");
         assertEq(hook.balanceOf(address(deposits), _sid(keyN)), 0, "shares stayed in the contract");
     }

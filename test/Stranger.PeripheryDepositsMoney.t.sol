@@ -84,24 +84,29 @@ contract StrangerPeripheryDepositsMoneyTest is StrangerPeripheryDepositsBase {
         _nothingStays();
     }
 
-    /// @notice Nested re-entry: while a caller's funds sit in the contract, the hostile hook becomes a new caller whose
-    ///         refund sweeps the whole balance. Only the caller who named that hook loses, and he loses exactly what he
-    ///         pulled in; a bystander with standing allowances loses nothing, and the books balance to the wei.
-    function test_stranger_S6_nestedReentryTakesOnlyTheOuterCallersOwnPull() public {
+    /// @notice Nested re-entry: while a caller's funds sit in the contract, the hostile hook tries to become a new caller
+    ///         whose refund would sweep the whole balance. The three deposit calls cannot be re-entered: the call
+    ///         reverts, so Carol keeps everything she pulled, the stranger gets nothing, and a bystander with standing
+    ///         allowances loses nothing.
+    function test_stranger_S6_nestedReentryIsRefusedAndNobodyLoses() public {
         _aliceLeavesEverythingStanding();
         StrangerPeripheryHostileHook h = _hostile(StrangerPeripheryHostileHook.Mode.ReenterAndSweep);
         (uint256 a0, uint256 a1, uint256 ax) = _aliceBalances();
         uint256 c0 = _token(currency0).balanceOf(carol);
         uint256 c1 = _token(currency1).balanceOf(carol);
+        uint256 m0 = _token(currency0).balanceOf(mallory);
+        uint256 m1 = _token(currency1).balanceOf(mallory);
         vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSignature("ReentrancyGuardReentrantCall()"));
         deposits.deposit(_asHook(h), key, 1, 5e20, 7e20, carol, _approval());
-        assertEq(h.hits(), 2, "the sweep did not run (the test proves nothing)");
-        assertEq(c0 - _token(currency0).balanceOf(carol), 5e20, "Carol lost more than her own pull of token0");
-        assertEq(c1 - _token(currency1).balanceOf(carol), 7e20, "Carol lost more than her own pull of token1");
-        assertEq(_token(currency0).balanceOf(mallory), 5e20, "what the stranger holds is not what Carol lost");
-        assertEq(_token(currency1).balanceOf(mallory), 7e20, "what the stranger holds is not what Carol lost");
+        assertEq(_token(currency0).balanceOf(carol), c0, "Carol lost token0");
+        assertEq(_token(currency1).balanceOf(carol), c1, "Carol lost token1");
+        assertEq(_token(currency0).balanceOf(mallory), m0, "the stranger took token0");
+        assertEq(_token(currency1).balanceOf(mallory), m1, "the stranger took token1");
         (uint256 b0, uint256 b1, uint256 bx) = _aliceBalances();
-        assertEq(a0 + a1 + ax, b0 + b1 + bx, "a bystander lost tokens");
+        assertEq(a0, b0, "a bystander lost token0");
+        assertEq(a1, b1, "a bystander lost token1");
+        assertEq(ax, bx, "a bystander lost the input token");
         _nothingStays();
     }
 
@@ -197,9 +202,11 @@ contract StrangerPeripheryDepositsMoneyTest is StrangerPeripheryDepositsBase {
         _nothingStays();
     }
 
-    /// @notice A donation (forced ETH, tokens, or shares sent straight to the contract) belongs to nobody and harms
-    ///         nobody: the next caller's refund carries it out, and a bystander's tokens are never part of it.
-    function test_stranger_S7_aDonationIsSweptToTheNextCallerAndHarmsNoOne() public {
+    /// @notice A donation (forced ETH, tokens, or shares sent straight to the contract) harms nobody. A donated token goes
+    ///         out with the next caller's refund. Donated ETH is not paid to anyone: a caller is refunded only the ETH
+    ///         above what was here before the call, so the donor cannot decide whether a payer who cannot take ETH back
+    ///         may deposit. A bystander's tokens are never part of it.
+    function test_stranger_S7_aDonatedTokenGoesToTheNextCallerAndDonatedEthStaysWithNobody() public {
         _aliceLeavesEverythingStanding();
         _seed();
         (bool ok,) = address(deposits).call{value: 3 ether}("");
@@ -217,15 +224,20 @@ contract StrangerPeripheryDepositsMoneyTest is StrangerPeripheryDepositsBase {
         assertEq(_token(currency1).balanceOf(carol), carol1 - c1 + 7e18, "the donated token1 did not go to the caller");
         (uint256 b0, uint256 b1, uint256 bx) = _aliceBalances();
         assertEq(a0 + a1 + ax, b0 + b1 + bx, "a bystander lost tokens");
-        // The ETH sits until a native-pool caller comes: it goes to that caller, nobody else.
+        // The ETH sits: a native-pool caller is refunded only what is above the balance before the call, so the
+        // donation reaches nobody, and the caller gets back exactly her own change.
         assertEq(address(deposits).balance, 3 ether);
         vm.deal(alice, 1e25);
         vm.startPrank(alice);
         _token(currency1).approve(address(deposits), type(uint256).max);
+        hook.checkpoint(keyN);
+        (uint256 n0,) = lens.cost(hook, keyN.toId(), 1e21);
+        uint256 ethBefore = alice.balance;
         deposits.deposit{value: 1e22}(hook, keyN, 1e21, 1e22, 1e22, alice, _approval());
         vm.stopPrank();
-        assertEq(address(deposits).balance, 0, "the donated ETH stayed");
-        _nothingStays();
+        assertEq(ethBefore - alice.balance, n0, "Alice paid more or less ETH than the shares cost");
+        assertEq(address(deposits).balance, 3 ether, "the donated ETH moved");
+        _nothingStaysExceptEth(3 ether);
     }
 
     /// @notice Shares sent to the contract (a recipient that is the contract itself) are not lost: the next depositor of

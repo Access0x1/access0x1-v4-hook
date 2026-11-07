@@ -14,6 +14,7 @@ import {
 } from "./utils/StrangerPeriphery.sol";
 
 // FINDING PERIPHERY-DEP-1 (Low, S3). Not compiled (.txt). To run: copy to test/, rename to .t.sol, forge test.
+// FIXED in 40d65e6: a permit already spent by a stranger no longer fails the deposit (the permit is tolerated, the pull decides). Kept as the reproduction; run against 0623cf8 it fails.
 // This test FAILS on the tree at 0623cf8 with InvalidNonce (0x756688fe): it states what must hold.
 contract StrangerPeripheryDepositsFindingOne is StrangerPeripheryDepositsBase {
     using PoolIdLibrary for PoolKey;

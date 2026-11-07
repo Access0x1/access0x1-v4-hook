@@ -226,7 +226,8 @@ contract StrangerPeripheryDepositsTest is StrangerPeripheryDepositsBase {
         _aliceLeavesEverythingStanding();
         Access0x1Deposits.Funds memory hers =
             _signed(aliceKey, address(deposits), type(uint160).max, type(uint48).max, 1, block.timestamp + 1 hours);
-        _refusedAndAliceKeepsEverything(mallory, hers, abi.encodePacked(bytes4(keccak256("InvalidSigner()"))));
+        // The permit is tolerated if it fails (a stranger may have spent it first), so the pull is what refuses: the caller has no allowance.
+        _refusedAndAliceKeepsEverything(mallory, hers, abi.encodeWithSelector(IAllowanceTransfer.AllowanceExpired.selector, 0));
     }
 
     /// @notice A stranger with no allowance of his own, using Alice's standing allowance by naming the pay mode only,
@@ -248,7 +249,8 @@ contract StrangerPeripheryDepositsTest is StrangerPeripheryDepositsBase {
         (, uint256 malloryKey) = makeAddrAndKey("strangerMallory");
         Access0x1Deposits.Funds memory forged =
             _signed(malloryKey, address(deposits), type(uint160).max, type(uint48).max, 0, block.timestamp + 1 hours);
-        _refusedAndAliceKeepsEverything(alice, forged, abi.encodePacked(bytes4(keccak256("InvalidSigner()"))));
+        // The forged permit sets nothing, so the pull finds no allowance for Alice and refuses.
+        _refusedAndAliceKeepsEverything(alice, forged, abi.encodeWithSelector(IAllowanceTransfer.AllowanceExpired.selector, 0));
     }
 
     /// @notice A signature past its deadline is refused.
@@ -257,12 +259,15 @@ contract StrangerPeripheryDepositsTest is StrangerPeripheryDepositsBase {
         Access0x1Deposits.Funds memory f =
             _signed(aliceKey, address(deposits), type(uint160).max, type(uint48).max, 0, deadline);
         vm.warp(deadline + 1);
-        _refusedAndAliceKeepsEverything(
-            alice, f, abi.encodeWithSelector(bytes4(keccak256("SignatureExpired(uint256)")), deadline)
-        );
+        // Permit2 refuses the expired signature (SignatureExpired); the deposit then finds no allowance and refuses.
+        vm.expectRevert(abi.encodeWithSelector(bytes4(keccak256("SignatureExpired(uint256)")), deadline));
+        permit2.permit(alice, f.permit, f.signature);
+        _refusedAndAliceKeepsEverything(alice, f, abi.encodeWithSelector(IAllowanceTransfer.AllowanceExpired.selector, 0));
     }
 
-    /// @notice A signature works once. The same signature again (a replay by anyone who saw it on chain) is refused.
+    /// @notice A signature works once. Replayed (by anyone who saw it on chain) it is refused by Permit2 itself, and it
+    ///         adds nothing to the allowance already standing: a stranger who replays it into his own call has no
+    ///         allowance and is refused, and Alice's tokens and shares do not move.
     function test_stranger_S11_aSignatureCannotBeReplayed() public {
         vm.startPrank(alice);
         _token(currency0).approve(address(permit2), type(uint256).max);
@@ -272,14 +277,21 @@ contract StrangerPeripheryDepositsTest is StrangerPeripheryDepositsBase {
             _signed(aliceKey, address(deposits), type(uint160).max, type(uint48).max, 0, block.timestamp + 1 hours);
         _depositAs(alice, f);
         assertGt(hook.balanceOf(alice, _sid(key)), 0, "the honest first use did not work");
-        _refusedAndAliceKeepsEverything(alice, f, abi.encodePacked(bytes4(keccak256("InvalidNonce()"))));
+        // Permit2 spent the nonce: submitting the same signature again is refused there.
+        vm.expectRevert(abi.encodePacked(bytes4(keccak256("InvalidNonce()"))));
+        permit2.permit(alice, f.permit, f.signature);
+        // A stranger who carries the replay into his own call has no allowance of his own.
+        _refusedAndAliceKeepsEverything(mallory, f, abi.encodeWithSelector(IAllowanceTransfer.AllowanceExpired.selector, 0));
     }
 
     /// @notice A permit for the wrong nonce is refused.
     function test_stranger_S11_aWrongNonceIsRefused() public {
         Access0x1Deposits.Funds memory f =
             _signed(aliceKey, address(deposits), type(uint160).max, type(uint48).max, 5, block.timestamp + 1 hours);
-        _refusedAndAliceKeepsEverything(alice, f, abi.encodePacked(bytes4(keccak256("InvalidNonce()"))));
+        // Permit2 refuses the nonce; the deposit tolerates that, finds no allowance, and refuses.
+        vm.expectRevert(abi.encodePacked(bytes4(keccak256("InvalidNonce()"))));
+        permit2.permit(alice, f.permit, f.signature);
+        _refusedAndAliceKeepsEverything(alice, f, abi.encodeWithSelector(IAllowanceTransfer.AllowanceExpired.selector, 0));
     }
 
     /// @notice A permit signed for another spender (a stranger's contract) gives this contract nothing to spend, and the

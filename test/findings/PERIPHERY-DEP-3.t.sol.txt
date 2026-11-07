@@ -9,6 +9,7 @@ import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {StrangerPeripheryDepositsBase} from "./utils/StrangerPeriphery.sol";
 
 // FINDING PERIPHERY-DEP-3 (Low, S3). Not compiled (.txt). To run: copy to test/, rename to .t.sol, forge test.
+// FIXED in 40d65e6: native ETH is refunded only above what was there before the call. Kept as the reproduction; run against 0623cf8 it fails.
 // This test FAILS on the tree at 0623cf8: one wei of ETH sent to the contract makes a native-pool deposit by a contract
 // that cannot receive ETH revert, because `_refund` sends the whole ETH balance (the donation too) to the caller.
 

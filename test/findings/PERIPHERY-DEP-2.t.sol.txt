@@ -14,6 +14,7 @@ import {
 } from "./utils/StrangerPeriphery.sol";
 
 // FINDING PERIPHERY-DEP-2 (Medium, S1 S5 S7). Not compiled (.txt). To run: copy to test/, rename to .t.sol, forge test.
+// FIXED in 40d65e6: the hook is approved for exactly the budget during its one call and for nothing after. Kept as the reproduction; run against 0623cf8 it fails.
 // This test FAILS on the tree at 0623cf8: Alice pays 5e21 more than her shares cost (her whole unspent budget).
 contract StrangerPeripheryDepositsFindingTwo is StrangerPeripheryDepositsBase {
     using PoolIdLibrary for PoolKey;
