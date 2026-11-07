@@ -1,0 +1,65 @@
+// HookLp-01 (Medium). Not compiled: a failing property, kept as a reproduction.
+//
+// A tiny first deposit makes the next depositors pay a performance fee on a "gain" that is only arithmetic noise.
+//
+// Mechanism (src/Access0x1V4Hook.sol):
+//   - The first deposit stores the hold basket as the amounts PAID, which v4 rounds UP:
+//     `s.hold0 = pay0; s.hold1 = pay1;` (_mintShares, supply == 0).
+//   - _checkpoint prices the pool with CuratorMath.amountsFor, which rounds DOWN. With the smallest first deposit
+//     (MIN_SHARES + 1 = 1001 liquidity) both amounts are a few wei to a few hundred wei, so value / hold is off by
+//     whole percents (0.968 at tick 0: pay 33 / 30 against a floor of 32 / 29).
+//   - The first checkpoint with shares (the next deposit) sets `hwm` to that noisy ratio. The hold basket then scales
+//     with the shares, the rounding noise vanishes, the ratio rises (0.985), and the next _checkpoint (a deposit,
+//     a withdrawal, or `checkpoint`, which anyone may call) sees `ratio > hwm + RATIO_DEADBAND` and mints
+//     fee shares to the hook for the curator: `feeShares(supply, ratio, hwm, feeBps)`. No price moved. No gain exists.
+//
+// Measured (routed mode, this test's setup, curator feeBps = 1000 = 10%, first deposit 1,001 liquidity, then one
+// deposit of 1e21 shares by a victim, then one `checkpoint`; the victim redeems at once):
+//   Chainlink tick     victim paid (token1)            victim redeems (token1)           loss
+//   0                  29553010879137169681            29501926322535497782              0.17%
+//   60000              593499065602673500258           581868328181205776086             2.0%
+//   -60000             1471578478620717885             1439981296904655715               2.1%
+//   120000             11918959537212831792238         11326071456724977687674           5.0%
+//   (at -120000 and -200000 the first deposit's rounding happens to be exact: no loss)
+// With feeBps = 2000 (the cap) the loss doubles. The first depositor pays 1,001 liquidity (a few wei to a few hundred
+// wei of tokens); the curator is paid the fee shares; a curator who is also the first depositor takes up to roughly
+// feeBps of the next depositor's deposit for nothing. A stranger who is neither only has to deposit first to cost
+// the pool's next depositor the same, to the curator's benefit.
+//
+// Property that must hold: with no change of price, a depositor who deposits and immediately withdraws gets back
+// what it paid, less rounding of a few wei, whatever the first deposit was.
+//
+// Suggested fix (not applied: tests only): do not let the high-water mark or the hold basket start from a position
+// small enough for rounding to matter. For example, set the hold basket and `hwm` from the exact (unrounded) value at
+// the first deposit, or take the first ratio only once value / hold are both above a floor (say 1e12 wei of value), or
+// make the first checkpoint after a deposit that more than doubles the supply re-base `hwm` to the ratio as it stands.
+
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+import {StrangerHookLpBase} from "test/utils/StrangerHookLp.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+
+contract StrangerHookLp01 is StrangerHookLpBase {
+    function _cow() internal pure override returns (bool) {
+        return false;
+    }
+
+    function test_finding_HookLp01_aTinyFirstDepositChargesTheNextDepositorAFeeOnNoise() public {
+        ref.setTick(120000);
+        PoolKey memory fresh = _keyOf(currency0, 104);
+        _open(fresh, mallory); // the opener is the curator, feeBps 1000
+        // The attacker: the smallest first deposit the pool takes. She may be the curator or a stranger to it.
+        uint256 smallest = hook.MIN_SHARES() + 1;
+        vm.prank(mallory);
+        hook.deposit(fresh, smallest, type(uint256).max, type(uint256).max);
+        // The victim: an ordinary deposit, and nothing else happens in the pool. No swap, no price change.
+        vm.prank(bob);
+        (uint256 p0, uint256 p1) = hook.deposit(fresh, 1e21, type(uint256).max, type(uint256).max);
+        hook.checkpoint(fresh); // anyone may call it
+        (uint256 r0, uint256 r1) = _redeem(fresh, bob);
+        // Fails: r1 is about 5% below p1.
+        assertGe(r0 + 3, p0, "the victim lost token0 to a fee on no gain");
+        assertGe(r1 + 3, p1, "the victim lost token1 to a fee on no gain");
+    }
+}
