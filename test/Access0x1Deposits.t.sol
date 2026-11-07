@@ -20,6 +20,8 @@ import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {Access0x1Deposits} from "src/Access0x1Deposits.sol";
+import {IAccess0x1Plugin} from "src/IAccess0x1Plugin.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 
 /// @title Access0x1DepositsTest
@@ -86,8 +88,13 @@ contract Access0x1DepositsTest is HookTestBase, DeployPermit2, PermitSignature {
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
     function _open(PoolKey memory k) internal {
+        _openWith(k, address(0));
+    }
+
+    function _openWith(PoolKey memory k, address plugin) internal {
         Access0x1V4Hook.Rules memory r;
         r.curator = curator;
+        r.plugin = plugin;
         r.minMove = 60;
         r.feeBps = 1000;
         r.vestPeriod = 7 days;
@@ -449,6 +456,188 @@ contract Access0x1DepositsTest is HookTestBase, DeployPermit2, PermitSignature {
         vm.expectRevert(Access0x1Deposits.AddressZero.selector);
         new Access0x1Deposits(manager, permit2, lens, address(0));
     }
+
+    // ── A pool's plug-in runs while this contract still holds the payer's change ─────────────────────────────────────
+    // The pool's curator chooses the plug-in, and the hook runs it (exactly 100,000 gas, after the deposit) inside
+    // `_buy`, while `deposit` has pulled the payer's whole budget and not yet refunded the part the shares did not cost.
+    // Two ways a hostile plug-in takes that change: it re-enters this contract naming itself as the hook, and the refund
+    // sweeps the whole balance to it; or it pulls with a standing approval that an earlier call left to an address the
+    // caller named as the hook. Each is refused now, and each of these tests was red on the code before.
+
+    /// @dev A pool of the same two tokens whose plug-in is `plugin`, and the plug-in aimed at it.
+    function _poolWithPlugin(SweepingPlugin plugin, SweepingPlugin.Mode mode) internal returns (PoolKey memory kp) {
+        kp = PoolKey(currency0, currency1, FEE + 1, TICK_SPACING, IHooks(address(hook)));
+        _openWith(kp, address(plugin));
+        // One wei of each token already there: its own balance slot is non-zero, so its attempt costs little gas.
+        _token(currency0).mint(address(plugin), 1);
+        _token(currency1).mint(address(plugin), 1);
+        plugin.aim(kp, mode);
+    }
+
+    /// @dev Alice deposits through this contract into `kp` with a budget twice the cost, and must pay only the cost.
+    function _aliceDepositsWithChange(PoolKey memory kp) internal {
+        vm.startPrank(alice);
+        _token(currency0).approve(address(deposits), type(uint256).max);
+        _token(currency1).approve(address(deposits), type(uint256).max);
+        vm.stopPrank();
+        (uint256 c0, uint256 c1) = lens.cost(hook, kp.toId(), 1e21);
+        uint256 b0 = _token(currency0).balanceOf(alice);
+        uint256 b1 = _token(currency1).balanceOf(alice);
+        vm.prank(alice);
+        (uint256 a0, uint256 a1) = deposits.deposit(hook, kp, 1e21, 2 * c0, 2 * c1, alice, _approval());
+        assertEq(
+            b0 - _token(currency0).balanceOf(alice), a0, "alice paid more than the pool took: her change was swept"
+        );
+        assertEq(
+            b1 - _token(currency1).balanceOf(alice), a1, "alice paid more than the pool took: her change was swept"
+        );
+    }
+
+    /// @notice The plug-in re-enters `deposit` as itself, naming itself the hook, with nothing to buy: the refund must not
+    ///         hand it the payer's change. Refused with the guard's own error.
+    function test_attack_aPluginReentersDeposit_AndTheChangeIsStillTheirs() public {
+        SweepingPlugin plugin = new SweepingPlugin(deposits);
+        PoolKey memory kp = _poolWithPlugin(plugin, SweepingPlugin.Mode.ReenterDeposit);
+        _aliceDepositsWithChange(kp);
+        assertEq(
+            uint8(plugin.mode()), uint8(SweepingPlugin.Mode.Idle), "the plug-in was never told: nothing was proved"
+        );
+        assertEq(
+            plugin.failure(),
+            ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector,
+            "not refused as a re-entry"
+        );
+        assertEq(_token(currency0).balanceOf(address(plugin)), 1, "the plug-in took token0 that was not its own");
+        assertEq(_token(currency1).balanceOf(address(plugin)), 1, "the plug-in took token1 that was not its own");
+        _nothingStays();
+    }
+
+    /// @notice The same through `depositAny`: refused before anything else runs.
+    function test_attack_aPluginReentersDepositAny_IsRefused() public {
+        SweepingPlugin plugin = new SweepingPlugin(deposits);
+        PoolKey memory kp = _poolWithPlugin(plugin, SweepingPlugin.Mode.ReenterDepositAny);
+        _aliceDepositsWithChange(kp);
+        assertEq(
+            uint8(plugin.mode()), uint8(SweepingPlugin.Mode.Idle), "the plug-in was never told: nothing was proved"
+        );
+        assertEq(
+            plugin.failure(),
+            ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector,
+            "not refused as a re-entry"
+        );
+        _nothingStays();
+    }
+
+    /// @notice The same through `depositThrough`: refused before anything else runs.
+    function test_attack_aPluginReentersDepositThrough_IsRefused() public {
+        SweepingPlugin plugin = new SweepingPlugin(deposits);
+        PoolKey memory kp = _poolWithPlugin(plugin, SweepingPlugin.Mode.ReenterDepositThrough);
+        _aliceDepositsWithChange(kp);
+        assertEq(
+            uint8(plugin.mode()), uint8(SweepingPlugin.Mode.Idle), "the plug-in was never told: nothing was proved"
+        );
+        assertEq(
+            plugin.failure(),
+            ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector,
+            "not refused as a re-entry"
+        );
+        _nothingStays();
+    }
+
+    /// @notice Naming an address as the hook must leave it nothing: a standing approval to it would let it pull whatever
+    ///         this contract holds in a later caller's call.
+    function test_attack_namingAnAddressAsTheHook_LeavesItNoStandingApproval() public {
+        SweepingPlugin plugin = new SweepingPlugin(deposits);
+        PoolKey memory kp = _poolWithPlugin(plugin, SweepingPlugin.Mode.Idle);
+        address mallory = makeAddr("mallory");
+        _token(currency0).mint(mallory, 1);
+        _token(currency1).mint(mallory, 1);
+        vm.startPrank(mallory);
+        _token(currency0).approve(address(deposits), type(uint256).max);
+        _token(currency1).approve(address(deposits), type(uint256).max);
+        deposits.deposit(Access0x1V4Hook(payable(address(plugin))), kp, 0, 1, 1, mallory, _approval());
+        vm.stopPrank();
+        assertEq(
+            _token(currency0).allowance(address(deposits), address(plugin)), 0, "a standing approval of token0 was left"
+        );
+        assertEq(
+            _token(currency1).allowance(address(deposits), address(plugin)), 0, "a standing approval of token1 was left"
+        );
+        _nothingStays();
+    }
+
+    /// @notice The whole attack on one that was named the hook earlier: the budget it was named with (a flash loan is
+    ///         enough to name a large one, and is paid back in the same call) would stay approved, and the plug-in pulls
+    ///         the payer's change with it from inside the hook's call. Nothing is there to pull with.
+    function test_attack_aPluginPullsWithAnEarlierApproval_AndTheChangeIsStillTheirs() public {
+        SweepingPlugin plugin = new SweepingPlugin(deposits);
+        PoolKey memory kp = _poolWithPlugin(plugin, SweepingPlugin.Mode.Idle);
+        address mallory = makeAddr("mallory");
+        _token(currency0).mint(mallory, WIDE);
+        _token(currency1).mint(mallory, WIDE);
+        vm.startPrank(mallory);
+        _token(currency0).approve(address(deposits), type(uint256).max);
+        _token(currency1).approve(address(deposits), type(uint256).max);
+        deposits.deposit(Access0x1V4Hook(payable(address(plugin))), kp, 0, WIDE, WIDE, mallory, _approval());
+        vm.stopPrank();
+        assertEq(_token(currency0).balanceOf(mallory), WIDE, "the named budget was not handed back");
+        plugin.aim(kp, SweepingPlugin.Mode.PullWithApproval);
+        _aliceDepositsWithChange(kp);
+        assertEq(
+            uint8(plugin.mode()), uint8(SweepingPlugin.Mode.Idle), "the plug-in was never told: nothing was proved"
+        );
+        assertEq(_token(currency0).balanceOf(address(plugin)), 1, "the plug-in pulled token0 that was not its own");
+        assertEq(_token(currency1).balanceOf(address(plugin)), 1, "the plug-in pulled token1 that was not its own");
+        _nothingStays();
+    }
+
+    // ── Two ways a stranger could make an honest deposit revert ────────────────────────────────────────────────────
+
+    /// @notice A stranger who sees the signed permit and submits it to Permit2 first spends its nonce. The depositor's own
+    ///         call must still go through: the allowance the permit sets is already there.
+    function test_deposit_aStrangerWhoSubmitsThePermitFirst_DoesNotBlockTheDeposit() public {
+        vm.startPrank(alice);
+        _token(currency0).approve(address(permit2), type(uint256).max);
+        _token(currency1).approve(address(permit2), type(uint256).max);
+        vm.stopPrank();
+        Access0x1Deposits.Funds memory f = _permitAll();
+        vm.prank(bob);
+        permit2.permit(alice, f.permit, f.signature);
+        vm.prank(alice);
+        deposits.deposit(hook, key, 1e21, 1e22, 1e22, alice, f);
+        assertEq(hook.balanceOf(alice, _sid(key)), 1e21 - hook.MIN_SHARES(), "the deposit did not go through");
+        _nothingStays();
+    }
+
+    /// @notice The other side of the same line: a permit that is not valid and an allowance that is not there still
+    ///         cannot pay. The pull refuses, so nothing is deposited for free.
+    function test_deposit_aPermitThatCannotPay_StillRefuses() public {
+        vm.startPrank(alice);
+        _token(currency0).approve(address(permit2), type(uint256).max);
+        _token(currency1).approve(address(permit2), type(uint256).max);
+        vm.stopPrank();
+        Access0x1Deposits.Funds memory f = _permitAll();
+        f.signature = hex"deadbeef";
+        vm.expectRevert(abi.encodeWithSelector(IAllowanceTransfer.AllowanceExpired.selector, uint256(0)));
+        vm.prank(alice);
+        deposits.deposit(hook, key, 1e21, 1e22, 1e22, alice, f);
+        assertEq(hook.balanceOf(alice, _sid(key)), 0, "shares were minted for nothing");
+    }
+
+    /// @notice One wei sent here by a stranger must not decide whether a contract that cannot take ETH back may deposit
+    ///         into a native pool, paying exactly the cost: the refund is what the call itself brought, never a donation.
+    function test_deposit_aStrayWeiNeverBlocksANativeDepositByAContractThatCannotTakeEthBack() public {
+        (bool ok,) = address(deposits).call{value: 1}("");
+        assertTrue(ok, "the contract refused a plain transfer");
+        hook.checkpoint(keyN);
+        (uint256 c0, uint256 c1) = lens.cost(hook, keyN.toId(), 1e21);
+        PayerWithoutReceive payer = new PayerWithoutReceive();
+        _token(currency1).mint(address(payer), c1);
+        vm.deal(address(payer), c0);
+        payer.pay(deposits, hook, keyN, 1e21, c0, c1);
+        assertGt(hook.balanceOf(address(payer), _sid(keyN)), 0, "the deposit did not go through");
+        assertEq(address(deposits).balance, 1, "the stray wei moved");
+    }
 }
 
 /// @dev Stands in for Access0x1's swap executor: pulls the input token from the caller, buys an exact output on a
@@ -479,5 +668,97 @@ contract StandInExecutor {
         IERC20(Currency.unwrap(tokenOut))
             .transfer(msg.sender, IERC20(Currency.unwrap(tokenOut)).balanceOf(address(this)));
         IERC20(Currency.unwrap(tokenIn)).transfer(msg.sender, IERC20(Currency.unwrap(tokenIn)).balanceOf(address(this)));
+    }
+}
+
+/// @dev A pool's plug-in written by the pool's curator, and a stand-in for the "hook" a caller may name. The hook tells the
+///      plug-in what a provider did, after it, with 100,000 gas. Armed, it uses that call to go after the payer's change
+///      that the deposits contract is holding at that moment.
+contract SweepingPlugin is IAccess0x1Plugin {
+    enum Mode {
+        Idle,
+        ReenterDeposit,
+        ReenterDepositAny,
+        ReenterDepositThrough,
+        PullWithApproval
+    }
+
+    Access0x1Deposits internal immutable deposits;
+    PoolKey internal key;
+    Mode public mode;
+    bytes4 public failure; // the first four bytes of what the attempt reverted with; zero when it went through
+
+    constructor(Access0x1Deposits d) {
+        deposits = d;
+    }
+
+    function aim(PoolKey calldata k, Mode m) external {
+        key = k;
+        mode = m;
+        failure = bytes4(0);
+    }
+
+    function onDeposit(PoolId, address, uint256, uint256, uint256) external {
+        Mode m = mode;
+        if (m == Mode.Idle) return;
+        mode = Mode.Idle;
+        Access0x1Deposits.Funds memory funds; // a plain approval: nothing to pull, nothing to sign
+        Access0x1V4Hook me = Access0x1V4Hook(payable(address(this)));
+        if (m == Mode.ReenterDeposit) {
+            try deposits.deposit(me, key, 0, 0, 0, address(this), funds) {}
+            catch (bytes memory r) {
+                failure = bytes4(r);
+            }
+        } else if (m == Mode.ReenterDepositAny) {
+            try deposits.depositAny(me, key, 0, key.currency0, 0, key, key, address(this), funds) {}
+            catch (bytes memory r) {
+                failure = bytes4(r);
+            }
+        } else if (m == Mode.ReenterDepositThrough) {
+            Access0x1Deposits.Through memory via = Access0x1Deposits.Through(key.currency0, 0, address(this), "", "");
+            try deposits.depositThrough(me, key, 0, via, address(this), funds) {}
+            catch (bytes memory r) {
+                failure = bytes4(r);
+            }
+        } else {
+            IERC20 t0 = IERC20(Currency.unwrap(key.currency0));
+            IERC20 t1 = IERC20(Currency.unwrap(key.currency1));
+            try t0.transferFrom(address(deposits), address(this), t0.balanceOf(address(deposits))) {}
+            catch (bytes memory r) {
+                failure = bytes4(r);
+            }
+            try t1.transferFrom(address(deposits), address(this), t1.balanceOf(address(deposits))) {}
+            catch (bytes memory r) {
+                failure = bytes4(r);
+            }
+        }
+    }
+
+    function onWithdraw(PoolId, address, uint256, uint256, uint256) external {}
+    function onMigrate(PoolId, PoolId, address, uint256, uint256) external {}
+    function onTransfer(PoolId, address, address, uint256) external {}
+
+    // What the deposits contract calls on the address it is told is the hook.
+    function deposit(PoolKey calldata, uint256, uint256, uint256) external payable returns (uint256, uint256) {
+        return (0, 0);
+    }
+
+    function transfer(address, uint256, uint256) external pure returns (bool) {
+        return true;
+    }
+
+    function balanceOf(address, uint256) external pure returns (uint256) {
+        return 0;
+    }
+}
+
+/// @dev A smart account that can pay ETH and has no way to take any back: it sends exactly the cost.
+contract PayerWithoutReceive {
+    function pay(Access0x1Deposits d, Access0x1V4Hook h, PoolKey calldata k, uint256 shares, uint256 eth, uint256 max1)
+        external
+    {
+        MockERC20(Currency.unwrap(k.currency1)).approve(address(d), type(uint256).max);
+        Access0x1Deposits.Funds memory f; // a plain approval
+        d.deposit{value: eth}(h, k, shares, eth, max1, address(this), f);
     }
 }

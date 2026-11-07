@@ -915,9 +915,11 @@ contract Access0x1V4HookLimitsTest is HookTestBase {
         _booksBalance();
     }
 
-    /// @notice Fees a bucket earns while it waits stay with its epoch: an order leaving early takes its principal and
-    ///         no fees; the last one out takes the rest, every fee the epoch kept included.
-    function test_ALeavingOrderForfeitsTheFees_AndTheLastOneOutTakesThemAll() public {
+    /// @notice Fees a bucket earns while it waits are shared, by liquidity, among the orders that were in it while they
+    ///         were earned: an order leaving early takes its principal and its share of them; the last one out takes the
+    ///         rest. (This replaces the earlier rule that a leaving order forfeited them, which let a stranger's
+    ///         one-unit order, placed beside an owner's and cancelled last, take everything the owner earned.)
+    function test_ALeavingOrderTakesItsShareOfTheFees_AndTheLastOneOutTakesTheRest() public {
         _place(alice, 60, true, 1e18);
         _place(bob, 60, true, 1e18);
         // Swaps through the bucket and back: the bucket earns fees in both currencies, ending all currency0 again.
@@ -929,19 +931,25 @@ contract Access0x1V4HookLimitsTest is HookTestBase {
         uint256 a1 = _bal(currency1, alice);
         vm.prank(alice);
         book.cancel(key, 60, true);
-        uint256 aliceGot = _bal(currency0, alice) - a0;
-        assertEq(_bal(currency1, alice), a1, "the leaving order took currency1 fees");
+        uint256 aliceGot0 = _bal(currency0, alice) - a0;
+        uint256 aliceGot1 = _bal(currency1, alice) - a1;
+        assertGt(aliceGot1, 0, "the leaving order took none of the currency1 fees");
         Access0x1Limits.Epoch memory kept = lens.limitEpoch(hook, id, true, 60, 0);
-        assertGt(kept.back + kept.out, 0, "the epoch kept no fees from the leaving order");
+        assertGt(kept.back + kept.out, 0, "the epoch kept nothing for the order still in it");
         _booksBalance();
 
         uint256 b0 = _bal(currency0, bob);
         uint256 b1 = _bal(currency1, bob);
         vm.prank(bob);
         book.cancel(key, 60, true);
-        // The same amount placed, the same principal back (to the pool's rounding), plus everything the epoch kept.
-        assertApproxEqAbs(_bal(currency0, bob) - b0, aliceGot + kept.back, 2, "the last one out lacks currency0 fees");
-        assertEq(_bal(currency1, bob) - b1, kept.out, "the last one out did not take the epoch's currency1 fees");
+        // The same amount placed, for the same time: the same principal back (to the pool's rounding) and the same fees.
+        assertApproxEqAbs(
+            _bal(currency0, bob) - b0, aliceGot0, 4, "the last one out did not take an equal share (currency0)"
+        );
+        assertApproxEqAbs(
+            _bal(currency1, bob) - b1, aliceGot1, 4, "the last one out did not take an equal share (currency1)"
+        );
+        assertEq(_bal(currency1, bob) - b1, kept.out, "the last one out did not take what the epoch kept (currency1)");
         assertEq(lens.limitHeld(hook, currency0) + lens.limitHeld(hook, currency1), 0, "fees left in the book");
         _booksBalance();
     }
