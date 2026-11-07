@@ -14,6 +14,8 @@ import {Access0x1V4Lens} from "src/Access0x1V4Lens.sol";
 import {Access0x1Compass} from "src/Access0x1Compass.sol";
 import {Access0x1Migrate} from "src/Access0x1Migrate.sol";
 import {IV3PositionManager} from "src/interfaces/IV3PositionManager.sol";
+import {IAccess0x1Plugin} from "src/IAccess0x1Plugin.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 
 /// @title Access0x1MigrateTest
@@ -71,8 +73,13 @@ contract Access0x1MigrateTest is HookTestBase {
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
     function _open(PoolKey memory k) internal {
+        _openWith(k, address(0));
+    }
+
+    function _openWith(PoolKey memory k, address plugin) internal {
         Access0x1V4Hook.Rules memory r;
         r.curator = curator;
+        r.plugin = plugin;
         r.minMove = 60;
         r.feeBps = 1000;
         r.vestPeriod = 7 days;
@@ -135,6 +142,31 @@ contract Access0x1MigrateTest is HookTestBase {
         assertEq(_token(currency1).balanceOf(alice), 7e19 + 2e18 - c1, "the token1 dust did not come back");
         vm.expectRevert(MockV3PositionManager.NotOwner.selector);
         pm.ownerOf(id);
+        _nothingStays();
+    }
+
+    /// @notice A pool's plug-in is code its curator chose, and the hook runs it inside the move while this contract holds
+    ///         the holder's dust. It cannot start another move through either door: the guard answers first.
+    function test_migrate_aPluginCannotReenterEitherDoor() public {
+        ReenteringPlugin plugin = new ReenteringPlugin(migrate, IV3PositionManager(address(pm)));
+        PoolKey memory kp = PoolKey(currency0, currency1, FEE + 1, TICK_SPACING, IHooks(address(hook)));
+        _openWith(kp, address(plugin));
+        vm.prank(bob);
+        hook.deposit(kp, 1e21, type(uint256).max, type(uint256).max);
+        for (uint8 door = 1; door <= 2; door++) {
+            uint256 id = _position(Currency.unwrap(currency0), Currency.unwrap(currency1), 1e20, 7e19, 0, 0);
+            hook.checkpoint(kp);
+            uint256 expect = lens.sharesFor(hook, kp.toId(), 1e20, 7e19);
+            plugin.aim(door);
+            vm.prank(alice);
+            pm.safeTransferFrom(alice, address(migrate), id, _plan(kp, expect, address(0)));
+            assertEq(plugin.door(), 0, "the plug-in was never told: nothing was proved");
+            assertEq(
+                plugin.failure(),
+                ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector,
+                "not refused as a re-entry"
+            );
+        }
         _nothingStays();
     }
 
@@ -234,4 +266,45 @@ contract Access0x1MigrateTest is HookTestBase {
         assertEq(_token(currency1).balanceOf(alice), p1 + f1 - c1);
         _nothingStays();
     }
+}
+
+/// @dev A pool's plug-in written by the pool's curator. Told what a provider did, with 100,000 gas, it tries to start
+///      another move through the door it is aimed at.
+contract ReenteringPlugin is IAccess0x1Plugin {
+    Access0x1Migrate internal immutable migration;
+    IV3PositionManager internal immutable positions;
+    uint8 public door; // 0 idle, 1 migrate, 2 onERC721Received
+    bytes4 public failure; // the first four bytes of what the attempt reverted with
+
+    constructor(Access0x1Migrate m, IV3PositionManager p) {
+        migration = m;
+        positions = p;
+    }
+
+    function aim(uint8 d) external {
+        door = d;
+        failure = bytes4(0);
+    }
+
+    function onDeposit(PoolId, address, uint256, uint256, uint256) external {
+        uint8 d = door;
+        if (d == 0) return;
+        door = 0;
+        Access0x1Migrate.Plan memory plan; // empty: a re-entry never gets past the guard to read it
+        if (d == 1) {
+            try migration.migrate(positions, 1, plan) {}
+            catch (bytes memory r) {
+                failure = bytes4(r);
+            }
+        } else {
+            try migration.onERC721Received(address(0), address(0), 1, abi.encode(plan)) {}
+            catch (bytes memory r) {
+                failure = bytes4(r);
+            }
+        }
+    }
+
+    function onWithdraw(PoolId, address, uint256, uint256, uint256) external {}
+    function onMigrate(PoolId, PoolId, address, uint256, uint256) external {}
+    function onTransfer(PoolId, address, address, uint256) external {}
 }

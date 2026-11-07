@@ -22,8 +22,8 @@ Nothing to configure: no `.env` file, no environment variable, no key, no RPC. E
 check is a `cast call`.
 
 ```bash
-./run.sh container test     # 284 tests inside a container: no network, no access to your files (needs Docker)
-./run.sh test               # the same 284 tests on your machine (needs Foundry)
+./run.sh container test     # 392 tests inside a container: no network, no access to your files (needs Docker)
+./run.sh test               # the same 392 tests on your machine (needs Foundry)
 ./run.sh fork               # 19 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04 and 07
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
@@ -255,7 +255,7 @@ The limits, stated plainly:
 Coincidence of wants inside the pool, from UHI11's Workshop 10, built into the one hook as a linked library of its own,
 `Access0x1CoW`. The mode is a constructor argument, fixed for the hook's life: `cow = true` needs an address whose low
 14 bits are 0x2888 (the shared 0x2880 plus `beforeSwapReturnDelta`), `false` one with 0x28C0 (the shared 0x2880 plus
-`afterSwap`), and either build at the other's address never deploys. Both modes are the same 24,564 bytes of runtime.
+`afterSwap`), and either build at the other's address never deploys. Both modes are the same 24,533 bytes of runtime.
 In the routed mode this library never runs and `order` reverts `UnknownCall`; in CoW mode the limit orders' library
 never runs and `place`, `cancel` and `take` revert `UnknownCall`.
 
@@ -374,7 +374,7 @@ elapsed.
 
 | Contract | Runtime size (bytes) | What it is |
 |---|---:|---|
-| `Access0x1V4Hook` | 24,564 | The hook, the same bytes in either mode: all state, ERC-6909 shares (named by ERC-165), its callbacks, and a fallback that hands its mode's order calls to its mode's library |
+| `Access0x1V4Hook` | 24,533 | The hook, the same bytes in either mode: all state, ERC-6909 shares (named by ERC-165), its callbacks, and a fallback that hands its mode's order calls to its mode's library |
 | `Access0x1Compass` | 6,192 | Linked library: the Chainlink price and its age, where the range goes (strategy, bounds) |
 | `Access0x1Intents` | 1,549 | Linked library: curators' signed ranges and nonces |
 | `Access0x1Plugins` | 606 | Linked library: tells a pool's plug-in what providers did, with exactly 100,000 gas |
@@ -389,7 +389,7 @@ elapsed.
 Sizes are from `forge build --sizes` with the settings in `foundry.toml` (solc 0.8.38, optimizer 20 runs, no metadata
 hash); `Access0x1Plugins`, `Access0x1CoW` and `Access0x1Limits`, which forge 1.8.3's table leaves out, from `forge
 inspect ... deployedBytecode`. The five libraries carry code only. They run on the hook's storage by DELEGATECALL, so
-the hook stays 12 bytes under the 24,576-byte limit, and none has state of its own, an owner or a way to change.
+the hook stays 43 bytes under the 24,576-byte limit, and none has state of its own, an owner or a way to change.
 
 The hook's address must carry its permissions in its lowest 14 bits: **0x28C0** in the routed mode, which is
 `beforeInitialize`, `beforeAddLiquidity`, `beforeSwap` and `afterSwap`, and **0x2888** in CoW mode, which is the first
@@ -425,13 +425,13 @@ forge test
 v4-periphery, solmate, permit2 and permit2's own OpenZeppelin copy, which only the Permit2 test helpers read). `lib/` is not committed; that script is the record of what
 the build uses.
 
-There are 284 offline tests, plus 19 on forks (`./run.sh fork`): 100 for the hook, its example plug-in, the strategy
+There are 371 offline tests, plus 19 on forks (`./run.sh fork`): 101 for the hook, its example plug-in, the strategy
 registry and the lens, 41 for the routed mode's limit orders, 35 for CoW mode, 2 for its ABI (no admin function; the fallback takes
 only its mode's order calls), three invariant campaigns (eight invariants on the routed hook, fifteen on the routed hook
 with limit orders, thirteen on the CoW hook; forge counts each campaign as one test), 14 for the human registry, 14 for
 the Chainlink price source, 6 for the fee and bound arithmetic (`CuratorMath`), 20 for the settings in `config.toml`,
-21 gas measurements, 14 for `Access0x1Deposits`, 7 for `Access0x1Migrate`, 4 for `Access0x1Share` and 3 for the no-upgrade proof.
-Thirty-four of them are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
+21 gas measurements, 22 for `Access0x1Deposits`, 8 for `Access0x1Migrate`, 4 for `Access0x1Share` and 3 for the no-upgrade proof.
+The first 294 of them are as follows (the stranger-test and fix suites add 77 more, with their own fuzz tests); thirty-four of the earlier ones are fuzz tests, at 10,000 runs each. Among them: the price source and the strategy registry are born
 with their lists, priced and listed from the first block with nothing left queued, and refuse a malformed list, a
 repeated token or a zero strategy; no swap moves the range, however far or long it pushes the pool, and
 Chainlink's price does; a pool opens only at Chainlink's price; with a stale, future, zero or failing price, swaps and
@@ -458,7 +458,7 @@ after it (847dcf4), and now, with limit orders in the routed mode:
 | A swap that re-centres again (a later move) | 486,227 | 479,435 | 489,610 |
 | A signed range (first; a later one) | 407,691; 293,589 | 383,790; 286,788 | 383,790; 286,788 |
 | Open a pool | 346,566 | 324,866 | 324,837 |
-| Deposit (the first LP; a second LP) | 456,197; 277,487 | 454,243; 275,533 | 454,221; 275,511 |
+| Deposit (the first LP; a second LP) | 456,197; 277,487 | 454,243; 275,533 | 464,980; 288,219 |
 | Withdraw half | 228,391 | 228,437 | 228,415 |
 | CoW mode: a swap with nothing waiting; a swap that waits; a swap filled from a wait | 228,710; 392,301; 250,975 | 226,756; 390,347; 250,975 | 226,786; 390,377; 251,005 |
 
@@ -553,7 +553,7 @@ the environment, and the few choices are arguments.
 Measured 2026-11-05, the same on both hooks: the first deposit paid 99,000 and 90,134.384812624424655976 test tokens
 for its shares, the two swaps moved the tick to -28 and back to 0, and selling every share returned
 187,960.886898289531472929 and 171,628.100871211135927086. Measured again the same day with limit orders in the routed
-mode, to the unit the same; both runtimes 24,564 bytes, the routed hook carries 0x28C0 (its address ends `e8c0`: the
+mode, to the unit the same; both runtimes 24,533 bytes, the routed hook carries 0x28C0 (its address ends `e8c0`: the
 two bits above the 14 are free), the CoW hook 0x2888, both bound to the same PoolManager. Then `07_Limit` on the routed
 hook: an ask of 9,999.974149119724529721 token0 in the bucket [120, 180) at tick 0; the cross sold
 10,182.482296370427837281 token1 and ended on tick 210, its target; the bucket filled with 10,181.641716923729865930
@@ -877,7 +877,7 @@ Three immutable contracts around the hook, none needed for an exit (withdraw is 
 
 | Contract | What it does | Proof |
 |---|---|---|
-| `src/Access0x1Deposits.sol` | One signature in. An ERC-20 comes by a standing Permit2 allowance (set once by a signature carried in the first deposit) or a plain approval (a contract, or a wallet batch); native ETH is the call's value. `depositThrough` pays with any token Uniswap swaps, through Access0x1's own swap executor (the contract ClickReserv and Colmado pay through), which is fixed at deployment (`executor`) and the only address it will call (`NotTheExecutor` for any other: this contract is the spender of standing allowances, so a caller who could name the target could move other people's tokens), the outputs checked here against what the shares cost; `depositAny` does the same on named v4 pools. The cost is exact to the wei after a checkpoint (`lens.cost`). Nothing stays in the contract. | `test/Access0x1Deposits.t.sol`: 14 tests, the fuzz tests at 10,000 runs; a first deposit is two signatures, a second is one, native ETH is one; the theft of a standing allowance, through Permit2 and through a plain approval, is refused (`test_attack_*`, sabotaged: red on the old check) |
+| `src/Access0x1Deposits.sol` | One signature in. An ERC-20 comes by a standing Permit2 allowance (set once by a signature carried in the first deposit) or a plain approval (a contract, or a wallet batch); native ETH is the call's value. `depositThrough` pays with any token Uniswap swaps, through Access0x1's own swap executor (the contract ClickReserv and Colmado pay through), which is fixed at deployment (`executor`) and the only address it will call (`NotTheExecutor` for any other: this contract is the spender of standing allowances, so a caller who could name the target could move other people's tokens), the outputs checked here against what the shares cost; `depositAny` does the same on named v4 pools. The cost is exact to the wei after a checkpoint (`lens.cost`). Nothing stays in the contract. | `test/Access0x1Deposits.t.sol`: 22 tests, the fuzz tests at 10,000 runs; a first deposit is two signatures, a second is one, native ETH is one; the theft of a standing allowance, through Permit2 and through a plain approval, is refused (`test_attack_*`, sabotaged: red on the old check) |
 | `src/Access0x1Migrate.sol` | Liquidity comes back to Uniswap. A Uniswap v3, PancakeSwap v3 or SushiSwap v3 position NFT (one position-manager ABI) is moved into a curated pool in one `safeTransferFrom`: principal and fees out, WETH to ETH where the pool holds ETH, the most shares the amounts buy (`lens.sharesFor`), the dust back, the NFT burned; `minShares` and a deadline protect the holder. | `test/Access0x1Migrate.t.sol`: 7 tests, the fuzz at 10,000 runs; `test/fork/Migrate.fork.t.sol`: a real position minted on PancakeSwap v3 (Base) and on Uniswap v3 (Unichain), moved on a fork of each chain |
 | `src/Access0x1Share.sol` | One pool's shares as an ERC-20, one for one with the hook's ERC-6909 shares, for CCIP cross-chain tokens, wallets and lending. A rebalance never changes a balance. | `test/Access0x1Share.t.sol`: 4 tests |
 
@@ -889,6 +889,14 @@ sum of the hook's own counters). The lens live on Unichain Sepolia (its address 
 The public record is a subgraph (`subgraph/`, The Graph, both hooks on Unichain Sepolia from block 67,078,281; `graph build`
 green, 5 matchstick tests; the deploy is the owner's Studio key), and the capstone app is `app/` (Next.js, viem and the
 injected wallet only; the four screens: pool, curators, money, sign; `npm run build` green).
+
+## Choosing a curator
+
+The curator is one address, set when the pool is opened, and it cannot be replaced: the pool's rules are fixed for ever. It signs ranges inside the bounds, earns the performance fee, and can never stop a withdrawal.
+
+- **Do not use a single personal wallet as curator.** If that key is lost, or its holder dies, the pool keeps working (it re-centres on Chainlink's price and every provider can still exit), but the curator's signed moves stop and its vesting fee goes to an address nobody controls.
+- **Use a Safe.** The hook accepts a curator that signs through ERC-1271, so the curator can be a Safe whose signers include co-managers or heirs. Succession then happens inside the Safe (an owner is replaced) and the pool never changes. Pick the threshold so that one lost or coerced key can neither act alone nor lock the others out.
+- **Say who the curator is.** Providers choose a pool by its curator, and the first address to open a pool key owns it, so check `lens.rules` for the curator before depositing.
 
 ## Hookathon fork statement
 

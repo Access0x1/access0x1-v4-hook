@@ -7,6 +7,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {IReferencePrice} from "./interfaces/IReferencePrice.sol";
+import {ExactRead} from "./ExactRead.sol";
 
 /// @notice The read side of a Chainlink price feed (AggregatorV3Interface).
 interface IChainlinkFeed {
@@ -24,7 +25,10 @@ interface IChainlinkFeed {
 /// @dev Tokens are given at birth or added by the owner, once each, through the same checks: on a mainnet the owner is a
 ///      Safe, and the list it starts with needs no transaction of its own. A token's feed can never be changed or
 ///      removed, so a pool always reads
-///      the feeds it opened with. The time reported is the oldest of the feeds used. On a rollup, an optional sequencer
+///      the feeds it opened with. The time reported is the oldest of the feeds used, and an answer dated after the
+///      current block is no price at all (a feed never dates a round ahead of the chain). Every feed is read through
+///      `ExactRead`: only an answer of exactly the five words of `latestRoundData` is used, and a feed that reverts, runs
+///      out of gas, or answers any other size is no price. On a rollup, an optional sequencer
 ///      uptime feed makes every price stale while the sequencer is down and for GRACE seconds after it comes back. The
 ///      hook decides what is too old (each pool's maxAge); this contract reports when each answer was made, and never
 ///      reverts on any answer a feed gives.
@@ -136,11 +140,26 @@ contract ChainlinkReferencePrice is IReferencePrice {
         if (ethAt < updatedAt) updatedAt = ethAt;
     }
 
-    /// @dev A feed's answer with 18 decimals, or 0 when it is not positive or not below 2^128 once scaled.
+    /// @dev One `latestRoundData` read of `feed`, taken only at its exact size (five words), whatever the feed does. The
+    ///      words are decoded as plain numbers, so no value in them can make the decode revert.
+    function _round(IChainlinkFeed feed)
+        internal
+        view
+        returns (bool ok, int256 answer, uint256 startedAt, uint256 updatedAt)
+    {
+        bytes memory ret;
+        (ok, ret) = ExactRead.call(address(feed), gasleft(), abi.encodeCall(IChainlinkFeed.latestRoundData, ()), 160);
+        if (!ok) return (false, 0, 0, 0);
+        (, answer, startedAt, updatedAt,) = abi.decode(ret, (uint256, int256, uint256, uint256, uint256));
+    }
+
+    /// @dev A feed's answer with 18 decimals and its time, or (0, 0) when the feed gives no answer, the answer is not
+    ///      positive or not below 2^128 once scaled, or its time is after this block.
     function _read(IChainlinkFeed feed) internal view returns (uint256 v, uint256 updatedAt) {
         // Only the answer and its time are used; round ids are not needed to judge a price's age.
-        // forge-lint: disable-next-line(unused-return)
-        (, int256 a,, uint256 t,) = feed.latestRoundData();
+        (bool ok, int256 a,, uint256 t) = _round(feed);
+        // A round dated ahead of the chain cannot be real: it must not be hidden by an honest feed's newer-looking age.
+        if (!ok || t > block.timestamp) return (0, 0);
         // LIMIT is 2^128, which an int256 holds exactly.
         // forge-lint: disable-next-line(unsafe-typecast)
         if (a <= 0 || a >= int256(LIMIT)) return (0, 0);
@@ -167,8 +186,7 @@ contract ChainlinkReferencePrice is IReferencePrice {
     ///      when that status began.
     function _sequencerUp() internal view returns (bool) {
         if (address(sequencer) == address(0)) return true;
-        // forge-lint: disable-next-line(unused-return)
-        (, int256 down, uint256 since,,) = sequencer.latestRoundData();
-        return down == 0 && since != 0 && since < block.timestamp && block.timestamp - since > GRACE;
+        (bool ok, int256 down, uint256 since,) = _round(sequencer);
+        return ok && down == 0 && since != 0 && since < block.timestamp && block.timestamp - since > GRACE;
     }
 }
