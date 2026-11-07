@@ -258,9 +258,11 @@ contract StrangerMigrateGapsHook {
                 bystanderHits++;
             } catch {}
         }
-        if (allowed > 0) {
-            t.transferFrom(msg.sender, thief, allowed);
-            tookOwn += allowed;
+        // What it is allowed, as far as the migrator has it: the approval it was given and nothing more.
+        uint256 own = allowed < all ? allowed : all;
+        if (own > 0) {
+            t.transferFrom(msg.sender, thief, own);
+            tookOwn += own;
         }
     }
 
