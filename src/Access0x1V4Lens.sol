@@ -469,13 +469,15 @@ contract Access0x1V4Lens {
 
     // ── routed mode: the limit orders, from Access0x1Limits's book at its ERC-7201 slot ─────────
 
-    /// @dev The Book's fields, in order, from Access0x1Limits.BOOK: sides, open, epochs, sizes, live, held.
+    /// @dev The Book's fields, in order, from Access0x1Limits.BOOK: sides, open, epochs, sizes, live, held, kept, debts.
     uint256 internal constant LIMIT_SIDES = 0;
     uint256 internal constant LIMIT_OPEN = 1;
     uint256 internal constant LIMIT_EPOCHS = 2;
     uint256 internal constant LIMIT_SIZES = 3;
     uint256 internal constant LIMIT_LIVE = 4;
     uint256 internal constant LIMIT_HELD = 5;
+    uint256 internal constant LIMIT_KEPT = 6;
+    uint256 internal constant LIMIT_DEBTS = 7;
 
     /// @notice What: a pool's two sides of limit orders: how many buckets hold asks (selling currency0, above the price)
     ///         and bids (selling currency1, below it), and the bounds the fill walks from.
@@ -569,9 +571,29 @@ contract Access0x1V4Lens {
         uint128 size = limitSize(hook, id, zeroForOne, tickLower, index, owner);
         if (size == 0) return (0, 0);
         Access0x1Limits.Epoch memory e = limitEpoch(hook, id, zeroForOne, tickLower, index);
-        uint256 out = FullMath.mulDiv(e.out, size, e.liquidity);
-        uint256 back = FullMath.mulDiv(e.back, size, e.liquidity);
+        bytes32 ek = Access0x1Limits.epochKey(Access0x1Limits.bucketKey(id, zeroForOne, tickLower), index);
+        bytes32[] memory k = hook.extsload(_run(keccak256(abi.encode(ek, _limitField(LIMIT_KEPT))), 3));
+        uint256 d =
+            uint256(_word(hook, keccak256(abi.encode(Access0x1Limits.sizeKey(ek, owner), _limitField(LIMIT_DEBTS)))));
+        // forge-lint: disable-start(unsafe-typecast)
+        uint256 out = _limitPart(e.out, uint128(uint256(k[0])), uint256(k[1]), uint128(d), size, e.liquidity);
+        uint256 back =
+            _limitPart(e.back, uint128(uint256(k[0]) >> 128), uint256(k[2]), uint128(d >> 128), size, e.liquidity);
+        // forge-lint: disable-end(unsafe-typecast)
         (amount0, amount1) = zeroForOne ? (back, out) : (out, back);
+    }
+
+    /// @dev Access0x1Limits's `_part`, read-only: one currency of an order's part of a filled epoch.
+    function _limitPart(uint128 total, uint128 kept, uint256 acc, uint128 owed, uint128 size, uint128 units)
+        internal
+        pure
+        returns (uint256)
+    {
+        if (size == units) return total;
+        uint256 earned = FullMath.mulDiv(size, acc, 1 << 128);
+        uint256 fee = earned > owed ? earned - owed : 0;
+        if (fee > kept) fee = kept;
+        return FullMath.mulDiv(total - kept, size, units) + fee;
     }
 
     function _limitField(uint256 n) internal pure returns (bytes32) {

@@ -85,6 +85,9 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     ///         Rounding moves the ratio by about 1e-18 on every deposit and withdrawal; without a dead band a clawback
     ///         would answer that noise, burn fee shares, and pay whoever splits an exit into many small ones.
     uint256 public constant RATIO_DEADBAND = 1e12;
+    /// @dev Wei of each token a migration keeps back when it sizes its purchase: the holdings are rounded down while
+    ///      the payment rounds the range's part up and the idle part up, so the cost can exceed the exact value by 3 wei.
+    uint256 internal constant SIZING_SLACK = 3;
     // A four-byte string literal, left-aligned in bytes32: nothing is cut.
     // forge-lint: disable-next-line(unsafe-typecast)
     bytes32 internal constant SALT = bytes32("A0X1");
@@ -440,10 +443,11 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
             return "";
         }
         if (action == Action.Checkpoint) {
-            State storage s = _known(key);
-            uint160 sqrtP = _livePrice(key.toId());
+            PoolId id = key.toId();
+            State storage s = _known(id);
+            uint160 sqrtP = _livePrice(id);
             _collect(key, s, sqrtP);
-            _checkpoint(key, s, sqrtP);
+            _checkpoint(id, s, sqrtP);
             return "";
         }
         if (action == Action.Order) {
@@ -461,19 +465,39 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         internal
         returns (uint256 pay0, uint256 pay1)
     {
-        State storage s = _known(key);
         PoolId id = key.toId();
+        State storage s = _known(id);
         _admit(id, owner);
         uint160 sqrtP = _livePrice(id);
         _collect(key, s, sqrtP);
-        _checkpoint(key, s, sqrtP);
+        uint256 before = _checkpoint(id, s, sqrtP);
 
         uint256 supply = totalSupply(_shareId(id));
         (pay0, pay1) = _fill(key, s, owner, shares, supply, fromDelta);
         _mintShares(id, s, owner, shares, supply, pay0, pay1);
-        (uint256 v, uint256 cap) = _valueAndCap(key, s, sqrtP);
+        (uint256 v, uint256 cap) = _valueAndCap(id, s, sqrtP);
         if (v > cap) revert CapacityReached(v, cap);
+        _carryMarks(id, s, sqrtP, before);
         emit Deposited(id, owner, shares, pay0, pay1);
+    }
+
+    /// @dev Carries the high-water mark and the clawback marks across a deposit or an exit. Money moves at the pool's
+    ///      own ratio, so any change in value / hold across it is rounding (v4 rounds what it takes up, the basket is
+    ///      scaled down). It is large only while the basket is tiny, and the next checkpoint would read it as a gain and
+    ///      pay the curator a fee out of the depositor. The marks move with the ratio, so rounding never becomes a fee
+    ///      or a clawback.
+    function _carryMarks(PoolId id, State storage s, uint160 sqrtP, uint256 before) internal {
+        uint256 now_ = _ratio(id, s, sqrtP);
+        if (now_ == 0) return;
+        if (before == 0) {
+            // The pool held too little to be valued (rounding left it at zero), so its old mark means nothing: a mark
+            // below the ratio it comes back at would be paid out as a gain. Raising a mark never charges anyone.
+            if (s.hwm != 0 && now_ > s.hwm) s.hwm = now_;
+            return;
+        }
+        s.hwm = FullMath.mulDiv(s.hwm, now_, before);
+        s.clawBase = FullMath.mulDiv(s.clawBase, now_, before);
+        s.clawLevel = FullMath.mulDiv(s.clawLevel, now_, before);
     }
 
     /// @dev Adds the liquidity and the idle part `shares` stand for, collects the payment, and returns what was paid.
@@ -556,19 +580,20 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         internal
         returns (uint256 out0, uint256 out1)
     {
-        State storage s = _known(key);
         PoolId id = key.toId();
+        State storage s = _known(id);
         // An exit never waits for the price: with a stale price the fees are still collected (the leaver gets their
         // part) but nothing is valued, so no performance fee, clawback or vesting runs until the price is live again.
         (bool live, uint160 sqrtP,) = _price(id);
         _collect(key, s, live ? sqrtP : 0);
-        if (live) _checkpoint(key, s, sqrtP);
+        uint256 before = live ? _checkpoint(id, s, sqrtP) : 0;
         uint256 supply = totalSupply(_shareId(id));
         _burn(owner, _shareId(id), shares);
 
         (out0, out1) = _free(key, s, shares, supply);
         s.hold0 -= FullMath.mulDiv(s.hold0, shares, supply);
         s.hold1 -= FullMath.mulDiv(s.hold1, shares, supply);
+        if (live) _carryMarks(id, s, sqrtP, before);
         emit Withdrawn(id, owner, shares, out0, out1);
     }
 
@@ -602,24 +627,32 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         sharesOut = _sharesFor(to, got0, got1);
         if (sharesOut < minOut || sharesOut == 0) revert Slippage();
         (uint256 used0, uint256 used1) = _deposit(to, owner, sharesOut, true);
-        // used <= got by construction of _sharesFor; the rest goes back to the owner.
+        // The purchase was sized on the target after its fees and fee shares were settled, so it fits; if rounding ever
+        // made it cost more than the withdrawal paid, refuse by name. The rest goes back to the owner.
+        if (used0 > got0 || used1 > got1) revert Slippage();
         to.currency0.take(poolManager, owner, got0 - used0, false);
         to.currency1.take(poolManager, owner, got1 - used1, false);
         emit Migrated(from.toId(), to.toId(), owner, shares, sharesOut);
     }
 
-    /// @dev The most shares of `key` that got0/got1 can pay for, with a margin of one share for rounding.
-    function _sharesFor(PoolKey memory key, uint256 got0, uint256 got1) internal view returns (uint256) {
+    /// @dev The most shares of `key` that got0/got1 can pay for. The target's fees are collected and its checkpoint run
+    ///      first, as a deposit would: both change what a share costs. The margin covers the three roundings between
+    ///      the holdings read here and the payment (the holdings round down, the range's payment up, the idle part up),
+    ///      so the purchase never costs more than the withdrawal paid.
+    function _sharesFor(PoolKey memory key, uint256 got0, uint256 got1) internal returns (uint256) {
         PoolId id = key.toId();
         State storage s = _state[id];
+        if (totalSupply(_shareId(id)) == 0) return 0;
+        uint160 live = _livePrice(id);
+        _collect(key, s, live);
+        _checkpoint(id, s, live);
         uint256 supply = totalSupply(_shareId(id));
-        if (supply == 0) return 0;
         (uint160 sqrtP,,,) = poolManager.getSlot0(id);
         (uint256 t0, uint256 t1) = _holdings(id, s, sqrtP);
         t0 += 1;
         t1 += 1;
-        uint256 by0 = FullMath.mulDiv(got0, supply, t0);
-        uint256 by1 = FullMath.mulDiv(got1, supply, t1);
+        uint256 by0 = FullMath.mulDiv(got0 > SIZING_SLACK ? got0 - SIZING_SLACK : 0, supply, t0);
+        uint256 by1 = FullMath.mulDiv(got1 > SIZING_SLACK ? got1 - SIZING_SLACK : 0, supply, t1);
         uint256 n = by0 < by1 ? by0 : by1;
         return n > 1 ? n - 1 : 0;
     }
@@ -627,14 +660,14 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     // ── internals: the range ─────────────────────────────────────────────────────────────────
 
     function _intent(PoolKey memory key, int24 lower, int24 upper) internal {
-        State storage s = _known(key);
         PoolId id = key.toId();
+        State storage s = _known(id);
         if (s.lastMoved == block.number) revert AlreadyMovedThisBlock();
         (bool live, uint160 sqrtP, int24 tick) = _price(id);
         if (!live) revert NoPrice();
         if (!Access0x1Compass.allows(_bounds[id], _seen[id], tick, lower, upper)) revert OutOfBounds();
         _collect(key, s, sqrtP);
-        _checkpoint(key, s, sqrtP);
+        _checkpoint(id, s, sqrtP);
         _move(key, s, lower, upper);
         s.intentMoves++;
         emit Moved(id, lower, upper, true);
@@ -727,14 +760,13 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     // ── internals: fee, clawback, vesting, capacity ──────────────────────────────────────────
 
     /// @dev Clawback first (a gain that went away), then vesting, then a new fee if the ratio is above the high-water mark.
-    function _checkpoint(PoolKey memory key, State storage s, uint160 sqrtP) internal {
-        PoolId id = key.toId();
+    function _checkpoint(PoolId id, State storage s, uint160 sqrtP) internal returns (uint256 ratio) {
         uint256 sid = _shareId(id);
         uint256 supply = totalSupply(sid);
-        if (supply == 0) return;
+        if (supply == 0) return 0;
         Rules storage r = _rules[id];
-        uint256 ratio = _ratio(key, s, sqrtP);
-        if (ratio == 0) return;
+        ratio = _ratio(id, s, sqrtP);
+        if (ratio == 0) return ratio;
 
         uint256 claw =
             ratio + RATIO_DEADBAND < s.clawLevel ? CuratorMath.clawback(s.unvested, ratio, s.clawBase, s.clawLevel) : 0;
@@ -762,9 +794,9 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         }
         if (s.hwm == 0) {
             s.hwm = ratio;
-            return;
+            return ratio;
         }
-        if (ratio <= s.hwm + RATIO_DEADBAND) return;
+        if (ratio <= s.hwm + RATIO_DEADBAND) return ratio;
         uint256 fee = CuratorMath.feeShares(totalSupply(sid), ratio, s.hwm, r.feeBps);
         s.clawBase = s.hwm;
         s.clawLevel = ratio;
@@ -783,42 +815,36 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     }
 
     /// @dev value / hold, both in token1 at the Chainlink price: 1e18 = the LPs have exactly what holding would give.
-    function _ratio(PoolKey memory key, State storage s, uint160 sqrtP) internal view returns (uint256) {
+    function _ratio(PoolId id, State storage s, uint160 sqrtP) internal view returns (uint256) {
         uint256 hold = CuratorMath.value(s.hold0, s.hold1, sqrtP);
         if (hold == 0) return 0;
-        return FullMath.mulDiv(_navValue(key, s, sqrtP), CuratorMath.ONE, hold);
+        return FullMath.mulDiv(_navValue(id, s, sqrtP), CuratorMath.ONE, hold);
     }
 
-    function _navValue(PoolKey memory key, State storage s, uint160 sqrtP) internal view returns (uint256) {
-        (uint256 a0, uint256 a1) = _holdings(key.toId(), s, sqrtP);
+    function _navValue(PoolId id, State storage s, uint160 sqrtP) internal view returns (uint256) {
+        (uint256 a0, uint256 a1) = _holdings(id, s, sqrtP);
         return CuratorMath.value(a0, a1, sqrtP);
     }
 
     /// @dev Everything the pool's LPs own at price sqrtP: the range's tokens plus the idle claims.
     function _holdings(PoolId id, State storage s, uint160 sqrtP) internal view returns (uint256 a0, uint256 a1) {
-        (a0, a1) = CuratorMath.amountsFor(
-            sqrtP, TickMath.getSqrtPriceAtTick(s.lower), TickMath.getSqrtPriceAtTick(s.upper), _liquidity(id, s)
-        );
+        (a0, a1) = Access0x1Compass.holdings(sqrtP, s.lower, s.upper, _liquidity(id, s));
         a0 += s.idle0;
         a1 += s.idle1;
     }
 
-    function _valueAndCap(PoolKey memory key, State storage s, uint160 sqrtP)
-        internal
-        view
-        returns (uint256 v, uint256 cap)
-    {
-        Rules storage r = _rules[key.toId()];
-        v = _navValue(key, s, sqrtP);
+    function _valueAndCap(PoolId id, State storage s, uint160 sqrtP) internal view returns (uint256 v, uint256 cap) {
+        Rules storage r = _rules[id];
+        v = _navValue(id, s, sqrtP);
         uint256 grown = uint256(r.capStart) + CAPACITY_GROWTH * s.feesValue;
         cap = grown < r.capMax ? grown : r.capMax;
     }
 
     // ── internals: small reads ───────────────────────────────────────────────────────────────
 
-    function _known(PoolKey memory key) internal view returns (State storage s) {
-        if (_rules[key.toId()].curator == address(0)) revert UnknownPool();
-        s = _state[key.toId()];
+    function _known(PoolId id) internal view returns (State storage s) {
+        if (_rules[id].curator == address(0)) revert UnknownPool();
+        s = _state[id];
     }
 
     function _liquidity(PoolId id, State storage s) internal view returns (uint128) {
