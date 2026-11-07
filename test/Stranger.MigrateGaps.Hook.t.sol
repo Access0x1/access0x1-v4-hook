@@ -207,7 +207,7 @@ contract StrangerMigrateGapsHookTest is StrangerMigrateGapsBase {
             Access0x1Migrate.Plan memory p = _planWith(address(h), key, mallory);
             vm.prank(mallory);
             vm.expectRevert(bytes(""));
-            migrate.migrate{gas: 6_000_000}(IV3PositionManager(address(pm)), mine, p);
+            migrate.migrate{gas: 100_000_000}(IV3PositionManager(address(pm)), mine, p);
             assertEq(pm.ownerOf(mine), mallory, "the NFT left its holder");
             _nothingStays();
             _noApproval(address(h));

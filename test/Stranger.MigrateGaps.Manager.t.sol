@@ -178,4 +178,77 @@ contract StrangerMigrateGapsManagerTest is StrangerMigrateGapsBase {
         _nothingStays();
         _noApproval(address(h));
     }
+
+    // ── S2: a manager that says it paid more than it sent ────────────────────────────────────
+
+    /// @notice A manager that sends 1e19 of each token and says it paid 1e24 cannot make the migrator buy shares with
+    ///         tokens that are not there. The hook takes what the shares cost from the migrator's balance, which does not
+    ///         hold it: the whole move reverts and nothing is minted.
+    function test_stranger_S2_aManagerThatSaysItPaidMoreThanItSentMintsNothing() public {
+        StrangerMigrateGapsPM h = _liar(1e19, 1e24);
+        uint256 supply = hook.totalSupply(_sid(key));
+        // The token refuses the overdraft when the hook pulls what the claimed amounts buy (a mock's checked subtraction).
+        vm.expectRevert(abi.encodeWithSignature("Panic(uint256)", 0x11));
+        vm.prank(mallory);
+        migrate.migrate(IV3PositionManager(address(h)), 1, _planTo(mallory));
+        assertEq(hook.totalSupply(_sid(key)), supply, "shares were minted");
+        assertEq(hook.balanceOf(mallory, _sid(key)), 0, "the stranger got shares");
+        _nothingStays();
+    }
+
+    // ── S3: a manager that burns the gas ─────────────────────────────────────────────────────
+
+    /// @notice A manager that burns every unit of gas it is given, in any call the migrator makes on it (who owns, what
+    ///         the position is, take it apart, collect, burn), makes the move fail with no data and changes nothing. It
+    ///         blocks no one: Alice's own move right after buys exactly the shares the lens said.
+    function test_stranger_S3_aManagerThatBurnsAllItsGasInAnyCallChangesNothingAndBlocksNoOne() public {
+        for (uint8 b = 1; b <= 5; b++) {
+            for (uint8 way; way < 2; way++) {
+                if (b == 1 && way == 1) continue; // `ownerOf` is asked only by `migrate`
+                StrangerMigrateGapsPM h = _liar(1e19, 1e19);
+                h.setBurn(StrangerMigrateGapsPM.Burn(b));
+                Access0x1Migrate.Plan memory p = _planTo(mallory);
+                vm.expectRevert(bytes(""));
+                if (way == 0) {
+                    vm.prank(mallory);
+                    migrate.migrate{gas: 100_000_000}(IV3PositionManager(address(h)), 1, p);
+                } else {
+                    h.fire{gas: 100_000_000}(mallory, 1, abi.encode(p));
+                }
+                assertEq(hook.balanceOf(mallory, _sid(key)), 0, "the stranger got shares");
+                _nothingStays();
+                _noApproval(address(h));
+                _aliceMovesAfter();
+            }
+        }
+    }
+
+    function _aliceMovesAfter() internal {
+        uint256 id = _position(1e19, 1e19, 0, 0);
+        hook.checkpoint(key);
+        uint256 expect = lens.sharesFor(hook, key.toId(), 1e19, 1e19);
+        uint256 had = hook.balanceOf(alice, _sid(key));
+        vm.startPrank(alice);
+        pm.approve(address(migrate), id);
+        migrate.migrate(IV3PositionManager(address(pm)), id, _planFor(key, expect, address(0)));
+        vm.stopPrank();
+        assertEq(hook.balanceOf(alice, _sid(key)) - had, expect, "Alice's move after the attack changed");
+        _nothingStays();
+    }
+
+    // ── S8: a manager whose WETH answer is never asked for on a plain pair ───────────────────
+
+    /// @notice On a pair that is already the pool's, the migrator never asks the manager for its WETH: a manager whose
+    ///         `WETH9()` burns all its gas (or is a stranger's trap) cannot stop a plain token move. The move goes through
+    ///         and buys what the tokens buy.
+    function test_stranger_S8_aPlainPairNeverAsksTheManagerForItsWeth() public {
+        StrangerMigrateGapsPM h = _liar(1e19, 1e19);
+        h.setBurn(StrangerMigrateGapsPM.Burn.Weth);
+        hook.checkpoint(key);
+        uint256 expect = lens.sharesFor(hook, key.toId(), 1e19, 1e19);
+        vm.prank(mallory);
+        migrate.migrate{gas: 100_000_000}(IV3PositionManager(address(h)), 1, _planFor(key, expect, mallory));
+        assertEq(hook.balanceOf(mallory, _sid(key)), expect, "the plain move did not go through");
+        _nothingStays();
+    }
 }
