@@ -63,7 +63,7 @@ abstract contract StrangerShareGapsBase is StrangerPeripheryBase {
         vm.startPrank(alice);
         _token(currency0).approve(address(hook), type(uint256).max);
         _token(currency1).approve(address(hook), type(uint256).max);
-        hook.deposit(keyG, 1e21, type(uint256).max, type(uint256).max);
+        hook.deposit(keyG, 3e21, type(uint256).max, type(uint256).max);
         hook.transfer(bob, sid, 3e20);
         hook.transfer(carol, sid, 3e20);
         hook.transfer(mallory, sid, 3e20);
