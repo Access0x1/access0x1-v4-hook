@@ -1,0 +1,33 @@
+// Finding HC-01 (Low): whoever opens a pool key first is its curator for ever; the intended curator cannot open it.
+//
+// A pool's id is the hash of its PoolKey (currencies, fee, tick spacing, hook), and nothing in the key names the
+// curator. openPool only requires msg.sender == poolRules.curator, so a stranger can open any unopened key with
+// themselves as curator and their own rules (a 20% fee, a vesting period of 0, a plug-in) before the curator who
+// meant to use that key. The real curator's openPool then reverts (the PoolManager refuses a second initialize)
+// and the key is gone for good: it has to choose another fee or tick spacing.
+//
+// Not a loss of funds: the rules are fixed and readable before anyone deposits (lens.rules), and LPs choose a pool by
+// its curator. It is a denial of one key, and a way to put a look-alike pool on the key an app or a page was
+// pointing at.
+//
+// Reproduction (drop into a contract that extends StrangerHookCuratorBase; setUp calls _setUpHook()):
+
+function test_finding_HC01_theFirstOpenerOwnsTheKey() public {
+    PoolKey memory k = _key(500); // the key the real curator meant to use
+    Access0x1V4Hook.Rules memory evil = _rules(mallory);
+    evil.feeBps = 2000;
+    evil.vestPeriod = 0;
+    vm.prank(mallory);
+    hook.openPool(k, evil, _bounds(address(strategy), address(0)));
+
+    vm.prank(curator);
+    vm.expectRevert(); // PoolAlreadyInitialized
+    hook.openPool(k, _rules(curator), _bounds(address(strategy), address(0)));
+
+    assertEq(lens.rules(hook, k.toId()).curator, mallory);
+    assertEq(lens.rules(hook, k.toId()).vestPeriod, 0);
+}
+
+// Suggested handling: state it in the README next to "anyone can curate a pool of their own" (the key is first come,
+// first served), or let the key carry the curator (for example by requiring tickSpacing/fee to be chosen by an
+// openPool commitment). No code change is needed for safety.

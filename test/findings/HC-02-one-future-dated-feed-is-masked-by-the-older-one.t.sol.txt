@@ -1,0 +1,26 @@
+// Finding HC-02 (Info): through ChainlinkReferencePrice a single future-dated feed does not count as "future".
+//
+// IReferencePrice says a future timestamp is "no price". The hook enforces that (Access0x1Compass.live: updatedAt must
+// be <= block.timestamp), but the adapter reports the OLDEST of the two feeds' times (updatedAt = min(t0, t1)). When
+// one feed carries a time in the future and the other a time that is fresh, the reported time is the fresh one, the
+// hook sees a live price, and the future-dated feed's answer is used.
+//
+// Real Chainlink aggregators never stamp a round in the future, so this needs a broken or malicious feed address: the
+// feeds are fixed at the price source's birth (or added once by its owner), so a stranger cannot cause it. Reported
+// because a documented rule ("future = no price") does not hold for one of the two feeds of a pair.
+//
+// Reproduction (a copy of test_stranger_S9_theRealAdapterTurnsEveryBadFeedIntoNoPrice with state 4 changed to
+// `f0.set(1e8, block.timestamp + 1)` only, leaving f1 fresh): the open does NOT revert NoPrice.
+
+function test_finding_HC02_oneFutureFeedIsAccepted() public {
+    vm.warp(1_800_000_000);
+    StrangerHookCuratorFeed f0 = new StrangerHookCuratorFeed();
+    StrangerHookCuratorFeed f1 = new StrangerHookCuratorFeed();
+    f0.set(1e8, block.timestamp + 1 days); // from the future
+    f1.set(1e8, block.timestamp);          // fresh
+    // ... deploy ChainlinkReferencePrice over (f0, f1) and a hook over it, as in the compiled test ...
+    // openPool(k, ...) succeeds at tick 0 instead of reverting Access0x1Compass.NoPrice.
+}
+
+// Suggested fix: in ChainlinkReferencePrice.referencePrice, return (0, 0) when either feed's time is after
+// block.timestamp (or report max(t0, t1) as the age's reference only when both are not in the future).
