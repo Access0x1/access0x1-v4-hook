@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
+import {StrangerDepositsGapsBase} from "./utils/StrangerDepositsGaps.sol";
+
+// FINDING DEPOSITS-GAPS-1 (Info, S7). Not compiled (.txt). To run: copy to test/, rename to .t.sol, forge test -vv.
+// depositAny does not check that a leg delivers the pool's own currency. A leg that delivers a third token buys nothing
+// the hook can use, so the deposit reverts, unless the contract already holds the pool currency (a donation, which the
+// contract documents as going to the next caller): then the shares are paid with the donation and the third token the
+// caller bought stays in the contract with no way out (no refund covers it). It costs only the caller (who chose the leg)
+// and uses up only the donation, so no one's funds are lost; the stranded token is simply unreachable. Not a loss to anyone.
+contract StrangerDepositsGapsFindingOne is StrangerDepositsGapsBase {
+    function setUp() public {
+        _depositsSetUp();
+        _seedPool(key);
+    }
+
+    function test_finding_wrongTokenLegStrandsThirdTokenWhenCurrency0IsDonated() public {
+        Currency tIn = Currency.wrap(address(t));
+        MockERC20 other = new MockERC20("Other", "OTH", 18);
+        PoolKey memory wrong = _poolWithHook(tIn, Currency.wrap(address(other)), address(0), 1e24, 700);
+        // Someone donates currency0 to the contract (the documented way a balance is left there).
+        _token(currency0).mint(address(deposits), 1e22);
+        t.mint(mallory, 1e24);
+        vm.startPrank(mallory);
+        t.approve(address(deposits), type(uint256).max);
+        deposits.depositAny(hook, key, 1e20, tIn, 5e22, wrong, legT1, mallory, _approval());
+        vm.stopPrank();
+        emit log_named_uint("other token stranded in the contract", other.balanceOf(address(deposits)));
+        emit log_named_uint("donated currency0 left", _token(currency0).balanceOf(address(deposits)));
+        assertGt(other.balanceOf(address(deposits)), 0);
+    }
+}

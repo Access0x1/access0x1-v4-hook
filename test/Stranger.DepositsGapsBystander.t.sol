@@ -209,17 +209,21 @@ contract StrangerDepositsGapsBystanderTest is StrangerDepositsGapsBase {
         hook.checkpoint(key);
         (uint256 c0, uint256 c1) = lens.cost(hook, key.toId(), shares);
         // At price one the swaps cost at most a percent over the shares' cost; the budget is that plus the fuzzed extra.
-        uint256 budget = (c0 + c1) * 101 / 100 + extra;
         uint256 had = t.balanceOf(mallory);
-        uint256 toShares = hook.balanceOf(to, _sid(key));
-        bytes memory data = _entry(which, to, _approval(), budget, shares);
+        uint256[4] memory before = [
+            hook.balanceOf(to, _sid(key)),
+            _token(currency0).balanceOf(to),
+            _token(currency1).balanceOf(to),
+            t.balanceOf(to)
+        ];
+        bytes memory data = _entry(which, to, _approval(), (c0 + c1) * 101 / 100 + extra, shares);
         vm.prank(mallory);
         (bool ok,) = address(deposits).call(data);
         assertTrue(ok, "the deposit failed");
-        assertEq(hook.balanceOf(to, _sid(key)) - toShares, shares, "the recipient did not get exactly the shares");
-        assertEq(_token(currency0).balanceOf(to), 0, "the recipient received token0");
-        assertEq(_token(currency1).balanceOf(to), 0, "the recipient received token1");
-        assertEq(t.balanceOf(to), 0, "the recipient received the input token");
+        assertEq(hook.balanceOf(to, _sid(key)) - before[0], shares, "the recipient did not get exactly the shares");
+        assertEq(_token(currency0).balanceOf(to), before[1], "the recipient received token0");
+        assertEq(_token(currency1).balanceOf(to), before[2], "the recipient received token1");
+        assertEq(t.balanceOf(to), before[3], "the recipient received the input token");
         uint256 paid = had - t.balanceOf(mallory);
         assertGe(paid, c0 + c1, "the payer paid less than the shares cost");
         assertLe(
