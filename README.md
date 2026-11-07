@@ -22,8 +22,8 @@ Nothing to configure: no `.env` file, no environment variable, no key, no RPC. E
 check is a `cast call`.
 
 ```bash
-./run.sh container test     # 380 tests inside a container: no network, no access to your files (needs Docker)
-./run.sh test               # the same 380 tests on your machine (needs Foundry)
+./run.sh container test     # 392 tests inside a container: no network, no access to your files (needs Docker)
+./run.sh test               # the same 392 tests on your machine (needs Foundry)
 ./run.sh fork               # 19 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04 and 07
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life

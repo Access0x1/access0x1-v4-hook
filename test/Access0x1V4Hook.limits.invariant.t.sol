@@ -313,7 +313,10 @@ contract LimitsPoolHandler is PoolHandler {
             least = FullMath.mulDiv(FullMath.mulDiv(sold, Q96, sb), Q96, sb);
             got = a0;
         }
-        if (got < least) {
+        // What an order sold is rounded up and what the pool pays out is rounded down, each by at most one unit of its
+        // currency, and the handler's prices are within a factor of two of one: so a dust order may fall two units short
+        // of the bound and no more. (Found by a run with an order of 10^4 wei at tick -480: it sold 1 and was paid 0.)
+        if (got + 2 < least) {
             fillsBelowPrice++;
             lastBadFill = string.concat(
                 "fill at ", vm.toString(lower), " paid ", vm.toString(got), " below ", vm.toString(least)
