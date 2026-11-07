@@ -258,11 +258,17 @@ contract Access0x1V4Lens {
         cap = grown < r.capMax ? grown : r.capMax;
     }
 
-    /// @notice What: what `shares` of the pool cost now, to the wei the hook takes: the range part rounded up as the
-    ///         PoolManager rounds an add, the idle part rounded up as the hook does. Reverts NoPrice when the price is
-    ///         stale, because the hook would. A first deposit (no shares yet) costs nothing but the liquidity itself.
+    /// @notice What: what `shares` of the pool cost now, to the wei the hook takes right after a checkpoint: the range part
+    ///         rounded up as the PoolManager rounds an add, the idle part rounded up as the hook does. Reverts NoPrice
+    ///         when the price is stale, because the hook would. A first deposit (no shares yet) costs nothing but the
+    ///         liquidity itself.
     /// @dev Why: a depositor, a zap or a migration must know the two amounts before it sends them; the hook keeps no view
-    ///      code. Mirrors Access0x1V4Hook._plan and _addRange.
+    ///      code. Mirrors Access0x1V4Hook._plan and _addRange. A deposit first collects the range's earned fees into the
+    ///      pool's idle tokens and runs the checkpoint (which can mint the curator's fee shares), and a view cannot do
+    ///      either, so after any trade this reads the state from before them and is a few parts per million away from
+    ///      what the hook takes. It is exact once `hook.checkpoint(key)` has run in the same block, which is what
+    ///      Access0x1Deposits and Access0x1Migrate do before they read it; a caller that reads it alone should leave
+    ///      that margin in its `max` amounts.
     function cost(Access0x1V4Hook hook, PoolId id, uint256 shares)
         public
         view
@@ -282,7 +288,9 @@ contract Access0x1V4Lens {
     }
 
     /// @notice What: the most shares `amount0` and `amount1` buy now, so that `cost(shares)` fits in both. Zero when the
-    ///         pool has shares and one budget is zero while that side is needed.
+    ///         pool has shares and one budget is zero while that side is needed, and zero on a pool with no shares when
+    ///         the answer would not be more than MIN_SHARES, since the hook refuses a first deposit that small. Like
+    ///         `cost`, it is exact after a checkpoint.
     /// @dev Why: a migration brings two amounts, not a share count. The linear per-share cost gives a guess that is off
     ///      by the rounding of one share's cost; a search within a millionth of it makes it exact.
     function sharesFor(Access0x1V4Hook hook, PoolId id, uint256 amount0, uint256 amount1)
@@ -301,6 +309,8 @@ contract Access0x1V4Lens {
                 amount0,
                 amount1
             );
+            // The hook locks MIN_SHARES of the first deposit for ever and refuses one that is not more than that.
+            if (shares <= hook.MIN_SHARES()) return 0;
             return _fits(hook, id, amount0, amount1, shares) ? shares : 0;
         }
         (uint256 c0, uint256 c1) = cost(hook, id, supply);
