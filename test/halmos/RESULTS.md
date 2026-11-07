@@ -13,7 +13,7 @@ the solver could not decide the exact multiply-and-divide arithmetic in the time
 | CompassBoundsHalmos | check_gap_isAbsoluteDifference | PASS |
 | CompassBoundsHalmos | check_allows_isTheBoundsCheck | PASS |
 | CompassBoundsHalmos | check_observe_neverAboveLargestMove | TIMEOUT (71 s) |
-| CuratorTicksHalmos | check_floorTo_roundsDownOntoGrid | PASS (2.4 s, spacings 1, 8, 60 separately) |
+| CuratorTicksHalmos | check_floorTo_roundsDownOntoGrid | PASS (2.4 s) |
 | CuratorTicksHalmos | check_floorTo_feeTierWindows | PASS (38 min) |
 | CuratorTicksHalmos | check_usableTicks_everySpacing_1 | PASS (2.3 h) |
 | CuratorTicksHalmos | manual_usableTicks_everySpacing_2 to 4 | not run: each takes hours, run by hand |
