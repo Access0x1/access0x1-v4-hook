@@ -59,7 +59,8 @@ contract StrangerRegistryCallee {
             }
         }
         assembly {
-            for { let i := 0 } lt(i, len) { i := add(i, 1) } { mstore8(i, i) }
+            // A blob is zeros: filling 150,000 bytes one at a time would burn the callee's whole gas before it answered.
+            if lt(len, 1025) { for { let i := 0 } lt(i, len) { i := add(i, 1) } { mstore8(i, i) } }
             switch m
             case 1 { revert(0, len) }
             default { return(0, len) }
