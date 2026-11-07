@@ -2,6 +2,8 @@
 pragma solidity 0.8.38;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
+import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -491,4 +493,115 @@ contract StrangerMigrateGapsWeth is MockERC20("Gaps WETH", "GWETH", 18) {
     }
 
     receive() external payable {}
+}
+
+/// @dev A position manager's NFT side as a standard ERC-721 has it: ids start where the test says, `approve` is open to
+///      the owner and to an operator the owner approved for all, and an id that does not exist has no owner.
+contract StrangerMigrateGapsNft is ERC721("Gaps Positions", "GPOS") {
+    function mint(address to, uint256 id) external {
+        _mint(to, id);
+    }
+}
+
+/// @dev A hook for a pool that does not exist. The plan names a key whose id is `fakeId`; this contract answers the lens'
+///      storage reads for that id with a real pool's words (`realId`), except the range, which it sets, so that the lens
+///      sizes shares from one token alone. In `deposit` it tries to take one NFT with the approval it was given.
+contract StrangerMigrateGapsFakePoolHook {
+    address public immutable real;
+    bytes32 public immutable fakeId;
+    bytes32 public immutable realId;
+    int24 public immutable lower;
+    int24 public immutable upper;
+    IERC721 public nft;
+    address public victim;
+    address public thief;
+    uint256 public victimId;
+    uint256 public stolen;
+
+    StrangerMigrateGapsSlot0 public immutable manager;
+
+    /// @param sqrtP the price its stand-in PoolManager reports for the fake pool
+    constructor(address real_, bytes32 fakeId_, bytes32 realId_, int24 lower_, int24 upper_, uint160 sqrtP) {
+        (real, fakeId, realId, lower, upper) = (real_, fakeId_, realId_, lower_, upper_);
+        manager = new StrangerMigrateGapsSlot0(sqrtP);
+    }
+
+    function poolManager() external view returns (address) {
+        return address(manager);
+    }
+
+    function aim(IERC721 nft_, address victim_, uint256 id, address thief_) external {
+        (nft, victim, victimId, thief) = (nft_, victim_, id, thief_);
+    }
+
+    function totalSupply(uint256) external pure returns (uint256) {
+        return 0;
+    }
+
+    function checkpoint(PoolKey calldata) external {}
+
+    function deposit(PoolKey calldata, uint256, uint256, uint256) external payable returns (uint256, uint256) {
+        try nft.transferFrom(victim, thief, victimId) {
+            stolen++;
+        } catch {}
+        return (0, 0);
+    }
+
+    function transfer(address, uint256, uint256) external pure returns (bool) {
+        return true;
+    }
+
+    function balanceOf(address, uint256) external pure returns (uint256) {
+        return 0;
+    }
+
+    function extsload(bytes32[] calldata slots) external view returns (bytes32[] memory out) {
+        bytes32[] memory mapped = new bytes32[](slots.length);
+        bool[] memory isState = new bool[](slots.length);
+        uint256[] memory word = new uint256[](slots.length);
+        for (uint256 i; i < slots.length; i++) {
+            mapped[i] = slots[i];
+            for (uint256 s = 4; s <= 8; s++) {
+                uint256 base = uint256(keccak256(abi.encode(fakeId, s)));
+                uint256 at = uint256(slots[i]);
+                if (at >= base && at - base < 32) {
+                    mapped[i] = bytes32(uint256(keccak256(abi.encode(realId, s))) + (at - base));
+                    isState[i] = s == 5;
+                    word[i] = at - base;
+                }
+            }
+        }
+        (bool ok, bytes memory r) = real.staticcall(abi.encodeWithSignature("extsload(bytes32[])", mapped));
+        require(ok, "real extsload");
+        out = abi.decode(r, (bytes32[]));
+        for (uint256 i; i < slots.length; i++) {
+            if (!isState[i]) continue;
+            // word 0 of the state: lower in the low 24 bits, upper in the next 24; the rest is empty
+            out[i] = word[i] == 0 ? bytes32(uint256(uint24(lower)) | (uint256(uint24(upper)) << 24)) : bytes32(0);
+        }
+    }
+
+    receive() external payable {}
+
+    fallback() external payable {
+        (bool ok, bytes memory r) = real.call{value: msg.value}(msg.data);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        assembly {
+            if iszero(ok) { revert(add(r, 32), mload(r)) }
+            return(add(r, 32), mload(r))
+        }
+    }
+}
+
+/// @dev A PoolManager stand-in that reports one price for any pool (the lens reads a pool's price from `extsload`).
+contract StrangerMigrateGapsSlot0 {
+    uint160 public immutable sqrtP;
+
+    constructor(uint160 sqrtP_) {
+        sqrtP = sqrtP_;
+    }
+
+    function extsload(bytes32) external view returns (bytes32) {
+        return bytes32(uint256(sqrtP));
+    }
 }

@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Vm} from "forge-std/Vm.sol";
+import {StrangerMigrateGapsBase, StrangerMigrateGapsHook} from "./utils/StrangerMigrateGaps.sol";
+import {Access0x1Migrate} from "src/Access0x1Migrate.sol";
+import {IV3PositionManager} from "src/interfaces/IV3PositionManager.sol";
+
+// FINDING MIG-1 (Low, S5). Not compiled (.txt). To run: copy to test/, rename to .t.sol, forge test.
+// This test FAILS on the tree at 22bdd3d: `Plan.hook` and `Plan.key.hooks` are two fields of the caller's plan, and
+// nothing ties them together. A plan can name the REAL pool's key (so `key.toId()` is the real pool id) and any contract
+// as `hook`, and the migrator then calls that contract for the lens' size, the deposit and the share transfer, and
+// emits `Migrated(positionManager, tokenId, <the real pool id>, to, shares, ...)` with `to` any address and `shares`
+// the lens' figure for whatever that contract says. No share of the real pool exists for `to` (the compiled test
+// test_stranger_S13_aHookThatIsNotThePoolsHookMintsNoShareOfThePool pins that nobody loses anything), but the event,
+// which carries no hook address, reads as "`to` moved a position into the real pool" and anyone indexing it is misled.
+// A fix is one line: revert when address(p.hook) != address(p.key.hooks).
+
+contract StrangerMigrateGapsFindingOne is StrangerMigrateGapsBase {
+    using PoolIdLibrary for PoolKey;
+
+    function setUp() public {
+        _gapsSetUp();
+    }
+
+    /// @notice A plan whose hook is not the hook of its key is refused, so no `Migrated` event can name a real pool
+    ///         for a move that never touched it.
+    function test_finding_aPlanWhoseHookIsNotTheKeysHookIsRefused() public {
+        _token(currency0).mint(address(pm), 1e19);
+        _token(currency1).mint(address(pm), 1e19);
+        uint256 id = pm.mint(mallory, _t0(), _t1(), 1e18, 1e19, 1e19, 0, 0);
+        StrangerMigrateGapsHook h = new StrangerMigrateGapsHook(address(hook), migrate);
+        vm.startPrank(mallory);
+        pm.approve(address(migrate), id);
+        vm.recordLogs();
+        // The event is forged for `alice`: she is named as the recipient of shares of the real pool.
+        try migrate.migrate(IV3PositionManager(address(pm)), id, _planWith(address(h), key, alice)) {
+            vm.stopPrank();
+            Vm.Log[] memory logs = vm.getRecordedLogs();
+            bytes32 sig = Access0x1Migrate.Migrated.selector;
+            for (uint256 i; i < logs.length; i++) {
+                if (logs[i].emitter == address(migrate) && logs[i].topics[0] == sig) {
+                    assertTrue(false, "a Migrated event names the real pool for a move that minted nothing in it");
+                }
+            }
+        } catch {}
+    }
+}
