@@ -1,0 +1,54 @@
+// Finding HC-04 (Info): on a credential-gated pool, outside liquidity is checked against the contract that calls the
+// PoolManager (the router or vault), not against the person behind it. Once the registry admits one shared router, every
+// account that uses that router adds liquidity to the gated pool, credential or not.
+//
+// Why: v4 passes the hook the `sender` of modifyLiquidity, which is the address that called the PoolManager. The hook's
+// beforeAddLiquidity asks the pool's registry about that address only (`_admit(key.toId(), sender)`), and has no way to
+// see who called the router. The hook's own door (`deposit`) asks the account that pays, so it is not affected.
+//
+// What it costs: nothing is taken from anyone, and the money added is the stranger's own. It matters for a pool that
+// promises "only credentialed accounts add liquidity" (for example only proven humans, WorldHumanRegistry): a router is not
+// a person who can show a proof, so such a pool admits no router unless its registry is made to answer yes for that router,
+// and when it is, the gate no longer filters the router's users. README, "Outside liquidity
+// obeys the pool", says the check is on "a vault, a router", so this is the documented rule seen from the other side. It
+// is reported because the pool's rules are read by LPs as a promise about who the other LPs are.
+//
+// Not asserted in the compiled tests as wanted behaviour. The compiled tests pin the safe side: an uncredentialed router
+// is refused, a credentialed one is admitted, a failing registry counts as no
+// (test/Stranger.HookGaps.AddLiquidity.t.sol).
+//
+// Reproduction (a contract that extends StrangerHookGapsBase from test/utils/StrangerHookGaps.sol; _cow() returns false
+// or true; setUp calls _setUpGaps(); imports as in test/Stranger.HookGaps.AddLiquidity.t.sol, plus Position and
+// StateLibrary for the read):
+
+function test_finding_HC04_aCredentialedRouterAdmitsEveryoneBehindIt() public {
+    StrangerHookGapsRegistry cred = new StrangerHookGapsRegistry();
+    PoolKey memory gated = _key(2700);
+    Access0x1V4Hook.Rules memory r = _rules(curator);
+    r.credential = address(cred);
+    r.credentialId = keccak256("LP");
+    _open(gated, r, _bounds(address(strategy), address(0)));
+
+    PoolModifyLiquidityTest sharedRouter = new PoolModifyLiquidityTest(manager);
+    cred.set(address(sharedRouter), true); // the registry admits the router, as it must for any router to add
+    vm.startPrank(mallory); // mallory holds no credential
+    _tok(currency0).approve(address(sharedRouter), type(uint256).max);
+    _tok(currency1).approve(address(sharedRouter), type(uint256).max);
+    sharedRouter.modifyLiquidity(gated, ModifyLiquidityParams(-600, 600, 1e18, 0), "");
+    vm.stopPrank();
+
+    assertFalse(cred.held(mallory));
+    assertEq(
+        manager.getPositionLiquidity(gated.toId(), Position.calculatePositionKey(address(sharedRouter), -600, 600, bytes32(0))),
+        1e18,
+        "mallory's liquidity is in the gated pool"
+    );
+    vm.prank(mallory);
+    vm.expectRevert(Access0x1V4Hook.NotCredentialed.selector);
+    hook.deposit(gated, 1e18, type(uint256).max, type(uint256).max); // the hook's own door asks mallory
+}
+
+// Suggested handling: state it next to the gate in the README ("the credential is asked of the contract that adds the
+// liquidity, so a registry that admits a shared router admits that router's users"), and for a pool that must know its
+// LPs, tell curators to keep outside liquidity off (a registry that admits no contract) and to use deposit. No code change
+// is needed for safety.

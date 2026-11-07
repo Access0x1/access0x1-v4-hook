@@ -1,0 +1,54 @@
+// Finding HC-03 (Info): a stranger can make the hook tell a pool's plug-in that shares moved from ANY account, by
+// pulling ZERO shares from it. No allowance and no operator right are needed, and nothing moves.
+//
+// Why: OpenZeppelin's ERC6909.transferFrom asks for an allowance only through _spendAllowance, which passes when the
+// amount is 0; _transfer and _update then pass at 0 and emit Transfer(caller, sender, receiver, id, 0). The hook's
+// transferFrom (and transfer) then calls _toldMoved with the same arguments, so the pool's plug-in hears
+// onTransfer(id, victim, x, 0) from the hook. transfer(x, id, 0) does the same from the caller's own account.
+//
+// What it costs, measured on the routed hook in a test (one transaction, so cold and warm accesses mix; read them
+// as orders of magnitude, not as a benchmark): a zero pull from a pool with no plug-in 55,656 gas; with a recording
+// plug-in 66,058; with the points plug-in (src/examples/ProviderPoints.sol) 114,408 the first time and 65,808 after
+// (it settles both accounts: two slots rewritten). The stranger pays all of it. The victim loses nothing: the points
+// plug-in settles by adding shares * elapsed to the victim's total and restarting the clock, so the victim's points are
+// the same with or without the pull (test_stranger_S2_zeroMovesDoNotChangeAnyonesPoints). What a stranger does get:
+//   - a Transfer event with the victim as sender and amount 0, which an indexer that records one row per Transfer
+//     (subgraph/src/mapping.ts handleTransfer calls bump(sender, -0), which rewrites updatedAtBlock) will show as an
+//     action of the victim's, at will;
+//   - a spurious settle (and its event, for the points plug-in) for any account, at the stranger's gas;
+//   - a plug-in that counts calls, or treats "told about a transfer" as activity, can be driven by anyone.
+// The documented rule is already that a plug-in "should read the hook's balanceOf rather than keep counts of its own"
+// (IAccess0x1Plugin), and ProviderPoints does; so this is not a loss for the pool it ships, only for a plug-in that
+// does not follow that rule.
+//
+// I am not sure it is wrong: ERC-6909 allows zero-value transfers, and "told on every transfer" is what the comment on
+// the interface says ("share transfers (`transfer`, `transferFrom`)"). It is reported because a zero pull is the one told action whose `from` the caller does not
+// control and does not need any right over.
+//
+// Reproduction (drop into a contract that extends StrangerHookGapsBase from test/utils/StrangerHookGaps.sol; _cow()
+// returns false or true, the same in both modes; setUp calls _setUpGaps() and _deposit(keyS, alice, 1e21)):
+
+function test_finding_HC03_aZeroPullTellsThePlugin() public {
+    address x = makeAddr("x");
+    uint256 sid = _sid(keyS);
+    uint256 aliceBefore = _shares(keyS, alice);
+    uint256 told = spy.calls();
+    assertEq(hook.allowance(alice, mallory, sid), 0);
+    assertFalse(hook.isOperator(alice, mallory));
+
+    vm.recordLogs();
+    vm.prank(mallory);
+    bool ok = hook.transferFrom(alice, x, sid, 0); // no allowance, no operator right
+    Vm.Log[] memory logs = vm.getRecordedLogs();
+
+    assertTrue(ok, "the zero pull was refused");
+    assertEq(logs.length, 2, "Transfer(mallory, alice, x, id, 0) from the hook, then the plug-in's own event");
+    assertEq(logs[0].emitter, address(hook));
+    assertEq(spy.calls(), told + 1, "the plug-in was told onTransfer(id, alice, x, 0)");
+    assertEq(_shares(keyS, alice), aliceBefore, "nothing moved");
+    assertEq(_shares(keyS, x), 0);
+}
+
+// Suggested handling, if the owner wants it gone: in Access0x1V4Hook.transfer and transferFrom skip _toldMoved when
+// amount == 0 (a one-line change; the hook has 43 spare bytes on main, so measure the size after it). Otherwise state in IAccess0x1Plugin that onTransfer
+// can arrive with shares == 0 from any caller, and that a plug-in must not read it as the account's own action.
