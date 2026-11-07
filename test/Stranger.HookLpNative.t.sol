@@ -23,7 +23,7 @@ abstract contract StrangerHookLpNativeSuite is StrangerHookLpBase {
     function setUp() public virtual override {
         super.setUp();
         _dep(key, alice, SHARES);
-        _dep(key, bob, SHARES);
+        _dep(key, mallory, SHARES);
         _depN(keyN, alice, SHARES, 100 ether);
         wallet = new StrangerHookLpWallet(hook);
         _t1().mint(address(wallet), FUNDS);
@@ -83,7 +83,7 @@ abstract contract StrangerHookLpNativeSuite is StrangerHookLpBase {
 
     /// @notice ETH that reaches the hook without a deposit (sent to its receiver, or pushed in by self-destruct) is
     ///         credited to no one: no shares, no idle record, no change in anyone's redeemable amounts. The next
-    ///         depositor of any pool is refunded it, so a stranger can gain what was donated and never more, and never
+    ///         native depositor is refunded it with its change, so a stranger can gain what was donated and never more, and never
     ///         a provider's money.
     function test_stranger_S1_ethPushedIntoTheHookIsAtMostADonation() public {
         uint256[4] memory owed = _owedNow();
@@ -102,11 +102,15 @@ abstract contract StrangerHookLpNativeSuite is StrangerHookLpBase {
             assertEq(after1[i], owed[i], "pushed ETH changed what a provider is owed");
         }
 
-        // The first depositor after it, in any pool, takes the donation back as a refund; no more than that.
+        // A deposit that sends no ETH (an ERC-20 pool) neither pays out nor is made to revert by it.
+        _dep(key, mallory, SHARES);
+        assertEq(address(hook).balance, 3 ether, "a deposit that sent no ETH moved the donation");
+
+        // The first native depositor after it takes the donation back with its own change; no more than that.
         uint256 aliceEth = alice.balance;
         uint256 pay = mallory.balance;
-        _dep(key, mallory, SHARES);
-        assertEq(mallory.balance - pay, 3 ether, "the donation was not what the next depositor collected");
+        (uint256 spent,) = _depN(keyN, mallory, SHARES, 100 ether);
+        assertEq(mallory.balance + spent - pay, 3 ether, "the donation was not what the next depositor collected");
         assertEq(address(hook).balance, 0);
         assertEq(alice.balance, aliceEth, "a provider's ETH moved");
         uint256[4] memory after2 = _owedNow();
@@ -320,7 +324,7 @@ abstract contract StrangerHookLpNativeSuite is StrangerHookLpBase {
         assertEq(d1, b1);
         _swap(key, false, 1e16);
         _wd(key, alice, _shares(key, alice));
-        _dep(key, bob, SHARES);
+        _dep(key, mallory, SHARES);
         assertEq(_shares(key, alice), 0);
         _assertSharedClaims(xp);
     }
