@@ -1,0 +1,61 @@
+// HookLp-02 (Medium). Not compiled: a failing property, kept as a reproduction.
+//
+// `migrate` into a pool that has traded since its fees were last collected reverts with Panic(0x11) for every amount.
+// Any swap in the target pool is enough, so a stranger can make a provider's `migrate` revert by swapping a dust
+// amount in the target pool before it, and an ordinary trading pool is in that state most of the time.
+//
+// Mechanism (src/Access0x1V4Hook.sol, _migrate and _sharesFor, then _deposit and _collect):
+//   - `_sharesFor(to, got0, got1)` sizes the purchase from `_holdings(to)`: the target's range tokens as v4 reports
+//     them plus its idle tokens. The fees a range has earned but not collected are in neither.
+//   - `_deposit(to, ...)` then runs `_collect(to)` first. That moves the earned fees into the idle tokens, so a share
+//     now costs more than `_sharesFor` assumed. The payment for the shares it bought is larger than what the
+//     withdrawal paid (`used > got`), and `to.currency0.take(poolManager, owner, got0 - used0, false)` underflows.
+//   - The comment above that line says "used <= got by construction of _sharesFor". It does not hold once fees wait
+//     in the range.
+// A plain `checkpoint(to)` (anyone may call it) collects the fees and the migration then lands, until the next swap.
+//
+// Measured (routed mode; the same in CoW mode by the code): migrate of 1, 1/2 and 1/3 of a provider's shares from a
+// pool into a second pool of the same pair: lands when the second pool has not traded; Panic(0x11) after one round trip
+// of swaps (two swaps) in the second pool; migrating inside one pool after that pool traded panics for 1, 1/2, 1/3, 1/4.
+//
+// What it costs: no funds. The provider keeps its shares and can `withdraw` and `deposit` by hand, so exits are not
+// blocked. But `migrate` is the documented way to move away from a curator in one call, it cannot be relied on, its
+// revert is a bare Panic, and a stranger can keep it failing for as long as it pays for a dust swap per attempt.
+//
+// Property that must hold: a migration either lands or reverts with a named error (Slippage); and a swap by a stranger
+// in the target pool never makes a provider's migration into it revert with anything.
+//
+// Suggested fix (not applied: tests only): `_sharesFor` should price the target after collecting its fees (collect the
+// target's fees, then compute), or `_migrate` should collect the target's fees before `_sharesFor`; and the
+// `got - used` subtraction should be checked and refuse with Slippage instead of underflowing.
+
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+import {StrangerHookLpBase} from "test/utils/StrangerHookLp.sol";
+
+contract StrangerHookLp02 is StrangerHookLpBase {
+    function _cow() internal pure override returns (bool) {
+        return false;
+    }
+
+    function test_finding_HookLp02_aSwapInTheTargetMakesMigrateRevert() public {
+        _dep(key, alice, SHARES);
+        _dep(keyB, bob, SHARES);
+        _dep(key, mallory, SHARES);
+        // The attacker, or ordinary trading: one round trip in the target pool.
+        _swap(keyB, true, 1e17);
+        _swap(keyB, false, 1e17);
+        uint256 half = _shares(key, mallory) / 2;
+        uint256 snap = vm.snapshotState();
+        // Workaround that proves the cause: collect the target's fees first and the same call lands.
+        hook.checkpoint(keyB);
+        vm.prank(mallory);
+        hook.migrate(key, keyB, half, 1);
+        vm.revertToState(snap);
+
+        vm.prank(mallory);
+        // Fails: Panic(0x11), arithmetic underflow, from `got - used` in _migrate.
+        hook.migrate(key, keyB, half, 1);
+    }
+}
