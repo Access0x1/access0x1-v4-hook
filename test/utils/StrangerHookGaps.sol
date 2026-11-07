@@ -39,6 +39,29 @@ contract StrangerHookGapsRegistry is ICredential {
     }
 }
 
+/// @dev A strategy registry that answers as told: 0 lists every strategy, 1 lists none, 2 reverts, 3 burns every unit
+///      of gas it is given, 4 answers 96 bytes.
+contract StrangerHookGapsStrategyRegistry {
+    uint8 public mode;
+
+    function setMode(uint8 m) external {
+        mode = m;
+    }
+
+    function isListed(address) external view returns (bool) {
+        if (mode == 2) revert("down");
+        if (mode == 3) {
+            while (true) {}
+        }
+        if (mode == 4) {
+            assembly ("memory-safe") {
+                return(0, 96)
+            }
+        }
+        return mode == 0;
+    }
+}
+
 /// @notice One fixture for both modes of the hook (routed 0x28C0, CoW 0x2888): a shared price source, the lens, a
 ///         strategy, the points plug-in and a recording plug-in, and three honest pools on the one hook (no plug-in,
 ///         the points plug-in, the recording plug-in), each with `alice` and `bob` funded. A second hook of the same

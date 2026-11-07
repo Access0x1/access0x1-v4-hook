@@ -6,7 +6,7 @@
 // transferFrom (and transfer) then calls _toldMoved with the same arguments, so the pool's plug-in hears
 // onTransfer(id, victim, x, 0) from the hook. transfer(x, id, 0) does the same from the caller's own account.
 //
-// What it costs, measured on the routed hook in a forge test (one transaction, so cold and warm accesses mix; read them
+// What it costs, measured on the routed hook in a test (one transaction, so cold and warm accesses mix; read them
 // as orders of magnitude, not as a benchmark): a zero pull from a pool with no plug-in 55,656 gas; with a recording
 // plug-in 66,058; with the points plug-in (src/examples/ProviderPoints.sol) 114,408 the first time and 65,808 after
 // (it settles both accounts: two slots rewritten). The stranger pays all of it. The victim loses nothing: the points
