@@ -200,8 +200,8 @@ contract StrangerMigrateGapsHook {
         return viaCallback.length;
     }
 
-    function _hit(Phase at, address t0, address t1) internal {
-        if (phase != at) return;
+    function _hit(Phase when, address t0, address t1) internal {
+        if (phase != when) return;
         if (attack == Attack.Reenter) {
             try migrate.migrate(victimPm, victimId, abi.decode(planData, (Access0x1Migrate.Plan))) {
                 viaMigrate.push(bytes4(0));
@@ -214,7 +214,7 @@ contract StrangerMigrateGapsHook {
                 viaCallback.push(bytes4(err));
             }
         } else if (attack == Attack.Revert) {
-            revert Boom(uint8(at));
+            revert Boom(uint8(when));
         } else if (attack == Attack.Burn) {
             _burn();
         } else if (attack == Attack.Take) {
