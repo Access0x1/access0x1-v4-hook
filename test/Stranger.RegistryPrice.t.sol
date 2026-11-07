@@ -265,14 +265,20 @@ contract StrangerRegistryPriceTest is Test {
         }
     }
 
-    /// @notice S9: the time reported is the older of the feeds used, exactly, for any two times, including a time in the
-    ///         future: the source reports it and never repairs it (the hook refuses a future or old time).
+    /// @notice S9: the time reported is the older of the feeds used, exactly, for any two times up to now; an answer
+    ///         dated after this block is no price at all (a feed never dates a round ahead of the chain), whichever feed
+    ///         it is and whatever the other says.
     function testFuzz_stranger_S9_timeIsTheOlderOfTheTwo(uint256 t0, uint256 t1) public {
         usdcUsd.set(1e8, 0, t0);
         ethUsd.set(3000e8, 0, t1);
         (uint160 p, uint256 madeAt) = price.referencePrice(usdc, weth);
-        assertGt(p, 0);
-        assertEq(madeAt, t0 < t1 ? t0 : t1);
+        if (t0 > block.timestamp || t1 > block.timestamp) {
+            assertEq(p, 0, "a future-dated answer gave a price");
+            assertEq(madeAt, 0);
+        } else {
+            assertGt(p, 0);
+            assertEq(madeAt, t0 < t1 ? t0 : t1);
+        }
     }
 
     /// @notice S9: the named bad answers: zero, minus one, the most negative, the largest, exactly 2^128 and the biggest
@@ -298,9 +304,9 @@ contract StrangerRegistryPriceTest is Test {
         } catch {}
     }
 
-    /// @notice S9: a feed that reverts, returns too few bytes, or burns its gas makes the price source revert or run out
-    ///         of the gas it was given: it never returns a price. The hook caps this call and reads a failure as no price
-    ///         (checked end to end in the hook tests).
+    /// @notice S9: a feed that reverts, returns too few bytes, or burns its gas gives no price: the source answers "no
+    ///         price" (or, when the feed burned the gas, runs out of what it was given), and never returns a price. The
+    ///         hook caps this call and reads a failure as no price (checked end to end in the hook tests).
     function test_stranger_S9_aFailingFeedNeverGivesAPrice() public {
         uint8[3] memory modes = [1, 3, 2];
         for (uint256 i; i < modes.length; i++) {
@@ -308,21 +314,25 @@ contract StrangerRegistryPriceTest is Test {
             (bool ok, bytes memory ret) = address(price).staticcall{gas: 300_000}(
                 abi.encodeCall(ChainlinkReferencePrice.referencePrice, (usdc, weth))
             );
-            assertFalse(ok, "a failing feed gave an answer");
+            if (ok) {
+                (uint160 p,) = abi.decode(ret, (uint160, uint256));
+                assertEq(p, 0, "a failing feed gave a price");
+            }
             assertEq(ret.length < 256, true, "the price source copied a large failure");
         }
     }
 
-    /// @notice S9: a feed that answers correctly and then adds a large blob cannot change the price, and the whole read
-    ///         stays inside the gas the hook gives the price source (PRICE_GAS), so the hook still reads it as a live price.
-    ///         (That the source copies the blob and pays for it is recorded as finding RO-1.)
-    function test_stranger_S9_aBlobAfterTheAnswerChangesNothing() public {
+    /// @notice S9: a feed that answers correctly and then adds a large blob is no price (only an answer of exactly the
+    ///         five words is read), and the whole read stays inside the
+    ///         gas the hook gives the price source (PRICE_GAS). (Finding RO-1, fixed.)
+    function test_stranger_S9_aBlobAfterTheAnswerIsNoPrice() public {
         (uint160 honest,) = price.referencePrice(usdc, weth);
+        assertGt(honest, 0);
         usdcUsd.setMode(4);
         uint256 g = gasleft();
         (uint160 withBlob,) = price.referencePrice(usdc, weth);
         uint256 used = g - gasleft();
-        assertEq(withBlob, honest, "extra bytes changed the price");
+        assertEq(withBlob, 0, "an answer with extra bytes gave a price");
         assertLt(used, 300_000, "a blob after the answer took more than the hook gives the price source");
     }
 
@@ -377,8 +387,8 @@ contract StrangerRegistryPriceTest is Test {
         }
     }
 
-    /// @notice S9: a sequencer feed that fails (reverts or returns too little) gives no price: the call reverts, and
-    ///         the source never returns a price on an unknown sequencer.
+    /// @notice S9: a sequencer feed that fails (reverts or returns too little) gives no price: the source never returns
+    ///         a price on an unknown sequencer.
     function test_stranger_S9_aFailingSequencerFeedNeverGivesAPrice() public {
         (ChainlinkReferencePrice l2, StrangerRegistryFeed seq) = _rollup();
         seq.set(0, block.timestamp - 2 days, block.timestamp);
@@ -387,10 +397,13 @@ contract StrangerRegistryPriceTest is Test {
         uint8[2] memory modes = [1, 3];
         for (uint256 i; i < modes.length; i++) {
             seq.setMode(modes[i]);
-            (bool ok,) = address(l2).staticcall{gas: 300_000}(
+            (bool ok, bytes memory ret) = address(l2).staticcall{gas: 300_000}(
                 abi.encodeCall(ChainlinkReferencePrice.referencePrice, (usdc, weth))
             );
-            assertFalse(ok, "a failing sequencer feed gave a price");
+            if (ok) {
+                (uint160 p,) = abi.decode(ret, (uint160, uint256));
+                assertEq(p, 0, "a failing sequencer feed gave a price");
+            }
         }
     }
 

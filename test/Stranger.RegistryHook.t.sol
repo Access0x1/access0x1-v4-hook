@@ -308,9 +308,10 @@ contract StrangerRegistryHookTest is StrangerRegistryBase {
         }
     }
 
-    /// @notice S9: a feed that answers correctly and then adds a large blob is still a live price, and a swap that reads it
-    ///         costs at most the price source's gas cap more (finding RO-1 records that the blob is paid for).
-    function test_stranger_S9_aBlobAfterTheAnswerIsStillAPrice() public {
+    /// @notice S9: a feed that answers correctly and then adds a large blob is no price: valuing stops (a deposit
+    ///         reverts NoPrice) while swaps and exits go on, a swap costs at most the price source's gas cap more, and the
+    ///         deposit works again the moment the feed answers properly. (Finding RO-1, fixed.)
+    function test_stranger_S9_aBlobAfterTheAnswerIsNoPriceButTradingGoesOn() public {
         PoolKey memory k = _open(950, address(strategy), address(registry), address(0));
         _deposit(k, alice, 1e21);
         _nextBlock();
@@ -320,6 +321,10 @@ contract StrangerRegistryHookTest is StrangerRegistryBase {
         feed1.setMode(4);
         uint256 used = _swapGas(k, false);
         assertLe(used, base + Access0x1Compass.PRICE_GAS, "a blob after the answer cost a swap more than the price cap");
+        vm.expectRevert(Access0x1Compass.NoPrice.selector);
+        vm.prank(bob);
+        hook.deposit(k, 1e18, type(uint256).max, type(uint256).max);
+        feed1.setMode(0);
         _deposit(k, bob, 1e18);
     }
 
