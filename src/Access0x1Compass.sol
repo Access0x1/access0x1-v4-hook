@@ -162,6 +162,19 @@ library Access0x1Compass {
         return CuratorMath.inBounds(centre, lower, upper, s.spacing, b.wMin, b.wMax, b.oMax);
     }
 
+    /// @notice What: the tokens `liquidity` holds in [lower, upper) when the pool's price is `sqrtP`, rounded down.
+    /// @dev Why: the hook values the LPs' range with it on every deposit, exit and checkpoint; the maths is pure, so it
+    ///      lives here and not in the hook's own bytes.
+    function holdings(uint160 sqrtP, int24 lower, int24 upper, uint128 liquidity)
+        public
+        pure
+        returns (uint256 a0, uint256 a1)
+    {
+        return CuratorMath.amountsFor(
+            sqrtP, TickMath.getSqrtPriceAtTick(lower), TickMath.getSqrtPriceAtTick(upper), liquidity
+        );
+    }
+
     /// @notice What: whether the pool takes no new money (its strategy was removed from its registry).
     function closeOnly(Bounds storage b) public view returns (bool) {
         return _closeOnly(b);

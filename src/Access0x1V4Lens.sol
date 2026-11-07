@@ -258,11 +258,17 @@ contract Access0x1V4Lens {
         cap = grown < r.capMax ? grown : r.capMax;
     }
 
-    /// @notice What: what `shares` of the pool cost now, to the wei the hook takes: the range part rounded up as the
-    ///         PoolManager rounds an add, the idle part rounded up as the hook does. Reverts NoPrice when the price is
-    ///         stale, because the hook would. A first deposit (no shares yet) costs nothing but the liquidity itself.
+    /// @notice What: what `shares` of the pool cost now, to the wei the hook takes right after a checkpoint: the range part
+    ///         rounded up as the PoolManager rounds an add, the idle part rounded up as the hook does. Reverts NoPrice
+    ///         when the price is stale, because the hook would. A first deposit (no shares yet) costs nothing but the
+    ///         liquidity itself.
     /// @dev Why: a depositor, a zap or a migration must know the two amounts before it sends them; the hook keeps no view
-    ///      code. Mirrors Access0x1V4Hook._plan and _addRange.
+    ///      code. Mirrors Access0x1V4Hook._plan and _addRange. A deposit first collects the range's earned fees into the
+    ///      pool's idle tokens and runs the checkpoint (which can mint the curator's fee shares), and a view cannot do
+    ///      either, so after any trade this reads the state from before them and is a few parts per million away from
+    ///      what the hook takes. It is exact once `hook.checkpoint(key)` has run in the same block, which is what
+    ///      Access0x1Deposits and Access0x1Migrate do before they read it; a caller that reads it alone should leave
+    ///      that margin in its `max` amounts.
     function cost(Access0x1V4Hook hook, PoolId id, uint256 shares)
         public
         view
@@ -282,7 +288,9 @@ contract Access0x1V4Lens {
     }
 
     /// @notice What: the most shares `amount0` and `amount1` buy now, so that `cost(shares)` fits in both. Zero when the
-    ///         pool has shares and one budget is zero while that side is needed.
+    ///         pool has shares and one budget is zero while that side is needed, and zero on a pool with no shares when
+    ///         the answer would not be more than MIN_SHARES, since the hook refuses a first deposit that small. Like
+    ///         `cost`, it is exact after a checkpoint.
     /// @dev Why: a migration brings two amounts, not a share count. The linear per-share cost gives a guess that is off
     ///      by the rounding of one share's cost; a search within a millionth of it makes it exact.
     function sharesFor(Access0x1V4Hook hook, PoolId id, uint256 amount0, uint256 amount1)
@@ -301,6 +309,8 @@ contract Access0x1V4Lens {
                 amount0,
                 amount1
             );
+            // The hook locks MIN_SHARES of the first deposit for ever and refuses one that is not more than that.
+            if (shares <= hook.MIN_SHARES()) return 0;
             return _fits(hook, id, amount0, amount1, shares) ? shares : 0;
         }
         (uint256 c0, uint256 c1) = cost(hook, id, supply);
@@ -459,13 +469,15 @@ contract Access0x1V4Lens {
 
     // ── routed mode: the limit orders, from Access0x1Limits's book at its ERC-7201 slot ─────────
 
-    /// @dev The Book's fields, in order, from Access0x1Limits.BOOK: sides, open, epochs, sizes, live, held.
+    /// @dev The Book's fields, in order, from Access0x1Limits.BOOK: sides, open, epochs, sizes, live, held, kept, debts.
     uint256 internal constant LIMIT_SIDES = 0;
     uint256 internal constant LIMIT_OPEN = 1;
     uint256 internal constant LIMIT_EPOCHS = 2;
     uint256 internal constant LIMIT_SIZES = 3;
     uint256 internal constant LIMIT_LIVE = 4;
     uint256 internal constant LIMIT_HELD = 5;
+    uint256 internal constant LIMIT_KEPT = 6;
+    uint256 internal constant LIMIT_DEBTS = 7;
 
     /// @notice What: a pool's two sides of limit orders: how many buckets hold asks (selling currency0, above the price)
     ///         and bids (selling currency1, below it), and the bounds the fill walks from.
@@ -559,9 +571,29 @@ contract Access0x1V4Lens {
         uint128 size = limitSize(hook, id, zeroForOne, tickLower, index, owner);
         if (size == 0) return (0, 0);
         Access0x1Limits.Epoch memory e = limitEpoch(hook, id, zeroForOne, tickLower, index);
-        uint256 out = FullMath.mulDiv(e.out, size, e.liquidity);
-        uint256 back = FullMath.mulDiv(e.back, size, e.liquidity);
+        bytes32 ek = Access0x1Limits.epochKey(Access0x1Limits.bucketKey(id, zeroForOne, tickLower), index);
+        bytes32[] memory k = hook.extsload(_run(keccak256(abi.encode(ek, _limitField(LIMIT_KEPT))), 3));
+        uint256 d =
+            uint256(_word(hook, keccak256(abi.encode(Access0x1Limits.sizeKey(ek, owner), _limitField(LIMIT_DEBTS)))));
+        // forge-lint: disable-start(unsafe-typecast)
+        uint256 out = _limitPart(e.out, uint128(uint256(k[0])), uint256(k[1]), uint128(d), size, e.liquidity);
+        uint256 back =
+            _limitPart(e.back, uint128(uint256(k[0]) >> 128), uint256(k[2]), uint128(d >> 128), size, e.liquidity);
+        // forge-lint: disable-end(unsafe-typecast)
         (amount0, amount1) = zeroForOne ? (back, out) : (out, back);
+    }
+
+    /// @dev Access0x1Limits's `_part`, read-only: one currency of an order's part of a filled epoch.
+    function _limitPart(uint128 total, uint128 kept, uint256 acc, uint128 owed, uint128 size, uint128 units)
+        internal
+        pure
+        returns (uint256)
+    {
+        if (size == units) return total;
+        uint256 earned = FullMath.mulDiv(size, acc, 1 << 128);
+        uint256 fee = earned > owed ? earned - owed : 0;
+        if (fee > kept) fee = kept;
+        return FullMath.mulDiv(total - kept, size, units) + fee;
     }
 
     function _limitField(uint256 n) internal pure returns (bytes32) {

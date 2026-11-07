@@ -5,6 +5,7 @@ import {CurrencySettler} from "@openzeppelin/uniswap-hooks/src/utils/CurrencySet
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
+import {FixedPoint128} from "@uniswap/v4-core/src/libraries/FixedPoint128.sol";
 import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
@@ -34,8 +35,14 @@ import {IAccess0x1Book} from "./interfaces/IAccess0x1Book.sol";
 ///
 ///      What is kept from Cyfrin: one-tick buckets keyed by pool, side and lower tick; a bucket is a queue of epochs, an
 ///      epoch closes at its fill (so an order never shares proceeds earned before it came); each order owns the share of
-///      its epoch's liquidity it put in; a fill removes the whole bucket; fees earned while waiting go to the epoch and a
-///      leaving order forfeits them, except the last one out.
+///      its epoch's liquidity it put in; a fill removes the whole bucket.
+///
+///      What is changed in fees: fees a bucket earns while it waits are kept for its epoch, and each order is paid its
+///      liquidity's share of the fees earned from the time it came, never of those earned before (see `Kept`). An order
+///      that leaves before the fill takes that share with its principal; a later order, of any size, cannot take it.
+///      A bucket's fees are also handed out when an order joins or leaves, and what the pool had earned since the last
+///      such change is the same orders' by liquidity. What a fill itself takes out of the pool (the proceeds and the
+///      fees earned since the last change) is shared by the epoch's liquidity, as the orders were all in for that time.
 ///
 ///      What is changed:
 ///      - The fill walks a bitmap of the buckets that hold orders, nearest first, from a bound kept per side (`askFloor`,
@@ -110,11 +117,30 @@ library Access0x1Limits {
         int24 bidTop;
     }
 
-    /// @notice One epoch of one bucket. Open: `liquidity` is what its orders hold in the pool. Filled: what they are still
-    ///         owed a share of. `out` is in the currency the orders buy, `back` in the one they sell (fees earned by swaps
-    ///         that came back through the bucket).
+    /// @notice One epoch of one bucket. Open: `liquidity` is what its orders hold in the pool, and `out` and `back` are
+    ///         the fees it kept (the same as `Kept`'s). Filled: what they are still owed a share of. `out` is in the
+    ///         currency the orders buy, `back` in the one they sell (fees earned by swaps that came back through the
+    ///         bucket). Always every claim the epoch still holds: what is shared by liquidity at the end, and the fees
+    ///         `Kept` accounts for order by order.
     struct Epoch {
         uint128 liquidity;
+        uint128 out;
+        uint128 back;
+    }
+
+    /// @notice The fees an epoch kept before its fill, in the same two currencies as `Epoch`, and what each unit of
+    ///         liquidity in the epoch has earned of them so far (`accOut`, `accBack`: Q128, as the pool counts fee growth).
+    ///         `out` and `back` are the part of the epoch's own `out` and `back` still unpaid.
+    struct Kept {
+        uint128 out;
+        uint128 back;
+        uint256 accOut;
+        uint256 accBack;
+    }
+
+    /// @notice What an order owes before it earns: the fees its liquidity would have earned had it been there from the
+    ///         start of the epoch (rounded up), taken off what it is paid.
+    struct Debt {
         uint128 out;
         uint128 back;
     }
@@ -131,6 +157,10 @@ library Access0x1Limits {
         mapping(PoolId => mapping(bool => mapping(int16 => uint256))) live;
         // PoolManager claims held for orders, per currency
         mapping(Currency => uint256) held;
+        // the fees an epoch kept before its fill, and what each unit of its liquidity earned of them
+        mapping(bytes32 => Kept) kept;
+        // what an order owes before it earns, by order
+        mapping(bytes32 => Debt) debts;
     }
 
     /// @dev What one swap's fill added up to.
@@ -416,7 +446,8 @@ library Access0x1Limits {
     ///      for (maxBucketLiquidity) fills it and goes on into the next bucket away from the price, up to
     ///      MAX_BUCKETS_PER_ORDER, each part its own order in its own bucket (LimitPlaced for each; cancel and take are
     ///      per bucket). Fees the epochs' earlier orders earned, which the PoolManager hands out on any change to a
-    ///      position, stay with their epochs. Storage is written before anything is collected or refunded.
+    ///      position, are kept for them (`Kept`), and the new order does not share them. Storage is written before anything
+    ///      is collected or refunded.
     function _place(IPoolManager pm, PoolKey memory key, Call memory c) private {
         PoolId id = key.toId();
         _checkPlace(pm, key, id, c);
@@ -502,7 +533,9 @@ library Access0x1Limits {
         emit LimitPlaced(id, c.owner, c.zeroForOne, c.tickLower, e, liquidity, pay);
     }
 
-    /// @dev Adds the order to its bucket's open epoch; the epoch keeps the fees its earlier orders were handed.
+    /// @dev Adds the order to its bucket's open epoch. The fees the pool just handed out were earned by the liquidity
+    ///      already there, so they are shared out over it first, and only then does the order's liquidity count: it owes
+    ///      what each unit of liquidity has earned so far, so it earns only from now on.
     function _join(IPoolManager pm, PoolKey memory key, PoolId id, Call memory c, uint128 liquidity, BalanceDelta fees)
         private
         returns (uint64 e)
@@ -518,9 +551,14 @@ library Access0x1Limits {
         bytes32 ek = epochKey(b, e);
         Epoch storage ep = book.epochs[ek];
         if (ep.liquidity == 0) _activate(book, id, c.zeroForOne, c.tickLower, key.tickSpacing);
+        _retain(pm, book, key, ek, ep, c.zeroForOne, fees);
         ep.liquidity += liquidity;
-        book.sizes[sizeKey(ek, c.owner)] += liquidity;
-        _retain(pm, book, key, ep, c.zeroForOne, fees);
+        bytes32 sk = sizeKey(ek, c.owner);
+        book.sizes[sk] += liquidity;
+        Kept storage k = book.kept[ek];
+        Debt storage debt = book.debts[sk];
+        debt.out += FullMath.mulDivRoundingUp(liquidity, k.accOut, FixedPoint128.Q128).toUint128();
+        debt.back += FullMath.mulDivRoundingUp(liquidity, k.accBack, FixedPoint128.Q128).toUint128();
     }
 
     /// @dev Collects what the order sells, after its storage is written. Native ETH is paid from what came with the call
@@ -540,12 +578,18 @@ library Access0x1Limits {
     }
 
     /// @notice What: take the owner's order out of its bucket's open epoch, as it stands.
-    /// @dev The owner gets the principal the pool gives for its liquidity. This removal's fees stay with the epoch's other
-    ///      orders; the last order out takes them and all the epoch kept. Storage is written before anything is paid.
+    /// @dev The owner gets the principal the pool gives for its liquidity and its liquidity's share of the fees earned
+    ///      since it came (this removal's included); the last order out also takes what rounding left of the epoch's
+    ///      fees. Storage is written before anything is paid.
     function _cancel(IPoolManager pm, PoolKey memory key, Call memory c) private {
         (bytes32 ek, uint64 e, uint128 size) = _openOrder(key, c);
         (BalanceDelta d, BalanceDelta fees) = pm.modifyLiquidity(key, _params(key, c, -int256(uint256(size))), "");
-        (uint256 give0, uint256 give1) = _leave(pm, key, c, ek, size, d, fees);
+        (uint256 give0, uint256 give1) = _leave(pm, key, c, ek, size, fees);
+        // A removal: the principal and the fees are each at least zero.
+        // forge-lint: disable-start(unsafe-typecast)
+        give0 += uint128(d.amount0() - fees.amount0());
+        give1 += uint128(d.amount1() - fees.amount1());
+        // forge-lint: disable-end(unsafe-typecast)
         emit LimitCancelled(key.toId(), c.owner, c.zeroForOne, c.tickLower, e, size, give0, give1);
         key.currency0.take(pm, c.owner, give0, false);
         key.currency1.take(pm, c.owner, give1, false);
@@ -565,45 +609,23 @@ library Access0x1Limits {
         book.sizes[sk] = 0;
     }
 
-    /// @dev What a leaving order is paid: its principal; and, when it is the last one out, this removal's fees and all
-    ///      the epoch kept. Otherwise those fees stay with the epoch.
-    function _leave(
-        IPoolManager pm,
-        PoolKey memory key,
-        Call memory c,
-        bytes32 ek,
-        uint128 size,
-        BalanceDelta d,
-        BalanceDelta fees
-    ) private returns (uint256 give0, uint256 give1) {
-        Epoch storage ep = _book().epochs[ek];
-        // A removal: the principal and the fees are each at least zero.
-        // forge-lint: disable-start(unsafe-typecast)
-        give0 = uint128(d.amount0() - fees.amount0());
-        give1 = uint128(d.amount1() - fees.amount1());
-        ep.liquidity -= size;
-        if (ep.liquidity != 0) {
-            _retain(pm, _book(), key, ep, c.zeroForOne, fees);
-            return (give0, give1);
-        }
-        (uint256 kept0, uint256 kept1) = _lastOut(pm, key, c, ep);
-        give0 += kept0 + uint128(fees.amount0());
-        give1 += kept1 + uint128(fees.amount1());
-        // forge-lint: disable-end(unsafe-typecast)
-    }
-
-    /// @dev The last order out of an open epoch: everything the epoch kept, its claims burned, the bucket unmarked.
-    function _lastOut(IPoolManager pm, PoolKey memory key, Call memory c, Epoch storage ep)
+    /// @dev What a leaving order is paid out of its epoch, in currency0 and currency1: its share of the fees the epoch
+    ///      kept (this removal's fees are shared out first, over the liquidity that earned them, the leaving order's
+    ///      included). The last order out takes everything the epoch kept, and its bucket is unmarked. The claims paid
+    ///      are burned.
+    function _leave(IPoolManager pm, PoolKey memory key, Call memory c, bytes32 ek, uint128 size, BalanceDelta fees)
         private
-        returns (uint256 kept0, uint256 kept1)
+        returns (uint256 give0, uint256 give1)
     {
         Book storage book = _book();
-        (kept0, kept1) = c.zeroForOne ? (uint256(ep.back), uint256(ep.out)) : (uint256(ep.out), uint256(ep.back));
-        ep.out = 0;
-        ep.back = 0;
-        _burn(pm, book, key.currency0, kept0);
-        _burn(pm, book, key.currency1, kept1);
-        _deactivate(book, key.toId(), c.zeroForOne, c.tickLower, key.tickSpacing);
+        _retain(pm, book, key, ek, book.epochs[ek], c.zeroForOne, fees);
+        if (book.epochs[ek].liquidity == size) {
+            _deactivate(book, key.toId(), c.zeroForOne, c.tickLower, key.tickSpacing);
+        }
+        (uint256 out, uint256 back) = _cut(book, ek, sizeKey(ek, c.owner), size);
+        (give0, give1) = c.zeroForOne ? (back, out) : (out, back);
+        _burn(pm, book, key.currency0, give0);
+        _burn(pm, book, key.currency1, give1);
     }
 
     /// @notice What: pay the owner its share of a filled epoch.
@@ -630,21 +652,47 @@ library Access0x1Limits {
         uint128 size = book.sizes[sk];
         if (size == 0) revert NothingToTake();
         book.sizes[sk] = 0;
-        (uint256 out, uint256 back) = _cut(book.epochs[ek], size);
+        (uint256 out, uint256 back) = _cut(book, ek, sk, size);
         (a0, a1) = c.zeroForOne ? (back, out) : (out, back);
     }
 
-    /// @dev Takes `size`'s part of a filled epoch out of it, rounded down; `size` equal to what is left takes the rest.
-    function _cut(Epoch storage ep, uint128 size) private returns (uint256 out, uint256 back) {
+    /// @dev Takes an order's part of an epoch out of it, in the currency its orders buy (`out`) and the one they sell
+    ///      (`back`). The part is the order's liquidity share of everything the epoch holds that is not Kept (what the
+    ///      pool gave at the fill), plus its share of the Kept fees from the time it came. `size` equal to what is left
+    ///      takes the rest, so the epoch ends at exactly zero.
+    function _cut(Book storage book, bytes32 ek, bytes32 sk, uint128 size) private returns (uint256 out, uint256 back) {
+        Epoch storage ep = book.epochs[ek];
+        Kept storage k = book.kept[ek];
+        Debt memory owed = book.debts[sk];
+        delete book.debts[sk];
         uint128 liquidity = ep.liquidity;
-        out = FullMath.mulDiv(ep.out, size, liquidity);
-        back = FullMath.mulDiv(ep.back, size, liquidity);
+        uint256 feeOut;
+        uint256 feeBack;
+        (out, feeOut) = _part(ep.out, k.out, k.accOut, owed.out, size, liquidity);
+        (back, feeBack) = _part(ep.back, k.back, k.accBack, owed.back, size, liquidity);
         ep.liquidity = liquidity - size;
-        // Each is at most the uint128 it was taken from.
+        // Each is at most what it is taken from (see _part).
         // forge-lint: disable-start(unsafe-typecast)
         ep.out -= uint128(out);
         ep.back -= uint128(back);
+        k.out -= uint128(feeOut);
+        k.back -= uint128(feeBack);
         // forge-lint: disable-end(unsafe-typecast)
+    }
+
+    /// @dev One currency of an order's part: `total` is all the epoch holds, `kept` the fees among it that are shared by
+    ///      what each unit of liquidity earned (`acc`, less what the order owed), and the rest is shared by liquidity.
+    ///      Rounded down and never above `kept` or `total`; the last order (`size` is all that is left) takes all.
+    function _part(uint128 total, uint128 kept, uint256 acc, uint128 owed, uint128 size, uint128 liquidity)
+        private
+        pure
+        returns (uint256 pay, uint256 fee)
+    {
+        if (size == liquidity) return (total, kept);
+        uint256 earned = FullMath.mulDiv(size, acc, FixedPoint128.Q128);
+        fee = earned > owed ? earned - owed : 0;
+        if (fee > kept) fee = kept;
+        pay = FullMath.mulDiv(total - kept, size, liquidity) + fee;
     }
 
     // ── internals ────────────────────────────────────────────────────────────────────────────
@@ -691,11 +739,14 @@ library Access0x1Limits {
         if (back != 0) ep.back += back.toUint128();
     }
 
-    /// @dev Fees a change to an open bucket handed out: kept for the epoch's orders, as claims.
+    /// @dev Fees a change to an open bucket handed out: kept for the epoch as claims, and added to what each unit of the
+    ///      epoch's liquidity has earned. The change has not yet been applied to `ep.liquidity`, so it is the liquidity
+    ///      that earned them.
     function _retain(
         IPoolManager pm,
         Book storage book,
         PoolKey memory key,
+        bytes32 ek,
         Epoch storage ep,
         bool asks,
         BalanceDelta fees
@@ -707,6 +758,17 @@ library Access0x1Limits {
         // forge-lint: disable-end(unsafe-typecast)
         if (f0 == 0 && f1 == 0) return;
         _keep(ep, asks, f0, f1);
+        Kept storage k = book.kept[ek];
+        (uint256 fo, uint256 fb) = asks ? (f1, f0) : (f0, f1);
+        uint128 liquidity = ep.liquidity;
+        if (fo != 0) {
+            k.out += fo.toUint128();
+            if (liquidity != 0) k.accOut += FullMath.mulDiv(fo, FixedPoint128.Q128, liquidity);
+        }
+        if (fb != 0) {
+            k.back += fb.toUint128();
+            if (liquidity != 0) k.accBack += FullMath.mulDiv(fb, FixedPoint128.Q128, liquidity);
+        }
         _mint(pm, book, key.currency0, f0);
         _mint(pm, book, key.currency1, f1);
     }
