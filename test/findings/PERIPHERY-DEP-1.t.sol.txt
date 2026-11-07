@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IAllowanceTransfer} from "permit2/src/interfaces/IAllowanceTransfer.sol";
+import {Access0x1Deposits} from "src/Access0x1Deposits.sol";
+import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
+import {
+    StrangerPeripheryDepositsBase,
+    StrangerPeripheryHostileHook,
+    StrangerPeripheryThiefPlugin
+} from "./utils/StrangerPeriphery.sol";
+
+// FINDING PERIPHERY-DEP-1 (Low, S3). Not compiled (.txt). To run: copy to test/, rename to .t.sol, forge test.
+// This test FAILS on the tree at 0623cf8 with InvalidNonce (0x756688fe): it states what must hold.
+contract StrangerPeripheryDepositsFindingOne is StrangerPeripheryDepositsBase {
+    using PoolIdLibrary for PoolKey;
+
+    function setUp() public {
+        _depositsSetUp();
+    }
+
+    /// @notice F-DEP-1 (Low, S3): a stranger who submits Alice's signed Permit2 batch first makes Alice's own deposit
+    ///         revert (InvalidNonce), because the contract does not tolerate a permit that was already used.
+    function test_finding_frontRunPermitRevertsTheVictimsDeposit() public {
+        vm.startPrank(alice);
+        _token(currency0).approve(address(permit2), type(uint256).max);
+        _token(currency1).approve(address(permit2), type(uint256).max);
+        vm.stopPrank();
+        Access0x1Deposits.Funds memory f =
+            _signed(aliceKey, address(deposits), type(uint160).max, type(uint48).max, 0, block.timestamp + 1 hours);
+        // The stranger sees Alice's transaction in the mempool and submits her signature to Permit2 first.
+        vm.prank(mallory);
+        permit2.permit(alice, f.permit, f.signature);
+        // Alice's deposit must still work: the allowance she signed for is exactly what is now in place.
+        vm.prank(alice);
+        deposits.deposit(hook, key, 1e21, 1e22, 1e22, alice, f);
+    }
+}
