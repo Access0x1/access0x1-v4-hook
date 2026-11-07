@@ -17,6 +17,10 @@ import {Access0x1Migrate} from "src/Access0x1Migrate.sol";
 import {Access0x1V4Hook} from "src/Access0x1V4Hook.sol";
 import {IV3PositionManager} from "src/interfaces/IV3PositionManager.sol";
 
+/// @title StrangerMigrateGapsNftTest
+/// @notice The migrator approves the plan's hook for whatever tokens the plan's key names, in the amounts the position
+///         manager says it paid. Here a key names a standard NFT contract as a token and the manager claims a holder's
+///         token id as the amount. What must never happen: a holder's position changes hands or keeps an approval.
 contract StrangerMigrateGapsNftTest is StrangerMigrateGapsBase {
     using PoolIdLibrary for PoolKey;
 
@@ -31,6 +35,9 @@ contract StrangerMigrateGapsNftTest is StrangerMigrateGapsBase {
         nft.mint(alice, VICTIM_ID);
     }
 
+    /// @dev Everything the stranger needs: a key of (token, NFT contract) in either order for a pool that does not exist, a
+    ///      hook that answers the lens for it and tries to take the NFT, and a manager that pays 1e18 of the token and
+    ///      claims the NFT's id as the other amount.
     function _attack(bool nftIsCurrency1)
         internal
         returns (StrangerMigrateGapsFakePoolHook fake, Access0x1Migrate.Plan memory p, StrangerMigrateGapsPM hp)
