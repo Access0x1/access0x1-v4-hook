@@ -14,7 +14,8 @@
     "check:digest": "node scripts/check-digest.mjs",
     "predev": "node scripts/copy-anon-iframe.mjs",
     "prebuild": "node scripts/copy-anon-iframe.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:fork": "vitest run --config vitest.fork.config.mts"
   },
   "dependencies": {
     "@anon-rpc/browser-harness": "^0.4.0",
