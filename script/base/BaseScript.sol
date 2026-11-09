@@ -105,6 +105,8 @@ abstract contract BaseScript is Script, Config {
         address poolHook; // the hook the recorded pair was opened on (01 sets it): `hook` in a record written before
         uint24 fee; // the recorded pool's LP fee and tick spacing: config.toml's when the pool was opened (01 or the
         int24 tickSpacing; // Safe's open), so a later change of config.toml never points the scripts at another pool
+        address split; // the curator split of the routed hook's pools (0 where config.toml names no split_file)
+        address cowSplit; // the curator split of the CoW hook's pools (0 where config.toml names no split_file)
     }
 
     /// @notice Whether the node is anvil (a local chain or a fork), asked of the node itself.
@@ -145,6 +147,9 @@ abstract contract BaseScript is Script, Config {
         if (vm.keyExistsJson(j, ".fee")) d.fee = uint24(vm.parseJsonUint(j, ".fee"));
         // forge-lint: disable-next-line(unsafe-typecast)
         if (vm.keyExistsJson(j, ".tickSpacing")) d.tickSpacing = int24(vm.parseJsonInt(j, ".tickSpacing"));
+        // A record written before curator splits has neither key: the chain's curator is a Safe or the sender.
+        if (vm.keyExistsJson(j, ".split")) d.split = vm.parseJsonAddress(j, ".split");
+        if (vm.keyExistsJson(j, ".cowSplit")) d.cowSplit = vm.parseJsonAddress(j, ".cowSplit");
     }
 
     /// @dev A dry run (no --broadcast) writes nothing: only what was really sent may become a chain's record.
@@ -167,6 +172,8 @@ abstract contract BaseScript is Script, Config {
         vm.serializeAddress(k, "poolHook", d.poolHook);
         vm.serializeUint(k, "fee", d.fee);
         vm.serializeInt(k, "tickSpacing", d.tickSpacing);
+        vm.serializeAddress(k, "split", d.split);
+        vm.serializeAddress(k, "cowSplit", d.cowSplit);
         string memory j = vm.serializeAddress(k, "token1", d.token1);
         vm.writeJson(j, _recordPath());
     }
@@ -499,10 +506,135 @@ abstract contract BaseScript is Script, Config {
         b.maxAge = uint24(maxAge);
     }
 
-    /// @notice The pool's curator on this chain: config.toml's `curator` (the Safe, on a mainnet), or none (0), when
-    ///         the sender of 01 opens and curates the pool itself (the testnets).
-    function _chainCurator() internal returns (address) {
-        return _chainAddress("curator");
+    /// @notice The curator of this chain's pools on the routed hook (cow false) or the CoW hook (cow true): config.toml's
+    ///         `curator_cow` for the CoW hook where it is set, else `curator` (a Safe, or on Unichain mainnet the curator
+    ///         split 00_DeployHook creates for that hook), or none (0), when the sender of 01 opens and curates the pool
+    ///         itself (the testnets). A split serves one hook, so a chain with a split names one per hook.
+    function _chainCurator(bool cow) internal returns (address c) {
+        if (cow) c = _chainAddress("curator_cow");
+        if (c == address(0)) c = _chainAddress("curator");
+    }
+
+    // ── the curator split's private file ─────────────────────────────────────────────────────
+
+    /// @notice One recipient of the curator split, as the private file names it.
+    struct SplitEntry {
+        address account;
+        uint16 bps;
+        string label;
+    }
+
+    /// @notice config.toml's `split_file` for this chain: the private, gitignored file that names the split's recipients
+    ///         and their basis points (deployments/split.private.json). Empty where the chain's curator is no split.
+    function _splitFile() internal returns (string memory) {
+        StdConfig c = _chain();
+        return c.exists("split_file") ? c.get("split_file").toString() : "";
+    }
+
+    /// @notice What: the split's recipients from the private file, every refusal checked before anything is simulated.
+    /// @dev The file is the owner's (gitignored); its committed twin deployments/split.example.json holds made-up
+    ///      addresses only. Refused, each with its own message: no file; 1 to 8 recipients (the split's own limit); an
+    ///      entry that is not an address; the zero address; the deployer (the key that sends is never paid); an address of
+    ///      the example file or one whose 40 digits are a single repeated digit (a placeholder left in); a duplicate; a
+    ///      zero share; shares that do not sum to exactly 10,000.
+    function _readSplit(address deployer) internal returns (SplitEntry[] memory) {
+        string memory rel = _splitFile();
+        require(bytes(rel).length != 0, "config.toml names no split_file for this chain");
+        string memory path = string.concat(vm.projectRoot(), "/", rel);
+        require(
+            vm.exists(path),
+            string.concat(
+                "split file: no ", rel, ": copy deployments/split.example.json there and write the real wallets in it"
+            )
+        );
+        string memory example = string.concat(vm.projectRoot(), "/deployments/split.example.json");
+        return _parseSplit(vm.readFile(path), vm.exists(example) ? vm.readFile(example) : "", deployer);
+    }
+
+    /// @dev The checks of _readSplit on the file's text, so a test can hand it a broken file and watch each refusal.
+    function _parseSplit(string memory json, string memory exampleJson, address deployer)
+        internal
+        view
+        returns (SplitEntry[] memory e)
+    {
+        uint256 n = _splitCount(json);
+        require(n != 0 && n <= 8, "split file: 1 to 8 recipients");
+        address[] memory example = _exampleAccounts(exampleJson);
+        e = new SplitEntry[](n);
+        uint256 sum;
+        for (uint256 i; i < n; i++) {
+            string memory item = string.concat(".recipients[", vm.toString(i), "]");
+            string memory raw = vm.parseJsonString(json, string.concat(item, ".account"));
+            require(_isAddress(raw), string.concat("split file: recipient ", vm.toString(i), " is not an address"));
+            address a = vm.parseAddress(raw);
+            require(a != address(0), string.concat("split file: recipient ", vm.toString(i), " is the zero address"));
+            require(a != deployer, string.concat("split file: recipient ", vm.toString(i), " is the deployer"));
+            require(
+                !_isPlaceholder(a, example),
+                string.concat("split file: recipient ", vm.toString(i), " is a placeholder: write the real wallet")
+            );
+            for (uint256 j; j < i; j++) {
+                require(e[j].account != a, string.concat("split file: recipient ", vm.toString(i), " is a duplicate"));
+            }
+            uint256 bps = vm.parseJsonUint(json, string.concat(item, ".bps"));
+            require(bps != 0, string.concat("split file: recipient ", vm.toString(i), " has a zero share"));
+            require(bps <= 10_000, string.concat("split file: recipient ", vm.toString(i), " has over 10000 bps"));
+            sum += bps;
+            string memory label = vm.keyExistsJson(json, string.concat(item, ".label"))
+                ? vm.parseJsonString(json, string.concat(item, ".label"))
+                : "";
+            // forge-lint: disable-next-line(unsafe-typecast)
+            e[i] = SplitEntry(a, uint16(bps), label);
+        }
+        require(sum == 10_000, string.concat("split file: the shares sum to ", vm.toString(sum), ", not 10000"));
+    }
+
+    /// @dev The split's recipients and shares as CuratorSplit's constructor and setSplit take them.
+    function _splitArrays(SplitEntry[] memory e) internal pure returns (address[] memory a, uint16[] memory b) {
+        a = new address[](e.length);
+        b = new uint16[](e.length);
+        for (uint256 i; i < e.length; i++) {
+            (a[i], b[i]) = (e[i].account, e[i].bps);
+        }
+    }
+
+    function _splitCount(string memory json) internal view returns (uint256 n) {
+        require(vm.keyExistsJson(json, ".recipients"), "split file: no recipients list");
+        while (vm.keyExistsJson(json, string.concat(".recipients[", vm.toString(n), "]"))) n++;
+    }
+
+    function _exampleAccounts(string memory exampleJson) internal view returns (address[] memory a) {
+        if (bytes(exampleJson).length == 0) return a;
+        uint256 n = _splitCount(exampleJson);
+        a = new address[](n);
+        for (uint256 i; i < n; i++) {
+            a[i] = vm.parseJsonAddress(exampleJson, string.concat(".recipients[", vm.toString(i), "].account"));
+        }
+    }
+
+    /// @dev "0x" and 40 hex digits, nothing else.
+    function _isAddress(string memory s) internal pure returns (bool) {
+        bytes memory b = bytes(s);
+        if (b.length != 42 || b[0] != "0" || (b[1] != "x" && b[1] != "X")) return false;
+        for (uint256 i = 2; i < 42; i++) {
+            bytes1 c = b[i];
+            bool hex_ = (c >= "0" && c <= "9") || (c >= "a" && c <= "f") || (c >= "A" && c <= "F");
+            if (!hex_) return false;
+        }
+        return true;
+    }
+
+    /// @dev An address of the example file, or one whose 40 digits are all the same digit (0x1111…1111, 0xffff…ffff).
+    function _isPlaceholder(address a, address[] memory example) internal pure returns (bool) {
+        for (uint256 i; i < example.length; i++) {
+            if (example[i] == a) return true;
+        }
+        uint160 v = uint160(a);
+        uint160 digit = v & 0xf;
+        for (uint256 i; i < 40; i++) {
+            if ((v >> (4 * i)) & 0xf != digit) return false;
+        }
+        return true;
     }
 
     /// @dev Two listed tokens, sorted, and a maxAge pool_price_age_margin above the slower feed's heartbeat.

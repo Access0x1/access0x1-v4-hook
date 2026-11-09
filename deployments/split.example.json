@@ -1,0 +1,10 @@
+{
+  "about": "The curator split's recipients: copy this file to deployments/split.private.json (gitignored) and write the real wallets and shares there. Made-up addresses: every script refuses any address of this file, the zero address, the deployer, a duplicate, an address of one repeated digit, and shares that do not sum to 10000. One to eight recipients; the first also takes the rounding remainder of each release. The same list pays both splits (routed and CoW hook).",
+  "recipients": [
+    { "account": "0x1000000000000000000000000000000000000001", "bps": 2000, "label": "wallet one" },
+    { "account": "0x1000000000000000000000000000000000000002", "bps": 2000, "label": "wallet two" },
+    { "account": "0x1000000000000000000000000000000000000003", "bps": 2000, "label": "wallet three" },
+    { "account": "0x1000000000000000000000000000000000000004", "bps": 2000, "label": "wallet four" },
+    { "account": "0x1000000000000000000000000000000000000005", "bps": 2000, "label": "wallet five" }
+  ]
+}

@@ -15,6 +15,7 @@ import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 import {StrategyRegistry} from "src/StrategyRegistry.sol";
 import {IReferencePrice} from "src/interfaces/IReferencePrice.sol";
 import {ChainlinkReferencePrice, IChainlinkFeed} from "src/ChainlinkReferencePrice.sol";
+import {CuratorSplit} from "src/CuratorSplit.sol";
 import {BaseScript} from "./base/BaseScript.sol";
 
 /// @title DeployHookScript
@@ -30,6 +31,11 @@ import {BaseScript} from "./base/BaseScript.sol";
 ///      chain's sequencer uptime and ETH/USD feeds; the registry is born listing the strategy. Both belong to the
 ///      chain's `owner` in config.toml from the deploy itself (the Safe on a mainnet: no Safe transaction and no
 ///      48-hour wait before the first pool), or to the sender where none is set. Nothing is read from the environment.
+///      On a chain whose config.toml names a `split_file` (Unichain mainnet), the run ends with two curator splits, one
+///      per hook, owned by the chain's owner (the Safe) and paying the recipients of that private file: the curator of
+///      each hook's pools (config.toml's `curator` and `curator_cow`). A pool's curator is fixed when it opens, so the
+///      splits come first and their addresses are predicted: the sender's next two nonces after the rest of the deploy,
+///      which `predict()` prints and the run refuses to differ from (nothing is sent: forge simulates the whole run first).
 contract DeployHookScript is BaseScript {
     /// @dev The deterministic CREATE2 deployer present on every public chain and on anvil: salt (32 bytes) then initcode.
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
@@ -42,8 +48,26 @@ contract DeployHookScript is BaseScript {
     /// @dev The CoW mode, 0x2888: the shared permissions and the one that lets beforeSwap return a delta.
     uint160 internal constant COW_FLAGS = SHARED | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG;
 
+    /// @dev Set by predict(): the run stops before the splits and prints where they will be.
+    bool internal predicting;
+
+    /// @notice A dry run only (never with --broadcast): the whole deploy as run() simulates it, then the addresses the
+    ///         two curator splits will have, for config.toml's `curator` and `curator_cow`. They are the sender's next two
+    ///         nonces after the rest of the deploy, so they hold while the sender sends nothing else on this chain.
+    function predict() external {
+        predicting = true;
+        _deploy();
+    }
+
     function run()
         external
+        returns (Access0x1V4Hook hook, Access0x1V4Hook cowHook, Access0x1V4Lens lens, VolatilityStrategy strategy)
+    {
+        return _deploy();
+    }
+
+    function _deploy()
+        internal
         returns (Access0x1V4Hook hook, Access0x1V4Hook cowHook, Access0x1V4Lens lens, VolatilityStrategy strategy)
     {
         _readKit();
@@ -71,6 +95,15 @@ contract DeployHookScript is BaseScript {
         listed[0] = address(strategy);
         d.registry = address(new StrategyRegistry(d.owner, listed));
         vm.stopBroadcast();
+        if (bytes(_splitFile()).length != 0) {
+            if (predicting) {
+                console.log("split (routed)", vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender)));
+                console.log("split (CoW)   ", vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender) + 1));
+                console.log("first nonce   ", uint256(vm.getNonce(msg.sender)));
+                return (hook, cowHook, lens, strategy);
+            }
+            (d.split, d.cowSplit) = _deploySplits(hook, cowHook, d.owner);
+        }
 
         d.hook = address(hook);
         d.cowHook = address(cowHook);
@@ -90,6 +123,10 @@ contract DeployHookScript is BaseScript {
         console.log("strategy      ", d.strategy);
         console.log("registry      ", d.registry);
         console.log("owner         ", d.owner);
+        if (d.split != address(0)) {
+            console.log("split (routed)", d.split);
+            console.log("split (CoW)   ", d.cowSplit);
+        }
         console.log("hook runtime  ", d.hook.code.length);
         console.log("CoW runtime   ", d.cowHook.code.length);
         console.log("record        ", _recordPath());
@@ -104,6 +141,40 @@ contract DeployHookScript is BaseScript {
             owner, IChainlinkFeed(_fromList(".sequencer")), IChainlinkFeed(_fromList(".ethUsd")), tokens, feeds, inEth
         );
         console.log("tokens priced ", tokens.length);
+    }
+
+    /// @dev The two curator splits, one per hook, owned by `owner` and paying the private file's recipients, at the
+    ///      addresses config.toml names as `curator` and `curator_cow`; refused, before anything is sent, if they differ.
+    function _deploySplits(Access0x1V4Hook hook, Access0x1V4Hook cowHook, address owner)
+        internal
+        returns (address split, address cowSplit)
+    {
+        require(owner.code.length != 0, "a curator split is owned by config.toml's owner, which must be a Safe");
+        SplitEntry[] memory e = _readSplit(msg.sender);
+        (address[] memory a, uint16[] memory b) = _splitArrays(e);
+        uint64 n = vm.getNonce(msg.sender);
+        address next = vm.computeCreateAddress(msg.sender, n);
+        address nextCow = vm.computeCreateAddress(msg.sender, n + 1);
+        require(
+            _chainCurator(false) == next && _chainCurator(true) == nextCow,
+            string.concat(
+                "config.toml's curator and curator_cow are not the splits this deploy creates (",
+                vm.toString(next),
+                " and ",
+                vm.toString(nextCow),
+                ", sender nonce ",
+                vm.toString(n),
+                "): run predict, write them in config.toml, commit"
+            )
+        );
+        for (uint256 i; i < e.length; i++) {
+            console.log("split pays    ", e[i].account, e[i].bps, e[i].label);
+        }
+        vm.startBroadcast();
+        split = address(new CuratorSplit(hook, owner, a, b));
+        cowSplit = address(new CuratorSplit(cowHook, owner, a, b));
+        vm.stopBroadcast();
+        require(split == next && cowSplit == nextCow, "a split did not land at its predicted address");
     }
 
     /// @dev Mine and deploy the same bytes: the creation code (linked to the libraries forge deployed) and the
@@ -122,7 +193,7 @@ contract DeployHookScript is BaseScript {
     }
 
     /// @dev Everything the record will claim, read back from the chain before it is written.
-    function _check(Deployment memory d) internal view {
+    function _check(Deployment memory d) internal {
         _checkHook(d, d.hook, false);
         _checkHook(d, d.cowHook, true);
         require(d.hook != d.cowHook, "the two modes are one address");
@@ -136,6 +207,24 @@ contract DeployHookScript is BaseScript {
         StrategyRegistry registry = StrategyRegistry(d.registry);
         require(registry.safe() == d.owner, "the registry is held by someone else");
         require(registry.isListed(d.strategy), "the strategy is not listed");
+        if (d.split != address(0)) {
+            _checkSplit(d.split, d.hook, d.owner);
+            _checkSplit(d.cowSplit, d.cowHook, d.owner);
+        }
+    }
+
+    /// @dev One split: bound to its hook, owned by the owner, paying exactly the private file's recipients and shares.
+    function _checkSplit(address where, address hook, address owner) internal {
+        CuratorSplit s = CuratorSplit(where);
+        require(address(s.hook()) == hook, "a split serves another hook");
+        require(s.owner() == owner, "a split belongs to someone else");
+        require(s.pendingOwner() == address(0), "a split has an ownership transfer pending");
+        (address[] memory want, uint16[] memory wantBps) = _splitArrays(_readSplit(msg.sender));
+        (address[] memory have, uint16[] memory haveBps) = s.split();
+        require(have.length == want.length, "a split pays another number of recipients");
+        for (uint256 i; i < want.length; i++) {
+            require(have[i] == want[i] && haveBps[i] == wantBps[i], "a split pays other recipients than the file");
+        }
     }
 
     /// @dev One hook: its address carries exactly its mode's permissions, it declares the same, and it is bound to the

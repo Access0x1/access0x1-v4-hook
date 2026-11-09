@@ -72,7 +72,7 @@ contract OpenPoolAndDepositScript is BaseScript {
         if (sqrtP == 0) {
             // A chain whose config.toml names a curator (the Safe, on a mainnet) has its pools opened by that curator,
             // through script/safe-curator.sh; 01 then only deposits.
-            address named = _chainCurator();
+            address named = _chainCurator(cow);
             require(
                 named == address(0) || named == msg.sender,
                 "this chain's pools are opened by the curator config.toml names (the Safe): script/safe-curator.sh"

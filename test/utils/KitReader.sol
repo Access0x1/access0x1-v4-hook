@@ -40,4 +40,21 @@ contract KitReader is BaseScript {
         d.strategy = strategy;
         return _kitBounds(d, maxAge);
     }
+
+    /// @dev The curator split's private-file checks, on a file's text (as if it were deployments/split.private.json).
+    function parseSplit(string memory json, string memory exampleJson, address deployer)
+        external
+        view
+        returns (SplitEntry[] memory)
+    {
+        return _parseSplit(json, exampleJson, deployer);
+    }
+
+    function chainCurator(bool cow) external returns (address) {
+        return _chainCurator(cow);
+    }
+
+    function splitFile() external returns (string memory) {
+        return _splitFile();
+    }
 }

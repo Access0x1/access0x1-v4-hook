@@ -17,6 +17,10 @@ report/
 broadcast/
 # Records of anvil runs (a local node or a fork); a real testnet's deployments/<chainId>.json is committed on purpose.
 deployments/anvil-*.json
+# The curator split's recipients: the owner's private wallets and shares (deployments/split.example.json is the
+# committed twin, made-up addresses). Never committed, never pushed: this repository is public-bound.
+deployments/split.private.json
+deployments/*.private.json
 # 07_Limit's record of the sender's open order (its buckets and epochs): working state, never evidence.
 deployments/*-limit.json
 

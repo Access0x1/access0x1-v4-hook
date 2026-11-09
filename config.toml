@@ -7,9 +7,12 @@
 #   pair                                          the pool the numbered scripts open: "ETH" is native ether, never WETH
 #   owner                                         who owns the price source and holds the strategy registry; where it
 #                                                 is not set, the sender of 00_DeployHook does (testnets, anvil)
-#   curator                                       who curates the chain's pools (a Safe): it opens them by a Safe
-#                                                 transaction; where it is not set, the sender of 01 opens and curates
+#   curator                                       who curates the chain's pools (a Safe, or a curator split the Safe
+#                                                 owns): opened by a Safe transaction; where it is not set, the sender
+#                                                 of 01 opens and curates
+#   curator_cow                                   the CoW hook's curator where it differs (its own split); else curator
 #   universal_router                              Uniswap's Universal Router, for the route check after a listing
+#   split_file ([chain.string])                   the private, gitignored file of the splits' recipients and shares
 #
 # Every address was checked on its chain on 2026-11-05 (code present): PoolManager 24,009 bytes, v4 router 10,317,
 # PositionManager 23,877, Permit2 9,152.
@@ -109,15 +112,25 @@ universal_router = "0xD1b797D92d87B688193A2B976eFc8D577D204343"
 # The Access0x1 Treasury Safe: Safe 1.5.0, 2 of 3 owners, on this chain (123 bytes of proxy). It owns the price
 # source and holds the registry from the deploy itself; no key alone can add a token or change a listing.
 owner = "0xF025EC0bB828dbFD896c22142a323dD8606F9A91"
-# The curator of this chain's pools: the same Safe (owner's decision, 2026-11-05). It opens each pool by a Safe
-# transaction (script/safe-curator.sh) and signs ranges through ERC-1271; the hook holds every coin of the pool, the
-# Safe none of them: its pay is fee shares, held by the hook until they vest.
-curator = "0xF025EC0bB828dbFD896c22142a323dD8606F9A91"
+# The curator of this chain's pools: a curator split per hook (src/CuratorSplit.sol), owned by the Safe above and
+# paying the recipients of split_file (below) by basis points. 00_DeployHook creates both, last, by the sender's next
+# two nonces; these are the addresses it predicts (`script/deploy.sh unichain <sender> predict`) for the deployer
+# 0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73 at nonce 40 (read 2026-11-09; the splits are its nonces 51 and 52, after
+# the 11 transactions before them), and the deploy refuses to create them
+# anywhere else. If the deployer sends anything else on this chain first, run predict again and write the new ones.
+# The Safe opens each pool through its split by a Safe transaction (script/safe-curator.sh), so the split is the
+# pool's curator for ever, and signs ranges as before: the hook asks the split, the split asks the Safe (ERC-1271).
+# The hook holds every coin of the pool, the split and the Safe none: the pay is fee shares, vesting in the hook,
+# then released by the split to its recipients.
+curator = "0xB2764d719364B4ABC8BF22ef1015E95545aB963c"       # the split of the routed hook's pools (0x28C0)
+curator_cow = "0x994011fF20DF033FB35E67FEdFb17F647Bf66635"   # the split of the CoW hook's pools (0x2888)
 pool_credential = "0x0000000000000000000000000000000000000000"
 pool_plugin = "0x0000000000000000000000000000000000000000"
 
 [130.string]
 pair = ["ETH", "USDC"]
+# The curator split's recipients: the owner's private, gitignored file (deployments/split.example.json shows its shape).
+split_file = "deployments/split.private.json"
 
 [130.uint] # the settings (see the top of this file)
 pool_fee = 500                                      # 0.05%: the ETH/USDC tier that pays the most on Unichain (block 63,173,013); owner 2026-11-05
