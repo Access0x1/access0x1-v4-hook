@@ -2,6 +2,8 @@
   "CoW: a swap filled from a wait": "251005",
   "CoW: a swap that waits": "390454",
   "CoW: a swap, nothing waiting": "226863",
+  "curator split: checkpointAndRelease, a vested fee to five": "293731",
+  "curator split: release to five": "190710",
   "deposit, first LP": "464980",
   "deposit, second LP": "288219",
   "execute, a later signed range": "287489",

@@ -18,6 +18,7 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Access0x1Limits} from "src/Access0x1Limits.sol";
 import {IAccess0x1Book} from "src/interfaces/IAccess0x1Book.sol";
+import {CuratorSplit} from "src/CuratorSplit.sol";
 
 /// @notice What each hot path costs: `forge test --mc GasTest` writes `snapshots/GasTest.json` (run the whole suite: a
 ///         run of one test rewrites the file with that test alone). Each number is the gas of one call, measured cold as
@@ -395,5 +396,53 @@ contract GasTest is HookTestBase {
         _book().take(key, 60, true, 0);
         vm.snapshotGasLastFrame("limit: take a filled order");
         assertEq(lens.limitHeld(hook, currency1), 0, "not taken");
+    }
+
+    // ── the curator split (a periphery contract as the pool's curator) ──────────────────────
+
+    /// @dev A split of five (30/25/20/15/10) curating a pool of its own on the routed hook, opened by its owner.
+    function _splitPool() internal returns (CuratorSplit c, PoolKey memory k, address[] memory to) {
+        to = new address[](5);
+        uint16[] memory w = new uint16[](5);
+        uint16[5] memory each = [uint16(3000), 2500, 2000, 1500, 1000];
+        for (uint256 i; i < 5; i++) {
+            (to[i], w[i]) = (makeAddr(string.concat("recipient ", vm.toString(i + 1))), each[i]);
+        }
+        address owner = makeAddr("split owner");
+        c = new CuratorSplit(hook, owner, to, w);
+        k = _keyOn(hook, FEE + 2);
+        Access0x1V4Hook.Rules memory r = _rules();
+        r.curator = address(c);
+        vm.prank(owner);
+        c.openPool(k, r, _bounds());
+    }
+
+    /// @dev release of a balance to five recipients who hold none yet (five first writes).
+    function test_gas_splitReleaseToFive() public {
+        (CuratorSplit c, PoolKey memory k, address[] memory to) = _splitPool();
+        _deposit(k, alice, LIQ);
+        vm.prank(alice);
+        hook.transfer(address(c), uint256(PoolId.unwrap(k.toId())), 1e18);
+        _nextBlock();
+        c.release(k.toId());
+        vm.snapshotGasLastFrame("curator split: release to five");
+        assertEq(hook.balanceOf(to[4], uint256(PoolId.unwrap(k.toId()))), 1e17, "not paid");
+    }
+
+    /// @dev One call that checkpoints a pool whose fee has fully vested and pays it to the five.
+    function test_gas_splitCheckpointAndReleaseToFive() public {
+        (CuratorSplit c, PoolKey memory k, address[] memory to) = _splitPool();
+        _deposit(k, alice, LIQ);
+        hook.checkpoint(k);
+        for (uint256 i; i < 20; i++) {
+            _swapAs(bob, k, true, 1e19, "");
+            _swapAs(bob, k, false, 1e19, "");
+        }
+        hook.checkpoint(k);
+        vm.warp(block.timestamp + 7 days + 1);
+        vm.roll(block.number + 1);
+        c.checkpointAndRelease(k);
+        vm.snapshotGasLastFrame("curator split: checkpointAndRelease, a vested fee to five");
+        assertGt(hook.balanceOf(to[4], uint256(PoolId.unwrap(k.toId()))), 0, "not paid");
     }
 }
