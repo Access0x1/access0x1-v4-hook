@@ -918,6 +918,28 @@ The public record is a subgraph (`subgraph/`, The Graph, both hooks on Unichain 
 green, 5 matchstick tests; the deploy is the owner's Studio key), and the capstone app is `app/` (Next.js, viem and the
 injected wallet only; the four screens: pool, curators, money, sign; `npm run build` green).
 
+## Why a provider would come
+
+Every line is a behaviour a test holds. None is a yield promise: the record is on chain, so look at it instead.
+
+| What a provider gets | The test that holds it |
+|---|---|
+| The range follows Chainlink's price, so the position is re-centred by the pool itself and does not drift out of range and stop earning. No keeper and no wrapper vault sits between the provider and the pool. | `test/Access0x1V4Hook.t.sol` (range intents and `recentre`), `test/Fix.Oracle.t.sol` |
+| The curator is paid only in vesting pool shares, only for gains above a high-water mark, and the unvested part is burned when the gain disappears. The record is on chain. | `test_feeOnGainVestsToCurator`, `test_clawbackInLivePoolKeepsVested`, `test_clawbackIsByLevelNotByCalls`; the record in `lens.record` |
+| An exit can never be blocked and never needs the price. | `withdraw` is always on the hook; `test_share_exitIsStillTheHooks` |
+| Liquidity comes back to Uniswap from other venues in one signature: a Uniswap v3, PancakeSwap v3 or SushiSwap v3 position moves into a curated pool. | `test/Access0x1Migrate.t.sol`; `test/fork/Migrate.fork.t.sol` on real positions |
+| Any token Uniswap swaps can be deposited. | `test/Access0x1Deposits.t.sol` (`test_depositAny_paysWithAnotherTokenThroughUniswapPools`) |
+| The share is an ERC-20 for wallets, lending and CCIP, one for one with the ERC-6909 share. | `test/Access0x1Share.t.sol` |
+| Limit orders rest as depth that earns; in CoW mode half the pool fee on matched flow goes to the providers. | `test/Access0x1V4Hook.limits.t.sol`, `test/Access0x1V4Hook.cow.t.sol` |
+
+What this hook does NOT do: it does not borrow or route liquidity from other pools while swapping. A pool's depth is what its providers deposit. Liquidity from other pools arrives only by providers moving it in (the migrate door). The curator fee is zero without deposits and zero without gains.
+
+### Seed and earn, rehearsed
+
+`script/seed-and-earn.sh` (modes `check` and `rehearse`; neither can sign or broadcast) runs on a fork of Unichain: the kit is deployed, the Safe opens the pool through its curator split, seeds it through the public `deposit`, a real in-range Uniswap v3 position is moved in through `Access0x1Migrate`, swaps are filled, a fee is crystallised and vested, and the split pays five wallets. The committed result is `results/seed-and-earn-130.txt` (PASS on a fork of block 63,500,174, with five made-up recipients; the real wallets are in a private file that is never committed). The seed amounts in `config.toml` are the owner's decision, never advice.
+
+A split recipient must be a wallet that can hold and withdraw ERC-6909 shares: an EOA or a Safe. Never list another curator split as a recipient: it cannot pass shares on, so those shares would be stuck. The parser (`_parseSplit`) does not refuse that yet; it is on the open list.
+
 ## Choosing a curator
 
 The curator is one address, set when the pool is opened, and it cannot be replaced: the pool's rules are fixed for ever. It signs ranges inside the bounds, earns the performance fee, and can never stop a withdrawal.
