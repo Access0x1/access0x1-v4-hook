@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # safe-curator.sh — the Safe as a pool's curator on a live chain: the Safe opens the pool, then signs its ranges.
 # Predict on a fork with the Safe's real code, then sign, then send, then read back. The chain's config.toml names the
-# curator (`curator`, the Treasury Safe on Unichain mainnet); the pool is the chain's pair on the routed hook or the
-# CoW hook of deployments/<chainId>.json. The hook holds every coin of the pool; the Safe holds none of them, and its
-# pay is fee shares, held by the hook until they vest.
+# curator (`curator`, and `curator_cow` for the CoW hook where set); the pool is the chain's pair on the routed hook or
+# the CoW hook of deployments/<chainId>.json. On Unichain mainnet the curator is a curator split per hook (config.toml's
+# split_file names its private recipients file), owned by the Treasury Safe: the Safe opens the pool by calling the
+# split's openPool, the split is the pool's curator for ever, and a range the owners sign is the same Safe message (the
+# hook asks the split, the split asks the Safe). The hook holds every coin of the pool; the Safe and the split hold
+# none of them, and the pay is fee shares, held by the hook until they vest, then released by the split to its
+# recipients. read then also checks that the pool's curator is the split, the split's owner the Safe, and its
+# recipients and shares those of the private file.
 #
 #   script/safe-curator.sh <chain> <sender> <routed|cow> plan          what the owners sign to open the pool: the Safe
 #                                                                      transaction and its safeTxHash, from the Safe
@@ -67,13 +72,28 @@ sum() { cast to-check-sum-address "$1"; }
 ks_name() { [[ "$1" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "STOP: keystore name must be letters, digits, . _ -" >&2; exit 2; }; }
 is_sig() { [[ "$1" =~ ^0x[0-9a-fA-F]{130}$ ]] || { echo "STOP: a signature is 0x and 130 hex digits (65 bytes): $1" >&2; exit 2; }; }
 on_chain() { [ "$(cast chain-id --rpc-url "$1" 2>/dev/null)" = "$CHAIN" ] || { echo "STOP: the node at $1 is not chain $CHAIN" >&2; exit 1; }; }
+cfg() { # <section> <key>: a value from this chain's [<id>.<section>] of config.toml; empty when it is not there
+  awk -v s="[$CHAIN.$1]" -v k="$2" '$0 == s {p=1; next} /^\[/ {p=0} p && $1 == k {gsub(/"/, "", $3); print $3}' config.toml
+}
+# The pool's curator: config.toml's curator_cow for the CoW hook where it is set, else curator. Where config.toml names
+# a split_file (Unichain mainnet) the curator is a curator split (one per hook) and the Safe that signs is its owner,
+# which must be config.toml's owner; otherwise the curator is the Safe itself.
 curator() {
-  local c
-  c=$(awk -v s="[$CHAIN.address]" '$0 == s {p=1; next} /^\[/ {p=0} p && $1 == "curator" {gsub(/"/, "", $3); print $3}' config.toml)
+  local c=""
+  [ "$HOOK_MODE" = routed ] || c=$(cfg address curator_cow)
+  [ -n "$c" ] || c=$(cfg address curator)
   [ -n "$c" ] || { echo "STOP: config.toml names no curator for chain $CHAIN" >&2; exit 1; }
   sum "$c"
 }
-SAFE=$(curator)
+CURATOR=$(curator)
+SPLIT_FILE=$(cfg string split_file)
+if [ -n "$SPLIT_FILE" ]; then
+  [ "$(cast code "$CURATOR" --rpc-url "$RPC")" != 0x ] || { echo "STOP: the curator split $CURATOR has no code on chain $CHAIN: deploy first" >&2; exit 1; }
+  SAFE=$(sum "$(cast call "$CURATOR" 'owner()(address)' --rpc-url "$RPC")")
+  [ "$SAFE" = "$(sum "$(cfg address owner)")" ] || { echo "STOP: the split's owner $SAFE is not config.toml's owner" >&2; exit 1; }
+else
+  SAFE=$CURATOR
+fi
 safe_nonce() { cast call "$SAFE" 'nonce()(uint256)' --rpc-url "$1" | cut -d' ' -f1; }
 owners() { cast call "$SAFE" 'getOwners()(address[])' --rpc-url "$RPC" | tr -d '[] ' | tr ',' ' '; }
 logs() { awk '/== Logs ==/ {p=1; next} p' <<<"$1"; }
@@ -207,7 +227,7 @@ on_chain "$RPC"
 case "$MODE" in
   plan)
     plan_open
-    say "$PLAN" '^ *(safe|threshold|to |value|operation|data|safeTxHash)'
+    say "$PLAN" '^ *(safe|threshold|to |pool curator|split pays|value|operation|data|safeTxHash)'
     echo "each owner signs safeTxHash: script/safe-curator.sh $CHAIN_NAME $SENDER $HOOK_MODE sign <keystore>, after rehearse"
     ;;
 
@@ -260,6 +280,7 @@ case "$MODE" in
     nonce=$(cast nonce "$SENDER" --rpc-url "$RPC")
     [ "$nonce" = "$(cast nonce "$SENDER" --block pending --rpc-url "$RPC")" ] || { echo "STOP: the sender has a transaction pending" >&2; exit 1; }
     word=SEND; [ $MAINNET = 0 ] || word=$PHRASE
+    [ -z "$SPLIT_FILE" ] || { echo "The pool's curator, for ever, is the split $CURATOR; it pays:"; say "$PLAN" 'split pays'; }
     echo "The Safe $SAFE opens the pool on the $HOOK_MODE hook: Safe nonce $NONCE, hash $HASH,"
     echo "signed by $who; executed by $SENDER (nonce $nonce) from keystore $KS."
     printf 'Type "%s" to sign: ' "$word"; read -r typed; [ "$typed" = "$word" ] || { echo "not sent"; exit 1; }
@@ -326,8 +347,14 @@ case "$MODE" in
 
   read)
     out=$(curate "$RPC" 'custody(bool)' "$COW") || { echo "$out" | tail -12; echo "DIFFERENT: custody refused" >&2; exit 1; }
-    say "$out" 'pool  |on hook|curator|safe coins|safe shares|hook unvested|custody ok'
+    say "$out" 'pool  |on hook|curator|safe coins|safe shares|split shares|hook unvested|custody ok'
     echo "  safe nonce     $(safe_nonce "$RPC")"
+    if [ -n "$SPLIT_FILE" ]; then
+      # The pool's curator is the split, the split's owner the Safe, and it pays the private file's recipients.
+      [ -f "$SPLIT_FILE" ] || { echo "DIFFERENT: no $SPLIT_FILE here to compare the split's recipients with" >&2; exit 1; }
+      out=$(curate "$RPC" 'splitCheck(bool)' "$COW") || { echo "$out" | tail -12; echo "DIFFERENT: the split check refused" >&2; exit 1; }
+      say "$out" 'ok   |split check ok'
+    fi
     ;;
 
   *) usage ;;

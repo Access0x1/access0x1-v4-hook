@@ -78,3 +78,6 @@ base-sepolia     = "https://sepolia.base.org"
 sepolia          = "https://ethereum-sepolia-rpc.publicnode.com"
 arbitrum-sepolia = "https://sepolia-rollup.arbitrum.io/rpc"
 robinhood-testnet = "https://rpc.testnet.chain.robinhood.com"
+# script/deploy.sh rehearse only: the fork's upstream when FORK_RPC_URL is set in that one run's environment (a keyed
+# archive endpoint); anvil resolves this name, so the key is never on a command line or in this file.
+fork-upstream    = "${FORK_RPC_URL}"
