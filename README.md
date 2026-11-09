@@ -22,9 +22,9 @@ Nothing to configure: no `.env` file, no environment variable, no key, no RPC. E
 check is a `cast call`.
 
 ```bash
-./run.sh container test     # 829 tests inside a container: no network, no access to your files (needs Docker)
-./run.sh test               # the same 829 tests on your machine (needs Foundry)
-./run.sh fork               # 19 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
+./run.sh container test     # 877 tests inside a container: no network, no access to your files (needs Docker)
+./run.sh test               # the same 877 tests on your machine (needs Foundry)
+./run.sh fork               # 23 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet (directly and through the curator split), the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04 and 07
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
 ```
@@ -924,6 +924,47 @@ The curator is one address, set when the pool is opened, and it cannot be replac
 - **Do not use a single personal wallet as curator.** If that key is lost, or its holder dies, the pool keeps working (it re-centres on Chainlink's price and every provider can still exit), but the curator's signed moves stop and its vesting fee goes to an address nobody controls.
 - **Use a Safe.** The hook accepts a curator that signs through ERC-1271, so the curator can be a Safe whose signers include co-managers or heirs. Succession then happens inside the Safe (an owner is replaced) and the pool never changes. Pick the threshold so that one lost or coerced key can neither act alone nor lock the others out.
 - **Say who the curator is.** Providers choose a pool by its curator, and the first address to open a pool key owns it, so check `lens.rules` for the curator before depositing.
+
+### The curator split: one curator, up to eight payees
+
+The hook pays its curator in pool shares, as the performance fee vests, and has no split of its own. `src/CuratorSplit.sol`
+is a curator that is a contract: it holds what vests to it and pays it on to up to eight recipients by basis points, with
+no manual step and no change to the hook.
+
+- **It must exist before the pool.** The curator is fixed when a pool opens and the hook takes a pool's rules only from
+  their curator, so the split opens the pool itself: its owner calls `split.openPool(key, rules, bounds)` with
+  `rules.curator` = the split (a Safe transaction when the owner is a Safe).
+- **Who may do what.** `setSplit(recipients, bps)` and `openPool` are the owner's (two-step ownership; it cannot be
+  renounced). `release(poolId)` and `checkpointAndRelease(key)` are anyone's: the second crystallises the fee, vests
+  what is due and pays it, in one call. The money can only go to the current recipients.
+- **The rules.** 1 to 8 recipients; none the zero address, the split or the hook; no duplicate, no zero share; the
+  shares sum to exactly 10,000. The split in force at the moment of a release applies to the whole balance released (to
+  pay the old split first, release in the same Safe transaction before `setSplit`). Recipient i gets
+  floor(balance x bps / 10,000) and the first recipient also gets what the floors leave, so the payouts sum to the
+  balance exactly. A zero balance is a no-op (no revert, no event). Shares anyone sends to the split are paid out by the
+  same rule.
+- **Signed ranges.** `isValidSignature` approves a hash exactly when the owner does: a Safe owner is asked through its
+  own ERC-1271 about the same hash, so its owners sign the SafeMessage of the hook's digest exactly as for a pool the
+  Safe curates directly. A plain owner key signs the digest itself.
+- **What it never does.** No ETH, no arbitrary call, no delegatecall, no upgrade, no selfdestruct, no withdrawal of
+  pool coins. Recipients turn their shares into tokens with the hook's own `withdraw`, which is never blocked. The only
+  sweep is the owner's `rescue` of an ERC-20 sent by mistake, never the shares. One split serves one hook address.
+- **What it does not add.** The split moves the curator's fee; it does not create one. The fee is zero without
+  deposits and zero without a gain above the high-water mark, and the first checkpoint after the first deposit only
+  sets that mark. Shares that vested in the hook stay there until a checkpoint runs (anyone may send one).
+
+| Measured (`forge test --mc GasTest`, `snapshots/GasTest.json`) | Gas |
+|---|---:|
+| `release` to five recipients who hold none yet | 190,710 |
+| `checkpointAndRelease`, a fully vested fee to five | 293,731 |
+
+Runtime size 6,896 bytes (`forge build --sizes`), 17,680 under the limit. Tests: `test/CuratorSplit.t.sol` (every
+function and refusal, a fuzz that payouts sum to the balance for any valid list and balance, the whole life on the real
+hook: open, deposit, earn, vest, pay five, each withdraws for tokens; a clawback that leaves nothing to pay; ranges
+signed through the split), `test/CuratorSplit.invariant.t.sol` (shares leave only by a release, only to the recipients
+in force), and `test/fork/CuratorSplit.fork.t.sol` (a Safe on Safe's own deployed code opens the pool through the split
+and its signed range runs). Each guard was broken once on purpose and its tests failed: the sum check, the owner check,
+the remainder rule, the re-entry guard and the ERC-1271 forward.
 
 ## Hookathon fork statement
 

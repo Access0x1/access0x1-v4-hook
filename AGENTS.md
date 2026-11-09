@@ -76,6 +76,7 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 | `src/CuratorMath.sol` | The fee, high-water mark, vesting, clawback and tick arithmetic, as pure functions |
 | `src/ExactRead.sol` | The gas-capped, exact-size external read every outside call goes through |
 | `src/Access0x1V4Lens.sol` | Read helper: rules, bounds, live price, state, value against holding, the digest to sign |
+| `src/CuratorSplit.sol` | A curator that is a contract: opens its pools, holds the shares that vest to it, pays them to up to eight recipients by basis points (`release`, `checkpointAndRelease`, anyone), signs ranges through its owner's ERC-1271; no ETH, no arbitrary call, no upgrade |
 | `src/StrategyRegistry.sol` | The Safe's list of strategies, born listing the first; a removal puts its pools in close-only |
 | `test/Access0x1V4Hook.invariant.t.sol` | Eight invariants over 256 random sequences of 50 calls, routed mode |
 | `test/Access0x1V4Hook.cow.t.sol` | CoW mode: permissions both ways, waits, matches, epochs, leaving, closing at the limit and at its edge, native ETH, re-entry, gas, beside the fund |
@@ -96,9 +97,9 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 Nothing needs configuring. There is no `.env` file and no environment variable, and nothing asks for a key.
 
 ```bash
-./run.sh container test   # 829 tests, inside a container with no network (safest way to run code you did not write)
-./run.sh test             # the same 829 tests on the host
-./run.sh fork             # 19 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet, the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
+./run.sh container test   # 877 tests, inside a container with no network (safest way to run code you did not write)
+./run.sh test             # the same 877 tests on the host
+./run.sh fork             # 23 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet (directly and through the curator split), the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil            # a plain chain: v4 from its official bytecode, scripts 00 to 04, then a cast call read-back
 ./run.sh demo             # a fork: the whole life of a pool, printed step by step
 script/deploy.sh unichain-sepolia 0x<any address> check      # reads the live chain, sends nothing
