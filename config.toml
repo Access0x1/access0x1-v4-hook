@@ -126,6 +126,11 @@ curator = "0xB2764d719364B4ABC8BF22ef1015E95545aB963c"       # the split of the 
 curator_cow = "0x994011fF20DF033FB35E67FEdFb17F647Bf66635"   # the split of the CoW hook's pools (0x2888)
 pool_credential = "0x0000000000000000000000000000000000000000"
 pool_plugin = "0x0000000000000000000000000000000000000000"
+# script/seed-and-earn.sh only (a fork rehearsal; nothing here is sent): the real Uniswap v3 venue whose position it
+# moves into the hook pool, Uniswap v3's NonfungiblePositionManager and its WETH/USDC 0.05% pool on Unichain (the
+# same two the Migrate fork test uses, test/fork/Migrate.fork.t.sol).
+v3_position_manager = "0x943e6e07a7E8E791dAFC44083e54041D743C46E9"
+v3_pool = "0x65081CB48d74A32e9CCfED75164b8c09972DBcF1"
 
 [130.string]
 pair = ["ETH", "USDC"]
@@ -164,6 +169,16 @@ run_rebalance_narrow = 600
 run_rebalance_wide = 1200
 run_gas_reserve = 2000000000000000
 run_token_batch = 25
+# script/seed-and-earn.sh only, a fork rehearsal (check and rehearse; it has no send). The seed's size is the OWNER's
+# decision: these are placeholders to rehearse with, not advice and not a plan. The seed is the pool's own pair (native
+# ETH and USDC), never RSRV.
+seed_amount0 = "1000000000000000000"                # the Treasury Safe's seed budget of token0 (ETH, wei): 1 ETH
+seed_amount1 = 5000000000                           # and of token1 (USDC, 6 decimals): 5,000 USDC; the deposit takes what the range needs
+seed_trade_rounds = 4                               # a second account's round trips through the v4 router
+seed_trade_in0 = 50000000000000000                  # ETH each trade sells: 0.05 ETH
+seed_dip_bps = 100                                  # Chainlink's ETH/USD moved down by 1%, then back
+seed_scan_max = 60000                               # newest v3 position ids searched for a real in-range position
+seed_migrate_min_value = 1000000000                 # and the least it holds, in the v3 pool's token0 units (USDC): 1,000 USDC
 
 [130.bytes32]
 pool_credential_id = "0x0000000000000000000000000000000000000000000000000000000000000000"
