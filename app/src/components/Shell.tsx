@@ -7,6 +7,7 @@ import type { Address } from "viem";
 import { connectWallet, injected, readKitFacts, shortError, type KitFacts } from "@/lib/chain";
 import { blockNo, short } from "@/lib/format";
 import { addressUrl, blockUrl, kit } from "@/lib/kit";
+import { ReadsBadge } from "@/components/ReadsBadge";
 
 type Ctx = {
   account: Address | null;
@@ -115,6 +116,9 @@ export function Shell({ children }: { children: ReactNode }) {
               Read the chain again
             </button>
           </div>
+        </div>
+        <div className="wrap">
+          <ReadsBadge />
         </div>
         {connectError ? (
           <p className="wrap bad" role="alert">

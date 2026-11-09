@@ -4,6 +4,7 @@ import {
   createWalletClient,
   custom,
   getAbiItem,
+  fallback,
   http,
   type Address,
   type EIP1193Provider,
@@ -13,7 +14,8 @@ import {
 import hookAbiJson from "@/abi/Access0x1V4Hook.json";
 import lensAbiJson from "@/abi/Access0x1V4Lens.json";
 import priceAbiJson from "@/abi/ChainlinkReferencePrice.json";
-import { deployBlock, ETH, kit, LOG_RANGE, RPC_URL, unichainSepolia, USDC } from "@/lib/kit";
+import { deployBlock, ETH, kit, LOG_RANGE, READ_RPC_URLS, unichainSepolia, USDC } from "@/lib/kit";
+import { reads, READY_TIMEOUT_MS } from "@/lib/anon";
 import { tickAtSqrtPrice } from "@/lib/ticks";
 
 // The ABIs are `forge inspect <Name> abi --json` of the hook repo. The lens file leaves out record, cost and
@@ -47,7 +49,11 @@ export const erc20Abi = [
   },
 ] as const;
 
-export const client = createPublicClient({ chain: unichainSepolia, transport: http(RPC_URL) });
+// Every read goes through Anon-RPC (lib/anon.ts): the RPC provider sees a Tor exit, not the visitor, and a failure is a failed read, never a direct one.
+export const client = createPublicClient({ chain: unichainSepolia, transport: fallback(
+    READ_RPC_URLS.map((url) => http(url, { fetchFn: reads.fetch, timeout: READY_TIMEOUT_MS, retryCount: 2 })),
+  ),
+});
 
 export type KitFacts = {
   block: bigint;

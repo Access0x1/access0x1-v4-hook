@@ -14,6 +14,8 @@ export const unichainSepolia = defineChain({
 });
 
 export const RPC_URL = "https://sepolia.unichain.org";
+/** Where reads go, in order. Through Anon-RPC the official RPC (sepolia.unichain.org) timed out at the Tor exit on 6 of 6 tries (2026-11-09), while these two answered in 0.6 to 0.9 seconds, so reads use them. */
+export const READ_RPC_URLS = ["https://unichain-sepolia.drpc.org", "https://unichain-sepolia-rpc.publicnode.com"] as const;
 export const EXPLORER = "https://sepolia.uniscan.xyz";
 
 export const kit = {
