@@ -120,6 +120,27 @@ contract SplitFileTest is Test {
         _refused(_five(2, vm.toString(deployer), 2000), "split file: recipient 2 is the deployer");
     }
 
+    // ── a recipient that cannot pass shares on ───────────────────────────────────────────────
+
+    function test_aCuratorSplitAsRecipientIsRefused() public {
+        address sibling = address(new SplitLike());
+        _refused(
+            _five(2, vm.toString(sibling), 2000), "split file: recipient 2 is a curator split: it cannot pass shares on"
+        );
+    }
+
+    function test_aSafeLikeContractAsRecipientPasses() public {
+        address safe = address(new SafeLike());
+        BaseScript.SplitEntry[] memory e = reader.parseSplit(_five(2, vm.toString(safe), 2000), example, deployer);
+        assertEq(e[2].account, safe, "a contract with no split() view is a fine recipient");
+    }
+
+    function test_aContractThatRevertsOnEverythingPasses() public {
+        address bad = address(new Reverter());
+        BaseScript.SplitEntry[] memory e = reader.parseSplit(_five(0, vm.toString(bad), 2000), example, deployer);
+        assertEq(e[0].account, bad, "only an answer shaped like split() is refused");
+    }
+
     function test_aDuplicateIsRefused() public {
         _refused(_five(3, vm.toString(who[0]), 2000), "split file: recipient 3 is a duplicate");
     }
@@ -169,5 +190,23 @@ contract SplitFileTest is Test {
             assertEq(r.chainCurator(false), address(0), "a testnet names no curator");
             assertEq(r.chainCurator(true), address(0), "a testnet names no CoW curator");
         }
+    }
+}
+
+/// @dev Answers split() like CuratorSplit does: two (empty) arrays.
+contract SplitLike {
+    function split() external pure returns (address[] memory a, uint16[] memory b) {
+        return (a, b);
+    }
+}
+
+/// @dev A Safe-shaped contract: no split() view, a payable fallback.
+contract SafeLike {
+    fallback() external payable {}
+}
+
+contract Reverter {
+    fallback() external payable {
+        revert("no");
     }
 }

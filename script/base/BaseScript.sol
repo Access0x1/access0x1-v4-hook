@@ -570,6 +570,10 @@ abstract contract BaseScript is Script, Config {
             require(a != address(0), string.concat("split file: recipient ", vm.toString(i), " is the zero address"));
             require(a != deployer, string.concat("split file: recipient ", vm.toString(i), " is the deployer"));
             require(
+                !_isCuratorSplit(a),
+                string.concat("split file: recipient ", vm.toString(i), " is a curator split: it cannot pass shares on")
+            );
+            require(
                 !_isPlaceholder(a, example),
                 string.concat("split file: recipient ", vm.toString(i), " is a placeholder: write the real wallet")
             );
@@ -610,6 +614,14 @@ abstract contract BaseScript is Script, Config {
         for (uint256 i; i < n; i++) {
             a[i] = vm.parseJsonAddress(exampleJson, string.concat(".recipients[", vm.toString(i), "].account"));
         }
+    }
+
+    /// @dev True when `a` is a contract that answers CuratorSplit's `split()` view (two arrays). Such a recipient could
+    ///      hold shares but never pass them on, so shares sent to it would stay there. A wallet or a Safe has no such view.
+    function _isCuratorSplit(address a) internal view returns (bool) {
+        if (a.code.length == 0) return false;
+        (bool ok, bytes memory r) = a.staticcall(abi.encodeWithSignature("split()"));
+        return ok && r.length >= 64;
     }
 
     /// @dev "0x" and 40 hex digits, nothing else.

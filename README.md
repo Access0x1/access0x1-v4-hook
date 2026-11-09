@@ -938,7 +938,7 @@ What this hook does NOT do: it does not borrow or route liquidity from other poo
 
 `script/seed-and-earn.sh` (modes `check` and `rehearse`; neither can sign or broadcast) runs on a fork of Unichain: the kit is deployed, the Safe opens the pool through its curator split, seeds it through the public `deposit`, a real in-range Uniswap v3 position is moved in through `Access0x1Migrate`, swaps are filled, a fee is crystallised and vested, and the split pays five wallets. The committed result is `results/seed-and-earn-130.txt` (PASS on a fork of block 63,500,174, with five made-up recipients; the real wallets are in a private file that is never committed). The seed amounts in `config.toml` are the owner's decision, never advice.
 
-A split recipient must be a wallet that can hold and withdraw ERC-6909 shares: an EOA or a Safe. Never list another curator split as a recipient: it cannot pass shares on, so those shares would be stuck. The parser (`_parseSplit`) does not refuse that yet; it is on the open list.
+A split recipient must be a wallet that can hold and withdraw ERC-6909 shares: an EOA or a Safe. Never list another curator split as a recipient: it cannot pass shares on, so those shares would be stuck. The parser (`_parseSplit`) refuses a contract that answers `split()` like a curator split does (`test_aCuratorSplitAsRecipientIsRefused`, sabotaged: red without the check); a Safe or any wallet passes.
 
 ## Choosing a curator
 
