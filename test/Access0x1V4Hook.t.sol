@@ -970,6 +970,58 @@ contract Access0x1V4HookTest is HookTestBase {
         _swap(k, true, 1e15); // swappers are never gated
     }
 
+    /// @notice The unlinkable owner: a person proves a FRESH account (the proof's signal binds it), a third party relays the proof,
+    ///         and the fresh account deposits and exits. The person's main account is not admitted, and the only account the registry
+    ///         ever names is the fresh one: the relaying transaction carries no address of the person's main account anywhere in its
+    ///         logs. One person still gets one proven account a year, so the same person cannot also credential a second account.
+    function test_freshOwnerIsAdmittedWithNoEdgeToTheMainAccount() public {
+        FakeWorldID world = new FakeWorldID();
+        WorldHumanRegistry humans = new WorldHumanRegistry(world, 7, "human");
+        PoolKey memory k = _key(500);
+        Access0x1V4Hook.Rules memory r = _rules(curator);
+        r.credential = address(humans);
+        r.credentialId = humans.HUMAN();
+        _open(k, r, _bounds(address(strategy), address(0)));
+
+        address main = alice; // the person's everyday account, never used here
+        address fresh = makeAddr("fresh-one-time-owner");
+        address relayer = makeAddr("relayer");
+        _fund(fresh); // funded from nowhere the test can see: in practice a private withdrawal, never the main account
+        uint256[5] memory p = [uint256(1), 2, 3, 4, 5];
+        uint64 exp = uint64(block.timestamp + 365 days);
+        uint256 action = humans.actionOf(block.timestamp / humans.EPOCH());
+        world.issue(42, action, 7, 9, humans.signalOf(fresh), exp, 1, p);
+
+        vm.recordLogs();
+        vm.prank(relayer);
+        humans.prove(fresh, 42, 9, exp, p);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i = 0; i < logs.length; i++) {
+            for (uint256 j = 1; j < logs[i].topics.length; j++) {
+                assertTrue(logs[i].topics[j] != bytes32(uint256(uint160(main))), "the main account appears in the relay's logs");
+            }
+        }
+
+        vm.prank(main);
+        vm.expectRevert(Access0x1V4Hook.NotCredentialed.selector);
+        hook.deposit(k, 1e21, type(uint256).max, type(uint256).max);
+
+        _deposit(k, fresh, 1e21);
+        assertGt(hook.balanceOf(fresh, _sid(k)), 0, "the fresh account holds the shares");
+        assertEq(hook.balanceOf(main, _sid(k)), 0, "the main account holds nothing");
+
+        // The same person, the same year: no second account, whichever account it is for.
+        world.issue(42, action, 7, 10, humans.signalOf(main), exp, 1, p);
+        vm.expectRevert(WorldHumanRegistry.NullifierUsed.selector);
+        humans.prove(main, 42, 10, exp, p);
+
+        // The fresh account's exit is as open as anyone's.
+        uint256 mine = hook.balanceOf(fresh, _sid(k));
+        vm.prank(fresh);
+        hook.withdraw(k, mine, 0, 0, fresh);
+        assertEq(hook.balanceOf(fresh, _sid(k)), 0, "exit never blocked");
+    }
+
     // ── migration ────────────────────────────────────────────────────────────────────────────
 
     function test_migrateMovesSharesInOneCall() public {

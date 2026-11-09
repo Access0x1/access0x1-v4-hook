@@ -871,6 +871,33 @@ forge script script/DeployWorldHumanRegistry.s.sol --sig 'run(uint64,string)' <r
   --rpc-url <chain> --broadcast --account deployer --verify --verifier sourcify
 ```
 
+## Privacy: what this hook can and cannot hide
+
+A public chain shows the pool, the ticks, the sizes and the times, and this hook hides none of it: a limit order is
+liquidity at a tick the block it is placed. What can be made hard to do is **linking** a position to a person, to the
+person's other accounts, or to what the person looks at.
+
+- **A swapper's input changes nothing.** The pool trades with itself at Chainlink's price, so there is no swapper
+  data for the hook to read or to leak.
+- **A one-time owner, with no link to your main account.** The hook knows an LP, or an order's owner, only by address,
+  and a gated pool asks only whether that address holds the credential. With `WorldHumanRegistry` the person proves a
+  brand-new account (the proof's signal binds that account), anyone may relay the proof, and the new account
+  deposits, places orders and exits. Nothing in the relaying transaction names the person's main account, and the same
+  person cannot credential a second account in the same year. `test_freshOwnerIsAdmittedWithNoEdgeToTheMainAccount`
+  proves each of these. The limits: that one account is the person's pseudonym for the year, so its own positions
+  are linkable to each other; and how the new account is funded is the weak link (a withdrawal from an exchange
+  straight to it undoes the unlinking), so fund it through a private route.
+- **Reads that do not tell a provider who is looking.** The capstone app in `app/` reads the chain through
+  [Anon-RPC](https://ethereum.github.io/anon-rpc/) (Tor in the browser), so the RPC provider sees a Tor exit and
+  not the visitor. A read that cannot go through it fails; it never falls back to a direct request. Going direct is
+  the visitor's own button, and the page says so while it is on. The app serves the harness's sandbox page from its
+  own origin under its own narrow policy, and names the three hosts it needs. Writes go through the visitor's wallet.
+  The Tor gateway the app uses today is the Anon-RPC project's demonstration gateway, with limited capacity: run
+  your own before relying on it. The official Unichain Sepolia RPC timed out at Tor exits on every request we tried
+  (2026-11-09), so the app reads through two providers that answered in under a second.
+- **What is not hidden:** amounts, timing, the fact that a pool exists, and any address that is funded from a source
+  you can be linked to.
+
 ## The way in, the way back, and the share as an ERC-20
 
 Three immutable contracts around the hook, none needed for an exit (withdraw is always on the hook), none with a role:
