@@ -1,16 +1,48 @@
 # Access0x1 Curated Pools
 
-The capstone app of Access0x1V4Hook: four screens on the live Unichain Sepolia kit (chain 1301). Testnet only.
+The capstone app of Access0x1V4Hook: five screens on the live Unichain Sepolia kit (chain 1301). Testnet only.
 
 | Screen | Route | What it shows or does |
 |---|---|---|
 | Pool | `/` | The managed range on a tick axis, Chainlink's price now, how far the bounds let an edge go, the past ranges from the `Moved` logs, value against holding (`lens.ratio`), holdings, value and capacity, the rules. |
 | Curators | `/curators` | Every curator from the `PoolOpened` logs of both hooks, with the sums `lens.record` makes (pools, moves, signed moves, priced pools, pools above holding, average value/hold). |
+| Earnings | `/earnings` | What the pool has earned, what is on its way to the curator, and what has been paid, at one block, refreshed on every new block: fees collected and waiting, the performance fee accrued but not yet minted, fee shares vesting with the rate and the clawback exposure, what the next checkpoint would release, and for a curator split each recipient's basis points and payouts. Read only. |
 | Deposit and withdraw | `/money` | Withdraw first (always visible, and linked from every screen's header as "Withdraw my money"), with a "To my bank" seam; deposit with a USDC approval. |
 | Sign a range | `/sign` | The curator's EIP-712 range: checked against the pool's bounds, its digest compared with `lens.digest`, signed in the wallet, and sent with `hook.execute` by any wallet. |
 
 Every number names its unit and the call and block it was read at. Before a pool opens, each screen says so and shows
 what the chain already answers: the block, the hook's and lens's code, Chainlink's ETH/USDC answer from the price source.
+
+## The Earnings screen
+
+`/earnings` reads one pool of the kit (the routed hook's, or the CoW hook's) at one block and says what each number is: **earned** (swap
+fees the range has collected, which belong to every provider), **accrued** (the curator's performance fee a checkpoint would mint now, which
+nobody has yet), **vesting** (fee shares the hook holds for the curator, released in a straight line and burned if the gain goes away) and
+**paid** (shares in the curator's hands, and the curator split's payouts to each recipient). It checks for a new block every 3 seconds and, on
+a new one, reads everything again pinned to that block and says which numbers moved.
+
+- The accrued fee is computed, not read: the lens has no view for it. `src/lib/earnings.ts` takes the position's waiting fees from the PoolManager
+  (`extsload` of the fee-growth words, as v4-core's `StateLibrary` does), adds them to the holdings at Chainlink's price, and applies the hook's own
+  rules in the hook's own order (collect, clawback, release, fee). It is labelled performance above the high-water mark, not swap fees, because part of
+  the rise can be the price moving against the holding basket. With a stale price, or a high-water mark of 0, it says so and shows the one public
+  `checkpoint(key)` call (as a `cast send` line to run yourself) that crystallises it.
+- Values are in token1 (USDC) at Chainlink's price and, because token1 is USDC, in US dollars counted at one dollar per USDC.
+- Nothing is written from this screen, and every read goes through the same Anon-RPC client as the other screens: `src/lib/transport.test.ts` reads the
+  app's source and fails if any file other than `lib/chain.ts` and `lib/anon.ts` builds a client, opens a transport or calls `fetch`.
+- The events (the PoolManager's `Swap` for the pool, the hook's `PerformanceFee`, `Vested`, `Clawback`, `FeesCollected`, deposits, withdrawals,
+  migrations, and the split's `Released`) are read in 1,000-block windows and kept, so after the first read a new block costs one window. Without a
+  split the feed looks back 20,000 blocks; with a split it reads from the block the pool opened in, for the payout totals.
+- A pool whose curator is a `CuratorSplit` (detected by calling `split()` on the curator) also shows the split's address, the shares vested to it and
+  not yet paid, the next release by the contract's own `preview`, and a table of each recipient's basis points, shares paid so far and what the next
+  release pays. No split is deployed on the live testnet kit, so on it the screen says the curator is an account.
+
+Tests: `npm test` runs the number logic (`earnings.test.ts`, with fixtures read from the live pool), the reader against a stand-in client
+(`earnings-read.test.ts`: one client only, every read pinned to the block, only lens functions the deployed lens has, incremental logs) and the
+transport guard. `npm run test:fork` runs `earnings.fork.test.ts` on a local anvil fork of Unichain Sepolia (needs anvil and `forge build` in the
+repository root): after real swaps the panel at the swap's block shows them; one real checkpoint then mints exactly the fee the panel predicted and
+collects exactly the fees it showed; vesting and clawback match the panel to the share; a real `CuratorSplit` is paid out and the panel shows it in
+that block; a stale price is reported and reverts `NoPrice`. The fork test lowers the pool's high-water mark with a storage write on the fork so the
+fee path runs (the live pool is 1.2% under its mark); it signs nothing and keeps no key.
 
 ## Run it
 
@@ -20,6 +52,8 @@ npm run dev            # http://localhost:3000, stop it with Ctrl-C
 npm run build          # production build
 npm start              # serve the build (next start), stop it with Ctrl-C
 npm run lint
+npm test               # offline tests
+npm run test:fork      # the Earnings numbers against the real contracts on a local anvil fork (needs anvil and forge build)
 npm run check:digest   # read-only: the page's EIP-712 digest against lens.digest on the live chain (exit 0 = all match)
 ```
 
