@@ -1,0 +1,265 @@
+seed-and-earn rehearsal, 2026-11-09T18:22:12Z, commit b9c61b8 (with changes not committed)
+WARNING: the seed amounts are the owner's decision, not advice: config.toml seed_amount0 = 1000000000000000000 wei of ETH (1.000000000000000000 ETH),
+         seed_amount1 = 5000000000 USDC units (5000 USDC). RSRV is never used: the seed is the pool's own pair.
+the throwaway copy: /var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed (removed at the end); its split file names five made-up recipients:
+  0xfC4c183f04B1d2D21741CDB8f0c2fC3e03c6116E  2000 bps  fork-only recipient 1
+  0x9b0f647C9f682B2606fEE9951ffaCF2cA7BFC6AD  2000 bps  fork-only recipient 2
+  0x7B3c219a639372847Cb0395461e467A85d2D9Ffb  2000 bps  fork-only recipient 3
+  0xEF31Fd49D18973239cE543E6c099d34147268f43  2000 bps  fork-only recipient 4
+  0xf662B5F5512710dbA3610AD5e4049dB38DcFa326  2000 bps  fork-only recipient 5
+the fork reads chain 130 from FORK_RPC_URL (not shown)
+fork of chain 130 at block 63500174, sender 0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73 at nonce 40
+== 0. Chainlink pinned at its real answers (fork only: dated each block, so a week can pass)
+  ETH/USD  0xBcE70e194940a157f3A80566505a7E96f5238CCa  2124090000000000000000 (18 decimals), Chainlink's own answer at block 63500174
+  USDC/USD 0xbd1cD1518eFB92a92100da62D4C488c810dFd75b  999750000000000000 (18 decimals)
+== 1. the kit, deployed from 0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73 (impersonated), and the pool opened by the Safe through its split
+  fork only: 0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73 given ETH up to 1.000000000000000000 (it held 0.000468598772847967)
+  fork only: 0x7e71D8F98454c75D95eB466F9b6a859Ae0a44a9a given ETH up to 10.000000000000000000 (it held 0.000000000000000000)
+  config.toml's curator and curator_cow are the splits this deploy creates (0xB2764d719364B4ABC8BF22ef1015E95545aB963c, 0x994011fF20DF033FB35E67FEdFb17F647Bf66635)
+  split pays     0xfC4c183f04B1d2D21741CDB8f0c2fC3e03c6116E 2000 fork-only recipient 1
+  split pays     0x9b0f647C9f682B2606fEE9951ffaCF2cA7BFC6AD 2000 fork-only recipient 2
+  split pays     0x7B3c219a639372847Cb0395461e467A85d2D9Ffb 2000 fork-only recipient 3
+  split pays     0xEF31Fd49D18973239cE543E6c099d34147268f43 2000 fork-only recipient 4
+  split pays     0xf662B5F5512710dbA3610AD5e4049dB38DcFa326 2000 fork-only recipient 5
+  hook (routed)  0xa86449d3b2451DFd1E8764f3022A0647B20628c0
+  hook (CoW)     0x849bDe3a40aE9Ad6Ab9E31637eb356A11c59a888
+  lens           0xaE5018D227Af3A7778beBEd85112A62f802E6B01
+  price          0xcD59d70551E438CC0ef859F86C8c12c5e6007728
+  owner          0xF025EC0bB828dbFD896c22142a323dD8606F9A91
+  the routed hook 0xa86449d3b2451DFd1E8764f3022A0647B20628c0, its curator split 0xB2764d719364B4ABC8BF22ef1015E95545aB963c (owner 0xF025EC0bB828dbFD896c22142a323dD8606F9A91)
+  safe nonce     5
+  pool curator   0xB2764d719364B4ABC8BF22ef1015E95545aB963c (the split: vested fee shares go to its recipients)
+  split pays     0xfC4c183f04B1d2D21741CDB8f0c2fC3e03c6116E 2000
+  split pays     0x9b0f647C9f682B2606fEE9951ffaCF2cA7BFC6AD 2000
+  split pays     0x7B3c219a639372847Cb0395461e467A85d2D9Ffb 2000
+  split pays     0xEF31Fd49D18973239cE543E6c099d34147268f43 2000
+  split pays     0xf662B5F5512710dbA3610AD5e4049dB38DcFa326 2000
+  rehearsal: owners approved on the fork only 2 of 3
+  opened pool    0x8c8f1c004d425b0f5abe7b4f8317b4897a94d25a40b4dadb2c69092faa5723e6
+  curator        0xB2764d719364B4ABC8BF22ef1015E95545aB963c (the curator split, owned by the Safe)
+  safe nonce     6
+  pool 0x8c8f1c004d425b0f5abe7b4f8317b4897a94d25a40b4dadb2c69092faa5723e6, its curator 0xB2764d719364B4ABC8BF22ef1015E95545aB963c (the split)
+== 2. the Treasury Safe seeds a real deposit through the hook's public deposit
+  fork only: 0xF025EC0bB828dbFD896c22142a323dD8606F9A91 given ETH up to 1.050000000000000000 (it held 0.000000000000000000)
+  fork only: the Safe given USDC up to 5000000000 units (it held 0)
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  WARNING       the seed amounts are the owner's decision (config.toml seed_amount0/1), not advice
+  WARNING       RSRV is never used: the seed is the pool's own pair, never the RSRV token
+  seed budget    1000000000000000000 5000000000
+  shares asked   1527278439637847
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  seed paid      989999999999999371 2091710031 (Deposited log)
+  seed shares    1527278439637847 the Safe holds 1527278439636847
+  seed value     4195.084974 in token1 at Chainlink's price
+  == after the seed and its checkpoint
+  chainlink    live -199707
+  ratio        999999999761625805
+  hwm          999999999761625805
+  unvested     0 vest until 0
+  supply       1527278439637847
+  fees earned  0 0
+  split holds  0
+== 3. liquidity from another pool: a real Uniswap v3 position moved in
+  found on the live chain: tokenId 113509, owner 0x0dC3bea115678a05286B30c9B708Aa72D80b208B (24000 newest ids searched); impersonated on the fork only
+  fork only: 0xc4D8e63ef78E99B613bfCB1776597fEDb6dD1Def given ETH up to 1.000000000000000000 (it held 0.000000000000000000)
+  fork only: 0x0dC3bea115678a05286B30c9B708Aa72D80b208B given ETH up to 0.050000000000000000 (it held 0.015761888583198558)
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  v3 position    113509 owner 0x0dC3bea115678a05286B30c9B708Aa72D80b208B
+  v3 liquidity   60085443235665
+  v3 principal   432927732733495952 135154082 (as the hook pool's token0 ETH and token1; uncollected fees come on top)
+  v3 value       1054.961501 in token1 at Chainlink's price
+  hook depth     1527278439637847 liquidity units in the range, before
+  supply         1527278439637847 before
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  migrate via    0x3e731B08D86D0A25BBcb63722b4FF45F5dCEf1bd
+  shares minted  109736173293409 to the holder (Migrated log)
+  went in        71132289136639429 150291033 (token0, token1)
+  came back      367965474073251357 0 (what the hook range's own mix could not take, to the holder)
+  value in       301.420199 token1 at Chainlink's price
+  hook depth     1527278439637847 -> 1637014612931256
+  supply         1527278439637847 -> 1637014612931256
+  moved share    670 bps of the pool's shares, so of every later swap fee
+  == after the move
+  chainlink    live -199707
+  ratio        999999999777605059
+  hwm          999999999777605059
+  unvested     0 vest until 0
+  supply       1637014612931256
+  fees earned  0 0
+  split holds  0
+  exit open: a withdrawal of all 109736173293409 moved shares, asked of the fork as an eth_call from 0x0dC3bea115678a05286B30c9B708Aa72D80b208B, succeeds
+  for that provider, in plain words: the position is now shares of one range the hook keeps centred on Chainlink's
+  price inside bounds fixed at the pool's opening, so it does not drift out of range on its own; the curator's
+  record and pay are on chain and clawed back if a gain goes away; the exit is never blocked. Swap fees depend on
+  volume nobody controls: no yield is promised.
+== 4. a second account (0x7e71D8F98454c75D95eB466F9b6a859Ae0a44a9a, fork only) trades through the pool
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  trader         0x7e71D8F98454c75D95eB466F9b6a859Ae0a44a9a
+  filled by      1637014612931256 liquidity units in the hook's range
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  swap          v4 router -50000000000000000 106028743 filled by liquidity 1637014612931256 tick -199735 fee 500
+  swap          v4 router 49950046977634596 -106028743 filled by liquidity 1637014612931256 tick -199707 fee 500
+  swap          v4 router -50000000000000000 106028594 filled by liquidity 1637014612931256 tick -199735 fee 500
+  swap          v4 router 49950046889785690 -106028594 filled by liquidity 1637014612931256 tick -199707 fee 500
+  swap          v4 router -50000000000000000 106028445 filled by liquidity 1637014612931256 tick -199735 fee 500
+  swap          v4 router 49950046802035594 -106028445 filled by liquidity 1637014612931256 tick -199707 fee 500
+  swap          v4 router -50000000000000000 106028297 filled by liquidity 1637014612931256 tick -199735 fee 500
+  swap          v4 router 49950047185058821 -106028297 filled by liquidity 1637014612931256 tick -199707 fee 500
+  swap          Universal Router -50000000000000000 106028148 filled by liquidity 1637014612931256 tick -199735 fee 500
+  swap          v4 router 49950047096185003 -106028148 filled by liquidity 1637014612931256 tick -199707 fee 500
+  swaps          10 in the pool; through the Universal Router: 1
+== 5. Chainlink's ETH/USD moves: down 100 bps, a checkpoint; back, a checkpoint
+  fork only: ETH/USD 2124090000000000000000 -> 2102849100000000000000
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  == at the dip, before
+  chainlink    live -199808
+  ratio        999576238959654636
+  hwm          999999999777605059
+  unvested     0 vest until 0
+  supply       1637014612931256
+  fees earned  0 0
+  split holds  0
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  == after the dip's checkpoint
+  chainlink    live -199808
+  ratio        999694254316166981
+  hwm          999999999777605059
+  unvested     0 vest until 0
+  supply       1637014612931256
+  fees earned  124999999999999 265074
+  split holds  0
+  no fee at the dip: the ratio is under the high-water mark (the range is worth less than holding at that price)
+  fork only: ETH/USD 2102849100000000000000 -> 2124090000000000000000
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  == back at the real price, before
+  chainlink    live -199707
+  ratio        1000118013875102014
+  hwm          999999999777605059
+  unvested     0 vest until 0
+  supply       1637014612931256
+  fees earned  124999999999999 265074
+  split holds  0
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  == after the recovery's checkpoint
+  chainlink    live -199707
+  ratio        1000118013875102014
+  hwm          1000118013875102014
+  unvested     19316800562 vest until 1794853402
+  supply       1637033929731818
+  fees earned  124999999999999 265074
+  split holds  0
+  the fee: 19316800562 pool shares minted to the hook, vesting to the split over 604800 s
+== 6. the vest period runs, then checkpointAndRelease through the split
+  fork only: the clock moved 604860 s (Chainlink's stand-ins date their answer each block)
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  == before release
+  chainlink    live -199707
+  ratio        1000118013875102014
+  hwm          1000118013875102014
+  unvested     19316800562 vest until 1794853402
+  supply       1637033929731818
+  fees earned  124999999999999 265074
+  split holds  0
+  split holds    0
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  == after the release
+  chainlink    live -199707
+  ratio        1000118013875102014
+  hwm          1000118013875102014
+  unvested     0 vest until 1794853402
+  supply       1637033929731818
+  fees earned  124999999999999 265074
+  split holds  0
+== 7. per wallet, from the chain: the proof, then every wallet withdrawing
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  fee minted     19316800562 shares (PerformanceFee)
+  clawed back    0 shares (Clawback)
+  vested split   19316800562 shares (Vested to the split)
+  still vesting  0
+  wallet         0xfC4c183f04B1d2D21741CDB8f0c2fC3e03c6116E 2000 3863360114
+  wallet         0x9b0f647C9f682B2606fEE9951ffaCF2cA7BFC6AD 2000 3863360112
+  wallet         0x7B3c219a639372847Cb0395461e467A85d2D9Ffb 2000 3863360112
+  wallet         0xEF31Fd49D18973239cE543E6c099d34147268f43 2000 3863360112
+  wallet         0xf662B5F5512710dbA3610AD5e4049dB38DcFa326 2000 3863360112
+  wallets sum    19316800562
+  PROOF ok       wallets' shares == vested to the split == fee minted - clawed - still vesting
+  fork only: 0xfC4c183f04B1d2D21741CDB8f0c2fC3e03c6116E given ETH up to 0.100000000000000000 (it held 0.000000000000000000)
+  fork only: 0x9b0f647C9f682B2606fEE9951ffaCF2cA7BFC6AD given ETH up to 0.100000000000000000 (it held 0.000000000000000000)
+  fork only: 0x7B3c219a639372847Cb0395461e467A85d2D9Ffb given ETH up to 0.100000000000000000 (it held 0.000000000000000000)
+  fork only: 0xEF31Fd49D18973239cE543E6c099d34147268f43 given ETH up to 0.100000000000000000 (it held 0.000000000000000000)
+  fork only: 0xf662B5F5512710dbA3610AD5e4049dB38DcFa326 given ETH up to 0.100000000000000000 (it held 0.000000000000000000)
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  wallet         0xfC4c183f04B1d2D21741CDB8f0c2fC3e03c6116E 3863360114
+  worth        0.010612 token1 at Chainlink's price, before
+  wallet         0x9b0f647C9f682B2606fEE9951ffaCF2cA7BFC6AD 3863360112
+  worth        0.010612 token1 at Chainlink's price, before
+  wallet         0x7B3c219a639372847Cb0395461e467A85d2D9Ffb 3863360112
+  worth        0.010612 token1 at Chainlink's price, before
+  wallet         0xEF31Fd49D18973239cE543E6c099d34147268f43 3863360112
+  worth        0.010612 token1 at Chainlink's price, before
+  wallet         0xf662B5F5512710dbA3610AD5e4049dB38DcFa326 3863360112
+  worth        0.010612 token1 at Chainlink's price, before
+  ----------
+  Loading config from '/private/var/folders/gx/8f8jgv9s2k354vxkndhs4k9r0000gp/T/tmp.e5IqtMdjbE/seed/config.toml'
+  Config successfully loaded
+  ----------
+  wallet         0xfC4c183f04B1d2D21741CDB8f0c2fC3e03c6116E 3863360114
+  withdrew     2504835738899 5290 (token0, token1; Withdrawn log)
+  worth        0.010611 token1 at Chainlink's price
+  wallet         0x9b0f647C9f682B2606fEE9951ffaCF2cA7BFC6AD 3863360112
+  withdrew     2504835737603 5290 (token0, token1; Withdrawn log)
+  worth        0.010611 token1 at Chainlink's price
+  wallet         0x7B3c219a639372847Cb0395461e467A85d2D9Ffb 3863360112
+  withdrew     2504835737603 5290 (token0, token1; Withdrawn log)
+  worth        0.010611 token1 at Chainlink's price
+  wallet         0xEF31Fd49D18973239cE543E6c099d34147268f43 3863360112
+  withdrew     2504835737603 5290 (token0, token1; Withdrawn log)
+  worth        0.010611 token1 at Chainlink's price
+  wallet         0xf662B5F5512710dbA3610AD5e4049dB38DcFa326 3863360112
+  withdrew     2504835737603 5290 (token0, token1; Withdrawn log)
+  worth        0.010611 token1 at Chainlink's price
+  all five got   0.053055 token1 at Chainlink's price, in all
+  PAYOUT ok      every wallet withdrew all its shares for tokens
+PASS: the Safe's seed and a moved v3 position earned swap fees, the fee passed the mark only on the gain, vested, and the split paid five wallets that withdrew for tokens (fork of block 63500174)
