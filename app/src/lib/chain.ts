@@ -10,6 +10,7 @@ import {
   type EIP1193Provider,
   type Hex,
   type Log,
+  type PublicClient,
 } from "viem";
 import hookAbiJson from "@/abi/Access0x1V4Hook.json";
 import lensAbiJson from "@/abi/Access0x1V4Lens.json";
@@ -115,6 +116,12 @@ export type State = {
   hold1: bigint;
   hwm: bigint;
   unvested: bigint;
+  clawBase: bigint;
+  clawLevel: bigint;
+  vestFrom: bigint;
+  vestUntil: bigint;
+  fees0: bigint;
+  fees1: bigint;
   feesValue: bigint;
 };
 
@@ -147,10 +154,10 @@ function why(e: unknown): string {
 }
 
 /** Every lens read for one pool, all at one block, so the numbers agree with each other. */
-export async function readPool(hook: Address, id: Hex, at?: bigint): Promise<PoolRead> {
-  const block = at ?? (await client.getBlockNumber());
+export async function readPool(hook: Address, id: Hex, at?: bigint, c: PublicClient = client): Promise<PoolRead> {
+  const block = at ?? (await c.getBlockNumber());
   const read = <T,>(functionName: string) =>
-    client.readContract({ address: kit.lens, abi: lensAbi, functionName, args: [hook, id], blockNumber: block } as never) as Promise<T>;
+    c.readContract({ address: kit.lens, abi: lensAbi, functionName, args: [hook, id], blockNumber: block } as never) as Promise<T>;
   const [rules, state, bounds, price, lastCentreTick, nonce, closeOnly, liquidity, holdings] = await Promise.all([
     read<Rules>("rules"),
     read<State>("state"),
@@ -198,21 +205,21 @@ export async function readPool(hook: Address, id: Hex, at?: bigint): Promise<Poo
   };
 }
 
-const poolOpenedEvent = getAbiItem({ abi: hookAbi, name: "PoolOpened" }) as never;
+export const poolOpenedEvent = getAbiItem({ abi: hookAbi, name: "PoolOpened" }) as never;
 const movedEvent = getAbiItem({ abi: hookAbi, name: "Moved" }) as never;
 
 export type Opened = { hook: Address; id: Hex; curator: Address; strategy: Address; block: bigint; tx: Hex };
 export type Moved = { id: Hex; lower: number; upper: number; byIntent: boolean; block: bigint; tx: Hex };
 
 /** eth_getLogs in 1,000-block windows (the RPC's limit), four at a time. */
-async function scan(address: Address, event: never, from: bigint, to: bigint, args?: Record<string, unknown>) {
+export async function scan(address: Address, event: never, from: bigint, to: bigint, args?: Record<string, unknown>, c: PublicClient = client) {
   const windows: [bigint, bigint][] = [];
   for (let s = from; s <= to; s += LOG_RANGE) windows.push([s, s + LOG_RANGE - 1n > to ? to : s + LOG_RANGE - 1n]);
   const out: Log[] = [];
   for (let i = 0; i < windows.length; i += 4) {
     const batch = await Promise.all(
       windows.slice(i, i + 4).map(([fromBlock, toBlock]) =>
-        client.getLogs({ address, event, args, fromBlock, toBlock } as never),
+        c.getLogs({ address, event, args, fromBlock, toBlock } as never),
       ),
     );
     for (const logs of batch) out.push(...(logs as Log[]));

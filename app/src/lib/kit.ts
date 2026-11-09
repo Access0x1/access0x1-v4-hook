@@ -64,6 +64,17 @@ export function poolId(key: PoolKey): Hex {
 
 export const liveId = poolId(liveKey);
 
+/** The same pair on the CoW hook (0x2888): a second pool of the kit, with its own id. */
+export const cowKey: PoolKey = { ...liveKey, hooks: kit.cowHook };
+export const cowId = poolId(cowKey);
+
+/** The kit's two pools, by hook mode. */
+export const pools = {
+  routed: { label: "Routed hook (0x28C0)", hook: kit.hook, key: liveKey, id: liveId },
+  cow: { label: "CoW hook (0x2888)", hook: kit.cowHook, key: cowKey, id: cowId },
+} as const;
+export type PoolChoice = keyof typeof pools;
+
 export const txUrl = (hash: string) => `${EXPLORER}/tx/${hash}`;
 export const addressUrl = (a: string) => `${EXPLORER}/address/${a}`;
 export const blockUrl = (b: bigint | number) => `${EXPLORER}/block/${b.toString()}`;
