@@ -86,7 +86,9 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 | `script/06_CoW.s.sol` | Coincidence of wants live on the CoW hook: a swap waits, a swap the other way with no hook data is filled from it, the order is taken back or closed; each step read back through the lens |
 | `script/07_Limit.s.sol` | A limit order live on the routed hook: an ask placed above the price, a plain swap worked out from the pool's own liquidity that carries the price past it (sent with `run_limit_cross_gas`, since forge sizes gas from what its simulation used and a filling swap needs `FILL_GAS_NEEDED` left at afterSwap), the proceeds taken or the order cancelled; each step read back through the lens |
 | `script/pool-life.sh` | A pool's life on a testnet, on the routed or the CoW hook: check, rehearse on a fork, send, read |
-| `script/deploy.sh` | The only path to a public chain: check, rehearse, send, read, verify |
+| `script/deploy.sh` | The only path to a public chain: check, predict, rehearse, send, read, verify; on Unichain mainnet it also creates the two curator splits and verifies every contract in the same run |
+| `script/verify-local.py` | The verification a deploy will submit, judged on a fork before anything is sent: the standard JSON compiled with the pinned solc against the fork's runtime and creation input plus the constructor arguments |
+| `deployments/split.example.json` | The shape of the private, gitignored `split.private.json` (the splits' recipients and shares), with made-up addresses the scripts refuse |
 | `script/SafeCurator.s.sol`, `script/base/Safe.sol` | The Safe as a pool's curator: it opens the pool by a Safe transaction and signs ranges under ERC-1271; its owners' signature bytes, sorted as Safe 1.5.0 reads them; `custody`, the law that the hook holds every coin (its claims are the pool's idle plus what waits) and the Safe none of the pool's |
 | `script/safe-curator.sh` | The Safe's live steps: plan, rehearse on a fork with the Safe's real code, each owner signs (no gas), one owner executes; ranges the same way |
 | `script/tools-current.sh` | Every library and the compiler against its latest release, and a chain's feed list against Chainlink's directory |
@@ -97,8 +99,8 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 Nothing needs configuring. There is no `.env` file and no environment variable, and nothing asks for a key.
 
 ```bash
-./run.sh container test   # 877 tests, inside a container with no network (safest way to run code you did not write)
-./run.sh test             # the same 877 tests on the host
+./run.sh container test   # 890 tests, inside a container with no network (safest way to run code you did not write)
+./run.sh test             # the same 890 tests on the host
 ./run.sh fork             # 23 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet (directly and through the curator split), the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil            # a plain chain: v4 from its official bytecode, scripts 00 to 04, then a cast call read-back
 ./run.sh demo             # a fork: the whole life of a pool, printed step by step

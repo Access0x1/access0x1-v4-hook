@@ -22,8 +22,8 @@ Nothing to configure: no `.env` file, no environment variable, no key, no RPC. E
 check is a `cast call`.
 
 ```bash
-./run.sh container test     # 877 tests inside a container: no network, no access to your files (needs Docker)
-./run.sh test               # the same 877 tests on your machine (needs Foundry)
+./run.sh container test     # 890 tests inside a container: no network, no access to your files (needs Docker)
+./run.sh test               # the same 890 tests on your machine (needs Foundry)
 ./run.sh fork               # 23 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet (directly and through the curator split), the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04 and 07
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
@@ -657,9 +657,10 @@ Unichain (130). It runs the house sequence: predict, then send, then prove.
 |---|---|
 | `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case. On the mainnet also: every library and the compiler at its latest release (`script/tools-current.sh`, which also rebuilds the chain's feed list from Chainlink's directory and needs it byte for byte the same), `config.toml`'s owner a Safe (code, threshold, owners, version) and not the sender, and an Etherscan key present |
 | `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance), once on each hook; on the routed hook the swap is followed by `07_Limit` `place`, `cross` and `take` (an ask above the price, a plain swap that carries the price past it and fills it, its owner takes the proceeds), on the CoW hook by `06_CoW` `wait`, `cross` and `takeBack` (a swap waits, a swap the other way with no hook data is filled from it, its owner takes it back). On a chain whose `config.toml` names a `curator` (Unichain mainnet: the Treasury Safe) it is the Safe's life instead: the Safe opens the pool (`SafeCurator rehearseOpen`), an LP that is nobody's (an address made from a hash, with no key) runs `01` to `04` (with `07_Limit` on the routed hook and `06_CoW` on the CoW hook), and the Safe signs the next range in place of `05`; `SafeCurator custody` runs before the opening and after every step (the hook's claims must be the pool's idle plus what its orders hold, CoW waits or limit orders), and the Safe's coins must not move. Forge's RPC cache is off for every fork run (`FOUNDRY_NO_STORAGE_CACHING`): it is keyed by chain id and block number, the fork keeps the chain's id, and after the fork went back to its snapshot a second life read an owner's balance from it (measured 2026-11-05). A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
-| `send` | A real terminal only, with no record for the chain yet and a clean tree; the stamp's commit, sender and nonce must match and be under an hour old, with nothing pending; on the mainnet a version tag at this commit that origin holds, and a phrase typed in full instead of `SEND`. It runs `check` again, signs from the Foundry keystore named by the fourth argument (default `deployer`; `send` first refuses, before any prompt, a name that `cast wallet list` does not show, and lists the ones it does), writes the record, reads back, compares every address with the rehearsal's, and runs `verify` |
-| `read` | `cast call` on the chain: code at every address, the permission bits of both hooks (0x28C0 and 0x2888), the PoolManager against `config.toml`, each hook's `poolManager()` and `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy; ends in PASS or DIFFERENT |
-| `verify` | Every contract the deploy created (the five libraries, the price source, both hooks, the lens, the strategy, the registry), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
+| `send` | A real terminal only, with no record for the chain yet and a clean tree; the stamp's commit, sender and nonce must match and be under an hour old, with nothing pending; on the mainnet a version tag at this commit that origin holds, and a phrase typed in full instead of `SEND`. It runs `check` again, signs from the Foundry keystore named by the fourth argument (default `deployer`; `send` first refuses, before any prompt, a name that `cast wallet list` does not show, and lists the ones it does), writes the record, reads back, compares every address with the rehearsal's, and runs `verify`; DEPLOYED is printed only after all three. Where a split file is named, the stamp must say `verified local` and carry the file's hash, and the split's recipients and shares are printed before the phrase. A read-back or verification that fails stops with the command that resumes it |
+| `predict` | The addresses the next deploy creates from the sender's nonce now, the two curator splits among them, against `config.toml`'s `curator` and `curator_cow`: MATCH, or DIFFERENT with the two lines to write. Reads only |
+| `read` | `cast call` on the chain: code at every address, the permission bits of both hooks (0x28C0 and 0x2888), the PoolManager against `config.toml`, each hook's `poolManager()` and `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy, and each curator split (code, the address `config.toml` names, its hook, its owner the Safe, no transfer pending, the recipients and shares of the private file); ends in PASS or DIFFERENT |
+| `verify` | Every contract the deploy created (the five libraries, the price source, both hooks, the lens, the strategy, the registry, the curator splits), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
 
 Unichain mainnet, every chain Uniswap deploys v4 on as a testnet, and Robinhood Chain's testnet, measured 2026-11-05
 with `rehearse` at `4f69576` (both hooks): 10 transactions, all status 1, 20,174,812 to 20,432,396 gas in all; every
@@ -691,12 +692,12 @@ the same predict, then sign, then send, then prove:
 
 | Step | What it does |
 |---|---|
-| `plan` | The Safe transaction that calls `openPool` (to the hook, value 0, a call), and the hash the Safe itself computes for it at its current nonce |
+| `plan` | The Safe transaction that calls `openPool` (to the hook, or to the split with `rules.curator` = the split where `config.toml` names a `split_file`; value 0, a call), and the hash the Safe itself computes for it at its current nonce |
 | `rehearse` | A fork at the latest block, run on the Safe's own code: its owners approve the hash on the fork, the sender executes, then the Safe signs the next range. Custody is read before and after each step. A pass is stamped with the commit, the Safe's nonce and the hash |
 | `sign <keystore>` | An owner signs the stamped hash with his own keystore: no transaction, no gas (`cast wallet sign --no-hash`). Prints the signature and the owner it recovers to |
 | `open <keystore> <signature>` | The sender, an owner with gas, executes. Its own approval counts as one owner (v = 1, as the executor) and the signature passed in as the other; both are sorted as the Safe reads them. Before the phrase: a fork rehearsal with that very signature, and the node's gas estimate against forge's limit. Then the send, every receipt by hash, the Safe's nonce up by one, and `read` |
 | `plan-range`, `sign-range <keystore>`, `range <keystore> <signature>...` | A range the Safe signs: the next range on Chainlink's price, held to the pool's bounds; the Safe's message hash over the hook's EIP-712 digest; one signature per owner, as many as the threshold; anyone submits, after a fork rehearsal with those signatures |
-| `read` | The pool, its hook and curator, the Safe's coins and shares, the hook's unvested fee, and custody |
+| `read` | The pool, its hook and curator, the Safe's coins and shares, the hook's unvested fee, and custody; through a split also the split's shares, and `SafeCurator splitCheck`: the pool's curator is the split, the split's owner is the Safe, and it pays exactly the private file |
 
 Nothing is sent until the Safe has checked the signatures itself (`checkSignatures`, the same check `execTransaction`
 makes). A signature is not a secret, and each keystore asks for its own password.
@@ -965,6 +966,47 @@ signed through the split), `test/CuratorSplit.invariant.t.sol` (shares leave onl
 in force), and `test/fork/CuratorSplit.fork.t.sol` (a Safe on Safe's own deployed code opens the pool through the split
 and its signed range runs). Each guard was broken once on purpose and its tests failed: the sum check, the owner check,
 the remainder rule, the re-entry guard and the ERC-1271 forward.
+
+#### Deploying the split with the kit
+
+On Unichain mainnet `00_DeployHook` creates two splits after the registry, one per hook (routed and CoW), each owned
+by `config.toml`'s owner (the Treasury Safe). Their payees are the owner's private data and never enter this repository:
+
+- **The private file.** `[130.string] split_file` names `deployments/split.private.json`, which `.gitignore` keeps out
+  of git; `deployments/split.example.json` shows its shape with made-up addresses. The scripts refuse a file with no
+  list, fewer than 1 or more than 8 recipients, a recipient that is not an address, the zero address, the deployer, an
+  address from the example or one whose 40 hex digits are all the same, a duplicate, a zero share, a share over 10,000,
+  or shares that do not sum to 10,000 (`test/SplitFile.t.sol`, 13 tests). Testnets name no file and keep a plain
+  curator.
+- **The address is known before the file is.** Both splits are created by CREATE, so their addresses depend only on the
+  sender's nonce: `deploy.sh unichain <sender> predict` prints them, and they are written into `config.toml` as
+  `curator` and `curator_cow`, the curators the pools open with. `00_DeployHook` refuses, before anything is sent, a
+  deploy whose next two addresses are not those (the sender's nonce moved: run `predict` again and commit). At sender
+  nonce 40 they are `0xB2764d719364B4ABC8BF22ef1015E95545aB963c` and `0x994011fF20DF033FB35E67FEdFb17F647Bf66635`
+  (nonces 51 and 52, after the eleven transactions before them).
+- **The Safe opens through the split.** `safe-curator.sh` builds the Safe transaction to `split.openPool` with
+  `rules.curator` = the split, and prints the split's recipients and shares before the phrase. `read` ends in
+  `SafeCurator splitCheck`.
+- **Verified in the same run (Law 7).** `rehearse` runs the verification on the fork before it stamps: each contract's
+  standard JSON input (what `forge verify-contract` submits) is compiled with the pinned solc by
+  `script/verify-local.py`, the runtime on the fork must equal it (immutables masked) and the creation input must be the
+  compiled code followed by exactly the constructor arguments the live step passes; a difference stops the rehearsal
+  unstamped. `send` then reads back, compares, and submits to Sourcify and Etherscan (V2, chain 130), and prints
+  DEPLOYED only after every contract is verified; otherwise it prints the `verify` command that resumes.
+- **A keyed fork.** A fork of Unichain mainnet needs an archive node. `FORK_RPC_URL`, set in the one process's
+  environment, is taken by `deploy.sh` for the fork's upstream only (through the `fork-upstream` alias in
+  `foundry.toml`, so the URL is never on a command line) and is cleared before anything else runs.
+
+Measured on 2026-11-09 with `rehearse` at `8b13944` from a clean worktree, on a fork of Unichain mainnet at block
+63,498,170 (sender nonce 40), a made-up five-way file in place of the private one: REHEARSAL PASS, 13 transactions, all status 1, 28,634,236 gas in all; every read-back line ok, the two splits
+included; LOCAL VERIFIED: 13 contracts (each split with its 512 bytes of arguments); the Safe opened both pools through
+their splits (its nonce 5 to 6, two of three owners approving) and signed a range through the split (-200310 to
+-199110); the Safe held 0 and 0 throughout, and `splitCheck` was ok on both hooks. On a fork of Unichain Sepolia at block
+67,394,247, which names no split: REHEARSAL PASS, 8 transactions, 21,151,439 gas, LOCAL VERIFIED: 8 contracts. Each new guard was broken
+once: the placeholder, zero, deployer, duplicate and sum checks (their tests failed); `curator` and `curator_cow`
+swapped in `config.toml` (the deploy refused before sending); the file's shares swapped and a recipient replaced after
+the deploy (`splitCheck` refused); the split's constructor arguments encoded wrongly (local verification failed and the
+rehearsal was not stamped).
 
 ## Hookathon fork statement
 
