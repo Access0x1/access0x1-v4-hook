@@ -328,6 +328,10 @@ textarea {
   background: transparent;
   color: var(--ink);
 }
+.btn.quiet[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
 .btn.exit {
   background: var(--exit);
   border-color: var(--exit);

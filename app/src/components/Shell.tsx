@@ -29,6 +29,7 @@ export function useShell(): Ctx {
 const links = [
   { href: "/", label: "Pool" },
   { href: "/curators", label: "Curators" },
+  { href: "/earnings", label: "Earnings" },
   { href: "/money", label: "Deposit" },
   { href: "/sign", label: "Sign a range" },
 ] as const;

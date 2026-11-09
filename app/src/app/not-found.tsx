@@ -5,7 +5,7 @@ export default function NotFound() {
     <>
       <h1>There is no screen at this address</h1>
       <p>
-        The app has four screens. <Link href="/">Go to the pool</Link>.
+        The app has five screens. <Link href="/">Go to the pool</Link>.
       </p>
     </>
   );
