@@ -45,6 +45,35 @@ script/deploy.sh unichain-sepolia <address> check      # then rehearse, send, re
 
 See [Deploy](#deploy).
 
+## What Uniswap asked for, in the hosts' words, and the answer
+
+The words below are the cohort brief as the hosts read it out at the UHI11 theme workshop (Workshop 9, 3 November 2026), taken from the
+recording. The answer next to each is what this hook does today, and where something is not built it says so.
+
+**The theme.** "active management and curated liquidity ... The theme is asking you to bring that management inside of the pool
+directly through hooks."
+
+| The ask, word for word | This hook | Status |
+|---|---|---|
+| "vault managed or token gated hook modules that lets LPs opt into whitelisted strategies" | Each pool names a strategy from a `StrategyRegistry` that a Safe keeps; every change waits 48 hours in public. Adding liquidity can be gated on a credential (`WorldHumanRegistry`): "gate the liquidity side, not the swap side", so swaps are never gated. | built, tested |
+| The three design questions: "who controls the allow list, how fast can it change and what happens to LPs already in a strategy that gets removed" | The Safe controls it. A change takes 48 hours. A removed strategy puts its pools in close-only: no new deposits, and `withdraw` and `migrate` keep working. | built, tested (`test_delistedStrategyClosesPoolButExitsStayOpen`) |
+| "curated LP networks where depositors follow professional managers who direct liquidity on their behalf" | Providers hold shares in a curator's pool and follow its record. | built, tested |
+| "the trust model is the whole product. If your design can't answer what happens if the manager goes rogue, it isn't really finished." | The curator is bounded at `openPool`, for the life of the pool: narrowest and widest range, how far the range may sit from Chainlink's price, how old a price may be. Nothing the curator, a setting or a price does can stop a withdrawal. | built; `invariant_rangeInBounds`, `invariant_everyoneCanExitNow` |
+| "hooks that auto rebalance positions using off-chain signals or Oracle triggers" | The trigger is Chainlink, the only price the hook uses. The signal is the curator's own EIP-712 signed range (a key, an EIP-7702 account or a Safe). | built, tested |
+| "your differentiator needs to be the trigger, the execution, or a curator layer on top, not just it rebalances automatically" | All three: a manipulation-proof trigger (the pool's own price is never read), signed execution in its own call and never inside a trader's swap, and a curator layer (record, fee, migration). | built, tested |
+| "hooks that enable performance fees back testing and strategy migration for curators" | Performance fee above a high-water mark, vested and clawed back; capacity that grows only with fees earned; `migrate` in one call. | built, tested |
+| ... "back testing" ("Shadow mode back testing runs a candidate strategy against live swaps without real capital") | The on-chain record is the thing a backtest is checked against. A shadow mode is not built. | **not built** |
+| "Pair automation with accountability. Auto rebalancing alone is a bot. A vault alone is a wrapper. And combine automated management with verifiable curator performance and the real exit rights for LPs." | Automation (the rule and the signed move), accountability (the record, the fee that is clawed back), exit rights (`invariant_everyoneCanExitNow`). | built, tested |
+| "a genuine integration with a real curator is close to automatic differentiation" ("Arrakis, Gamma, Bunni, Charm, Gauntlet, or Steakhouse") | A fork test that an Arrakis vault can be an LP in a pool of this hook is the plan. | **not built yet** |
+| The four ideas with "zero relevant matches": signed-intent rebalancing, bounded curator permissions, an on-chain curator track record, strategy version migration | All four, each with a test that fails if it breaks: see the next section. | built, tested |
+
+**What the hosts warned against.** "avoid generic auto rebalancers": this hook does not rebalance from the pool's own price on a keeper's call.
+
+**Beyond the brief**, each also built and tested: a routed mode (`0x28C0`) so Uniswap's own routing can send the pool any swap, with one-tick
+limit orders held as liquidity in the pool; a CoW mode (`0x2888`) where a swap can wait and later swaps fill it before reaching the pool
+(half the pool's fee, to the providers); `Access0x1Migrate` to bring in a position from a Uniswap v3 or PancakeSwap v3 pool;
+`Access0x1Deposits` to deposit any token; a share that is also an ERC-20; and a curator split that pays several wallets from one fee.
+
 ## What it solves
 
 UHI11's theme is liquidity management inside the pool. The cohort's brief set out five problems as a chain, each one
