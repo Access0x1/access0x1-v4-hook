@@ -230,8 +230,8 @@ library.
   part is an order of its own (one `LimitPlaced` each), cancelled and taken bucket by bucket. An order four buckets
   cannot hold, or one that would run past the usable ticks, reverts `TooLarge` and nothing moves.
 - **Leaving.** `cancel(key, tickLower, zeroForOne)`: the owner takes its order out of the open epoch as it stands, sold
-  and unsold. The fees it earned stay with the epoch's other orders; the last order out takes them and everything the
-  epoch kept. `take(key, tickLower, zeroForOne, epoch)`: after a fill, each owner takes its share of the proceeds and the
+  and unsold, with its liquidity's share of the fees the epoch earned while it was in; the last order out takes everything
+  the epoch kept. `take(key, tickLower, zeroForOne, epoch)`: after a fill, each owner takes its share of the proceeds and the
   fees, the last one the rest.
 
 What it can never do, and the test that fails if it could:
@@ -270,9 +270,12 @@ The limits, stated plainly:
 - **Orders are not gated.** Anyone may place an order in any pool of the hook, including a pool whose liquidity is
   credential-gated and one in close-only. The credential registry and close-only govern the fund's deposits and
   liquidity added from outside the hook; v4 calls no hook for the hook's own liquidity, and an order is that.
-- **A leaving order forfeits its fees.** `cancel` returns the order's principal as it stands; its share of the fees the
-  epoch earned stays with the orders that remain, and the last order out takes all of them
-  (`test_ALeavingOrderForfeitsTheFees_AndTheLastOneOutTakesThemAll`).
+- **A leaving order takes its share of the fees, never more.** `cancel` returns the order's principal as it stands and
+  its liquidity's share of the fees earned while it was in; the last order out takes the rest
+  (`test_ALeavingOrderTakesItsShareOfTheFees_AndTheLastOneOutTakesTheRest`). An earlier rule, that a leaving order
+  forfeited its fees, let a stranger's one-unit order placed beside an owner's, and cancelled last, take everything the
+  owner had earned; commit `ec78110` replaced it, and `testFuzz_stranger_S2_aLeavingOrderIsNeverPaidMoreThanItPaidIn`
+  holds the line.
 - **A skipped fill waits.** After `FillSkipped` the orders are still in their open epoch: the next swap past them fills
   them, and their owners can always cancel.
 - **An owner that refuses native ETH blocks only its own order.** Orders are paid with the PoolManager's `take`; an owner
