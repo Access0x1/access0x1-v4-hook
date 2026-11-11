@@ -1,6 +1,6 @@
 import type { Route } from "next";
 import Link from "next/link";
-import { asks, beyond, crops, limits, usedFor } from "@/lib/brief";
+import { asks, beyond, crops, fixed, limits, usedFor } from "@/lib/brief";
 
 /** Judge-facing: what Uniswap asked for, in the host's words, and what this hook answers. Static: it reads no chain. */
 export function BriefScreen() {
@@ -35,7 +35,7 @@ export function BriefScreen() {
         </section>
       ))}
 
-      <h2>CROPS, answered from this repository</h2>
+      <h2>This hook is CROPS</h2>
       <p className="small">
         The Ethereum Foundation asks for software that is censorship resistant, open source, private and secure (CROPS). Each line below is in this repo,
         with the test or file that holds it. This is not an entry in an Ethereum Foundation prize.
@@ -52,6 +52,30 @@ export function BriefScreen() {
             </p>
           </section>
         ))}
+      </div>
+
+      <h2>What earlier designs lacked, and what this hook does instead</h2>
+      <div className="scroll-x">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">What was lacking</th>
+              <th scope="col">What this hook does</th>
+              <th scope="col">Status</th>
+              <th scope="col">Held by</th>
+            </tr>
+          </thead>
+          <tbody>
+            {fixed.map((f) => (
+              <tr key={f.lacked}>
+                <th scope="row">{f.lacked}</th>
+                <td>{f.does}</td>
+                <td className={f.status === "built" ? "ok" : "bad"}>{f.status === "built" ? "Built" : "Not built"}</td>
+                <td>{f.proof ? <code>{f.proof}</code> : null}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       <h2>What each part is for</h2>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asks, beyond, crops, limits, usedFor } from "@/lib/brief";
+import { asks, beyond, crops, fixed, limits, usedFor } from "@/lib/brief";
 
 // The brief page makes claims; these keep them honest. A "built" ask must name the test that holds it; a "not built" ask must say so and name none.
 describe("the brief page", () => {
@@ -18,7 +18,7 @@ describe("the brief page", () => {
   });
   it("never claims what is not true", () => {
     // Two sentences name a banned word only to deny it.
-    const text = JSON.stringify({ asks, beyond, limits, crops, usedFor }).toLowerCase().replace("nothing here has a mainnet return.", "").replace("reviewed in-house; not audited.", "");
+    const text = JSON.stringify({ asks, beyond, limits, crops, usedFor, fixed }).toLowerCase().replace("nothing here has a mainnet return.", "").replace("reviewed in-house; not audited.", "");
     for (const banned of ["audited", "mainnet return", "best price", "guaranteed", "yield"]) expect(text.includes(banned), banned).toBe(false);
   });
   it("CROPS has its four letters, and every part says what it is for, to both readers, with a proof", () => {
@@ -29,5 +29,12 @@ describe("the brief page", () => {
       expect(u.forDev.length, u.part).toBeGreaterThan(0);
       expect(u.proof.length, u.part).toBeGreaterThan(0);
     }
+  });
+  it("every fixed row that says built names a proof, and the Arrakis row stays not built", () => {
+    for (const f of fixed) {
+      if (f.status === "built") expect(f.proof.length, f.lacked).toBeGreaterThan(0);
+      else expect(f.proof, f.lacked).toBe("");
+    }
+    expect(fixed.filter((f) => f.status === "not built").length).toBe(1);
   });
 });

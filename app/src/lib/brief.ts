@@ -186,3 +186,17 @@ export const usedFor: readonly { part: string; forLp: string; forDev: string; pr
     proof: "src/Access0x1V4Lens.sol, testFuzz_recordEqualsSumOfMoves",
   },
 ];
+
+/** What earlier designs lacked and what this hook does instead (the README's table of the same name). Where nothing is built the status says so. */
+export const fixed: readonly { lacked: string; does: string; proof: string; status: Status }[] = [
+  { lacked: "Pooled funds paid on spot-price profit, with no high-water mark and vote capture", does: "A fee only on gain above a high-water mark against holding, at most 20%, no vote anywhere", proof: "invariant_feeNeverAboveItsShareOfTheGain, testFuzz_FeeNeverAboveCap", status: "built" },
+  { lacked: "Auction-managed pools: providers cannot choose or fire the manager", does: "Choose a curator by choosing a pool; fire one by moving your shares in one call", proof: "test_migrateMovesSharesInOneCall, test_migrateLeavesOtherLpsWhole", status: "built" },
+  { lacked: "Delegated management: one provider to one manager, and an exit that can revert", does: "One curator to many providers, and an exit that is never blocked", proof: "invariant_everyoneCanExitNow, invariant_noExitPaysMoreThanItsShare", status: "built" },
+  { lacked: "Tokenized strategy shares with no curator fee, where a redeem can revert", does: "A fee that streams as vesting shares and is clawed back if the gain goes", proof: "testFuzz_ClawbackBounded, test_clawbackInLivePoolKeepsVested", status: "built" },
+  { lacked: "Auto rebalancers triggered off the pool's own price, which a swap can move", does: "The trigger is Chainlink's price and nothing else: no swap, flash loan or sandwich can steer a move", proof: "test_swapsNeverMoveTheRange, test_rangeFollowsChainlink", status: "built" },
+  { lacked: "A manager with open-ended power", does: "Bounds fixed when the pool opens; the fuzzer tries to leave them and cannot", proof: "testFuzz_rogueCuratorNeverLeavesTheBounds, invariant_rangeInBounds", status: "built" },
+  { lacked: "A strategy list that can change under providers", does: "A Safe holds it, a change waits 48 hours in public, and a removed strategy closes its pools to new money while exits stay open", proof: "test_strategyChangeNeverBefore48Hours, test_delistedStrategyClosesPoolButExitsStayOpen", status: "built" },
+  { lacked: "Liquidity stranded on other venues", does: "One transfer moves a Uniswap v3, PancakeSwap v3 or SushiSwap v3 position into a curated pool", proof: "test/Access0x1Migrate.t.sol", status: "built" },
+  { lacked: "Builders who want their own logic needed a new hook to audit", does: "A plain-contract plug-in that hears deposit, withdraw, migrate and transfer and can never block an exit", proof: "test_plugin_hostileNeverBlocks", status: "built" },
+  { lacked: "A real integration with a curator or ALM such as Arrakis", does: "Not done yet. Arrakis's V4 module refuses pools whose hook has after-add, before-remove or after-remove callbacks; this hook has none of the three. A fork test against Arrakis's real contracts is the next step.", proof: "", status: "not built" },
+];

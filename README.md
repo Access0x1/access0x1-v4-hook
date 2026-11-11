@@ -16,6 +16,18 @@ the other way from what waits before they reach the pool, at the pool's own pric
 fund's providers. The deploy makes both, sharing the price source, the strategy registry and the libraries. See
 [Limit orders](#routed-mode-limit-orders) and [CoW mode](#cow-mode-swaps-that-wait).
 
+## This hook is CROPS
+
+Censorship resistant, open source, private, secure: the Ethereum Foundation's own four words for software that nobody can switch off. Each one is a
+property of this hook with a test behind it, and together they are why it is stronger than a hook that only rebalances.
+
+- **Censorship resistant:** no admin function, nothing upgradeable, and no remove-liquidity callback, so nothing can block a provider leaving (`test_abiSurface_noAdminFunction`, `NoUpgrade.t.sol`, `invariant_everyoneCanExitNow`).
+- **Open source:** it builds and runs from the repository alone, with no key, no `.env` and no RPC to configure (`./run.sh test`).
+- **Private:** reads go over Tor with Anon-RPC and fail closed; a provider can join with a one-time account proven human by World ID, with no link to their main account (`app/scripts/e2e-anon.mjs`, `test_freshOwnerIsAdmittedWithNoEdgeToTheMainAccount`).
+- **Secure:** six invariants under the fuzzer, each broken once on purpose and caught; the range is held to bounds fixed when the pool opens; the only price is Chainlink's (`test/INVARIANTS.md`).
+
+The app's brief page (`app/`, route `/brief`) shows the same, with what each part is for.
+
 ## At a glance: what is scored, and where to see it
 
 - **Original idea**
@@ -151,6 +163,24 @@ Two more things the hook does that the brief asked for and v4 leaves to the hook
 - **A price for every pair from one feed per token.** `ChainlinkReferencePrice` prices any two listed tokens, through
   ETH/USD when Chainlink prices a token only in ETH, with the sequencer check on rollups. On forks of Base and Ethereum
   mainnet, 31 and 58 tokens gave 465 and 1,653 priced pairs.
+
+## What earlier designs lacked, and what this hook does instead
+
+Beyond the four ideas above, the cohort's brief and our own reading of earlier hook projects showed designs that each stopped short. Here is what each lacked and what this hook does, with the test that holds it. Where something is not done, it says so.
+
+| What earlier designs lacked | What this hook does instead | The test that holds it |
+|---|---|---|
+| Pooled-fund designs paid on spot-price profit, with no high-water mark and with vote capture | The fee is only on gain above a high-water mark measured against simply holding, at most 20%, with no vote anywhere | `invariant_feeNeverAboveItsShareOfTheGain`, `testFuzz_FeeNeverAboveCap` |
+| Auction-managed pools: providers cannot choose or fire the manager | A provider chooses a curator by choosing a pool, and fires one by moving shares to another pool in one call | `test_migrateMovesSharesInOneCall`, `test_migrateLeavesOtherLpsWhole` |
+| Delegated management: one provider to one manager, and an exit that can revert | One curator to many providers, and an exit that is never blocked, in every state | `invariant_everyoneCanExitNow`, `invariant_noExitPaysMoreThanItsShare` |
+| Tokenized strategy shares with no curator fee, where a redeem can revert | A fee that streams as vesting shares and is clawed back if the gain goes | `testFuzz_ClawbackBounded`, `test_clawbackInLivePoolKeepsVested` |
+| Auto rebalancers triggered off the pool's own price, which a swap can move | The trigger is Chainlink's price and nothing else, so no swap, flash loan or sandwich can steer a move | `test_swapsNeverMoveTheRange`, `test_rangeFollowsChainlink` |
+| A manager with open-ended power ("what if the manager goes rogue?") | Bounds fixed when the pool opens, for its whole life; the fuzzer tries to leave them and cannot | `testFuzz_rogueCuratorNeverLeavesTheBounds`, `invariant_rangeInBounds` |
+| A strategy list that can change under providers | A Safe holds it, a change waits 48 hours in public, and a removed strategy puts its pools in close-only while exits stay open | `test_strategyChangeNeverBefore48Hours`, `test_delistedStrategyClosesPoolButExitsStayOpen` |
+| Liquidity stranded on other venues | One transfer moves a Uniswap v3, PancakeSwap v3 or SushiSwap v3 position into a curated pool | `test/Access0x1Migrate.t.sol`, `test/fork/Migrate.fork.t.sol` |
+| A way in that needs the right pair in the wallet | One signature, any token, swapped into the pool's pair | `test/Access0x1Deposits.t.sol` |
+| Builders who want their own logic needed a new hook to audit | A plain-contract plug-in that hears deposit, withdraw, migrate and transfer and can never block an exit | `test_plugin_hostileNeverBlocks` |
+| **A real integration with a curator or ALM such as Arrakis** | **Not done yet.** Arrakis's V4 module refuses pools whose hook has after-add, before-remove or after-remove callbacks; this hook has none of the three. A fork test against Arrakis's real contracts is the next step | not built |
 
 ## What it does
 
