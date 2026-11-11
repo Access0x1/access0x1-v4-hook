@@ -975,7 +975,7 @@ sum of the hook's own counters). The lens live on Unichain Sepolia (its address 
 
 The public record is a subgraph (`subgraph/`, The Graph, both hooks on Unichain Sepolia from block 67,078,281; `graph build`
 green, 5 matchstick tests; the deploy is the owner's Studio key), and the capstone app is `app/` (Next.js, viem and the
-injected wallet only; the four screens: pool, curators, money, sign; `npm run build` green).
+injected wallet only; the screens: pool, curators, earnings, deposit, sign, and a brief page that sets out what Uniswap asked for, CROPS, and what each part is for, to a provider and to a developer who adds an app; `npm run build` green).
 
 ## Why a provider would come
 

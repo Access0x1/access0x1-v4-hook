@@ -5,7 +5,7 @@ The capstone app of Access0x1V4Hook (the hook repo is `..`). Read `README.md` fi
 ## Structure
 
 ```
-src/app/            routes only: layout, the five pages, not-found
+src/app/            routes only: layout, the six pages (the brief is static and reads no chain), not-found
 src/components/     Shell (header, wallet, the block every screen reads at), the chart, the five screens, useEarnings (the live loop)
 src/lib/            kit.ts (addresses, pool key, switches), chain.ts (reads, logs, wallet), ticks.ts, intent.ts, format.ts,
                     earnings.ts (the Earnings number logic, pure), earnings-read.ts (its reads and event cache)

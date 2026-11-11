@@ -32,6 +32,7 @@ const links = [
   { href: "/earnings", label: "Earnings" },
   { href: "/money", label: "Deposit" },
   { href: "/sign", label: "Sign a range" },
+  { href: "/brief", label: "The brief" },
 ] as const;
 
 export function Shell({ children }: { children: ReactNode }) {
