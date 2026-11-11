@@ -130,7 +130,7 @@ export const crops: readonly { letter: string; word: string; body: string; proof
   {
     letter: "S",
     word: "Secure",
-    body: "Six invariants run under the fuzzer, and each was broken once on purpose and went red. The range is held to bounds fixed when the pool opens, and the price is Chainlink's alone. Reviewed in-house; not audited.",
+    body: "Six properties are held under the fuzzer, and each was broken once on purpose and went red. The range is held to bounds fixed when the pool opens, and the price is Chainlink's alone. Reviewed in-house; not audited.",
     proof: "test/INVARIANTS.md, testFuzz_rogueCuratorNeverLeavesTheBounds",
   },
 ];

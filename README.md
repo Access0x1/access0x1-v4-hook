@@ -16,6 +16,17 @@ the other way from what waits before they reach the pool, at the pool's own pric
 fund's providers. The deploy makes both, sharing the price source, the strategy registry and the libraries. See
 [Limit orders](#routed-mode-limit-orders) and [CoW mode](#cow-mode-swaps-that-wait).
 
+## Status, for a reviewer
+
+What is true today, stated plainly. Where something is not done, it says so; the known limits are in [AGENTS.md](AGENTS.md#known-limits-stated-plainly).
+
+- **Deployed:** the current kit (routed `0x28C0`, CoW `0x2888`, lens, price source, registry, strategy, libraries) is live on **Unichain Sepolia** only, all contracts verified; addresses and transaction hashes are in `deployments/1301.json`. **Nothing is on mainnet.** The mainnet kit has been rehearsed on forks of Unichain mainnet, and the send needs the owner's signature and a Safe; it has not been sent.
+- **Audit:** **no external audit.** The review is our own: unit, fuzz and invariant tests, each rule sabotaged once to prove its test fails, "stranger" tests of every state-changing external function (`test/Stranger.*`), and written findings with the test that reproduces each (`test/findings/`; where one was fixed, a `Fix.*` test holds the fix). An outside review is planned and has not happened.
+- **What you must trust:** Chainlink's price feeds and, on rollups, its sequencer feed (a pool's `maxAge` has to sit above the feeds' heartbeat); a Safe that holds the strategy registry, with a 48-hour public wait on every change; the curator, only inside bounds fixed when the pool opens; World's verifier, only on the chains where it exists. The Tor gateway the app uses is the Anon-RPC project's demonstration gateway, with limited capacity.
+- **Not built:** shadow-mode back testing, and a fork test against an Arrakis vault. Everything else in "What Uniswap asked for" below is built, with its test.
+- **Licence:** all rights reserved (`UNLICENSED`) for now.
+- **How to check it yourself:** `./run.sh container test` (893 tests, no network, no access to your files), then `./run.sh fork` for the fork tests.
+
 ## This hook is CROPS
 
 Censorship resistant, open source, private, secure: the Ethereum Foundation's own four words for software that nobody can switch off. Each one is a
@@ -24,7 +35,7 @@ property of this hook with a test behind it, and together they are why it is str
 - **Censorship resistant:** no admin function, nothing upgradeable, and no remove-liquidity callback, so nothing can block a provider leaving (`test_abiSurface_noAdminFunction`, `NoUpgrade.t.sol`, `invariant_everyoneCanExitNow`).
 - **Open source:** it builds and runs from the repository alone, with no key, no `.env` and no RPC to configure (`./run.sh test`).
 - **Private:** reads go over Tor with Anon-RPC and fail closed; a provider can join with a one-time account proven human by World ID, with no link to their main account (`app/scripts/e2e-anon.mjs`, `test_freshOwnerIsAdmittedWithNoEdgeToTheMainAccount`).
-- **Secure:** six invariants under the fuzzer, each broken once on purpose and caught; the range is held to bounds fixed when the pool opens; the only price is Chainlink's (`test/INVARIANTS.md`).
+- **Secure:** six properties under the fuzzer, each broken once on purpose and caught; the range is held to bounds fixed when the pool opens; the only price is Chainlink's (`test/INVARIANTS.md`).
 
 The app's brief page (`app/`, route `/brief`) shows the same, with what each part is for.
 
@@ -46,7 +57,7 @@ The app's brief page (`app/`, route `/brief`) shows the same, with what each par
   - Measured so far, and not on mainnet: on Unichain Sepolia a CoW fill earned the providers 186,237 USDC units; in a fork rehearsal a limit order filled for 156,615 USDC units. No mainnet returns exist yet, and none are claimed.
 - **Functionality**
   - 893 tests pass, 0 fail (`./run.sh container test`), plus 23 fork tests.
-  - Six invariants run under the fuzzer (256 runs of 50 calls); each was sabotaged once and went red ([test/INVARIANTS.md](test/INVARIANTS.md)).
+  - Six properties are held under the fuzzer (256 runs of 50 calls, every property checked after every call); each was sabotaged once and went red ([test/INVARIANTS.md](test/INVARIANTS.md)).
   - Live on Unichain Sepolia: the current kit, 9 transactions, all verified.
 - **Presentation**
   - A three-minute video in this order: it runs itself, its curator's record is on chain, nobody can stop you leaving.
