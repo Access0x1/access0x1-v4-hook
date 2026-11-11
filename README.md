@@ -16,14 +16,37 @@ the other way from what waits before they reach the pool, at the pool's own pric
 fund's providers. The deploy makes both, sharing the price source, the strategy registry and the libraries. See
 [Limit orders](#routed-mode-limit-orders) and [CoW mode](#cow-mode-swaps-that-wait).
 
+## At a glance: what is scored, and where to see it
+
+- **Original idea**
+  - Curated liquidity inside one v4 pool: many providers hold shares of one range the hook owns, and a curator steers it only inside limits fixed when the pool opens.
+  - The four ideas the hosts found no matches for, each built with a test that fails if it breaks: signed-intent rebalancing, bounded curator permissions, an on-chain curator track record, strategy migration ([what no one had built](#what-no-one-had-built-and-how-this-hook-does-it)).
+  - Beyond the brief: a routed mode with limit orders (`0x28C0`) and a CoW mode where a swap can wait (`0x2888`).
+- **Unique execution**
+  - Chainlink is the only price the hook uses. The pool's own price is never read, so a swap cannot move the trigger.
+  - A curator's signed move runs in its own call, never inside a trader's swap.
+  - No wrapper vault: deposits and exits go in kind, straight against the pool.
+  - No admin and no upgrade: the only state-changing functions are the pool's actions (`test_abiSurface_noAdminFunction`, `NoUpgrade.t.sol`).
+- **Impact**
+  - A provider can always leave, in every state: `invariant_everyoneCanExitNow`.
+  - The curator is paid only above the high-water mark, at most 20%, and the fee is clawed back if the gain goes away.
+  - Measured so far, and not on mainnet: on Unichain Sepolia a CoW fill earned the providers 186,237 USDC units; in a fork rehearsal a limit order filled for 156,615 USDC units. No mainnet returns exist yet, and none are claimed.
+- **Functionality**
+  - 893 tests pass, 0 fail (`./run.sh container test`), plus 23 fork tests.
+  - Six invariants run under the fuzzer (256 runs of 50 calls); each was sabotaged once and went red ([test/INVARIANTS.md](test/INVARIANTS.md)).
+  - Live on Unichain Sepolia: the current kit, 9 transactions, all verified.
+- **Presentation**
+  - A three-minute video in this order: it runs itself, its curator's record is on chain, nobody can stop you leaving.
+  - What is not built is said in the same table that lists what is: shadow-mode backtesting, and an Arrakis fork test.
+
 ## Quick start
 
 Nothing to configure: no `.env` file, no environment variable, no key, no RPC. Every choice is an argument and every
 check is a `cast call`.
 
 ```bash
-./run.sh container test     # 890 tests inside a container: no network, no access to your files (needs Docker)
-./run.sh test               # the same 890 tests on your machine (needs Foundry)
+./run.sh container test     # 893 tests inside a container: no network, no access to your files (needs Docker)
+./run.sh test               # the same 893 tests on your machine (needs Foundry)
 ./run.sh fork               # 23 tests on forks: a pool's life on Unichain Sepolia, the Safe as curator on Unichain mainnet (directly and through the curator split), the price read's cold gas on four chains, and a Uniswap v3 or PancakeSwap v3 position moved into a pool on Unichain and on Base
 ./run.sh anvil              # a plain local chain: v4 deployed from its official bytecode, then scripts 00 to 04 and 07
 ./run.sh demo               # a local fork of Unichain Sepolia: deploy at the real PoolManager, then a pool's whole life
