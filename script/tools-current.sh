@@ -20,7 +20,14 @@ BEHIND=0
 #   Uniswap/v4-periphery src/libraries/LiquidityAmounts.sol: "Fix linting (#504)" braces one line; with it the hook,
 #   the lens and Access0x1Compass compile to identical bytecode, and removing that line changes the hook's (control),
 #   measured 2026-11-05.
-ACCEPTED="Uniswap/v4-periphery src/libraries/LiquidityAmounts.sol a06e91fa95c48dfc40b53b0b007a668c5f59c426"
+#   Uniswap/v4-periphery src/interfaces/IV4Router.sol and src/libraries/Actions.sol (main at origin/main 0c4e5bd, 2026-11-11): per-hop
+#   price limits added to the router's parameter structs, and a deprecation note on INCREASE_LIQUIDITY_FROM_DELTAS. No contract in src/ reads either
+#   file (only script/SeedAndEarn.s.sol does, which no longer compiles against the new struct, so the pin stays: it matches the
+#   router already deployed). With main's two files, `forge build --skip "script/**" --skip "test/**"` gives the same bytecode for all 19
+#   deployed contracts as the pin does, measured 2026-11-11.
+ACCEPTED="Uniswap/v4-periphery src/libraries/LiquidityAmounts.sol a06e91fa95c48dfc40b53b0b007a668c5f59c426
+Uniswap/v4-periphery src/interfaces/IV4Router.sol 24259bd37e72ac8ace87396c433556d8bc8286d5
+Uniswap/v4-periphery src/libraries/Actions.sol 874dee2cc0fcc5463cd23d3362b414b219dbc18d"
 pin() { sed -n "s/^$1=\"\\([0-9a-f]\\{40\\}\\)\".*/\\1/p" install-deps.sh; }
 say() { printf '  %-7s %-24s %s\n' "$1" "$2" "$3"; }
 
