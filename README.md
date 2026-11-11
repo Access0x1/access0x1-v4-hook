@@ -27,6 +27,7 @@ fund's providers. The deploy makes both, sharing the price source, the strategy 
   - A curator's signed move runs in its own call, never inside a trader's swap.
   - No wrapper vault: deposits and exits go in kind, straight against the pool.
   - No admin and no upgrade: the only state-changing functions are the pool's actions (`test_abiSurface_noAdminFunction`, `NoUpgrade.t.sol`).
+  - Private reads: the capstone app reads the chain through Anon-RPC (Tor in the browser) and fails closed ([Privacy](#privacy-what-this-hook-can-and-cannot-hide)).
 - **Impact**
   - A provider can always leave, in every state: `invariant_everyoneCanExitNow`.
   - The curator is paid only above the high-water mark, at most 20%, and the fee is clawed back if the gain goes away.
@@ -951,6 +952,9 @@ person's other accounts, or to what the person looks at.
   The Tor gateway the app uses today is the Anon-RPC project's demonstration gateway, with limited capacity: run
   your own before relying on it. The official Unichain Sepolia RPC timed out at Tor exits on every request we tried
   (2026-11-09), so the app reads through two providers that answered in under a second.
+  Checked 2026-11-11: 79 app tests, lint, typecheck and build pass, and 8 checks in real Chromium (`app/scripts/e2e-anon.mjs`)
+  pass: the page reached "private", read Unichain Sepolia block 67,582,539 through Tor, and made no request to a read RPC itself;
+  with the bootstrap blocked it failed closed, said nothing was read, and still made no direct request.
 - **What is not hidden:** amounts, timing, the fact that a pool exists, and any address that is funded from a source
   you can be linked to.
 
