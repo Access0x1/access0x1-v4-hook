@@ -25,7 +25,7 @@ import {IAccess0x1Book} from "./interfaces/IAccess0x1Book.sol";
 /// @notice One-tick limit orders in the hook's routed mode (address flags 0x28C0: the routed 0x2880 plus afterSwap), after
 ///         Cyfrin's LimitOrder (github.com/Cyfrin/defi-uniswap-v4, foundry/src/solutions/LimitOrder.sol). An order is
 ///         liquidity in one tick-spacing bucket on one side of the price, held by the hook in the pool itself: until it
-///         fills it deepens the pool and earns the pool's fees, so every swap through it gets a better price, and no swap
+///         fills it deepens the pool and earns the pool's fees, so a swap through it meets more depth, and no swap
 ///         carries hook data or meets a returned delta (Uniswap's routing sends any swap here). When a swap carries the
 ///         price past the whole bucket, the bucket is all the other currency: afterSwap takes it out of the pool, and its
 ///         owners take their proceeds when they like.
