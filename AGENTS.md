@@ -20,8 +20,10 @@ first, at the pool's own price for half its fee, donated to the range (`Access0x
 
 If a change breaks one of these, it is wrong, whatever else it improves.
 
-1. **The pool's own price never values, centres or charges anything.** Only `IReferencePrice` (Chainlink) does.
-   `test_swapsNeverMoveTheRange` pushes the pool to its limits and the range must not move.
+1. **The pool's own price never values, centres or charges anything.** Only `IReferencePrice` (Chainlink) does. The pool's tick is
+   handed to a curator's strategy (`IStrategy.range`, as `spotTick`) as information; the shipped `VolatilityStrategy` ignores it, and any
+   strategy's width and offset are clamped to the pool's bounds. `test_swapsNeverMoveTheRange` pushes the pool to its limits and the range
+   must not move (with the shipped strategy).
 2. **Exits are never blocked.** The hook declares no remove-liquidity callback. The routed mode has no returns-delta
    bit; CoW mode's one, `beforeSwapReturnDelta`, acts on swaps only. `invariant_everyoneCanExitNow` and
    `invariant_swapsAndExitsNeverFail` hold after every random call, in both modes, and `invariant_everyOwnerCanLeaveNow`

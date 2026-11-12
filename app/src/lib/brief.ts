@@ -34,7 +34,7 @@ export const asks: readonly Ask[] = [
   {
     quote: "your differentiator needs to be the trigger, the execution, or a curator layer on top, not just it rebalances automatically",
     answer:
-      "The trigger is Chainlink's price and nothing else. The execution is a curator's signed range, submitted in its own transaction, never inside a swap. The curator layer is the record, the fee and migration.",
+      "The range is centred on Chainlink's price, and the pool's own price never moves it. The execution is a curator's signed range, submitted in its own transaction, never inside a swap. The curator layer is the record, the fee and migration.",
     status: "built",
     proof: "test_swapsNeverMoveTheRange, test_rangeFollowsChainlink",
     screen: { href: "/sign", label: "Sign a range" },
@@ -193,7 +193,7 @@ export const fixed: readonly { lacked: string; does: string; proof: string; stat
   { lacked: "Auction-managed pools: providers cannot choose or fire the manager", does: "Choose a curator by choosing a pool; fire one by moving your shares in one call", proof: "test_migrateMovesSharesInOneCall, test_migrateLeavesOtherLpsWhole", status: "built" },
   { lacked: "Delegated management: one provider to one manager, and an exit that can revert", does: "One curator to many providers, and an exit that is never blocked", proof: "invariant_everyoneCanExitNow, invariant_noExitPaysMoreThanItsShare", status: "built" },
   { lacked: "Tokenized strategy shares with no curator fee, where a redeem can revert", does: "A fee that streams as vesting shares and is clawed back if the gain goes", proof: "testFuzz_ClawbackBounded, test_clawbackInLivePoolKeepsVested", status: "built" },
-  { lacked: "Auto rebalancers triggered off the pool's own price, which a swap can move", does: "The trigger is Chainlink's price and nothing else: no swap, flash loan or sandwich can steer a move", proof: "test_swapsNeverMoveTheRange, test_rangeFollowsChainlink", status: "built" },
+  { lacked: "Auto rebalancers triggered off the pool's own price, which a swap can move", does: "The range is centred on Chainlink's price and the pool's own price never moves it: no swap, flash loan or sandwich can steer a move", proof: "test_swapsNeverMoveTheRange, test_rangeFollowsChainlink", status: "built" },
   { lacked: "A manager with open-ended power", does: "Bounds fixed when the pool opens; the fuzzer tries to leave them and cannot", proof: "testFuzz_rogueCuratorNeverLeavesTheBounds, invariant_rangeInBounds", status: "built" },
   { lacked: "A strategy list that can change under providers", does: "A Safe holds it, a change waits 48 hours in public, and a removed strategy closes its pools to new money while exits stay open", proof: "test_strategyChangeNeverBefore48Hours, test_delistedStrategyClosesPoolButExitsStayOpen", status: "built" },
   { lacked: "Liquidity stranded on other venues", does: "One transfer moves a Uniswap v3, PancakeSwap v3 or SushiSwap v3 position into a curated pool", proof: "test/Access0x1Migrate.t.sol", status: "built" },

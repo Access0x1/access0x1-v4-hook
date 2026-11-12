@@ -46,7 +46,7 @@ The app's brief page (`app/`, route `/brief`) shows the same, with what each par
   - The four ideas the hosts found no matches for, each built with a test that fails if it breaks: signed-intent rebalancing, bounded curator permissions, an on-chain curator track record, strategy migration ([what no one had built](#what-no-one-had-built-and-how-this-hook-does-it)).
   - Beyond the brief: a routed mode with limit orders (`0x28C0`) and a CoW mode where a swap can wait (`0x2888`).
 - **Unique execution**
-  - Chainlink is the only price the hook uses. The pool's own price is never read, so a swap cannot move the trigger.
+  - Chainlink is the only price the hook acts on: the range is always centred on it. The pool's own tick goes to a curator's strategy as information only (the strategy this kit ships ignores it), and whatever a strategy answers is clamped to bounds fixed when the pool opens, so a swap cannot move the trigger.
   - A curator's signed move runs in its own call, never inside a trader's swap.
   - No wrapper vault: deposits and exits go in kind, straight against the pool.
   - No admin and no upgrade: the only state-changing functions are the pool's actions (`test_abiSurface_noAdminFunction`, `NoUpgrade.t.sol`).
@@ -107,7 +107,7 @@ directly through hooks."
 | "curated LP networks where depositors follow professional managers who direct liquidity on their behalf" | Providers hold shares in a curator's pool and follow its record. | built, tested |
 | "the trust model is the whole product. If your design can't answer what happens if the manager goes rogue, it isn't really finished." | The curator is bounded at `openPool`, for the life of the pool: narrowest and widest range, how far the range may sit from Chainlink's price, how old a price may be. Nothing the curator, a setting or a price does can stop a withdrawal. | built; `invariant_rangeInBounds`, `invariant_everyoneCanExitNow` |
 | "hooks that auto rebalance positions using off-chain signals or Oracle triggers" | The trigger is Chainlink, the only price the hook uses. The signal is the curator's own EIP-712 signed range (a key, an EIP-7702 account or a Safe). | built, tested |
-| "your differentiator needs to be the trigger, the execution, or a curator layer on top, not just it rebalances automatically" | All three: a manipulation-proof trigger (the pool's own price is never read), signed execution in its own call and never inside a trader's swap, and a curator layer (record, fee, migration). | built, tested |
+| "your differentiator needs to be the trigger, the execution, or a curator layer on top, not just it rebalances automatically" | All three: a trigger a swap cannot move (the range is centred on Chainlink's price, never the pool's own), signed execution in its own call and never inside a trader's swap, and a curator layer (record, fee, migration). | built, tested |
 | "hooks that enable performance fees back testing and strategy migration for curators" | Performance fee above a high-water mark, vested and clawed back; capacity that grows only with fees earned; `migrate` in one call. | built, tested |
 | ... "back testing" ("Shadow mode back testing runs a candidate strategy against live swaps without real capital") | The on-chain record is the thing a backtest is checked against. A shadow mode is not built. | **not built** |
 | "Pair automation with accountability. Auto rebalancing alone is a bot. A vault alone is a wrapper. And combine automated management with verifiable curator performance and the real exit rights for LPs." | Automation (the rule and the signed move), accountability (the record, the fee that is clawed back), exit rights (`invariant_everyoneCanExitNow`). | built, tested |
@@ -131,7 +131,7 @@ causing the next. Here is what this hook does about each:
 | **Passive positions drift out of range** and quietly stop earning. | The range follows Chainlink's price. When that price has moved more than `minMove`, the first swap of a block re-centres the range, and the pool's strategy sets its width. Nobody has to notice or act. |
 | **So capital goes to managers outside Uniswap**: wrapper vaults that add a layer of trust and gas. | The management is the hook. Providers hold ERC-6909 shares of one range the hook owns, with no wrapper vault and no keeper. Deposits and withdrawals are in kind, straight against the pool. |
 | **Nothing shows a manager's record** before you follow them. | Every pool keeps its record on chain: fees earned, range moves (by the rule and by the curator), value against simply holding the tokens, and the high-water mark. `Access0x1V4Lens` reads it all in one call. |
-| **Rebalances come from keepers on schedules**, which are easy to front-run. | The rule runs inside `beforeSwap`, on Chainlink's price only. The pool's own price is never read, so a swap, a flash loan or a run of swaps cannot trigger, steer or time a move: a fuzz test pushes the pool as far as it goes and the range never moves. A curator's own move is a signed range that anyone submits in a separate call, never inside a trader's swap. |
+| **Rebalances come from keepers on schedules**, which are easy to front-run. | The rule runs inside `beforeSwap`, on Chainlink's price only. The pool's own price never centres the range, so a swap, a flash loan or a run of swaps cannot trigger, steer or time a move: a fuzz test pushes the pool as far as it goes and the range never moves. A curator's own move is a signed range that anyone submits in a separate call, never inside a trader's swap. |
 | **Each vault rebuilds curator pay** and strategy changes from scratch. | One standard in the hook, the same for every pool: a performance fee of at most 20% above a high-water mark, vested over time and clawed back if the gain goes away; capacity that grows only with fees really earned; a strategy list kept by a Safe; and `migrate` to move shares to another pool in one call. |
 
 Against the four prompts Uniswap set for the theme:
@@ -167,8 +167,8 @@ breaks:
 
 Two more things the hook does that the brief asked for and v4 leaves to the hook author:
 
-- **The range moves only on Chainlink's price.** The pool's own price is never read to value, centre or charge
-  anything, so no swap, flash loan or run of swaps can trigger, steer or time a move. `test_swapsNeverMoveTheRange`
+- **The range is centred only on Chainlink's price.** The pool's own price never values, centres or charges
+  anything (it is handed to a curator's strategy as information, which the shipped strategy ignores, and the answer is clamped to the pool's bounds), so no swap, flash loan or run of swaps can trigger, steer or time a move. `test_swapsNeverMoveTheRange`
   pushes the pool as far as it goes and the range stays put; `test_rangeFollowsChainlink` moves the feed and the range
   follows.
 - **A price for every pair from one feed per token.** `ChainlinkReferencePrice` prices any two listed tokens, through
@@ -185,7 +185,7 @@ Beyond the four ideas above, the cohort's brief and our own reading of earlier h
 | Auction-managed pools: providers cannot choose or fire the manager | A provider chooses a curator by choosing a pool, and fires one by moving shares to another pool in one call | `test_migrateMovesSharesInOneCall`, `test_migrateLeavesOtherLpsWhole` |
 | Delegated management: one provider to one manager, and an exit that can revert | One curator to many providers, and an exit that is never blocked, in every state | `invariant_everyoneCanExitNow`, `invariant_noExitPaysMoreThanItsShare` |
 | Tokenized strategy shares with no curator fee, where a redeem can revert | A fee that streams as vesting shares and is clawed back if the gain goes | `testFuzz_ClawbackBounded`, `test_clawbackInLivePoolKeepsVested` |
-| Auto rebalancers triggered off the pool's own price, which a swap can move | The trigger is Chainlink's price and nothing else, so no swap, flash loan or sandwich can steer a move | `test_swapsNeverMoveTheRange`, `test_rangeFollowsChainlink` |
+| Auto rebalancers triggered off the pool's own price, which a swap can move | The range is centred on Chainlink's price and the pool's own price never moves it, so no swap, flash loan or sandwich can steer a move | `test_swapsNeverMoveTheRange`, `test_rangeFollowsChainlink` |
 | A manager with open-ended power ("what if the manager goes rogue?") | Bounds fixed when the pool opens, for its whole life; the fuzzer tries to leave them and cannot | `testFuzz_rogueCuratorNeverLeavesTheBounds`, `invariant_rangeInBounds` |
 | A strategy list that can change under providers | A Safe holds it, a change waits 48 hours in public, and a removed strategy puts its pools in close-only while exits stay open | `test_strategyChangeNeverBefore48Hours`, `test_delistedStrategyClosesPoolButExitsStayOpen` |
 | Liquidity stranded on other venues | One transfer moves a Uniswap v3, PancakeSwap v3 or SushiSwap v3 position into a curated pool | `test/Access0x1Migrate.t.sol`, `test/fork/Migrate.fork.t.sol` |
@@ -197,8 +197,8 @@ Beyond the four ideas above, the cohort's brief and our own reading of earlier h
 
 - **One shared range per pool.** Providers buy shares with `deposit` and sell them with `withdraw`, in kind. The first
   deposit locks a small number of shares forever, so the first depositor cannot inflate the share price.
-- **Chainlink is the only price.** The hook cannot be deployed without a price source, and the pool's own price is
-  never used to value, centre or charge anything, so no swap, flash loan or run of swaps can move what the hook
+- **Chainlink is the only price.** The hook cannot be deployed without a price source, and the pool's own price never
+  values, centres or charges anything (a strategy is handed it as information; the shipped one ignores it), so no swap, flash loan or run of swaps can move what the hook
   believes. A pool opens at Chainlink's price, never at one its curator picks.
 - **Any two listed tokens are a priced pair.** `ChainlinkReferencePrice` keeps one Chainlink feed per token, not per
   pair: a token's USD feed, or its ETH feed times the chain's ETH/USD feed for tokens Chainlink prices only in ETH. Its

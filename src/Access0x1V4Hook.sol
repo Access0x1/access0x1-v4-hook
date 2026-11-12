@@ -55,8 +55,9 @@ import {ExactRead} from "./ExactRead.sol";
 ///      - afterSwap, routed mode only: fill the limit orders the swap carried the price past. It is reached through the
 ///        fallback (the hook carries no afterSwap function of its own, a byte budget): the word the fallback returns
 ///        starts with afterSwap's selector, which is all the PoolManager reads when no delta may be returned.
-///      No remove callbacks, so nothing the hook does can block an exit, and Arrakis's UniV4 module accepts the pool
-///      (it refuses after-add, before-remove and after-remove hooks). Static LP fee.
+///      No remove callbacks, so nothing the hook does can block an exit, and none of the three flags Arrakis's UniV4
+///      module refuses (after-add, before-remove, after-remove) is set; this is read from that module's source and not
+///      yet tested against it. Static LP fee.
 ///      v4 calls only the callbacks an address flags. The hook has three callback functions; afterSwap and the order
 ///      calls (IAccess0x1Book: order in CoW mode; place, cancel, take in the routed mode) go through the fallback to the
 ///      mode's library, which refuses any call it does not know and any native ETH except with place.
@@ -147,7 +148,7 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     IPoolManager public immutable poolManager;
 
     /// @notice Where every pool's price comes from: Chainlink, through an adapter. It is the only price the hook uses;
-    ///         the pool's own price is never used to value, centre or charge anything.
+    ///         the pool's own price never values, centres or charges anything (its tick is handed to a strategy as information only, and the answer is clamped to the bounds).
     IReferencePrice public immutable referencePrice;
 
     /// @notice True when this hook was deployed in CoW mode (address flags 0x2888), false in the routed mode (0x28C0).
