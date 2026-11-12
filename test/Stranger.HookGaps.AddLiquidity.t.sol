@@ -335,14 +335,14 @@ abstract contract StrangerHookGapsLiquidityTests is StrangerHookGapsBase {
     }
 }
 
-/// @dev The routed hook (0x28C0).
+/// @dev The routed hook (0x28C8).
 contract StrangerHookGapsLiquidityRoutedTest is StrangerHookGapsLiquidityTests {
     function _cow() internal pure override returns (bool) {
         return false;
     }
 }
 
-/// @dev The CoW hook (0x2888).
+/// @dev The CoW hook (0x28C8).
 contract StrangerHookGapsLiquidityCowTest is StrangerHookGapsLiquidityTests {
     function _cow() internal pure override returns (bool) {
         return true;

@@ -40,7 +40,8 @@ contract CuratorSplitForkTest is Test {
 
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
     uint160 internal constant FLAGS =
-        Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG;
+        Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG
+        | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG;
     address internal constant SAFE_L2 = 0xEdd160fEBBD92E350D4D398fb636302fccd67C7e;
     address internal constant SAFE_FACTORY = 0x14F2982D601c9458F93bd70B218933A6f8165e7b;
     address internal constant SAFE_HANDLER = 0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4;
@@ -73,7 +74,7 @@ contract CuratorSplitForkTest is Test {
         manager = IPoolManager(AddressConstants.getPoolManagerAddress(block.chainid));
 
         ChainlinkReferencePrice price = _price(list);
-        bytes memory args = abi.encode(manager, price, false);
+        bytes memory args = abi.encode(manager, price);
         (address predicted, bytes32 salt) =
             HookMiner.find(CREATE2_DEPLOYER, FLAGS, type(Access0x1V4Hook).creationCode, args);
         (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Access0x1V4Hook).creationCode, args));

@@ -75,21 +75,20 @@ contract ReentrantOwner {
     }
 }
 
-/// @notice Access0x1V4Hook in CoW mode (0x2888) end to end on the official PoolManager: the permissions, a swap that
+/// @notice Access0x1V4Hook in CoW mode (0x28C8) end to end on the official PoolManager: the permissions, a swap that
 ///         waits, any swap the other way filled from what waits at the pool's own price for half its fee, epochs,
 ///         leaving, native ETH, re-entry, bounded gas, and how all of it sits beside the fund: the hook's claims are
 ///         always the fund's idle claims plus what the orders hold, an LP exit takes none of the orders' money, matched
-///         flow pays the fund's LPs, and a re-centre and a match share one swap. The routed mode (0x28C0) ignores wait
+///         flow pays the fund's LPs, and a re-centre and a match share one swap. The routed mode (0x28C8) ignores wait
 ///         data. These are Workshop 10's waiting-hook tests (uniswap-uhi11 test/W10CoWWait.t.sol), carried over to the
 ///         one hook.
 contract Access0x1V4HookCoWTest is HookTestBase {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
-    /// @dev beforeInitialize | beforeAddLiquidity | beforeSwap | beforeSwapReturnDelta.
-    uint160 internal constant FLAGS = 0x2888;
-    uint160 internal constant ROUTED = 0x28C0;
-    /// @dev The three callbacks both modes declare: beforeInitialize, beforeAddLiquidity, beforeSwap.
+    /// @dev The one address: beforeInitialize | beforeAddLiquidity | beforeSwap | afterSwap | beforeSwapReturnDelta.
+    uint160 internal constant FLAGS = 0x28C8;
+    /// @dev The three callbacks every build declares: beforeInitialize, beforeAddLiquidity, beforeSwap.
     uint160 internal constant SHARED = 0x2880;
     uint256 internal constant Q96 = 0x1000000000000000000000000;
     uint24 internal constant HALF_FEE = FEE / 2;
@@ -117,7 +116,7 @@ contract Access0x1V4HookCoWTest is HookTestBase {
         _deployV4();
         ref = new MockReference();
         address where = _flagAddress(FLAGS | (uint160(2) << 20));
-        _place(_initcode(true), where);
+        _place(_initcode(), where);
         hook = Access0x1V4Hook(payable(where));
         lens = new Access0x1V4Lens();
         strategy = new VolatilityStrategy(600, 2);
@@ -150,8 +149,8 @@ contract Access0x1V4HookCoWTest is HookTestBase {
 
     // ── helpers: the fund ────────────────────────────────────────────────────────────────────
 
-    function _initcode(bool cow) internal view returns (bytes memory) {
-        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, cow));
+    function _initcode() internal view returns (bytes memory) {
+        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
     }
 
     function _rules() internal view returns (Access0x1V4Hook.Rules memory r) {
@@ -184,7 +183,7 @@ contract Access0x1V4HookCoWTest is HookTestBase {
     /// @notice Opens `k` on the hook at the reference price and puts the fund's liquidity in it.
     function _openAndFill(PoolKey memory k, uint256 value) internal {
         vm.prank(curator);
-        hook.openPool(k, _rules(), _bounds());
+        hook.openPoolCow(k, _rules(), _bounds());
         vm.prank(lp);
         hook.deposit{value: value}(k, LIQ, type(uint256).max, type(uint256).max);
         pools.push(k);
@@ -401,32 +400,32 @@ contract Access0x1V4HookCoWTest is HookTestBase {
     // ── 1. permissions <-> address: the first test of every hook ─────────────────────────────
 
     function test_Address_MatchesDeclaredPermissions() public view {
-        assertEq(FLAGS, SHARED | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG, "CoW mode is the shared mask plus returns-delta");
-        assertEq(ROUTED, SHARED | Hooks.AFTER_SWAP_FLAG, "the routed mode is the shared mask plus afterSwap");
-        assertEq(uint160(address(hook)) & Hooks.ALL_HOOK_MASK, FLAGS, "address does not carry 0x2888");
-        assertEq(_maskOf(hook.getHookPermissions()), FLAGS, "the CoW build declares something other than 0x2888");
-        assertTrue(lens.cow(hook), "the lens does not see CoW mode");
+        assertEq(
+            FLAGS,
+            SHARED | Hooks.AFTER_SWAP_FLAG | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG,
+            "the one mask is the shared mask plus afterSwap plus returns-delta"
+        );
+        assertEq(uint160(address(hook)) & Hooks.ALL_HOOK_MASK, FLAGS, "address does not carry 0x28C8");
+        assertEq(_maskOf(hook.getHookPermissions()), FLAGS, "the hook declares something other than 0x28C8");
+        assertTrue(lens.cow(hook, id), "the lens does not see the pool's CoW mode");
     }
 
-    /// @dev Sabotage of the test above, both ways: a CoW build at any mask but 0x2888, and a routed build at 0x2888,
-    ///      never deploy; each refusal is the address check.
-    function test_RevertWhen_AModeIsPlacedAtTheOtherModesAddress_OrAnyOtherMask() public {
-        uint160[5] memory wrong = [
-            ROUTED,
+    /// @dev Sabotage of the test above: the hook at any mask but 0x28C8, the two masks of the earlier two-address build
+    ///      (0x28C0 routed, 0x2888 CoW) included, never deploys; each refusal is the address check.
+    function test_RevertWhen_TheHookIsPlacedAtAnyOtherMask() public {
+        uint160[6] memory wrong = [
+            uint160(0x28C0),
+            uint160(0x2888),
             FLAGS & ~Hooks.BEFORE_SWAP_FLAG,
             FLAGS | Hooks.AFTER_SWAP_FLAG,
             FLAGS | Hooks.AFTER_SWAP_RETURNS_DELTA_FLAG,
             FLAGS & ~Hooks.BEFORE_INITIALIZE_FLAG
         ];
         for (uint256 i = 0; i < wrong.length; i++) {
-            (bool ok, bytes memory ret) = _tryPlace(_initcode(true), _flagAddress(wrong[i] | (uint160(0x90 + i) << 20)));
-            assertFalse(ok, "a CoW build deployed at a wrong mask");
+            (bool ok, bytes memory ret) = _tryPlace(_initcode(), _flagAddress(wrong[i] | (uint160(0x90 + i) << 20)));
+            assertFalse(ok, "the hook deployed at a wrong mask");
             assertEq(bytes4(ret), Hooks.HookAddressNotValid.selector, "refused, but not for the address");
         }
-        (bool okRouted, bytes memory retRouted) =
-            _tryPlace(_initcode(false), _flagAddress(FLAGS | (uint160(0x9f) << 20)));
-        assertFalse(okRouted, "a routed build deployed at the CoW address");
-        assertEq(bytes4(retRouted), Hooks.HookAddressNotValid.selector, "refused, but not for the address");
     }
 
     /// @notice The library dispatches the hook's order() by its selector: the two must be the same four bytes.
@@ -1176,42 +1175,34 @@ contract Access0x1V4HookCoWTest is HookTestBase {
         _assertBooks(_ticks(0), _none());
     }
 
-    /// @notice The routed mode (0x28C0) never runs the CoW library: a 96-byte wait is an ordinary swap, it gets the
-    ///         pool's price, no order is recorded, and order() finds nothing.
-    function test_RoutedMode_IgnoresAWait_AndHasNoOrders() public {
-        address where = _flagAddress(ROUTED | (uint160(3) << 20));
-        _place(_initcode(false), where);
-        Access0x1V4Hook routed = Access0x1V4Hook(payable(where));
-        assertFalse(lens.cow(routed), "the routed build says CoW");
-        assertEq(_maskOf(routed.getHookPermissions()), ROUTED, "the routed build declares something other than 0x28C0");
-
-        vm.startPrank(lp);
-        MockERC20(Currency.unwrap(currency0)).approve(where, type(uint256).max);
-        MockERC20(Currency.unwrap(currency1)).approve(where, type(uint256).max);
-        vm.stopPrank();
+    /// @notice A routed pool on the same hook never runs the CoW library: a 96-byte wait is an ordinary swap, it gets
+    ///         the pool's price, no order is recorded, and order() finds nothing. It never returns a delta.
+    function test_RoutedPool_IgnoresAWait_AndHasNoOrders() public {
         PoolKey memory k = PoolKey({
             currency0: currency0,
             currency1: currency1,
-            fee: FEE,
+            fee: FEE + 100,
             tickSpacing: TICK_SPACING,
-            hooks: IHooks(address(routed))
+            hooks: IHooks(address(hook))
         });
         vm.prank(curator);
-        routed.openPool(k, _rules(), _bounds());
+        hook.openPool(k, _rules(), _bounds());
         vm.prank(lp);
-        routed.deposit(k, LIQ, type(uint256).max, type(uint256).max);
+        hook.deposit(k, LIQ, type(uint256).max, type(uint256).max);
+        assertFalse(lens.cow(hook, k.toId()), "the routed pool says CoW");
+        assertTrue(lens.cow(hook, id), "the CoW pool no longer says CoW");
 
         uint256 snap = vm.snapshotState();
         uint256 plain = _out(_swapAs(alice, k, true, -1e16, ""), true);
         vm.revertToState(snap);
         BalanceDelta d = _swapAs(alice, k, true, -1e16, lens.waitData(alice, 10, 0));
-        assertEq(_out(d, true), plain, "a wait in the routed mode was not an ordinary swap");
-        assertEq(lens.nextOrderId(routed), 1, "the routed mode recorded an order");
-        assertEq(lens.held(routed, currency0), 0, "the routed mode holds something");
+        assertEq(_out(d, true), plain, "a wait on a routed pool was not an ordinary swap");
+        assertEq(lens.nextOrderId(hook), 1, "the routed pool recorded an order");
+        assertEq(lens.held(hook, currency0), 0, "the routed pool holds something");
 
         vm.expectRevert(Access0x1Limits.UnknownCall.selector); // the routed library has no CoW order call
         vm.prank(alice);
-        IAccess0x1Book(address(routed)).order(k, 1, false);
+        IAccess0x1Book(address(hook)).order(k, 1, false);
     }
 
     // ── 9. fuzz ──────────────────────────────────────────────────────────────────────────────

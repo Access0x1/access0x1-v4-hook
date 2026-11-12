@@ -13,7 +13,7 @@
 #                                               deployments/split.example.json):
 #                                                1. the kit deployed by 00_DeployHook from <sender> (impersonated),
 #                                                   curator splits included, and the Safe opening the ETH/USDC pool
-#                                                   through the routed hook's split (SafeCurator rehearseOpen)
+#                                                   through the hook's split (SafeCurator rehearseOpen, a routed pool)
 #                                                2. the Treasury Safe (impersonated) seeds a real deposit through the
 #                                                   hook's ordinary public deposit, config.toml's seed_amount0/1 as budget
 #                                                3. a real v3 position's owner (impersonated) moves it in by
@@ -238,21 +238,21 @@ rehearse() {
   echo "== 1. the kit, deployed from $SENDER (impersonated), and the pool opened by the Safe through its split"
   eth_at_least "$SENDER" 1000000000000000000
   eth_at_least "$TRADER" 10000000000000000000 # it also runs the read-only steps, which forge prices as a call
-  local pr pc
-  pr=$(cfg address curator "$W/config.toml"); pc=$(cfg address curator_cow "$W/config.toml")
+  local pr
+  pr=$(cfg address curator "$W/config.toml")
   local pred; pred=$(cd "$W" && forge script script/00_DeployHook.s.sol --sig 'predict()' --rpc-url "$FORK" --sender "$SENDER" 2>&1) || { echo "$pred" | tail -15; different "predict failed"; }
-  local nr nc; nr=$(awk '$1 == "split" && $2 == "(routed)" {print $3}' <<<"$pred"); nc=$(awk '$1 == "split" && $2 == "(CoW)" {print $3}' <<<"$pred")
-  if [ "$(sum "$nr")" != "$(sum "$pr")" ] || [ "$(sum "$nc")" != "$(sum "$pc")" ]; then
-    echo "  the sender's nonce moved since config.toml's prediction: the copy's curator and curator_cow are set to $nr and $nc (config.toml itself is unchanged)"
-    sed -i.bak -e "s/$pr/$nr/" -e "s/$pc/$nc/" "$W/config.toml" && rm -f "$W/config.toml.bak"
+  local nr; nr=$(awk '$1 == "split" {print $2}' <<<"$pred")
+  if [ "$(sum "$nr")" != "$(sum "$pr")" ]; then
+    echo "  the sender's nonce moved since config.toml's prediction: the copy's curator is set to $nr (config.toml itself is unchanged)"
+    sed -i.bak -e "s/$pr/$nr/" "$W/config.toml" && rm -f "$W/config.toml.bak"
   else
-    echo "  config.toml's curator and curator_cow are the splits this deploy creates ($pr, $pc)"
+    echo "  config.toml's curator is the split this deploy creates ($pr)"
   fi
   some "the deploy" 'hook \(|lens  |price  |owner  |split pays' "$SENDER" 00_DeployHook.s.sol
   REC=$W/deployments/anvil-$CHAIN.json
   [ -f "$REC" ] || different "the deploy wrote no record"
   HOOK=$(jq -r '.hook' "$REC") LENS=$(jq -r '.lens' "$REC") SPLIT=$(jq -r '.split' "$REC")
-  echo "  the routed hook $HOOK, its curator split $SPLIT (owner $(cast call "$SPLIT" 'owner()(address)' --rpc-url "$FORK"))"
+  echo "  the hook $HOOK, its curator split $SPLIT (owner $(cast call "$SPLIT" 'owner()(address)' --rpc-url "$FORK"))"
   some "the Safe's open" 'opened pool|curator  |split pays|owners approved|safe nonce' "$SENDER" SafeCurator.s.sol --sig 'rehearseOpen(bool)' false
   POOL_ID=$(cast keccak "$(cast abi-encode 'f(address,address,uint24,int24,address)' "$(jq -r '.token0' "$REC")" "$(jq -r '.token1' "$REC")" "$(jq -r '.fee' "$REC")" "$(jq -r '.tickSpacing' "$REC")" "$HOOK")")
   echo "  pool $POOL_ID, its curator $(cast call "$LENS" 'rules(address,bytes32)((address,address,bytes32,uint24,uint16,uint32,uint128,uint128,address))' "$HOOK" "$POOL_ID" --rpc-url "$FORK" | tr -d '(' | cut -d, -f1) (the split)"

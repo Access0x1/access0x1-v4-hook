@@ -71,29 +71,26 @@ plain_anvil() {
   step 03_Swap.s.sol
   step 03_Swap.s.sol --sig 'swap(bool)' false
   step 04_Withdraw.s.sol --sig 'sell(uint256)' 10000
-  # A limit order on the routed hook: placed, crossed by a plain swap, taken; then a second one placed and cancelled.
+  # A limit order on the routed pool: placed, crossed by a plain swap, taken; then a second one placed and cancelled.
   step 07_Limit.s.sol --sig 'place()'
   step 07_Limit.s.sol --sig 'cross()'
   step 07_Limit.s.sol --sig 'take()'
   step 07_Limit.s.sol --sig 'place()'
   step 07_Limit.s.sol --sig 'cancel()'
   [ ! -e deployments/anvil-31337-limit.json ] || { echo "FAIL: the limit order's record is still there" >&2; exit 1; }
-  # The same pair on the CoW hook: 01 records it, and 02 to 04 follow the record.
+  # The same pair as a CoW pool on the same hook (its own fee): 01 records it, and 02 to 04 follow the record.
   step 01_OpenPoolAndDeposit.s.sol --sig 'open(bool)' true
   step 02_Deposit.s.sol
   step 03_Swap.s.sol
   step 03_Swap.s.sol --sig 'swap(bool)' false
   step 04_Withdraw.s.sol --sig 'sell(uint256)' 10000
   # Read back from the chain, not from the scripts' own logs.
-  local hook cow pm
+  local hook pm
   hook="$(sed -n 's/.*"hook": *"\(0x[0-9a-fA-F]\{40\}\)".*/\1/p' deployments/anvil-31337.json)"
-  cow="$(sed -n 's/.*"cowHook": *"\(0x[0-9a-fA-F]\{40\}\)".*/\1/p' deployments/anvil-31337.json)"
   pm="$(sed -n 's/.*"poolManager": *"\(0x[0-9a-fA-F]\{40\}\)".*/\1/p' deployments/anvil-31337.json)"
-  [ "$(printf '%x' $(( 0x${hook: -4} & 0x3fff )))" = 28c0 ] || { echo "FAIL: $hook does not carry 0x28C0" >&2; exit 1; }
-  [ "$(printf '%x' $(( 0x${cow: -4} & 0x3fff )))" = 2888 ] || { echo "FAIL: $cow does not carry 0x2888" >&2; exit 1; }
+  [ "$(printf '%x' $(( 0x${hook: -4} & 0x3fff )))" = 28c8 ] || { echo "FAIL: $hook does not carry 0x28C8" >&2; exit 1; }
   [ "$(cast call "$hook" 'poolManager()(address)' --rpc-url "$RPC")" = "$pm" ] || { echo "FAIL: hook bound elsewhere" >&2; exit 1; }
-  [ "$(cast call "$cow" 'poolManager()(address)' --rpc-url "$RPC")" = "$pm" ] || { echo "FAIL: CoW hook bound elsewhere" >&2; exit 1; }
-  echo "PASS: hook $hook carries 0x28C0, CoW hook $cow carries 0x2888, both bound to PoolManager $pm"
+  echo "PASS: the one hook $hook carries 0x28C8 and is bound to PoolManager $pm; a routed and a CoW pool lived on it"
 }
 
 demo() {

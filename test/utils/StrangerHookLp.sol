@@ -169,14 +169,14 @@ contract StrangerHookLpToken is MockERC20 {
 }
 
 /// @notice What every liquidity-provider test starts from: the official PoolManager, one hook in the mode the
-///         subclass names (routed 0x28C0 or CoW 0x2888), a lens, three pools on one pair (two ERC-20 pools with
+///         subclass names (routed 0x28C8 or CoW 0x28C8), a lens, three pools on one pair (two ERC-20 pools with
 ///         different curators and fees, one native-ETH pool), and funded strangers and holders.
 abstract contract StrangerHookLpBase is HookTestBase {
     using PoolIdLibrary for PoolKey;
     using CurrencyLibrary for Currency;
 
-    uint160 internal constant ROUTED_FLAGS = 0x28C0;
-    uint160 internal constant COW_FLAGS = 0x2888;
+    /// @dev The one address both modes share.
+    uint160 internal constant FLAGS = 0x28C8;
     uint256 internal constant SHARES = 1e21;
     uint256 internal constant FUNDS = 1e30;
     address internal constant DEAD = address(0xdead);
@@ -204,9 +204,8 @@ abstract contract StrangerHookLpBase is HookTestBase {
     function setUp() public virtual {
         _deployV4();
         ref = new MockReference();
-        bool cow = _cow();
-        address where = _flagAddress((cow ? COW_FLAGS : ROUTED_FLAGS) | (uint160(3) << 20));
-        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, cow)), where);
+        address where = _flagAddress(FLAGS | (uint160(3) << 20));
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)), where);
         hook = Access0x1V4Hook(payable(where));
         lens = new Access0x1V4Lens();
         strategy = new VolatilityStrategy(600, 2);
@@ -250,7 +249,8 @@ abstract contract StrangerHookLpBase is HookTestBase {
 
     function _open(PoolKey memory k, address who) internal {
         vm.prank(who);
-        hook.openPool(k, _rules(who), _bounds());
+        if (_cow()) hook.openPoolCow(k, _rules(who), _bounds());
+        else hook.openPool(k, _rules(who), _bounds());
     }
 
     function _t0() internal view returns (MockERC20) {

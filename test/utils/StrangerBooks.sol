@@ -188,8 +188,8 @@ abstract contract StrangerBooksRoutedBase is HookTestBase {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
-    uint160 internal constant ROUTED = 0x28C0;
-    uint160 internal constant COW = 0x2888;
+    uint160 internal constant ROUTED = 0x28C8;
+    uint160 internal constant COW = 0x28C8;
     int24 internal constant S = TICK_SPACING;
     uint256 internal constant Q96 = 0x1000000000000000000000000;
     uint256 internal constant LIQ = 100e18;
@@ -220,7 +220,7 @@ abstract contract StrangerBooksRoutedBase is HookTestBase {
         _deployV4();
         ref = new MockReference();
         address where = _flagAddress(ROUTED | (uint160(4) << 20));
-        _place(_initcode(false), where);
+        _place(_initcode(), where);
         hook = Access0x1V4Hook(payable(where));
         book = IAccess0x1Book(where);
         lens = new Access0x1V4Lens();
@@ -243,8 +243,8 @@ abstract contract StrangerBooksRoutedBase is HookTestBase {
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
-    function _initcode(bool cow) internal view returns (bytes memory) {
-        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, cow));
+    function _initcode() internal view returns (bytes memory) {
+        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
     }
 
     function _rules() internal view returns (Access0x1V4Hook.Rules memory r) {
@@ -393,7 +393,7 @@ abstract contract StrangerBooksCowBase is HookTestBase {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
-    uint160 internal constant FLAGS = 0x2888;
+    uint160 internal constant FLAGS = 0x28C8;
     uint256 internal constant Q96 = 0x1000000000000000000000000;
     uint24 internal constant HALF_FEE = FEE / 2;
     uint256 internal constant LIQ = 100e18;
@@ -420,7 +420,7 @@ abstract contract StrangerBooksCowBase is HookTestBase {
         _deployV4();
         ref = new MockReference();
         address where = _flagAddress(FLAGS | (uint160(2) << 20));
-        _place(_initcode(true), where);
+        _place(_initcode(), where);
         hook = Access0x1V4Hook(payable(where));
         lens = new Access0x1V4Lens();
         strategy = new VolatilityStrategy(600, 2);
@@ -452,8 +452,8 @@ abstract contract StrangerBooksCowBase is HookTestBase {
         }
     }
 
-    function _initcode(bool cow) internal view returns (bytes memory) {
-        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, cow));
+    function _initcode() internal view returns (bytes memory) {
+        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
     }
 
     function _rules() internal view returns (Access0x1V4Hook.Rules memory r) {
@@ -475,7 +475,7 @@ abstract contract StrangerBooksCowBase is HookTestBase {
 
     function _openAndFill(PoolKey memory k, uint256 value) internal {
         vm.prank(curator);
-        hook.openPool(k, _rules(), _bounds());
+        hook.openPoolCow(k, _rules(), _bounds());
         vm.prank(lp);
         hook.deposit{value: value}(k, LIQ, type(uint256).max, type(uint256).max);
         pools.push(k);

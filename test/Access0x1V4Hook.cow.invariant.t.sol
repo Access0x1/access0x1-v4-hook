@@ -213,7 +213,7 @@ contract CoWPoolHandler is PoolHandler {
     }
 }
 
-/// @notice Every property of the fund, again on the CoW mode (0x2888), now with orders waiting, matched, taken back
+/// @notice Every property of the fund, again on the CoW mode (0x28C8), now with orders waiting, matched, taken back
 ///         and closed in between; plus what CoW mode itself promises: the hook's claims are the fund's idle claims
 ///         plus what the orders hold, what they hold always covers what they are owed, every fill honours its limit,
 ///         every owner is paid exactly what is owed and can always leave, and no LP exit takes any of it.

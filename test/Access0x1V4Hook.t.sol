@@ -121,7 +121,7 @@ contract Access0x1V4HookTest is HookTestBase {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
-    uint160 internal constant FLAGS = 0x28C0;
+    uint160 internal constant FLAGS = 0x28C8;
     uint256 internal constant SHARES = 1e18;
     uint256 internal constant FUNDS = 1e30;
 
@@ -156,7 +156,7 @@ contract Access0x1V4HookTest is HookTestBase {
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
     function _initcode() internal view returns (bytes memory) {
-        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, false));
+        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
     }
 
     function _key(uint24 fee) internal view returns (PoolKey memory) {
@@ -274,7 +274,7 @@ contract Access0x1V4HookTest is HookTestBase {
         assertEq(
             FLAGS,
             Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG
-                | Hooks.AFTER_SWAP_FLAG
+                | Hooks.AFTER_SWAP_FLAG | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG
         );
         assertEq(uint160(address(hook)) & Hooks.ALL_HOOK_MASK, FLAGS, "address bits");
         assertEq(_maskOf(hook.getHookPermissions()), FLAGS, "declared mask");
@@ -286,9 +286,9 @@ contract Access0x1V4HookTest is HookTestBase {
             FLAGS & ~Hooks.BEFORE_SWAP_FLAG,
             FLAGS & ~Hooks.BEFORE_ADD_LIQUIDITY_FLAG,
             FLAGS & ~Hooks.BEFORE_INITIALIZE_FLAG,
-            FLAGS & ~Hooks.AFTER_SWAP_FLAG, // 0x2880, the routed address before limit orders: afterSwap would never run
+            FLAGS & ~Hooks.AFTER_SWAP_FLAG, // 0x2888, the earlier CoW address: no afterSwap, no limit order would ever fill
             FLAGS | Hooks.AFTER_SWAP_RETURNS_DELTA_FLAG, // a delta the hook never returns
-            FLAGS | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG,
+            FLAGS & ~Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG, // 0x28C0, the earlier routed address: no waiting order would ever match
             0x2848 // after-swap moved to before-swap-returns-delta: the CoW mask with the wrong bit
         ];
         for (uint256 i; i < wrong.length; i++) {
@@ -303,10 +303,11 @@ contract Access0x1V4HookTest is HookTestBase {
     function test_noRemoveOrAfterAddCallbacks() public view {
         Hooks.Permissions memory p = hook.getHookPermissions();
         assertFalse(p.beforeRemoveLiquidity || p.afterRemoveLiquidity || p.afterAddLiquidity, "Arrakis refuses these");
-        assertFalse(p.beforeSwapReturnDelta || p.afterSwapReturnDelta, "no return delta");
+        assertFalse(p.afterSwapReturnDelta, "no return delta from afterSwap");
+        assertTrue(p.beforeSwapReturnDelta, "CoW pools return a delta from beforeSwap; routed pools never do"); 
         assertFalse(p.afterAddLiquidityReturnDelta || p.afterRemoveLiquidityReturnDelta, "no return delta");
         assertFalse(p.afterInitialize || p.beforeDonate || p.afterDonate);
-        assertTrue(p.afterSwap, "the routed mode fills its limit orders in afterSwap");
+        assertTrue(p.afterSwap, "routed pools fill their limit orders in afterSwap");
     }
 
     /// @notice The six undeclared callbacks answer nothing: the hook has no function for them, its fallback hands them
@@ -601,7 +602,7 @@ contract Access0x1V4HookTest is HookTestBase {
 
     function test_hookNeedsAPriceSource() public {
         vm.expectRevert(Access0x1V4Hook.NoPrice.selector);
-        new Access0x1V4Hook(manager, IReferencePrice(address(0)), false);
+        new Access0x1V4Hook(manager, IReferencePrice(address(0)));
     }
 
     /// @notice A pool opens at Chainlink's price, never at one the curator picks.

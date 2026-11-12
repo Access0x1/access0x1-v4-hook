@@ -220,7 +220,7 @@ abstract contract StrangerHookCuratorBase is HookTestBase {
     using StateLibrary for IPoolManager;
     using CurrencyLibrary for Currency;
 
-    uint160 internal constant FLAGS = 0x28C0;
+    uint160 internal constant FLAGS = 0x28C8;
     uint256 internal constant FUNDS = 1e30;
 
     Access0x1V4Hook internal hook;
@@ -255,7 +255,7 @@ abstract contract StrangerHookCuratorBase is HookTestBase {
     /// @dev A routed hook over the same PoolManager and price source, placed at its own flag address.
     function _deployHook(uint160 n) internal returns (Access0x1V4Hook h) {
         address where = _flagAddress(FLAGS | (n << 20));
-        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, false)), where);
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)), where);
         h = Access0x1V4Hook(payable(where));
     }
 
@@ -286,9 +286,21 @@ abstract contract StrangerHookCuratorBase is HookTestBase {
         b.maxAge = 1 hours;
     }
 
-    function _open(PoolKey memory k, Access0x1V4Hook.Rules memory r, Access0x1Compass.Bounds memory b) internal {
+    /// @dev The mode the pools of this fixture run in: routed unless a subclass says CoW. One hook address serves both.
+    function _poolsAreCow() internal view virtual returns (bool) {
+        return false;
+    }
+
+    function _openIn(Access0x1V4Hook h, PoolKey memory k, Access0x1V4Hook.Rules memory r, Access0x1Compass.Bounds memory b)
+        internal
+    {
         vm.prank(r.curator);
-        hook.openPool(k, r, b);
+        if (_poolsAreCow()) h.openPoolCow(k, r, b);
+        else h.openPool(k, r, b);
+    }
+
+    function _open(PoolKey memory k, Access0x1V4Hook.Rules memory r, Access0x1Compass.Bounds memory b) internal {
+        _openIn(hook, k, r, b);
     }
 
     function _tok(Currency c) internal pure returns (MockERC20) {

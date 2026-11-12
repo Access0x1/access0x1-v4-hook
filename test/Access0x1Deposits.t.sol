@@ -30,7 +30,7 @@ import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 contract Access0x1DepositsTest is HookTestBase, DeployPermit2, PermitSignature {
     using PoolIdLibrary for PoolKey;
 
-    uint160 internal constant FLAGS = 0x28C0;
+    uint160 internal constant FLAGS = 0x28C8;
     uint256 internal constant WIDE = 1e24;
 
     Access0x1V4Hook internal hook;
@@ -61,7 +61,7 @@ contract Access0x1DepositsTest is HookTestBase, DeployPermit2, PermitSignature {
         curator = makeAddr("curator");
         (alice, aliceKey) = makeAddrAndKey("alice");
         ref = new MockReference();
-        bytes memory initcode = abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, false));
+        bytes memory initcode = abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
         _place(initcode, _flagAddress(FLAGS | (uint160(1) << 20)));
         hook = Access0x1V4Hook(payable(_flagAddress(FLAGS | (uint160(1) << 20))));
         lens = new Access0x1V4Lens();

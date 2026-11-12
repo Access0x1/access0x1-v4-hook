@@ -25,7 +25,7 @@ import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 contract Access0x1MigrateTest is HookTestBase {
     using PoolIdLibrary for PoolKey;
 
-    uint160 internal constant FLAGS = 0x28C0;
+    uint160 internal constant FLAGS = 0x28C8;
 
     Access0x1V4Hook internal hook;
     Access0x1V4Lens internal lens;
@@ -46,7 +46,7 @@ contract Access0x1MigrateTest is HookTestBase {
         _deployV4();
         curator = makeAddr("curator");
         ref = new MockReference();
-        bytes memory initcode = abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, false));
+        bytes memory initcode = abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
         _place(initcode, _flagAddress(FLAGS | (uint160(1) << 20)));
         hook = Access0x1V4Hook(payable(_flagAddress(FLAGS | (uint160(1) << 20))));
         lens = new Access0x1V4Lens();

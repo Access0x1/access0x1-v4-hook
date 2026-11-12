@@ -42,6 +42,7 @@ abstract contract BaseScript is Script, Config {
     struct Kit {
         // the pool's key
         uint24 fee; // pool_fee: the static LP fee in millionths (3000 = 0.30%)
+        uint24 feeCow; // pool_fee_cow: the same for a CoW pool; it differs from pool_fee, so a pair's two pools are two keys
         int24 tickSpacing; // pool_tick_spacing
         // the pool's rules (Access0x1V4Hook.Rules), fixed for the pool's life when it opens
         uint24 minMove; // pool_min_move
@@ -101,12 +102,9 @@ abstract contract BaseScript is Script, Config {
         address token1;
         address registry; // the strategy registry (0 in a record written before registries were deployed)
         address owner; // who owns the price source and holds the registry
-        address cowHook; // the hook in CoW mode, 0x2888 (0 in a record written before CoW mode); `hook` is the routed one
-        address poolHook; // the hook the recorded pair was opened on (01 sets it): `hook` in a record written before
         uint24 fee; // the recorded pool's LP fee and tick spacing: config.toml's when the pool was opened (01 or the
         int24 tickSpacing; // Safe's open), so a later change of config.toml never points the scripts at another pool
-        address split; // the curator split of the routed hook's pools (0 where config.toml names no split_file)
-        address cowSplit; // the curator split of the CoW hook's pools (0 where config.toml names no split_file)
+        address split; // the curator split of the hook's pools (0 where config.toml names no split_file)
     }
 
     /// @notice Whether the node is anvil (a local chain or a fork), asked of the node itself.
@@ -139,9 +137,7 @@ abstract contract BaseScript is Script, Config {
         // A record written before registries were deployed (the 1301 deploy of 2026-11-05) has neither key.
         if (vm.keyExistsJson(j, ".registry")) d.registry = vm.parseJsonAddress(j, ".registry");
         if (vm.keyExistsJson(j, ".owner")) d.owner = vm.parseJsonAddress(j, ".owner");
-        // A record written before CoW mode has one hook, the routed one, and its pair was opened on it.
-        if (vm.keyExistsJson(j, ".cowHook")) d.cowHook = vm.parseJsonAddress(j, ".cowHook");
-        d.poolHook = vm.keyExistsJson(j, ".poolHook") ? vm.parseJsonAddress(j, ".poolHook") : d.hook;
+        // A record of the earlier two-hook kit (1301, 2026-11-05) also names a `cowHook`; it is history and read by nothing.
         // A record 00 wrote before any pool opened has neither key; _key then stops with "run 01 first".
         // forge-lint: disable-next-line(unsafe-typecast)
         if (vm.keyExistsJson(j, ".fee")) d.fee = uint24(vm.parseJsonUint(j, ".fee"));
@@ -149,7 +145,6 @@ abstract contract BaseScript is Script, Config {
         if (vm.keyExistsJson(j, ".tickSpacing")) d.tickSpacing = int24(vm.parseJsonInt(j, ".tickSpacing"));
         // A record written before curator splits has neither key: the chain's curator is a Safe or the sender.
         if (vm.keyExistsJson(j, ".split")) d.split = vm.parseJsonAddress(j, ".split");
-        if (vm.keyExistsJson(j, ".cowSplit")) d.cowSplit = vm.parseJsonAddress(j, ".cowSplit");
     }
 
     /// @dev A dry run (no --broadcast) writes nothing: only what was really sent may become a chain's record.
@@ -168,12 +163,9 @@ abstract contract BaseScript is Script, Config {
         vm.serializeAddress(k, "token0", d.token0);
         vm.serializeAddress(k, "registry", d.registry);
         vm.serializeAddress(k, "owner", d.owner);
-        vm.serializeAddress(k, "cowHook", d.cowHook);
-        vm.serializeAddress(k, "poolHook", d.poolHook);
         vm.serializeUint(k, "fee", d.fee);
         vm.serializeInt(k, "tickSpacing", d.tickSpacing);
         vm.serializeAddress(k, "split", d.split);
-        vm.serializeAddress(k, "cowSplit", d.cowSplit);
         string memory j = vm.serializeAddress(k, "token1", d.token1);
         vm.writeJson(j, _recordPath());
     }
@@ -331,6 +323,8 @@ abstract contract BaseScript is Script, Config {
         if (kitRead) return;
         Kit memory k;
         k.fee = uint24(_setting("pool_fee", LPFeeLibrary.MAX_LP_FEE));
+        k.feeCow = uint24(_setting("pool_fee_cow", LPFeeLibrary.MAX_LP_FEE));
+        require(k.feeCow != k.fee, "config.toml: pool_fee_cow must differ from pool_fee (the fee is part of a pool's key)");
         // forge-lint: disable-next-line(unsafe-typecast)
         k.tickSpacing = int24(uint24(_setting("pool_tick_spacing", uint24(TickMath.MAX_TICK_SPACING))));
         k.minMove = uint24(_setting("pool_min_move", type(uint24).max));
@@ -459,10 +453,11 @@ abstract contract BaseScript is Script, Config {
 
     // ── the kit's pool: its key, its rules, its bounds, its pair ─────────────────────────────
 
-    /// @notice The pool a script opens on this chain: config.toml's fee and spacing, written into the record.
-    function _useKitPool(Deployment memory d) internal view {
+    /// @notice The pool a script opens on this chain: config.toml's fee (pool_fee_cow for a CoW pool) and spacing, written
+    ///         into the record.
+    function _useKitPool(Deployment memory d, bool cow) internal view {
         Kit memory k = _kit();
-        d.fee = k.fee;
+        d.fee = cow ? k.feeCow : k.fee;
         d.tickSpacing = k.tickSpacing;
     }
 
@@ -506,13 +501,11 @@ abstract contract BaseScript is Script, Config {
         b.maxAge = uint24(maxAge);
     }
 
-    /// @notice The curator of this chain's pools on the routed hook (cow false) or the CoW hook (cow true): config.toml's
-    ///         `curator_cow` for the CoW hook where it is set, else `curator` (a Safe, or on Unichain mainnet the curator
-    ///         split 00_DeployHook creates for that hook), or none (0), when the sender of 01 opens and curates the pool
-    ///         itself (the testnets). A split serves one hook, so a chain with a split names one per hook.
-    function _chainCurator(bool cow) internal returns (address c) {
-        if (cow) c = _chainAddress("curator_cow");
-        if (c == address(0)) c = _chainAddress("curator");
+    /// @notice The curator of this chain's pools: config.toml's `curator` (a Safe, or on Unichain mainnet the curator
+    ///         split 00_DeployHook creates for the hook), or none (0), when the sender of 01 opens and curates the pool
+    ///         itself (the testnets).
+    function _chainCurator() internal returns (address c) {
+        c = _chainAddress("curator");
     }
 
     // ── the curator split's private file ─────────────────────────────────────────────────────
@@ -711,7 +704,7 @@ abstract contract BaseScript is Script, Config {
             currency1: Currency.wrap(d.token1),
             fee: d.fee,
             tickSpacing: d.tickSpacing,
-            hooks: IHooks(d.poolHook)
+            hooks: IHooks(d.hook)
         });
     }
 
@@ -724,7 +717,7 @@ abstract contract BaseScript is Script, Config {
         view
         returns (uint256 shares)
     {
-        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.poolHook));
+        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.hook));
         Access0x1V4Lens lens = Access0x1V4Lens(d.lens);
         PoolId id = key.toId();
         Access0x1V4Hook.State memory s = lens.state(hook, id);

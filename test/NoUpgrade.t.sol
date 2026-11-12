@@ -20,7 +20,7 @@ import {ProviderPoints} from "src/examples/ProviderPoints.sol";
 ///         - no contract of the kit is a proxy: the EIP-1967 implementation, admin and beacon slots, the EIP-1822 slot
 ///           and the old zeppelinos slot are all empty;
 ///         - none can run SELFDESTRUCT or CALLCODE;
-///         - only the two hooks DELEGATECALL, and they delegate only to the five libraries whose addresses are constants
+///         - only the hook DELEGATECALLs, and it delegates only to its four libraries (and the Modes library on to two more) whose addresses are constants
 ///           in their own code. Each library's code is exactly its compiled code, and delegates to nothing.
 ///         So the code at every address is that address's code for ever. After the deploy, only two lists can change:
 ///         the price source may add a new token (never change a token's feed), and the registry's listings, each change
@@ -32,10 +32,9 @@ import {ProviderPoints} from "src/examples/ProviderPoints.sol";
 ///      JUMPDEST. So bytes there are data (constants the code copies with CODECOPY), not code. Measured 2026-11-05: the
 ///      CoW library ends in a 32-byte constant holding 0xFF; read as code it would look like a SELFDESTRUCT.
 contract NoUpgradeTest is HookTestBase {
-    uint160 internal constant ROUTED =
-        Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG;
-    uint160 internal constant COW = Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG
-        | Hooks.BEFORE_SWAP_FLAG | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG;
+    /// @dev The one address: beforeInitialize | beforeAddLiquidity | beforeSwap | afterSwap | beforeSwapReturnDelta.
+    uint160 internal constant FLAGS = Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG
+        | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG;
 
     struct Scan {
         uint256 selfdestructs;
@@ -44,32 +43,34 @@ contract NoUpgradeTest is HookTestBase {
         address[] constants; // every 20-byte constant the reachable code pushes
     }
 
-    Access0x1V4Hook internal routed;
-    Access0x1V4Hook internal cowHook;
+    Access0x1V4Hook internal hook;
     MockReference internal ref;
 
     function setUp() public {
         _deployV4();
         ref = new MockReference();
-        _place(_initcode(false), _flagAddress(ROUTED | (uint160(1) << 20)));
-        _place(_initcode(true), _flagAddress(COW | (uint160(2) << 20)));
-        routed = Access0x1V4Hook(payable(_flagAddress(ROUTED | (uint160(1) << 20))));
-        cowHook = Access0x1V4Hook(payable(_flagAddress(COW | (uint160(2) << 20))));
+        _place(_initcode(), _flagAddress(FLAGS | (uint160(1) << 20)));
+        hook = Access0x1V4Hook(payable(_flagAddress(FLAGS | (uint160(1) << 20))));
     }
 
-    function _initcode(bool cow) internal view returns (bytes memory) {
-        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, cow));
+    function _initcode() internal view returns (bytes memory) {
+        return abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref));
     }
 
     // ── the kit ──────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// @notice Every contract of the kit, read from its code: no proxy, nothing that can end or swap its code, and the
-    ///         only delegation is from the hooks into exactly the five libraries, which delegate to nothing.
+    ///         only delegation is from the hook into exactly four libraries, and from the Modes library on into the CoW
+    ///         and Limits libraries; those and the other three delegate to nothing.
     function test_noContractOfTheKitCanBeUpgraded() public {
-        address[] memory routedLibs = _assertNoUpgradePath("routed hook", address(routed), true);
-        address[] memory cowLibs = _assertNoUpgradePath("CoW hook", address(cowHook), true);
-        _assertTheFiveLibraries(routedLibs);
-        _assertTheFiveLibraries(cowLibs);
+        address[] memory hookLibs = _assertNoUpgradePath("hook", address(hook), true);
+        string[4] memory direct = [
+            "Access0x1Compass.sol:Access0x1Compass",
+            "Access0x1Intents.sol:Access0x1Intents",
+            "Access0x1Modes.sol:Access0x1Modes",
+            "Access0x1Plugins.sol:Access0x1Plugins"
+        ];
+        _assertTheLibraries(hookLibs, direct, "Access0x1Modes.sol:Access0x1Modes");
 
         _assertNoUpgradePath("lens", address(new Access0x1V4Lens()), false);
         _assertNoUpgradePath("strategy", address(new VolatilityStrategy(600, 2)), false);
@@ -89,39 +90,59 @@ contract NoUpgradeTest is HookTestBase {
             false
         );
         _assertNoUpgradePath("World registry", address(new WorldHumanRegistry(new FakeWorldID(), 1, "x")), false);
-        _assertNoUpgradePath("example plug-in", address(new ProviderPoints(routed)), false);
+        _assertNoUpgradePath("example plug-in", address(new ProviderPoints(hook)), false);
     }
 
-    /// @dev The delegated-to set is exactly the five libraries, each one's code its compiled code (with the address a
-    ///      library writes into its first push at construction, its call guard), and no library delegates further.
-    function _assertTheFiveLibraries(address[] memory libs) internal view {
-        string[5] memory names = [
-            "Access0x1CoW.sol:Access0x1CoW",
-            "Access0x1Compass.sol:Access0x1Compass",
-            "Access0x1Intents.sol:Access0x1Intents",
-            "Access0x1Limits.sol:Access0x1Limits",
-            "Access0x1Plugins.sol:Access0x1Plugins"
-        ];
-        assertEq(libs.length, 5, "a hook delegates to something other than the five libraries");
-        bool[5] memory seen;
+    /// @dev The delegated-to set is exactly `names`, each one's code its compiled code (with the address a library writes
+    ///      into its first push at construction, its call guard). Every library delegates to nothing, except the one named
+    ///      `delegating`: its set is exactly the CoW and Limits libraries, which delegate to nothing.
+    function _assertTheLibraries(address[] memory libs, string[4] memory names, string memory delegating) internal view {
+        assertEq(libs.length, 4, "the hook delegates to something other than its four libraries");
+        bool[4] memory seen;
         for (uint256 i; i < libs.length; i++) {
-            bool matched;
-            for (uint256 k; k < 5; k++) {
-                bytes memory compiled = vm.getDeployedCode(names[k]);
-                // A library's runtime starts with PUSH20 <its own address>, written by its constructor.
-                assertEq(uint8(compiled[0]), 0x73, "a library's code does not start with its call guard");
-                for (uint256 b; b < 20; b++) {
-                    compiled[1 + b] = bytes20(libs[i])[b];
+            uint256 k = _matchLibrary(libs[i], names);
+            assertTrue(k < 4, "the hook delegates to code that is not one of its libraries");
+            assertFalse(seen[k], "two delegate targets carry the same library");
+            seen[k] = true;
+            if (keccak256(bytes(names[k])) == keccak256(bytes(delegating))) {
+                address[] memory below = _assertNoUpgradePath("Modes library", libs[i], true);
+                string[2] memory two = ["Access0x1CoW.sol:Access0x1CoW", "Access0x1Limits.sol:Access0x1Limits"];
+                assertEq(below.length, 2, "the Modes library delegates to something other than the CoW and Limits libraries");
+                bool[2] memory got;
+                for (uint256 m; m < below.length; m++) {
+                    bool ok;
+                    for (uint256 n; n < 2; n++) {
+                        if (_isLibrary(below[m], two[n])) {
+                            assertFalse(got[n], "two targets carry the same library");
+                            got[n] = true;
+                            ok = true;
+                        }
+                    }
+                    assertTrue(ok, "the Modes library delegates to code that is not the CoW or the Limits library");
+                    _assertNoUpgradePath("library below Modes", below[m], false);
                 }
-                if (keccak256(compiled) == keccak256(libs[i].code)) {
-                    assertFalse(seen[k], "two delegate targets carry the same library");
-                    seen[k] = true;
-                    matched = true;
-                }
+            } else {
+                _assertNoUpgradePath("library", libs[i], false);
             }
-            assertTrue(matched, "a hook delegates to code that is not one of its libraries");
-            _assertNoUpgradePath("library", libs[i], false);
         }
+    }
+
+    function _matchLibrary(address lib, string[4] memory names) internal view returns (uint256) {
+        for (uint256 k; k < 4; k++) {
+            if (_isLibrary(lib, names[k])) return k;
+        }
+        return 4;
+    }
+
+    /// @dev Whether `lib`'s code is the compiled code of `name`, with the call guard's address filled in.
+    function _isLibrary(address lib, string memory name) internal view returns (bool) {
+        bytes memory compiled = vm.getDeployedCode(name);
+        // A library's runtime starts with PUSH20 <its own address>, written by its constructor.
+        assertEq(uint8(compiled[0]), 0x73, "a library's code does not start with its call guard");
+        for (uint256 b; b < 20; b++) {
+            compiled[1 + b] = bytes20(lib)[b];
+        }
+        return keccak256(compiled) == keccak256(lib.code);
     }
 
     // ── the instrument, proven to see an upgrade path where there is one ────────────────────────────────────────────

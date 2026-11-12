@@ -23,7 +23,7 @@ import {Access0x1Compass} from "./Access0x1Compass.sol";
 ///      only from their curator. Signed ranges work as for a Safe curator: `isValidSignature` asks the owner (a Safe in
 ///      production, through its own ERC-1271 and SafeMessage) about the very hash the hook asks it, so the owners sign
 ///      exactly what they sign for a pool the Safe curates directly.
-///      How it is bounded: the only calls it makes are to its own hook (openPool, checkpoint, transfer), to the owner's
+///      How it is bounded: the only calls it makes are to its own hook (openPool, openPoolCow, checkpoint, transfer), to the owner's
 ///      ERC-1271 (a staticcall), and an owner-only rescue of an ERC-20 sent here by mistake (never the hook's shares).
 ///      No ETH (no receive, nothing payable), no arbitrary call, no delegatecall, no upgrade, no selfdestruct, and the
 ///      owner cannot be renounced (setSplit and the signature both need one).
@@ -196,6 +196,18 @@ contract CuratorSplit is Ownable2Step, ReentrancyGuardTransient, IERC1271 {
         if (address(key.hooks) != address(hook)) revert WrongHook();
         if (rules.curator != address(this)) revert NotThisCurator();
         return hook.openPool(key, rules, bounds);
+    }
+
+    /// @notice What: the same as `openPool`, for a pool that runs in the hook's CoW mode (the mode is fixed when the pool
+    ///         opens). Owner only.
+    function openPoolCow(
+        PoolKey calldata key,
+        Access0x1V4Hook.Rules calldata rules,
+        Access0x1Compass.Bounds calldata bounds
+    ) external nonReentrant onlyOwner returns (PoolId) {
+        if (address(key.hooks) != address(hook)) revert WrongHook();
+        if (rules.curator != address(this)) revert NotThisCurator();
+        return hook.openPoolCow(key, rules, bounds);
     }
 
     /// @notice ERC-1271: this curator approves `hash` exactly when its owner does. An owner with code (a Safe) is asked

@@ -20,10 +20,10 @@ contract DepositScript is BaseScript {
         require(a0 > 0 && a1 > 0, "hold some of both tokens on this chain first");
         uint256 shares = _sharesFor(d, key, a0, a1);
         vm.startBroadcast();
-        _approve(d.token0, d.poolHook);
-        _approve(d.token1, d.poolHook);
+        _approve(d.token0, d.hook);
+        _approve(d.token1, d.hook);
         (uint256 in0, uint256 in1) =
-            Access0x1V4Hook(payable(d.poolHook)).deposit{value: d.token0 == address(0) ? a0 : 0}(key, shares, a0, a1);
+            Access0x1V4Hook(payable(d.hook)).deposit{value: d.token0 == address(0) ? a0 : 0}(key, shares, a0, a1);
         vm.stopBroadcast();
         console.log("shares        ", shares);
         console.log("paid token0   ", in0);

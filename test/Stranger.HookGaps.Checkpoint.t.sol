@@ -282,21 +282,21 @@ abstract contract StrangerHookGapsCheckpointPokeTests is StrangerHookGapsCheckpo
     }
 }
 
-/// @dev The routed hook (0x28C0).
+/// @dev The routed hook (0x28C8).
 contract StrangerHookGapsCheckpointKeysRoutedTest is StrangerHookGapsCheckpointKeysTests {
     function _cow() internal pure override returns (bool) {
         return false;
     }
 }
 
-/// @dev The CoW hook (0x2888).
+/// @dev The CoW hook (0x28C8).
 contract StrangerHookGapsCheckpointKeysCowTest is StrangerHookGapsCheckpointKeysTests {
     function _cow() internal pure override returns (bool) {
         return true;
     }
 }
 
-/// @dev The routed hook (0x28C0). The one fuzz test here runs 1,000 times: each run is ten checkpoints.
+/// @dev The routed hook (0x28C8). The one fuzz test here runs 1,000 times: each run is ten checkpoints.
 /// forge-config: default.fuzz.runs = 1000
 contract StrangerHookGapsCheckpointPokeRoutedTest is StrangerHookGapsCheckpointPokeTests {
     function _cow() internal pure override returns (bool) {
@@ -304,7 +304,7 @@ contract StrangerHookGapsCheckpointPokeRoutedTest is StrangerHookGapsCheckpointP
     }
 }
 
-/// @dev The CoW hook (0x2888). The one fuzz test here runs 1,000 times: each run is ten checkpoints.
+/// @dev The CoW hook (0x28C8). The one fuzz test here runs 1,000 times: each run is ten checkpoints.
 /// forge-config: default.fuzz.runs = 1000
 contract StrangerHookGapsCheckpointPokeCowTest is StrangerHookGapsCheckpointPokeTests {
     function _cow() internal pure override returns (bool) {

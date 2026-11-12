@@ -62,7 +62,7 @@ contract StrangerHookGapsStrategyRegistry {
     }
 }
 
-/// @notice One fixture for both modes of the hook (routed 0x28C0, CoW 0x2888): a shared price source, the lens, a
+/// @notice One fixture for both modes of the hook (routed 0x28C8, CoW 0x28C8): a shared price source, the lens, a
 ///         strategy, the points plug-in and a recording plug-in, and three honest pools on the one hook (no plug-in,
 ///         the points plug-in, the recording plug-in), each with `alice` and `bob` funded. A second hook of the same
 ///         mode over the same PoolManager can be placed for tests that need a key another hook opened.
@@ -76,13 +76,17 @@ abstract contract StrangerHookGapsBase is StrangerHookCuratorBase {
     PoolId internal idP;
     PoolId internal idS;
 
-    /// @dev true = the CoW hook (0x2888), false = the routed hook (0x28C0).
+    /// @dev true = the CoW hook (0x28C8), false = the routed hook (0x28C8).
     function _cow() internal pure virtual returns (bool);
 
-    /// @dev A hook of this mode over the same PoolManager and price source, placed at its own flag address.
+    function _poolsAreCow() internal view override returns (bool) {
+        return _cow();
+    }
+
+    /// @dev A second hook over the same PoolManager and price source, placed at its own flag address.
     function _deployMode(uint160 n) internal returns (Access0x1V4Hook h) {
-        address where = _flagAddress((_cow() ? uint160(0x2888) : FLAGS) | (n << 20));
-        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, _cow())), where);
+        address where = _flagAddress(FLAGS | (n << 20));
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)), where);
         h = Access0x1V4Hook(payable(where));
     }
 

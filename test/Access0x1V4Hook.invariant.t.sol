@@ -286,8 +286,8 @@ contract PoolHandler is Test {
 }
 
 /// @notice Properties of Access0x1V4Hook that hold after any sequence of deposits, withdrawals, swaps, blocks,
-///         checkpoints and signed ranges. Run here on the routed mode (0x28C0); Access0x1V4HookCoWInvariantTest runs
-///         every one of them again on the CoW mode (0x2888), with orders waiting, matched and leaving in between.
+///         checkpoints and signed ranges. Run here on the routed mode (0x28C8); Access0x1V4HookCoWInvariantTest runs
+///         every one of them again on the CoW mode (0x28C8), with orders waiting, matched and leaving in between.
 contract Access0x1V4HookInvariantTest is HookTestBase {
     using PoolIdLibrary for PoolKey;
 
@@ -309,7 +309,7 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
         uint256 curatorKey;
         (curator, curatorKey) = makeAddrAndKey("curator");
         address where = _flagAddress(_flags() | (uint160(1) << 20));
-        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, _cowMode())), where);
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)), where);
         hook = Access0x1V4Hook(payable(where));
         lens = new Access0x1V4Lens();
         key = PoolKey({
@@ -337,7 +337,8 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
         b.oMax = 300;
         b.maxAge = 1 hours;
         vm.prank(curator);
-        hook.openPool(key, r, b);
+        if (_cowMode()) hook.openPoolCow(key, r, b);
+        else hook.openPool(key, r, b);
 
         actors = [makeAddr("lp1"), makeAddr("lp2"), makeAddr("lp3")];
         handler = _newHandler(curatorKey);
@@ -358,7 +359,7 @@ contract Access0x1V4HookInvariantTest is HookTestBase {
     }
 
     function _flags() internal pure returns (uint160) {
-        return _cowMode() ? 0x2888 : 0x28C0;
+        return 0x28C8;
     }
 
     function _newHandler(uint256 curatorKey) internal virtual returns (PoolHandler) {

@@ -86,7 +86,7 @@ contract ReenteringShares is ERC6909 {
 contract CuratorSplitTest is HookTestBase {
     using PoolIdLibrary for PoolKey;
 
-    uint160 internal constant FLAGS = 0x28C0;
+    uint160 internal constant FLAGS = 0x28C8;
     uint256 internal constant FUNDS = 1e30;
 
     Access0x1V4Hook internal hook;
@@ -110,7 +110,7 @@ contract CuratorSplitTest is HookTestBase {
         (owner, ownerKey) = makeAddrAndKey("split owner");
         ref = new MockReference();
         _place(
-            abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, false)),
+            abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)),
             _flagAddress(FLAGS | (uint160(1) << 20))
         );
         hook = Access0x1V4Hook(payable(_flagAddress(FLAGS | (uint160(1) << 20))));
@@ -453,6 +453,25 @@ contract CuratorSplitTest is HookTestBase {
         vm.prank(owner);
         vm.expectRevert(CuratorSplit.NotThisCurator.selector);
         split.openPool(k, _rules(owner), _bounds());
+    }
+
+    /// @notice The owner opens a CoW pool through the split; anyone else, another hook's key or another curator reverts as
+    ///         for a routed pool. The pool's mode reads CoW afterwards.
+    function test_openPoolCow_OwnerOpensACoWPool_AndTheSameRefusalsHold() public {
+        PoolKey memory k = PoolKey(currency0, currency1, 600, TICK_SPACING, IHooks(address(hook)));
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
+        split.openPoolCow(k, _rules(address(split)), _bounds());
+        vm.prank(owner);
+        vm.expectRevert(CuratorSplit.NotThisCurator.selector);
+        split.openPoolCow(k, _rules(owner), _bounds());
+        PoolKey memory other = PoolKey(currency0, currency1, 600, TICK_SPACING, IHooks(address(0xBEEF)));
+        vm.prank(owner);
+        vm.expectRevert(CuratorSplit.WrongHook.selector);
+        split.openPoolCow(other, _rules(address(split)), _bounds());
+        vm.prank(owner);
+        split.openPoolCow(k, _rules(address(split)), _bounds());
+        assertTrue(lens.cow(hook, k.toId()), "the pool is not a CoW pool");
     }
 
     // ── ERC-1271 ─────────────────────────────────────────────────────────────────────────────

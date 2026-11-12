@@ -349,7 +349,6 @@ contract SeedAndEarnScript is BaseScript {
     function _pool() internal returns (Pool memory p) {
         require(_isAnvil(), "seed-and-earn runs on an anvil fork only");
         p.d = _load();
-        require(p.d.poolHook == p.d.hook, "the record's pool is not on the routed hook");
         require(p.d.split != address(0), "the record names no curator split: deploy with a split_file");
         (string memory a, string memory b) = _pairSymbols();
         require(

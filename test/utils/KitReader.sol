@@ -50,8 +50,8 @@ contract KitReader is BaseScript {
         return _parseSplit(json, exampleJson, deployer);
     }
 
-    function chainCurator(bool cow) external returns (address) {
-        return _chainCurator(cow);
+    function chainCurator() external returns (address) {
+        return _chainCurator();
     }
 
     function splitFile() external returns (string memory) {

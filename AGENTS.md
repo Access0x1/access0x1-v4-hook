@@ -11,10 +11,12 @@ range the hook owns. The range is re-centred on **Chainlink's price only**, insi
 curator may move it with an EIP-712 signed range, inside the same bounds. The curator is paid a performance fee that
 vests and is clawed back, and no setting, strategy, registry or price can stop a withdrawal.
 
-One source deploys in two modes, fixed in the constructor: **routed** (0x28C0), where every swap trades with the pool
-alone and one-tick limit orders wait in the pool as liquidity, filled in `afterSwap` once the price has passed them
-(`Access0x1Limits`), and **CoW** (0x2888), where a swap may wait and later swaps the other way are filled from it
-first, at the pool's own price for half its fee, donated to the range (`Access0x1CoW`). The deploy makes both.
+One hook, one address (0x28C8), two modes, the mode in each pool's settings and fixed when the pool opens (`openPool`
+or `openPoolCow`): a **routed** pool, where every swap trades with the pool alone and one-tick limit orders wait in the
+pool as liquidity, filled in `afterSwap` once the price has passed them (`Access0x1Limits`), never a returned delta;
+and a **CoW** pool, where a swap may wait and later swaps the other way are filled from it first, at the pool's own
+price for half its fee, donated to the range (`Access0x1CoW`). `Access0x1Modes` reads the pool's mode and hands each
+call to its mode's library. The deploy makes the one hook.
 
 ## Rules that must never break
 
@@ -29,13 +31,14 @@ If a change breaks one of these, it is wrong, whatever else it improves.
    `invariant_swapsAndExitsNeverFail` hold after every random call, in both modes, and `invariant_everyOwnerCanLeaveNow`
    holds for every order too, waiting (CoW) or limit (routed). No order may take a tick the fund needs: a bucket holds
    at most an eighth of a tick's most liquidity (`invariant_noBucketHoldsMoreThanItsCap`).
-3. **The address is the permissions.** The low 14 bits of the hook's address are exactly `0x28C0` in the routed mode
-   (beforeInitialize, beforeAddLiquidity, beforeSwap, afterSwap) and `0x2888` in CoW mode (the first three plus
-   beforeSwapReturnDelta), and the hook has exactly those callbacks (afterSwap through the fallback).
-   `test_Address_MatchesDeclaredPermissions` (in both mode suites), `test_RevertWhen_TheRoutedBuildSitsAtAnyOtherMask` and
-   `test_RevertWhen_AModeIsPlacedAtTheOtherModesAddress_OrAnyOtherMask` cover both modes,
-   `test_fork_addressCarriesExactlyThePermissions` checks it on a real chain, and `deploy.sh read` checks both hooks
-   again with `cast call`.
+3. **The address is the permissions.** The low 14 bits of the hook's address are exactly `0x28C8` (beforeInitialize,
+   beforeAddLiquidity, beforeSwap, afterSwap, beforeSwapReturnDelta), and the hook has exactly those callbacks (afterSwap
+   through the fallback). `test_Address_MatchesDeclaredPermissions` (in both mode suites),
+   `test_RevertWhen_TheHookSitsAtAnyOtherMask` (both suites; the earlier masks 0x28C0 and 0x2888 never deploy) cover it,
+   `test_fork_addressCarriesExactlyThePermissions` checks it on a real chain, and `deploy.sh read` checks the hook
+   again with `cast call`. **A routed pool never returns a delta** (`testFuzz_RoutedPool_NeverReturnsADelta`), and a call
+   of the other mode's order functions is refused (`test_RevertWhen_ARoutedOrderCallIsMadeOnACoWPool`,
+   `test_RoutedPool_IgnoresAWait_AndHasNoOrders`).
 4. **Every delta settles.** All PoolManager work happens in `unlockCallback`, which only the PoolManager can call.
    The hook's claims equal the idle amounts it records, and it holds no loose tokens: `invariant` suite.
 5. **The curator stays inside the bounds.** `openPool` fixes the width, the offset from Chainlink and the oldest price
@@ -85,9 +88,9 @@ If a change breaks one of these, it is wrong, whatever else it improves.
 | `test/Access0x1V4Hook.cow.invariant.t.sol` | The same eight invariants again in CoW mode, plus five of its own, with orders waiting, matched, taken back and closed |
 | `test/fork/` | The same life on a real chain, with nothing mocked; the Treasury Safe's own code as a pool's curator on Unichain mainnet; the price read's cold gas on every chain the kit deploys to |
 | `script/00`–`05`, `script/base/` | The v4-template step scripts and what they share |
-| `script/06_CoW.s.sol` | Coincidence of wants live on the CoW hook: a swap waits, a swap the other way with no hook data is filled from it, the order is taken back or closed; each step read back through the lens |
-| `script/07_Limit.s.sol` | A limit order live on the routed hook: an ask placed above the price, a plain swap worked out from the pool's own liquidity that carries the price past it (sent with `run_limit_cross_gas`, since forge sizes gas from what its simulation used and a filling swap needs `FILL_GAS_NEEDED` left at afterSwap), the proceeds taken or the order cancelled; each step read back through the lens |
-| `script/pool-life.sh` | A pool's life on a testnet, on the routed or the CoW hook: check, rehearse on a fork, send, read |
+| `script/06_CoW.s.sol` | Coincidence of wants live on a CoW pool: a swap waits, a swap the other way with no hook data is filled from it, the order is taken back or closed; each step read back through the lens |
+| `script/07_Limit.s.sol` | A limit order live on a routed pool: an ask placed above the price, a plain swap worked out from the pool's own liquidity that carries the price past it (sent with `run_limit_cross_gas`, since forge sizes gas from what its simulation used and a filling swap needs `FILL_GAS_NEEDED` left at afterSwap), the proceeds taken or the order cancelled; each step read back through the lens |
+| `script/pool-life.sh` | A pool's life on a testnet, as a routed or a CoW pool on the one hook: check, rehearse on a fork, send, read |
 | `script/deploy.sh` | The only path to a public chain: check, predict, rehearse, send, read, verify; on Unichain mainnet it also creates the two curator splits and verifies every contract in the same run |
 | `script/seed-and-earn.sh` | Unichain mainnet fork only, no send mode: check, rehearse. The Safe seeds a deposit (config.toml `seed_amount0/1`, the owner's decision, never RSRV), a real v3 position is moved in, swaps run (v4 router and Universal Router), Chainlink is moved on the fork, the fee vests and the curator split pays five made-up wallets that withdraw; PASS or DIFFERENT, recorded in `results/seed-and-earn-130.txt`. A seed of S at gain g earns about fee x S x g, only past the mark and the vest; no yield is promised |
 | `script/verify-local.py` | The verification a deploy will submit, judged on a fork before anything is sent: the standard JSON compiled with the pinned solc against the fork's runtime and creation input plus the constructor arguments |

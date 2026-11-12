@@ -29,8 +29,7 @@ import {Access0x1Plugins} from "./Access0x1Plugins.sol";
 import {IAccess0x1Plugin} from "./IAccess0x1Plugin.sol";
 import {Access0x1Compass} from "./Access0x1Compass.sol";
 import {Access0x1Intents} from "./Access0x1Intents.sol";
-import {Access0x1CoW} from "./Access0x1CoW.sol";
-import {Access0x1Limits} from "./Access0x1Limits.sol";
+import {Access0x1Modes} from "./Access0x1Modes.sol";
 import {ExactRead} from "./ExactRead.sol";
 
 /// @title Access0x1V4Hook
@@ -151,8 +150,6 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     ///         the pool's own price never values, centres or charges anything (its tick is handed to a strategy as information only, and the answer is clamped to the bounds).
     IReferencePrice public immutable referencePrice;
 
-    /// @notice True when this hook was deployed in CoW mode (address flags 0x2888), false in the routed mode (0x28C0).
-    bool internal immutable cow;
     mapping(PoolId => Rules) internal _rules;
     mapping(PoolId => State) internal _state;
     /// @dev Where the range may go and what the pool has seen; read and written only through Access0x1Compass.
@@ -196,10 +193,9 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
 
     /// @dev Reverts unless this contract's address carries exactly the flags getHookPermissions declares: 0x28C0 in the
     ///      routed mode, 0x2888 in CoW mode. A CoW build at a routed address, or the reverse, never deploys.
-    constructor(IPoolManager manager_, IReferencePrice referencePrice_, bool cow_) {
+    constructor(IPoolManager manager_, IReferencePrice referencePrice_) {
         if (address(referencePrice_) == address(0)) revert NoPrice();
         poolManager = manager_;
-        cow = cow_;
         Hooks.validateHookPermissions(IHooks(address(this)), getHookPermissions());
         referencePrice = referencePrice_;
     }
@@ -207,12 +203,12 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     /// @notice What: the callbacks this hook declares: beforeInitialize, beforeAddLiquidity, beforeSwap (0x2880); then
     ///         afterSwap in the routed mode (0x28C0), or in CoW mode the right to return a swap delta from beforeSwap
     ///         (0x2888).
-    function getHookPermissions() public view returns (Hooks.Permissions memory p) {
+    function getHookPermissions() public pure returns (Hooks.Permissions memory p) {
         p.beforeInitialize = true;
         p.beforeAddLiquidity = true;
         p.beforeSwap = true;
-        p.beforeSwapReturnDelta = cow;
-        p.afterSwap = !cow;
+        p.beforeSwapReturnDelta = true;
+        p.afterSwap = true;
     }
 
     receive() external payable {}
@@ -234,6 +230,22 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         external
         returns (PoolId id)
     {
+        return _open(key, poolRules, bounds, false);
+    }
+
+    /// @notice What: opens a CoW pool: the same as openPool, but the pool runs in CoW mode (waiting orders) instead of the
+    ///         routed mode (limit orders). The mode is fixed here for the life of the pool.
+    function openPoolCow(PoolKey calldata key, Rules calldata poolRules, Access0x1Compass.Bounds calldata bounds)
+        external
+        returns (PoolId id)
+    {
+        return _open(key, poolRules, bounds, true);
+    }
+
+    function _open(PoolKey calldata key, Rules calldata poolRules, Access0x1Compass.Bounds calldata bounds, bool cow)
+        internal
+        returns (PoolId id)
+    {
         if (address(key.hooks) != address(this)) revert NotThisHook();
         if (LPFeeLibrary.isDynamicFee(key.fee)) revert DynamicFeeNotSupported();
         if (msg.sender != poolRules.curator) revert NotCurator();
@@ -244,6 +256,7 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
         ) revert BadRules();
         id = key.toId();
         _rules[id] = poolRules;
+        if (cow) Access0x1Modes.set(id, true);
         (uint160 sqrtP, int24 tick) = Access0x1Compass.open(
             _bounds[id], _seen[id], bounds, key.currency0, key.currency1, key.tickSpacing, referencePrice
         );
@@ -302,7 +315,7 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
                 try this.recentre(key) {} catch {}
             }
         }
-        BeforeSwapDelta delta = cow ? _orders() : BeforeSwapDeltaLibrary.ZERO_DELTA;
+        BeforeSwapDelta delta = _orders();
         return (IHooks.beforeSwap.selector, delta, 0);
     }
 
@@ -407,8 +420,7 @@ contract Access0x1V4Hook is ERC6909TokenSupply, IUnlockCallback {
     ///      routed mode. The library reads which part to run (beforeSwap, afterSwap, unlockCallback, or an order call of
     ///      IAccess0x1Book) from this call's own calldata, passed on whole.
     function _orders() internal returns (BeforeSwapDelta) {
-        if (cow) return Access0x1CoW.run(poolManager, msg.data, uint8(Action.Order));
-        return Access0x1Limits.run(poolManager, msg.data, uint8(Action.Order));
+        return Access0x1Modes.run(poolManager, msg.data, uint8(Action.Order));
     }
 
     /// @notice What: every call the hook has no function for goes to the mode's order library: afterSwap from the

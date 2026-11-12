@@ -9,18 +9,20 @@ hook uses.
 The curator's record is on chain, its pay is a performance fee that vests and is clawed back if the gain goes away,
 and a provider's exit is never blocked.
 
-One source, two modes, chosen once at deploy. The **routed** hook (address bits 0x28C0) trades every swap with the pool
-alone, so Uniswap's routing can send it any swap, and holds one-tick limit orders as liquidity in the pool, filled in
-`afterSwap` once the price has passed them. The **CoW** hook (0x2888) instead lets a swap wait, and fills later swaps
-the other way from what waits before they reach the pool, at the pool's own price for half its fee, which goes to the
-fund's providers. The deploy makes both, sharing the price source, the strategy registry and the libraries. See
-[Limit orders](#routed-mode-limit-orders) and [CoW mode](#cow-mode-swaps-that-wait).
+One hook, one address (0x28C8), two modes, and the mode is in each pool's settings, fixed when the pool opens. A **routed**
+pool (`openPool`) trades every swap with the pool alone, never returning a delta, and holds one-tick limit orders as
+liquidity in the pool, filled in `afterSwap` once the price has passed them. A **CoW** pool (`openPoolCow`) instead lets a
+swap wait, and fills later swaps the other way from what waits before they reach the pool, at the pool's own price for
+half its fee, which goes to the fund's providers. The deploy makes the one hook, with the price source, the strategy
+registry and the libraries. Because the address carries the returns-delta bit, Uniswap's own routing sends swaps to the
+hook only once the routing allowlist form is filed, for pools of either mode (one filing: [HOOKLIST.md](HOOKLIST.md)).
+See [Limit orders](#routed-mode-limit-orders) and [CoW mode](#cow-mode-swaps-that-wait).
 
 ## Status, for a reviewer
 
 What is true today, stated plainly. Where something is not done, it says so; the known limits are in [AGENTS.md](AGENTS.md#known-limits-stated-plainly).
 
-- **Deployed:** the current kit (routed `0x28C0`, CoW `0x2888`, lens, price source, registry, strategy, libraries) is live on **Unichain Sepolia** only, all contracts verified; addresses and transaction hashes are in `deployments/1301.json`. **Nothing is on mainnet.** The mainnet kit has been rehearsed on forks of Unichain mainnet, and the send needs the owner's signature and a Safe; it has not been sent.
+- **Deployed:** the source is now ONE hook at `0x28C8` (branch `one-hook`); it has not been deployed. What is live on **Unichain Sepolia** is the earlier two-hook kit (routed `0x28C0`, CoW `0x2888`, lens, price source, registry, strategy, libraries), all contracts verified, and the deployment facts, tables and transaction records below are of that kit; addresses and transaction hashes are in `deployments/1301.json`. **Nothing is on mainnet.** The mainnet kit has been rehearsed on forks of Unichain mainnet, and the send needs the owner's signature and a Safe; it has not been sent.
 - **Audit:** **no external audit.** The review is our own: unit, fuzz and invariant tests, each rule sabotaged once to prove its test fails, "stranger" tests of every state-changing external function (`test/Stranger.*`), and written findings with the test that reproduces each (`test/findings/`; where one was fixed, a `Fix.*` test holds the fix). An independent cold read of the code is planned before the deadline and has not happened.
 - **What you must trust:** Chainlink's price feeds and, on rollups, its sequencer feed (a pool's `maxAge` has to sit above the feeds' heartbeat); a Safe that holds the strategy registry, with a 48-hour public wait on every change; the curator, only inside bounds fixed when the pool opens; World's verifier, only on the chains where it exists. The Tor gateway the app uses is the Anon-RPC project's demonstration gateway, with limited capacity.
 - **Not built:** shadow-mode back testing, and a fork test against an Arrakis vault. Everything else in "What Uniswap asked for" below is built, with its test.
@@ -54,7 +56,7 @@ One honest note on the first two: on Uniswap's hooklist (5,019 hooks, read 2026-
 - **Original idea**
   - Curated liquidity inside one v4 pool: many providers hold shares of one range the hook owns, and a curator steers it only inside limits fixed when the pool opens.
   - The four ideas the hosts found no matches for, each built with a test that fails if it breaks: signed-intent rebalancing, bounded curator permissions, an on-chain curator track record, strategy migration ([what no one had built](#what-no-one-had-built-and-how-this-hook-does-it)).
-  - Beyond the brief: a routed mode with limit orders (`0x28C0`) and a CoW mode where a swap can wait (`0x2888`).
+  - Beyond the brief: a routed mode with limit orders and a CoW mode where a swap can wait, both on the one hook (`0x28C8`), the mode set per pool.
 - **Unique execution**
   - Chainlink is the only price the hook acts on: the range is always centred on it. The pool's own tick goes to a curator's strategy as information only (the strategy this kit ships ignores it), and whatever a strategy answers is clamped to bounds fixed when the pool opens, so a swap cannot move the trigger.
   - A curator's signed move runs in its own call, never inside a trader's swap.
@@ -126,9 +128,9 @@ directly through hooks."
 
 **What the hosts warned against.** "avoid generic auto rebalancers": this hook does not rebalance from the pool's own price on a keeper's call.
 
-**Beyond the brief**, each also built and tested: a routed mode (`0x28C0`) so Uniswap's own routing can send the pool any swap, with one-tick
-limit orders held as liquidity in the pool; a CoW mode (`0x2888`) where a swap can wait and later swaps fill it before reaching the pool
-(half the pool's fee, to the providers); `Access0x1Migrate` to bring in a position from a Uniswap v3 or PancakeSwap v3 pool;
+**Beyond the brief**, each also built and tested: a routed mode (limit orders held as liquidity in the pool, no delta ever returned) and a CoW mode
+where a swap can wait and later swaps fill it before reaching the pool (half the pool's fee, to the providers), on one hook
+address (`0x28C8`), chosen per pool when it opens; `Access0x1Migrate` to bring in a position from a Uniswap v3 or PancakeSwap v3 pool;
 `Access0x1Deposits` to deposit any token; a share that is also an ERC-20; and a curator split that pays several wallets from one fee.
 
 ## What it solves
@@ -260,8 +262,9 @@ Beyond the four ideas above, the cohort's brief and our own reading of earlier h
 
 One-tick limit orders, after Cyfrin's LimitOrder hook (github.com/Cyfrin/defi-uniswap-v4,
 `foundry/src/solutions/LimitOrder.sol`), built into the routed hook as a linked library of its own, `Access0x1Limits`.
-The routed hook's address carries 0x28C0: the shared 0x2880 plus `afterSwap`. That is no returns-delta bit: no swap
-carries hook data or meets a returned delta, so Uniswap's routing can send it any swap. The order calls are
+A routed pool returns the zero delta from `beforeSwap` whatever the swap carries (a test fuzzes it), and `afterSwap`
+fills its orders; no swap needs hook data. The hook's one address (0x28C8) does carry the returns-delta bit, which the
+CoW pools use, so Uniswap's own routing sends swaps to the hook only once it is allowlisted. The order calls are
 `IAccess0x1Book`'s `place`, `cancel` and `take`, made on the hook's own address; the hook's fallback hands them to the
 library.
 
@@ -360,11 +363,13 @@ The limits, stated plainly:
 ## CoW mode: swaps that wait
 
 Coincidence of wants inside the pool, from UHI11's Workshop 10, built into the one hook as a linked library of its own,
-`Access0x1CoW`. The mode is a constructor argument, fixed for the hook's life: `cow = true` needs an address whose low
-14 bits are 0x2888 (the shared 0x2880 plus `beforeSwapReturnDelta`), `false` one with 0x28C0 (the shared 0x2880 plus
-`afterSwap`), and either build at the other's address never deploys. Both modes are the same 24,533 bytes of runtime.
-In the routed mode this library never runs and `order` reverts `UnknownCall`; in CoW mode the limit orders' library
-never runs and `place`, `cancel` and `take` revert `UnknownCall`.
+`Access0x1CoW`. The mode is each pool's own: `openPoolCow` opens a CoW pool, `openPool` a routed one, and it is fixed
+when the pool opens. The hook's address carries one mask, 0x28C8 (the shared 0x2880 plus `afterSwap` plus
+`beforeSwapReturnDelta`); the earlier two masks (0x28C0, 0x2888) never deploy. A sixth linked library, `Access0x1Modes`,
+reads the pool's mode and hands each call to the mode's library. On a routed pool the CoW library never runs, and
+`order` reverts `NoSuchOrder` (no order is a routed pool's); on a CoW pool the limit orders' library never runs and
+`place`, `cancel` and `take` revert `UnknownCall`; `afterSwap` on a CoW pool does nothing and answers only the PoolManager.
+The hook is 24,544 bytes of runtime, 32 under the limit.
 
 - **Asking to wait.** The hook data is exactly 96 bytes, `abi.encode(address owner, uint256 blocks, int24 limitTick)`
   (`Access0x1V4Lens.waitData` builds it), on an exact-input swap sent with a router minimum of 0. The hook keeps the
@@ -419,7 +424,7 @@ The limits, stated plainly:
 - **A match stays inside the current tick-spacing interval**, so a large taker is matched in part and the rest trades
   with the pool.
 - **Routing.** Uniswap's routing sends swaps to a hook with a returns-delta bit only once the hook is allowlisted, so the
-  hooklist form asks for the CoW hook (0x2888); the routed hook (0x28C0) needs nothing. Both filings, field by field, and what the review should find in the source: [HOOKLIST.md](HOOKLIST.md).
+  hooklist form asks for the one hook (0x28C8), for pools of either mode. The filing, field by field, and what the review should find in the source: [HOOKLIST.md](HOOKLIST.md).
 
 ## Build on it: plug-ins
 
@@ -496,12 +501,12 @@ elapsed.
 Sizes are from `forge build --sizes` with the settings in `foundry.toml` (solc 0.8.38, optimizer 20 runs, no metadata
 hash); `Access0x1Plugins`, `Access0x1CoW` and `Access0x1Limits`, which forge 1.8.3's table leaves out, from `forge
 inspect ... deployedBytecode`. The five libraries carry code only. They run on the hook's storage by DELEGATECALL, so
-the hook stays 43 bytes under the 24,576-byte limit, and none has state of its own, an owner or a way to change.
+the hook stays 32 bytes under the 24,576-byte limit, and none has state of its own, an owner or a way to change.
 
-The hook's address must carry its permissions in its lowest 14 bits: **0x28C0** in the routed mode, which is
-`beforeInitialize`, `beforeAddLiquidity`, `beforeSwap` and `afterSwap`, and **0x2888** in CoW mode, which is the first
-three and `beforeSwapReturnDelta`. The hook has exactly those callbacks: `afterSwap` has no function of its own and
-reaches the routed mode's library through the fallback, which returns its selector. Pools can be opened only through
+The hook's address must carry its permissions in its lowest 14 bits: **0x28C8**, which is `beforeInitialize`,
+`beforeAddLiquidity`, `beforeSwap`, `afterSwap` and `beforeSwapReturnDelta`. The hook has exactly those callbacks:
+`afterSwap` has no function of its own and reaches the pool's mode library through the fallback, which returns its
+selector. Pools can be opened only through
 `openPool`, never by calling the PoolManager directly.
 
 Every call to an outside contract (strategy, price source, registry, credential registry) is gas-capped and reads
@@ -643,18 +648,18 @@ the environment, and the few choices are arguments.
 
 | Step | What it does | Choices |
 |---|---|---|
-| `00_DeployHook` | Deploys the Chainlink price source born pricing native ETH and the chain's checked list, mines a salt for 0x28C0 and one for 0x2888 and deploys the hook twice through the CREATE2 deployer, routed (`hook` in the record) and CoW (`cowHook`), then the lens, the strategy, and the strategy registry born listing it. The price source and the registry belong to `config.toml`'s `owner` from their first block (the Safe on a mainnet; the sender where none is set). Before it writes the record it reads every claim back, for both hooks: the bits, the mode, the PoolManager and the price source; then the price source's owner, every token's feed, the registry's Safe and listing. On a plain anvil node, which has no v4, it first deploys the PoolManager and router from their official bytecode | none |
+| `00_DeployHook` | Deploys the Chainlink price source born pricing native ETH and the chain's checked list, mines a salt for 0x28C8 and deploys the one hook through the CREATE2 deployer (`hook` in the record), then the lens, the strategy, and the strategy registry born listing it. The price source and the registry belong to `config.toml`'s `owner` from their first block (the Safe on a mainnet; the sender where none is set). Before it writes the record it reads every claim back for the hook: the bits, the PoolManager and the price source; then the price source's owner, every token's feed, the registry's Safe and listing. On a plain anvil node, which has no v4, it first deploys the PoolManager and router from their official bytecode | none |
 | `AddTokens` | Registers native ETH and the chain's checked list with the price source, in batches; for a price source born before its list grew, or deployed before the price source was born with one (Unichain Sepolia's); sent by the owner, so on a mainnet it is a Safe transaction; safe to run again | none |
-| `01_OpenPoolAndDeposit` | Opens a curated pool at Chainlink's price, the sender as curator, on the routed hook, and deposits a tenth of the sender's balances; the record keeps the hook it opened on (`poolHook`), which the later steps use. On a plain anvil node it makes two test tokens and stand-in feeds | `--sig 'open(bool)' true` for the CoW hook; `--sig 'openPair(string,string)' LINK USDC` (default: the chain's `pair` in `config.toml`, ETH/USDC) |
+| `01_OpenPoolAndDeposit` | Opens a curated pool at Chainlink's price, the sender as curator, as a routed pool on the hook, and deposits a tenth of the sender's balances; the record keeps the pool's fee, which the later steps use. On a plain anvil node it makes two test tokens and stand-in feeds | `--sig 'open(bool)' true` for a CoW pool (fee `pool_fee_cow`); `--sig 'openPair(string,string)' LINK USDC` (default: the chain's `pair` in `config.toml`, ETH/USDC) |
 | `02_Deposit` | Buys shares with a tenth of the sender's balances | none |
 | `03_Swap` | Swaps a hundredth of the sender's input token through Uniswap's v4 router | `--sig 'swap(bool)' false` for the other way |
 | `04_Withdraw` | Sells half the sender's shares, in kind | `--sig 'sell(uint256)' 10000` for all |
 | `05_Rebalance` | The curator signs a new range (EIP-712, the pool's next nonce, a deadline), centred on Chainlink's price at the other of two widths, checked against the pool's bounds before signing, and submits it through `execute` | none |
-| `06_CoW` | Coincidence of wants on the CoW hook, through the chain's own v4 router, one transaction a step: `wait()` sells a tenth of the sender's token0 with the 96 bytes of hook data that make it wait (300 blocks, a limit 120 ticks under the pool's price; the hook keeps the input, nothing comes out yet); `cross()` sells token1 the other way, half the order's value at the pool's price, with no hook data, and stops unless the order's proceeds grew; `takeBack()` pays the order back to its owner as it stands, and the hook's waiting claims fall by exactly that; `close()` lets anyone close it from its expiry block. Each acts on the latest order | `--sig 'wait()'`, `'cross()'`, `'takeBack()'`, `'close()'`; the recorded pool must be on the CoW hook |
-| `07_Limit` | A limit order on the routed hook, through the chain's own v4 router, one transaction a step: `place()` puts a hundredth of the sender's token0 (`run_limit_bps`) in the one-tick bucket two spacings above the price's bucket (`run_limit_spacings`; native ETH goes with the call, the rest is refunded; a part per bucket if it spills) and writes `deployments/<chainId>-limit.json`; `cross()` sells token1 with no hook data, worked out from the pool's own liquidity, spacing by spacing, with its fee, to carry the price to the middle of the spacing above the order, and stops unless every part filled; `take()` pays each filled part, and the hook's order claims fall by exactly that; `cancel()` takes back each part still waiting. Each reads back through the lens | `--sig 'place()'`, `'cross()'`, `'take()'`, `'cancel()'`; the recorded pool must be on the routed hook |
+| `06_CoW` | Coincidence of wants on a CoW pool, through the chain's own v4 router, one transaction a step: `wait()` sells a tenth of the sender's token0 with the 96 bytes of hook data that make it wait (300 blocks, a limit 120 ticks under the pool's price; the hook keeps the input, nothing comes out yet); `cross()` sells token1 the other way, half the order's value at the pool's price, with no hook data, and stops unless the order's proceeds grew; `takeBack()` pays the order back to its owner as it stands, and the hook's waiting claims fall by exactly that; `close()` lets anyone close it from its expiry block. Each acts on the latest order | `--sig 'wait()'`, `'cross()'`, `'takeBack()'`, `'close()'`; the recorded pool must be on the CoW hook |
+| `07_Limit` | A limit order on a routed pool, through the chain's own v4 router, one transaction a step: `place()` puts a hundredth of the sender's token0 (`run_limit_bps`) in the one-tick bucket two spacings above the price's bucket (`run_limit_spacings`; native ETH goes with the call, the rest is refunded; a part per bucket if it spills) and writes `deployments/<chainId>-limit.json`; `cross()` sells token1 with no hook data, worked out from the pool's own liquidity, spacing by spacing, with its fee, to carry the price to the middle of the spacing above the order, and stops unless every part filled; `take()` pays each filled part, and the hook's order claims fall by exactly that; `cancel()` takes back each part still waiting. Each reads back through the lens | `--sig 'place()'`, `'cross()'`, `'take()'`, `'cancel()'`; the recorded pool must be on the routed hook |
 | `SafeCurator` | The Safe as curator (the chain's `curator` in `config.toml`): `planOpen` (the Safe transaction and the hash the Safe itself computes), `rehearseOpen` (a fork: its owners approve the hash on chain, impersonated, and the sender executes), `open` (live: the other owners' signatures over that hash, plus the sender's own approval as the executor, sorted, checked by the Safe before anything is sent); `planIntent`, `rehearseIntent` and `intent` for a range (the hook's EIP-712 digest, then the Safe's message hash over it); `custody` (reads only: the hook holds every coin of the pool, its claims equal the idle plus what waits in CoW mode, the Safe's coins and shares) | `(bool cow)` first: false for the routed hook, true for CoW; `script/safe-curator.sh` runs them |
 | `Holdings` | Reads only: the sender's native ETH and listed tokens, valued by the same Chainlink feeds, largest first (the order to offer a person's tokens in) | `--sig 'show(address)' <address>` |
-| `Demo` | anvil only: the whole life of a pool with stand-in feeds, printed step by step, on the CoW hook where the record has one, with a coincidence of wants in the middle | none |
+| `Demo` | anvil only: the whole life of a pool with stand-in feeds, printed step by step, as a CoW pool, with a coincidence of wants in the middle | none |
 
 `./run.sh anvil` runs 00 to 04 on a plain local chain, once on each hook, and reads the result back with `cast call`.
 Measured 2026-11-05, the same on both hooks: the first deposit paid 99,000 and 90,134.384812624424655976 test tokens
@@ -763,11 +768,11 @@ Unichain (130). It runs the house sequence: predict, then send, then prove.
 | Step | What it does |
 |---|---|
 | `check` | Chain id, nonce (latest and pending), a dry run against the live chain, the node's own gas estimate for every transaction against the limit forge will send (node + a fifth must fit), and the balance against the worst case. On the mainnet also: every library and the compiler at its latest release (`script/tools-current.sh`, which also rebuilds the chain's feed list from Chainlink's directory and needs it byte for byte the same), `config.toml`'s owner a Safe (code, threshold, owners, version) and not the sender, and an Etherscan key present |
-| `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance), once on each hook; on the routed hook the swap is followed by `07_Limit` `place`, `cross` and `take` (an ask above the price, a plain swap that carries the price past it and fills it, its owner takes the proceeds), on the CoW hook by `06_CoW` `wait`, `cross` and `takeBack` (a swap waits, a swap the other way with no hook data is filled from it, its owner takes it back). On a chain whose `config.toml` names a `curator` (Unichain mainnet: the Treasury Safe) it is the Safe's life instead: the Safe opens the pool (`SafeCurator rehearseOpen`), an LP that is nobody's (an address made from a hash, with no key) runs `01` to `04` (with `07_Limit` on the routed hook and `06_CoW` on the CoW hook), and the Safe signs the next range in place of `05`; `SafeCurator custody` runs before the opening and after every step (the hook's claims must be the pool's idle plus what its orders hold, CoW waits or limit orders), and the Safe's coins must not move. Forge's RPC cache is off for every fork run (`FOUNDRY_NO_STORAGE_CACHING`): it is keyed by chain id and block number, the fork keeps the chain's id, and after the fork went back to its snapshot a second life read an owner's balance from it (measured 2026-11-05). A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
+| `rehearse` | The same deploy on a local fork of the chain at its latest block with the sender impersonated, every receipt status 1, then the same read-back the live run ends with, then the pool's life (`01` to `05`: open the config's pair and deposit, deposit again, swap, withdraw, the curator's rebalance), once as each mode of pool; on a routed pool the swap is followed by `07_Limit` `place`, `cross` and `take` (an ask above the price, a plain swap that carries the price past it and fills it, its owner takes the proceeds), on a CoW pool by `06_CoW` `wait`, `cross` and `takeBack` (a swap waits, a swap the other way with no hook data is filled from it, its owner takes it back). On a chain whose `config.toml` names a `curator` (Unichain mainnet: the Treasury Safe) it is the Safe's life instead: the Safe opens the pool (`SafeCurator rehearseOpen`), an LP that is nobody's (an address made from a hash, with no key) runs `01` to `04` (with `07_Limit` on the routed hook and `06_CoW` on the CoW hook), and the Safe signs the next range in place of `05`; `SafeCurator custody` runs before the opening and after every step (the hook's claims must be the pool's idle plus what its orders hold, CoW waits or limit orders), and the Safe's coins must not move. Forge's RPC cache is off for every fork run (`FOUNDRY_NO_STORAGE_CACHING`): it is keyed by chain id and block number, the fork keeps the chain's id, and after the fork went back to its snapshot a second life read an owner's balance from it (measured 2026-11-05). A pass on a clean tree is stamped with the commit, the sender, its nonce and every address the deploy will create; fork records never touch the folders a live run reads |
 | `send` | A real terminal only, with no record for the chain yet and a clean tree; the stamp's commit, sender and nonce must match and be under an hour old, with nothing pending; on the mainnet a version tag at this commit that origin holds, and a phrase typed in full instead of `SEND`. It runs `check` again, signs from the Foundry keystore named by the fourth argument (default `deployer`; `send` first refuses, before any prompt, a name that `cast wallet list` does not show, and lists the ones it does), writes the record, reads back, compares every address with the rehearsal's, and runs `verify`; DEPLOYED is printed only after all three. Where a split file is named, the stamp must say `verified local` and carry the file's hash, and the split's recipients and shares are printed before the phrase. A read-back or verification that fails stops with the command that resumes it |
-| `predict` | The addresses the next deploy creates from the sender's nonce now, the two curator splits among them, against `config.toml`'s `curator` and `curator_cow`: MATCH, or DIFFERENT with the two lines to write. Reads only |
-| `read` | `cast call` on the chain: code at every address, the permission bits of both hooks (0x28C0 and 0x2888), the PoolManager against `config.toml`, each hook's `poolManager()` and `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy, and each curator split (code, the address `config.toml` names, its hook, its owner the Safe, no transfer pending, the recipients and shares of the private file); ends in PASS or DIFFERENT |
-| `verify` | Every contract the deploy created (the five libraries, the price source, both hooks, the lens, the strategy, the registry, the curator splits), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
+| `predict` | The addresses the next deploy creates from the sender's nonce now, the curator split among them, against `config.toml`'s `curator`: MATCH, or DIFFERENT with the line to write. Reads only |
+| `read` | `cast call` on the chain: code at every address, the permission bits of the hook (0x28C8), the PoolManager against `config.toml`, the hook's `poolManager()` and `referencePrice()`, the price source's owner (on the mainnet, a Safe), sequencer and ETH/USD feeds and every token's feed, the registry's Safe and its listing of the strategy, and each curator split (code, the address `config.toml` names, its hook, its owner the Safe, no transfer pending, the recipients and shares of the private file); ends in PASS or DIFFERENT |
+| `verify` | Every contract the deploy created (the six libraries, the price source, the hook, the lens, the strategy, the registry, the curator splits), submitted to Sourcify and, where Etherscan lists the chain, Etherscan, from the commit the record names (a clean worktree of it when the tree has moved on), then each asked of both; ends in VERIFIED or NOT ALL VERIFIED. The Etherscan key is read from a file into forge's environment only: never a command line, never printed |
 
 Unichain mainnet, every chain Uniswap deploys v4 on as a testnet, and Robinhood Chain's testnet, measured 2026-11-05
 with `rehearse` at `4f69576` (both hooks): 10 transactions, all status 1, 20,174,812 to 20,432,396 gas in all; every

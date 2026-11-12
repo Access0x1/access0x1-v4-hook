@@ -20,8 +20,8 @@ import {ISafe, ISafeMessages, SafeSignatures} from "./base/Safe.sol";
 ///         calls it, by a Safe transaction), and it signs the ranges it wants (ERC-1271: the Safe's fallback handler
 ///         answers for it). The Safe holds no coin of the pool: every LP's coins are held by the hook, as its range in
 ///         the PoolManager and its ERC-6909 claims there; the Safe's pay is fee shares of the hook, vesting.
-/// @dev The curator is config.toml's `curator` for the chain (`curator_cow` for the CoW hook where set): a Safe, or a
-///      curator split (CuratorSplit) owned by a Safe, which is what Unichain mainnet names, one split per hook. With a
+/// @dev The curator is config.toml's `curator` for the chain: a Safe, or a
+///      curator split (CuratorSplit) owned by a Safe, which is what Unichain mainnet names. With a
 ///      split, the Safe opens the pool by calling the split's openPool (the split is then the pool's curator for ever,
 ///      and its vested fee shares go to the split's recipients by release), and a range the Safe's owners sign is the
 ///      very same Safe message: the hook asks the split, the split asks the Safe (ERC-1271). Each step has a
@@ -29,7 +29,8 @@ import {ISafe, ISafeMessages, SafeSignatures} from "./base/Safe.sol";
 ///      only: the owners approve on chain, impersonated, and the Safe executes, so everything after the signatures runs
 ///      on the Safe's real code), and a live step (the sender, an owner, executes; the other owners' signatures are
 ///      `cast wallet sign --no-hash` over the planned hash, passed in, checked by the Safe before anything is sent).
-///      The pool is config.toml's pair, on the routed hook (cow false) or the CoW hook (cow true).
+///      The pool is config.toml's pair on the hook, as a routed pool (cow false, fee pool_fee) or a CoW pool (cow true,
+///      fee pool_fee_cow).
 contract SafeCuratorScript is BaseScript {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for *;
@@ -43,6 +44,7 @@ contract SafeCuratorScript is BaseScript {
         ISafe safe; // the Safe that signs: the curator itself, or the split's owner
         address curator; // the pool's curator: the Safe, or the curator split
         bool viaSplit; // the curator is a split the Safe owns
+        bool cow; // the pool runs in CoW mode (openPoolCow) rather than routed (openPool)
         uint32 maxAge;
     }
 
@@ -128,7 +130,7 @@ contract SafeCuratorScript is BaseScript {
         (address t0, address t1) = (p.d.token0, p.d.token1);
         (uint160 sqrtP,,,) = _manager(p.d).getSlot0(p.id);
         console.log("pool          ", vm.toString(PoolId.unwrap(p.id)), sqrtP == 0 ? "not open" : "open");
-        console.log("on hook       ", address(p.hook), cow ? "CoW mode, 0x2888" : "routed, 0x28C0");
+        console.log("on hook       ", address(p.hook), cow ? "CoW mode, 0x28C8" : "routed, 0x28C8");
         console.log("curator       ", p.lens.rules(p.hook, p.id).curator);
         require(_held(t0, address(p.hook)) == 0, "the hook holds token0 outside the PoolManager");
         require(_held(t1, address(p.hook)) == 0, "the hook holds token1 outside the PoolManager");
@@ -191,18 +193,17 @@ contract SafeCuratorScript is BaseScript {
 
     function _pool(bool cow) internal returns (Pool memory p) {
         p.d = _load();
-        p.d.poolHook = cow ? p.d.cowHook : p.d.hook;
-        require(p.d.poolHook != address(0), "the record names no CoW hook");
-        address c = _chainCurator(cow);
+        p.cow = cow;
+        address c = _chainCurator();
         require(c != address(0), "config.toml names no curator for this chain");
         require(c.code.length != 0, "the curator config.toml names has no code: a Safe, or a split deployed by 00");
         p.curator = c;
         p.viaSplit = bytes(_splitFile()).length != 0;
         if (p.viaSplit) {
             // config.toml names a split_file: the curator is the split 00 created for this hook, owned by the Safe.
-            require(c == (cow ? p.d.cowSplit : p.d.split), "config.toml's curator is not the split the record names");
+            require(c == p.d.split, "config.toml's curator is not the split the record names");
             CuratorSplit split = CuratorSplit(c);
-            require(address(split.hook()) == p.d.poolHook, "the curator split serves another hook");
+            require(address(split.hook()) == p.d.hook, "the curator split serves another hook");
             p.safe = ISafe(split.owner());
             require(address(p.safe).code.length != 0, "the split's owner has no code: it must be a Safe");
         } else {
@@ -211,10 +212,10 @@ contract SafeCuratorScript is BaseScript {
         require(p.safe.getThreshold() >= 1, "the curator answers no getThreshold(): not a Safe");
         (string memory a, string memory b) = _pairSymbols();
         (p.d.token0, p.d.token1, p.maxAge) = _listedPair(a, b);
-        _useKitPool(p.d);
+        _useKitPool(p.d, cow);
         p.key = _key(p.d);
         p.id = p.key.toId();
-        p.hook = Access0x1V4Hook(payable(p.d.poolHook));
+        p.hook = Access0x1V4Hook(payable(p.d.hook));
         p.lens = Access0x1V4Lens(p.d.lens);
     }
 
@@ -228,8 +229,20 @@ contract SafeCuratorScript is BaseScript {
     function _openCall(Pool memory p) internal view returns (address to, bytes memory data) {
         Access0x1V4Hook.Rules memory rules = _kitRules(p.hook, p.curator);
         Access0x1Compass.Bounds memory bounds = _kitBounds(p.d, p.maxAge);
-        if (p.viaSplit) return (p.curator, abi.encodeCall(CuratorSplit.openPool, (p.key, rules, bounds)));
-        return (address(p.hook), abi.encodeCall(Access0x1V4Hook.openPool, (p.key, rules, bounds)));
+        if (p.viaSplit) {
+            return (
+                p.curator,
+                p.cow
+                    ? abi.encodeCall(CuratorSplit.openPoolCow, (p.key, rules, bounds))
+                    : abi.encodeCall(CuratorSplit.openPool, (p.key, rules, bounds))
+            );
+        }
+        return (
+            address(p.hook),
+            p.cow
+                ? abi.encodeCall(Access0x1V4Hook.openPoolCow, (p.key, rules, bounds))
+                : abi.encodeCall(Access0x1V4Hook.openPool, (p.key, rules, bounds))
+        );
     }
 
     function _safeTxHash(ISafe safe, address to, bytes memory data) internal view returns (bytes32) {

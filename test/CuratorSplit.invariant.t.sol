@@ -20,7 +20,7 @@ import {CuratorSplit} from "src/CuratorSplit.sol";
 contract SplitHandler is HookTestBase {
     using PoolIdLibrary for PoolKey;
 
-    uint160 internal constant FLAGS = 0x28C0;
+    uint160 internal constant FLAGS = 0x28C8;
 
     Access0x1V4Hook public hook;
     CuratorSplit public split;
@@ -51,7 +51,7 @@ contract SplitHandler is HookTestBase {
         _deployV4();
         ref = new MockReference();
         address where = _flagAddress(FLAGS | (uint160(1) << 20));
-        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, false)), where);
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)), where);
         hook = Access0x1V4Hook(payable(where));
         for (uint256 i; i < 10; i++) {
             candidates.push(makeAddr(string.concat("candidate ", vm.toString(i))));

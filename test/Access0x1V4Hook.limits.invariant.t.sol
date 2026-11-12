@@ -325,7 +325,7 @@ contract LimitsPoolHandler is PoolHandler {
     }
 }
 
-/// @notice Every property of the fund, again on the routed mode (0x28C0) with limit orders placed, part-crossed,
+/// @notice Every property of the fund, again on the routed mode (0x28C8) with limit orders placed, part-crossed,
 ///         filled, cancelled and taken in between; plus what the order book itself promises: each bucket's position in
 ///         the pool is exactly its open epoch, the bitmap and the side counts mark exactly the buckets holding orders,
 ///         what the book holds is exactly what its epochs keep, every fill is past its bucket at no worse than the

@@ -30,7 +30,7 @@ import {VolatilityStrategy} from "src/VolatilityStrategy.sol";
 import {IAccess0x1Book} from "src/interfaces/IAccess0x1Book.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 
-/// @notice The routed mode's order book (Access0x1Limits, address flags 0x28C0) as a stranger meets it: an address with
+/// @notice The routed mode's order book (Access0x1Limits, address flags 0x28C8) as a stranger meets it: an address with
 ///         no order, with hostile hook data, with hostile contracts for owners and tokens, asking what it can make the
 ///         hook do with other people's orders, claims, approvals and swaps. Every test names what must never happen.
 contract StrangerBooksRoutedTest is StrangerBooksRoutedBase {
@@ -118,13 +118,14 @@ contract StrangerBooksRoutedTest is StrangerBooksRoutedBase {
     function test_stranger_S4_otherModesSelectorAndShortDataAreRefused() public {
         bytes32 before = _digest(key);
         vm.startPrank(mallory);
-        vm.expectRevert(Access0x1Limits.UnknownCall.selector);
+        // The CoW order call on a routed pool reaches the CoW library, which finds no such order for this key.
+        vm.expectRevert(Access0x1CoW.NoSuchOrder.selector);
         book.order(key, 1, false);
-        vm.expectRevert(Access0x1Limits.UnknownCall.selector);
+        vm.expectRevert(Access0x1CoW.NoSuchOrder.selector);
         book.order(key, 1, true);
         (bool ok, bytes memory ret) = address(hook).call{value: 1}(StrangerBooksCalls.order(key, 1, true));
         assertFalse(ok, "the CoW order call took ETH on the routed hook");
-        assertEq(bytes4(ret), Access0x1Limits.NoEther.selector, "refused, but not for the ETH");
+        assertEq(bytes4(ret), Access0x1CoW.NoEther.selector, "refused, but not for the ETH");
         for (uint256 n = 1; n <= 3; n++) {
             (ok,) = address(hook).call(new bytes(n));
             assertFalse(ok, "calldata shorter than a selector answered");

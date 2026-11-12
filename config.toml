@@ -10,7 +10,6 @@
 #   curator                                       who curates the chain's pools (a Safe, or a curator split the Safe
 #                                                 owns): opened by a Safe transaction; where it is not set, the sender
 #                                                 of 01 opens and curates
-#   curator_cow                                   the CoW hook's curator where it differs (its own split); else curator
 #   universal_router                              Uniswap's Universal Router, for the route check after a listing
 #   split_file ([chain.string])                   the private, gitignored file of the splits' recipients and shares
 #
@@ -26,6 +25,8 @@
 #
 #   The pool's key
 #     pool_fee                 static LP fee in millionths (3000 = 0.30%); the hook refuses a dynamic fee
+#     pool_fee_cow             the same for the pair's CoW pool; it must differ from pool_fee (the fee is part of a pool's key,
+#                              and a routed and a CoW pool of one pair are two pools on the one hook)
 #     pool_tick_spacing        ticks between usable ticks
 #   The pool's rules (Access0x1V4Hook.Rules)
 #     pool_min_move            the rule re-centres only when an edge moves at least this many ticks
@@ -112,18 +113,18 @@ universal_router = "0xD1b797D92d87B688193A2B976eFc8D577D204343"
 # The Access0x1 Treasury Safe: Safe 1.5.0, 2 of 3 owners, on this chain (123 bytes of proxy). It owns the price
 # source and holds the registry from the deploy itself; no key alone can add a token or change a listing.
 owner = "0xF025EC0bB828dbFD896c22142a323dD8606F9A91"
-# The curator of this chain's pools: a curator split per hook (src/CuratorSplit.sol), owned by the Safe above and
-# paying the recipients of split_file (below) by basis points. 00_DeployHook creates both, last, by the sender's next
-# two nonces; these are the addresses it predicts (`script/deploy.sh unichain <sender> predict`) for the deployer
-# 0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73 at nonce 40 (read 2026-11-09; the splits are its nonces 51 and 52, after
-# the 11 transactions before them), and the deploy refuses to create them
-# anywhere else. If the deployer sends anything else on this chain first, run predict again and write the new ones.
+# The curator of this chain's pools: a curator split (src/CuratorSplit.sol), owned by the Safe above and paying the
+# recipients of split_file (below) by basis points. 00_DeployHook creates it last, by the sender's next nonce; this is
+# the address it predicts (`script/deploy.sh unichain <sender> predict`), and the deploy refuses to create it anywhere
+# else. STALE: this address was predicted for the earlier two-hook kit (deployer 0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
+# at nonce 40, read 2026-11-09; its first split was nonce 51, after 11 transactions). The one-hook deploy sends one
+# transaction fewer, so run predict again against the live nonce and write the new address here before any deploy.
+# If the deployer sends anything else on this chain first, run predict again and write the new one.
 # The Safe opens each pool through its split by a Safe transaction (script/safe-curator.sh), so the split is the
 # pool's curator for ever, and signs ranges as before: the hook asks the split, the split asks the Safe (ERC-1271).
 # The hook holds every coin of the pool, the split and the Safe none: the pay is fee shares, vesting in the hook,
 # then released by the split to its recipients.
-curator = "0xB2764d719364B4ABC8BF22ef1015E95545aB963c"       # the split of the routed hook's pools (0x28C0)
-curator_cow = "0x994011fF20DF033FB35E67FEdFb17F647Bf66635"   # the split of the CoW hook's pools (0x2888)
+curator = "0xB2764d719364B4ABC8BF22ef1015E95545aB963c"       # the split of the hook's pools; STALE, see above
 pool_credential = "0x0000000000000000000000000000000000000000"
 pool_plugin = "0x0000000000000000000000000000000000000000"
 # script/seed-and-earn.sh only (a fork rehearsal; nothing here is sent): the real Uniswap v3 venue whose position it
@@ -139,6 +140,7 @@ split_file = "deployments/split.private.json"
 
 [130.uint] # the settings (see the top of this file)
 pool_fee = 500                                      # 0.05%: the ETH/USDC tier that pays the most on Unichain (block 63,173,013); owner 2026-11-05
+pool_fee_cow = 600                                  # the CoW pool of the pair: another fee, so another key on the one hook (0.01 point above pool_fee; ASSUMPTION, the owner decides)
 pool_tick_spacing = 10
 pool_min_move = 60
 pool_fee_bps = 1000
@@ -199,6 +201,7 @@ pair = ["ETH", "USDC"]
 
 [1301.uint] # the settings (see the top of this file)
 pool_fee = 500                                      # as on Unichain mainnet, so the testnet kit rehearses the mainnet tier
+pool_fee_cow = 600                                  # as on Unichain mainnet
 pool_tick_spacing = 10
 pool_min_move = 60
 pool_fee_bps = 1000
@@ -266,6 +269,7 @@ pair = ["ETH", "USDC"]
 
 [84532.uint] # the settings (see the top of this file)
 pool_fee = 3000
+pool_fee_cow = 3100
 pool_tick_spacing = 60
 pool_min_move = 60
 pool_fee_bps = 1000
@@ -316,6 +320,7 @@ pair = ["ETH", "USDC"]
 
 [421614.uint] # the settings (see the top of this file)
 pool_fee = 3000
+pool_fee_cow = 3100
 pool_tick_spacing = 60
 pool_min_move = 60
 pool_fee_bps = 1000
@@ -364,6 +369,7 @@ pool_plugin = "0x0000000000000000000000000000000000000000"
 
 [46630.uint] # the settings (see the top of this file)
 pool_fee = 3000
+pool_fee_cow = 3100
 pool_tick_spacing = 60
 pool_min_move = 60
 pool_fee_bps = 1000
@@ -410,6 +416,7 @@ pool_plugin = "0x0000000000000000000000000000000000000000"
 
 [31337.uint] # the settings (see the top of this file)
 pool_fee = 3000
+pool_fee_cow = 3100
 pool_tick_spacing = 60
 pool_min_move = 60
 pool_fee_bps = 1000

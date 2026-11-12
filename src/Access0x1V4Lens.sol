@@ -386,9 +386,15 @@ contract Access0x1V4Lens {
     uint256 internal constant LAST_ORDER_ID = 3;
     uint256 internal constant HELD = 6;
 
-    /// @notice What: whether this hook was deployed in CoW mode (address flags 0x2888); false in the routed mode (0x28C0).
-    function cow(Access0x1V4Hook hook) external view returns (bool) {
-        return hook.getHookPermissions().beforeSwapReturnDelta;
+    /// @dev Access0x1Modes.MODES, the ERC-7201 slot of the mode mapping (PoolId => bool cow).
+    bytes32 internal constant MODES = 0xc529c288c10730e8170fef8689af3e815423842dbcf6f20e649ff266b4436600;
+
+    /// @notice What: whether the pool runs in CoW mode (opened by openPoolCow); false for a routed pool. The one hook
+    ///         address serves both; the mode is each pool's own, fixed when it was opened.
+    function cow(Access0x1V4Hook hook, PoolId id) external view returns (bool) {
+        bytes32[] memory slots = new bytes32[](1);
+        slots[0] = keccak256(abi.encode(id, MODES));
+        return uint256(hook.extsload(slots)[0]) != 0;
     }
 
     /// @notice What: the hook data that asks a swap to wait in CoW mode: exactly 96 bytes, abi.encode(owner, blocks,

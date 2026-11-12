@@ -14,6 +14,11 @@ records are removed in a commit of their own (git keeps them; the README says at
 Unichain Sepolia's kits were replaced this way on 2026-11-05: the routed-only kit's records are at commit `3393b33`,
 the two-hook kit's (sent at `edd1bd1`) at commit `88dda71`.
 
+The records of Unichain Sepolia (`1301.json`, `1301.deploy.json` and the two pool-life files) are of that two-hook kit, a
+routed hook at 0x28C0 and a CoW hook at 0x2888, and stay as history. The kit now makes ONE hook at 0x28C8 whose pools
+choose their mode when they open; a new deploy to a chain whose records are the two-hook kit's replaces them as above,
+and needs the owner's signature.
+
 `<chainId>.pool-life.<routed|cow>.json` is the public half of a pool's life sent live with `script/pool-life.sh`: the pool, every
 transaction (step, nonce, hash, block, receipt figures) and the lens state after, all read back from the node. `<chainId>.json`
 is rewritten by each life (the pair, the fee, the tick spacing and the hook the pair was opened on), so the second life on a chain

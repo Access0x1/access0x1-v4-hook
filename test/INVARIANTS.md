@@ -19,15 +19,15 @@ went red; the sabotage is named in the commit that added it.
 Nothing in the kit can be upgraded. This is read from the code at each address, not from what the source says:
 - no proxy slot is set (EIP-1967 implementation, admin and beacon; EIP-1822; zeppelinos);
 - no SELFDESTRUCT or CALLCODE can run;
-- only the two hooks DELEGATECALL, and only into the five libraries whose addresses are constants of their own code;
-- each library's code is exactly its compiled code, and it delegates to nothing.
+- only the hook DELEGATECALLs, into four libraries (and the Modes library on into the CoW and Limits libraries) whose addresses are constants of their own code;
+- each library's code is exactly its compiled code, and it delegates to nothing, except Modes, which delegates only to the CoW and Limits libraries.
 
 After the deploy only two lists change: the price source can add a token (never change one's feed), and the registry's
 listings change, each one 48 hours in public.
 
 | Where | Test |
 |---|---|
-| The compiled kit (both hooks, the five libraries, lens, strategy, registry, price source, World registry, example plug-in) | `test_noContractOfTheKitCanBeUpgraded` |
+| The compiled kit (the hook, the six libraries, lens, strategy, registry, price source, World registry, example plug-in) | `test_noContractOfTheKitCanBeUpgraded` |
 | The instrument catches a real upgradeable proxy (OpenZeppelin's ERC1967Proxy), by its slot and by its DELEGATECALL | `test_instrument_catchesARealProxy` |
 | The instrument reads code, not data: SELFDESTRUCT after a JUMPDEST runs; a 0xFF in push data, or after a terminator with no JUMPDEST, does not | `test_instrument_readsCodeNotData` |
 | Every live deploy: `script/deploy.sh <chain> <sender> read` (and every rehearsal and send) runs `script/no-upgrade.py` on the record's addresses and on the libraries each hook's code names | read-back line `no upgrade path`; Unichain Sepolia 11 of 11 ok at block 67,080,818; Unichain's USDC proxy fails it (control) |

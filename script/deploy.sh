@@ -14,23 +14,23 @@
 #                                                rehearsal of the last hour and check passes again; then reads back,
 #                                                compares every address with the rehearsal's, and verifies; it first
 #                                                refuses a [ks] that `cast wallet list` does not show
-#   script/deploy.sh <chain> <sender> read       cast calls against the chain: code, permission bits of both hooks (routed
-#                                                0x28C0, CoW 0x2888), PoolManager, the price source's owner, sequencer and
+#   script/deploy.sh <chain> <sender> read       cast calls against the chain: code, permission bits of the hook (0x28C8),
+#                                                PoolManager, the price source's owner, sequencer and
 #                                                every feed of the list, the registry; ends in PASS or DIFFERENT
 #   script/deploy.sh <chain> <sender> verify     every contract the deploy created, verified on Sourcify and on Etherscan
 #                                                (where Etherscan lists the chain) from the commit the record names, then
 #                                                each one asked of both; ends in VERIFIED or NOT ALL VERIFIED. send runs it
 #                                                itself; run it alone only to resume a send whose verification stopped
 #   script/deploy.sh <chain> <sender> predict    a chain whose config.toml names a split_file (Unichain mainnet): a dry run
-#                                                against the live chain that prints where the two curator splits will be
-#                                                (the sender's nonces after the rest of the deploy) and whether config.toml's
-#                                                curator and curator_cow name them; sends nothing
+#                                                against the live chain that prints where the curator split will be
+#                                                (the sender's nonce after the rest of the deploy) and whether config.toml's
+#                                                curator names it; sends nothing
 #
 # The curator split (src/CuratorSplit.sol), on a chain whose config.toml names a split_file: the deploy ends with one
-# split per hook, owned by the chain's owner (the Safe), paying the recipients of that private, gitignored file
+# split, owned by the chain's owner (the Safe), paying the recipients of that private, gitignored file
 # (deployments/split.private.json; deployments/split.example.json shows its shape). 00_DeployHook refuses, before
 # anything is simulated, a file with a placeholder, the zero address, the deployer, a duplicate, a zero share or shares
-# that do not sum to 10,000, and splits anywhere but config.toml's curator and curator_cow. check, rehearse and send
+# that do not sum to 10,000, and a split anywhere but config.toml's curator. check, rehearse and send
 # print the recipients and their shares; the rehearsal stamps the file's SHA-256, and send refuses a file changed since.
 #
 # Law 7, verify at deploy: rehearse judges, on the fork, exactly what verify will submit for every contract it created
@@ -51,8 +51,10 @@
 # (keyless public endpoints). <sender> is the keystore's address: `cast wallet address --account deployer` prints it.
 # The price source is born pricing the chain's list and the registry born listing the strategy, both the owner's from
 # the first block; then 01 to 05 run the pool's life, each with the same --account (script/pool-life.sh on a testnet).
-# The deploy makes the hook twice, one per mode, sharing the price source, registry, lens, strategy and the libraries:
-# `hook` (routed, 0x28C0) and `cowHook` (CoW, 0x2888) in the record. The rehearsal runs the pool's life on each.
+# The deploy makes one hook, at 0x28C8, with the price source, registry, lens, strategy and the libraries: `hook` in the
+# record. Each pool's mode (routed or CoW) is chosen when the pool opens; the rehearsal runs the pool's life once as a
+# routed pool and once as a CoW pool, on that one hook (the two pools' fees differ: config.toml's pool_fee and
+# pool_fee_cow).
 # Nothing else is read from the environment, and no key appears in a file or a command line, with one exception for
 # rehearse only: FORK_RPC_URL, if set, is the upstream the local fork reads the chain from (a keyed archive endpoint:
 # Unichain's public one is load-balanced and not an archive, and a fork of it can lose its block mid-run, measured
@@ -106,12 +108,12 @@ DEP=deployments/$CHAIN.deploy.json
 STAMP=cache/rehearsal/DEPLOY-$CHAIN   # a rehearsal's pass: commit, sender, nonce, time, every address it created
 PHRASE="deploy Access0x1V4Hook to Unichain mainnet"
 ZERO=0x0000000000000000000000000000000000000000
-SPLIT_KEYS="split cowSplit"   # the record's curator splits, routed hook then CoW hook
+SPLIT_KEYS="split"   # the record's curator split
 LIFE="01_OpenPoolAndDeposit 02_Deposit 03_Swap 04_Withdraw 05_Rebalance"
-# On the CoW hook the life also has coincidence of wants, through the chain's own v4 router: a swap waits, a swap the
+# On a CoW pool the life also has coincidence of wants, through the chain's own v4 router: a swap waits, a swap the
 # other way with no hook data is filled from it, and its owner takes it back. Between the swap and the withdrawal.
 COW_LIFE="06_CoW:wait 06_CoW:cross 06_CoW:takeBack"
-# On the routed hook the life has a limit order after the swap: an ask placed above the price, a plain swap with no
+# On a routed pool the life has a limit order after the swap: an ask placed above the price, a plain swap with no
 # hook data that carries the price past it (the hook fills it in afterSwap), and its owner taking the proceeds.
 LIMIT_LIFE="07_Limit:place 07_Limit:cross 07_Limit:take"
 
@@ -229,8 +231,8 @@ receipts_ok() { # <record> <rpc>
 read_back() {
   local rpc=$1 record=$2 ok=1
   [ -f "$record" ] || { echo "NOT YET: no record at $record"; return 1; }
-  local hook cow pm lens price strategy registry owner list want i n t f e have
-  hook=$(field hook "$record") cow=$(field cowHook "$record") pm=$(field poolManager "$record") lens=$(field lens "$record")
+  local hook pm lens price strategy registry owner list want i n t f e have
+  hook=$(field hook "$record") pm=$(field poolManager "$record") lens=$(field lens "$record")
   price=$(field price "$record") strategy=$(field strategy "$record") registry=$(field registry "$record")
   owner=$(field owner "$record")
   [ -n "$owner" ] || owner=$SENDER   # a record from before the owner was recorded: the sender was the owner
@@ -239,17 +241,10 @@ read_back() {
   for c in hook pm lens price strategy; do
     [ "$(cast code "${!c}" --rpc-url "$rpc")" != 0x ] && echo "  ok   code at $c ${!c}" || { echo "  FAIL no code at $c ${!c}"; ok=0; }
   done
-  check "permission bits of $hook" "$(printf '%x' $(( 0x${hook: -4} & 0x3fff )))" 28c0
+  check "permission bits of $hook" "$(printf '%x' $(( 0x${hook: -4} & 0x3fff )))" 28c8
   [ -z "$(cfg_address pool_manager)" ] || check "the PoolManager is config.toml's" "$(sum "$pm")" "$(sum "$(cfg_address pool_manager)")"
   check "hook.poolManager()" "$(cast call "$hook" 'poolManager()(address)' --rpc-url "$rpc")" "$(sum "$pm")"
   check "hook.referencePrice()" "$(cast call "$hook" 'referencePrice()(address)' --rpc-url "$rpc")" "$(sum "$price")"
-  if [ -n "$cow" ] && [ "$cow" != "$ZERO" ]; then
-    [ "$(cast code "$cow" --rpc-url "$rpc")" != 0x ] && echo "  ok   code at cowHook $cow" || { echo "  FAIL no code at cowHook $cow"; ok=0; }
-    check "permission bits of $cow" "$(printf '%x' $(( 0x${cow: -4} & 0x3fff )))" 2888
-    check "cowHook.poolManager()" "$(cast call "$cow" 'poolManager()(address)' --rpc-url "$rpc")" "$(sum "$pm")"
-    check "cowHook.referencePrice()" "$(cast call "$cow" 'referencePrice()(address)' --rpc-url "$rpc")" "$(sum "$price")"
-  elif [ $MAINNET = 1 ]; then echo "  FAIL the record names no CoW hook"; ok=0
-  else echo "  --   no CoW hook in this record (deployed before CoW mode)"; fi
   check "price.owner()" "$(cast call "$price" 'owner()(address)' --rpc-url "$rpc")" "$owner"
   [ $MAINNET = 0 ] || safe_owner "$rpc" "$owner" || ok=0
   # A chain with no Chainlink list (Robinhood testnet has no Data Feeds at all) gets a price source with no feeds:
@@ -277,14 +272,13 @@ read_back() {
     check "registry.isListed(strategy)" "$(cast call "$registry" 'isListed(address)(bool)' "$strategy" --rpc-url "$rpc")" true
   elif [ $MAINNET = 1 ]; then echo "  FAIL the record names no registry"; ok=0
   else echo "  --   no registry in this record (deployed before registries were)"; fi
-  # The curator splits, on a chain whose config.toml names a split_file: one per hook, at config.toml's curator and
-  # curator_cow, serving that hook, owned by the owner (the Safe) with no transfer pending, paying exactly the private
+  # The curator split, on a chain whose config.toml names a split_file: at config.toml's curator, serving the hook, owned by the owner (the Safe) with no transfer pending, paying exactly the private
   # file's recipients. Without the file here (anyone but the owner) the recipients are printed, not compared.
   local k sp sh ck have splits=()
   if [ -n "$SPLIT_FILE" ]; then
     for k in $SPLIT_KEYS; do
       sp=$(field "$k" "$record")
-      if [ "$k" = split ]; then sh=$hook ck=curator; else sh=$cow ck=curator_cow; fi
+      sh=$hook ck=curator
       if [ -z "$sp" ] || [ "$sp" = "$ZERO" ]; then echo "  FAIL the record names no $k (config.toml names a split_file)"; ok=0; continue; fi
       splits+=("$k=$sp")
       [ "$(cast code "$sp" --rpc-url "$rpc")" != 0x ] && echo "  ok   code at $k $sp" || { echo "  FAIL no code at $k $sp"; ok=0; continue; }
@@ -300,10 +294,9 @@ read_back() {
   # Nothing in the kit can be upgraded (owner, 2026-11-05): read from the code at every address, and at every library
   # a hook's code names. The same rule, with its controls, is test/NoUpgrade.t.sol.
   local nu=(hook="$hook" lens="$lens" price="$price" strategy="$strategy" ${splits[@]+"${splits[@]}"})
-  [ -z "$cow" ] || [ "$cow" = "$ZERO" ] || nu+=(cowHook="$cow")
   [ -z "$registry" ] || [ "$registry" = "$ZERO" ] || nu+=(registry="$registry")
   python3 -I script/no-upgrade.py "$rpc" "${nu[@]}" || ok=0
-  [ $ok = 1 ] && echo "PASS: Access0x1V4Hook is live on chain $CHAIN at $hook${cow:+ (routed) and $cow (CoW)}" || { echo "DIFFERENT: paste this output"; return 1; }
+  [ $ok = 1 ] && echo "PASS: Access0x1V4Hook is live on chain $CHAIN at $hook" || { echo "DIFFERENT: paste this output"; return 1; }
 }
 
 # Fork only: a balance written straight into a token's storage. The balance mapping's slot is found by trying each slot
@@ -326,9 +319,9 @@ deal() { # <fork rpc> <token> <holder> <amount>
 # The pool's life on the fork, after the deploy was rehearsed exactly as it will run: open the config's pair and
 # deposit, deposit again, swap, sell half, and the curator's rebalance (05 stands an ERC-1271 approver in for the
 # curator on the fork). The sender is given 10 ETH and 50,000 of each other token of the pair, on the fork only.
-# Each hook's life starts from the same snapshot of the fork, taken after that funding: 05 leaves the approver's code
+# Each mode's life starts from the same snapshot of the fork, taken after that funding: 05 leaves the approver's code
 # at the curator's address, the sender here, and a contract with no receive() refuses the next life's ETH refund
-# (measured 2026-11-05: EthRefundFailed in the CoW hook's 01 after the routed hook's 05). Live, the sender has no code.
+# (measured 2026-11-05: EthRefundFailed in the CoW hook's 01 after the routed hook's 05, when there were two hooks). Live, the sender has no code.
 #
 # A chain whose config.toml names a `curator` (the Treasury Safe, on the mainnet) lives the Safe's life instead, the
 # one it will live: the Safe opens the pool (SafeCurator rehearseOpen: as many owners as its threshold approve the
@@ -364,15 +357,15 @@ life() { # <fork rpc>
   done
   local mode cow snap steps base now
   snap=$(cast rpc evm_snapshot --rpc-url "$fork" | tr -d '"')
-  # The same life on each hook: 01 (or the Safe) opens the pair on it and records which, and the rest follow the record.
+  # The same life as each mode of pool, on the one hook: 01 (or the Safe) opens the pair as that mode and records its
+  # fee, and the rest follow the record.
   for mode in routed cow; do
-    [ $mode = routed ] || [ -n "$(field cowHook "deployments/anvil-$CHAIN.json")" ] || continue
     cow=$([ $mode = cow ] && echo true || echo false)
     if [ $mode != routed ]; then
       [ "$(cast rpc evm_revert "$snap" --rpc-url "$fork")" = true ] || { echo "STOP: the fork did not go back to its snapshot" >&2; exit 1; }
       [ "$(cast code "$who" --rpc-url "$fork")" = 0x ] || { echo "STOP: $who has code on the fork" >&2; exit 1; }
     fi
-    echo "  on the $mode hook:"
+    echo "  as a $mode pool:"
     if [ -n "$curator" ]; then
       steps="SafeCurator:rehearseOpen 01_OpenPoolAndDeposit 02_Deposit 03_Swap 04_Withdraw SafeCurator:rehearseIntent"
       if [ $mode = routed ]; then steps=${steps/03_Swap/03_Swap $LIMIT_LIFE}; else steps=${steps/03_Swap/03_Swap $COW_LIFE}; fi
@@ -385,15 +378,15 @@ life() { # <fork rpc>
     for s in $steps; do
       life_step "$fork" "$s" "$cow" "$who" "$mode"
       if [ -n "$curator" ]; then
-        now=$(custody "$fork" "$cow") || { echo "STOP: custody failed after $s on the $mode hook" >&2; exit 1; }
-        [ "$now" = "$base" ] || { echo "STOP: the Safe's coins moved at $s on the $mode hook: $base, then $now" >&2; exit 1; }
+        now=$(custody "$fork" "$cow") || { echo "STOP: custody failed after $s as a $mode pool" >&2; exit 1; }
+        [ "$now" = "$base" ] || { echo "STOP: the Safe's coins moved at $s as a $mode pool: $base, then $now" >&2; exit 1; }
       fi
     done
     [ -z "$curator" ] || echo "    custody: after every step the hook held every coin and the Safe's coins were unchanged ($base)"
     # A chain whose curator is a split: the pool's curator is the split, its owner the Safe, its recipients the file's.
     if [ -n "$SPLIT_FILE" ]; then
       out=$(forge script script/SafeCurator.s.sol --sig 'splitCheck(bool)' "$cow" --rpc-url "$fork" --sender "$SENDER" 2>&1) \
-        || { echo "$out" | tail -10; echo "STOP: the split check failed on the $mode hook" >&2; exit 1; }
+        || { echo "$out" | tail -10; echo "STOP: the split check failed as a $mode pool" >&2; exit 1; }
       grep -E 'ok   |split check ok' <<<"$out" | sed 's/^ *//; s/  */ /g; s/^/    /'
     fi
   done
@@ -414,7 +407,7 @@ life_step() { # <fork rpc> <step> <cow> <who> <mode>
   esac
   # forge files a run under its function's name: run-latest.json for run(), open-latest.json for open(bool).
   out=$(forge script "script/$file.s.sol" ${sig[@]+"${sig[@]}"} --rpc-url "$fork" --sender "$from" --unlocked --broadcast --slow \
-    --gas-estimate-multiplier $MULT 2>&1) || { echo "$out" | tail -15; echo "STOP: the pool's life failed at $s on the $mode hook on the fork" >&2; exit 1; }
+    --gas-estimate-multiplier $MULT 2>&1) || { echo "$out" | tail -15; echo "STOP: the pool's life failed at $s as a $mode pool on the fork" >&2; exit 1; }
   receipts_ok "broadcast/rehearsal/$file.s.sol/$CHAIN/$rec-latest.json" "$fork" >/dev/null
   echo "    $s: $(grep -E 'opened pool|on hook|curator  |pool curator|safe nonce|owners approved|shares  |paid token|swapped in|pool tick|sold shares|got token|range after|liquidity|order  |waits token|crossed in|taker got|order matched|order earned|took back|owed token|held fell|waiting held|limit (bucket|paid|filled|crossed|took|owed)' <<<"$out" \
     | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')"
@@ -455,11 +448,10 @@ split_args() { # <rpc> <split>
 # script/verify-local.py. <record> is deployments/<chainId>.json (or the fork's), <dep> the public record of what the
 # deploy created, <run> (local only) forge's broadcast record with every creation input.
 verify_all() { # <mode> <rpc> <record> <dep> [<run>]
-  local mode=$1 rpc=$2 record=$3 dep=$4 run=${5:-} hook cow targets commit root=. submit=1 libs=() pm pr args cow_args
-  hook=$(field hook "$record") cow=$(field cowHook "$record")
-  [ "$cow" != "$ZERO" ] || cow=
+  local mode=$1 rpc=$2 record=$3 dep=$4 run=${5:-} hook targets commit root=. submit=1 libs=() pm pr args
+  hook=$(field hook "$record")
   targets=$( { jq -r '.contracts[] | select(.name != "Access0x1V4Hook") | "\(.name) \(.address)"' "$dep"
-               echo "Access0x1V4Hook $hook"; [ -z "$cow" ] || echo "Access0x1V4Hook $cow"; } )
+               echo "Access0x1V4Hook $hook"; } )
   if [ "$mode" = live ]; then
     commit=$(jq -r '.commit // empty' "$dep")
     if [ -z "$commit" ]; then
@@ -475,16 +467,12 @@ verify_all() { # <mode> <rpc> <record> <dep> [<run>]
   fi
   while read -r l; do [ -n "$l" ] && libs+=(--libraries "$l"); done < <(jq -r '.libraries[]?' "$dep")
   pm=$(field poolManager "$record") pr=$(field price "$record")
-  # The constructor's arguments, the mode last; a record from before CoW mode was built with the two-argument one.
-  if [ -n "$cow" ]; then
-    args=$(cast abi-encode 'f(address,address,bool)' "$pm" "$pr" false)
-    cow_args=$(cast abi-encode 'f(address,address,bool)' "$pm" "$pr" true)
-  else args=$(cast abi-encode 'f(address,address)' "$pm" "$pr"); fi
+  # The hook's constructor arguments: the PoolManager and the price source.
+  args=$(cast abi-encode 'f(address,address)' "$pm" "$pr")
   # The arguments the live step passes for one target: explicit for the hooks and the splits, guessed for the rest.
   target_args() { # <name> <address>
     if [ "$1" = CuratorSplit ]; then split_args "$rpc" "$2"
     elif [ "$1" != Access0x1V4Hook ]; then echo guess
-    elif [ -n "$cow" ] && [ "$(sum "$2")" = "$(sum "$cow")" ]; then echo "$cow_args"
     else echo "$args"; fi
   }
   local name addr path a out bad=0 n=0
@@ -544,16 +532,15 @@ case "$MODE" in
     [ -n "$SPLIT_FILE" ] || { echo "chain $CHAIN names no split_file in config.toml: its curator is a Safe or the sender; nothing to predict"; exit 0; }
     out=$(forge script "$SCRIPT" --sig 'predict()' --rpc-url "$RPC" --sender "$SENDER" 2>&1) \
       || { echo "$out" | tail -15; echo "STOP: the dry run of predict() failed" >&2; exit 1; }
-    r=$(awk '$1 == "split" && $2 == "(routed)" {print $3}' <<<"$out") c=$(awk '$1 == "split" && $2 == "(CoW)" {print $3}' <<<"$out")
+    r=$(awk '$1 == "split" {print $2}' <<<"$out")
     f=$(awk '$1 == "first" && $2 == "nonce" {print $3}' <<<"$out")
-    echo "sender $SENDER, nonce $(cast nonce "$SENDER" --rpc-url "$RPC") today: the deploy's splits are its nonces $f and $((f + 1))"
-    echo "  split (routed hook) $r"
-    echo "  split (CoW hook)    $c"
-    if [ "$(sum "$r")" = "$(sum "$(cfg_address curator)")" ] && [ "$(sum "$c")" = "$(sum "$(cfg_address curator_cow)")" ]; then
-      echo "MATCH: config.toml's curator and curator_cow name them; they hold while $SENDER sends nothing else on chain $CHAIN"
+    echo "sender $SENDER, nonce $(cast nonce "$SENDER" --rpc-url "$RPC") today: the deploy's split is its nonce $f"
+    echo "  split $r"
+    if [ "$(sum "$r")" = "$(sum "$(cfg_address curator)")" ]; then
+      echo "MATCH: config.toml's curator names it; it holds while $SENDER sends nothing else on chain $CHAIN"
     else
       echo "DIFFERENT: write these in config.toml [$CHAIN.address], commit, then rehearse:"
-      echo "  curator = \"$r\""; echo "  curator_cow = \"$c\""; exit 1
+      echo "  curator = \"$r\""; exit 1
     fi
     ;;
   check)
@@ -596,7 +583,7 @@ case "$MODE" in
     [ "$bal" -ge "$need" ] || { echo "STOP: not enough ETH for the worst case"; exit 1; }
     if [ -n "$SPLIT_FILE" ]; then
       split_show
-      echo "  the dry run created both splits at config.toml's curator and curator_cow, after every check of the file"
+      echo "  the dry run created the split at config.toml's curator, after every check of the file"
     fi
     echo "READY: run rehearse, then send"
     ;;
@@ -642,7 +629,7 @@ case "$MODE" in
     ANVIL_REC=deployments/anvil-$CHAIN.json
     read_back "$FORK" "$ANVIL_REC"
     [ -z "$SPLIT_FILE" ] || split_show
-    made=$(for k in hook cowHook price registry lens strategy $SPLIT_KEYS; do
+    made=$(for k in hook price registry lens strategy $SPLIT_KEYS; do
       v=$(field $k "$ANVIL_REC"); [ -z "$v" ] || [ "$v" = "$ZERO" ] || echo "$k $v"; done)
     # Law 7 on the fork: what verify will submit, judged against what was deployed. No pass, no stamp.
     RUN=broadcast/rehearsal/00_DeployHook.s.sol/$CHAIN/run-latest.json
@@ -689,7 +676,7 @@ case "$MODE" in
     fi
     bash "$self" "$CHAIN_NAME" "$SENDER" check || { echo "STOP: check does not pass today"; exit 1; }
     echo "Deploying Access0x1V4Hook on chain $CHAIN from $SENDER (nonce $nonce) with the keystore '$ACCOUNT'${tag:+, version $tag}."
-    echo "The rehearsal created:"; awk '$1 ~ /^(hook|cowHook|price|registry|lens|strategy|split|cowSplit)$/ {print "  " $1 " " $2}' "$STAMP"
+    echo "The rehearsal created:"; awk '$1 ~ /^(hook|price|registry|lens|strategy|split)$/ {print "  " $1 " " $2}' "$STAMP"
     [ -z "$SPLIT_FILE" ] || split_show
     printf 'Type "%s" to sign: ' "$word"; read -r typed; [ "$typed" = "$word" ] || { echo "not sent"; exit 1; }
     forge script "$SCRIPT" --rpc-url "$RPC" --sender "$SENDER" --account "$ACCOUNT" --broadcast --slow \
@@ -703,7 +690,7 @@ case "$MODE" in
     while read -r k want; do
       have=$(field "$k" "deployments/$CHAIN.json")
       if [ "$(sum "$have")" = "$(sum "$want")" ]; then echo "  ok   $k $have, as rehearsed"; else echo "  DIFFERENT $k: $have, rehearsed $want"; same=0; fi
-    done < <(awk '$1 ~ /^(hook|cowHook|price|registry|lens|strategy|split|cowSplit)$/' "$STAMP")
+    done < <(awk '$1 ~ /^(hook|price|registry|lens|strategy|split)$/' "$STAMP")
     rm -f "$STAMP"
     [ $same = 1 ] || { echo "STOP: DIFFERENT from the rehearsal (paste this output). Verify still: $resume" >&2; exit 1; }
     bash "$self" "$CHAIN_NAME" "$SENDER" verify || { echo "STOP: not all verified. Resume: $resume" >&2; exit 1; }

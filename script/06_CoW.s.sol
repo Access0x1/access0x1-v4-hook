@@ -14,7 +14,7 @@ import {Access0x1CoW} from "../src/Access0x1CoW.sol";
 import {BaseScript} from "./base/BaseScript.sol";
 
 /// @title CoWScript
-/// @notice Coincidence of wants on the CoW hook (0x2888), live, one transaction per step, each read back from the chain
+/// @notice Coincidence of wants on the CoW hook (0x28C8), live, one transaction per step, each read back from the chain
 ///         through the lens. The recorded pool must be on the CoW hook (01_OpenPoolAndDeposit `open(bool)` true).
 ///           wait()      a tenth of the sender's token0 is sold through the chain's own v4 router with the 96 bytes of
 ///                       hook data that make it WAIT: the hook keeps the whole input and gives nothing out yet. It waits
@@ -49,14 +49,10 @@ contract CoWScript is BaseScript {
 
     function _ctx() internal returns (Ctx memory c) {
         c.d = _load();
-        require(
-            c.d.cowHook != address(0) && c.d.poolHook == c.d.cowHook,
-            "the recorded pool is not on the CoW hook: open it with 01_OpenPoolAndDeposit open(bool) true"
-        );
         c.key = _key(c.d);
-        c.hook = Access0x1V4Hook(payable(c.d.poolHook));
+        c.hook = Access0x1V4Hook(payable(c.d.hook));
         c.lens = Access0x1V4Lens(c.d.lens);
-        require(c.lens.cow(c.hook), "the hook is not in CoW mode");
+        require(c.lens.cow(c.hook, c.key.toId()), "the pool is not in CoW mode");
     }
 
     function _latest(Ctx memory c) internal view returns (uint256 id, Access0x1CoW.Order memory o) {

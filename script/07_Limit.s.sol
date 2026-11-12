@@ -19,7 +19,7 @@ import {Access0x1Limits} from "../src/Access0x1Limits.sol";
 import {BaseScript} from "./base/BaseScript.sol";
 
 /// @title LimitScript
-/// @notice A limit order on the routed hook (0x28C0), live, one transaction per step, each read back from the chain
+/// @notice A limit order on the routed hook (0x28C8), live, one transaction per step, each read back from the chain
 ///         through the lens. The recorded pool must be on the routed hook (01_OpenPoolAndDeposit, `open(bool)` false).
 ///           place()   an ask: run_limit_bps of the sender's token0, sold for token1 in the one-tick bucket
 ///                     run_limit_spacings spacings above the price's own bucket. Native ETH goes with the call (one
@@ -63,15 +63,11 @@ contract LimitScript is BaseScript {
 
     function _ctx() internal returns (Ctx memory c) {
         c.d = _load();
-        require(
-            c.d.poolHook == c.d.hook,
-            "the recorded pool is not on the routed hook: open it with 01_OpenPoolAndDeposit open(bool) false"
-        );
         c.key = _key(c.d);
         c.id = c.key.toId();
-        c.hook = Access0x1V4Hook(payable(c.d.poolHook));
+        c.hook = Access0x1V4Hook(payable(c.d.hook));
         c.lens = Access0x1V4Lens(c.d.lens);
-        require(!c.lens.cow(c.hook), "the hook is in CoW mode: limit orders are the routed mode's");
+        require(!c.lens.cow(c.hook, c.id), "the pool is in CoW mode: limit orders are the routed mode's");
     }
 
     // ── the steps ────────────────────────────────────────────────────────────────────────────

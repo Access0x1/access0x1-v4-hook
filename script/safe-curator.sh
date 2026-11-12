@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # safe-curator.sh — the Safe as a pool's curator on a live chain: the Safe opens the pool, then signs its ranges.
 # Predict on a fork with the Safe's real code, then sign, then send, then read back. The chain's config.toml names the
-# curator (`curator`, and `curator_cow` for the CoW hook where set); the pool is the chain's pair on the routed hook or
-# the CoW hook of deployments/<chainId>.json. On Unichain mainnet the curator is a curator split per hook (config.toml's
+# curator (`curator`); the pool is the chain's pair, as a routed pool or a CoW pool (the mode is chosen when it opens),
+# on the hook of deployments/<chainId>.json. On Unichain mainnet the curator is a curator split (config.toml's
 # split_file names its private recipients file), owned by the Treasury Safe: the Safe opens the pool by calling the
 # split's openPool, the split is the pool's curator for ever, and a range the owners sign is the same Safe message (the
 # hook asks the split, the split asks the Safe). The hook holds every coin of the pool; the Safe and the split hold
@@ -75,13 +75,12 @@ on_chain() { [ "$(cast chain-id --rpc-url "$1" 2>/dev/null)" = "$CHAIN" ] || { e
 cfg() { # <section> <key>: a value from this chain's [<id>.<section>] of config.toml; empty when it is not there
   awk -v s="[$CHAIN.$1]" -v k="$2" '$0 == s {p=1; next} /^\[/ {p=0} p && $1 == k {gsub(/"/, "", $3); print $3}' config.toml
 }
-# The pool's curator: config.toml's curator_cow for the CoW hook where it is set, else curator. Where config.toml names
-# a split_file (Unichain mainnet) the curator is a curator split (one per hook) and the Safe that signs is its owner,
+# The pool's curator: config.toml's curator. Where config.toml names
+# a split_file (Unichain mainnet) the curator is a curator split and the Safe that signs is its owner,
 # which must be config.toml's owner; otherwise the curator is the Safe itself.
 curator() {
   local c=""
-  [ "$HOOK_MODE" = routed ] || c=$(cfg address curator_cow)
-  [ -n "$c" ] || c=$(cfg address curator)
+  c=$(cfg address curator)
   [ -n "$c" ] || { echo "STOP: config.toml names no curator for chain $CHAIN" >&2; exit 1; }
   sum "$c"
 }
@@ -256,7 +255,7 @@ case "$MODE" in
     KS=$1; ks_name "$KS"
     if [ "$MODE" = sign ]; then
       [ -t 0 ] || { echo "STOP: run this in a real terminal (the keystore asks for its password)" >&2; exit 1; }
-      echo "signing the Safe's hash $HASH (open the pool on the $HOOK_MODE hook; Safe nonce $NONCE) with keystore $KS"
+      echo "signing the Safe's hash $HASH (open the pool as a $HOOK_MODE pool; Safe nonce $NONCE) with keystore $KS"
       sig=$(cast wallet sign --no-hash --account "$KS" "$HASH")
       who=$(signer "$HASH" "$sig")
       [ -n "$who" ] || { echo "STOP: that signature is not from an owner of $SAFE" >&2; exit 1; }
@@ -281,7 +280,7 @@ case "$MODE" in
     [ "$nonce" = "$(cast nonce "$SENDER" --block pending --rpc-url "$RPC")" ] || { echo "STOP: the sender has a transaction pending" >&2; exit 1; }
     word=SEND; [ $MAINNET = 0 ] || word=$PHRASE
     [ -z "$SPLIT_FILE" ] || { echo "The pool's curator, for ever, is the split $CURATOR; it pays:"; say "$PLAN" 'split pays'; }
-    echo "The Safe $SAFE opens the pool on the $HOOK_MODE hook: Safe nonce $NONCE, hash $HASH,"
+    echo "The Safe $SAFE opens the pool as a $HOOK_MODE pool: Safe nonce $NONCE, hash $HASH,"
     echo "signed by $who; executed by $SENDER (nonce $nonce) from keystore $KS."
     printf 'Type "%s" to sign: ' "$word"; read -r typed; [ "$typed" = "$word" ] || { echo "not sent"; exit 1; }
     curate "$RPC" 'open(bool,bytes)' "$COW" "$SIG" -- --account "$KS" --broadcast --slow \

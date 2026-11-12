@@ -31,8 +31,8 @@ contract GasTest is HookTestBase {
     uint256 internal constant FUNDS = 1e30;
     uint256 internal constant LIQ = 1e21;
 
-    Access0x1V4Hook internal hook; // routed, 0x28C0
-    Access0x1V4Hook internal cow; // CoW mode, 0x2888
+    Access0x1V4Hook internal hook; // the one hook, 0x28C8: a routed pool (key) and a CoW pool (cowKey) on it
+    Access0x1V4Hook internal cow; // the same hook, named for the CoW calls
     Access0x1V4Lens internal lens;
     MockReference internal ref;
     VolatilityStrategy internal strategy;
@@ -50,22 +50,23 @@ contract GasTest is HookTestBase {
         ref = new MockReference();
         lens = new Access0x1V4Lens();
         strategy = new VolatilityStrategy(600, 2);
-        hook = _hookAt(0x28C0, 1, false);
-        cow = _hookAt(0x2888, 2, true);
+        hook = _hookAt(0x28C8, 1, false);
+        cow = hook;
         key = _keyOn(hook, FEE);
-        cowKey = _keyOn(cow, FEE);
+        cowKey = _keyOn(hook, FEE + 100);
         vm.roll(100);
         _open(key);
-        _open(cowKey);
+        vm.prank(curator);
+        hook.openPoolCow(cowKey, _rules(), _bounds());
         _fund(alice);
         _fund(bob);
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
-    function _hookAt(uint160 flags, uint160 salt, bool cowMode) internal returns (Access0x1V4Hook h) {
+    function _hookAt(uint160 flags, uint160 salt, bool) internal returns (Access0x1V4Hook h) {
         address where = _flagAddress(flags | (salt << 20));
-        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, cowMode)), where);
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)), where);
         h = Access0x1V4Hook(payable(where));
     }
 

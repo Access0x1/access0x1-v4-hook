@@ -8,10 +8,11 @@ import {Test} from "forge-std/Test.sol";
 ///         are the orders' own (IAccess0x1Book). Nobody can pause, set, upgrade, sweep or own it; a function added
 ///         later fails this test until it is argued for here.
 contract Access0x1V4HookAbiTest is Test {
-    function _allowed() internal pure returns (string[13] memory a) {
+    function _allowed() internal pure returns (string[14] memory a) {
         a = [
             // the pool's actions
             "openPool",
+            "openPoolCow",
             "deposit",
             "withdraw",
             "migrate",
@@ -31,7 +32,7 @@ contract Access0x1V4HookAbiTest is Test {
 
     function test_abiSurface_noAdminFunction() public view {
         string memory j = vm.readFile("out/Access0x1V4Hook.sol/Access0x1V4Hook.json");
-        string[13] memory allowed = _allowed();
+        string[14] memory allowed = _allowed();
         uint256 writes;
         for (uint256 i;; i++) {
             string memory path = string.concat(".abi[", vm.toString(i), "]");

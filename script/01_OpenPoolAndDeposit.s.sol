@@ -22,8 +22,8 @@ import {DemoFeed} from "./base/DemoFeed.sol";
 ///      WETH), or two other symbols through `--sig 'openPair(string,string)' LINK USDC`, registered by the deploy, and
 ///      the deposit is a tenth of the sender's balance of each (ETH less a gas reserve, sent with the call). On anvil, which has no Chainlink feeds of its own, it makes two test tokens priced by stand-in feeds at
 ///      $2,000 each. The pair, and the hook it was opened on, are written to the deployment record for 02, 03, 04 and 05.
-///      The pool opens on the routed hook (0x28C0); `--sig 'open(bool)' true`, or `openPair(string,string,bool)` with
-///      true, opens it on the CoW hook (0x2888) instead, where swaps may wait and are matched against each other.
+///      The pool opens on the routed hook (0x28C8); `--sig 'open(bool)' true`, or `openPair(string,string,bool)` with
+///      true, opens it on the CoW hook (0x28C8) instead, where swaps may wait and are matched against each other.
 contract OpenPoolAndDepositScript is BaseScript {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for *;
@@ -34,7 +34,7 @@ contract OpenPoolAndDepositScript is BaseScript {
         open(false);
     }
 
-    /// @param cow true to open the pair on the CoW hook, false on the routed one. (forge refuses a second `run`.)
+    /// @param cow true to open the pair as a CoW pool (fee pool_fee_cow), false as a routed pool (fee pool_fee), on the one hook. (forge refuses a second `run`.)
     function open(bool cow) public {
         if (_isAnvil() && !_listed()) {
             openPair("", "", cow);
@@ -49,11 +49,9 @@ contract OpenPoolAndDepositScript is BaseScript {
     }
 
     /// @param symbolA, symbolB two symbols from feeds/<chainId>.json; ignored on a plain anvil with no list.
-    /// @param cow true to open the pair on the CoW hook (the record must name one), false on the routed one.
+    /// @param cow true to open the pair as a CoW pool, false as a routed one.
     function openPair(string memory symbolA, string memory symbolB, bool cow) public {
         Deployment memory d = _load();
-        d.poolHook = cow ? d.cowHook : d.hook;
-        require(d.poolHook != address(0), "the record names no CoW hook: deploy with this version of 00_DeployHook");
         uint32 maxAge;
         if (_isAnvil() && !_listed()) {
             (d.token0, d.token1) = _testPair(ChainlinkReferencePrice(d.price));
@@ -61,10 +59,10 @@ contract OpenPoolAndDepositScript is BaseScript {
         } else {
             (d.token0, d.token1, maxAge) = _listedPair(symbolA, symbolB);
         }
-        _useKitPool(d);
+        _useKitPool(d, cow);
         _save(d);
         PoolKey memory key = _key(d);
-        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.poolHook));
+        Access0x1V4Hook hook = Access0x1V4Hook(payable(d.hook));
 
         _priced(ChainlinkReferencePrice(d.price), d.token0, d.token1);
 
@@ -72,7 +70,7 @@ contract OpenPoolAndDepositScript is BaseScript {
         if (sqrtP == 0) {
             // A chain whose config.toml names a curator (the Safe, on a mainnet) has its pools opened by that curator,
             // through script/safe-curator.sh; 01 then only deposits.
-            address named = _chainCurator(cow);
+            address named = _chainCurator();
             require(
                 named == address(0) || named == msg.sender,
                 "this chain's pools are opened by the curator config.toml names (the Safe): script/safe-curator.sh"
@@ -81,9 +79,10 @@ contract OpenPoolAndDepositScript is BaseScript {
             Access0x1V4Hook.Rules memory rules = _kitRules(hook, msg.sender);
             Access0x1Compass.Bounds memory bounds = _kitBounds(d, maxAge);
             vm.broadcast();
-            hook.openPool(key, rules, bounds);
+            if (cow) hook.openPoolCow(key, rules, bounds);
+            else hook.openPool(key, rules, bounds);
             console.log("opened pool   ", vm.toString(PoolId.unwrap(key.toId())));
-            console.log("on hook       ", d.poolHook, cow ? "CoW mode, 0x2888" : "routed, 0x28C0");
+            console.log("on hook       ", d.hook, cow ? "CoW pool" : "routed pool");
         }
 
         uint256 a0 = _part(_spendable(d.token0, msg.sender), _kit().depositBps);
@@ -91,8 +90,8 @@ contract OpenPoolAndDepositScript is BaseScript {
         require(a0 > 0 && a1 > 0, "hold some of both tokens on this chain first");
         uint256 shares = _sharesFor(d, key, a0, a1);
         vm.startBroadcast();
-        _approve(d.token0, d.poolHook);
-        _approve(d.token1, d.poolHook);
+        _approve(d.token0, d.hook);
+        _approve(d.token1, d.hook);
         // Native ETH (always token0: the zero address sorts first) goes with the call; the hook refunds what it does
         // not use.
         (uint256 in0, uint256 in1) = hook.deposit{value: d.token0 == address(0) ? a0 : 0}(key, shares, a0, a1);

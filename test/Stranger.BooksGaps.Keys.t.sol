@@ -41,7 +41,7 @@ contract StrangerBooksGapsKeysRoutedTest is StrangerBooksRoutedBase {
     ///      funds and pools of its own.
     function _foreignHook() internal returns (Access0x1V4Hook other, PoolKey memory otherKey) {
         address where = _flagAddress(ROUTED | (uint160(5) << 20));
-        _place(_initcode(false), where);
+        _place(_initcode(), where);
         other = Access0x1V4Hook(payable(where));
         otherKey = PoolKey({
             currency0: currency0, currency1: currency1, fee: FEE, tickSpacing: S, hooks: IHooks(address(other))

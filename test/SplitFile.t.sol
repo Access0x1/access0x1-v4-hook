@@ -174,21 +174,17 @@ contract SplitFileTest is Test {
 
     // ── which chains have a split ────────────────────────────────────────────────────────────
 
-    /// @dev Unichain mainnet names the private file and one split per hook (they differ: a split serves one hook); every
+    /// @dev Unichain mainnet names the private file and its one split (a split serves one hook, and there is one hook); every
     ///      other chain names no split, so its curator stays the sender of 01 (the testnets) and nothing changes there.
     function test_onlyUnichainMainnetHasSplits() public {
         assertEq(reader.splitFile(), "deployments/split.private.json", "130's split_file");
-        address routed = reader.chainCurator(false);
-        address cow = reader.chainCurator(true);
-        assertTrue(routed != address(0) && cow != address(0), "130 names both splits");
-        assertTrue(routed != cow, "one split per hook");
+        assertTrue(reader.chainCurator() != address(0), "130 names its split");
         uint256[5] memory others = [uint256(1301), 84532, 421614, 46630, 31337];
         for (uint256 i; i < others.length; i++) {
             vm.chainId(others[i]);
             KitReader r = new KitReader();
             assertEq(r.splitFile(), "", "a testnet names no split_file");
-            assertEq(r.chainCurator(false), address(0), "a testnet names no curator");
-            assertEq(r.chainCurator(true), address(0), "a testnet names no CoW curator");
+            assertEq(r.chainCurator(), address(0), "a testnet names no curator");
         }
     }
 }

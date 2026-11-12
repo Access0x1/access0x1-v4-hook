@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """no-upgrade.py: read from the chain that no contract of a deployed kit can be upgraded.
 
-    python3 -I script/no-upgrade.py <rpc> hook=<address> [cowHook=<address>] lens=<address> price=<address> ...
+    python3 -I script/no-upgrade.py <rpc> hook=<address> lens=<address> price=<address> ...
 
 For every address, and for every library a hook's own code names:
   - the proxy slots are empty: EIP-1967 implementation, admin and beacon, EIP-1822 PROXIABLE, the zeppelinos slot;
   - the code can run no SELFDESTRUCT and no CALLCODE;
-  - only a hook delegates (DELEGATECALL), and only into contracts whose addresses are 20-byte constants of its own
-    code (its linked libraries), which themselves delegate to nothing. Both hooks must name the same libraries.
+  - only the hook delegates (DELEGATECALL), and only into contracts whose addresses are 20-byte constants of its own
+    code (its linked libraries). One of them (Access0x1Modes) delegates on, into the two order libraries whose
+    addresses are constants of its code; those and the rest delegate to nothing.
 
 Reachable opcodes only: instruction boundaries are the EVM's own (a linear scan skipping push data, the scan that
 decides which JUMPDESTs are valid), and after STOP, JUMP, RETURN, REVERT, INVALID or SELFDESTRUCT nothing runs until the
@@ -29,7 +30,7 @@ SLOTS = {
     "zeppelinos implementation": "0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3",
 }
 TERMINATORS = {0x00, 0x56, 0xF3, 0xFD, 0xFE, 0xFF}  # STOP JUMP RETURN REVERT INVALID SELFDESTRUCT
-HOOKS = ("hook", "cowHook")
+HOOKS = ("hook",)
 
 
 def rpc(url, method, params):
@@ -115,16 +116,25 @@ def main():
                   f"{len(libs)} libraries its code names")
         else:
             print(f"  ok   {name} {addr}: no proxy slot, no SELFDESTRUCT, CALLCODE or DELEGATECALL")
+    below = set()
     for lib in sorted({l for libs in lib_sets.values() for l in libs}):
+        reason, sub = why(lib, True)
+        if reason:
+            print(f"  FAIL library {lib}: {reason}")
+            bad += 1
+        elif sub:
+            below.update(sub)
+            print(f"  ok   library {lib}: no proxy slot, no SELFDESTRUCT or CALLCODE, delegates only into the "
+                  f"{len(sub)} libraries its code names")
+        else:
+            print(f"  ok   library {lib}: no proxy slot, no SELFDESTRUCT, CALLCODE or DELEGATECALL")
+    for lib in sorted(below):
         reason, _ = why(lib, False)
         if reason:
             print(f"  FAIL library {lib}: {reason}")
             bad += 1
         else:
             print(f"  ok   library {lib}: no proxy slot, no SELFDESTRUCT, CALLCODE or DELEGATECALL")
-    if len(lib_sets) == 2 and lib_sets["hook"] != lib_sets["cowHook"]:
-        print("  FAIL the two hooks name different libraries")
-        bad += 1
     sys.exit(1 if bad else 0)
 
 

@@ -25,7 +25,7 @@ import {DemoFeed} from "./base/DemoFeed.sol";
 /// @notice The whole life of a curated pool on a local anvil node, against a hook deployed by 00_DeployHook: two stand-in
 ///         Chainlink feeds price the pair, a curator opens a pool at their price, an LP deposits, a trader swaps, the
 ///         feeds move and the range follows them, the curator signs a range that anyone submits, the LP withdraws.
-///         On the CoW hook (0x2888, used whenever the record has one) a trader's swap also waits, a swap the other way
+///         On the CoW hook (0x28C8, used whenever the record has one) a trader's swap also waits, a swap the other way
 ///         with no hook data is filled from it at the pool's own price, and the trader takes the order back. Every step
 ///         is read back.
 /// @dev Local only: it refuses any node that is not anvil, and it signs with anvil's public development accounts.
@@ -77,7 +77,7 @@ contract Demo is BaseScript {
 
         Deployment memory d = _load();
         _readStory();
-        hook = Access0x1V4Hook(payable(d.cowHook != address(0) ? d.cowHook : d.hook));
+        hook = Access0x1V4Hook(payable(d.hook));
         lens = Access0x1V4Lens(d.lens);
         curatorKey = vm.deriveKey(ANVIL_MNEMONIC, 1);
         lpKey = vm.deriveKey(ANVIL_MNEMONIC, 2);
@@ -88,7 +88,7 @@ contract Demo is BaseScript {
         _open(d.strategy);
         _deposit();
         _trade();
-        if (lens.cow(hook)) _coincidence();
+        _coincidence();
         _chainlinkMoves();
         _intent();
         _withdraw();
@@ -146,7 +146,7 @@ contract Demo is BaseScript {
         key = PoolKey({
             currency0: Currency.wrap(address(t0)),
             currency1: Currency.wrap(address(t1)),
-            fee: _kit().fee,
+            fee: _kit().feeCow,
             tickSpacing: _kit().tickSpacing,
             hooks: IHooks(address(hook))
         });
@@ -199,7 +199,7 @@ contract Demo is BaseScript {
         Access0x1Compass.Bounds memory bd = _kitBounds(_load(), _kit().standInPriceAge);
         bd.strategy = strategy;
         vm.broadcast(curatorKey);
-        hook.openPool(key, r, bd);
+        hook.openPoolCow(key, r, bd);
         _show("1 opened");
     }
 

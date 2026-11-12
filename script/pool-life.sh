@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
 # pool-life.sh — the pool's life on a live testnet (open the config's pair and deposit, swap, the curator's rebalance;
-# on the CoW hook also a swap that waits, a swap the other way filled from it, and the order taken back), made safe to
+# as a CoW pool also a swap that waits, a swap the other way filled from it, and the order taken back), made safe to
 # run: predict on a fork, then send, then read back. Testnets only.
 #
-#   script/pool-life.sh <chain> <sender> <hook> check      the live chain: chain id, nonce, balances, and a dry run of
+#   script/pool-life.sh <chain> <sender> <mode> check      the live chain: chain id, nonce, balances, and a dry run of
 #                                                          each step
-#   script/pool-life.sh <chain> <sender> <hook> rehearse   every step on a local fork, the sender impersonated; forge's
+#   script/pool-life.sh <chain> <sender> <mode> rehearse   every step on a local fork, the sender impersonated; forge's
 #                                                          records go to broadcast/rehearsal and cache/rehearsal, never
 #                                                          the live folders; a pass is stamped for this commit
-#   script/pool-life.sh <chain> <sender> <hook> send [ks]  signs from the Foundry keystore [ks] (default `deployer`), in a
+#   script/pool-life.sh <chain> <sender> <mode> send [ks]  signs from the Foundry keystore [ks] (default `deployer`), in a
 #                                                          real terminal, after you type SEND; refuses unless this exact
 #                                                          commit, with a clean tree, passed a rehearsal in the last hour
 #                                                          and [ks] is a keystore on this machine (`cast wallet list`)
-#   script/pool-life.sh <chain> <sender> <hook> read       the pool's record and the sender's holdings, from the chain
+#   script/pool-life.sh <chain> <sender> <mode> read       the pool's record and the sender's holdings, from the chain
 #
-# <hook> is `routed` (0x28C0: 01 03, then 07 place, cross, take, then 05) or `cow` (0x2888: 01 03, then 06 wait, cross,
-# takeBack, then 05). 01 opens the pair on that hook and records which; every later step follows the record.
+# <mode> is `routed` (01 03, then 07 place, cross, take, then 05) or `cow` (01 03, then 06 wait, cross, takeBack, then
+# 05), the mode of the pool opened on the one hook (0x28C8). The two pools of a pair differ in fee (config.toml's
+# pool_fee and pool_fee_cow). 01 opens the pair in that mode and records its fee; every later step follows the record.
 # 05 is the curator's rebalance: the keystore signs the new range (EIP-712) and sends it in one transaction.
 # One password per step: 01 registers any token the price source does not price yet (the owner's AddTokens, folded
 # in), opens the pool and deposits; 03 swaps native ETH in (one transaction, no approval); 06 wait sells a tenth of the

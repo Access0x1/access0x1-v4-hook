@@ -717,7 +717,7 @@ contract StrangerRegistryLensTest is StrangerRegistryBase {
         public
         view
     {
-        assertFalse(lens.cow(hook), "the routed hook reports CoW mode");
+        assertFalse(lens.cow(hook, id), "the routed pool reports CoW mode");
         assertFalse(lens.limitLive(hook, id, true, tick, TICK_SPACING));
         assertFalse(lens.limitLive(hook, id, false, tick, TICK_SPACING));
         (uint256 o0, uint256 o1) = lens.limitOwed(hook, id, true, tick, index, owner);

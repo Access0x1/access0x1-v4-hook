@@ -25,7 +25,7 @@ import {IAccess0x1Book} from "src/interfaces/IAccess0x1Book.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 
-/// @notice The CoW mode's waiting orders (Access0x1CoW, address flags 0x2888) as a stranger meets them: an address
+/// @notice The CoW mode's waiting orders (Access0x1CoW, address flags 0x28C8) as a stranger meets them: an address
 ///         with no order, with hook data of its own making, closing orders that are not its own, asking what it can
 ///         make the hook do with other people's waiting orders, claims and swaps. Every test names what must never
 ///         happen.
@@ -56,7 +56,7 @@ contract StrangerBooksCowTest is StrangerBooksCowBase {
         hook.beforeInitialize(address(hook), key, 1);
         vm.expectRevert(Access0x1V4Hook.NotPoolManager.selector);
         IUnlockCallback(address(hook)).unlockCallback(abi.encode(uint8(4), key, ""));
-        vm.expectRevert(Access0x1CoW.UnknownCall.selector);
+        vm.expectRevert(Access0x1V4Hook.NotPoolManager.selector); // afterSwap on a CoW pool: only the PoolManager
         IHooks(address(hook)).afterSwap(mallory, key, sp, BalanceDelta.wrap(0), "");
         bytes[5] memory calls = [
             abi.encodeWithSelector(Access0x1Limits.FILL, key, true, int24(1000)),

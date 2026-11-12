@@ -419,7 +419,7 @@ contract StrangerHookCuratorGateTest is StrangerHookCuratorBase {
             address(this), IChainlinkFeed(address(0)), IChainlinkFeed(address(0)), toks, feeds, inEth
         );
         address where = _flagAddress(FLAGS | (uint160(7) << 20));
-        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, real, false)), where);
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, real)), where);
         Access0x1V4Hook h = Access0x1V4Hook(payable(where));
         PoolKey memory k = PoolKey({
             currency0: currency0, currency1: currency1, fee: FEE, tickSpacing: TICK_SPACING, hooks: IHooks(where)

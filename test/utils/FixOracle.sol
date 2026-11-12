@@ -175,7 +175,7 @@ contract FixOracleRegistry {
 abstract contract FixOracleBase is HookTestBase {
     using PoolIdLibrary for PoolKey;
 
-    uint160 internal constant FLAGS = 0x28C0;
+    uint160 internal constant FLAGS = 0x28C8;
     uint256 internal constant FUNDS = 1e30;
 
     address internal safe = makeAddr("safe");
@@ -222,7 +222,7 @@ abstract contract FixOracleBase is HookTestBase {
     /// @dev A hook over `ref`, placed at an address carrying exactly the routed mode's mask.
     function _newHook(IReferencePrice ref, uint160 tag) internal returns (Access0x1V4Hook h) {
         address where = _flagAddress(FLAGS | (tag << 20));
-        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref, false)), where);
+        _place(abi.encodePacked(type(Access0x1V4Hook).creationCode, abi.encode(manager, ref)), where);
         h = Access0x1V4Hook(payable(where));
     }
 
