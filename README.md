@@ -27,6 +27,14 @@ What is true today, stated plainly. Where something is not done, it says so; the
 - **Licence:** all rights reserved (`UNLICENSED`) for now.
 - **How to check it yourself:** `./run.sh container test` (893 tests, no network, no access to your files), then `./run.sh fork` for the fork tests.
 
+### Who controls what
+
+- **The hook, its libraries, the lens and the deposit, migrate and share contracts:** nobody. No owner, no upgrade, no setter for code.
+- **A pool:** its curator, and any address can open a pool as its own curator (`openPool` needs only that curator's own call, a live Chainlink price for the pair, and valid bounds). A curator can sign ranges inside the bounds fixed at opening and earn a fee of at most 20% of the gain above a high-water mark. A curator cannot touch the funds and cannot block an exit.
+- **The price source (`ChainlinkReferencePrice`):** owned by a Safe. It can add tokens with their Chainlink feeds; an added token can never be changed or removed. So the Safe decides which pairs this deployment can price, and with that which pools can open on it. It cannot change a price or a pool.
+- **The strategy registry:** optional per pool, held by a Safe, with a 48-hour public wait on every change. A pool that names none accepts any strategy. A removal puts the pools that name it in close-only, and exits stay open.
+- **Our own pools:** on Unichain Sepolia the curator is the deployer key `0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73`. On Unichain mainnet, when it is sent, the curator of each hook's pools is a `CuratorSplit` owned by the Access0x1 Treasury Safe (2 of 3), which signs ranges and passes the fee shares on to fixed recipients.
+
 ## This hook is CROPS
 
 Censorship resistant, open source, private, secure: the Ethereum Foundation's own four words for software that nobody can switch off. Each one is a
@@ -38,6 +46,8 @@ property of this hook with a test behind it, and together they are why it is str
 - **Secure:** six properties under the fuzzer, each broken once on purpose and caught; the range is held to bounds fixed when the pool opens; the only price is Chainlink's (`test/INVARIANTS.md`).
 
 The app's brief page (`app/`, route `/brief`) shows the same, with what each part is for.
+
+One honest note on the first two: on Uniswap's hooklist (5,019 hooks, read 2026-11-11), 4,284 have no remove-liquidity callbacks and are not upgradeable, so those two flags alone do not set a hook apart. What sets this one apart is that it manages one range for many providers, holds their liquidity, and still gives each of them an exit nothing can block, with a test for it.
 
 ## At a glance: what is scored, and where to see it
 
