@@ -18,6 +18,10 @@ library Store {
     /// @param widthMax the widest the range may be, in ticks
     /// @param offsetMax how far the range's centre may be from Chainlink's tick
     /// @param capacity the most shares the pool may ever have
+    /// @param feeBase the swap fee when calm and on Chainlink's price, in pips (changing-fee pools only)
+    /// @param feeCap the most a swap can ever pay, in pips, at most 10,000 (1%); zero means the pool has a fixed fee
+    /// @param gapSlope pips added per tick between the pool's price and Chainlink's
+    /// @param moveSlope pips added per tick Chainlink's price moved since the hook last looked
     struct Settings {
         address curator;
         uint16 feeCapBps;
@@ -28,6 +32,10 @@ library Store {
         int24 widthMax;
         int24 offsetMax;
         uint128 capacity;
+        uint24 feeBase;
+        uint24 feeCap;
+        uint24 gapSlope;
+        uint24 moveSlope;
     }
 
     /// @notice A pool's book: the numbers that change (02 section 3).
@@ -36,6 +44,7 @@ library Store {
     /// @param lookedBlock the last block whose first swap asked the rule whether to move the range
     /// @param movedBlock the last block in which the range moved (at most one move per block)
     /// @param nonce the curator's signing number: a signed range names it, and it is used once
+    /// @param lastRefTick Chainlink's tick when the hook last looked (for the fee's move term)
     /// @param idle0 token0 that does not fit the range, held as claims on the PoolManager
     /// @param idle1 the same for token1
     /// @param hold0 the hold basket: the token0 the providers would hold had nothing been done
@@ -44,9 +53,10 @@ library Store {
     struct Book {
         int24 lower;
         int24 upper;
-        uint64 lookedBlock;
-        uint64 movedBlock;
+        uint48 lookedBlock;
+        uint48 movedBlock;
         uint64 nonce;
+        int24 lastRefTick;
         uint256 idle0;
         uint256 idle1;
         uint256 hold0;

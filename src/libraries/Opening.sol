@@ -13,6 +13,7 @@ import {Compass} from "./Compass.sol";
 import {FeeBook} from "./FeeBook.sol";
 import {PoolMath} from "./PoolMath.sol";
 import {Price} from "./Price.sol";
+import {FeeCurve} from "./FeeCurve.sol";
 
 /// @title Opening
 /// @notice OPEN (02 section 4): the curator opens a pool with settings that never change, at Chainlink's
@@ -55,6 +56,7 @@ library Opening {
         book.lower = lower;
         book.upper = upper;
         book.marks = FeeBook.fresh();
+        book.lastRefTick = tick;
 
         // v4 does not call a hook's own callbacks, so beforeInitialize (which refuses) is not asked here
         manager.initialize(key, sqrtPriceX96);
@@ -63,7 +65,12 @@ library Opening {
 
     function _check(PoolKey calldata key, Store.Settings calldata settings) private pure {
         if (key.currency0.isAddressZero()) revert IMandate.NativeNotSupported();
-        if (LPFeeLibrary.isDynamicFee(key.fee)) revert IMandate.DynamicFeeNotSupported();
+        // a changing-fee pool must bring a valid curve; a fixed-fee pool must bring none
+        if (LPFeeLibrary.isDynamicFee(key.fee)) {
+            if (!FeeCurve.valid(settings.feeBase, settings.feeCap)) revert IMandate.BadCurve();
+        } else if (settings.feeBase | settings.feeCap | settings.gapSlope | settings.moveSlope != 0) {
+            revert IMandate.BadCurve();
+        }
         if (settings.feeCapBps > FeeBook.MAX_FEE_BPS) revert IMandate.FeeCapTooHigh();
         if (settings.feeCapBps != 0 && settings.vestPeriod < MIN_VEST) revert IMandate.VestTooShort();
         if (settings.maxAge == 0 || settings.maxAge > Price.MAX_PRICE_AGE) revert IMandate.BadMaxAge();

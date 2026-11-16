@@ -182,7 +182,7 @@ contract MandateOpenTest is Fixture {
     function test_open_aChangingFeePool_reverts() public {
         PoolKey memory dynamicKey = _keyWith(LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING);
         vm.prank(curator);
-        vm.expectRevert(IMandate.DynamicFeeNotSupported.selector);
+        vm.expectRevert(IMandate.BadCurve.selector); // a changing-fee pool must bring a curve
         hook.open(dynamicKey, _settings(), 1200);
     }
 

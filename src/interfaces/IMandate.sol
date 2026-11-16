@@ -46,8 +46,8 @@ interface IMandate {
     error OutOfBounds();
     /// @notice Stated limit of this build: a pool with native ETH cannot open yet.
     error NativeNotSupported();
-    /// @notice Stated limit of this build: a changing-fee pool cannot open until the swap fee curve is built.
-    error DynamicFeeNotSupported();
+    /// @notice A changing-fee pool needs a curve with base <= cap <= 1%; a fixed-fee pool must have none.
+    error BadCurve();
     /// @notice A pool on this hook starts through OPEN only, never by a direct call to the PoolManager.
     error NotThroughOpen();
 

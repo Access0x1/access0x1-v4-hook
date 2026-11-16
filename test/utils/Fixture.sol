@@ -87,7 +87,11 @@ abstract contract Fixture is Test {
             widthMin: 600,
             widthMax: 6000,
             offsetMax: 120,
-            capacity: 1e30
+            capacity: 1e30,
+            feeBase: 0,
+            feeCap: 0,
+            gapSlope: 0,
+            moveSlope: 0
         });
     }
 
