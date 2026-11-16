@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.38;
 
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
@@ -12,6 +13,12 @@ import {Range} from "./Range.sol";
 ///         call it inside a try/catch and nothing in here can ever stop a provider leaving.
 ///         Runs by DELEGATECALL from the hook. Unreleased fee shares are held by the hook itself.
 library Curation {
+    /// @notice SETTLE UP as a verb: anyone, any time. Needs a live Chainlink price.
+    function settleUp(IPoolManager manager, PoolKey calldata key) external {}
+
+    /// @notice The pool's value ratio at Chainlink's price, for anyone who values a share.
+    function ratioOf(IPoolManager manager, PoolKey calldata key) external view returns (bool live, uint256 ratio) {}
+
     /// @notice SETTLE UP. NOT BUILT YET: for now it only measures the pool's value ratio at Chainlink's price.
     /// @return ratio the pool's value ratio
     function settle(IPoolManager manager, PoolId id, uint160 sqrtRefX96) public view returns (uint256 ratio) {

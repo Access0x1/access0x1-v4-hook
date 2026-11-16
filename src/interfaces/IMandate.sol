@@ -76,4 +76,12 @@ interface IMandate {
     /// @notice Less arrived than was asked: a token that keeps a fee on transfer is refused.
     error ShortPayment();
     error BadAction();
+
+    // ---- SETTLE UP ----
+    /// @notice Unreleased curator fee shares were burned because the value ratio fell: they go back to the providers.
+    event Clawback(PoolId indexed id, uint256 shares, uint256 ratio);
+    /// @notice Curator fee shares that time has earned were released to the curator.
+    event Vested(PoolId indexed id, address indexed curator, uint256 shares);
+    /// @notice New curator fee shares were minted for a gain above the high-water mark. They are unreleased.
+    event CuratorFee(PoolId indexed id, uint256 shares, uint256 ratio);
 }

@@ -15,6 +15,7 @@ import {ISources} from "./interfaces/IReferencePrice.sol";
 import {Store} from "./libraries/Store.sol";
 import {Opening} from "./libraries/Opening.sol";
 import {Money} from "./libraries/Money.sol";
+import {Curation} from "./libraries/Curation.sol";
 import {Ledger} from "./libraries/Ledger.sol";
 
 /// @title Mandate
@@ -69,6 +70,11 @@ contract Mandate is BaseHook, IMandate {
         return Money.join(poolManager, key, shares, max0, max1, to, deadline);
     }
 
+    /// @notice SETTLE UP: clawback, vest, fee. Anyone may call it; it needs a live Chainlink price.
+    function settle(PoolKey calldata key) external guarded {
+        Curation.settleUp(poolManager, key);
+    }
+
     /// @notice The PoolManager's one door: every money move of a verb happens inside this callback.
     function unlockCallback(bytes calldata data) external onlyPoolManager returns (bytes memory) {
         return Money.onUnlock(poolManager, data);
@@ -97,6 +103,17 @@ contract Mandate is BaseHook, IMandate {
     }
 
     // ---- views ----
+
+    /// @notice A pool's value ratio at Chainlink's price (1e18 = what doing nothing would hold).
+    /// @dev Refuses while an action of the hook is running, so nobody can read half-written books (D5).
+    function ratioOf(PoolKey calldata key) external view returns (bool live, uint256 ratio) {
+        bool busy;
+        assembly ("memory-safe") {
+            busy := tload(0)
+        }
+        if (busy) revert Locked();
+        return Curation.ratioOf(poolManager, key);
+    }
 
     function balanceOf(address owner, uint256 id) external view returns (uint256) {
         return Store.store().balanceOf[owner][id];

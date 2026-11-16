@@ -11,6 +11,9 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
+import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {V4PoolManagerDeployer} from "hookmate/artifacts/V4PoolManager.sol";
 import {Mandate} from "../../src/Mandate.sol";
 import {Store} from "../../src/libraries/Store.sol";
@@ -29,6 +32,7 @@ abstract contract Fixture is Test {
 
     IPoolManager manager;
     Mandate hook;
+    PoolSwapTest router;
     SettablePrice source;
     ApprovedSources sources;
     MockERC20 token0;
@@ -59,6 +63,7 @@ abstract contract Fixture is Test {
         (token0, token1) = address(a) < address(b) ? (a, b) : (b, a);
         key = _keyWith(FEE, SPACING);
         id = key.toId();
+        router = new PoolSwapTest(manager);
     }
 
     function _keyWith(uint24 fee, int24 spacing) internal view returns (PoolKey memory) {
@@ -109,6 +114,43 @@ abstract contract Fixture is Test {
     function _join(address who, uint256 shares) internal returns (uint256 paid0, uint256 paid1) {
         vm.prank(who);
         return hook.join(key, shares, type(uint256).max, type(uint256).max, who, block.timestamp);
+    }
+
+    /// Gives a swapper tokens and lets the test router take them.
+    function _fundSwapper(address who) internal {
+        token0.mint(who, 1e36);
+        token1.mint(who, 1e36);
+        vm.startPrank(who);
+        token0.approve(address(router), type(uint256).max);
+        token1.approve(address(router), type(uint256).max);
+        vm.stopPrank();
+    }
+
+    /// An exact-input swap through an ordinary router.
+    function _swap(address who, bool zeroForOne, uint256 amountIn) internal returns (BalanceDelta) {
+        vm.prank(who);
+        return router.swap(
+            key,
+            SwapParams({
+                zeroForOne: zeroForOne,
+                amountSpecified: -int256(amountIn),
+                sqrtPriceLimitX96: zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
+            }),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
+    }
+
+    /// Swaps there and back `rounds` times, so the range earns fees and the price ends near where it began.
+    function _churn(address who, uint256 amountIn, uint256 rounds) internal {
+        for (uint256 i; i < rounds; ++i) {
+            BalanceDelta there = _swap(who, true, amountIn);
+            _swap(who, false, uint256(uint128(there.amount1())));
+        }
+    }
+
+    function _ratio() internal view returns (uint256 ratio) {
+        (, ratio) = hook.ratioOf(key);
     }
 
     function _shares(address who) internal view returns (uint256) {
