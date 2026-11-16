@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+import {Fixture} from "./utils/Fixture.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {IMandate} from "../src/interfaces/IMandate.sol";
+import {StockDoor} from "../src/helpers/StockDoor.sol";
+
+/// A stock token stand-in that keeps 1% of every transfer.
+contract FeeOnTransferStock is MockERC20("Stock", "STK", 18) {
+    function transferFrom(address from, address to, uint256 amount) public override returns (bool) {
+        super.transferFrom(from, to, amount);
+        balanceOf[to] -= amount / 100;
+        return true;
+    }
+}
+
+/// The door's one money test: in and out returns at most what was paid, also for one share, the leftover
+/// comes back, a stale price stops the join and not the leave, and a fee-on-transfer token is refused.
+contract StockDoorTest is Fixture {
+    StockDoor door;
+
+    function setUp() public override {
+        super.setUp();
+        _open();
+        door = new StockDoor(hook);
+        _fund(alice);
+        _join(alice, 1e18);
+        token0.mint(bob, 1e30);
+        token1.mint(bob, 1e30);
+        vm.startPrank(bob);
+        token0.approve(address(door), type(uint256).max);
+        token1.approve(address(door), type(uint256).max);
+        hook.approve(address(door), uint256(PoolId.unwrap(id)), type(uint256).max);
+        vm.stopPrank();
+    }
+
+    function test_joinThenLeave_returnsAtMostWhatWasPaid_andNothingStaysInTheDoor() public {
+        uint256[2] memory sizes = [uint256(1e18), uint256(1)];
+        for (uint256 i; i < 2; ++i) {
+            uint256 b0 = token0.balanceOf(bob);
+            uint256 b1 = token1.balanceOf(bob);
+            vm.prank(bob);
+            (uint256 paid0, uint256 paid1) = door.join(key, sizes[i], 1e20, 1e20, block.timestamp);
+            assertEq(b0 - token0.balanceOf(bob), paid0); // the rest of the 1e20 came back
+            assertEq(b1 - token1.balanceOf(bob), paid1);
+            assertEq(_shares(bob), sizes[i]); // the shares are the user's, not the door's
+            vm.warp(block.timestamp + 3601); // the market closes: the price is stale
+            vm.prank(bob);
+            vm.expectRevert(IMandate.NoPrice.selector);
+            door.join(key, sizes[i], 1e20, 1e20, block.timestamp);
+            vm.prank(bob);
+            (uint256 out0, uint256 out1) = door.leave(key, sizes[i], 0, 0, block.timestamp); // leaving still works
+            assertLe(out0, paid0);
+            assertLe(out1, paid1);
+            assertEq(token0.balanceOf(bob), b0 - paid0 + out0);
+            assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);
+            assertEq(_shares(address(door)), 0);
+            source.set(PRICE_ONE, block.timestamp);
+        }
+    }
+
+    function test_join_withATokenThatKeepsAFeeOnTransfer_isRefused() public {
+        FeeOnTransferStock stock = new FeeOnTransferStock();
+        (address a, address b) = address(stock) < address(token1) ? (address(stock), address(token1)) : (address(token1), address(stock));
+        PoolKey memory k = PoolKey(Currency.wrap(a), Currency.wrap(b), FEE, SPACING, IHooks(address(hook)));
+        _openPool(k, _settings(), 1200);
+        stock.mint(bob, 1e30);
+        vm.startPrank(bob);
+        stock.approve(address(door), type(uint256).max);
+        vm.expectRevert(StockDoor.ShortArrival.selector);
+        door.join(k, 1e18, 1e20, 1e20, block.timestamp);
+        vm.stopPrank();
+    }
+}
