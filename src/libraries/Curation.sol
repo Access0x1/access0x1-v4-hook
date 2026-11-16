@@ -5,12 +5,16 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 import {FeeBook} from "./FeeBook.sol";
 import {Ledger} from "./Ledger.sol";
 import {Price} from "./Price.sol";
 import {Range} from "./Range.sol";
+import {Compass} from "./Compass.sol";
 
 /// @title Curation
 /// @notice SETTLE UP (02 section 4): the curator's fee, kept honest. Its own library, so an exit can
@@ -75,6 +79,80 @@ library Curation {
         book.marks.hwm = FullMath.mulDivRoundingUp(book.marks.hwm, nowRatio, before);
         book.marks.clawTop = FullMath.mulDivRoundingUp(book.marks.clawTop, nowRatio, before);
         book.marks.clawBase = FullMath.mulDivRoundingUp(book.marks.clawBase, nowRatio, before);
+    }
+
+    // ---- STEER ----
+
+    /// @notice STEER A, the rule: centre the range on Chainlink's price, keeping its width, when the range
+    ///         in place is no longer inside the bounds around that price. Called inside a swap's callback,
+    ///         in a try: any revert in here only means the swap goes on with the old range.
+    /// @return moved false when the range in place is still inside the bounds (it is left alone)
+    function recentre(IPoolManager manager, PoolKey calldata key) external returns (bool moved) {
+        PoolId id = key.toId();
+        Store.Layout storage s = Store.store();
+        Store.Settings storage set = s.settings[id];
+        Store.Book storage book = s.book[id];
+        (, int24 refTick) = _reference(manager, key, id, set);
+        Compass.Bounds memory bounds = Compass.Bounds(set.widthMin, set.widthMax, set.offsetMax);
+        if (Compass.inside(bounds, book.lower, book.upper, refTick, key.tickSpacing)) return false;
+        (int24 lower, int24 upper) = Compass.centre(refTick, book.upper - book.lower, key.tickSpacing);
+        if (!Compass.inside(bounds, lower, upper, refTick, key.tickSpacing)) revert IMandate.OutOfBounds();
+        _move(manager, key, id, book, lower, upper);
+        emit IMandate.Moved(id, lower, upper, false);
+        return true;
+    }
+
+    /// @dev Chainlink's price and tick for a move. Reverts with no live price, and when the pool's own price
+    ///      is further from Chainlink's than the pool's offset limit: the range is put back at the pool's
+    ///      own price, so moving it while that price is pushed away would let the mover be traded against.
+    function _reference(IPoolManager manager, PoolKey memory key, PoolId id, Store.Settings storage set)
+        private
+        view
+        returns (uint160 sqrtRefX96, int24 refTick)
+    {
+        bool live;
+        (live, sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);
+        if (!live) revert IMandate.NoPrice();
+        refTick = TickMath.getTickAtSqrtPrice(sqrtRefX96);
+        (, int24 spot,,) = StateLibrary.getSlot0(manager, id);
+        int256 gap = int256(spot) - refTick;
+        if (gap < 0) gap = -gap;
+        if (gap > set.offsetMax) revert IMandate.PoolPriceOff();
+    }
+
+    /// @dev Takes the whole range out into idle, moves the ticks, and puts back as much of idle as fits
+    ///      the new range at the pool's price. The rest stays idle, still owned by the shares.
+    function _move(
+        IPoolManager manager,
+        PoolKey memory key,
+        PoolId id,
+        Store.Book storage book,
+        int24 lower,
+        int24 upper
+    ) private {
+        (uint256 out0, uint256 out1) = Range.remove(manager, key, id, book, Range.liquidity(manager, id, book));
+        Range.park(manager, key.currency0, out0);
+        Range.park(manager, key.currency1, out1);
+        uint256 idle0 = book.idle0 + out0;
+        uint256 idle1 = book.idle1 + out1;
+        book.lower = lower;
+        book.upper = upper;
+        book.movedBlock = uint64(block.number);
+
+        (uint160 spot,,,) = StateLibrary.getSlot0(manager, id);
+        // one wei of each is kept back: v4 rounds what a range costs up
+        uint128 fits = LiquidityAmounts.getLiquidityForAmounts(
+            spot,
+            TickMath.getSqrtPriceAtTick(lower),
+            TickMath.getSqrtPriceAtTick(upper),
+            idle0 == 0 ? 0 : idle0 - 1,
+            idle1 == 0 ? 0 : idle1 - 1
+        );
+        (uint256 in0, uint256 in1) = Range.add(manager, key, id, book, fits);
+        Range.unpark(manager, key.currency0, in0);
+        Range.unpark(manager, key.currency1, in1);
+        book.idle0 = idle0 - in0;
+        book.idle1 = idle1 - in1;
     }
 
     /// @notice The pool's value ratio at Chainlink's price, for anyone who values a share.

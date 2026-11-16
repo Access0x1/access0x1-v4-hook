@@ -3,11 +3,32 @@ pragma solidity 0.8.38;
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IMandate} from "../interfaces/IMandate.sol";
+import {Store} from "./Store.sol";
+import {Curation} from "./Curation.sol";
 
 /// @title Swapping
 /// @notice What the hook does around a swap (02 section 4, SWAP). Runs by DELEGATECALL from the hook.
 ///         Nothing in here can refuse a swap.
 library Swapping {
+    using PoolIdLibrary for PoolKey;
+
+    /// @notice The gas a swap must still have for the rule to be tried. With less the try is not made and
+    ///         the block's one attempt is not used up.
+    uint256 internal constant RECENTRE_GAS = 600_000;
+
     /// @notice Before a swap: on the first swap of a block, try to re-centre the range by the rule.
-    function beforeSwap(IPoolManager manager, PoolKey calldata key) external {}
+    ///         If the move fails for ANY reason the swap goes on with the old range, and the reason is logged.
+    function beforeSwap(IPoolManager manager, PoolKey calldata key) external {
+        PoolId id = key.toId();
+        Store.Book storage book = Store.store().book[id];
+        if (book.lookedBlock == block.number || gasleft() < RECENTRE_GAS) return;
+        book.lookedBlock = uint64(block.number);
+        if (book.movedBlock == block.number) return; // a signed range already moved it in this block
+        try Curation.recentre(manager, key) {}
+        catch (bytes memory why) {
+            emit IMandate.RecentreSkipped(id, bytes4(why));
+        }
+    }
 }
