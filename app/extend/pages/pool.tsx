@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { SampleTag } from "../../components/kit/sample-tag";
+import { HookCheck } from "../components/hook-check";
 import { RangeBand } from "../components/range-band";
 import { NotDeployed, PageFrame, Source } from "../components/frame";
 import { mandate, type MandateRecord } from "../deployment";
@@ -181,6 +182,7 @@ export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
         </p>
       )}
       {view && <PoolBody view={view} />}
+      {view && <HookCheck address={view.sample ? null : rec.hook} permissions={view.permissions} sample={view.sample} />}
       {status !== "sample" && (
         <button type="button" onClick={refresh}>
           Read again

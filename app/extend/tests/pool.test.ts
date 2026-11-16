@@ -9,6 +9,7 @@ import type { Reader } from "../lens";
 import { bounds, poolIdOf, sqrtAtTick } from "../math";
 import { PoolBody, PoolPage, feeOf, feeSentence } from "../pages/pool";
 import { loadPoolView, priceAge, sampleView } from "../pool-view";
+import { FLAGS } from "../record";
 import { SAMPLE_SETTINGS } from "../sample";
 import { DEPLOYED, NOT_DEPLOYED, draw, MADE_UP_HOOK } from "./helpers";
 
@@ -97,6 +98,8 @@ describe("the loader reads one pool at one block through the client it is given"
             return 6;
           case "price":
             return [sqrtAtTick(120), 4_500n];
+          case "getHookPermissions":
+            return Object.fromEntries(FLAGS.map(([name, bit]) => [name, (0x28c8 & bit) !== 0]));
           default:
             throw new Error(`unexpected ${a.functionName}`);
         }
@@ -117,6 +120,7 @@ describe("the loader reads one pool at one block through the client it is given"
     const html = draw(PoolBody, { view: v });
     expect(html).toContain("block 777");
     expect(html).not.toContain("Sample data");
+    expect(v.permissions?.block).toBe(777n);
   });
 
   it("a record whose pool id is not the hash of its key is refused, not shown", async () => {

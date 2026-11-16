@@ -4,8 +4,9 @@
 
 import type { Address, Hex } from "viem";
 import { fullKey, readable, type MandateRecord, type PoolKey } from "./deployment";
-import { bookOf, head, lensClient, referencePrice, settingsOf, slot0Of, supplyOf, tokenOf, type Book, type Reader, type Reading, type RefPrice, type Settings, type Slot0 } from "./lens";
+import { bookOf, head, lensClient, permissionsOf, referencePrice, settingsOf, slot0Of, supplyOf, tokenOf, type Book, type Reader, type Reading, type RefPrice, type Settings, type Slot0 } from "./lens";
 import { poolIdOf, tickAtSqrt } from "./math";
+import type { Permissions } from "./record";
 import { SAMPLE_BLOCK, SAMPLE_BOOK, SAMPLE_KEY, SAMPLE_NOW, SAMPLE_POOL_ID, SAMPLE_REF, SAMPLE_SETTINGS, SAMPLE_SLOT0, SAMPLE_SUPPLY, SAMPLE_TOKENS } from "./sample";
 
 export type Token = { symbol: string; decimals: number };
@@ -25,6 +26,8 @@ export type PoolView = {
   supply: Reading<bigint>;
   token0: Reading<Token>;
   token1: Reading<Token>;
+  /** What the hook's own getHookPermissions() returned (null for the sample: nothing was read). */
+  permissions: Reading<Permissions> | null;
 };
 
 const sampled = <T>(value: T, unit: string): Reading<T> => ({ value, unit, call: "sample", block: SAMPLE_BLOCK });
@@ -46,6 +49,7 @@ export function sampleView(): PoolView {
     supply: sampled(SAMPLE_SUPPLY, "shares"),
     token0: sampled(SAMPLE_TOKENS.token0, "symbol, decimals"),
     token1: sampled(SAMPLE_TOKENS.token1, "symbol, decimals"),
+    permissions: null,
   };
 }
 
@@ -59,13 +63,14 @@ export async function loadPoolView(rec: MandateRecord, index: number, c: Reader 
   if (poolId.toLowerCase() !== entry.id.toLowerCase()) throw new Error(`The record's pool id ${entry.id} is not the hash of its key (${poolId}).`);
   const h = await head(c);
   const block = h.value.number;
-  const [settings, book, slot0, supply, token0, token1] = await Promise.all([
+  const [settings, book, slot0, supply, token0, token1, permissions] = await Promise.all([
     settingsOf(rec.hook, poolId, block, c),
     bookOf(rec.hook, poolId, block, c),
     slot0Of(rec.poolManager, poolId, block, c),
     supplyOf(rec.hook, poolId, block, c),
     tokenOf(key.currency0, block, c),
     tokenOf(key.currency1, block, c),
+    permissionsOf(rec.hook, block, c),
   ]);
   if (settings.value.curator === "0x0000000000000000000000000000000000000000") throw new Error("This pool was never opened on the hook (no curator in its settings).");
   const ref = await referencePrice(settings.value.source, key, block, c);
@@ -85,6 +90,7 @@ export async function loadPoolView(rec: MandateRecord, index: number, c: Reader 
     supply,
     token0,
     token1,
+    permissions,
   };
 }
 
