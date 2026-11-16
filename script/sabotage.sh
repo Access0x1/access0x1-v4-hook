@@ -160,7 +160,8 @@ mutate callback-open-to-anyone src/Mandate.sol \
 
 # ---- SETTLE UP ----------------------------------------------------------------------------------
 mutate settle-without-a-price src/libraries/Curation.sol \
-  "if (!live) revert IMandate.NoPrice();" "" "test/Mandate.settle.t.sol"
+  "if (!live) revert IMandate.NoPrice();
+        Range.collect(manager, key, id, s.book[id]);" "Range.collect(manager, key, id, s.book[id]);" "test/Mandate.settle.t.sol"
 mutate settle-fee-straight-to-the-curator src/libraries/Curation.sol \
   "Ledger.mint(escrow, escrow, shareId, minted);" "Ledger.mint(escrow, set.curator, shareId, minted);" "test/Mandate.settle.t.sol"
 mutate settle-clawback-burns-nothing src/libraries/Curation.sol \
