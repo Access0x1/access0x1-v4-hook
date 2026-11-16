@@ -33,7 +33,7 @@ VERB   (who calls it)
 | Idle | money that does not fit the range right now. It waits, still owned by the providers |
 | Bounds | how far the curator may move the range, fixed when the pool opens, never changed |
 | Reference price | Chainlink's price. The only price the hook trusts |
-| Value ratio | what the providers hold now, divided by what they would hold if they had done nothing |
+| Value ratio | what the providers hold now, divided by what they would hold if they had done nothing. Both are counted at Chainlink's price: the range's tokens are the ones it would hold at that price, never the ones the pool's own price says |
 | High-water mark | the best value ratio so far. A curator is paid only for going above it |
 | Vesting | a curator's fee is released slowly, not all at once |
 | Clawback | if the gain goes away, the unreleased fee is burned and goes back to the providers |
@@ -75,6 +75,7 @@ WHERE THE MONEY IS: in three places, and the hook can always say how much is in 
 WHO        curator (the only one who may open and steer it)
 LIMITS     bounds: narrowest and widest the range may be, and how far off centre
 FEES       curator fee cap (at most 20% of the gain), vesting length, optional split list
+           a pool with a fee cap above zero vests over at least HOOK_MIN_VEST (86,400 seconds, one day): a fee released at once could never be clawed back
            optional swap fee curve (base, cap, slopes, direction)   -> only for pools that use a changing fee; the cap is never above HOOK_MAX_SWAP_FEE (default 1%)
 MODE       ROUTED (limit orders) or COW (swaps may wait and be matched)
 PRICE      which price source answers for this pair, and how old a price may be (maxAge): both named when the pool opens, never changed (file 08). Chainlink is the only price.
@@ -84,6 +85,7 @@ PRICE      which price source answers for this pair, and how old a price may be 
 MODULES    which of the optional modules are on (section 11), fixed for ever; the exit is never part of any module
 GATE       none, or World credential, or a list (applies to putting money IN only)
 CAPACITY   how much money the pool will take at first, and the most it may ever take
+           (the first build keeps ONE number: the most shares the pool may ever have; it is checked on JOIN only and never changes)
 PLUG-IN    none, or one outside contract that is told what happens
 REGISTRY   none, or a list of allowed strategies (changes take 48 hours, publicly)
 ```
@@ -108,6 +110,9 @@ NEEDS   the settings are sane: fee cap not over 20%, limits make sense, curve (i
           (a fake price would let a curator centre the range off the market and mint itself fees), and a pair with no price is refused (NoPrice)
         the modules asked for are ones this hook has
         the strategy (if the settings name a registry) is on the registry's list
+        the width of the first range is named in the call and, centred on Chainlink's price, is inside the limits
+        STATED LIMITS OF THE FIRST BUILD: neither currency is native ETH (NativeNotSupported) and the pool's fee is a fixed fee (DynamicFeeNotSupported),
+        until the native path of JOIN and the swap fee curve are built; both are refusals at OPEN, never a silent difference later
 DOES    save the settings, the price source and the modules, for ever
         start the pool at Chainlink's price (nobody chooses the starting price)
         a hook that starts its own pool is never asked (v4 skips a hook's callbacks when the hook is the caller, `Hooks.noSelfCall`), so the hook's beforeInitialize
@@ -123,6 +128,7 @@ NEEDS   the pool is open and not closing        (a pool being wound down takes n
         the deadline has not passed              (the caller sets one; 09 part H, D1)
         the GATE says the account that will HOLD the shares may come in  (a gate is checked here and nowhere else; 09 part H, D2)
         Chainlink's price is live                (new money needs a trusted price)
+        the provider names the SHARES wanted and the most of each token they will pay for them; the price of a share is worked out by the hook, never by the caller
 DOES    1 collect the swap fees earned so far
         2 SETTLE UP the curator's fee           (so a newcomer never pays for an old gain)
         3 work out what the new shares cost, add that to the range and to idle
@@ -203,6 +209,8 @@ NEEDS   only that the provider holds the shares, and that the caller's deadline 
 DOES    1 collect fees (even if Chainlink's price is stale)
         2 if the price is live, SETTLE UP; if not, skip it (leaving never waits for a price); if SETTLE UP itself fails, skip it too: SETTLE UP is its own library and
           LEAVE calls it inside a try/catch, so nothing inside SETTLE UP can ever stop an exit
+          before the price is read the call must have at least HOOK_EXIT_GAS left, else it reverts (the caller's own choice of gas, never someone else's): nobody can
+          skip SETTLE UP, and with it the curator's fee, by sending just too little gas for the try (the same rule as 09 part H, D4 for plug-ins)
         3 burn the shares
         4 pay out the provider's slice of the range, of idle and of orders, IN KIND, rounded down
         5 carry the marks across
