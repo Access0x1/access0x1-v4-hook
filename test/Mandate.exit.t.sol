@@ -237,6 +237,20 @@ contract MandateExitTest is Fixture {
         assertLe(out1, in1);
     }
 
+    /// JOIN rounds for the pool: after a join there is never less liquidity behind each share than before.
+    /// (Once fee shares exist the supply is no longer the liquidity, so the division has a remainder.)
+    function testFuzz_join_neverLowersTheLiquidityBehindEachShare(uint256 shares) public {
+        shares = bound(shares, 1, 1e24);
+        _churn(swapper, 1e16, 3);
+        hook.settle(key); // mints fee shares: supply > liquidity from here on
+        uint256 supplyBefore = _supply();
+        uint256 liquidityBefore = _rangeLiquidity();
+        assertGt(supplyBefore, liquidityBefore);
+        _join(bob, shares);
+        uint256 added = _rangeLiquidity() - liquidityBefore;
+        assertGe(added * supplyBefore, liquidityBefore * shares);
+    }
+
     /// The Bunni lesson at the hook: many small exits never beat one big exit.
     function testFuzz_manySmallExitsNeverBeatOneBigExit(uint256 shares, uint8 parts, uint256 swapIn) public {
         shares = bound(shares, 1, SHARES);
