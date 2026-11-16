@@ -22,5 +22,23 @@ library Price {
         internal
         view
         returns (bool live, uint160 sqrtPriceX96)
-    {}
+    {
+        bytes memory ask = abi.encodeCall(IReferencePrice.price, (currency0, currency1));
+        bool ok;
+        uint256 size;
+        uint256 answer;
+        uint256 updatedAt;
+        uint256 gasCap = READ_GAS;
+        assembly ("memory-safe") {
+            // the answer is copied into two words of scratch space only: a huge answer cannot cost memory
+            ok := staticcall(gasCap, source, add(ask, 0x20), mload(ask), 0x00, 0x40)
+            size := returndatasize()
+            answer := mload(0x00)
+            updatedAt := mload(0x20)
+        }
+        if (!ok || size != 64) return (false, 0);
+        if (answer < TickMath.MIN_SQRT_PRICE || answer >= TickMath.MAX_SQRT_PRICE) return (false, 0);
+        if (updatedAt > block.timestamp || block.timestamp - updatedAt > maxAge) return (false, 0);
+        return (true, uint160(answer));
+    }
 }
