@@ -111,5 +111,23 @@ mutate ledger-allowance-never-spent src/libraries/Ledger.sol \
   "if (allowed != type(uint256).max) s.allowance[from][caller][id] = allowed - amount;" "" "test/Ledger.t.sol"
 mutate ledger-burn-leaves-the-supply src/libraries/Ledger.sol \
   "s.totalSupply[id] -= amount;" "" "test/Ledger.t.sol"
+# ---- OPEN ---------------------------------------------------------------------------------------
+mutate open-anyone-may-open src/libraries/Opening.sol \
+  "if (msg.sender != settings.curator) revert IMandate.NotCurator();" "" "test/Mandate.open.t.sol"
+mutate open-any-source-will-do src/libraries/Opening.sol \
+  "if (!sources.isApproved(settings.source)) revert IMandate.SourceNotApproved();" "" "test/Mandate.open.t.sol"
+mutate open-without-a-price src/libraries/Opening.sol \
+  "if (!live) revert IMandate.NoPrice();" "" "test/Mandate.open.t.sol"
+mutate open-a-second-opener-takes-over src/libraries/Opening.sol \
+  "if (s.settings[id].curator != address(0)) revert IMandate.AlreadyOpen();" "" "test/Mandate.open.t.sol"
+mutate open-fee-cap-unchecked src/libraries/Opening.sol \
+  "if (settings.feeCapBps > FeeBook.MAX_FEE_BPS) revert IMandate.FeeCapTooHigh();" "" "test/Mandate.open.t.sol"
+mutate open-max-age-unchecked src/libraries/Opening.sol \
+  "settings.maxAge == 0 || " "" "test/Mandate.open.t.sol"
+mutate open-first-range-anywhere src/libraries/Opening.sol \
+  "if (!Compass.inside(_bounds(settings), lower, upper, tick, key.tickSpacing)) revert IMandate.OutOfBounds();" "" "test/Mandate.open.t.sol"
+mutate open-direct-initialize-accepted src/Mandate.sol \
+  "revert NotThroughOpen();" "return IHooks.beforeInitialize.selector;" "test/Mandate.open.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
