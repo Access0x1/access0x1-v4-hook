@@ -68,6 +68,8 @@ mutate feebook-every-fee-moves-the-window src/libraries/FeeBook.sol \
 mutate feebook-clawback-rounds-down src/libraries/FeeBook.sol \
   "burned = FullMath.mulDivRoundingUp(m.unvested, m.clawTop - ratio, m.clawTop - m.clawBase);" \
   "burned = FullMath.mulDiv(m.unvested, m.clawTop - ratio, m.clawTop - m.clawBase);" "test/FeeBook.t.sol"
+mutate feebook-burns-on-the-level-the-fee-was-earned src/libraries/FeeBook.sol \
+  "if (m.unvested == 0 || ratio >= m.clawTop) return 0;" "if (m.unvested == 0 || ratio > m.clawTop) return 0;" "test/FeeBook.t.sol"
 mutate feebook-a-dip-is-charged-twice src/libraries/FeeBook.sol \
   "m.clawTop = ratio; // this fall" "// this fall" "test/FeeBook.t.sol"
 mutate feebook-fee-above-the-cap src/libraries/FeeBook.sol \
