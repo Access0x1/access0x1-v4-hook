@@ -3,14 +3,26 @@ pragma solidity 0.8.38;
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {IMandate} from "../interfaces/IMandate.sol";
 import {ISources} from "../interfaces/IReferencePrice.sol";
 import {Store} from "./Store.sol";
+import {Compass} from "./Compass.sol";
+import {FeeBook} from "./FeeBook.sol";
+import {PoolMath} from "./PoolMath.sol";
+import {Price} from "./Price.sol";
 
 /// @title Opening
 /// @notice OPEN (02 section 4): the curator opens a pool with settings that never change, at Chainlink's
 ///         price, with its first range around that price. Runs by DELEGATECALL from the hook.
 library Opening {
+    using PoolIdLibrary for PoolKey;
+
+    /// @notice A curator fee is released over at least one day (a fee released at once cannot be clawed back).
+    uint256 internal constant MIN_VEST = 1 days;
+
     /// @param manager the PoolManager the hook serves
     /// @param sources the hook's approved list of price sources
     /// @param key the pool; its hook must be this hook
@@ -22,5 +34,44 @@ library Opening {
         PoolKey calldata key,
         Store.Settings calldata settings,
         int24 width
-    ) external returns (PoolId id) {}
+    ) external returns (PoolId id) {
+        if (address(key.hooks) != address(this)) revert IMandate.WrongHook();
+        id = key.toId();
+        Store.Layout storage s = Store.store();
+        if (s.settings[id].curator != address(0)) revert IMandate.AlreadyOpen();
+        if (msg.sender != settings.curator) revert IMandate.NotCurator();
+        _check(key, settings);
+        if (!sources.isApproved(settings.source)) revert IMandate.SourceNotApproved();
+
+        // nobody chooses the starting price: it is Chainlink's, or the pool does not open
+        (bool live, uint160 sqrtPriceX96) = Price.read(settings.source, key.currency0, key.currency1, settings.maxAge);
+        if (!live) revert IMandate.NoPrice();
+        int24 tick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);
+        (int24 lower, int24 upper) = Compass.centre(tick, width, key.tickSpacing);
+        if (!Compass.inside(_bounds(settings), lower, upper, tick, key.tickSpacing)) revert IMandate.OutOfBounds();
+
+        s.settings[id] = settings;
+        Store.Book storage book = s.book[id];
+        book.lower = lower;
+        book.upper = upper;
+        book.marks = FeeBook.fresh();
+
+        // v4 does not call a hook's own callbacks, so beforeInitialize (which refuses) is not asked here
+        manager.initialize(key, sqrtPriceX96);
+        emit IMandate.PoolOpened(id, settings.curator, settings.source, sqrtPriceX96, lower, upper);
+    }
+
+    function _check(PoolKey calldata key, Store.Settings calldata settings) private pure {
+        if (key.currency0.isAddressZero()) revert IMandate.NativeNotSupported();
+        if (LPFeeLibrary.isDynamicFee(key.fee)) revert IMandate.DynamicFeeNotSupported();
+        if (settings.feeCapBps > FeeBook.MAX_FEE_BPS) revert IMandate.FeeCapTooHigh();
+        if (settings.feeCapBps != 0 && settings.vestPeriod < MIN_VEST) revert IMandate.VestTooShort();
+        if (settings.maxAge == 0 || settings.maxAge > Price.MAX_PRICE_AGE) revert IMandate.BadMaxAge();
+        if (settings.capacity <= PoolMath.LOCKED_SHARES) revert IMandate.BadCapacity();
+        Compass.validate(_bounds(settings), key.tickSpacing);
+    }
+
+    function _bounds(Store.Settings calldata settings) private pure returns (Compass.Bounds memory) {
+        return Compass.Bounds(settings.widthMin, settings.widthMax, settings.offsetMax);
+    }
 }
