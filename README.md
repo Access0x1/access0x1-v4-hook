@@ -399,7 +399,7 @@ What a holder should know, plainly. The position is a mix of the stock token and
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
 
-**Tests.** `forge test`: 19 test suites, 186 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the six added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol` (2 tests each) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
+**Tests.** `forge test`: 20 test suites, 188 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the seven added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol`, `test/StockDoor.t.sol` (2 tests each) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
 
 | Suite | Tests |
 |---|---|
