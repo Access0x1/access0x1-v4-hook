@@ -15,7 +15,8 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 | OPEN | Built. Settings saved once, pool started at Chainlink's price, first range inside the bounds. |
 | JOIN | Built, for ERC-20 pairs. Asked in shares, with a maximum of each token. |
 | SWAP, before | Built: the rule re-centres the range on the first swap of a block. Built: in a changing-fee pool the fee of each swap is `min(cap, base + gap x gapSlope + move x moveSlope)`, cap at most 1%, returned as v4's LP-fee override (the third return value of `beforeSwap`; the return delta is not used for it). A fixed-fee pool keeps its fixed fee. Waiting swaps (CoW) are NOT built: the returned delta is always zero. |
-| SWAP, after | A stub that returns its selector. Limit orders are NOT built. |
+| SWAP, after | Built: fills the limit orders the swap carried the price across (at most 32 tick-spacings per swap; a failure is logged and never refuses the swap). Receipts are NOT built. |
+| Limit orders (`place`, `cancel`, `take`) | Built, on every pool: one tick-spacing wide, on the far side of the price, in a position of their own. |
 | STEER by the rule | Built. Keeps the width, centres on Chainlink's tick, once per block. |
 | STEER by a signed range | Built: EIP-712 over chain, hook, pool, range, nonce and deadline; the curator's key or ERC-1271; used once; one move per block; inside the bounds. |
 | SETTLE UP | Built: clawback, vest, fee. The fee split list is NOT built: a released fee goes to the curator. |
@@ -23,6 +24,8 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 | SWITCH (`switchPool`) | Built, between two pools of the same pair on this hook. The caller names the shares to burn and the shares wanted; the exit must cover the join; the rest comes back. |
 | TRANSFER | Built: `transfer`, `transferFrom`, `approve`, `setOperator`. |
 | Refused at OPEN for now | A pool with native ETH (`NativeNotSupported`). A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). |
+| Deployment | `script/Deploy.s.sol` mines the address for `0x28C8` and checks it. Rehearsed on a fork of Unichain Sepolia (chain 1301) without broadcasting: the script ran and printed a hook address ending `E8C8`; the stage that replays the transactions was skipped (no funded sender). Nothing is deployed. `script/deploy.sh handoff <keystore-name>` prints the owner's one send-and-verify command. |
+| CI | `.github/workflows/ci.yml` and `install-deps.sh` are written and have NOT run yet. |
 | Not built | Gate, plug-ins, strategy registry, swap-fee share, standing orders, receipts, every helper contract, the fee curve's direction setting (every swap pays the gap term), deployment scripts. |
 | Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin (roundId, answer, updatedAt and decimals read; the pool's maxAge decides freshness), add-only with a public wait, optional sequencer check. Tested against mock aggregators only: no fork test against real feeds yet. Most hook tests still use a settable stand-in behind the same interface. |
 | Price for a chain with no feed | Built as contracts, tested with stand-ins for the forwarder and the CCIP router: `PriceRelay` (feed-shaped, immutable; written only by one CRE workflow through the forwarder, by the CCIP mirror, or by anyone re-reading a feed on the same chain) and `PriceMirrorSender` / `PriceMirrorReceiver` (the CCIP fallback). NOT done: the CCIP shapes are declared locally because `@chainlink/contracts-ccip` is not installed; no forwarder, router, selector or feed address is in the code (all constructor arguments); the CRE workflow in `cre/price-relay/` is source only, never simulated or deployed; nothing was run against a real forwarder or router. |
@@ -42,7 +45,7 @@ flowchart TD
     RULE["<b>STEER by the rule</b><br/>needs a live price and the pool's own price near it<br/>range still inside the bounds: leave it<br/>else take the range out, centre it on Chainlink's tick,<br/>put back what fits, the rest stays idle"]
     FEE["changing-fee pools: swap fee = base + gap x gapSlope + move x moveSlope,<br/>never above the cap, cap at most 1%<br/>the base when Chainlink has no live price"]
     COW["waiting swaps: park or fill<br/><i>not built</i>"]
-    AFTER["<b>SWAP, after</b><br/>returns its selector<br/><i>limit orders not built</i>"]
+    AFTER["<b>SWAP, after</b><br/>fill the limit orders the swap crossed<br/>a failure is logged, the swap goes on"]
     SIGNED["<b>STEER by a signed range</b> · anyone sends, the curator signed<br/>fresh nonce, deadline, not moved this block, live price,<br/>pool price near it, range inside the bounds<br/>collect, SETTLE UP, move"]
     SETTLE["<b>SETTLE UP</b> · anyone<br/>needs a live price<br/>1 CLAWBACK burn unreleased fee if the ratio fell<br/>2 VEST release what time has earned to the curator<br/>3 FEE mint at most the cap of the gain above the mark"]
     EXIT["<b>LEAVE</b> · exit · a provider<br/>needs only the shares<br/>1 collect swap fees<br/>2 SETTLE UP if the price is live, inside a try<br/>3 burn the shares<br/>4 pay the slice of range and idle in kind, rounded down"]
@@ -166,6 +169,8 @@ sequenceDiagram
     Hook-->>PM: selector, zero delta, fee override (0 for a fixed-fee pool)
     PM->>PM: the swap, against the range, at that fee
     PM->>Hook: afterSwap
+    Hook->>Lib: Swapping.afterSwap, try Orders.fill
+    Lib->>PM: for each limit order bucket the price crossed: modifyLiquidity out, mint claims
     Hook-->>PM: selector, 0
     PM-->>Router: balance delta
     Router->>PM: settle and take
@@ -181,6 +186,8 @@ sequenceDiagram
 | `exit` | the holder of the shares | deadline not passed | be blocked: no gate, no pause, no fee, no price needed |
 | `steer` | anyone, with a range the curator signed | fresh nonce, deadline, not moved this block, live price, pool price near it, range inside the bounds | move the range outside the bounds, or use a signature twice |
 | `switchPool` | the holder of the shares | same pair, deadline, and for the join side everything `join` needs | take money from the caller: the exit must cover the join |
+| `place` | anyone | pool open, tick on the grid and on the far side of the price | touch the providers' range |
+| `cancel`, `take` | the order's owner | `cancel` before the fill, `take` after it | pay anyone but the owner, or pay twice |
 | `settle` | anyone | live price | pay above the cap, below the mark, or faster than vesting |
 | `transfer`, `approve`, `setOperator` | the holder | | |
 | `transferFrom` | the holder, an operator, or within an allowance | | move the locked shares or the hook's unreleased fee shares |
@@ -317,11 +324,16 @@ flowchart TD
     A["PoolManager, after the swap"] --> B["Mandate.afterSwap"]
     B --> C{"caller is the<br/>PoolManager?"}
     C -- "no" --> X1["revert NotPoolManager"]
-    C -- "yes" --> D["fill the limit orders the swap passed<br/><i>not built</i>"]
-    D --> E["receipt for a swap that named a payee<br/><i>not built</i>"]
-    E --> F["return selector, 0<br/>no library is called, no state changes"]
+    C -- "yes" --> D["Swapping.afterSwap: read the tick noted before the swap (transient)"]
+    D --> D1["try Orders.fill: walk at most 32 tick-spacings the price crossed"]
+    D1 --> D2["each crossed bucket with orders: remove its liquidity,<br/>PoolManager.mint claims, mark it filled, start a new epoch<br/>event OrderFilled"]
+    D1 -- "any revert" --> D3["event FillSkipped(reason)"]
+    D2 --> E
+    D3 --> E
+    E["receipt for a swap that named a payee<br/><i>not built</i>"]
+    E --> F["return selector, 0"]
     classDef todo stroke-dasharray: 6 4,color:#777
-    class D,E todo
+    class E todo
 ```
 
 The address has no `afterSwapReturnDelta` bit, so the PoolManager ignores the second return value: nothing can be charged from a swap's output after the swap.
