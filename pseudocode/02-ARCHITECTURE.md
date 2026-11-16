@@ -168,8 +168,9 @@ A. THE RULE (automatic, at most once per block, from the first swap)
    NEEDS  Chainlink's price is live
           the pool's own price is within the pool's offset limit of Chainlink's (PoolPriceOff). Why: the range is put back at the pool's own price, so a
           range moved while that price is pushed away could be traded against on the way back (a sandwich of the move). A skips quietly, B is refused.
-          the swap left enough gas for the whole move (HOOK_RECENTRE_GAS); with less, the try is not made and the block's one attempt is not used up,
-          so nobody can spend the attempt by sending too little gas
+          NO GAS FLOOR (measured 2026-11-16): a swap whose try runs out of gas keeps only 1/64 of it, too little to finish the swap, so the whole
+          transaction reverts and the block's attempt is not used up; a test sweeps the gas limits. A floor would also make a wallet's gas estimate
+          settle on the amount that skips the rule
    DOES   1 note Chainlink's price
           2 ask the strategy where the range should be (the pool's own price is given only as information)
           3 squeeze the answer inside the bounds            <- a strategy can never leave them
@@ -214,8 +215,9 @@ NEEDS   only that the provider holds the shares, and that the caller's deadline 
 DOES    1 collect fees (even if Chainlink's price is stale)
         2 if the price is live, SETTLE UP; if not, skip it (leaving never waits for a price); if SETTLE UP itself fails, skip it too: SETTLE UP is its own library and
           LEAVE calls it inside a try/catch, so nothing inside SETTLE UP can ever stop an exit
-          before the price is read the call must have at least HOOK_EXIT_GAS left, else it reverts (the caller's own choice of gas, never someone else's): nobody can
-          skip SETTLE UP, and with it the curator's fee, by sending just too little gas for the try (the same rule as 09 part H, D4 for plug-ins)
+          NO GAS FLOOR (measured 2026-11-16): nobody can skip SETTLE UP, and with it the curator's fee, by sending just too little gas for the try: a try that
+          runs out keeps only 1/64 of the gas, too little to finish the exit, so the whole call reverts. A test sweeps the gas limits and requires that every
+          exit that went through had settled; a floor of 500,000 was tried first and only refused exits that would have worked
         3 burn the shares
         4 pay out the provider's slice of the range, of idle and of orders, IN KIND, rounded down
         5 carry the marks across
