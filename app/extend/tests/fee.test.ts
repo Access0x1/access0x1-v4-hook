@@ -1,0 +1,80 @@
+// THE DIFFERENTIAL TEST FOR THE FEE: the page's own arithmetic (extend/fee.ts) against a plain reimplementation of FeeCurve.lpFee and
+// Swapping._fee written here from the Solidity, over fixed edge cases and 5,000 seeded random cases. They must agree to the pip. The
+// formula itself is read from src/libraries/FeeCurve.sol, so a change there that this page does not follow fails this file.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { feeParts, pipsToPercent, type FeeInput } from "../fee";
+
+/** The Solidity, transcribed as plainly as possible. */
+function plainFee(i: FeeInput): number {
+  if (i.feeCap === 0) return i.keyFee;
+  if (!i.live) return i.feeBase;
+  const dist = (a: number, b: number) => (a > b ? a - b : b - a);
+  let move = (i.sameBlock ? i.moveTicks : 0) + dist(i.refTick, i.lastRefTick);
+  if (move > 16777215) move = 16777215;
+  const fee = i.feeBase + dist(i.poolTick, i.refTick) * i.gapSlope + move * i.moveSlope;
+  return fee > i.feeCap ? i.feeCap : fee;
+}
+
+/** A small seeded generator, so a failure names a case that can be run again. */
+function rng(seed: number) {
+  let s = seed >>> 0;
+  return (n: number) => {
+    s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
+    return s % n;
+  };
+}
+
+describe("the fee: the page equals a plain reimplementation", () => {
+  it("the formula the page copies is the one in src/libraries/FeeCurve.sol", () => {
+    const src = readFileSync(join(process.cwd(), "../src/libraries/FeeCurve.sol"), "utf8");
+    expect(src).toContain("uint256 fee = uint256(base) + gap * gapSlope + move * moveSlope;");
+    expect(src).toContain("return fee > cap ? cap : uint24(fee);");
+    expect(src).toContain("uint24 internal constant MAX_SWAP_FEE = 10_000;");
+  });
+
+  it("fixed, stale and capped cases", () => {
+    const base: FeeInput = { feeBase: 500, feeCap: 10_000, gapSlope: 2, moveSlope: 5, keyFee: 3000, live: true, poolTick: 160, refTick: 120, lastRefTick: 100, moveTicks: 7, sameBlock: false };
+    expect(feeParts(base)).toMatchObject({ kind: "curve", fee: 680, gapTicks: 40, gapPart: 80, moveTicks: 20, movePart: 100, capped: 0 });
+    expect(feeParts({ ...base, sameBlock: true }).moveTicks).toBe(27);
+    expect(feeParts({ ...base, feeCap: 0 })).toMatchObject({ kind: "fixed", fee: 3000 });
+    expect(feeParts({ ...base, live: false })).toMatchObject({ kind: "base only: no live price", fee: 500 });
+    expect(feeParts({ ...base, poolTick: 100_000 })).toMatchObject({ fee: 10_000 });
+    expect(feeParts({ ...base, poolTick: 100_000 }).capped).toBe(500 + 99_880 * 2 + 100 - 10_000);
+  });
+
+  it("5,000 random cases agree to the pip, and the parts add up to the fee plus what the cap took", () => {
+    const r = rng(1);
+    for (let n = 0; n < 5000; n++) {
+      const feeCap = r(4) === 0 ? 0 : 1 + r(10_000);
+      const i: FeeInput = {
+        feeBase: feeCap === 0 ? 0 : r(feeCap + 1),
+        feeCap,
+        gapSlope: r(50),
+        moveSlope: r(50),
+        keyFee: r(1_000_000),
+        live: r(5) !== 0,
+        poolTick: r(200_000) - 100_000,
+        refTick: r(200_000) - 100_000,
+        lastRefTick: r(200_000) - 100_000,
+        moveTicks: r(1000),
+        sameBlock: r(2) === 0,
+      };
+      const p = feeParts(i);
+      expect(p.fee, JSON.stringify(i)).toBe(plainFee(i));
+      if (p.kind === "curve") expect(p.base + p.gapPart + p.movePart).toBe(p.fee + p.capped);
+      if (feeCap !== 0) expect(p.fee).toBeLessThanOrEqual(feeCap);
+    }
+  });
+
+  it("pips as a percent, exact", () => {
+    expect(pipsToPercent(3000)).toBe("0.3%");
+    expect(pipsToPercent(500)).toBe("0.05%");
+    expect(pipsToPercent(10_000)).toBe("1%");
+    expect(pipsToPercent(1)).toBe("0.0001%");
+    expect(pipsToPercent(0)).toBe("0%");
+    expect(() => pipsToPercent(1.5)).toThrow();
+  });
+});
