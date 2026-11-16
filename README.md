@@ -94,7 +94,7 @@ flowchart TD
 
 ## One swap, step by step
 
-This is what the code does today for a swap through any router. The price source in the tests is a stand-in behind the `IReferencePrice` interface; a Chainlink-backed source is not built yet.
+This is what the code does today for a swap through any router. The price source is any contract behind the `IReferencePrice` interface: `ChainlinkSource` in `src/price/`, or the settable stand-in most tests use.
 
 ```mermaid
 sequenceDiagram
@@ -127,8 +127,12 @@ sequenceDiagram
     else a later swap of the block
         Note over Lib: nothing
     end
-    Hook-->>PM: selector, zero delta, no fee override
-    PM->>PM: the swap, against the range, at the pool's fixed fee
+    opt changing-fee pool
+        Lib->>Price: price(currency0, currency1) again
+        Note over Lib: fee = min(cap, base + gap x gapSlope + move x moveSlope),<br/>or the base with no live price
+    end
+    Hook-->>PM: selector, zero delta, fee override (0 for a fixed-fee pool)
+    PM->>PM: the swap, against the range, at that fee
     PM->>Hook: afterSwap
     Hook-->>PM: selector, 0
     PM-->>Router: balance delta
@@ -167,13 +171,16 @@ flowchart LR
         V3["exit"] --> L3["Money.exit"]
         V4["settle"] --> L4["Curation.settleUp"]
         V5["transfer, transferFrom,<br/>approve, setOperator"] --> L5["Ledger"]
-        V6["steer by signature, switch<br/><i>not built</i>"]
+        V6["steer"] --> L6["Curation.steer"]
+        V7["switchPool"] --> L7["Money.switchPool"]
     end
     L1 -- "initialize" --> PM["PoolManager"]
     L2 -- "unlock" --> PM
     L3 -- "unlock" --> PM
     L4 -- "unlock" --> PM
-    PM -- "unlockCallback" --> U["Mandate.unlockCallback<br/>Money.onUnlock<br/>action 1 JOIN, 2 exit, 3 SETTLE UP"]
+    L6 -- "unlock" --> PM
+    L7 -- "unlock" --> PM
+    PM -- "unlockCallback" --> U["Mandate.unlockCallback<br/>Money.onUnlock<br/>action 1 JOIN, 2 exit, 3 SETTLE UP,<br/>4 STEER, 5 SWITCH"]
     subgraph CALLBACKS["hook callbacks (PoolManager only)"]
         C1["beforeInitialize"]
         C2["beforeAddLiquidity"]
@@ -185,8 +192,6 @@ flowchart LR
     PM --> C2
     PM --> C3
     PM --> C4
-    classDef todo stroke-dasharray: 6 4,color:#777
-    class V6 todo
 ```
 
 Every library function runs by DELEGATECALL, so it reads and writes the hook's own storage (one ERC-7201 slot, `Store`).
@@ -254,14 +259,22 @@ flowchart TD
     S3 --> T
     O --> R
     T --> R
-    R["swap fee from the curve: base + gap x gapSlope + move x moveSlope<br/><i>not built: no fee override is returned</i>"]
-    R --> W["waiting swaps: park or fill<br/><i>not built</i>"]
-    W --> Z["return selector, ZERO_DELTA, fee 0"]
+    R{"settings.feeCap<br/>is zero?"}
+    R -- "yes: fixed-fee pool" --> W
+    R -- "no" --> R1["Price.read again"]
+    R1 --> R2{"live?"}
+    R2 -- "no" --> R3["fee = base"]
+    R2 -- "yes" --> R4["gap = ticks between the pool's tick and Chainlink's<br/>move = ticks Chainlink moved since lastRefTick<br/>FeeCurve.lpFee: min(cap, base + gap x gapSlope + move x moveSlope)<br/>store lastRefTick"]
+    R3 --> R5["fee with v4's override flag"]
+    R4 --> R5
+    R5 --> W
+    W["waiting swaps: park or fill<br/><i>not built</i>"]
+    W --> Z["return selector, ZERO_DELTA, the fee override (0 for a fixed-fee pool)"]
     classDef todo stroke-dasharray: 6 4,color:#777
-    class R,W todo
+    class W todo
 ```
 
-Between `beforeSwap` and `afterSwap` the PoolManager runs the swap itself against the pool's liquidity (the hook's range, plus any outside liquidity) at the pool's fixed fee, and adds the result to the router's balance delta.
+Between `beforeSwap` and `afterSwap` the PoolManager runs the swap itself against the pool's liquidity (the hook's range, plus any outside liquidity) at the pool's fixed fee, or at the override for a changing-fee pool, and adds the result to the router's balance delta.
 
 ### afterSwap
 
