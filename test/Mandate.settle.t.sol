@@ -13,6 +13,11 @@ contract MandateSettleTest is Fixture {
     using PoolIdLibrary for PoolKey;
 
     uint256 constant SHARES = 1e18;
+    /// Chainlink's price 5% up (the square root is 2.5% up): the range's loss against holding is then
+    /// larger than the fees the tests earn.
+    uint160 constant FAR = uint160(uint256(PRICE_ONE) * 1025 / 1000);
+    /// 3% up: part of the gain is gone, not all of it.
+    uint160 constant NEAR = uint160(uint256(PRICE_ONE) * 1015 / 1000);
     address swapper = makeAddr("swapper");
     address escrow;
 
@@ -114,11 +119,11 @@ contract MandateSettleTest is Fixture {
 
     // ---- CLAWBACK ----
 
-    /// Chainlink's price moves 3%: the range now holds less than doing nothing would, the gain is gone,
+    /// Chainlink's price moves 5%: the range now holds less than doing nothing would, the gain is gone,
     /// and the unreleased fee goes back to the providers.
     function test_settle_whenTheGainGoesAway_burnsTheUnreleasedFee() public {
         (uint256 minted,) = _earnAndSettle();
-        source.set(uint160(uint256(PRICE_ONE) * 1015 / 1000), block.timestamp); // sqrt of about +3%
+        source.set(FAR, block.timestamp);
         vm.expectEmit(true, false, false, false, address(hook));
         emit IMandate.Clawback(id, 0, 0);
         hook.settle(key);
@@ -129,12 +134,29 @@ contract MandateSettleTest is Fixture {
         assertGt(minted, 0);
     }
 
+    /// 02 section 4: "all of it is burned at or below the bottom, none at or above the top, in proportion between".
+    function test_settle_whenPartOfTheGainGoesAway_burnsInProportion() public {
+        (uint256 minted, uint256 top) = _earnAndSettle();
+        source.set(NEAR, block.timestamp);
+        uint256 ratio = _ratio();
+        assertLt(ratio, top);
+        assertGt(ratio, FeeBook.ONE);
+        hook.settle(key);
+        uint256 burned = minted - _shares(escrow);
+        // ceil(minted x (top - ratio) / (top - 1))
+        uint256 expected = (minted * (top - ratio) + (top - FeeBook.ONE) - 1) / (top - FeeBook.ONE);
+        assertEq(burned, expected);
+        assertEq(_supply(), SHARES + minted - burned);
+        hook.settle(key); // the same fall is never charged twice
+        assertEq(_shares(escrow), minted - burned);
+    }
+
     function test_settle_whatHasVestedIsNotClawedBack() public {
         (uint256 minted,) = _earnAndSettle();
         vm.warp(block.timestamp + 15 days);
         source.set(PRICE_ONE, block.timestamp);
         hook.settle(key);
-        source.set(uint160(uint256(PRICE_ONE) * 1015 / 1000), block.timestamp);
+        source.set(FAR, block.timestamp);
         hook.settle(key);
         assertEq(_shares(curator), minted / 2);
         assertEq(_shares(escrow), 0);
