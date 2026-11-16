@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.38;
 
+import {IReceiver} from "@chainlink/contracts/cre/src/v1/interfaces/IReceiver.sol";
 import {IAggregator} from "./ChainlinkSource.sol";
-
-/// @notice What a Chainlink CRE forwarder calls on a consumer (the IReceiver shape of Chainlink's docs).
-interface IReceiver {
-    function onReport(bytes calldata metadata, bytes calldata report) external;
-}
 
 /// @title PriceRelay
 /// @notice A Chainlink price for a chain that has no Data Feed of its own. It answers like a feed
@@ -73,9 +69,10 @@ contract PriceRelay is IReceiver, IAggregator {
     ///         only for the one workflow id and owner fixed at deployment.
     function onReport(bytes calldata metadata, bytes calldata report) external override {
         if (msg.sender != forwarder) revert NotForwarder();
-        // the forwarder's metadata, as Chainlink's ReceiverTemplate reads it: workflow id (32 bytes),
-        // workflow name (10 bytes), workflow owner (20 bytes)
-        if (metadata.length < 62) revert WrongWorkflow();
+        // The metadata is what Chainlink's KeystoneForwarder passes on (read at chainlink-evm e640e1c,
+        // cre/src/v1/KeystoneForwarder.sol: rawReport[45:109], 64 bytes): the workflow id (workflow_cid,
+        // 32 bytes), the workflow name (10), the workflow owner (20), the report id (2).
+        if (metadata.length != 64) revert WrongWorkflow();
         if (bytes32(metadata[0:32]) != workflowId || address(bytes20(metadata[42:62])) != workflowOwner) {
             revert WrongWorkflow();
         }
@@ -104,7 +101,7 @@ contract PriceRelay is IReceiver, IAggregator {
     }
 
     /// @notice ERC-165: the forwarder asks whether this contract takes reports.
-    function supportsInterface(bytes4 interfaceId) external pure returns (bool) {
+    function supportsInterface(bytes4 interfaceId) external pure override returns (bool) {
         return interfaceId == type(IReceiver).interfaceId || interfaceId == 0x01ffc9a7;
     }
 
