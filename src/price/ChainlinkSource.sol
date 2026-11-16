@@ -20,7 +20,7 @@ interface IDecimals {
 }
 
 /// @title ChainlinkSource
-/// @notice The default price source (pseudocode/08-PRICE-AND-GROWTH.md, parts C and D): every coin has one
+/// @notice The default price source (the written design plan, parts C and D): every coin has one
 ///         Chainlink USD feed, and the price of a pair is one feed over the other. ADD-ONLY: a coin's feed can
 ///         never be changed or removed, and an added coin counts only after a public wait.
 /// @dev It reads Chainlink Data Feeds (through their proxies) and nothing else. A coin's "feed" may also be a

@@ -13,7 +13,7 @@ import {ISources} from "../src/interfaces/IReferencePrice.sol";
 /// The first test of the hook: its address bits are its permissions. A mismatch fails silently in v4
 /// (the callback is never called), so the constructor must refuse every address but the right one.
 contract MandateAddressTest is Test {
-    /// The mask the design computes (pseudocode/02-ARCHITECTURE.md, section 12).
+    /// The mask the design computes (the written design plan, section 12).
     uint160 constant MASK = 0x28C8;
 
     ISources constant SOURCES = ISources(address(0x50));

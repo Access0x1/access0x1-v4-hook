@@ -4,7 +4,7 @@ pragma solidity 0.8.38;
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 
 /// @title IReferencePrice
-/// @notice The one question the hook asks about prices (pseudocode/08-PRICE-AND-GROWTH.md, part C).
+/// @notice The one question the hook asks about prices (the written design plan, part C).
 ///         A source answers from Chainlink; the hook never learns which feed or which kind of feed.
 interface IReferencePrice {
     /// @return sqrtPriceX96 the price of currency0 in currency1 as a Q64.96 square root (0 means no price)

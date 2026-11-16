@@ -24,7 +24,7 @@ import {Ledger} from "./libraries/Ledger.sol";
 /// @title Mandate
 /// @notice One Uniswap v4 hook for curated pools. The hook is thin: it answers the PoolManager's
 ///         callbacks and routes every rule to a library. It has no owner, no pause and no upgrade.
-/// @dev The address bits are 0x28C8 (pseudocode/02-ARCHITECTURE.md, section 12):
+/// @dev The address bits are 0x28C8 (the written design plan, section 12):
 ///      beforeInitialize 0x2000 + beforeAddLiquidity 0x800 + beforeSwap 0x80 + afterSwap 0x40 +
 ///      beforeSwapReturnDelta 0x8. There is no remove-liquidity bit: nothing stands in the way of an exit.
 contract Mandate is BaseHook, IMandate {

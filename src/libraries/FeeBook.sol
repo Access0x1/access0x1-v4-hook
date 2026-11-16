@@ -4,7 +4,7 @@ pragma solidity 0.8.38;
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 
 /// @title FeeBook
-/// @notice The maths of SETTLE UP (pseudocode/02-ARCHITECTURE.md, section 4): CLAWBACK, then VEST, then FEE.
+/// @notice The maths of SETTLE UP (the written design plan, section 4): CLAWBACK, then VEST, then FEE.
 ///         Pure: it works on a copy of a pool's marks and says how many fee shares to burn, release and mint.
 /// @dev Every rounding is for the providers: a fee and a release round down, a clawback rounds up.
 library FeeBook {
