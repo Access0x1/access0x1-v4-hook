@@ -166,6 +166,10 @@ NEVER   a swap can never move the range, change the fee cap, or be refused for a
 ```
 A. THE RULE (automatic, at most once per block, from the first swap)
    NEEDS  Chainlink's price is live
+          the pool's own price is within the pool's offset limit of Chainlink's (PoolPriceOff). Why: the range is put back at the pool's own price, so a
+          range moved while that price is pushed away could be traded against on the way back (a sandwich of the move). A skips quietly, B is refused.
+          the swap left enough gas for the whole move (HOOK_RECENTRE_GAS); with less, the try is not made and the block's one attempt is not used up,
+          so nobody can spend the attempt by sending too little gas
    DOES   1 note Chainlink's price
           2 ask the strategy where the range should be (the pool's own price is given only as information)
           3 squeeze the answer inside the bounds            <- a strategy can never leave them
@@ -179,7 +183,8 @@ A. THE RULE (automatic, at most once per block, from the first swap)
 
 B. A SIGNED RANGE (the curator, or a Safe, signs; anyone may send it)
    NEEDS  the signature is the curator's, the number is fresh, the deadline has not passed
-          not already moved this block;  Chainlink's price is live;  the range is inside the bounds
+          (EIP-712: the chain id, this hook and the pool are signed, so a signed range cannot be used on another chain, hook or pool; ERC-1271 for a Safe)
+          not already moved this block;  Chainlink's price is live;  the range is inside the bounds;  the pool's own price is near Chainlink's (as in A)
    DOES   collect fees, SETTLE UP, take the range out, put it back at the signed place
    TELLS  "moved (by signature)"
    NEVER  run inside someone's swap, or move outside the bounds
