@@ -1,5 +1,7 @@
 # Mandate
 
+![Mandate: a range that follows Chainlink's price inside fixed bounds](docs/hero.svg)
+
 Hookathon project HK-UHI11-1185. One Uniswap v4 hook for curated pools, written fresh from the start of the Hookathon, from the pseudocode in [`pseudocode/`](pseudocode/).
 
 A curator opens a pool and steers its range. Providers put money in and hold shares. Chainlink is the only price the hook trusts. The hook has no owner, no pause and no upgrade, and nothing can stop a provider from leaving.
