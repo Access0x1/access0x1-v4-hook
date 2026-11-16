@@ -8,6 +8,9 @@ import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 import {Curation} from "./Curation.sol";
 import {Orders} from "./Orders.sol";
+import {Waits} from "./Waits.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {BeforeSwapDelta, toBeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {Price} from "./Price.sol";
 import {FeeCurve} from "./FeeCurve.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -22,10 +25,26 @@ library Swapping {
 
     /// @notice Before a swap: on the first swap of a block, try to re-centre the range by the rule.
     ///         If the move fails for ANY reason the swap goes on with the old range, and the reason is logged.
+    /// @return delta what waiting swaps took of this swap and gave for it (zero when nothing matched)
     /// @return feeOverride zero for a fixed-fee pool; for a changing-fee pool the fee of THIS swap with
     ///         v4's override flag: min(cap, base + gap x gapSlope + move x moveSlope), or the base when
     ///         Chainlink has no live price
-    function beforeSwap(IPoolManager manager, PoolKey calldata key) external returns (uint24 feeOverride) {
+    function beforeSwap(IPoolManager manager, PoolKey calldata key, address sender, SwapParams calldata params)
+        external
+        returns (BeforeSwapDelta delta, uint24 feeOverride)
+    {
+        uint24 fee;
+        (fee, feeOverride) = _fee(manager, key);
+        // waiting swaps the other way fill this one first; a failure only means the pool fills all of it
+        try Waits.matchSwap(manager, key, sender, params, fee) returns (uint128 taken, uint128 given) {
+            if (taken != 0) delta = toBeforeSwapDelta(int128(taken), -int128(given));
+        } catch (bytes memory why) {
+            emit IMandate.MatchSkipped(key.toId(), bytes4(why));
+        }
+    }
+
+    /// @dev The rule, then this swap's fee: (fee in pips, the override to hand the PoolManager).
+    function _fee(IPoolManager manager, PoolKey calldata key) private returns (uint24, uint24) {
         PoolId id = key.toId();
         Store.Layout storage s = Store.store();
         Store.Book storage book = s.book[id];
@@ -36,7 +55,7 @@ library Swapping {
         }
         _rule(manager, key, id, book);
         Store.Settings storage set = s.settings[id];
-        if (set.feeCap == 0) return 0;
+        if (set.feeCap == 0) return (key.fee, 0);
         uint24 fee = set.feeBase;
         (bool live, uint160 sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);
         if (live) {
@@ -47,7 +66,7 @@ library Swapping {
             );
             book.lastRefTick = refTick;
         }
-        return fee | LPFeeLibrary.OVERRIDE_FEE_FLAG;
+        return (fee, fee | LPFeeLibrary.OVERRIDE_FEE_FLAG);
     }
 
     /// @notice After a swap: fill the limit orders it crossed. A failure is logged and never refuses the swap.

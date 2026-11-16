@@ -16,6 +16,7 @@ import {Price} from "./Price.sol";
 import {Range} from "./Range.sol";
 import {Curation} from "./Curation.sol";
 import {Orders} from "./Orders.sol";
+import {Waits} from "./Waits.sol";
 
 /// @title Money
 /// @notice JOIN and the exit (LEAVE in 02 section 4). Runs by DELEGATECALL from the hook.
@@ -103,15 +104,15 @@ library Money {
     ///      what is left is paid out. A join that costs more than the exit gave reverts: the caller adds no
     ///      money in a SWITCH.
     function _switch(IPoolManager manager, bytes memory args) private returns (bytes memory) {
-        (Call memory leave, Call memory enter) = abi.decode(args, (Call, Call));
-        (uint256 out0, uint256 out1) = _exit(manager, leave);
+        (Call memory leaving, Call memory enter) = abi.decode(args, (Call, Call));
+        (uint256 out0, uint256 out1) = _exit(manager, leaving);
         (uint256 owed0, uint256 owed1) = _join(manager, enter);
         if (owed0 > out0 || owed1 > out1) revert IMandate.Slippage();
         uint256 back0 = out0 - owed0;
         uint256 back1 = out1 - owed1;
-        if (back0 != 0) manager.take(leave.key.currency0, leave.actor, back0);
-        if (back1 != 0) manager.take(leave.key.currency1, leave.actor, back1);
-        emit IMandate.Switched(leave.key.toId(), enter.key.toId(), leave.actor, back0, back1);
+        if (back0 != 0) manager.take(leaving.key.currency0, leaving.actor, back0);
+        if (back1 != 0) manager.take(leaving.key.currency1, leaving.actor, back1);
+        emit IMandate.Switched(leaving.key.toId(), enter.key.toId(), leaving.actor, back0, back1);
         return abi.encode(back0, back1);
     }
 
@@ -122,6 +123,7 @@ library Money {
             Curation.onUnlock(manager, action, args);
             return "";
         }
+        if (action >= Waits.WAIT) return Waits.onUnlock(manager, action, args);
         if (action >= Orders.PLACE) {
             Orders.onUnlock(manager, action, args);
             return "";

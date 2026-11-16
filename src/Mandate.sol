@@ -18,6 +18,7 @@ import {Money} from "./libraries/Money.sol";
 import {Curation} from "./libraries/Curation.sol";
 import {Swapping} from "./libraries/Swapping.sol";
 import {Orders} from "./libraries/Orders.sol";
+import {Waits} from "./libraries/Waits.sol";
 import {Ledger} from "./libraries/Ledger.sol";
 
 /// @title Mandate
@@ -113,6 +114,16 @@ contract Mandate is BaseHook, IMandate {
     /// @notice TAKE the proceeds of the caller's filled order (`epoch` is in its OrderPlaced event).
     function take(PoolKey calldata key, int24 tick, bool zeroForOne, uint256 epoch) external guarded {
         Orders.take(poolManager, key, tick, zeroForOne, epoch);
+    }
+
+    /// @notice WAIT: park a token to be filled by swaps the other way at Chainlink's price.
+    function park(PoolKey calldata key, bool zeroForOne, uint128 amountIn) external guarded returns (uint256 number) {
+        return Waits.park(poolManager, key, zeroForOne, amountIn);
+    }
+
+    /// @notice TAKE BACK what is left of the caller's wait and what its fills gave.
+    function takeBack(PoolKey calldata key, uint256 number) external guarded {
+        Waits.takeBack(poolManager, key, number);
     }
 
     /// @notice SETTLE UP: clawback, vest, fee. Anyone may call it; it needs a live Chainlink price.
@@ -221,15 +232,15 @@ contract Mandate is BaseHook, IMandate {
     }
 
     /// @dev Re-centres by the rule on the first swap of a block, and for a changing-fee pool returns this
-    ///      swap's fee as v4's LP-fee override. No waiting swaps yet, so the delta is zero. A swap is never
-    ///      refused here.
-    function _beforeSwap(address, PoolKey calldata key, SwapParams calldata, bytes calldata)
+    ///      swap's fee as v4's LP-fee override. Waiting swaps the other way fill an exact-input swap first: that
+    ///      is the returned delta. A swap is never refused here.
+    function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata params, bytes calldata)
         internal
         override
         returns (bytes4, BeforeSwapDelta, uint24)
     {
-        uint24 feeOverride = Swapping.beforeSwap(poolManager, key);
-        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, feeOverride);
+        (BeforeSwapDelta delta, uint24 feeOverride) = Swapping.beforeSwap(poolManager, key, sender, params);
+        return (IHooks.beforeSwap.selector, delta, feeOverride);
     }
 
     /// @dev Fills the limit orders the swap crossed. Never refuses a swap; nothing is charged after it.
