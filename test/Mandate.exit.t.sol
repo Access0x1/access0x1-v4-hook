@@ -189,7 +189,12 @@ contract MandateExitTest is Fixture {
         _exit(bob, SHARES / 3);
         source.set(PRICE_ONE, block.timestamp);
         hook.settle(key);
-        assertEq(_shares(escrow) + _shares(curator), minted); // released perhaps, burned never
+        // released perhaps, burned never. With no price the marks cannot be carried across the exit's
+        // rounding; the hold basket is rounded down there, so the ratio can only creep up: a few raw
+        // fee shares may be minted, at most one billionth of the fee (FIXES.md, 2026-11-16).
+        uint256 kept = _shares(escrow) + _shares(curator);
+        assertGe(kept, minted);
+        assertLe((kept - minted) * 1e9, minted);
     }
 
     /// Nobody can skip SETTLE UP (and with it the curator's fee) by choosing how much gas to send:
@@ -256,18 +261,34 @@ contract MandateExitTest is Fixture {
         assertLe(small1, big1);
     }
 
-    /// 09 part H, D7: a deposit, a swap and a withdrawal in one block earn at most that swap's fees
-    /// pro rata. Exits are never blocked, so this is measured, not forbidden.
-    function test_sameBlock_joinSwapExit_earnsAtMostItsShareOfThatSwapsFees() public {
+    /// 09 part H, D7: a deposit, a swap and a withdrawal in one block are allowed (exits are never blocked)
+    /// and earn exactly the pro-rata slice: no more than a provider who was there all along gets per share.
+    function test_sameBlock_joinSwapExit_earnsNoMoreThanItsProRataSlice() public {
         address jit = makeAddr("jit");
         _fund(jit);
-        (uint256 in0, uint256 in1) = _join(jit, 2 * SHARES); // half of the pool
-        uint256 swapIn = 1e16;
-        _swap(swapper, true, swapIn);
+        _join(jit, 2 * SHARES); // half of the pool, just before the swap
+        _swap(swapper, true, 1e16);
+        uint256 snap = vm.snapshotState();
+        (uint256 old0, uint256 old1) = _exit(bob, SHARES); // bob was there before; he holds half as many shares
+        vm.revertToState(snap);
         (uint256 out0, uint256 out1) = _exit(jit, 2 * SHARES);
-        uint256 fee = swapIn * 3000 / 1e6;
-        // valued one for one (Chainlink's price in this test): the gain is at most half of the fee
-        assertLe(out0 + out1, in0 + in1 + fee / 2 + 2);
+        assertLe(out0, 2 * old0 + 2);
+        assertLe(out1, 2 * old1 + 2);
+    }
+
+    /// Of the swap's fee, the same-block depositor gets at most the slice of its shares.
+    function test_sameBlock_joinSwapExit_getsAtMostHalfTheFeeForHalfTheShares() public {
+        address jit = makeAddr("jit");
+        _fund(jit);
+        _join(jit, 2 * SHARES);
+        _swap(swapper, true, 1e16);
+        _exit(jit, 2 * SHARES);
+        // the whole fee of that swap (0.3% of 1e16 token0) was collected into idle by the exit; at most
+        // half of it left with the depositor (a little less: the curator's fee was settled first)
+        uint256 fee = uint256(1e16) * 3000 / 1e6;
+        uint256 stillThere = hook.bookOf(id).idle0;
+        assertGe(stillThere, fee / 2);
+        assertLe(stillThere, fee / 2 + fee / 1000);
     }
 
     /// A gift of tokens is nobody's: it changes no payout.
