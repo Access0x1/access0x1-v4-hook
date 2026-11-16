@@ -668,7 +668,7 @@ What a holder should know, plainly. The position is a mix of the stock token and
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
 
-**Tests.** `forge test`: 21 test suites, 193 tests passed, 0 failed, 0 skipped, with each of `--fuzz-seed 1`, `2` and `3`. Forge picks a new fuzz seed on every run without that flag; one such run (seed `0x61fde1fe…c1bb`) found a wrong rule in a FeeBook fuzz test, which is corrected and pinned (see `FIXES.md`). The table lists the first 13 suites (176 tests now: `test/FeeBook.t.sol` has 19); the eight added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol`, `test/StockDoor.t.sol` (2 tests each), `test/Mandate.waits.t.sol` (4) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
+**Tests.** `forge test`: 21 test suites, 194 tests passed, 0 failed, 0 skipped, with each of `--fuzz-seed 1` and `2` at this commit (193 with seeds 1, 2 and 3 one test earlier). Forge picks a new fuzz seed on every run without that flag; one such run (seed `0x61fde1fe…c1bb`) found a wrong rule in a FeeBook fuzz test, which is corrected and pinned (see `FIXES.md`). The table lists the first 13 suites (176 tests now: `test/FeeBook.t.sol` has 19); the eight added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol` (3), `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol`, `test/StockDoor.t.sol` (2 tests each), `test/Mandate.waits.t.sol` (4) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
 
 | Suite | Tests |
 |---|---|
@@ -701,9 +701,11 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `Swapping` (library) | 4,965 |
 | `StockDoor` (helper) | 2,375 |
 | `ChainlinkSource` (price source) | 3,664 |
-| `PriceRelay` | 2,687 |
+| `PriceRelay` | 2,686 |
 | `PriceMirrorSender` | 2,462 |
 | `PriceMirrorReceiver` | 1,319 |
+
+**Arrakis.** Whether Arrakis's v4 module accepts a pool on a hook with the mask `0x28C8` (it has a return-delta bit) is NOT tested: no module address could be verified from here, and none is guessed. Nothing in this README claims compatibility.
 
 **Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. A clean clone was installed with `install-deps.sh`, built and tested (192 passed, one commit before the 193rd test). The CI workflow itself has not run on GitHub. No fork test against real Chainlink feeds, no deployment.
 
