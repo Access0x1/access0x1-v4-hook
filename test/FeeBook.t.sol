@@ -85,6 +85,17 @@ contract FeeBookTest is Test {
         assertEq(FeeBook.clawback(m, 0.5e18), minted);
     }
 
+    /// The counterexample a fuzz seed found (unvested 150,000, bottom = top = ratio = 1e27): a window of no
+    /// height. A ratio exactly on it has not fallen below where the fee was earned, so nothing is burned;
+    /// one unit below it, everything is.
+    function test_clawback_aWindowOfNoHeight_burnsNothingOnIt_andEverythingBelowIt() public pure {
+        FeeBook.Marks memory m = FeeBook.Marks(1e27, 1e27, 1e27, 150_000, 0, 0);
+        assertEq(FeeBook.clawback(m, 1e27), 0);
+        assertEq(m.unvested, 150_000);
+        assertEq(FeeBook.clawback(m, 1e27 - 1), 150_000);
+        assertEq(m.unvested, 0);
+    }
+
     function test_clawback_noneAtOrAboveTheTop() public pure {
         (FeeBook.Marks memory m,) = _afterOneFee();
         assertEq(FeeBook.clawback(m, 1.05e18), 0);
@@ -179,7 +190,9 @@ contract FeeBookTest is Test {
         assertLe(high, unvested);
         assertLe(high, low); // a deeper fall never burns less
         if (r1 >= top) assertEq(high, 0);
-        if (r2 <= base) assertEq(low, unvested);
+        // "all at or below the bottom" needs a fall: a window of no height (top == bottom) with the ratio
+        // exactly on it has not fallen, and "none at or above the top" decides
+        if (r2 <= base && r2 < top) assertEq(low, unvested);
         // falling in two steps burns what one fall burns, give or take one share of rounding (never less)
         uint256 second = FeeBook.clawback(a, r2);
         assertGe(high + second, low);
