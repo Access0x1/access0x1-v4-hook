@@ -60,3 +60,19 @@ flowchart TD
     class FEE,COW,SIGNED,SWITCH todo
 ```
 
+### Where the money is
+
+```mermaid
+flowchart LR
+    P["provider"] -- "JOIN: tokens" --> PM
+    subgraph PM["Uniswap v4 PoolManager"]
+        R["THE RANGE<br/>the hook's one position per pool<br/>earns swap fees"]
+        I["IDLE<br/>ERC-6909 claims held by the hook<br/>counted per pool in the hook's book"]
+    end
+    R -- "collect: swap fees" --> I
+    R -- "re-centre: all out" --> I
+    I -- "re-centre: what fits" --> R
+    PM -- "LEAVE: slice of both, in kind" --> P
+    H["the hook<br/>holds no tokens<br/>holds the unreleased fee shares"] -. "books" .-> PM
+```
+
