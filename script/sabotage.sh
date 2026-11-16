@@ -208,7 +208,7 @@ mutate transfer-a-stranger-spends-as-the-owner src/Mandate.sol \
 mutate rule-moves-while-the-pools-price-is-off src/libraries/Curation.sol \
   "if (gap > set.offsetMax) revert IMandate.PoolPriceOff();" "" "test/Mandate.steer.t.sol"
 mutate rule-moves-more-than-once-a-block src/libraries/Swapping.sol \
-  "if (book.lookedBlock == block.number) return; // only the first swap of a block asks" "" "test/Mandate.steer.t.sol"
+  "if (book.lookedBlock == block.number) return false; // only the first swap of a block asks" "" "test/Mandate.steer.t.sol"
 mutate rule-moves-a-range-that-is-still-inside src/libraries/Curation.sol \
   "if (Compass.inside(bounds, book.lower, book.upper, refTick, key.tickSpacing)) return false;" "" "test/Mandate.steer.t.sol"
 mutate rule-failure-refuses-the-swap src/libraries/Swapping.sol \
@@ -230,6 +230,46 @@ mutate invariant-fee-shares-outside-the-bucket src/libraries/Curation.sol \
   "Ledger.transfer(escrow, set.curator, shareId, released);" "" "test/Mandate.invariant.t.sol"
 mutate invariant-burn-leaves-the-supply src/libraries/Ledger.sol \
   "s.totalSupply[id] -= amount;" "" "test/Mandate.invariant.t.sol"
+
+# ---- the parts added after the core: fee curve, signed range, SWITCH, orders, waits, price, door, guard ----
+mutate fee-cap-ignored src/libraries/FeeCurve.sol \
+  "return fee > cap ? cap : uint24(fee);" "return uint24(fee);" "test/Mandate.fee.t.sol"
+mutate fee-move-paid-by-the-first-swap-only src/libraries/Swapping.sol \
+  "uint256 move = (firstOfBlock ? 0 : book.moveTicks) + _distance(refTick, book.lastRefTick);" \
+  "uint256 move = _distance(refTick, book.lastRefTick);" "test/Mandate.fee.t.sol"
+mutate steer-any-signature-will-do src/libraries/Curation.sol \
+  "if (!SignatureChecker.isValidSignatureNow(set.curator, digest, c.signature)) revert IMandate.BadSignature();" "" "test/Mandate.signed.t.sol"
+mutate steer-a-signature-used-twice src/libraries/Curation.sol \
+  "book.nonce += 1; // a signed range is used once" "// a signed range is used once" "test/Mandate.signed.t.sol"
+mutate steer-signed-range-outside-the-bounds src/libraries/Curation.sol \
+  "if (!Compass.inside(bounds, c.lower, c.upper, refTick, c.key.tickSpacing)) revert IMandate.OutOfBounds();" "" "test/Mandate.signed.t.sol"
+mutate switch-the-join-may-cost-more-than-the-exit src/libraries/Money.sol \
+  "if (owed0 > out0 || owed1 > out1) revert IMandate.Slippage();" "" "test/Mandate.signed.t.sol"
+mutate order-anyone-may-take src/libraries/Orders.sol \
+  "if (size == 0 || !bucket.filled) revert IMandate.NoOrder();" "if (!bucket.filled) revert IMandate.NoOrder();" "test/Mandate.orders.t.sol"
+mutate order-placed-on-the-near-side src/libraries/Orders.sol \
+  "|| !farSide || c.amount == 0" "|| c.amount == 0" "test/Mandate.orders.t.sol"
+mutate wait-no-fee-for-the-providers src/libraries/Waits.sol \
+  "uint256 half = FullMath.mulDivRoundingUp(gross, terms.fee, 2_000_000);" "uint256 half = 0;" "test/Mandate.waits.t.sol"
+mutate wait-anyone-takes-back src/libraries/Waits.sol \
+  "if (w.owner != c.owner || PoolId.unwrap(w.pool) != PoolId.unwrap(id)) revert IMandate.NoOrder();" "" "test/Mandate.waits.t.sol"
+mutate wait-matched-without-a-price src/libraries/Waits.sol \
+  "if (sqrtRefX96 == 0) return (0, 0);" "if (sqrtRefX96 == 0) sqrtRefX96 = 2 ** 96;" "test/Mandate.waits.t.sol"
+mutate relay-any-caller-reports src/price/PriceRelay.sol \
+  "if (msg.sender != forwarder) revert NotForwarder();" "" "test/PriceRelay.t.sol"
+mutate relay-time-may-go-back src/price/PriceRelay.sol \
+  "if (timestamp <= updatedAt) revert NotNewer();" "" "test/PriceRelay.t.sol"
+mutate relay-any-jump src/price/PriceRelay.sol \
+  "if (jump * 10_000 > uint256(last) * maxJumpBps) revert JumpTooLarge();" "" "test/PriceRelay.t.sol"
+mutate mirror-any-caller-delivers src/price/PriceMirror.sol \
+  "if (msg.sender != router) revert NotRouter();" "" "test/PriceRelay.t.sol"
+mutate source-a-stale-feed-looks-fresh src/price/ChainlinkSource.sol \
+  "return (uint160(sqrtPriceX96), at0 < at1 ? at0 : at1);" "return (uint160(sqrtPriceX96), at0 > at1 ? at0 : at1);" "test/ChainlinkSource.t.sol"
+mutate door-arrival-not-measured src/helpers/StockDoor.sol \
+  "if (token.balanceOf(address(this)) - before != amount) revert ShortArrival();" "" "test/StockDoor.t.sol"
+mutate guard-gone src/Mandate.sol \
+  "            tstore(0, 1)
+" "" "test/Mandate.guard.t.sol"
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
