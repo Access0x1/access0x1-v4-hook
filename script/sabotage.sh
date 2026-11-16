@@ -35,7 +35,7 @@ PY
     bad=$((bad + 1))
     return
   fi
-  FOUNDRY_FUZZ_RUNS=256 FOUNDRY_INVARIANT_RUNS=8 forge test --match-path "$tests" > "$LOGS/$name.log" 2>&1
+  FOUNDRY_FUZZ_RUNS=256 FOUNDRY_INVARIANT_RUNS=32 forge test --match-path "$tests" > "$LOGS/$name.log" 2>&1
   local code=$?
   restore; BACKUP=""
   # red means a TEST failed; a mutation that only breaks the compile proves nothing
@@ -204,6 +204,19 @@ mutate exit-fees-not-collected-first src/libraries/Money.sol \
 # ---- TRANSFER at the hook ------------------------------------------------------------------------
 mutate transfer-a-stranger-spends-as-the-owner src/Mandate.sol \
   "Ledger.transferFrom(msg.sender, from, to, id, amount);" "Ledger.transferFrom(from, from, to, id, amount);" "test/Mandate.transfer.t.sol"
+
+# ---- the invariants (random sequences) must catch broken accounting too ------------------------
+mutate invariant-exit-waits-for-a-price src/libraries/Money.sol \
+  "uint256 before;
+        if (live) {" "uint256 before;
+        if (!live) revert IMandate.NoPrice();
+        if (live) {" "test/Mandate.invariant.t.sol"
+mutate invariant-idle-book-overstated src/libraries/Money.sol \
+  "book.idle0 += idle0;" "book.idle0 += idle0 + 1;" "test/Mandate.invariant.t.sol"
+mutate invariant-fee-shares-outside-the-bucket src/libraries/Curation.sol \
+  "Ledger.transfer(escrow, set.curator, shareId, released);" "" "test/Mandate.invariant.t.sol"
+mutate invariant-burn-leaves-the-supply src/libraries/Ledger.sol \
+  "s.totalSupply[id] -= amount;" "" "test/Mandate.invariant.t.sol"
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
