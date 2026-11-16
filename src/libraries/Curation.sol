@@ -15,6 +15,8 @@ import {Ledger} from "./Ledger.sol";
 import {Price} from "./Price.sol";
 import {Range} from "./Range.sol";
 import {Compass} from "./Compass.sol";
+import {Intents} from "./Intents.sol";
+import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 
 /// @title Curation
 /// @notice SETTLE UP (02 section 4): the curator's fee, kept honest. Its own library, so an exit can
@@ -24,14 +26,36 @@ library Curation {
     using PoolIdLibrary for PoolKey;
 
     uint8 internal constant SETTLE = 3;
+    uint8 internal constant STEER = 4;
+
+    struct Signed {
+        PoolKey key;
+        int24 lower;
+        int24 upper;
+        uint256 deadline;
+        bytes signature;
+    }
 
     /// @notice SETTLE UP as a verb: anyone, any time. Needs a live Chainlink price.
     function settleUp(IPoolManager manager, PoolKey calldata key) external {
         manager.unlock(abi.encode(SETTLE, abi.encode(key)));
     }
 
-    /// @notice The unlock callback of `settleUp`: collect, then settle.
-    function onUnlock(IPoolManager manager, bytes memory args) external {
+    /// @notice STEER B: anyone may send a range the curator (an account, or a Safe by ERC-1271) signed.
+    function steer(
+        IPoolManager manager,
+        PoolKey calldata key,
+        int24 lower,
+        int24 upper,
+        uint256 deadline,
+        bytes calldata signature
+    ) external {
+        manager.unlock(abi.encode(STEER, abi.encode(Signed(key, lower, upper, deadline, signature))));
+    }
+
+    /// @notice The unlock callback of `settleUp` and `steer`.
+    function onUnlock(IPoolManager manager, uint8 action, bytes memory args) external {
+        if (action == STEER) return _steer(manager, abi.decode(args, (Signed)));
         PoolKey memory key = abi.decode(args, (PoolKey));
         PoolId id = key.toId();
         Store.Layout storage s = Store.store();
@@ -82,6 +106,29 @@ library Curation {
     }
 
     // ---- STEER ----
+
+    /// @dev NEEDS in the order of 02 section 4: deadline, one move per block, the curator's signature over
+    ///      this hook, chain, pool, range and the pool's current nonce, a live price with the pool's own price
+    ///      near it, the range inside the bounds. DOES: collect, SETTLE UP, move.
+    function _steer(IPoolManager manager, Signed memory c) private {
+        PoolId id = c.key.toId();
+        Store.Layout storage s = Store.store();
+        Store.Settings storage set = s.settings[id];
+        Store.Book storage book = s.book[id];
+        if (set.curator == address(0)) revert IMandate.UnknownPool();
+        if (block.timestamp > c.deadline) revert IMandate.Expired();
+        if (book.movedBlock == block.number) revert IMandate.AlreadyMoved();
+        bytes32 digest = Intents.digest(address(this), id, c.lower, c.upper, book.nonce, c.deadline);
+        if (!SignatureChecker.isValidSignatureNow(set.curator, digest, c.signature)) revert IMandate.BadSignature();
+        book.nonce += 1; // a signed range is used once
+        (uint160 sqrtRefX96, int24 refTick) = _reference(manager, c.key, id, set);
+        Compass.Bounds memory bounds = Compass.Bounds(set.widthMin, set.widthMax, set.offsetMax);
+        if (!Compass.inside(bounds, c.lower, c.upper, refTick, c.key.tickSpacing)) revert IMandate.OutOfBounds();
+        Range.collect(manager, c.key, id, book);
+        settle(manager, id, sqrtRefX96);
+        _move(manager, c.key, id, book, c.lower, c.upper);
+        emit IMandate.Moved(id, c.lower, c.upper, true);
+    }
 
     /// @notice STEER A, the rule: centre the range on Chainlink's price, keeping its width, when the range
     ///         in place is no longer inside the bounds around that price. Called inside a swap's callback,

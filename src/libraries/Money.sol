@@ -25,6 +25,7 @@ library Money {
 
     uint8 internal constant JOIN = 1;
     uint8 internal constant EXIT = 2;
+    uint8 internal constant SWITCH = 5;
 
     struct Call {
         PoolKey key;
@@ -33,6 +34,7 @@ library Money {
         uint256 shares;
         uint256 limit0; // the most to pay (JOIN) or the least to get (exit)
         uint256 limit1;
+        bool held; // SWITCH: the tokens stay inside the PoolManager between the exit and the join
     }
 
     /// @notice JOIN: pay for `shares` of the pool. At most `max0` and `max1` are taken from the caller.
@@ -48,7 +50,7 @@ library Money {
         if (block.timestamp > deadline) revert IMandate.Expired();
         if (to == address(0)) revert IMandate.BadRecipient();
         bytes memory answer =
-            manager.unlock(abi.encode(JOIN, abi.encode(Call(key, msg.sender, to, shares, max0, max1))));
+            manager.unlock(abi.encode(JOIN, abi.encode(Call(key, msg.sender, to, shares, max0, max1, false))));
         return abi.decode(answer, (uint256, uint256));
     }
 
@@ -65,17 +67,61 @@ library Money {
     ) external returns (uint256 out0, uint256 out1) {
         if (block.timestamp > deadline) revert IMandate.Expired();
         bytes memory answer =
-            manager.unlock(abi.encode(EXIT, abi.encode(Call(key, msg.sender, to, shares, min0, min1))));
+            manager.unlock(abi.encode(EXIT, abi.encode(Call(key, msg.sender, to, shares, min0, min1, false))));
         return abi.decode(answer, (uint256, uint256));
+    }
+
+    /// @notice SWITCH: leave pool `from` and join pool `to` (same pair) in one go. The caller names the shares
+    ///         to burn and the shares wanted; the exit must cover what the join costs, and the rest comes
+    ///         back to the caller. Nothing reaches the caller's wallet in between.
+    /// @return back0 token0 that came back to the caller
+    /// @return back1 token1 that came back to the caller
+    function switchPool(
+        IPoolManager manager,
+        PoolKey calldata from,
+        PoolKey calldata to,
+        uint256 sharesOut,
+        uint256 sharesIn,
+        uint256 deadline
+    ) external returns (uint256 back0, uint256 back1) {
+        if (block.timestamp > deadline) revert IMandate.Expired();
+        if (!(from.currency0 == to.currency0) || !(from.currency1 == to.currency1)) revert IMandate.NotSamePair();
+        bytes memory answer = manager.unlock(
+            abi.encode(
+                SWITCH,
+                abi.encode(
+                    Call(from, msg.sender, msg.sender, sharesOut, 0, 0, true),
+                    Call(to, msg.sender, msg.sender, sharesIn, type(uint256).max, type(uint256).max, true)
+                )
+            )
+        );
+        return abi.decode(answer, (uint256, uint256));
+    }
+
+    /// @dev The exit's tokens stay as the hook's credit at the PoolManager, the join spends that credit, and
+    ///      what is left is paid out. A join that costs more than the exit gave reverts: the caller adds no
+    ///      money in a SWITCH.
+    function _switch(IPoolManager manager, bytes memory args) private returns (bytes memory) {
+        (Call memory leave, Call memory enter) = abi.decode(args, (Call, Call));
+        (uint256 out0, uint256 out1) = _exit(manager, leave);
+        (uint256 owed0, uint256 owed1) = _join(manager, enter);
+        if (owed0 > out0 || owed1 > out1) revert IMandate.Slippage();
+        uint256 back0 = out0 - owed0;
+        uint256 back1 = out1 - owed1;
+        if (back0 != 0) manager.take(leave.key.currency0, leave.actor, back0);
+        if (back1 != 0) manager.take(leave.key.currency1, leave.actor, back1);
+        emit IMandate.Switched(leave.key.toId(), enter.key.toId(), leave.actor, back0, back1);
+        return abi.encode(back0, back1);
     }
 
     /// @notice The hook's unlock callback: everything that moves money happens in here.
     function onUnlock(IPoolManager manager, bytes calldata data) external returns (bytes memory) {
         (uint8 action, bytes memory args) = abi.decode(data, (uint8, bytes));
-        if (action == Curation.SETTLE) {
-            Curation.onUnlock(manager, args);
+        if (action == Curation.SETTLE || action == Curation.STEER) {
+            Curation.onUnlock(manager, action, args);
             return "";
         }
+        if (action == SWITCH) return _switch(manager, args);
         if (action != JOIN && action != EXIT) revert IMandate.BadAction();
         Call memory c = abi.decode(args, (Call));
         (uint256 amount0, uint256 amount1) = action == JOIN ? _join(manager, c) : _exit(manager, c);
@@ -103,8 +149,10 @@ library Money {
         (owed0, owed1) = supply == 0 ? _first(manager, c, id, book, sqrtRefX96) : _more(manager, c, id, book, supply);
         if (owed0 == 0 && owed1 == 0) revert IMandate.NothingPaid();
         if (owed0 > c.limit0 || owed1 > c.limit1) revert IMandate.Slippage();
-        _take(manager, c.key.currency0, c.actor, owed0);
-        _take(manager, c.key.currency1, c.actor, owed1);
+        if (!c.held) {
+            _take(manager, c.key.currency0, c.actor, owed0);
+            _take(manager, c.key.currency1, c.actor, owed1);
+        }
         if (s.totalSupply[shareId] > set.capacity) revert IMandate.OverCapacity();
         if (supply != 0) Curation.carry(manager, id, sqrtRefX96, before);
         emit IMandate.Joined(id, c.actor, c.to, c.shares, owed0, owed1);
@@ -209,6 +257,7 @@ library Money {
         // the hold basket shrinks with the shares
         book.hold0 = FullMath.mulDiv(book.hold0, supply - c.shares, supply);
         book.hold1 = FullMath.mulDiv(book.hold1, supply - c.shares, supply);
+        if (c.held) return (out0, out1);
         if (out0 != 0) manager.take(c.key.currency0, c.to, out0);
         if (out1 != 0) manager.take(c.key.currency1, c.to, out1);
     }

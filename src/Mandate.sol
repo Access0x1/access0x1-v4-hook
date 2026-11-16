@@ -81,6 +81,24 @@ contract Mandate is BaseHook, IMandate {
         return Money.exit(poolManager, key, shares, min0, min1, to, deadline);
     }
 
+    /// @notice SWITCH: leave one pool and join another of the same pair in one call. What the new pool does
+    ///         not take comes back to the caller.
+    function switchPool(PoolKey calldata from, PoolKey calldata to, uint256 sharesOut, uint256 sharesIn, uint256 deadline)
+        external
+        guarded
+        returns (uint256 back0, uint256 back1)
+    {
+        return Money.switchPool(poolManager, from, to, sharesOut, sharesIn, deadline);
+    }
+
+    /// @notice STEER by a signed range: anyone may send a range the curator signed (EIP-712, used once).
+    function steer(PoolKey calldata key, int24 lower, int24 upper, uint256 deadline, bytes calldata signature)
+        external
+        guarded
+    {
+        Curation.steer(poolManager, key, lower, upper, deadline, signature);
+    }
+
     /// @notice SETTLE UP: clawback, vest, fee. Anyone may call it; it needs a live Chainlink price.
     function settle(PoolKey calldata key) external guarded {
         Curation.settleUp(poolManager, key);

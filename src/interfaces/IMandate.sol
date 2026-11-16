@@ -101,4 +101,15 @@ interface IMandate {
 
     /// @notice The pool's own price is too far from Chainlink's to move the range safely.
     error PoolPriceOff();
+    /// @notice The range already moved in this block.
+    error AlreadyMoved();
+    /// @notice The signature is not the curator's over this pool, range, nonce and deadline.
+    error BadSignature();
+
+    // ---- SWITCH ----
+    /// @notice `owner` left pool `from` and joined pool `to` in one go; `back0` and `back1` came back to them.
+    event Switched(PoolId indexed from, PoolId indexed to, address indexed owner, uint256 back0, uint256 back1);
+
+    /// @notice SWITCH works between two pools of the same pair only.
+    error NotSamePair();
 }
