@@ -1,0 +1,77 @@
+# Using Mandate from an app
+
+For any app, the owner's or a stranger's. Nothing is deployed yet, so every address below is an environment variable: `HOOK`, `POOL_MANAGER`, `SOURCE`, `TOKEN0`, `TOKEN1`, `DOOR`, `RPC_URL`. There is no allowlist and no key of ours: every verb is a plain call to the hook.
+
+A pool is named by its key: `(currency0, currency1, fee, tickSpacing, hooks)` with `currency0 < currency1` and `hooks = HOOK`. The examples write it as `$KEY`, e.g. `"($TOKEN0,$TOKEN1,3000,60,$HOOK)"`. A pool's share id is its pool id as a number.
+
+## Who may call what
+
+| Verb | Function | Caller | Needs a live Chainlink price |
+|---|---|---|---|
+| OPEN | `open(key, settings, width)` | the curator named in `settings` | yes |
+| JOIN | `join(key, shares, max0, max1, to, deadline)` | anyone | yes |
+| LEAVE | `exit(key, shares, min0, min1, to, deadline)` | the holder of the shares | no |
+| SWITCH | `switchPool(from, to, sharesOut, sharesIn, deadline)` | the holder | yes, for the pool joined |
+| SETTLE UP | `settle(key)` | anyone | yes |
+| STEER | `steer(key, lower, upper, deadline, signature)` | anyone, with the curator's signature | yes |
+| TRANSFER | `transfer`, `transferFrom`, `approve`, `setOperator` | the holder, an operator, or within an allowance | no |
+| Limit orders | `place(key, tick, zeroForOne, liquidity)`, `cancel(key, tick, zeroForOne)`, `take(key, tick, zeroForOne, epoch)` | anyone places; the owner cancels and takes | no |
+| Waiting swaps | `park(key, zeroForOne, amountIn)`, `takeBack(key, number)` | anyone parks; the owner takes back | only to be matched |
+| SWAP | through any Uniswap v4 router, no hook data | anyone | no |
+
+## One example per verb
+
+Each is the call an app makes. `cast send` needs a signer (`--account <keystore-name>`); these are shapes to adapt, not commands that were run: nothing is deployed.
+
+**Read first.** A pool's settings, book and value ratio, and a holder's shares:
+```sh
+cast call $HOOK "settingsOf(bytes32)" $POOL_ID --rpc-url $RPC_URL
+cast call $HOOK "bookOf(bytes32)" $POOL_ID --rpc-url $RPC_URL
+cast call $HOOK "ratioOf((address,address,uint24,int24,address))(bool,uint256)" "$KEY" --rpc-url $RPC_URL
+cast call $HOOK "balanceOf(address,uint256)(uint256)" $HOLDER $POOL_ID --rpc-url $RPC_URL
+```
+The price the hook uses is the pool's source: `cast call $SOURCE "price(address,address)(uint160,uint256)" $TOKEN0 $TOKEN1` returns the square-root price (Q64.96) and when it was set; it is live while it is not older than the pool's `maxAge`.
+
+**OPEN** (the curator; settings are for ever). The fields, in order: curator, feeCapBps (at most 2000), vestPeriod (at least 86400 when there is a fee), maxAge (1 to 259200), source, widthMin, widthMax, offsetMax, capacity, feeBase, feeCap, gapSlope, moveSlope (the last four are zero for a fixed-fee pool).
+```sh
+cast send $HOOK "open((address,address,uint24,int24,address),(address,uint16,uint32,uint32,address,int24,int24,int24,uint128,uint24,uint24,uint24,uint24),int24)" \
+  "$KEY" "($CURATOR,2000,2592000,3600,$SOURCE,600,6000,120,1000000000000000000000000000000,0,0,0,0)" 1200
+```
+`script/NftxPair.s.sol` is the same call as a script, with every value from the environment.
+
+**JOIN** (approve the hook for both tokens first; the first deposit must be more than 1,000 shares):
+```sh
+cast send $HOOK "join((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)" "$KEY" $SHARES $MAX0 $MAX1 $ME $DEADLINE
+```
+Through the helper, which pulls the tokens, joins and returns the rest (approve `$DOOR` for the tokens instead):
+```sh
+cast send $DOOR "join((address,address,uint24,int24,address),uint256,uint256,uint256,uint256)" "$KEY" $SHARES $MAX0 $MAX1 $DEADLINE
+```
+
+**LEAVE** (always open; no price needed):
+```sh
+cast send $HOOK "exit((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)" "$KEY" $SHARES 0 0 $ME $DEADLINE
+```
+Through the helper (first `approve($DOOR, poolId, shares)` on the hook): `cast send $DOOR "exit(...)" "$KEY" $SHARES 0 0 $DEADLINE`.
+
+**SWITCH** (same pair, both pools on this hook): `switchPool(fromKey, toKey, sharesOut, sharesIn, deadline)`. It reverts `Slippage` when the exit does not cover the join.
+
+**SETTLE UP:** `cast send $HOOK "settle((address,address,uint24,int24,address))" "$KEY"`.
+
+**STEER:** the curator signs the EIP-712 message `Range(bytes32 pool,int24 lower,int24 upper,uint256 nonce,uint256 deadline)` under the domain `(name "Mandate", version "1", chainId, verifyingContract = HOOK)`, with `nonce` = the pool's `bookOf(...).nonce`. Anyone sends `steer(key, lower, upper, deadline, signature)`.
+
+**TRANSFER:** `cast send $HOOK "transfer(address,uint256,uint256)" $TO $POOL_ID $AMOUNT`.
+
+**Limit order:** `place(key, tick, zeroForOne, liquidity)` with `tick` on the grid and on the far side of the price; the `OrderPlaced` event gives the `epoch` that `take` needs after `OrderFilled`.
+
+**Waiting swap:** `park(key, zeroForOne, amountIn)` returns the wait's number (also in the `Waiting` event); `takeBack(key, number)` any time.
+
+**SWAP:** an ordinary v4 swap through any router with the pool's key and empty hook data.
+
+## Events an app listens to
+
+`PoolOpened`, `Joined`, `Exited`, `Switched`, `FeesCollected`, `CuratorFee`, `Vested`, `Clawback`, `Moved`, `RecentreSkipped`, `OrderPlaced`, `OrderFilled`, `OrderTaken`, `OrderCancelled`, `Waiting`, `HookSwap`, `TakenBack`, and the share ledger's `Transfer`, `Approval`, `OperatorSet`. All are declared in `src/interfaces/IMandate.sol`; use that interface's ABI to decode them.
+
+## Not built
+
+Native ETH pools, a gate on who may join, plug-ins, the curator-fee split, standing orders (an exit below a price), receipts, one-sided joins, a lens contract with ready-made views, a front end. See the README's built / not-built table.
