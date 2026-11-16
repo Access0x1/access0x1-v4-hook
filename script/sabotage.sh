@@ -176,5 +176,30 @@ mutate ratio-read-at-the-pools-own-price src/libraries/Range.sol \
 mutate join-does-not-settle-first src/libraries/Money.sol \
   "uint256 before = Curation.settle(manager, id, sqrtRefX96);" "uint256 before = Range.ratio(manager, id, book, sqrtRefX96);" "test/Mandate.settle.t.sol"
 
+# ---- the exit: paid in kind, rounded down, never blocked ---------------------------------------
+mutate exit-waits-for-a-price src/libraries/Money.sol \
+  "uint256 before;
+        if (live) {" "uint256 before;
+        if (!live) revert IMandate.NoPrice();
+        if (live) {" "test/Mandate.exit.t.sol"
+mutate exit-blocked-when-settle-up-fails src/libraries/Money.sol \
+  "emit IMandate.SettleSkipped(id);" "revert IMandate.NoPrice();" "test/Mandate.exit.t.sol"
+mutate exit-gas-floor-gone src/libraries/Money.sol \
+  "if (gasleft() < EXIT_GAS) revert IMandate.NotEnoughGas();" "" "test/Mandate.exit.t.sol"
+mutate exit-minimum-ignored src/libraries/Money.sol \
+  "if (out0 < c.limit0 || out1 < c.limit1) revert IMandate.Slippage();" "" "test/Mandate.exit.t.sol"
+mutate exit-burns-no-shares src/libraries/Money.sol \
+  "Ledger.burn(c.actor, c.actor, shareId, c.shares);" "" "test/Mandate.exit.t.sol"
+mutate exit-liquidity-rounds-up src/libraries/Money.sol \
+  "uint256 lessLiquidity = PoolMath.payoutOf(" "uint256 lessLiquidity = PoolMath.costOf(" "test/Mandate.exit.t.sol"
+mutate exit-idle-rounds-up src/libraries/Money.sol \
+  "uint256 idle0 = PoolMath.payoutOf(book.idle0, c.shares, supply);" "uint256 idle0 = PoolMath.costOf(book.idle0, c.shares, supply);" "test/Mandate.exit.t.sol"
+mutate exit-hold-basket-not-scaled src/libraries/Money.sol \
+  "book.hold0 = FullMath.mulDiv(book.hold0, supply - c.shares, supply);
+        book.hold1 = FullMath.mulDiv(book.hold1, supply - c.shares, supply);" "" "test/Mandate.exit.t.sol"
+mutate exit-fees-not-collected-first src/libraries/Money.sol \
+  "// fees are collected even when Chainlink's price is stale
+        Range.collect(manager, c.key, id, book);" "" "test/Mandate.exit.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
