@@ -37,14 +37,14 @@ flowchart TD
     LIVE(("pool<br/>is live"))
     BEFORE["<b>SWAP, before</b> · anyone, through any router<br/>first swap of the block: ask the rule<br/>a failure is logged, the swap goes on"]
     RULE["<b>STEER by the rule</b><br/>needs a live price and the pool's own price near it<br/>range still inside the bounds: leave it<br/>else take the range out, centre it on Chainlink's tick,<br/>put back what fits, the rest stays idle"]
-    FEE["swap fee = base + gap x gapSlope + move x moveSlope,<br/>never above the cap<br/><i>not built: the pool's fixed fee applies</i>"]
+    FEE["changing-fee pools: swap fee = base + gap x gapSlope + move x moveSlope,<br/>never above the cap, cap at most 1%<br/>the base when Chainlink has no live price"]
     COW["waiting swaps: park or fill<br/><i>not built</i>"]
     AFTER["<b>SWAP, after</b><br/>returns its selector<br/><i>limit orders not built</i>"]
-    SIGNED["<b>STEER by a signed range</b><br/><i>not built</i>"]
+    SIGNED["<b>STEER by a signed range</b> · anyone sends, the curator signed<br/>fresh nonce, deadline, not moved this block, live price,<br/>pool price near it, range inside the bounds<br/>collect, SETTLE UP, move"]
     SETTLE["<b>SETTLE UP</b> · anyone<br/>needs a live price<br/>1 CLAWBACK burn unreleased fee if the ratio fell<br/>2 VEST release what time has earned to the curator<br/>3 FEE mint at most the cap of the gain above the mark"]
     EXIT["<b>LEAVE</b> · exit · a provider<br/>needs only the shares<br/>1 collect swap fees<br/>2 SETTLE UP if the price is live, inside a try<br/>3 burn the shares<br/>4 pay the slice of range and idle in kind, rounded down"]
     TRANSFER["<b>TRANSFER</b> · a provider<br/>moves shares: owner, operator or allowance"]
-    SWITCH["<b>SWITCH</b><br/><i>not built</i>"]
+    SWITCH["<b>SWITCH</b> · a provider<br/>LEAVE one pool and JOIN another of the same pair<br/>inside one unlock; the rest comes back"]
 
     OPEN --> JOIN --> LIVE
     LIVE --> BEFORE
@@ -54,11 +54,11 @@ flowchart TD
     LIVE --> JOIN
     LIVE --> TRANSFER --> LIVE
     LIVE --> EXIT
-    LIVE --> SWITCH
+    LIVE --> SWITCH --> LIVE
     EXIT --> OUT(["tokens back with the provider"])
 
     classDef todo stroke-dasharray: 6 4,color:#777
-    class FEE,COW,SIGNED,SWITCH todo
+    class COW todo
 ```
 
 ### Where the money is
