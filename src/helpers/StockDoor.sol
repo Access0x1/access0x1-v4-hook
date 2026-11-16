@@ -47,7 +47,7 @@ contract StockDoor {
 
     /// @notice Leave with `shares`: the user's slice of the pool, in kind, straight to the user. Needs the user
     ///         to have approved this contract for those shares on the hook. Works with a stale price.
-    function leave(PoolKey calldata key, uint256 shares, uint256 min0, uint256 min1, uint256 deadline)
+    function exit(PoolKey calldata key, uint256 shares, uint256 min0, uint256 min1, uint256 deadline)
         external
         returns (uint256 out0, uint256 out1)
     {

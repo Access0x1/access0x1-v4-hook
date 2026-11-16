@@ -54,7 +54,7 @@ contract StockDoorTest is Fixture {
             vm.expectRevert(IMandate.NoPrice.selector);
             door.join(key, sizes[i], 1e20, 1e20, block.timestamp);
             vm.prank(bob);
-            (uint256 out0, uint256 out1) = door.leave(key, sizes[i], 0, 0, block.timestamp); // leaving still works
+            (uint256 out0, uint256 out1) = door.exit(key, sizes[i], 0, 0, block.timestamp); // leaving still works
             assertLe(out0, paid0);
             assertLe(out1, paid1);
             assertEq(token0.balanceOf(bob), b0 - paid0 + out0);
