@@ -121,6 +121,22 @@ interface IMandate {
     /// @notice The caller has no order there (or, for a take, the bucket is not filled).
     error NoOrder();
 
+    // ---- waiting swaps ----
+    event Waiting(PoolId indexed id, uint256 indexed number, address indexed owner, bool zeroForOne, uint256 amount);
+    event TakenBack(PoolId indexed id, uint256 indexed number, address indexed owner, uint256 left, uint256 got);
+    /// @notice URC-2 (the shape of OpenZeppelin uniswap-hooks' IHookEvents): a swap, or part of one, that the
+    ///         hook filled itself from waiting swaps. The amounts are the swapper's; the fee went to the providers.
+    event HookSwap(
+        bytes32 indexed poolId,
+        address indexed sender,
+        int128 amount0,
+        int128 amount1,
+        uint128 hookLPfeeAmount0,
+        uint128 hookLPfeeAmount1
+    );
+    /// @notice Matching against waiting swaps failed; the swap went on against the pool alone.
+    event MatchSkipped(PoolId indexed id, bytes4 reason);
+
     // ---- SWITCH ----
     /// @notice `owner` left pool `from` and joined pool `to` in one go; `back0` and `back1` came back to them.
     event Switched(PoolId indexed from, PoolId indexed to, address indexed owner, uint256 back0, uint256 back1);

@@ -77,6 +77,17 @@ library Store {
         mapping(address owner => uint128) sizes;
     }
 
+    /// @notice A waiting swap (Waits).
+    /// @param left the parked token still waiting
+    /// @param got the other token the fills gave
+    struct Wait {
+        address owner;
+        PoolId pool;
+        bool zeroForOne;
+        uint128 left;
+        uint128 got;
+    }
+
     struct Layout {
         mapping(PoolId => Settings) settings;
         mapping(PoolId => Book) book;
@@ -88,6 +99,12 @@ library Store {
         // ---- limit orders (appended: the layout above never moves) ----
         mapping(bytes32 slot => uint256) orderEpoch;
         mapping(bytes32 bucket => Bucket) buckets;
+        // ---- waiting swaps (appended) ----
+        uint256 waitCount;
+        mapping(uint256 number => Wait) waits;
+        mapping(bytes32 queue => mapping(uint256 => uint256)) waitQueue;
+        mapping(bytes32 queue => uint256) waitHead;
+        mapping(bytes32 queue => uint256) waitTail;
     }
 
     /// @dev keccak256(abi.encode(uint256(keccak256("mandate.store")) - 1)) & ~bytes32(uint256(0xff)) (ERC-7201)
