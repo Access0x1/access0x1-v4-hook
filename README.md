@@ -25,7 +25,7 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 | TRANSFER | Built: `transfer`, `transferFrom`, `approve`, `setOperator`. |
 | Refused at OPEN for now | A pool with native ETH (`NativeNotSupported`). A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). |
 | Deployment | `script/Deploy.s.sol` mines the address for `0x28C8` and checks it. Rehearsed on a fork of Unichain Sepolia (chain 1301) without broadcasting: the script ran and printed a hook address ending `E8C8`; the stage that replays the transactions was skipped (no funded sender). Nothing is deployed. `script/deploy.sh handoff <keystore-name>` prints the owner's one send-and-verify command. |
-| CI | `install-deps.sh` was run on a clean clone: it installed the libraries at their pins and the build and the 192 tests passed there. `.github/workflows/ci.yml` has not run on GitHub yet. |
+| CI | `install-deps.sh` was run on a clean clone: it installed the libraries at their pins and the build and the 192 tests of that commit passed there. `.github/workflows/ci.yml` has not run on GitHub yet. |
 | Not built | Gate, plug-ins, strategy registry, swap-fee share, standing orders, receipts, every helper contract, the fee curve's direction setting (every swap pays the gap term), deployment scripts. |
 | Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin (roundId, answer, updatedAt and decimals read; the pool's maxAge decides freshness), add-only with a public wait, optional sequencer check. Tested against mock aggregators only: no fork test against real feeds yet. Most hook tests still use a settable stand-in behind the same interface. |
 | Price for a chain with no feed | Built as contracts, tested with stand-ins for the forwarder and the CCIP router: `PriceRelay` (feed-shaped, immutable; written only by one CRE workflow through the forwarder, by the CCIP mirror, or by anyone re-reading a feed on the same chain) and `PriceMirrorSender` / `PriceMirrorReceiver` (the CCIP fallback). NOT done: the CCIP shapes are declared locally because `@chainlink/contracts-ccip` is not installed; no forwarder, router, selector or feed address is in the code (all constructor arguments); the CRE workflow in `cre/price-relay/` is source only, never simulated or deployed; nothing was run against a real forwarder or router. |
@@ -668,13 +668,13 @@ What a holder should know, plainly. The position is a mix of the stock token and
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
 
-**Tests.** `forge test`: 21 test suites, 192 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the eight added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol`, `test/StockDoor.t.sol` (2 tests each), `test/Mandate.waits.t.sol` (4) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
+**Tests.** `forge test`: 21 test suites, 193 tests passed, 0 failed, 0 skipped, with each of `--fuzz-seed 1`, `2` and `3`. Forge picks a new fuzz seed on every run without that flag; one such run (seed `0x61fde1fe…c1bb`) found a wrong rule in a FeeBook fuzz test, which is corrected and pinned (see `FIXES.md`). The table lists the first 13 suites (176 tests now: `test/FeeBook.t.sol` has 19); the eight added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol`, `test/StockDoor.t.sol` (2 tests each), `test/Mandate.waits.t.sol` (4) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
 
 | Suite | Tests |
 |---|---|
 | `test/Mandate.address.t.sol` (the address is the permissions; each of the 14 bits flipped once is refused) | 6 |
 | `test/PoolMath.t.sol` | 12 |
-| `test/FeeBook.t.sol` | 18 |
+| `test/FeeBook.t.sol` | 19 |
 | `test/Compass.t.sol` | 14 |
 | `test/Price.t.sol` | 10 |
 | `test/Ledger.t.sol` | 14 |
@@ -686,7 +686,7 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `test/Mandate.steer.t.sol` | 12 |
 | `test/Mandate.invariant.t.sol` (7 invariants over random sequences, counted by forge as 1 test: 4,096 calls, 0 reverts) | 1 |
 
-**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). It has 86 mutations, covering the core and the parts added after it. The last full run: `sabotage: 85 red, 1 not caught or not applied`; the one was a mutation whose text had moved, and it is red after the repair (run alone). It runs with 256 fuzz runs and 32 invariant runs per mutation.
+**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). It has 87 mutations, covering the core and the parts added after it. The last full run (86 mutations): `sabotage: 85 red, 1 not caught or not applied`; the one was a mutation whose text had moved, and it is red after the repair (run alone), as is the mutation added since. It runs with 256 fuzz runs and 32 invariant runs per mutation.
 
 **Sizes.** `script/sizes.sh` (`forge inspect <contract> deployedBytecode`), bytes of runtime code (the limit is 24,576):
 
@@ -705,6 +705,6 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `PriceMirrorSender` | 2,462 |
 | `PriceMirrorReceiver` | 1,319 |
 
-**Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. A clean clone was installed with `install-deps.sh`, built and tested (192 passed). The CI workflow itself has not run on GitHub. No fork test against real Chainlink feeds, no deployment.
+**Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. A clean clone was installed with `install-deps.sh`, built and tested (192 passed, one commit before the 193rd test). The CI workflow itself has not run on GitHub. No fork test against real Chainlink feeds, no deployment.
 
 Readings taken where the pseudocode was silent are in [`FIXES.md`](FIXES.md), one dated line each.
