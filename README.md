@@ -24,3 +24,39 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 | Not built | Gate, plug-ins, strategy registry, swap-fee share, standing orders, receipts, every helper contract, a Chainlink-backed price source (the tests use a settable stand-in behind the same interface), deployment scripts. |
 
 Nothing is deployed. `lib/` is not in the repository: the libraries are forge-std, hookmate, openzeppelin-contracts and uniswap-hooks (which brings v4-core and v4-periphery).
+
+## The life of a pool
+
+Solid boxes are built. Dashed boxes are in the design and not built yet.
+
+```mermaid
+flowchart TD
+    OPEN["<b>OPEN</b> · the curator<br/>checks the settings and the approved price source<br/>reads Chainlink: no live price, no pool<br/>starts the pool at that price<br/>places the first range inside the bounds"]
+    JOIN["<b>JOIN</b> · a provider<br/>needs a live price<br/>1 collect swap fees into idle<br/>2 SETTLE UP<br/>3 pay for the slice of range and idle, rounded up<br/>4 mint shares, the first deposit locks 1,000<br/>5 check capacity, carry the marks"]
+    LIVE(("pool<br/>is live"))
+    BEFORE["<b>SWAP, before</b> · anyone, through any router<br/>first swap of the block: ask the rule<br/>a failure is logged, the swap goes on"]
+    RULE["<b>STEER by the rule</b><br/>needs a live price and the pool's own price near it<br/>range still inside the bounds: leave it<br/>else take the range out, centre it on Chainlink's tick,<br/>put back what fits, the rest stays idle"]
+    FEE["swap fee = base + gap x gapSlope + move x moveSlope,<br/>never above the cap<br/><i>not built: the pool's fixed fee applies</i>"]
+    COW["waiting swaps: park or fill<br/><i>not built</i>"]
+    AFTER["<b>SWAP, after</b><br/>returns its selector<br/><i>limit orders not built</i>"]
+    SIGNED["<b>STEER by a signed range</b><br/><i>not built</i>"]
+    SETTLE["<b>SETTLE UP</b> · anyone<br/>needs a live price<br/>1 CLAWBACK burn unreleased fee if the ratio fell<br/>2 VEST release what time has earned to the curator<br/>3 FEE mint at most the cap of the gain above the mark"]
+    EXIT["<b>LEAVE</b> · exit · a provider<br/>needs only the shares<br/>1 collect swap fees<br/>2 SETTLE UP if the price is live, inside a try<br/>3 burn the shares<br/>4 pay the slice of range and idle in kind, rounded down"]
+    TRANSFER["<b>TRANSFER</b> · a provider<br/>moves shares: owner, operator or allowance"]
+    SWITCH["<b>SWITCH</b><br/><i>not built</i>"]
+
+    OPEN --> JOIN --> LIVE
+    LIVE --> BEFORE
+    BEFORE --> RULE --> FEE --> COW --> AFTER --> LIVE
+    LIVE --> SIGNED --> LIVE
+    LIVE --> SETTLE --> LIVE
+    LIVE --> JOIN
+    LIVE --> TRANSFER --> LIVE
+    LIVE --> EXIT
+    LIVE --> SWITCH
+    EXIT --> OUT(["tokens back with the provider"])
+
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class FEE,COW,SIGNED,SWITCH todo
+```
+
