@@ -13,11 +13,14 @@ optimizer = true
 optimizer_runs = 20
 bytecode_hash = "none"
 ffi = false
+test_failures_file = ".forge/cache/test-failures"
 
 [fuzz]
 runs = 10000
+failure_persist_dir = ".forge/cache/fuzz"
 
 [invariant]
 runs = 64
 depth = 64
 fail_on_revert = false
+failure_persist_dir = ".forge/cache/invariant"
