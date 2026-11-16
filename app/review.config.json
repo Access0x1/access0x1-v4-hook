@@ -1,0 +1,7 @@
+{
+  "comment": "Where this template looks up whether a release was reviewed or revoked. Empty in a draft: the pages then say \"review status unknown\", never \"reviewed\".",
+  "listUrl": null,
+  "signer": null,
+  "signerChainId": null,
+  "signerRpc": null
+}

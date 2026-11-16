@@ -1,0 +1,4658 @@
+[
+  {
+    "id": "U1",
+    "file": "lib/uniswap.ts",
+    "from": "const POOLS_SLOT = 6n;",
+    "to": "const POOLS_SLOT = 5n;",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "the pools table is at slot 6 of the PoolManager"
+  },
+  {
+    "id": "U2",
+    "file": "lib/uniswap.ts",
+    "from": "const LIQUIDITY_OFFSET = 3n;",
+    "to": "const LIQUIDITY_OFFSET = 2n;",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "a pool's liquidity is three words after its start"
+  },
+  {
+    "id": "U3",
+    "file": "lib/uniswap.ts",
+    "from": "if (tick >= 0x800000) tick -= 0x1000000;",
+    "to": "if (tick >= 0x800000) tick -= 0x800000;",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "a negative tick is signed (24 bits)"
+  },
+  {
+    "id": "U4",
+    "file": "lib/uniswap.ts",
+    "from": "lpFee: Number((n >> 208n) & 0xffffffn)",
+    "to": "lpFee: Number((n >> 200n) & 0xffffffn)",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "the pool's fee is the top 24 bits"
+  },
+  {
+    "id": "U5",
+    "file": "lib/uniswap.ts",
+    "from": "protocolFee: Number((n >> 184n) & 0xffffffn)",
+    "to": "protocolFee: Number((n >> 180n) & 0xffffffn)",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "the protocol fee is the next 24 bits"
+  },
+  {
+    "id": "U6",
+    "file": "lib/uniswap.ts",
+    "from": "const ratio = (amountIn * 10_000n * 1_000_000n) / (fairIn * (1_000_000n + BigInt(fee)));",
+    "to": "const ratio = (amountIn * 10_000n * 1_000_000n) / (fairIn * 1_000_000n);",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "the pool's own fee is taken out of the deviation"
+  },
+  {
+    "id": "U7",
+    "file": "lib/uniswap.ts",
+    "from": "export const MAX_DEVIATION_BPS = 200;",
+    "to": "export const MAX_DEVIATION_BPS = 300;",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "the line is two percent"
+  },
+  {
+    "id": "U8",
+    "file": "lib/uniswap.ts",
+    "from": "Math.abs(p.deviationBps) <= MAX_DEVIATION_BPS);\n  if (agreeing.length === 0)",
+    "to": "Math.abs(p.deviationBps) < MAX_DEVIATION_BPS);\n  if (agreeing.length === 0)",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "a pool exactly on the line is used"
+  },
+  {
+    "id": "U9",
+    "file": "lib/uniswap.ts",
+    "from": "const best = agreeing.reduce((a, b) => (b.amountIn < a.amountIn ? b : a));",
+    "to": "const best = agreeing.reduce((a, b) => (b.amountIn > a.amountIn ? b : a));",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "the cheapest agreeing pool is used, not the dearest"
+  },
+  {
+    "id": "U10",
+    "file": "lib/uniswap.ts",
+    "from": "return /revert|returned no data/i.test(text);",
+    "to": "return /returned no data/i.test(text);",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "a revert is a refusal by the contract, not a network failure"
+  },
+  {
+    "id": "U11",
+    "file": "lib/uniswap.ts",
+    "from": "return (usdOut * 10n ** BigInt(inputDecimals + oracle.decimals - usdDecimals)) / oracle.answer;",
+    "to": "return (usdOut * 10n ** BigInt(inputDecimals + oracle.decimals)) / oracle.answer;",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "the fair input counts the dollar token's own decimals"
+  },
+  {
+    "id": "U12",
+    "file": "lib/uniswap.ts",
+    "from": "export const sortedPair = (a: Address, b: Address): readonly [Address, Address] => (BigInt(a) < BigInt(b) ? [a, b] : [b, a]);",
+    "to": "export const sortedPair = (a: Address, b: Address): readonly [Address, Address] => (BigInt(a) > BigInt(b) ? [a, b] : [b, a]);",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "v4 sorts a pair, the lower address first"
+  },
+  {
+    "id": "U13",
+    "file": "lib/uniswap.ts",
+    "from": "if (pools.length > 0 && pools.every((p) => p.status === \"unread\"))",
+    "to": "if (pools.length > 0 && pools.some((p) => p.status === \"unread\"))",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "nothing read at all is 'could not be read', not 'no pool'"
+  },
+  {
+    "id": "U14",
+    "file": "lib/uniswap.ts",
+    "from": "if (verdict.state !== \"fresh\") return",
+    "to": "if (verdict.state === \"invalid\") return",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "a late oracle is not a second opinion"
+  },
+  {
+    "id": "U15",
+    "file": "lib/uniswap.ts",
+    "from": "(Math.abs(bps) < 5 ? \"about the same as\"",
+    "to": "(Math.abs(bps) < 6 ? \"about the same as\"",
+    "tests": [
+      "tests/uniswap.test.ts"
+    ],
+    "note": "under five basis points is 'about the same'"
+  },
+  {
+    "id": "V1",
+    "file": "lib/venue.ts",
+    "from": "const SWAP_ALLOWED = \"0x0001\" as const;",
+    "to": "const SWAP_ALLOWED = \"0x0002\" as const;",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "swapping is flag 0x0001"
+  },
+  {
+    "id": "V2",
+    "file": "lib/venue.ts",
+    "from": "[7, \"beforeSwap\"],",
+    "to": "[7, \"beforeSwapX\"],",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "the hook's permission bits are named from its address"
+  },
+  {
+    "id": "V3",
+    "file": "lib/venue.ts",
+    "from": "if (!same(config.hooks, hookRec.address)) return fail(",
+    "to": "if (false as boolean) return fail(",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "only the recorded hook is described"
+  },
+  {
+    "id": "V4",
+    "file": "lib/venue.ts",
+    "from": "if (keccak256(code) !== contract.codeHash.toLowerCase()) return { ok: false, reason: `The ${what}'s code is not the recorded code.` };",
+    "to": "if (keccak256(code) === \"0x\") return { ok: false, reason: `The ${what}'s code is not the recorded code.` };",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "the hook's and the factory's code is the recorded code"
+  },
+  {
+    "id": "V5",
+    "file": "lib/venue.ts",
+    "from": "if (adapters.length === 0) return fail(",
+    "to": "if (adapters.length > 5) return fail(",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "a pool with no verified adapter is not a permissioned pool"
+  },
+  {
+    "id": "V6",
+    "file": "lib/venue.ts",
+    "from": "if (halted.length > 0) return { status: \"halted\"",
+    "to": "if (halted.length > 5) return { status: \"halted\"",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "a halt is said before anything about the wallet"
+  },
+  {
+    "id": "V7",
+    "file": "lib/venue.ts",
+    "from": "if (BigInt(c0) >= BigInt(c1)) return bad(",
+    "to": "if (BigInt(c0) > BigInt(c1)) return bad(",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "the two currencies of a pool are never the same"
+  },
+  {
+    "id": "V8",
+    "file": "lib/venue.ts",
+    "from": ".replace(/https?:\\/\\/\\S+/g, \"(address hidden)\")",
+    "to": "",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "a node's address is never printed"
+  },
+  {
+    "id": "V9",
+    "file": "lib/venue.ts",
+    "from": "const numerator = baseIs0 ? sq * 10n ** BigInt(d0 + digits)",
+    "to": "const numerator = baseIs0 ? sq * 10n ** BigInt(d0)",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "the price keeps its digits"
+  },
+  {
+    "id": "V10",
+    "file": "lib/venue.ts",
+    "from": "if (!same(hookFactory, factoryRec.address)) return { ok: false, reason: \"The hook does not ask the recorded factory.\" };",
+    "to": "",
+    "tests": [
+      "tests/venue.test.ts"
+    ],
+    "note": "the hook asks the recorded factory"
+  },
+  {
+    "id": "R1",
+    "file": "lib/record.ts",
+    "from": "attempt(\"uniswap-quoter-pm\", \"The quoter asks the recorded PoolManager\", uni.poolManager.address,",
+    "to": "attempt(\"uniswap-quoter-pm\", \"The quoter asks the recorded PoolManager\", quoter.address,",
+    "tests": [
+      "tests/record.test.ts"
+    ],
+    "note": "the quoter asks the recorded PoolManager"
+  },
+  {
+    "id": "R2",
+    "file": "lib/record.ts",
+    "from": "attempt(\"uniswap-pm-code\", \"Uniswap v4 PoolManager code matches\", uni.poolManager.codeHash,",
+    "to": "attempt(\"uniswap-pm-code\", \"Uniswap v4 PoolManager code matches\", \"0x00\",",
+    "tests": [
+      "tests/record.test.ts"
+    ],
+    "note": "the PoolManager's code is the recorded code"
+  },
+  {
+    "id": "S1",
+    "file": "lib/services.ts",
+    "from": "state: check.check.verdict === \"agrees\" ? \"live\" : \"late\",",
+    "to": "state: \"live\",",
+    "tests": [
+      "tests/services.test.ts"
+    ],
+    "note": "Uniswap is live only when a pool agrees with Chainlink"
+  },
+  {
+    "id": "S2",
+    "file": "lib/services.ts",
+    "from": "if (check.readable === check.listed && check.problems.length === 0)",
+    "to": "if (check.readable === check.listed)",
+    "tests": [
+      "tests/services.test.ts"
+    ],
+    "note": "a list with a problem is late"
+  },
+  {
+    "id": "S3",
+    "file": "lib/services.ts",
+    "from": "if (!check || !check.configured) return { state: \"ready\", needs: needsAll, detail: null };",
+    "to": "if (!check || !check.configured) return { state: \"live\", needs: null, detail: null };",
+    "tests": [
+      "tests/services.test.ts"
+    ],
+    "note": "permissioned pools are ready, not live, until a read address is set"
+  },
+  {
+    "id": "P1",
+    "file": "lib/pay.ts",
+    "from": "const fee = (gross * BigInt(feeBps)) / 10_000n;",
+    "to": "const fee = (gross * BigInt(feeBps) + 9_999n) / 10_000n;",
+    "tests": [
+      "tests/pay.test.ts"
+    ],
+    "note": "the router's fee is rounded down, not up"
+  },
+  {
+    "id": "P2",
+    "file": "lib/pay.ts",
+    "from": "feeBps < 0 || feeBps > 10_000)",
+    "to": "feeBps < 0 || feeBps > 10_001)",
+    "tests": [
+      "tests/pay.test.ts"
+    ],
+    "note": "a fee above 100% is refused"
+  },
+  {
+    "id": "P3",
+    "file": "lib/pay.ts",
+    "from": "const scaled = (2n * numerator + denominator) / (2n * denominator);",
+    "to": "const scaled = numerator / denominator;",
+    "tests": [
+      "tests/pay.test.ts"
+    ],
+    "note": "the unit price is rounded half up, not cut"
+  },
+  {
+    "id": "P4",
+    "file": "lib/pay.ts",
+    "from": "fee: amountText(legs.fee, decimals), receive: amountText(legs.receive, decimals)",
+    "to": "fee: amountText(legs.receive, decimals), receive: amountText(legs.fee, decimals)",
+    "tests": [
+      "tests/pay.test.ts"
+    ],
+    "note": "the fee and what the merchant receives are not swapped"
+  },
+  {
+    "id": "P5",
+    "file": "lib/pay.ts",
+    "from": "if (gross <= 0n || usdAmount8 < 0n) return null;",
+    "to": "if (usdAmount8 < 0n) return null;",
+    "tests": [
+      "tests/pay.test.ts"
+    ],
+    "note": "nothing quoted says nothing instead of dividing by zero"
+  },
+  {
+    "id": "G1",
+    "file": "lib/share.ts",
+    "from": "if (url.protocol !== \"https:\") return \"not-https\";",
+    "to": "if (url.protocol === \"javascript:\") return \"not-https\";",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "only an https address is shared (http, ftp and data are refused)"
+  },
+  {
+    "id": "G2",
+    "file": "lib/share.ts",
+    "from": "if (url.username !== \"\" || url.password !== \"\") return \"has-login\";",
+    "to": "",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "an address with a name and a password in it is refused"
+  },
+  {
+    "id": "G3",
+    "file": "lib/share.ts",
+    "from": "?text=${encodeURIComponent(text)}",
+    "to": "?text=${text}",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "the first message of a WhatsApp chat is encoded, so it cannot add a parameter"
+  },
+  {
+    "id": "G4",
+    "file": "lib/share.ts",
+    "from": "subject=${encodeURIComponent(subject)}",
+    "to": "subject=${subject}",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "the subject of an email is encoded, so it cannot add a header"
+  },
+  {
+    "id": "G5",
+    "file": "lib/share.ts",
+    "from": "?&body=${encodeURIComponent(body)}",
+    "to": "?&body=${body}",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "the body of a text message is encoded"
+  },
+  {
+    "id": "G6",
+    "file": "lib/share.ts",
+    "from": "digits.length <= 15 && digits[0] !== \"0\" ? digits : null",
+    "to": "digits.length <= 15 ? digits : null",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "an international number never starts with a zero"
+  },
+  {
+    "id": "G7",
+    "file": "lib/share.ts",
+    "from": "if (text.length > MAX_LINK_CHARS) return \"too-long\";",
+    "to": "if (text.length > MAX_LINK_CHARS + 1) return \"too-long\";",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "a link is at most 2,000 characters, one more is refused"
+  },
+  {
+    "id": "G8",
+    "file": "lib/share.ts",
+    "from": "caption.split(link).join(\"\")",
+    "to": "caption.replace(link, \"\")",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "every copy of the link is taken out of the words, not only the first"
+  },
+  {
+    "id": "G9",
+    "file": "lib/share.ts",
+    "from": "const last = words.length > 1 ?",
+    "to": "const last = words.length > 0 ?",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "a name of one word has one initial"
+  },
+  {
+    "id": "G10",
+    "file": "lib/share.ts",
+    "from": "export const SHARE_HOSTS = [\"wa.me\", \"www.facebook.com\", \"x.com\", \"t.me\"] as const;",
+    "to": "export const SHARE_HOSTS = [\"wa.me\", \"www.facebook.com\", \"x.com\"] as const;",
+    "tests": [
+      "tests/share.test.ts",
+      "tests/gate.test.ts"
+    ],
+    "note": "the hosts a share link goes to are exactly the four the gate lists"
+  },
+  {
+    "id": "G11",
+    "file": "lib/share.ts",
+    "from": "sharer.php?u=${e(link)}",
+    "to": "sharer.php?u=${link}",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "the link inside a Facebook share link is encoded"
+  },
+  {
+    "id": "G12",
+    "file": "lib/share.ts",
+    "from": "if (p.giftCards && p.giftLink) out.push(",
+    "to": "if (p.giftCards) out.push(",
+    "tests": [
+      "tests/share.test.ts"
+    ],
+    "note": "a gift card post needs somewhere to buy one"
+  },
+  {
+    "id": "G13",
+    "file": "lib/post-layout.ts",
+    "from": "wrapLines(measure, text, minPx, weight, maxW).slice(0, maxLines);",
+    "to": "wrapLines(measure, text, minPx, weight, maxW).slice(0, maxLines + 1);",
+    "tests": [
+      "tests/post-layout.test.ts"
+    ],
+    "note": "text that does not fit at the smallest size is cut, never given one line more"
+  },
+  {
+    "id": "G14",
+    "file": "lib/post-layout.ts",
+    "from": "const maxW = width - MARGIN * 2;",
+    "to": "const maxW = width - MARGIN;",
+    "tests": [
+      "tests/post-layout.test.ts"
+    ],
+    "note": "nothing is drawn outside the margins"
+  },
+  {
+    "id": "G15",
+    "file": "lib/post-layout.ts",
+    "from": "const safe = story ? { top: 250, bottom: height - 250 }",
+    "to": "const safe = story ? { top: 100, bottom: height - 100 }",
+    "tests": [
+      "tests/post-layout.test.ts"
+    ],
+    "note": "a story keeps its words clear of the phone's own controls"
+  },
+  {
+    "id": "G16",
+    "file": "lib/post-layout.ts",
+    "from": "textX: text.rtl ? width - MARGIN : MARGIN,",
+    "to": "textX: MARGIN,",
+    "tests": [
+      "tests/post-layout.test.ts"
+    ],
+    "note": "the address hangs from the right for a language written right to left"
+  },
+  {
+    "id": "G17",
+    "file": "lib/refer.ts",
+    "from": "paidMonthsNeeded: 2, monthsEarned: 1 };",
+    "to": "paidMonthsNeeded: 1, monthsEarned: 1 };",
+    "tests": [
+      "tests/refer.test.ts"
+    ],
+    "note": "a business counts when it has paid two months, not one"
+  },
+  {
+    "id": "G18",
+    "file": "lib/refer.ts",
+    "from": "const left = Math.max(0, needed - paid);",
+    "to": "const left = needed - paid;",
+    "tests": [
+      "tests/refer.test.ts"
+    ],
+    "note": "a business that paid more than it needed is counted, not left with a negative remainder"
+  },
+  {
+    "id": "G19",
+    "file": "lib/refer.ts",
+    "from": "Math.trunc(Number.isFinite(paidMonths) ? paidMonths : 0)",
+    "to": "Math.trunc(paidMonths)",
+    "tests": [
+      "tests/refer.test.ts"
+    ],
+    "note": "a number that is not a count never makes a business look better"
+  },
+  {
+    "id": "G20",
+    "file": "lib/refer.ts",
+    "from": "earned: counted * terms.monthsEarned",
+    "to": "earned: counted",
+    "tests": [
+      "tests/refer.test.ts"
+    ],
+    "note": "the free months are one for each business that counted, as the terms say"
+  },
+  {
+    "id": "G21",
+    "file": "lib/refer.ts",
+    "from": "keep: slug && !fromSlug(existingCookie) ? slug : null",
+    "to": "keep: slug",
+    "tests": [
+      "tests/refer.test.ts"
+    ],
+    "note": "the first business's link wins: a later link does not replace it"
+  },
+  {
+    "id": "G22",
+    "file": "lib/refer.ts",
+    "from": " && !/^\\d+$/.test(slug)",
+    "to": "",
+    "tests": [
+      "tests/refer.test.ts"
+    ],
+    "note": "a slug is never only digits"
+  },
+  {
+    "id": "G23",
+    "file": "lib/refer.ts",
+    "from": "i.status === \"paid\" && (i.amount_paid ?? 0) > 0",
+    "to": "i.status === \"paid\"",
+    "tests": [
+      "tests/refer.test.ts"
+    ],
+    "note": "a free invoice is not a month paid"
+  },
+  {
+    "id": "Q1",
+    "file": "lib/qr.ts",
+    "from": "return parts.every((p) => p <= 255) ?",
+    "to": "return parts.every((p) => p <= 256) ?",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "an rgb colour part over 255 is not a colour"
+  },
+  {
+    "id": "Q2",
+    "file": "lib/qr.ts",
+    "from": "if (luminance(dark) >= luminance(light)) return",
+    "to": "if (luminance(dark) < 0) return",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the squares must be darker than the ground (an inverted code is refused)"
+  },
+  {
+    "id": "Q3",
+    "file": "lib/qr.ts",
+    "from": "export const QR_MIN_CONTRAST = 4.5;",
+    "to": "export const QR_MIN_CONTRAST = 3;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the least contrast between squares and ground is 4.5 to 1"
+  },
+  {
+    "id": "Q4",
+    "file": "lib/qr.ts",
+    "from": "if (contrastOf(dark, light) < QR_MIN_CONTRAST) return",
+    "to": "if (contrastOf(dark, light) < 0) return",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a pair too close in colour for a scanner is refused"
+  },
+  {
+    "id": "Q5",
+    "file": "lib/qr.ts",
+    "from": ".replace(/&/g, \"&amp;\")",
+    "to": ".replace(/&/g, \"&\")",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "an ampersand in text for a file is written as &amp;"
+  },
+  {
+    "id": "Q6",
+    "file": "lib/qr.ts",
+    "from": ".replace(/\"/g, \"&quot;\")",
+    "to": ".replace(/\"/g, \"\\\"\")",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a double quote in text for a file cannot close an attribute"
+  },
+  {
+    "id": "Q7",
+    "file": "lib/qr.ts",
+    "from": "\\u000e-\\u001f\\ufffe\\uffff]|",
+    "to": "\\u000e-\\u001e\\ufffe\\uffff]|",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "control characters an XML file may not hold are dropped"
+  },
+  {
+    "id": "Q8",
+    "file": "lib/qr.ts",
+    "from": "\\u202a-\\u202e\\u2066",
+    "to": "\\u202a-\\u202d\\u2066",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a right-to-left override cannot reach what is printed on a card"
+  },
+  {
+    "id": "Q9",
+    "file": "lib/qr.ts",
+    "from": "else if (count(`${line} ${rest}`) <= width) line",
+    "to": "else if (count(`${line} ${rest}`) < width) line",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a line of exactly 20 letters is one line"
+  },
+  {
+    "id": "Q10",
+    "file": "lib/qr.ts",
+    "from": "letters(kept[lines - 1] as string).slice(0, Math.max(1, width - 1))",
+    "to": "letters(kept[lines - 1] as string).slice(0, width)",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a shortened last line is 20 letters with its ellipsis, not 21"
+  },
+  {
+    "id": "Q11",
+    "file": "lib/qr.ts",
+    "from": "return Segmenter ? Array.from(",
+    "to": "return !Segmenter ? Array.from(",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "letters are counted as a person counts them, so a cut never lands inside an emoji or an accented letter"
+  },
+  {
+    "id": "Q12",
+    "file": "lib/qr.ts",
+    "from": "(opts.px as number) <= 4096",
+    "to": "(opts.px as number) <= 4097",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a file picture is at most 4096 wide"
+  },
+  {
+    "id": "Q13",
+    "file": "lib/qr.ts",
+    "from": "const cell = Math.ceil(QR_PICTURE_MIN_SIDE / squares);",
+    "to": "const cell = Math.floor(QR_PICTURE_MIN_SIDE / squares);",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a saved picture is at least 1024 pixels across"
+  },
+  {
+    "id": "Q14",
+    "file": "lib/qr.ts",
+    "from": "runs.push({ x: x + QR_QUIET_ZONE, y: y + QR_QUIET_ZONE, w: end - x + 1 });",
+    "to": "runs.push({ x: x + QR_QUIET_ZONE, y: y + QR_QUIET_ZONE, w: end - x });",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the picture's runs are the code's squares exactly"
+  },
+  {
+    "id": "Q15",
+    "file": "lib/qr.ts",
+    "from": "wrapped.lines.some((l) => letters(l).length > 14) ? 40 : 52",
+    "to": "wrapped.lines.some((l) => letters(l).length > 18) ? 40 : 52",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a name line over 14 letters is set in 40 point type, not 52"
+  },
+  {
+    "id": "Q16",
+    "file": "lib/qr.ts",
+    "from": "const top = Math.max(bottom + 50, 250);",
+    "to": "const top = Math.max(bottom + 40, 250);",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the code starts 50 below the last line of the name, never above 250"
+  },
+  {
+    "id": "Q17",
+    "file": "lib/qr.ts",
+    "from": "y: top + code + 80, size: lineSize",
+    "to": "y: top + code + 70, size: lineSize",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the line sits 80 under the code"
+  },
+  {
+    "id": "Q18",
+    "file": "lib/qr.ts",
+    "from": "Math.floor(540 / (letters(lineText).length * 0.6))",
+    "to": "Math.floor(540 / (letters(lineText).length * 0.4))",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the line under the code always fits the width of the card"
+  },
+  {
+    "id": "Q19",
+    "file": "lib/qr.ts",
+    "from": "if (wrapped.lines.length === 0) return",
+    "to": "if (wrapped.lines.length === -1) return",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a card needs a name: a blank one is refused with the reason"
+  },
+  {
+    "id": "Q20",
+    "file": "lib/qr.ts",
+    "from": "if (letters(lineText).length > lineLetters) return",
+    "to": "if (letters(lineText).length > lineLetters + 1000) return",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the line under the code is at most 24 letters"
+  },
+  {
+    "id": "Q21",
+    "file": "lib/qr.ts",
+    "from": "if (!palette.ok) return palette;\n  const plan = qrCardLayout(opts);",
+    "to": "const plan = qrCardLayout(opts);",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the card is not written in colours a scanner cannot use"
+  },
+  {
+    "id": "Q22",
+    "file": "lib/qr.ts",
+    "from": "kind === \"order\" ? \"order-link\"",
+    "to": "kind === \"order\" ? \"order-qr\"",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "an order code's file is named <slug>-order-link.svg"
+  },
+  {
+    "id": "Q23",
+    "file": "lib/qr.ts",
+    "from": ".replace(/^-+|-+$/g, \"\")",
+    "to": ".replace(/^$/g, \"\")",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a file name's slug has no hyphen at either end"
+  },
+  {
+    "id": "Q24",
+    "file": "lib/qr.ts",
+    "from": ".slice(0, 40).replace(/-+$/g, \"\")",
+    "to": ".slice(0, 41).replace(/-+$/g, \"\")",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a file name's slug is at most 40 long"
+  },
+  {
+    "id": "Q25",
+    "file": "lib/qr.ts",
+    "from": "if (valueOf(piece) === \"\" || kept) return false;",
+    "to": "if (valueOf(piece) === \"\") return false;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a link is never given two marks: of two ref=qr the first is kept and the rest dropped"
+  },
+  {
+    "id": "Q26",
+    "file": "lib/qr.ts",
+    "from": "const fragment = hash === -1 ? \"\" : link.slice(hash);",
+    "to": "const fragment = \"\";",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the fragment of a marked link is kept"
+  },
+  {
+    "id": "Q27",
+    "file": "lib/qr.ts",
+    "from": "const WEB_ADDRESS = /^https?:",
+    "to": "const WEB_ADDRESS = /^https:",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "an http address (a developer's own machine) is marked too"
+  },
+  {
+    "id": "Q28",
+    "file": "lib/qr.ts",
+    "from": "if (!WEB_ADDRESS.test(link) || ",
+    "to": "if (false || ",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "text that is not a web address is never given a mark"
+  },
+  {
+    "id": "Q29",
+    "file": "lib/qr.ts",
+    "from": "return refs.length === 1 && refs[0] ===",
+    "to": "return refs.length >= 1 && refs[0] ===",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a link with two refs is not a marked link"
+  },
+  {
+    "id": "Q30",
+    "file": "lib/qr.ts",
+    "from": "value: \"qr\" });",
+    "to": "value: \"q\" });",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the mark is ref=qr"
+  },
+  {
+    "id": "Q31",
+    "file": "lib/join.ts",
+    "from": " && !/^\\d+$/.test(slug);",
+    "to": ";",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a slug is not only digits"
+  },
+  {
+    "id": "Q32",
+    "file": "lib/join.ts",
+    "from": "/^[a-z0-9]{3,30}$/.test(slug) &&",
+    "to": "/^[a-z0-9]{3,31}$/.test(slug) &&",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a slug is at most 30 letters and digits"
+  },
+  {
+    "id": "Q33",
+    "file": "lib/join.ts",
+    "from": "if (url.protocol !== \"https:\" || ",
+    "to": "if (false || ",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a join code is only made for an https address"
+  },
+  {
+    "id": "Q34",
+    "file": "lib/join.ts",
+    "from": "(url.pathname !== \"/\" && url.pathname !== \"\") ||",
+    "to": "false ||",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "an origin has no path"
+  },
+  {
+    "id": "Q35",
+    "file": "lib/join.ts",
+    "from": "return withScanMark(`${base}${JOIN_PATH}?${JOIN_BUSINESS_PARAM}=${slug}`);",
+    "to": "return `${base}${JOIN_PATH}?${JOIN_BUSINESS_PARAM}=${slug}`;",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "what the join code holds is marked ?ref=qr"
+  },
+  {
+    "id": "Q36",
+    "file": "lib/join.ts",
+    "from": "export const JOIN_PATH = \"/join\";",
+    "to": "export const JOIN_PATH = \"/book\";",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the join link is never the booking link"
+  },
+  {
+    "id": "Q37",
+    "file": "lib/join.ts",
+    "from": "email.length > 254",
+    "to": "email.length > 255",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "an email is at most 254 letters"
+  },
+  {
+    "id": "Q38",
+    "file": "lib/join.ts",
+    "from": "name.toLowerCase() !== \"guest\"",
+    "to": "name.toLowerCase() !== \"guestx\"",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "Guest is nobody's name"
+  },
+  {
+    "id": "Q39",
+    "file": "lib/join.ts",
+    "from": ".slice(0, 120).join",
+    "to": ".slice(0, 121).join",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a name is kept to 120 letters"
+  },
+  {
+    "id": "Q40",
+    "file": "lib/join.ts",
+    "from": "if (!input.open) return \"not-open\";",
+    "to": "if (input.open === undefined) return \"not-open\";",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a business that is not open gets one answer, whoever looks"
+  },
+  {
+    "id": "Q41",
+    "file": "lib/join.ts",
+    "from": "if (answer === \"joined\") return \"joined\";",
+    "to": "if (input.signedIn) return \"joined\";",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "joined is shown only when the app says it recorded the join"
+  },
+  {
+    "id": "Q42",
+    "file": "lib/join.ts",
+    "from": "if (!joinPersonOf(input.account)) return \"wallet-no-email\";",
+    "to": "if (false) return \"wallet-no-email\";",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a wallet with no email is told so, not offered a join"
+  },
+  {
+    "id": "Q43",
+    "file": "lib/join.ts",
+    "from": "\"not-open\": null,",
+    "to": "\"not-open\": \"book\",",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a business that is not open has nothing to press"
+  },
+  {
+    "id": "Q44",
+    "file": "lib/join.ts",
+    "from": "values[key] ?? whole",
+    "to": "values[key] ?? ''",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a blank with no value stays as it is"
+  },
+  {
+    "id": "Q45",
+    "file": "lib/join.ts",
+    "from": "timeZone: \"UTC\"",
+    "to": "timeZone: \"Pacific/Kiritimati\"",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the day of a join reads the same everywhere (UTC)"
+  },
+  {
+    "id": "Q46",
+    "file": "lib/join.ts",
+    "from": "customers.filter((c) => joinedAtCode(c.joinedByQrAt))",
+    "to": "customers",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the owner's filter shows only the people who joined at the code"
+  },
+  {
+    "id": "Q47",
+    "file": "lib/join.ts",
+    "from": "/^(ar|he|fa|ur)(-|$)/i",
+    "to": "/^(ar|he|fa)(-|$)/i",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "Urdu is written right to left"
+  },
+  {
+    "id": "Q48",
+    "file": "lib/join.ts",
+    "from": " You do not need to book anything.\",\n  bookNow: \"Book now\",\n  notOpenHeading: \"This page is not available\"",
+    "to": "\",\n  bookNow: \"Book now\",\n  notOpenHeading: \"This page is not available\"",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the joined page tells the person they need not book anything"
+  },
+  {
+    "id": "Q49",
+    "file": "components/kit/qr-actions.tsx",
+    "from": "setTimeout(() => URL.revokeObjectURL(url), 2000);",
+    "to": "void url;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a file's address is given up again once it is handed over"
+  },
+  {
+    "id": "Q50",
+    "file": "components/kit/qr-actions.tsx",
+    "from": "<button type=\"button\" data-primary={primary ? \"true\" : \"false\"} onClick={downloadSvg}>",
+    "to": "<button type=\"button\" onClick={downloadSvg}>",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "Download SVG is the one primary action of the row"
+  },
+  {
+    "id": "Q51",
+    "file": "components/kit/qr-actions.tsx",
+    "from": "fullButton.current?.focus();",
+    "to": "void 0;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "closing the full-screen view returns focus to the button that opened it"
+  },
+  {
+    "id": "Q52",
+    "file": "components/kit/qr-actions.tsx",
+    "from": "aria-hidden={preview ? undefined : \"true\"}",
+    "to": "aria-hidden={undefined}",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the printable card is out of the accessibility tree until it is shown as a preview"
+  },
+  {
+    "id": "Q53",
+    "file": "components/kit/join-card.tsx",
+    "from": "const wants = PRIMARY_OF[state];",
+    "to": "const wants = \"join\" as const;",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "each state offers only the one action the rules table gives it"
+  },
+  {
+    "id": "Q54",
+    "file": "components/kit/join-card.tsx",
+    "from": "<bdi>{name}</bdi>",
+    "to": "{name}",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the business's name is isolated so it cannot reorder the words round it"
+  },
+  {
+    "id": "Q55",
+    "file": "components/kit/join-card.tsx",
+    "from": "initialsOf(printable(business))",
+    "to": "initialsOf(business)",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the plate of initials is made from what is left once what reorders is removed"
+  },
+  {
+    "id": "Q56",
+    "file": "components/kit/join-card.tsx",
+    "from": "{failed && state === \"signed-in\" && (",
+    "to": "{failed && (",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the could-not-save sentence is shown only to a person back on the button"
+  },
+  {
+    "id": "Q57",
+    "file": "lib/qr.ts",
+    "from": "if (named.some((piece) => valueOf(piece) !== SCAN_MARK.value)) return { link, mark: \"foreign-ref\" };",
+    "to": "if (named.length < 0) return { link, mark: \"foreign-ref\" };",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a link that already carries another person's ref (a rep's code) is left exactly as it is, never overwritten"
+  },
+  {
+    "id": "Q58",
+    "file": "lib/qr.ts",
+    "from": "while (pieces.length > 0 && pieces[pieces.length - 1] === \"\") pieces.pop();",
+    "to": "",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a dangling & at the very end of a query is dropped, and an empty query is no query"
+  },
+  {
+    "id": "Q59",
+    "file": "lib/qr.ts",
+    "from": "const rest = pieces.filter((piece) => keyOf(piece) !== SCAN_MARK.key);",
+    "to": "const rest = pieces;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "an empty ref (ref= or ref) belongs to nobody and is replaced by the mark"
+  },
+  {
+    "id": "Q60",
+    "file": "lib/qr.ts",
+    "from": "if (!event.hasCard) return { state, print: false, refused: \"no-card\" };",
+    "to": "",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a press with no card prints nothing"
+  },
+  {
+    "id": "Q61",
+    "file": "lib/qr.ts",
+    "from": "if (state.marked !== null) return { state, print: false, refused: \"busy\" };",
+    "to": "",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a press while a card is marked does nothing, so two cards are never marked"
+  },
+  {
+    "id": "Q62",
+    "file": "lib/qr.ts",
+    "from": "case \"afterprint\":\n      return { state: { marked: null }, print: false };",
+    "to": "case \"afterprint\":\n      return { state, print: false };",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the mark comes off when the browser says the print window closed"
+  },
+  {
+    "id": "Q63",
+    "file": "lib/qr.ts",
+    "from": "state: state.marked === event.id ? { marked: null } : state, print: false",
+    "to": "state: { marked: null }, print: false",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a timeout or a row leaving takes off only its own card's mark"
+  },
+  {
+    "id": "Q64",
+    "file": "lib/qr.ts",
+    "from": "export const QR_PRINT_FALLBACK_MS = 30_000;",
+    "to": "export const QR_PRINT_FALLBACK_MS = 30_000_000;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the fallback that takes the print mark off is half a minute"
+  },
+  {
+    "id": "Q65",
+    "file": "components/kit/qr-actions.tsx",
+    "from": "window.addEventListener(\"afterprint\", done, { once: true });\n",
+    "to": "",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "afterprint clears the print mark"
+  },
+  {
+    "id": "Q66",
+    "file": "components/kit/qr-actions.tsx",
+    "from": "hasCard: card.ok",
+    "to": "hasCard: true",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the press asks qrPrintStep whether there is a card"
+  },
+  {
+    "id": "Q67",
+    "file": "components/kit/qr-actions.tsx",
+    "from": "      release({ type: \"leave\", id: cardId });\n",
+    "to": "",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a row leaving the page takes the print mark off"
+  },
+  {
+    "id": "Q68",
+    "file": "lib/qr.ts",
+    "from": "const base = wrapped.lines.length > 2 ||",
+    "to": "const base = wrapped.lines.length > 3 ||",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the name is set in 40 point type when it takes three lines, even when no line is long"
+  },
+  {
+    "id": "Q69",
+    "file": "lib/qr.ts",
+    "from": "wrapped.lines.some((l) => letters(l).length > 14) ? 40 : 52;",
+    "to": "wrapped.lines.some((l) => letters(l).length > 15) ? 40 : 52;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a name line of 15 letters is set in 40 point type (14 is still 52)"
+  },
+  {
+    "id": "Q70",
+    "file": "lib/qr.ts",
+    "from": "const size = Math.max(1, Math.min(base, Math.floor(QR_CARD.nameFit / widest)));",
+    "to": "const size = base;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the name is made smaller until its widest line, counted by the width of its letters, fits the sheet"
+  },
+  {
+    "id": "Q71",
+    "file": "lib/qr.ts",
+    "from": "if (/^[W@%]$/.test(letter)) return 1;",
+    "to": "if (/^[W@%]$/.test(letter)) return 0.6;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a capital W counts as wider than a lower-case letter"
+  },
+  {
+    "id": "Q72",
+    "file": "lib/qr.ts",
+    "from": "if (PICTOGRAPH.test(letter)) return 1.3;",
+    "to": "if (PICTOGRAPH.test(letter)) return 0.6;",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "an emoji counts as wider than a capital W"
+  },
+  {
+    "id": "Q73",
+    "file": "lib/qr.ts",
+    "from": "return text.replace(HIDDEN, \"\").replace(REORDERS, \" \")",
+    "to": "return text.replace(REORDERS, \" \")",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "what draws nothing (a zero-width space, a mark) is not printed on a card"
+  },
+  {
+    "id": "Q74",
+    "file": "lib/qr.ts",
+    "from": "\\u200b\\u200e\\u200f\\u2060-\\u2064",
+    "to": "\\u200e\\u200f\\u2060-\\u2064",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the zero-width space is a hidden character"
+  },
+  {
+    "id": "Q75",
+    "file": "lib/qr.ts",
+    "from": "const REORDERS = /[\\u0000-\\u001f\\u007f-\\u009f",
+    "to": "const REORDERS = /[\\u0000-\\u001f",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the delete character and the C1 controls are not printed"
+  },
+  {
+    "id": "Q76",
+    "file": "components/kit/qr-actions.tsx",
+    "from": "</div>\n      <div className=\"qr-action-row\" role=\"group\" aria-label={`${words.groupCard}: ${label}`}>\n",
+    "to": "",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "the five actions are two groups of three and two: no decision offers more than three choices"
+  },
+  {
+    "id": "Q77",
+    "file": "components/kit/qr-actions.tsx",
+    "from": "data-primary={primary ? \"true\" : \"false\"}",
+    "to": "data-primary=\"true\"",
+    "tests": [
+      "tests/qr-files.test.ts"
+    ],
+    "note": "a row can give up its primary action to a page that has another"
+  },
+  {
+    "id": "Q78",
+    "file": "components/kit/demos/join.tsx",
+    "from": "primary={i === 0}",
+    "to": "primary",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the join demo gives its one primary to the first card only"
+  },
+  {
+    "id": "Q79",
+    "file": "components/kit/demos/join.tsx",
+    "from": "        primary={primary}\n        locale={locale}",
+    "to": "        locale={locale}",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a sample card gives up its primary when the page says so"
+  },
+  {
+    "id": "Q80",
+    "file": "components/kit/join-card.tsx",
+    "from": "<div className={primary ? \"pay\" : undefined}",
+    "to": "<div className=\"pay\"",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a card that gave up its primary does not dress its sign-in as one either"
+  },
+  {
+    "id": "Q81",
+    "file": "app/globals.css",
+    "from": ".join-action {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);",
+    "to": ".join-action {\n  display: grid;",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the join action is a single column that may shrink, so a long name wraps and does not scroll the page"
+  },
+  {
+    "id": "Q82",
+    "file": "app/globals.css",
+    "from": ".join-action > button {\n  min-width: 0;\n  max-width: 100%;\n}",
+    "to": ".join-action > button {\n  max-width: 100%;\n}",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the join button may shrink below its longest word"
+  },
+  {
+    "id": "Q83",
+    "file": "lib/join.ts",
+    "from": "const EMAIL = /^[^\\s@\\p{C}\\p{Z}]+@[^\\s@.\\p{C}\\p{Z}]+(?:\\.[^\\s@.\\p{C}\\p{Z}]+)+$/u;",
+    "to": "const EMAIL = /^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$/;",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "an address with an override, an isolate or a zero-width character in it is nobody's address"
+  },
+  {
+    "id": "Q84",
+    "file": "components/kit/join-card.tsx",
+    "from": "<WithName template={words.signedInAs} name={person.email} slot=\"email\" />",
+    "to": "{words.signedInAs.replace(\"{email}\", person.email)}",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the address a person signed in with is isolated in <bdi>"
+  },
+  {
+    "id": "Q85",
+    "file": "components/kit/join-card.tsx",
+    "from": "className=\"muted join-who\" dir=\"auto\"",
+    "to": "className=\"muted join-who\"",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "the line that says who is signed in has its own direction"
+  },
+  {
+    "id": "Q86",
+    "file": "lib/join.ts",
+    "from": "const name = [...printable(text)].slice(0, 120).join(\"\").trim();",
+    "to": "const name = [...text.replace(/\\s+/g, \" \").trim()].slice(0, 120).join(\"\").trim();",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a name is kept free of what reorders or hides"
+  },
+  {
+    "id": "Q87",
+    "file": "components/kit/join-card.tsx",
+    "from": "state === \"signed-out\" ? words.what : words.receives",
+    "to": "words.what",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a person who is signed in is not told to sign in"
+  },
+  {
+    "id": "Q88",
+    "file": "lib/join.ts",
+    "from": "Add an email to your account to join.\",",
+    "to": "Sign in another way, or add an email to your account.\",",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a wallet with no email is told only what this page lets it do"
+  },
+  {
+    "id": "Q89",
+    "file": "lib/join.ts",
+    "from": "if (written.getUTCFullYear() !== y || written.getUTCMonth() !== m - 1 || written.getUTCDate() !== d) return null;",
+    "to": "",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a day that does not exist is not rolled forward into the next month"
+  },
+  {
+    "id": "Q90",
+    "file": "lib/join.ts",
+    "from": "if (typeof iso !== \"string\") return null;",
+    "to": "if (iso === null) return null;",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a join time that is not text is not a time"
+  },
+  {
+    "id": "Q91",
+    "file": "lib/join.ts",
+    "from": "const joinedAtCode = (at: string | null): boolean => typeof at === \"string\" && at.trim() !== \"\";",
+    "to": "const joinedAtCode = (at: string | null): boolean => at !== null;",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "a blank join time is not a join at a code"
+  },
+  {
+    "id": "Q92",
+    "file": "lib/join.ts",
+    "from": "if (typeof origin !== \"string\") return null;",
+    "to": "",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "an origin that is not text is refused, not an error"
+  },
+  {
+    "id": "Q93",
+    "file": "lib/join.ts",
+    "from": "if (typeof raw !== \"string\") return null;",
+    "to": "",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "an account email that is not text is nobody"
+  },
+  {
+    "id": "Q94",
+    "file": "lib/join.ts",
+    "from": "if (account === null || typeof account !== \"object\") return null;",
+    "to": "",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "no account is nobody"
+  },
+  {
+    "id": "Q95",
+    "file": "lib/join.ts",
+    "from": "url.username !== \"\" || url.password !== \"\"",
+    "to": "url.username !== \"\"",
+    "tests": [
+      "tests/join.test.ts"
+    ],
+    "note": "an origin with a password in it is refused"
+  },
+  {
+    "id": "C1",
+    "file": "lib/chat.ts",
+    "from": "press.shiftKey || press.isComposing || press.keyCode === 229",
+    "to": "press.shiftKey || press.keyCode === 229",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Enter that confirms a word being composed does not send"
+  },
+  {
+    "id": "C2",
+    "file": "lib/chat.ts",
+    "from": "press.key !== \"Enter\" || press.shiftKey ||",
+    "to": "press.key !== \"Enter\" ||",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Shift and Enter make a new line instead of sending"
+  },
+  {
+    "id": "C3",
+    "file": "lib/chat.ts",
+    "from": "return press.repeat === true ? \"swallow\" : \"send\";",
+    "to": "return \"send\";",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a held Enter is not a second send"
+  },
+  {
+    "id": "C4",
+    "file": "lib/chat.ts",
+    "from": "  act.preventDefault();\n  if (effect === \"send\") act.submit();",
+    "to": "  if (effect === \"send\") act.submit();",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Enter must not also make a new line (the browser is told to stop it)"
+  },
+  {
+    "id": "C5",
+    "file": "lib/chat.ts",
+    "from": "|| active === from;",
+    "to": "|| true;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the keyboard is never taken from a field the person chose"
+  },
+  {
+    "id": "C6",
+    "file": "lib/chat.ts",
+    "from": "|| active === page ||",
+    "to": "|| active === undefined ||",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the keyboard moves when it is on the page itself, or nowhere"
+  },
+  {
+    "id": "C7",
+    "file": "lib/chat.ts",
+    "from": "draft: wordsBack(event.text, box.draft), lost: true",
+    "to": "draft: event.text, lost: true",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a send that fails puts the words back in front of what was written since, never over it"
+  },
+  {
+    "id": "C8",
+    "file": "lib/chat.ts",
+    "from": "`${failed}\\n${written}`",
+    "to": "`${written}\\n${failed}`",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the words that come back go in FRONT of what was written since"
+  },
+  {
+    "id": "C9",
+    "file": "lib/chat.ts",
+    "from": "return { ...box, draft: \"\", lost: false, retryLost: false };",
+    "to": "return { ...box, draft: \"\", retryLost: false };",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "sending empties the box at once"
+  },
+  {
+    "id": "C10",
+    "file": "lib/chat.ts",
+    "from": "if (reason !== null) return { words: reason, kind: \"note\" };",
+    "to": "if (reason === \"never\") return { words: reason, kind: \"note\" };",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the line under the box is the reason whenever writing is off"
+  },
+  {
+    "id": "C11",
+    "file": "lib/chat.ts",
+    "from": "!pending && reason === null",
+    "to": "!pending",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Retry is off while writing is switched off"
+  },
+  {
+    "id": "C12",
+    "file": "lib/chat.ts",
+    "from": "reason !== null || box.pending ||",
+    "to": "box.pending ||",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Send is off while writing is switched off"
+  },
+  {
+    "id": "C13",
+    "file": "lib/chat.ts",
+    "from": "  if (guard.busy) return \"skipped\";\n  guard.busy = true;",
+    "to": "  guard.busy = true;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "one send at a time: a second press while one runs sends nothing"
+  },
+  {
+    "id": "C14",
+    "file": "lib/chat.ts",
+    "from": "    guard.busy = false;\n    hooks.failed();\n    return \"failed\";",
+    "to": "    hooks.failed();\n    return \"failed\";",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a handler that throws lets the guard go"
+  },
+  {
+    "id": "C15",
+    "file": "lib/chat.ts",
+    "from": "    guard.busy = false;\n    hooks.settled();",
+    "to": "    hooks.settled();",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a send that is over lets the guard go"
+  },
+  {
+    "id": "C16",
+    "file": "lib/chat.ts",
+    "from": "message.text, message.id,",
+    "to": "message.text, undefined,",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Retry sends the id of the message that did not send"
+  },
+  {
+    "id": "C17",
+    "file": "lib/chat.ts",
+    "from": "if (guard.busy || !mayRetry(false, reason)) return",
+    "to": "if (guard.busy) return",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Retry does nothing while writing is switched off"
+  },
+  {
+    "id": "C18",
+    "file": "lib/chat.ts",
+    "from": "  keepKeyboard();\n  return runSend(guard, onSend, text, undefined,",
+    "to": "  return runSend(guard, onSend, text, undefined,",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the keyboard is kept at the moment of the press"
+  },
+  {
+    "id": "C19",
+    "file": "lib/chat.ts",
+    "from": "failed: () => box({ type: \"failed\", text }) }",
+    "to": "failed: () => undefined }",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a send that does not leave gives the words back"
+  },
+  {
+    "id": "C20",
+    "file": "lib/chat.ts",
+    "from": "message.from === \"person\" ? message.state : undefined",
+    "to": "message.state",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "only the person's own messages have a state to draw"
+  },
+  {
+    "id": "C21",
+    "file": "lib/chat.ts",
+    "from": "  if (message.from !== \"person\") return null;\n",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the other side's messages say nothing about sending"
+  },
+  {
+    "id": "C22",
+    "file": "lib/chat.ts",
+    "from": "typeof Intl.Segmenter === \"function\" ? new Intl.Segmenter(\"en\", { granularity: \"grapheme\" }) : null;",
+    "to": "false ? null : null;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "characters are counted as a person sees them (a family emoji is one)"
+  },
+  {
+    "id": "C23",
+    "file": "lib/chat.ts",
+    "from": "[\\p{White_Space}\\p{Default_Ignorable_Code_Point}\\p{M}\\p{Cc}\\u2800]",
+    "to": "[\\p{White_Space}\\u2800]",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a message that draws nothing is empty"
+  },
+  {
+    "id": "C24",
+    "file": "lib/chat.ts",
+    "from": "/[\\u202a-\\u202e\\u2066-\\u2069]/g",
+    "to": "/[\\u202a-\\u202d\\u2066-\\u2069]/g",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the right-to-left override is left out of what is drawn"
+  },
+  {
+    "id": "C25",
+    "file": "lib/chat.ts",
+    "from": "\\u2066-\\u2069]/g",
+    "to": "\\u2066-\\u2068]/g",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the isolates are left out of what is drawn"
+  },
+  {
+    "id": "C26",
+    "file": "lib/chat.ts",
+    "from": "timeZone: zone, hourCycle: \"h23\"",
+    "to": "timeZone: \"UTC\", hourCycle: \"h23\"",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the words are in the zone that was asked for"
+  },
+  {
+    "id": "C27",
+    "file": "lib/chat.ts",
+    "from": "`${pad(w.hour)}:${pad(w.minute)} ${w.zone}`",
+    "to": "`${pad(w.hour)}:${pad(w.minute)}`",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "every clock time says which zone it is in"
+  },
+  {
+    "id": "C28",
+    "file": "lib/chat.ts",
+    "from": "wallFormat(zone) !== null ? zone : DEFAULT_ZONE",
+    "to": "wallFormat(zone) !== null ? zone : zone",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a zone the platform does not know is UTC"
+  },
+  {
+    "id": "C29",
+    "file": "lib/chat.ts",
+    "from": "given === VIEWER_ZONE ? knownZone(viewer ?? undefined)",
+    "to": "given === VIEWER_ZONE ? knownZone(undefined)",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "\"viewer\" is the zone of the person looking"
+  },
+  {
+    "id": "C30",
+    "file": "lib/chat.ts",
+    "from": "if (apart === 1) return { words: w.yesterday, near: true };",
+    "to": "if (apart === 2) return { words: w.yesterday, near: true };",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Yesterday is the day before, in the zone"
+  },
+  {
+    "id": "C31",
+    "file": "lib/chat.ts",
+    "from": "swapped.from !== before.from || swapped.text !== before.text",
+    "to": "swapped.from !== before.from",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a different message in the same place is not a swapped id"
+  },
+  {
+    "id": "C32",
+    "file": "lib/chat.ts",
+    "from": "if (previous.length === 0 || anchor(previous, next) >= 0) return false;",
+    "to": "if (previous.length === 0) return false;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a message under a new id is not another conversation"
+  },
+  {
+    "id": "C33",
+    "file": "lib/chat.ts",
+    "from": "  if (scroll.scrollTop === follow.lastTop) return follow;\n",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a scroll event that finds the log where it was is not a scroll"
+  },
+  {
+    "id": "C34",
+    "file": "lib/chat.ts",
+    "from": "if (replaced(previous, next) || shouldFollow(",
+    "to": "if (shouldFollow(",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "another conversation swapped in starts again at its newest end"
+  },
+  {
+    "id": "C35",
+    "file": "lib/chat.ts",
+    "from": "if (i < next.length - added && !before.has(m.id)) grown.add(m.id);",
+    "to": "if (!before.has(m.id)) grown.add(m.id);",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "only a message that arrived at the end moves in"
+  },
+  {
+    "id": "C36",
+    "file": "lib/chat.ts",
+    "from": " || (added > 0 && newest?.from === \"person\")",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the person's own message is followed even when reading up"
+  },
+  {
+    "id": "C37",
+    "file": "lib/chat.ts",
+    "from": "away: atEnd ? 0 : follow.away",
+    "to": "away: follow.away",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "scrolling back to the end clears the count of what came in below"
+  },
+  {
+    "id": "C38",
+    "file": "lib/chat.ts",
+    "from": "count === 1 ? w.awayOne",
+    "to": "count === 0 ? w.awayOne",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the button says one message in the singular"
+  },
+  {
+    "id": "C39",
+    "file": "components/kit/chat.tsx",
+    "from": "disabled={!mayRetry(state.pending, reason)}",
+    "to": "disabled={state.pending}",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Retry is off while writing is switched off (in the part)"
+  },
+  {
+    "id": "C40",
+    "file": "components/kit/chat.tsx",
+    "from": "className=\"chat-line\" data-state={shown}",
+    "to": "className=\"chat-line\" data-state={message.state}",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a state on the other side's message is not drawn"
+  },
+  {
+    "id": "C41",
+    "file": "components/kit/chat.tsx",
+    "from": "preventDefault: () => event.preventDefault()",
+    "to": "preventDefault: () => undefined",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Enter does not make a line (the part tells the browser)"
+  },
+  {
+    "id": "C42",
+    "file": "components/kit/chat.tsx",
+    "from": "if (step.toNewest) {",
+    "to": "if (false as boolean) {",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the log moves to the newest message when the rule says so"
+  },
+  {
+    "id": "C43",
+    "file": "components/kit/chat.tsx",
+    "from": "data-new={known.has(message.id) ? undefined : \"true\"}",
+    "to": "data-new=\"true\"",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "nothing is drawn as new when the panel is first drawn"
+  },
+  {
+    "id": "C44",
+    "file": "components/kit/chat.tsx",
+    "from": "timeWords(iso, now, zone, w)",
+    "to": "timeWords(iso, now, undefined, w)",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the part prints the times in the zone it was given"
+  },
+  {
+    "id": "C45",
+    "file": "components/kit/chat.tsx",
+    "from": "<span dir=\"auto\">{safeText(message.text)}</span>",
+    "to": "<span dir=\"auto\">{message.text}</span>",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a notice is drawn without direction controls"
+  },
+  {
+    "id": "C46",
+    "file": "app/globals.css",
+    "from": ".chat {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);",
+    "to": ".chat {\n  display: grid;\n  grid-template-columns: auto;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the panel is one column that may shrink"
+  },
+  {
+    "id": "C47",
+    "file": "app/globals.css",
+    "from": "  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  min-width: 0;\n  unicode-bidi: isolate;",
+    "to": "  white-space: normal;\n  overflow-wrap: anywhere;\n  min-width: 0;\n  unicode-bidi: isolate;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a message keeps its line breaks"
+  },
+  {
+    "id": "C48",
+    "file": "app/globals.css",
+    "from": ".chat-say {\n  flex: 1 1 12rem;\n  unicode-bidi: isolate;\n}",
+    "to": ".chat-say {\n  flex: 1 1 12rem;\n}",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the line under the box is its own direction run"
+  },
+  {
+    "id": "C49",
+    "file": "lib/chat.ts",
+    "from": "Date.UTC(w.year, w.month - 1, w.day)",
+    "to": "Date.UTC(w.year, w.month, w.day)",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a day is counted in the days of the calendar: a month end next to a month of another length"
+  },
+  {
+    "id": "C50",
+    "file": "lib/chat.ts",
+    "from": "for (let i = 0; i < place; i++) if (next[i]?.id !== previous[i]?.id) return -1;",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a swapped id counts only when everything before it is unchanged"
+  },
+  {
+    "id": "C51",
+    "file": "lib/chat.ts",
+    "from": "swapped.from !== before.from || ",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a swapped id counts only when the sender is the same"
+  },
+  {
+    "id": "C52",
+    "file": "lib/chat.ts",
+    "from": "/[\\u202a-\\u202e\\u2066-\\u2069]/g",
+    "to": "/[\\u202a-\\u202e\\u2066-\\u2069]/",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "every direction control is left out, not only the first"
+  },
+  {
+    "id": "C53",
+    "file": "lib/chat.ts",
+    "from": "if (guard.busy || !mayRetry(false, reason)) return",
+    "to": "if (!mayRetry(false, reason)) return",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a Retry while a send runs moves nothing, not even the keyboard"
+  },
+  {
+    "id": "C54",
+    "file": "lib/chat.ts",
+    "from": "(?:\\.(\\d{1,9}))?",
+    "to": "(?:\\.(\\d{1,3}))?",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a time with microseconds is read"
+  },
+  {
+    "id": "C55",
+    "file": "lib/chat.ts",
+    "from": "else for (const _ of trimmed) count++;",
+    "to": "else count = trimmed.length;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "without Intl.Segmenter characters are counted by code points, not UTF-16 units"
+  },
+  {
+    "id": "C56",
+    "file": "components/kit/demos/chat.tsx",
+    "from": "${withCommas(MAX_LENGTH)} characters says",
+    "to": "2,000 characters says",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the limit in the demo's words comes from MAX_LENGTH, not typed again"
+  },
+  {
+    "id": "C57",
+    "file": "app/globals.css",
+    "from": "position: relative; /* the box the screen-reader-only time text",
+    "to": "position: static; /* the box the screen-reader-only time text",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the log is the box the screen-reader-only text is placed in (no blank page height below)"
+  },
+  {
+    "id": "C58",
+    "file": "lib/chat.ts",
+    "from": "\\p{M}\\p{Cc}",
+    "to": "\\p{Cc}",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a message of only attaching marks is blank"
+  },
+  {
+    "id": "C59",
+    "file": "lib/chat.ts",
+    "from": "\\p{M}\\p{Cc}",
+    "to": "\\p{M}",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a message of only control characters is blank"
+  },
+  {
+    "id": "C60",
+    "file": "lib/chat.ts",
+    "from": "return isBlank(words) ? \"\" : words.trim();",
+    "to": "return words.trim();",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "words that draw nothing are no words (a name, a reason, the typing line)"
+  },
+  {
+    "id": "C61",
+    "file": "lib/chat.ts",
+    "from": "const words = shownWords(reason);",
+    "to": "const words = safeText(reason).trim();",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a reason that draws nothing is no reason"
+  },
+  {
+    "id": "C62",
+    "file": "lib/chat.ts",
+    "from": "(retryable ? w.stateNotSentTryAgain : w.stateNotSent)",
+    "to": "w.stateNotSentTryAgain",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a message that cannot be sent again does not say Try again"
+  },
+  {
+    "id": "C63",
+    "file": "lib/chat.ts",
+    "from": "return stateWords(\"failed\", retryable, w);",
+    "to": "return stateWords(\"failed\", true, w);",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the words under a failed message know whether Retry can be pressed"
+  },
+  {
+    "id": "C64",
+    "file": "lib/chat.ts",
+    "from": "  if (box.retryLost) return { words: w.retryLost, kind: \"error\" };\n",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a Retry that did not go through is said under the box"
+  },
+  {
+    "id": "C65",
+    "file": "lib/chat.ts",
+    "from": "return { ...box, retryLost: true };",
+    "to": "return box;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a failed Retry is noted in the box"
+  },
+  {
+    "id": "C66",
+    "file": "lib/chat.ts",
+    "from": "return { ...box, retryLost: false };\n    case \"retryFailed\"",
+    "to": "return box;\n    case \"retryFailed\"",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "pressing Retry again clears the note of the last failed Retry"
+  },
+  {
+    "id": "C67",
+    "file": "lib/chat.ts",
+    "from": "edited: true, lost: false, retryLost: false };",
+    "to": "edited: true, lost: false };",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "typing clears the note of a failed Retry"
+  },
+  {
+    "id": "C68",
+    "file": "lib/chat.ts",
+    "from": "return { ...box, draft: \"\", lost: false, retryLost: false };",
+    "to": "return { ...box, draft: \"\", lost: false };",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "sending clears the note of a failed Retry"
+  },
+  {
+    "id": "C69",
+    "file": "lib/chat.ts",
+    "from": "failed: () => box({ type: \"retryFailed\" }) });",
+    "to": "failed: () => undefined });",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a Retry that throws or rejects says so"
+  },
+  {
+    "id": "C70",
+    "file": "lib/chat.ts",
+    "from": "  box({ type: \"retrying\" });\n",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a Retry press clears the note of the last failed Retry"
+  },
+  {
+    "id": "C71",
+    "file": "lib/chat.ts",
+    "from": "for (let n = 2; used.has(key); n++) key = `${m.id}#${n}`;",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "every line has a key of its own even when ids repeat"
+  },
+  {
+    "id": "C72",
+    "file": "components/kit/chat.tsx",
+    "from": "    follow.current = step.follow;\n",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the follow state takes the arrival count (the 'new messages below' button)"
+  },
+  {
+    "id": "C73",
+    "file": "components/kit/chat.tsx",
+    "from": "    seen.current = messages;\n",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "arrivals are counted from the last list, not the first for ever"
+  },
+  {
+    "id": "C74",
+    "file": "components/kit/chat.tsx",
+    "from": "    const timer = setInterval(tick, 60_000);\n    return () => clearInterval(timer);",
+    "to": "    return undefined;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the clock is read again every minute"
+  },
+  {
+    "id": "C75",
+    "file": "components/kit/chat.tsx",
+    "from": "    if (given !== VIEWER_ZONE) return;",
+    "to": "    if (given === VIEWER_ZONE) return;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the viewer's zone is read from the browser when asked for"
+  },
+  {
+    "id": "C76",
+    "file": "components/kit/chat.tsx",
+    "from": " aria-describedby={bubble}>",
+    "to": ">",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Retry names the message it is about"
+  },
+  {
+    "id": "C77",
+    "file": "components/kit/chat.tsx",
+    "from": "const timer = setTimeout(() => setSpoken(counter ?? \"\"), 1000);",
+    "to": "const timer = setTimeout(() => setSpoken(\"\"), 1000);",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the counter is spoken"
+  },
+  {
+    "id": "C78",
+    "file": "components/kit/chat.tsx",
+    "from": "aria-busy={state.pending ? true : undefined}",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "Send says it is busy while a send runs"
+  },
+  {
+    "id": "C79",
+    "file": "components/kit/chat.tsx",
+    "from": "tabIndex={0} ",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the log can be reached with the keyboard"
+  },
+  {
+    "id": "C80",
+    "file": "components/kit/chat.tsx",
+    "from": "const bubble = `${base}-m${at}`;",
+    "to": "const bubble = `${base}-m0`;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "every bubble has an id of its own"
+  },
+  {
+    "id": "C81",
+    "file": "components/kit/chat.tsx",
+    "from": "<p className=\"sr-only\" role=\"status\">",
+    "to": "<p className=\"sr-only\">",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the spoken counter is a status region"
+  },
+  {
+    "id": "C82",
+    "file": "components/kit/chat.tsx",
+    "from": "    setAway(follow.current.away);\n  }, [messages, typing, now]);",
+    "to": "  }, [messages, typing, now]);",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the count of what is below is shown after a change of the list"
+  },
+  {
+    "id": "C83",
+    "file": "components/kit/chat.tsx",
+    "from": "    if (!state.edited) return;\n",
+    "to": "",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the counter is not spoken before the person has written"
+  },
+  {
+    "id": "C84",
+    "file": "components/kit/chat.tsx",
+    "from": "<li key={keys[start]}",
+    "to": "<li key={group.id}",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a group is keyed by lineKeys, not by the app's id"
+  },
+  {
+    "id": "C85",
+    "file": "components/kit/chat.tsx",
+    "from": "lineWords(messages, message, !blocked, w)",
+    "to": "lineWords(messages, message, true, w)",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the words under a message know whether writing is off"
+  },
+  {
+    "id": "C86",
+    "file": "components/kit/chat.tsx",
+    "from": "const other = shownWords(otherName) || w.them;",
+    "to": "const other = (otherName ?? \"\").trim() || w.them;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a name that draws nothing is no name"
+  },
+  {
+    "id": "C87",
+    "file": "components/kit/chat.tsx",
+    "from": "const typingWords = shownWords(busyLabel);",
+    "to": "const typingWords = (busyLabel ?? \"\").trim();",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a typing line that draws nothing is no typing line"
+  },
+  {
+    "id": "C88",
+    "file": "lib/chat.ts",
+    "from": "if (Array.isArray(value) && value.length === 12) words.months",
+    "to": "if (Array.isArray(value) && value.length >= 1) words.months",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a list of months is used only when it has twelve"
+  },
+  {
+    "id": "C89",
+    "file": "lib/chat.ts",
+    "from": "} else if (typeof value === \"string\") (words as Record<string, unknown>)[key] = value;",
+    "to": "} else if (value !== undefined) (words as Record<string, unknown>)[key] = value;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a word that is not a string is not used"
+  },
+  {
+    "id": "C90",
+    "file": "lib/chat.ts",
+    "from": "(name in values ? String(values[name]) : place)",
+    "to": "String(values[name])",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "a place with no value is left as it is"
+  },
+  {
+    "id": "C91",
+    "file": "lib/chat.ts",
+    "from": "const date = `${then.day} ${w.months[then.month - 1]}`;",
+    "to": "const date = `${then.day} ${EN_WORDS.months[then.month - 1]}`;",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "dates are in the months given"
+  },
+  {
+    "id": "C92",
+    "file": "lib/chat.ts",
+    "from": "fill(w.minutesAgo, { n: minutes })",
+    "to": "fill(EN_WORDS.minutesAgo, { n: minutes })",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "minutes ago is in the words given"
+  },
+  {
+    "id": "C93",
+    "file": "lib/chat.ts",
+    "from": "fill(w.tooMany, {",
+    "to": "fill(EN_WORDS.tooMany, {",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the refusal is in the words given"
+  },
+  {
+    "id": "C94",
+    "file": "lib/chat.ts",
+    "from": "if (box.retryLost) return { words: w.retryLost, kind: \"error\" };",
+    "to": "if (box.retryLost) return { words: EN_WORDS.retryLost, kind: \"error\" };",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the Retry note is in the words given"
+  },
+  {
+    "id": "C95",
+    "file": "components/kit/chat.tsx",
+    "from": "<label htmlFor={inputId}>{w.yourMessage}</label>",
+    "to": "<label htmlFor={inputId}>Your message</label>",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the label of the box is the word given"
+  },
+  {
+    "id": "C96",
+    "file": "components/kit/chat.tsx",
+    "from": "{group.from === \"person\" ? w.you : other}",
+    "to": "{group.from === \"person\" ? \"You\" : other}",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the person's own name is the word given"
+  },
+  {
+    "id": "C97",
+    "file": "components/kit/chat.tsx",
+    "from": "<p className=\"chat-empty\">{w.noMessages}</p>",
+    "to": "<p className=\"chat-empty\">No messages yet. Write the first one below.</p>",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the empty log says the words given"
+  },
+  {
+    "id": "C98",
+    "file": "components/kit/chat.tsx",
+    "from": "const say = sayLine(state, reason, w);",
+    "to": "const say = sayLine(state, reason);",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the line under the box is in the words given"
+  },
+  {
+    "id": "C99",
+    "file": "components/kit/chat.tsx",
+    "from": "{awayWords(away, w)}",
+    "to": "{awayWords(away)}",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the button below is in the words given"
+  },
+  {
+    "id": "C100",
+    "file": "components/kit/chat.tsx",
+    "from": "timeWords(iso, now, zone, w)",
+    "to": "timeWords(iso, now, zone)",
+    "tests": [
+      "tests/chat.test.ts"
+    ],
+    "note": "the times are in the words given"
+  },
+  {
+    "id": "N1",
+    "file": "lib/notify.ts",
+    "from": "(?:[Tt ](\\d{2}):(\\d{2})",
+    "to": "(?:[Tt](\\d{2}):(\\d{2})",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a moment written with a space between the date and the time (as databases write it) is read as UTC like the T form"
+  },
+  {
+    "id": "N2",
+    "file": "lib/notify.ts",
+    "from": "return at.getTime() - sign * (offsetHours * 60 + offsetMinutes) * MINUTE;",
+    "to": "return at.getTime() + sign * (offsetHours * 60 + offsetMinutes) * MINUTE;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a zone is taken off a local time to give the UTC moment, in the right direction"
+  },
+  {
+    "id": "N3",
+    "file": "lib/notify.ts",
+    "from": "day > daysIn(year, month)",
+    "to": "day > 31",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a day that is not in that month (the 30th of February) is not a moment"
+  },
+  {
+    "id": "N4",
+    "file": "lib/notify.ts",
+    "from": "year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)",
+    "to": "year % 4 === 0",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the leap year rule: a century is a leap year only when divisible by 400"
+  },
+  {
+    "id": "N5",
+    "file": "lib/notify.ts",
+    "from": "hour > 23",
+    "to": "hour > 24",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "an hour of 24 is not a moment"
+  },
+  {
+    "id": "N6",
+    "file": "lib/notify.ts",
+    "from": "at.setUTCFullYear(year, month - 1, day);",
+    "to": "at.setUTCFullYear(year < 100 ? year + 1900 : year, month - 1, day);",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the years before 100 are read as themselves, not as 1900 to 1999"
+  },
+  {
+    "id": "N7",
+    "file": "lib/notify.ts",
+    "from": ".slice(0, 3))",
+    "to": ".slice(0, 4))",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "digits of a second past the third are cut off, never carried"
+  },
+  {
+    "id": "N8",
+    "file": "lib/notify.ts",
+    "from": "Math.round(s / 60)",
+    "to": "Math.floor(s / 60)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "minutes are rounded to the nearest, as lib/feeds.ts rounds them (one kit, one answer)"
+  },
+  {
+    "id": "N9",
+    "file": "lib/notify.ts",
+    "from": "Math.round(s / 3600)",
+    "to": "Math.floor(s / 3600)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "hours are rounded to the nearest, as lib/feeds.ts rounds them"
+  },
+  {
+    "id": "N10",
+    "file": "lib/notify.ts",
+    "from": "if (s < 45) return \"just now\";",
+    "to": "if (s < 60) return \"just now\";",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "under 45 seconds is just now, as lib/feeds.ts says"
+  },
+  {
+    "id": "N11",
+    "file": "lib/notify.ts",
+    "from": "if (age < -5 * MINUTE) return dateWords(at, now);",
+    "to": "if (age < -6 * MINUTE) return dateWords(at, now);",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a moment more than five minutes ahead of now is shown as its date"
+  },
+  {
+    "id": "N12",
+    "file": "lib/notify.ts",
+    "from": "Math.floor(at / DAY) === 1 ? \"Yesterday\"",
+    "to": "Math.floor(at / DAY) >= 1 ? \"Yesterday\"",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "Yesterday is exactly the calendar day before, not any day before"
+  },
+  {
+    "id": "N13",
+    "file": "lib/notify.ts",
+    "from": "year === new Date(now).getUTCFullYear() ? base",
+    "to": "year !== new Date(now).getUTCFullYear() ? base",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the year is added to a date when it is not this year"
+  },
+  {
+    "id": "N14",
+    "file": "lib/notify.ts",
+    "from": "const base = `${day.getUTCDate()}",
+    "to": "const base = `${day.getDate()}",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a date is the UTC date, never the machine's own"
+  },
+  {
+    "id": "N15",
+    "file": "lib/notify.ts",
+    "from": "${two(day.getUTCMinutes())} UTC",
+    "to": "${two(day.getMinutes())} UTC",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the whole moment's minutes are the UTC minutes"
+  },
+  {
+    "id": "N16",
+    "file": "lib/notify.ts",
+    "from": "${day.getUTCFullYear()} ${two(day.getUTCHours())}",
+    "to": "${day.getFullYear()} ${two(day.getUTCHours())}",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the whole moment's year is the UTC year"
+  },
+  {
+    "id": "N17",
+    "file": "lib/notify.ts",
+    "from": "n > BADGE_MAX ? `${BADGE_MAX}+` : String(n)",
+    "to": "n >= BADGE_MAX ? `${BADGE_MAX}+` : String(n)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the badge says the number up to 99 and 99+ above"
+  },
+  {
+    "id": "N18",
+    "file": "lib/notify.ts",
+    "from": "n > BADGE_MAX ? `, shown as ${BADGE_MAX}+`",
+    "to": "n > BADGE_MAX + 1 ? `, shown as ${BADGE_MAX}+`",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the bell's name contains the 99+ written on it whenever it is written"
+  },
+  {
+    "id": "N19",
+    "file": "lib/notify.ts",
+    "from": "count > Number.MAX_SAFE_INTEGER ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(count))",
+    "to": "count > Number.MAX_SAFE_INTEGER ? 0 : Math.max(0, Math.floor(count))",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a count too big to be a number is many, never nothing"
+  },
+  {
+    "id": "N20",
+    "file": "lib/notify.ts",
+    "from": "typeof note === \"object\" && note !== null && isNew(note)",
+    "to": "isNew(note)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a slot with no note in it is not counted (and does not stop the count)"
+  },
+  {
+    "id": "N21",
+    "file": "lib/notify.ts",
+    "from": "seen.read = seen.read && note.read === true;",
+    "to": "seen.read = seen.read || note.read === true;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "one id is new unless every copy has been read"
+  },
+  {
+    "id": "N22",
+    "file": "lib/notify.ts",
+    "from": "if (time > seen.time ||",
+    "to": "if (time < seen.time ||",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "of two notes with one id the newest is the one shown"
+  },
+  {
+    "id": "N23",
+    "file": "lib/notify.ts",
+    "from": "String(note.title ?? \"\") < String(seen.best.title ?? \"\")",
+    "to": "String(note.title ?? \"\") > String(seen.best.title ?? \"\")",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "of two notes with one id and one time the smaller title is shown, whichever came first"
+  },
+  {
+    "id": "N24",
+    "file": "lib/notify.ts",
+    "from": "return a.unread ? -1 : 1;",
+    "to": "return a.unread ? 1 : -1;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the new notes come first, so the bell never counts a note the list does not show"
+  },
+  {
+    "id": "N25",
+    "file": "lib/notify.ts",
+    "from": "return x < y ? -1 : x > y ? 1 : 0;",
+    "to": "return 0;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a tie in time goes by id, so the order never depends on the order of arrival"
+  },
+  {
+    "id": "N26",
+    "file": "lib/notify.ts",
+    "from": "Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at",
+    "to": "Number.isNaN(at) ? Number.POSITIVE_INFINITY : at",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a note whose time cannot be read goes last"
+  },
+  {
+    "id": "N27",
+    "file": "lib/notify.ts",
+    "from": "moreUnread: unread - shown.filter(isNew).length",
+    "to": "moreUnread: unread",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "how many of the notes not shown are new"
+  },
+  {
+    "id": "N28",
+    "file": "lib/notify.ts",
+    "from": "Math.max(0, Math.floor(max))",
+    "to": "Math.max(1, Math.floor(max))",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a maximum of none shows none"
+  },
+  {
+    "id": "N29",
+    "file": "lib/notify.ts",
+    "from": "markRead: !read",
+    "to": "markRead: read",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "following a link reads the note if it was new"
+  },
+  {
+    "id": "N30",
+    "file": "lib/notify.ts",
+    "from": "&& !keys.shiftKey && !keys.altKey, call:",
+    "to": "&& !keys.shiftKey, call:",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a link opened elsewhere with any modifier key does not close the list"
+  },
+  {
+    "id": "N31",
+    "file": "lib/notify.ts",
+    "from": "\\u200b\\u202a-\\u202e\\u2060",
+    "to": "\\u200b\\u2060",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the marks that reverse text (U+202A to U+202E) are taken out of what a note says"
+  },
+  {
+    "id": "N32",
+    "file": "lib/notify.ts",
+    "from": ".replace(/[\\s\\u2800]+/g, \" \")",
+    "to": ".replace(/[\\s\\u2800]+/g, \"\")",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "white space is made one space, not nothing"
+  },
+  {
+    "id": "N33",
+    "file": "lib/notify.ts",
+    "from": "letters.length <= room ? text",
+    "to": "letters.length < room ? text",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a text that fits exactly is not cut"
+  },
+  {
+    "id": "N34",
+    "file": "lib/notify.ts",
+    "from": ".join(\"\").trimEnd()",
+    "to": ".join(\"\")",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "no space is left before the ellipsis"
+  },
+  {
+    "id": "N35",
+    "file": "lib/notify.ts",
+    "from": "plainText(note.title) || UNTITLED",
+    "to": "plainText(note.title)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a note with a blank title is given words"
+  },
+  {
+    "id": "N36",
+    "file": "lib/notify.ts",
+    "from": "fullTitle: title === full ? null : full,",
+    "to": "fullTitle: full,",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the whole title is kept for the tooltip only when it was cut"
+  },
+  {
+    "id": "N37",
+    "file": "lib/notify.ts",
+    "from": "\\u0000-\\u001f\\u007f\\\\]/.test(text)",
+    "to": "\\u0000-\\u001e\\u007f\\\\]/.test(text)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "every control character, to the last one, hides nothing in a link"
+  },
+  {
+    "id": "N38",
+    "file": "lib/notify.ts",
+    "from": "\\u0000-\\u001f\\u007f\\\\]/.test(text)",
+    "to": "\\u0000-\\u001f\\\\]/.test(text)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the delete character is not allowed in a link"
+  },
+  {
+    "id": "N39",
+    "file": "lib/notify.ts",
+    "from": "\\u0000-\\u001f\\u007f\\\\]/.test(text)",
+    "to": "\\u0000-\\u001f\\u007f]/.test(text)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a backslash is not allowed in a link (some browsers read it as a slash)"
+  },
+  {
+    "id": "N40",
+    "file": "lib/notify.ts",
+    "from": "protocol === \"https:\" ? text : undefined",
+    "to": "protocol !== \"https:\" ? text : undefined",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "only a secure address is followed"
+  },
+  {
+    "id": "N41",
+    "file": "lib/notify.ts",
+    "from": "text.startsWith(\"//\") ? undefined : text",
+    "to": "text.startsWith(\"//\") ? text : text",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "an address that begins with two slashes names another host without saying so"
+  },
+  {
+    "id": "N42",
+    "file": "lib/notify.ts",
+    "from": "const up = size.height > below && above > below;",
+    "to": "const up = size.height > below && above >= below;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the list stays under the bell for a tie"
+  },
+  {
+    "id": "N43",
+    "file": "lib/notify.ts",
+    "from": "Math.max(0, view.height - 2 * MARGIN)",
+    "to": "Math.max(0, view.height)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the list is never taller than the window less its margins"
+  },
+  {
+    "id": "N44",
+    "file": "lib/notify.ts",
+    "from": "top: Math.min(Math.max(top, MARGIN), Math.max(MARGIN, view.height - MARGIN - tall)),",
+    "to": "top,",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the list stays inside the window even when the bell has scrolled off it"
+  },
+  {
+    "id": "N45",
+    "file": "lib/notify.ts",
+    "from": "left: Math.max(MARGIN, Math.min(",
+    "to": "left: Math.max(0, Math.min(",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the list is kept 8 px inside the window on the left"
+  },
+  {
+    "id": "N46",
+    "file": "lib/notify.ts",
+    "from": "Math.min(whole(moreUnread), n)",
+    "to": "whole(moreUnread)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "never more of the notes not shown are new than are not shown"
+  },
+  {
+    "id": "N47",
+    "file": "lib/notify.ts",
+    "from": "const inside = from >= 0 && from < count;",
+    "to": "const inside = from >= 0 && from <= count;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a place that is the number of things there are is outside the list"
+  },
+  {
+    "id": "N48",
+    "file": "lib/notify.ts",
+    "from": "Number.isFinite(index) ? Math.floor(index) : 0",
+    "to": "Math.floor(index)",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "an index that is not a number is the first place, never not a number"
+  },
+  {
+    "id": "N49",
+    "file": "lib/notify.ts",
+    "from": "return same >= 0 ? same : focusAfterRemoval(before.index, keys.length);",
+    "to": "return focusAfterRemoval(before.index, keys.length);",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the focus goes back to the same control when it is still there, wherever it moved to"
+  },
+  {
+    "id": "N50",
+    "file": "lib/notify.ts",
+    "from": "return since >= 0 && since < STRAY_MS &&",
+    "to": "return since < STRAY_MS &&",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a press before the one it follows (the clock went back) is not part of it"
+  },
+  {
+    "id": "N51",
+    "file": "lib/notify.ts",
+    "from": "if (before === null || now.detail < 1) return false;",
+    "to": "if (before === null || now.detail < 0) return false;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a key press is never held back as the second half of a double click"
+  },
+  {
+    "id": "N52",
+    "file": "lib/notify.ts",
+    "from": "Math.hypot(now.x - before.x, now.y - before.y) < STRAY_PX",
+    "to": "Math.hypot(now.x - before.x, now.y - before.y) <= STRAY_PX",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a press exactly a finger's width away is a press of its own"
+  },
+  {
+    "id": "N53",
+    "file": "lib/notify.ts",
+    "from": "export const STRAY_MS = 500;",
+    "to": "export const STRAY_MS = 800;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a second press this soon after the first is part of the first"
+  },
+  {
+    "id": "N54",
+    "file": "lib/notify.ts",
+    "from": "Number.isNaN(at) ? \"\" : new Date(at).toISOString()",
+    "to": "Number.isNaN(at) ? \"x\" : new Date(at).toISOString()",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "nothing is written for a time tag when the moment is not one"
+  },
+  {
+    "id": "N55",
+    "file": "lib/notify.ts",
+    "from": "typeof iso === \"string\" ? iso.trim() : \"\"",
+    "to": "typeof iso === \"string\" ? iso : \"\"",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a moment is read with white space round it trimmed"
+  },
+  {
+    "id": "N56",
+    "file": "lib/notify.ts",
+    "from": "const base = `${day.getUTCDate()} ${MONTH_SHORT[day.getUTCMonth()]}`",
+    "to": "const base = `${day.getUTCDate()} ${MONTH_SHORT[day.getMonth()]}`",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a date's month is the UTC month, never the machine's own"
+  },
+  {
+    "id": "N57",
+    "file": "lib/notify.ts",
+    "from": "${day.getUTCDate()} ${MONTH_SHORT[day.getUTCMonth()]} ${day.getUTCFullYear()}",
+    "to": "${day.getUTCDate()} ${MONTH_SHORT[day.getMonth()]} ${day.getUTCFullYear()}",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the whole moment's month is the UTC month"
+  },
+  {
+    "id": "N58",
+    "file": "lib/notify.ts",
+    "from": "if (age < -5 * MINUTE) return",
+    "to": "if (age <= -5 * MINUTE) return",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "exactly five minutes ahead is still just now"
+  },
+  {
+    "id": "N59",
+    "file": "lib/notify.ts",
+    "from": "(?::(\\d{2})(?:[.,](\\d{1,9}))?)?(?:([Zz])",
+    "to": "(?::(\\d{2})(?:[.,](\\d{1,9}))?)(?:([Zz])",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the seconds of a moment are optional"
+  },
+  {
+    "id": "N60",
+    "file": "lib/notify.ts",
+    "from": "(?::(\\d{2})(?:[.,](\\d{1,9}))?)?(?:([Zz])",
+    "to": "(?::(\\d{2}))?(?:([Zz])",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the fraction of a second is optional"
+  },
+  {
+    "id": "N61",
+    "file": "components/kit/notifications.tsx",
+    "from": "<div className=\"notify-head\">",
+    "to": "<div className=\"notify-head\" role=\"banner\">",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the list draws no banner of its own (a second banner for a screen reader)"
+  },
+  {
+    "id": "N62",
+    "file": "components/kit/notifications.tsx",
+    "from": "const badge = badgeText(unread);",
+    "to": "const badge = badgeText(shown.length);",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the badge is the number of new notes, not the number in the list"
+  },
+  {
+    "id": "N63",
+    "file": "components/kit/notifications.tsx",
+    "from": "aria-label={bellLabel(unread)}>",
+    "to": "aria-label={bellLabel(shown.length)}>",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the bell's name is the number of new notes"
+  },
+  {
+    "id": "N64",
+    "file": "components/kit/notifications.tsx",
+    "from": "<time dateTime={isoOf(note.at)}",
+    "to": "<time dateTime={note.at}",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a time tag carries a moment in the one form a time tag reads"
+  },
+  {
+    "id": "N65",
+    "file": "components/kit/notifications.tsx",
+    "from": "<strong className=\"notify-title\" dir=\"auto\"",
+    "to": "<strong className=\"notify-title\"",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a title takes its own direction"
+  },
+  {
+    "id": "N66",
+    "file": "components/kit/notifications.tsx",
+    "from": "onClickCapture={onPress}",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a press that is the second half of a double click is held before anything sees it"
+  },
+  {
+    "id": "N67",
+    "file": "components/kit/notifications.tsx",
+    "from": "panel.current.style.visibility = \"hidden\";",
+    "to": "panel.current.style.visibility = \"\";",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the list is hidden from the moment it opens until it is placed"
+  },
+  {
+    "id": "N68",
+    "file": "lib/notify.ts",
+    "from": "export const isNew = (note: { read?: unknown }): boolean => note.read !== true;",
+    "to": "export const isNew = (note: { read?: unknown }): boolean => !note.read;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a note is new unless its read is exactly true (a text 'false' or the number 1 is not read)"
+  },
+  {
+    "id": "N69",
+    "file": "lib/notify.ts",
+    "from": "isNew(note) ? sum + 1 : sum",
+    "to": "!note.read ? sum + 1 : sum",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the badge counts with the one rule for new"
+  },
+  {
+    "id": "N70",
+    "file": "lib/notify.ts",
+    "from": "unread: isNew(note) }))",
+    "to": "unread: !note.read }))",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the order of the list puts new first by the one rule for new"
+  },
+  {
+    "id": "N71",
+    "file": "lib/notify.ts",
+    "from": "const unread = all.filter(isNew).length;",
+    "to": "const unread = all.filter((note) => !note.read).length;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the count the list reports is by the one rule for new"
+  },
+  {
+    "id": "N72",
+    "file": "lib/notify.ts",
+    "from": "String(note.id) === String(id) && isNew(note) ? { ...note, read: true } : note",
+    "to": "String(note.id) === String(id) && !note.read ? { ...note, read: true } : note",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "Mark read reads a note by the one rule for new"
+  },
+  {
+    "id": "N73",
+    "file": "lib/notify.ts",
+    "from": "list.map((note) => (isNew(note) ? { ...note, read: true } : note))",
+    "to": "list.map((note) => (note.read ? note : { ...note, read: true }))",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "Mark all read reads every note that is new by the one rule, so the badge can always be cleared"
+  },
+  {
+    "id": "N74",
+    "file": "lib/notify.ts",
+    "from": "String(note.id) === String(id) &&",
+    "to": "note.id === id &&",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "Mark read reads the one note shown for the ids 1 and '1'"
+  },
+  {
+    "id": "N75",
+    "file": "lib/notify.ts",
+    "from": "const x = String(a.note.id);\n      const y = String(b.note.id);",
+    "to": "const x = a.note.id as string;\n      const y = b.note.id as string;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a tie in time goes by id as a text, whatever kind each id is"
+  },
+  {
+    "id": "N76",
+    "file": "lib/notify.ts",
+    "from": "count > Number.MAX_SAFE_INTEGER ? Number.POSITIVE_INFINITY",
+    "to": "count > Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a count past the largest exact whole number is many, never a number that is not the count"
+  },
+  {
+    "id": "N77",
+    "file": "lib/notify.ts",
+    "from": "count > Number.MAX_SAFE_INTEGER ?",
+    "to": "count >= Number.MAX_SAFE_INTEGER ?",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the largest exact whole number is still said exactly"
+  },
+  {
+    "id": "N78",
+    "file": "lib/notify.ts",
+    "from": "\"Jun\", \"Jul\"",
+    "to": "\"Jul\", \"Jun\"",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the month table: June and July in their places"
+  },
+  {
+    "id": "N79",
+    "file": "lib/notify.ts",
+    "from": "\"Mar\", \"Apr\", \"May\"",
+    "to": "\"Mar\", \"May\", \"Apr\"",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the month table: April and May in their places"
+  },
+  {
+    "id": "N80",
+    "file": "lib/notify.ts",
+    "from": "\"Aug\", \"Sep\", \"Oct\"",
+    "to": "\"Aug\", \"Oct\", \"Sep\"",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the month table: September and October in their places"
+  },
+  {
+    "id": "N81",
+    "file": "lib/notify.ts",
+    "from": "call: read ? null : hasOnFollow ? \"onFollow\" : \"onMarkRead\"",
+    "to": "call: read ? null : \"onMarkRead\"",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "following a link tells the app's own onFollow when it gave one"
+  },
+  {
+    "id": "N82",
+    "file": "lib/notify.ts",
+    "from": "call: read ? null : hasOnFollow ? \"onFollow\" : \"onMarkRead\"",
+    "to": "call: hasOnFollow ? \"onFollow\" : \"onMarkRead\"",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "following a link to a note that was read already tells no one"
+  },
+  {
+    "id": "N83",
+    "file": "lib/notify.ts",
+    "from": "\\u2060-\\u206f",
+    "to": "\\u2060",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the invisible operators and the inhibit and activate marks draw nothing"
+  },
+  {
+    "id": "N84",
+    "file": "lib/notify.ts",
+    "from": "\\u{e0020}-\\u{e007f}]/gu",
+    "to": "]/gu",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the tag characters (a hidden message) are taken out"
+  },
+  {
+    "id": "N85",
+    "file": "lib/notify.ts",
+    "from": "\\u061c",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the Arabic letter mark is taken out"
+  },
+  {
+    "id": "N86",
+    "file": "lib/notify.ts",
+    "from": "\\u034f",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the grapheme joiner is taken out"
+  },
+  {
+    "id": "N87",
+    "file": "lib/notify.ts",
+    "from": "\\ufff9-\\ufffb",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the annotation marks are taken out"
+  },
+  {
+    "id": "N88",
+    "file": "lib/notify.ts",
+    "from": "\\u{1d173}-\\u{1d17a}",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the musical formatting marks are taken out"
+  },
+  {
+    "id": "N89",
+    "file": "lib/notify.ts",
+    "from": "\\u180b-\\u180e",
+    "to": "\\u180e",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "the Mongolian free variation selectors are taken out"
+  },
+  {
+    "id": "N90",
+    "file": "lib/notify.ts",
+    "from": "return BLANK.test(plain) ? \"\" : plain;",
+    "to": "return plain;",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a text of only joiners, marks and selectors is empty"
+  },
+  {
+    "id": "N91",
+    "file": "lib/notify.ts",
+    "from": ".replace(/(^| )[\\u200c\\u200d\\ufe00-\\ufe0f]+/g, \"$1\")",
+    "to": ".replace(/(^| )[\\u200c\\u200d]+/g, \"$1\")",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a variation selector that follows nothing is dropped"
+  },
+  {
+    "id": "N92",
+    "file": "lib/notify.ts",
+    "from": ".replace(/(^| )[\\u200c\\u200d\\ufe00-\\ufe0f]+/g, \"$1\")",
+    "to": ".replace(/(^| )[\\ufe00-\\ufe0f]+/g, \"$1\")",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a joiner that follows nothing is dropped"
+  },
+  {
+    "id": "N93",
+    "file": "lib/notify.ts",
+    "from": ".replace(/[\\s\\u2800]+/g, \" \")",
+    "to": ".replace(/[\\s]+/g, \" \")",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a blank braille cell is a blank"
+  },
+  {
+    "id": "N94",
+    "file": "lib/notify.ts",
+    "from": "/(\\p{M}{8})\\p{M}+/gu",
+    "to": "/(\\p{M}{80})\\p{M}+/gu",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a stack of more than eight marks on one letter is cut to eight"
+  },
+  {
+    "id": "N95",
+    "file": "lib/notify.ts",
+    "from": "/(?:\\p{Regional_Indicator}{2}|[\\s\\S])(?:[\\p{M}",
+    "to": "/(?:[\\s\\S])(?:[\\p{M}",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a flag (two regional letters) is one letter"
+  },
+  {
+    "id": "N96",
+    "file": "lib/notify.ts",
+    "from": "|\\u200d(?:\\p{Regional_Indicator}{2}|[\\s\\S])){0,8}",
+    "to": "){0,8}",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a character tied on by a joiner (a family) is part of its letter"
+  },
+  {
+    "id": "N97",
+    "file": "lib/notify.ts",
+    "from": "\\u{1f3fb}-\\u{1f3ff}]",
+    "to": "\\u{1f3fb}]",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a skin tone is part of its letter"
+  },
+  {
+    "id": "N98",
+    "file": "lib/notify.ts",
+    "from": "[\\p{M}\\u{1f3fb}",
+    "to": "[\\u{1f3fb}",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a mark over a letter is part of its letter"
+  },
+  {
+    "id": "N99",
+    "file": "lib/notify.ts",
+    "from": "(?:[\\p{M}\\u{1f3fb}-\\u{1f3ff}]|\\u200d(?:\\p{Regional_Indicator}{2}|[\\s\\S])){0,8}",
+    "to": "(?:[\\p{M}\\u{1f3fb}-\\u{1f3ff}]|\\u200d(?:\\p{Regional_Indicator}{2}|[\\s\\S]))*",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a letter has at most eight marks or joined characters, so a stack is cut"
+  },
+  {
+    "id": "N100",
+    "file": "lib/notify.ts",
+    "from": "const letters = text.match(LETTER) ?? [];",
+    "to": "const letters = Array.from(text);",
+    "tests": [
+      "tests/notify.test.ts"
+    ],
+    "note": "a text is cut by letters as they are drawn, not by code points"
+  },
+  {
+    "id": "N101",
+    "file": "components/kit/notifications.tsx",
+    "from": "{unread > 0 && (\n              <button",
+    "to": "{unread >= 0 && (\n              <button",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "Mark all read only while something is new"
+  },
+  {
+    "id": "N102",
+    "file": "components/kit/notifications.tsx",
+    "from": "{fresh && (\n        <button type=\"button\" className=\"ghost notify-read\"",
+    "to": "{true && (\n        <button type=\"button\" className=\"ghost notify-read\"",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "Mark read only on a note that is new"
+  },
+  {
+    "id": "N103",
+    "file": "components/kit/notifications.tsx",
+    "from": "{fresh && (\n            <span className=\"notify-new\">",
+    "to": "{true && (\n            <span className=\"notify-new\">",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the New mark only on a note that is new"
+  },
+  {
+    "id": "N104",
+    "file": "components/kit/notifications.tsx",
+    "from": "data-read={fresh ? \"false\" : \"true\"}",
+    "to": "data-read={fresh ? \"true\" : \"false\"}",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "a note says whether it is read"
+  },
+  {
+    "id": "N105",
+    "file": "components/kit/notifications.tsx",
+    "from": "popover=\"auto\"",
+    "to": "popover=\"manual\"",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the platform closes the list on Escape and on a press outside"
+  },
+  {
+    "id": "N106",
+    "file": "components/kit/notifications.tsx",
+    "from": " aria-expanded={open}",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the bell says whether the list is open"
+  },
+  {
+    "id": "N107",
+    "file": "components/kit/notifications.tsx",
+    "from": " aria-controls={id}",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the bell names the list it controls"
+  },
+  {
+    "id": "N108",
+    "file": "components/kit/notifications.tsx",
+    "from": "role=\"dialog\"",
+    "to": "role=\"region\"",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the list is a dialog"
+  },
+  {
+    "id": "N109",
+    "file": "components/kit/notifications.tsx",
+    "from": "<span className=\"sr-only\" role=\"status\">",
+    "to": "<span className=\"sr-only\">",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the count is announced"
+  },
+  {
+    "id": "N110",
+    "file": "components/kit/notifications.tsx",
+    "from": "const toAll = safeHref(seeAllHref);",
+    "to": "const toAll = seeAllHref;",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "See all leads only to an address a note may have"
+  },
+  {
+    "id": "N111",
+    "file": "components/kit/notifications.tsx",
+    "from": "\n    else if (what.call === \"onMarkRead\") onMarkRead(note.id);",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "following a link reads the note when the app gave no onFollow"
+  },
+  {
+    "id": "N112",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (what.call === \"onFollow\") onFollow?.(note.id);",
+    "to": "if (what.call === \"onFollow\") onMarkRead(note.id);",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "following a link tells the app's own onFollow"
+  },
+  {
+    "id": "N113",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (what.close) hide();",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "following a link closes the list"
+  },
+  {
+    "id": "N114",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (before === null || (active !== null && active !== document.body)) return;",
+    "to": "if (before === null) return;",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the focus is rescued only when it has fallen to the page behind"
+  },
+  {
+    "id": "N115",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (before === null || (active !== null && active !== document.body)) return;",
+    "to": "if (before === null || active !== document.body) return;",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the focus is rescued also when nothing has it"
+  },
+  {
+    "id": "N116",
+    "file": "components/kit/notifications.tsx",
+    "from": "(to < 0 ? pop : pressed[to])?.focus();",
+    "to": "pressed[to]?.focus();",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "when nothing is left to press the list itself has the focus"
+  },
+  {
+    "id": "N117",
+    "file": "components/kit/notifications.tsx",
+    "from": "to !== trigger.current) hide();",
+    "to": "to !== trigger.current && false) hide();",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "a Tab out of the list closes it"
+  },
+  {
+    "id": "N118",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (to instanceof Node && !event.currentTarget.contains(to) &&",
+    "to": "if (!event.currentTarget.contains(to as Node) &&",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "a focus that goes to nothing or to what is not an element does not close the list"
+  },
+  {
+    "id": "N119",
+    "file": "components/kit/notifications.tsx",
+    "from": "      trigger.current?.focus();\n      return;",
+    "to": "      return;",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "Escape puts the focus back on the bell"
+  },
+  {
+    "id": "N120",
+    "file": "components/kit/notifications.tsx",
+    "from": "(panel.current?.querySelector<HTMLElement>('[data-nav=\"note\"]') ?? panel.current)?.focus();",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "opening puts the focus on the first note"
+  },
+  {
+    "id": "N121",
+    "file": "components/kit/notifications.tsx",
+    "from": "(panel.current?.querySelector<HTMLElement>('[data-nav=\"note\"]') ?? panel.current)?.focus();",
+    "to": "panel.current?.focus();",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "opening puts the focus on the first note, not on the list"
+  },
+  {
+    "id": "N122",
+    "file": "components/kit/notifications.tsx",
+    "from": "    memory.current = null;\n    lastPress.current = null;\n",
+    "to": "    memory.current = null;\n",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "opening and closing forget the last press"
+  },
+  {
+    "id": "N123",
+    "file": "components/kit/notifications.tsx",
+    "from": "    memory.current = remember(event.currentTarget);\n    onMarkRead(noteId);",
+    "to": "    onMarkRead(noteId);",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "Mark read remembers its button so the focus can follow it"
+  },
+  {
+    "id": "N124",
+    "file": "components/kit/notifications.tsx",
+    "from": "                  onMarkAllRead();\n",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "Mark all read tells the app"
+  },
+  {
+    "id": "N125",
+    "file": "components/kit/notifications.tsx",
+    "from": "                hide();\n                trigger.current?.focus();",
+    "to": "                hide();",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "Close puts the focus on the bell"
+  },
+  {
+    "id": "N126",
+    "file": "components/kit/notifications.tsx",
+    "from": "      event.preventDefault();\n      event.stopPropagation();\n      return;",
+    "to": "      event.preventDefault();\n      return;",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the second half of a double click goes no further"
+  },
+  {
+    "id": "N127",
+    "file": "components/kit/notifications.tsx",
+    "from": "      event.preventDefault();\n      event.stopPropagation();\n      return;",
+    "to": "      event.stopPropagation();\n      return;",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the second half of a double click does not follow its link"
+  },
+  {
+    "id": "N128",
+    "file": "components/kit/notifications.tsx",
+    "from": "    lastPress.current = press;\n",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "a press that is let through is remembered"
+  },
+  {
+    "id": "N129",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (event.key === \"Escape\") {",
+    "to": "if (event.key === \"Escape\" && false) {",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "Escape is told from the arrow keys"
+  },
+  {
+    "id": "N130",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (to === null) return;\n    event.preventDefault();",
+    "to": "if (to === null) return;",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the arrow keys do not scroll the list as well as move the focus"
+  },
+  {
+    "id": "N131",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (event.newState === \"open\" && panel.current) panel.current.style.visibility = \"hidden\";",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the list is hidden from the moment it opens until it is placed"
+  },
+  {
+    "id": "N132",
+    "file": "components/kit/notifications.tsx",
+    "from": "pop.style.left = `${at.left}px`;",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the list is placed by the bell"
+  },
+  {
+    "id": "N133",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (at.maxHeight !== null) pop.style.maxHeight = `${at.maxHeight}px`;",
+    "to": "",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "a list taller than the room is made as tall as the room"
+  },
+  {
+    "id": "N134",
+    "file": "components/kit/notifications.tsx",
+    "from": "if (now === undefined) setClock(new Date().toISOString());\n    place();",
+    "to": "place();",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the clock is read when the list opens"
+  },
+  {
+    "id": "N135",
+    "file": "components/kit/notifications.tsx",
+    "from": "    if (now === undefined) setClock(new Date().toISOString());\n  }, [now]);",
+    "to": "  }, [now]);",
+    "tests": [
+      "tests/notify.test.ts",
+      "tests/notify-wiring.test.ts"
+    ],
+    "note": "the bell reads the clock itself once the page is in the browser, when the app gave no time"
+  },
+  {
+    "id": "A1",
+    "file": "lib/accent.ts",
+    "from": "export const TEXT_MIN = 4.5;",
+    "to": "export const TEXT_MIN = 4.0;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the bar for text is 4.5:1"
+  },
+  {
+    "id": "A2",
+    "file": "lib/accent.ts",
+    "from": "export const SURFACE_MIN = 3;",
+    "to": "export const SURFACE_MIN = 2;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the bar for an outline is 3:1"
+  },
+  {
+    "id": "A3",
+    "file": "lib/accent.ts",
+    "from": "export const SOFT_ALPHA = 0.1;",
+    "to": "export const SOFT_ALPHA = 0.2;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tint is a tenth of the picked colour"
+  },
+  {
+    "id": "A4",
+    "file": "lib/accent.ts",
+    "from": "export const EDGE_SHARE = 0.58;",
+    "to": "export const EDGE_SHARE = 0.5;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the edge is the stylesheet's own 58% shade"
+  },
+  {
+    "id": "A5",
+    "file": "lib/accent.ts",
+    "from": "/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/",
+    "to": "/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "an eight-digit colour (with alpha) is refused"
+  },
+  {
+    "id": "A6",
+    "file": "lib/accent.ts",
+    "from": "/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(text)",
+    "to": "/#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(text)",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the whole text must be the colour, from its first character"
+  },
+  {
+    "id": "A7",
+    "file": "lib/accent.ts",
+    "from": "if (input.length > ACCENT_MAX_CHARS) return { ok: false, problem: \"format\" };",
+    "to": "",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "long text is refused before it is looked at"
+  },
+  {
+    "id": "A8",
+    "file": "lib/accent.ts",
+    "from": "const digits = (m[1] as string).toLowerCase();",
+    "to": "const digits = (m[1] as string);",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a colour is written in lower case"
+  },
+  {
+    "id": "A9",
+    "file": "lib/accent.ts",
+    "from": "digits.length === 3 ? [...digits].map((c) => c + c).join(\"\")",
+    "to": "digits.length === 3 ? [...digits].map((c) => c).join(\"\")",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "three digits are doubled into six"
+  },
+  {
+    "id": "A10",
+    "file": "lib/accent.ts",
+    "from": "if (text.length === 0) return { ok: false, problem: \"empty\" };",
+    "to": "if (text.length === 0) return { ok: false, problem: \"format\" };",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "nothing typed is empty (the look stays), not a wrong colour"
+  },
+  {
+    "id": "A11",
+    "file": "lib/accent.ts",
+    "from": "(Math.floor(ratio * 100) / 100)",
+    "to": "(Math.round(ratio * 100) / 100)",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a ratio shown to people is cut, never rounded up"
+  },
+  {
+    "id": "A12",
+    "file": "lib/accent.ts",
+    "from": "(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)",
+    "to": "(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.04)",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the contrast formula adds 0.05 to both luminances"
+  },
+  {
+    "id": "A13",
+    "file": "lib/accent.ts",
+    "from": "return 0.2126 * r + 0.7152 * g + 0.0722 * b;",
+    "to": "return 0.2126 * r + 0.7152 * g + 0.0822 * b;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the weight of blue in relative luminance"
+  },
+  {
+    "id": "A14",
+    "file": "lib/accent.ts",
+    "from": "return v <= 0.03928 ? v / 12.92 :",
+    "to": "return v <= 0.03928 ? v / 12 :",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the dark, linear part of the luminance curve"
+  },
+  {
+    "id": "A15",
+    "file": "lib/accent.ts",
+    "from": "(b[i] as number) + ((t[i] as number) - (b[i] as number)) * share",
+    "to": "(b[i] as number) + ((t[i] as number) - (b[i] as number)) * (1 - share)",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a mix takes `share` of the top colour"
+  },
+  {
+    "id": "A16",
+    "file": "lib/accent.ts",
+    "from": "paper: { light: { bg: \"#f7f3ec\"",
+    "to": "paper: { light: { bg: \"#f7f3ed\"",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the table of looks equals the stylesheet"
+  },
+  {
+    "id": "A17",
+    "file": "lib/accent.ts",
+    "from": "gloss: 0.84 }",
+    "to": "gloss: 1 }",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the gloss of a look is the stylesheet's"
+  },
+  {
+    "id": "A18",
+    "file": "lib/accent.ts",
+    "from": "mixHex(colours.accent, WHITE, (table[look] as LookTable[ThemeId]).gloss)",
+    "to": "mixHex(colours.accent, WHITE, 1)",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "button words are read at the lit top of the face too"
+  },
+  {
+    "id": "A19",
+    "file": "lib/accent.ts",
+    "from": "lowest(\"tint-link\", () => contrastRatio(colours.accent, colours.soft));",
+    "to": "lowest(\"tint-link\", () => 21);",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the accent has to read on its own tint"
+  },
+  {
+    "id": "A20",
+    "file": "lib/accent.ts",
+    "from": "contrastRatio((table[look] as LookTable[ThemeId])[side].text, soft) >= TEXT_MIN",
+    "to": "contrastRatio((table[look] as LookTable[ThemeId])[side].text, soft) >= 0",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tint is thinned until the looks' text reads on it"
+  },
+  {
+    "id": "A21",
+    "file": "lib/accent.ts",
+    "from": "contrastRatio(WHITE, face) >= contrastRatio(INK, face)",
+    "to": "contrastRatio(WHITE, face) <= contrastRatio(INK, face)",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the words on a button are set in whichever of white and ink reads better"
+  },
+  {
+    "id": "A22",
+    "file": "lib/accent.ts",
+    "from": "const darkerIsNearer = l - (start - d) / TONE_STEPS <= (start + d) / TONE_STEPS - l;",
+    "to": "const darkerIsNearer = l - (start - d) / TONE_STEPS >= (start + d) / TONE_STEPS - l;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the nearer of two tones is tried first"
+  },
+  {
+    "id": "A23",
+    "file": "lib/accent.ts",
+    "from": "accent = worst(BLACK) >= worst(WHITE) ? BLACK : WHITE;",
+    "to": "accent = worst(BLACK) <= worst(WHITE) ? BLACK : WHITE;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the fallback is the one of black and white that measures better"
+  },
+  {
+    "id": "A24",
+    "file": "lib/accent.ts",
+    "from": "const edge = mixHex(accent, BLACK, EDGE_SHARE);",
+    "to": "const edge = mixHex(accent, WHITE, EDGE_SHARE);",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the edge is a darker shade, never a lighter one"
+  },
+  {
+    "id": "A25",
+    "file": "lib/accent.ts",
+    "from": "light-dark(${light.roles[id].value}, ${dark.roles[id].value})",
+    "to": "light-dark(${dark.roles[id].value}, ${light.roles[id].value})",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "light comes first in light-dark()"
+  },
+  {
+    "id": "A26",
+    "file": "lib/accent.ts",
+    "from": "if (!parsed.ok) return {};",
+    "to": "if (!parsed.ok) return { \"--color-accent\": String(hex) };",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "what is not a colour gives no property, and no typed text reaches a style"
+  },
+  {
+    "id": "A27",
+    "file": "lib/accent.ts",
+    "from": "choice.kind === \"empty\" ? null : undefined",
+    "to": "choice.kind === \"empty\" ? null : null",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "something that is not a colour hands nothing to the app"
+  },
+  {
+    "id": "A28",
+    "file": "lib/accent.ts",
+    "from": "? choice.hex : lastGood;",
+    "to": "? choice.hex : DEFAULT_PICK;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the chooser keeps the last good colour while the text is not one"
+  },
+  {
+    "id": "A29",
+    "file": "lib/accent.ts",
+    "from": "const accentChanged = accent !== picked;",
+    "to": "const accentChanged = false;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a replaced accent says it was replaced"
+  },
+  {
+    "id": "A30",
+    "file": "lib/accent.ts",
+    "from": "before: ratioLabel(first.ratio),",
+    "to": "before: ratioLabel(first.ratio + 1),",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the sentence says what the picked colour really measured"
+  },
+  {
+    "id": "A31",
+    "file": "lib/accent.ts",
+    "from": "relativeLuminance(role.value) < relativeLuminance(roles.picked) ? words.deeper : words.lighter",
+    "to": "relativeLuminance(role.value) < relativeLuminance(roles.picked) ? words.lighter : words.deeper",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the sentence says which way the tone moved"
+  },
+  {
+    "id": "A32",
+    "file": "lib/accent.ts",
+    "from": "ring: SURFACE_MIN, button: TEXT_MIN",
+    "to": "ring: TEXT_MIN, button: TEXT_MIN",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "an outline's bar is 3, not 4.5"
+  },
+  {
+    "id": "A33",
+    "file": "lib/accent.ts",
+    "from": "if (looks.length === 0) throw new RangeError(\"no look to measure against\");",
+    "to": "",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a measurement against no look is refused"
+  },
+  {
+    "id": "A34",
+    "file": "lib/accent.ts",
+    "from": "const text = input.trim();",
+    "to": "const text = input;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "spaces round a pasted colour are forgiven"
+  },
+  {
+    "id": "A35",
+    "file": "lib/accent.ts",
+    "from": "if (typeof input !== \"string\") return { ok: false, problem: \"empty\" };",
+    "to": "if (typeof input !== \"string\") return { ok: false, problem: \"format\" };",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a value that is not text is empty (the look stays), not a wrong colour"
+  },
+  {
+    "id": "A36",
+    "file": "lib/accent.ts",
+    "from": "/^#[0-9a-f]{6}$/.test(value)",
+    "to": "/^#[0-9a-fA-F]{6}$/.test(value)",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the one form a style may carry is lower case"
+  },
+  {
+    "id": "A37",
+    "file": "lib/accent.ts",
+    "from": "let soft = mixHex(picked, first.surface, alpha);",
+    "to": "let soft = mixHex(picked, first.bg, alpha);",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tint is laid over the panel, not the page"
+  },
+  {
+    "id": "A38",
+    "file": "lib/accent.ts",
+    "from": "if (worst === null || ratio < worst.ratio) worst = { ratio, look };",
+    "to": "if (worst === null || ratio > worst.ratio) worst = { ratio, look };",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "each pair is held at its WORST look"
+  },
+  {
+    "id": "A39",
+    "file": "lib/accent.ts",
+    "from": "b.ratio / b.min < a.ratio / a.min ? b : a",
+    "to": "b.ratio < a.ratio ? b : a",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tightest check is the one nearest its own bar"
+  },
+  {
+    "id": "A40",
+    "file": "lib/accent.ts",
+    "from": "const applied = accentRoles(hex, side, ALL_LOOKS, table);",
+    "to": "const applied = accentRoles(hex, side, [look], table);",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a look is measured with the colours the page applies for all looks"
+  },
+  {
+    "id": "A41",
+    "file": "lib/brand.ts",
+    "from": "return parsed.ok ? parsed.hex : null;",
+    "to": "return typeof value === \"string\" ? value : null;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "BRAND takes only a validated colour from deployment.json"
+  },
+  {
+    "id": "A42",
+    "file": "components/kit/brand-accent.tsx",
+    "from": "style={{ display: \"contents\", accentColor: \"var(--color-accent)\", ...style }",
+    "to": "style={{ display: \"block\", accentColor: \"var(--color-accent)\", ...style }",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the wrapper takes no box"
+  },
+  {
+    "id": "A43",
+    "file": "components/kit/brand-accent.tsx",
+    "from": "if (Object.keys(style).length === 0) return <>{children}</>;",
+    "to": "if (false) return <>{children}</>;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "no colour means no wrapper and no style"
+  },
+  {
+    "id": "A44",
+    "file": "components/kit/brand-accent.tsx",
+    "from": "const style: CSSProperties = { ...(side ? { colorScheme: side } : {}), ...accentStyle(accent) };",
+    "to": "const style: CSSProperties = { ...accentStyle(accent) };",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a preview in one mode forces that mode"
+  },
+  {
+    "id": "A45",
+    "file": "components/kit/accent-picker.tsx",
+    "from": "aria-invalid={choice.kind === \"wrong\" ? true : undefined}",
+    "to": "aria-invalid={undefined}",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a box with something that is not a colour is marked invalid"
+  },
+  {
+    "id": "A46",
+    "file": "lib/accent.ts",
+    "from": "const whole = made.kind === \"ok\" && next.trim().length === 7;",
+    "to": "const whole = made.kind === \"ok\";",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a half-typed colour (#2a6 on the way to #2a6b9c) is handed to the app"
+  },
+  {
+    "id": "A47",
+    "file": "lib/accent.ts",
+    "from": "const lastGood = made.kind === \"ok\" ? made.hex : state.lastGood;",
+    "to": "const lastGood = made.kind === \"ok\" ? made.hex : DEFAULT_PICK;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the chooser forgets the last colour that was one"
+  },
+  {
+    "id": "A48",
+    "file": "lib/accent.ts",
+    "from": "made.kind === \"empty\" ? null : undefined };",
+    "to": "null };",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a typo hands the app null and wipes its colour"
+  },
+  {
+    "id": "A49",
+    "file": "lib/accent.ts",
+    "from": "accentToHandOver(accentFromText(state.text));",
+    "to": "undefined;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "leaving the box never hands over a finished three-digit colour"
+  },
+  {
+    "id": "A50",
+    "file": "lib/accent.ts",
+    "from": "/^#[0-9a-fA-F]{0,5}$/.test(text.trim())",
+    "to": "/^#[0-9a-fA-F]{0,3}$/.test(text.trim())",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "#2a6b and #2a6b9 are called wrong while typing"
+  },
+  {
+    "id": "A51",
+    "file": "lib/accent.ts",
+    "from": "return isBeginning(text) ? { kind: \"typing\" }",
+    "to": "return false ? { kind: \"typing\" }",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a colour half typed is called an error"
+  },
+  {
+    "id": "A52",
+    "file": "components/kit/accent-picker.tsx",
+    "from": "onBlur={() => onDone?.()}",
+    "to": "onFocus={() => onDone?.()}",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "leaving the box does not hand over a finished colour"
+  },
+  {
+    "id": "A53",
+    "file": "components/kit/accent-picker.tsx",
+    "from": "if (step.handed !== undefined) onChange?.(step.handed);",
+    "to": "onChange?.(step.handed ?? null);",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the picker wipes the app's colour on a typo"
+  },
+  {
+    "id": "A54",
+    "file": "components/kit/accent-picker.tsx",
+    "from": "if (handed !== undefined) onChange?.(handed);",
+    "to": "onChange?.(handed ?? null);",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "leaving the box with a typo wipes the app's colour"
+  },
+  {
+    "id": "A55",
+    "file": "lib/accent.ts",
+    "from": "max === g ? (b - r) / d + 2",
+    "to": "max === g ? (r - b) / d + 2",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the hue of a green is wrong, so a business's green is replaced by another hue"
+  },
+  {
+    "id": "A56",
+    "file": "lib/accent.ts",
+    "from": "if (i < 0 || i > TONE_STEPS) return null;",
+    "to": "if (i < 0 || i >= TONE_STEPS) return null;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tone search cannot reach the top of the lightness range"
+  },
+  {
+    "id": "A57",
+    "file": "lib/accent.ts",
+    "from": "for (let d = 0; d <= TONE_STEPS; d++) {",
+    "to": "for (let d = 0; d < TONE_STEPS; d++) {",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tone search stops one step short of the far end"
+  },
+  {
+    "id": "A58",
+    "file": "lib/accent.ts",
+    "from": "Math.round((alpha - 0.02) * 100) / 100",
+    "to": "Math.round((alpha - 0.05) * 100) / 100",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tint thins in steps of five hundredths, not two"
+  },
+  {
+    "id": "A59",
+    "file": "lib/accent.ts",
+    "from": "while (alpha > 0 && !textOnSoft(soft))",
+    "to": "while (alpha > 0.02 && !textOnSoft(soft))",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tint stops thinning before nothing"
+  },
+  {
+    "id": "A60",
+    "file": "lib/accent.ts",
+    "from": "if (LUMINANCES.size >= LUMINANCES_MAX) LUMINANCES.clear();",
+    "to": "",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the luminance memory grows without bound"
+  },
+  {
+    "id": "A61",
+    "file": "lib/accent.ts",
+    "from": "{ accent: picked, text: betterText(picked), soft }, side, looks, table);\n\n",
+    "to": "{ accent: picked, text: WHITE, soft }, side, looks, table);\n\n",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the picked colour's button words are always judged in white"
+  },
+  {
+    "id": "A62",
+    "file": "lib/accent.ts",
+    "from": "after: ratioLabel(roles.measured[first.id].ratio)",
+    "to": "after: ratioLabel(Math.min(...Object.values(roles.measured).map((p) => p.ratio)))",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the sentence quotes the lowest of some other pair as what the named pair measures"
+  },
+  {
+    "id": "A63",
+    "file": "lib/accent.ts",
+    "from": "const percent = Math.round(roles.softShare * 100);",
+    "to": "const percent = Math.round(roles.softShare * 10);",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tint sentence prints the wrong percent"
+  },
+  {
+    "id": "A64",
+    "file": "lib/accent.ts",
+    "from": "look: lookName(roles.looks[0] as ThemeId) };",
+    "to": "look: \"the\" };",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the tint sentence does not name the panel it was mixed into"
+  },
+  {
+    "id": "A65",
+    "file": "lib/accent.ts",
+    "from": "if (!isAccentHex(hex)) throw new RangeError(\"not a #rrggbb colour\");",
+    "to": "",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a three-digit or misspelt colour reads as NaN and passes every filter"
+  },
+  {
+    "id": "A66",
+    "file": "lib/accent.ts",
+    "from": "if (!Number.isFinite(share) || share < 0 || share > 1) throw new RangeError(\"a share is a number from 0 to 1\");",
+    "to": "",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "mixHex with a NaN share returns #NaNNaNNaN"
+  },
+  {
+    "id": "A67",
+    "file": "lib/accent.ts",
+    "from": "if (!Number.isFinite(ratio) || ratio < 1) throw",
+    "to": "if (!Number.isFinite(ratio) || ratio < 0) throw",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a ratio under 1 is printed as a ratio"
+  },
+  {
+    "id": "A68",
+    "file": "lib/accent.ts",
+    "from": "if (side !== \"light\" && side !== \"dark\") throw new RangeError(\"a mode is light or dark\");",
+    "to": "",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "an unknown mode is a TypeError, not the documented RangeError"
+  },
+  {
+    "id": "A69",
+    "file": "lib/accent.ts",
+    "from": "if (looks.some((look) => table[look] === undefined)) throw new RangeError(\"a look the table does not know\");",
+    "to": "",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "an unknown look is a TypeError, not the documented RangeError"
+  },
+  {
+    "id": "A70",
+    "file": "lib/accent.ts",
+    "from": "Object.prototype.hasOwnProperty.call(values, key)",
+    "to": "key in values",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a hole named constructor prints function source on the page"
+  },
+  {
+    "id": "A71",
+    "file": "lib/accent.ts",
+    "from": "export const ACCENT_MAX_CHARS = 64;",
+    "to": "export const ACCENT_MAX_CHARS = 16;",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "a padded colour of 17 characters is refused though the box takes 64"
+  },
+  {
+    "id": "A72",
+    "file": "lib/accent.ts",
+    "from": "ROLE_PAIRS[id].length === 0 ? \"none\"",
+    "to": "false ? \"none\"",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the edge, which has no check, wears a Passes mark"
+  },
+  {
+    "id": "A73",
+    "file": "components/kit/brand-accent.tsx",
+    "from": "accentColor: \"var(--color-accent)\", ",
+    "to": "",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "native controls inside the wrapper keep the look's colour"
+  },
+  {
+    "id": "A74",
+    "file": "lib/accent.ts",
+    "from": "title: \"Try a colour\",",
+    "to": "title: \"Your colour\",",
+    "tests": [
+      "tests/accent.test.ts"
+    ],
+    "note": "the picker's heading repeats the page's"
+  }
+]

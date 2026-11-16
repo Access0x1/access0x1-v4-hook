@@ -1,0 +1,16 @@
+# The schema lib/graph.ts reads: one Payment for each PaymentReceived log of the router. A transaction can emit more than one, so the id is the
+# transaction hash and the log index together. Amounts are in the token's smallest unit; gross = fee + net always (an index row that does not add
+# up is refused by the page).
+
+type Payment @entity(immutable: true) {
+  id: ID!
+  merchantId: BigInt!
+  buyer: Bytes!
+  token: Bytes!
+  gross: BigInt!
+  fee: BigInt!
+  net: BigInt!
+  transactionHash: Bytes!
+  blockNumber: BigInt!
+  blockTimestamp: BigInt!
+}

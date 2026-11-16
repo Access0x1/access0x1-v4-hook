@@ -1,0 +1,4 @@
+{
+  "status": "draft",
+  "comment": "This copy is not a release. `npm run pin` writes the tree hash and the file list here at the freeze; until then `npm run verify` says draft."
+}

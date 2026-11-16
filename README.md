@@ -469,3 +469,9 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 **Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. A clean clone was installed with `install-deps.sh`, built and tested (192 passed, one commit before the 193rd test). The CI workflow itself has not run on GitHub. No fork test against real Chainlink feeds, no deployment.
 
 Readings taken where the written plan was silent are in [`FIXES.md`](FIXES.md), one dated line each.
+
+## Borrowed code
+
+| What | Where | Licence | Pinned |
+|---|---|---|---|
+| GitHat's `immutable` template (the kit's pages, parts, calls table, record check and tree hash) | `app/`, every file outside `app/extend/` and `app/deployment.json`, byte for byte | MIT (`app/LICENSE`) | fleet commit `ce454aa080a66854f3cc34c9db20b546d2f54e39`, tree hash `151dabf91a2145783fecb5bb9a4f7079e883c2e1be7a1b0f515ef89fbc17d0d7` (268 files, `node app/scripts/verify.mjs`); the template is an unreleased draft, so no release is pinned yet |

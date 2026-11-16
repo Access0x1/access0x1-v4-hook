@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "comment": "The record of the Access0x1 kit this template calls, read from the chain on the date and block below. The pages check it live (lib/record.ts) and show a notice for any difference. Test network only: a mainnet entry is added only after a person reads it from the chain and a review signs it.",
+  "readAt": { "date": "2026-11-13", "chainId": 84532, "block": 58267155 },
+  "chains": {
+    "84532": {
+      "chainId": 84532,
+      "name": "Base Sepolia",
+      "testnet": true,
+      "rpc": "https://sepolia.base.org",
+      "explorer": "https://sepolia.basescan.org",
+      "router": {
+        "address": "0xe92244e3368561faf21648146511DeDE3a475EB5",
+        "proxyCodeHash": "0x46a010df31eb642b47284650e80051e8f6239a0c995003d230b437810bc4b9b4",
+        "implementation": "0x3336ec82d865e8bd1f9054856ac22b45a71207db",
+        "implementationCodeHash": "0xc294039a843b7dbb5a4a535f2a357434abbb2ea3c00270589cc91ea9164005b1",
+        "owner": "0xF025EC0bB828dbFD896c22142a323dD8606F9A91",
+        "ownerIsContract": true
+      },
+      "lanes": {
+        "address": "0x49bb2c3d3aAE0ad260F3Ce76FA78e0323Aae2510",
+        "proxyCodeHash": "0x46a010df31eb642b47284650e80051e8f6239a0c995003d230b437810bc4b9b4",
+        "implementation": "0x6312b40510c0718d2e7b8a9a6490b4fc6a4dfe9f",
+        "implementationCodeHash": "0x01d8502562ca9e28d0fe561f43df0f6b720d1d7545ade576c497711e9919b2dc"
+      },
+      "usdc": {
+        "address": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "decimals": 6,
+        "codeHash": "0xedc5281a85c0efecd49999a1ef668390c59b88702f2d4a07029d7f5d63059d6c"
+      }
+    }
+  },
+  "uniswap": {
+    "comment": "The Uniswap contracts this template reads (it sends nothing to any of them), recorded from Uniswap's own deployment record and then read from each chain: the code hash of every contract, its owner where there is one, and the pointers between them. Test networks only, like the router: a mainnet entry waits for a person to read it from the chain and for a review to sign it. The pages check the Base Sepolia entry live (lib/record.ts); the Sepolia entry is checked by the permissioned-pool reader (lib/venue.ts) before it trusts a pool.",
+    "source": "github.com/Uniswap/contracts, deployments/json/<chainId>.json, key `latest`, read 2026-11-15; every address was then read from its chain with eth_getCode and the hash below is keccak256 of that code",
+    "readAt": {
+      "date": "2026-11-15"
+    },
+    "chains": {
+      "84532": {
+        "chainId": 84532,
+        "name": "Base Sepolia",
+        "testnet": true,
+        "block": 59212560,
+        "poolManager": {
+          "address": "0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408",
+          "codeHash": "0x03c45db6d09b14da7c1f7239a5a49697f976d395277e6d2acb6fbed3f9e0249f",
+          "owner": "0x5b73C5498c1E3b4dbA84de0F1833c4a029d90519"
+        },
+        "v4Quoter": {
+          "address": "0x5e6B8B8AFA7e5CEF6C09dd2A67aBA9FB12C75623",
+          "codeHash": "0x146bee3fc52c77af0dea3bb02e5d733841cd7e682e359c9b08b6ab2b36797c7f"
+        }
+      },
+      "11155111": {
+        "chainId": 11155111,
+        "name": "Sepolia",
+        "testnet": true,
+        "block": 12141778,
+        "poolManager": {
+          "address": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
+          "codeHash": "0x09930125a49f5b95caf8052991cc14d1240dca8b43f42b899115b86867e4bce1",
+          "owner": "0x5b73C5498c1E3b4dbA84de0F1833c4a029d90519"
+        },
+        "stateView": {
+          "address": "0xE1Dd9c3fA50EDB962E442f60DfBc432e24537E4C",
+          "codeHash": "0xaaed3db8eb8ebde8014ce4c8a3938496687f4c6374e17a7d735288f6c65ceb9e"
+        },
+        "v4Quoter": {
+          "address": "0x68aFa8b853cAa7a2D40B0F6AEE5C4DbC147C8244",
+          "codeHash": "0x698eeec378aa59d0631fbe4ab7668bd74dbed160f1c370e6b2d976011a2f8fae"
+        },
+        "universalRouter": {
+          "address": "0x5093f1CDED83d99FfEd6602dA6260672ae16787c",
+          "codeHash": "0xffe40bb47b827576beafb158bdd08b15a0d3e305025d063bcde791064ffb7d63"
+        },
+        "permissionsAdapterFactory": {
+          "address": "0xE6B0d96919334C33d06266d1420F97f6f434fA2B",
+          "codeHash": "0x7575a119898cfe9a2163a9b4c467e6d6b5e3cc3af6f9e021a6961ab97b44f102"
+        },
+        "permissionedHooks": {
+          "address": "0x51247E2291d290d17C08813A175AC86465EdE8c0",
+          "codeHash": "0xd349895123430f8cbda561f502830de91c16118ad5a348079e66efc1376ef75c"
+        },
+        "permissionedPositionManager": {
+          "address": "0x864C37908Aa5e10b100CaCEe1c62E3954d76f5E1",
+          "codeHash": "0xbcec913a23cbaac5be2903556ce75db395c3238502c9283196e0a33cdf56f82b"
+        }
+      }
+    }
+  }
+}

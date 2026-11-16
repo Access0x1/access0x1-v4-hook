@@ -1,0 +1,2 @@
+# Files are hashed as bytes (lib/tree-hash.mjs). Never let git change line endings, or the hash would differ per machine.
+* -text

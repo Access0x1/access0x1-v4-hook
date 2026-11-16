@@ -1,0 +1,30 @@
+# Test on every push. This runs on your repository's GitHub Actions minutes; GitHat runs no build and holds no secret of yours.
+# It does not deploy: where you host is your choice (any Node host runs `npm run build && npm start`).
+#
+# `npm run verify` fails if a file of the template was changed after the release was pinned. Your own files belong in extend/
+# and deployment.json, which the hash leaves out. While this copy is still a draft (no pinned release) verify exits 3, which
+# is allowed here; remove the "|| [ $? -eq 3 ]" once a release is pinned.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run claim:build -- --check
+      - run: npm run verify || [ $? -eq 3 ]
+      - run: npm run build
