@@ -1,0 +1,32 @@
+# Security
+
+In-house only: no outside audit has looked at this code. Nothing is deployed. Report a problem privately to the repository's owner before saying it in public.
+
+## The auditor's seven questions (Trail of Bits, "Building secure Uniswap v4 hooks")
+
+| Question | Answer | Where |
+|---|---|---|
+| 1. Can a callback be called directly? | No. Every callback and `unlockCallback` accept only the PoolManager (`onlyPoolManager`). Every verb checks who may act: the curator for `open`, the holder for `exit` and transfers, the curator's signature for `steer`, the order's or wait's owner for `cancel`, `take`, `takeBack`. | `src/Mandate.sol`; `test_beforeInitialize_calledByAStranger_reverts`, `test_unlockCallback_byAStranger_reverts`, `test/Mandate.transfer.t.sol` |
+| 2. Can logic run through a pool the hook did not make? | No. `beforeInitialize` always reverts, so a pool exists on this hook only if `open` started it, at Chainlink's price. Every verb re-derives the pool id from the key and refuses an unknown one (`UnknownPool`). | `Opening.open`; `test_initialize_straightOnThePoolManager_reverts`, `test_join_aPoolThatWasNeverOpened_reverts` |
+| 3. Does the accounting match the balances? | Money is in labelled buckets: the range, idle claims (per pool, in the book), limit-order buckets, waiting swaps, and the curator's unreleased fee shares. The books never claim more than the hook holds; a gift is nobody's. Shares round against whoever acts. | invariants in `test/Mandate.invariant.t.sol`; the round-trip and split-exit fuzz tests in `test/Mandate.exit.t.sol` |
+| 4. Is each piece of logic in the right callback? | Before the swap: the re-centre, the fee, the match against waiting swaps (they need the state before it). After the swap: limit orders the price crossed (they need the result). Fees are collected on every join, exit, settle and move. | `Swapping.beforeSwap`, `Swapping.afterSwap`, `Range.collect` |
+| 5. Do the address bits match the code? | The mask is `0x28C8`; the constructor refuses any other address; the return-delta bit is set and is used by waiting swaps only. No remove-liquidity bit. | `test/Mandate.address.t.sol` (each of the 14 bits flipped once); `script/Deploy.s.sol` checks the bits again |
+| 6. Can a hook failure block a pool action? | A swap: no. The re-centre, the match and the order fills each run in a try and log the reason. An exit: no. It needs no price, and SETTLE UP inside it runs in a try. What needs a price fails closed: `open`, `join`, `settle`, range moves. | `test_rule_withAStalePrice...`, `test_exit_whenSettleUpItselfReverts_works_andSaysSo`, `test_exit_withADeadOrGasBurningSource_works`, invariant `everyHolderCanLeave_withAnyPrice` |
+| 7. Can state change in the middle of a callback sequence? | One action of the hook at a time (a transient lock on every verb); the value view refuses during an action; the only state carried from `beforeSwap` to `afterSwap` is the tick before the swap, transient and keyed by the pool. | `guarded` in `src/Mandate.sol`; `test/Mandate.guard.t.sol` |
+
+## Who controls what
+
+| Who | Can | Cannot |
+|---|---|---|
+| Nobody | | pause, upgrade, change a pool's settings, stop an exit |
+| A pool's curator | open the pool, sign ranges inside the pool's bounds, earn the capped, vested fee | touch shares, exits, swaps, the bounds, the fee cap, the price source |
+| The price source's owner | add a coin's Chainlink feed, after a public wait | change or remove a feed, move money, touch a pool |
+| Anyone | join, swap, settle, send a signed range, place orders, park, poke a relay | |
+
+## Tokens
+
+Supported: plain ERC-20s. Refused: a token that keeps a fee on transfer (`ShortPayment`, `ShortArrival`). Not supported: rebasing tokens, and native ETH pools (`NativeNotSupported`). A token that calls back meets the lock. A token that can freeze the hook's or the PoolManager's address can freeze that leg of an exit: a stated limit.
+
+## Known limits and open findings
+
+See `FIXES.md` for every dated reading and review finding. Open today: the parts added after the 175-test core have focused tests only, apart from the sabotage mutations listed in `script/sabotage.sh`; the CCIP interfaces and the CRE forwarder's metadata layout are not checked against Chainlink's packages; dust waits can delay a waiting-swap queue; a limit-order bucket's swap fees go to whoever cancels first; no fork test against real feeds, forwarders or routers.
