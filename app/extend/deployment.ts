@@ -1,0 +1,69 @@
+// THE MANDATE RECORD these pages read: deployment.json, key "mandate". Nothing is deployed yet, so the record says deployed false and every
+// address is null; a page then shows the not-deployed state and sample numbers marked Sample. A page claims a live number only after a read
+// of the chain ran (extend/lens.ts), never because the record says deployed.
+
+import { getAddress, isAddress, type Address, type Hex } from "viem";
+import raw from "../deployment.json";
+
+export type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
+export type PoolEntry = { id: Hex; label: string; key: Omit<PoolKey, "hooks"> };
+export type MandateRecord = {
+  chainId: number;
+  chainName: string;
+  deployed: boolean;
+  poolManager: Address | null;
+  hook: Address | null;
+  lens: Address | null;
+  priceSource: Address | null;
+  mask: string;
+  pools: PoolEntry[];
+};
+
+const addressOrNull = (value: unknown, name: string): Address | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || !isAddress(value)) throw new Error(`deployment.json mandate.${name} is not an address`);
+  return getAddress(value);
+};
+
+/** Reads and checks the record. A wrong shape is an error, never a guess. */
+export function parseRecord(value: unknown): MandateRecord {
+  const m = (value as { mandate?: Record<string, unknown> })?.mandate;
+  if (!m) throw new Error("deployment.json has no mandate record");
+  if (m.chainId !== 1301) throw new Error("these pages are built for Unichain Sepolia (chain 1301) only");
+  const pools = Array.isArray(m.pools) ? m.pools : [];
+  const rec: MandateRecord = {
+    chainId: 1301,
+    chainName: String(m.chainName ?? "Unichain Sepolia"),
+    deployed: m.deployed === true,
+    poolManager: addressOrNull(m.poolManager, "poolManager"),
+    hook: addressOrNull(m.hook, "hook"),
+    lens: addressOrNull(m.lens, "lens"),
+    priceSource: addressOrNull(m.priceSource, "priceSource"),
+    mask: String(m.mask ?? "0x28C8"),
+    pools: pools.map((p, i) => {
+      const e = p as { id?: unknown; label?: unknown; key?: Record<string, unknown> };
+      if (typeof e.id !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(e.id) || !e.key) throw new Error(`deployment.json mandate.pools[${i}] needs an id and a key`);
+      return {
+        id: e.id as Hex,
+        label: String(e.label ?? `Pool ${i + 1}`),
+        key: {
+          currency0: addressOrNull(e.key.currency0, `pools[${i}].key.currency0`) as Address,
+          currency1: addressOrNull(e.key.currency1, `pools[${i}].key.currency1`) as Address,
+          fee: Number(e.key.fee),
+          tickSpacing: Number(e.key.tickSpacing),
+        },
+      };
+    }),
+  };
+  return rec;
+}
+
+export const mandate = parseRecord(raw);
+
+/** True only when the record names everything a read needs. Even then a page says "live" only after its read returned. */
+export const readable = (rec: MandateRecord): boolean => rec.deployed && rec.hook !== null && rec.poolManager !== null;
+
+export const fullKey = (rec: MandateRecord, key: Omit<PoolKey, "hooks">): PoolKey => {
+  if (!rec.hook) throw new Error("The hook is not deployed yet: there is no pool key to use.");
+  return { ...key, hooks: rec.hook };
+};

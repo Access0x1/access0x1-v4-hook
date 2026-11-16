@@ -1,0 +1,42 @@
+{
+  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json, or for approve one of the pool's two tokens with the hook as the spender and the exact amount shown. No call carries native value. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. extend/tests/calls.test.ts checks every selector against the ABI from `forge inspect Mandate abi`.",
+  "calls": [
+    {
+      "name": "exit",
+      "signature": "exit((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)",
+      "selector": "0xb59b7063",
+      "target": "hook",
+      "page": "exit",
+      "needsPrice": false,
+      "words": "LEAVE: burn your shares and get your slice of both tokens. No gate, no fee, no price needed."
+    },
+    {
+      "name": "join",
+      "signature": "join((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)",
+      "selector": "0x4d44b187",
+      "target": "hook",
+      "page": "money",
+      "needsPrice": true,
+      "words": "JOIN: pay at most the two amounts shown for the shares asked; the hook takes what the shares cost."
+    },
+    {
+      "name": "steer",
+      "signature": "steer((address,address,uint24,int24,address),int24,int24,uint256,bytes)",
+      "selector": "0x877cd465",
+      "target": "hook",
+      "page": "curators",
+      "needsPrice": true,
+      "words": "STEER: send a range the curator signed. Anyone may send it; it is used once."
+    },
+    {
+      "name": "approve",
+      "signature": "approve(address,uint256)",
+      "selector": "0x095ea7b3",
+      "target": "token0 or token1 of the pool",
+      "spender": "hook",
+      "page": "money",
+      "needsPrice": false,
+      "words": "Let the hook take exactly the amount shown of one token, for a JOIN. Never an unlimited amount."
+    }
+  ]
+}

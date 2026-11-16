@@ -1,0 +1,14 @@
+/* OUR LOOK: tokens only. It reuses the template's looks (app/globals.css, six themes, light and dark, every pair measured by the template's
+   contrast test) and adds the few names the range band and the fee panel draw with, each one pointing at a template colour. No colour value
+   is written here, so nothing in this file can break the template's measured contrast. extend/tests/theme.test.ts keeps it that way. */
+
+:root {
+  --band-outer: var(--color-accent-soft);
+  --band-centre: var(--color-line);
+  --band-range: var(--color-accent);
+  --band-ref: var(--color-ok);
+  --band-pool: var(--color-warn);
+  --band-text: var(--color-text);
+  --band-axis: var(--color-muted);
+  --shell: 64rem;
+}

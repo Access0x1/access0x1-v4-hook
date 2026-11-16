@@ -1,0 +1,149 @@
+// OUR READ INTERFACE: every number our pages show comes through here, through ONE viem client, and comes back as a Reading: the value,
+// its unit, the call it came from and the block it was read at. A page shows all four. There is no lens contract (the hook has none: see
+// docs/INTEGRATING.md, "Not built"), so this file reads the hook's own views, the PoolManager's storage (extsload, as v4's StateLibrary does)
+// and the pool's price source. extend/tests/gates.test.ts fails the build if any other file of ours makes a client or calls the network.
+//
+// The network: Unichain Sepolia (chain 1301) from viem's own chain list. MANDATE_RPC_URL (set at build time) overrides the address, for a
+// local fork. Every read of one page is pinned to one block number, so the numbers on a page belong together.
+
+import { createPublicClient, encodeAbiParameters, http, keccak256, parseAbi, type Address, type Hex } from "viem";
+import { unichainSepolia } from "viem/chains";
+import { ERC20_ABI, MANDATE_ABI } from "./calls";
+import type { PoolKey } from "./deployment";
+import type { Permissions } from "./record";
+
+export type Reading<T> = { value: T; unit: string; call: string; block: bigint };
+
+export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getBlock" | "getBlockNumber" | "simulateContract">;
+
+let client: Reader | null = null;
+/** The one client. Made once, on first use. */
+export function lensClient(): Reader {
+  client ??= createPublicClient({ chain: unichainSepolia, transport: http(process.env.MANDATE_RPC_URL || undefined, { timeout: 4000, retryCount: 1 }) }) as unknown as Reader;
+  return client;
+}
+
+const POOL_MANAGER_ABI = parseAbi(["function extsload(bytes32 slot) view returns (bytes32)"]);
+const SOURCE_ABI = parseAbi(["function price(address currency0, address currency1) view returns (uint160 sqrtPriceX96, uint256 updatedAt)"]);
+
+export type Settings = {
+  curator: Address;
+  feeCapBps: number;
+  vestPeriod: number;
+  maxAge: number;
+  source: Address;
+  widthMin: number;
+  widthMax: number;
+  offsetMax: number;
+  capacity: bigint;
+  feeBase: number;
+  feeCap: number;
+  gapSlope: number;
+  moveSlope: number;
+};
+export type Marks = { hwm: bigint; clawBase: bigint; clawTop: bigint; unvested: bigint; vestLast: bigint; vestEnd: bigint };
+export type Book = {
+  lower: number;
+  upper: number;
+  lookedBlock: bigint;
+  movedBlock: bigint;
+  nonce: bigint;
+  lastRefTick: number;
+  moveTicks: number;
+  idle0: bigint;
+  idle1: bigint;
+  hold0: bigint;
+  hold1: bigint;
+  marks: Marks;
+};
+export type Slot0 = { sqrtPriceX96: bigint; tick: number; protocolFee: number; lpFee: number };
+export type RefPrice = { sqrtPriceX96: bigint; updatedAt: bigint };
+
+const at = <T>(value: T, unit: string, call: string, block: bigint): Reading<T> => ({ value, unit, call, block });
+
+/** The block every read of a page is pinned to, and its time. */
+export async function head(c: Reader = lensClient()): Promise<Reading<{ number: bigint; timestamp: bigint }>> {
+  const b = await c.getBlock({ blockTag: "latest" });
+  return at({ number: b.number as bigint, timestamp: b.timestamp }, "block number, unix seconds", "eth_getBlockByNumber(latest)", b.number as bigint);
+}
+
+export async function settingsOf(hook: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<Reading<Settings>> {
+  const v = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "settingsOf", args: [poolId], blockNumber: block })) as Settings;
+  return at(v, "ticks, pips, seconds, basis points", "Mandate.settingsOf(bytes32)", block);
+}
+
+export async function bookOf(hook: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<Reading<Book>> {
+  const v = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "bookOf", args: [poolId], blockNumber: block })) as Book;
+  return at(v, "ticks, blocks, token units", "Mandate.bookOf(bytes32)", block);
+}
+
+export async function sharesOf(hook: Address, holder: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<Reading<bigint>> {
+  const v = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "balanceOf", args: [holder, BigInt(poolId)], blockNumber: block })) as bigint;
+  return at(v, "shares", "Mandate.balanceOf(address,uint256)", block);
+}
+
+export async function supplyOf(hook: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<Reading<bigint>> {
+  const v = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "totalSupply", args: [BigInt(poolId)], blockNumber: block })) as bigint;
+  return at(v, "shares", "Mandate.totalSupply(uint256)", block);
+}
+
+export async function permissionsOf(hook: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<Permissions>> {
+  const v = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "getHookPermissions", blockNumber: block })) as Permissions;
+  return at(v, "14 callback flags", "Mandate.getHookPermissions()", block);
+}
+
+/** v4 StateLibrary: pools[poolId] lives at keccak256(poolId, 6); its first word is slot0. */
+export const slot0SlotOf = (poolId: Hex): Hex => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [poolId, 6n]));
+
+export function decodeSlot0(word: Hex): Slot0 {
+  const d = BigInt(word);
+  const tick24 = Number((d >> 160n) & 0xffffffn);
+  return {
+    sqrtPriceX96: d & ((1n << 160n) - 1n),
+    tick: tick24 >= 0x800000 ? tick24 - 0x1000000 : tick24,
+    protocolFee: Number((d >> 184n) & 0xffffffn),
+    lpFee: Number((d >> 208n) & 0xffffffn),
+  };
+}
+
+export async function slot0Of(poolManager: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<Reading<Slot0>> {
+  const word = (await c.readContract({ address: poolManager, abi: POOL_MANAGER_ABI, functionName: "extsload", args: [slot0SlotOf(poolId)], blockNumber: block })) as Hex;
+  return at(decodeSlot0(word), "Q64.96 square-root price, tick, pips", "PoolManager.extsload(pools[id].slot0)", block);
+}
+
+/** The price the hook trusts: the pool's own source (named in its settings), the same call the hook makes. */
+export async function referencePrice(source: Address, key: PoolKey, block: bigint, c: Reader = lensClient()): Promise<Reading<RefPrice>> {
+  const [sqrtPriceX96, updatedAt] = (await c.readContract({ address: source, abi: SOURCE_ABI, functionName: "price", args: [key.currency0, key.currency1], blockNumber: block })) as [bigint, bigint];
+  return at({ sqrtPriceX96, updatedAt }, "Q64.96 square-root price, unix seconds", "source.price(currency0,currency1)", block);
+}
+
+export async function tokenOf(token: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<{ symbol: string; decimals: number }>> {
+  const [symbol, decimals] = await Promise.all([
+    c.readContract({ address: token, abi: ERC20_ABI, functionName: "symbol", blockNumber: block }) as Promise<string>,
+    c.readContract({ address: token, abi: ERC20_ABI, functionName: "decimals", blockNumber: block }) as Promise<number>,
+  ]);
+  return at({ symbol, decimals: Number(decimals) }, "symbol, decimals", "ERC20.symbol(), ERC20.decimals()", block);
+}
+
+export async function allowanceOf(token: Address, owner: Address, spender: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<bigint>> {
+  const v = (await c.readContract({ address: token, abi: ERC20_ABI, functionName: "allowance", args: [owner, spender], blockNumber: block })) as bigint;
+  return at(v, "token units", "ERC20.allowance(owner,hook)", block);
+}
+
+/**
+ * What an exit would pay, exactly: the hook's own exit run as a read (eth_call) from the holder's account at this block. It needs no price,
+ * like the exit itself. The page uses these two numbers as the minimums of the real exit, so the exit pays them or reverts with Slippage.
+ */
+export async function previewExit(
+  hook: Address,
+  key: PoolKey,
+  holder: Address,
+  shares: bigint,
+  deadline: bigint,
+  block: bigint,
+  c: Reader = lensClient(),
+): Promise<Reading<{ out0: bigint; out1: bigint }>> {
+  const r = await c.simulateContract({ address: hook, abi: MANDATE_ABI, functionName: "exit", args: [key, shares, 0n, 0n, holder, deadline], account: holder, blockNumber: block });
+  const [out0, out1] = r.result as [bigint, bigint];
+  return at({ out0, out1 }, "token units (smallest)", "Mandate.exit(...) as eth_call from the holder", block);
+}
