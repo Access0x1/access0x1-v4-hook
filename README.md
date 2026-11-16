@@ -2,7 +2,7 @@
 
 ![Mandate: a range that follows Chainlink's price inside fixed bounds](docs/hero.svg)
 
-Hookathon project HK-UHI11-1185. One Uniswap v4 hook for curated pools, written fresh from the start of the Hookathon, from the pseudocode in [`pseudocode/`](pseudocode/).
+Hookathon project HK-UHI11-1185. One Uniswap v4 hook for curated pools, written fresh from the start of the Hookathon, from a written pseudocode plan, which is kept in the author's course notes and not in this repository.
 
 A curator opens a pool and steers its range. Providers put money in and hold shares. Chainlink is the only price the hook trusts. The hook has no owner, no pause and no upgrade, and nothing can stop a provider from leaving.
 
@@ -707,4 +707,4 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 
 **Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. A clean clone was installed with `install-deps.sh`, built and tested (192 passed, one commit before the 193rd test). The CI workflow itself has not run on GitHub. No fork test against real Chainlink feeds, no deployment.
 
-Readings taken where the pseudocode was silent are in [`FIXES.md`](FIXES.md), one dated line each.
+Readings taken where the written plan was silent are in [`FIXES.md`](FIXES.md), one dated line each.

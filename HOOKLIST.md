@@ -1,6 +1,6 @@
 # Listing Mandate with Uniswap
 
-Nothing here has been filed, and nothing is deployed: there is no address yet. Both filings are the owner's, made after a deployment whose source is verified. Every statement below is about the code at this commit.
+Nothing here has been filed, and nothing is deployed: there is no address yet. Both filings are made by the deployer, made after a deployment whose source is verified. Every statement below is about the code at this commit.
 
 1. **The hooklist** (github.com/Uniswap/hooklist, "Submit a Hook" issue). Only the chain and the hook address are required; the review reads the flag bits from the address and the verified source.
 2. **Uniswap's routing allowlist** (the form linked from the hooklist's README). Mandate's address has the `beforeSwapReturnDelta` bit, and Uniswap's routing sends swaps to a returns-delta hook only after it is allowlisted. Being on the hooklist does not allowlist a hook.
