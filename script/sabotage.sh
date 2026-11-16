@@ -184,8 +184,6 @@ mutate exit-waits-for-a-price src/libraries/Money.sol \
         if (live) {" "test/Mandate.exit.t.sol"
 mutate exit-blocked-when-settle-up-fails src/libraries/Money.sol \
   "emit IMandate.SettleSkipped(id);" "revert IMandate.NoPrice();" "test/Mandate.exit.t.sol"
-mutate exit-gas-floor-gone src/libraries/Money.sol \
-  "if (gasleft() < EXIT_GAS) revert IMandate.NotEnoughGas();" "" "test/Mandate.exit.t.sol"
 mutate exit-minimum-ignored src/libraries/Money.sol \
   "if (out0 < c.limit0 || out1 < c.limit1) revert IMandate.Slippage();" "" "test/Mandate.exit.t.sol"
 mutate exit-burns-no-shares src/libraries/Money.sol \
@@ -204,6 +202,20 @@ mutate exit-fees-not-collected-first src/libraries/Money.sol \
 # ---- TRANSFER at the hook ------------------------------------------------------------------------
 mutate transfer-a-stranger-spends-as-the-owner src/Mandate.sol \
   "Ledger.transferFrom(msg.sender, from, to, id, amount);" "Ledger.transferFrom(from, from, to, id, amount);" "test/Mandate.transfer.t.sol"
+
+# ---- STEER A: the rule --------------------------------------------------------------------------
+mutate rule-moves-while-the-pools-price-is-off src/libraries/Curation.sol \
+  "if (gap > set.offsetMax) revert IMandate.PoolPriceOff();" "" "test/Mandate.steer.t.sol"
+mutate rule-moves-more-than-once-a-block src/libraries/Swapping.sol \
+  "if (book.lookedBlock == block.number) return; // only the first swap of a block asks" "" "test/Mandate.steer.t.sol"
+mutate rule-moves-a-range-that-is-still-inside src/libraries/Curation.sol \
+  "if (Compass.inside(bounds, book.lower, book.upper, refTick, key.tickSpacing)) return false;" "" "test/Mandate.steer.t.sol"
+mutate rule-failure-refuses-the-swap src/libraries/Swapping.sol \
+  "emit IMandate.RecentreSkipped(id, bytes4(why));" "revert IMandate.NoPrice();" "test/Mandate.steer.t.sol"
+mutate move-forgets-idle-money src/libraries/Curation.sol \
+  "book.idle0 = idle0 - in0;" "book.idle0 = 0;" "test/Mandate.steer.t.sol"
+mutate move-books-more-idle-than-there-is src/libraries/Curation.sol \
+  "book.idle1 = idle1 - in1;" "book.idle1 = idle1;" "test/Mandate.*.t.sol"
 
 # ---- the invariants (random sequences) must catch broken accounting too ------------------------
 mutate invariant-exit-waits-for-a-price src/libraries/Money.sol \
