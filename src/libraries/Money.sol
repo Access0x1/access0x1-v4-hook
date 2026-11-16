@@ -54,6 +54,10 @@ library Money {
     /// @notice The hook's unlock callback: everything that moves money happens in here.
     function onUnlock(IPoolManager manager, bytes calldata data) external returns (bytes memory) {
         (uint8 action, bytes memory args) = abi.decode(data, (uint8, bytes));
+        if (action == Curation.SETTLE) {
+            Curation.onUnlock(manager, args);
+            return "";
+        }
         if (action != JOIN) revert IMandate.BadAction();
         Call memory c = abi.decode(args, (Call));
         (uint256 amount0, uint256 amount1) = _join(manager, c);
