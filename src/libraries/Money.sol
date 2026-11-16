@@ -24,13 +24,18 @@ library Money {
     using PoolIdLibrary for PoolKey;
 
     uint8 internal constant JOIN = 1;
+    uint8 internal constant EXIT = 2;
+
+    /// @notice The gas an exit must still have before it reads the price and tries SETTLE UP. With less the
+    ///         call reverts (the caller's own choice of gas), so SETTLE UP cannot be skipped on purpose.
+    uint256 internal constant EXIT_GAS = 500_000;
 
     struct Call {
         PoolKey key;
-        address actor; // who pays
-        address to; // who gets the shares
+        address actor; // who pays (JOIN) or whose shares are burned (exit)
+        address to; // who gets the shares (JOIN) or the tokens (exit)
         uint256 shares;
-        uint256 limit0; // the most to pay
+        uint256 limit0; // the most to pay (JOIN) or the least to get (exit)
         uint256 limit1;
     }
 
@@ -61,7 +66,12 @@ library Money {
         uint256 min1,
         address to,
         uint256 deadline
-    ) external returns (uint256 out0, uint256 out1) {}
+    ) external returns (uint256 out0, uint256 out1) {
+        if (block.timestamp > deadline) revert IMandate.Expired();
+        bytes memory answer =
+            manager.unlock(abi.encode(EXIT, abi.encode(Call(key, msg.sender, to, shares, min0, min1))));
+        return abi.decode(answer, (uint256, uint256));
+    }
 
     /// @notice The hook's unlock callback: everything that moves money happens in here.
     function onUnlock(IPoolManager manager, bytes calldata data) external returns (bytes memory) {
@@ -70,9 +80,9 @@ library Money {
             Curation.onUnlock(manager, args);
             return "";
         }
-        if (action != JOIN) revert IMandate.BadAction();
+        if (action != JOIN && action != EXIT) revert IMandate.BadAction();
         Call memory c = abi.decode(args, (Call));
-        (uint256 amount0, uint256 amount1) = _join(manager, c);
+        (uint256 amount0, uint256 amount1) = action == JOIN ? _join(manager, c) : _exit(manager, c);
         return abi.encode(amount0, amount1);
     }
 
@@ -147,5 +157,62 @@ library Money {
         manager.sync(currency);
         SafeERC20.safeTransferFrom(IERC20(Currency.unwrap(currency)), payer, address(manager), amount);
         if (manager.settle() != amount) revert IMandate.ShortPayment();
+    }
+
+    // ---- EXIT ----
+
+    function _exit(IPoolManager manager, Call memory c) private returns (uint256 out0, uint256 out1) {
+        PoolId id = c.key.toId();
+        Store.Layout storage s = Store.store();
+        Store.Settings storage set = s.settings[id];
+        if (set.curator == address(0)) revert IMandate.UnknownPool();
+        if (c.shares == 0) revert IMandate.NothingPaid();
+        if (gasleft() < EXIT_GAS) revert IMandate.NotEnoughGas();
+
+        Store.Book storage book = s.book[id];
+        // fees are collected even when Chainlink's price is stale
+        Range.collect(manager, c.key, id, book);
+        // leaving never waits for a price, and nothing inside SETTLE UP can stop it
+        (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
+        uint256 before;
+        if (live) {
+            try Curation.settle(manager, id, sqrtRefX96) returns (uint256 ratio) {
+                before = ratio;
+            } catch {
+                emit IMandate.SettleSkipped(id);
+            }
+        }
+
+        uint256 shareId = uint256(PoolId.unwrap(id));
+        uint256 supply = s.totalSupply[shareId];
+        Ledger.burn(c.actor, c.actor, shareId, c.shares);
+        (out0, out1) = _pay(manager, c, id, book, supply);
+        if (out0 < c.limit0 || out1 < c.limit1) revert IMandate.Slippage();
+        if (before != 0) {
+            try Curation.carry(manager, id, sqrtRefX96, before) {} catch {}
+        }
+        emit IMandate.Exited(id, c.actor, c.to, c.shares, out0, out1);
+    }
+
+    /// @dev Pays the slice of the range and of idle, each rounded down, straight to the receiver.
+    function _pay(IPoolManager manager, Call memory c, PoolId id, Store.Book storage book, uint256 supply)
+        private
+        returns (uint256 out0, uint256 out1)
+    {
+        uint256 lessLiquidity = PoolMath.payoutOf(Range.liquidity(manager, id, book), c.shares, supply);
+        uint256 idle0 = PoolMath.payoutOf(book.idle0, c.shares, supply);
+        uint256 idle1 = PoolMath.payoutOf(book.idle1, c.shares, supply);
+        (out0, out1) = Range.remove(manager, c.key, id, book, lessLiquidity);
+        Range.unpark(manager, c.key.currency0, idle0);
+        Range.unpark(manager, c.key.currency1, idle1);
+        book.idle0 -= idle0;
+        book.idle1 -= idle1;
+        out0 += idle0;
+        out1 += idle1;
+        // the hold basket shrinks with the shares
+        book.hold0 = FullMath.mulDiv(book.hold0, supply - c.shares, supply);
+        book.hold1 = FullMath.mulDiv(book.hold1, supply - c.shares, supply);
+        if (out0 != 0) manager.take(c.key.currency0, c.to, out0);
+        if (out1 != 0) manager.take(c.key.currency1, c.to, out1);
     }
 }
