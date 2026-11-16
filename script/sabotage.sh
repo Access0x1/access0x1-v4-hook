@@ -82,5 +82,17 @@ mutate feebook-vest-before-clawback src/libraries/FeeBook.sol \
   "released = vest(m, time);
         burned = clawback(m, ratio);" "test/FeeBook.t.sol"
 
+# ---- Compass: the range stays inside the bounds ------------------------------------------------
+mutate compass-squeeze-forgets-the-offset src/libraries/Compass.sol \
+  "if (mid > highest) mid = highest;" "// gone" "test/Compass.t.sol"
+mutate compass-squeeze-forgets-the-widest src/libraries/Compass.sol \
+  "if (width > b.widthMax) width = b.widthMax;" "// gone" "test/Compass.t.sol"
+mutate compass-inside-ignores-the-offset src/libraries/Compass.sol \
+  "return offset <= b.offsetMax;" "return true;" "test/Compass.t.sol"
+mutate compass-rounds-towards-zero src/libraries/Compass.sol \
+  "if (tick % spacing < 0) q -= 1;" "// gone" "test/Compass.t.sol"
+mutate compass-offset-may-reach-the-edge src/libraries/Compass.sol \
+  "2 * b.offsetMax >= b.widthMin" "2 * b.offsetMax > b.widthMin" "test/Compass.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
