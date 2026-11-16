@@ -69,6 +69,39 @@ contract MandateSteerRuleTest is Fixture {
         assertEq(token0.balanceOf(address(hook)), 0);
     }
 
+    /// A move changes where the money works, not what the shares are worth: the ratio does not fall
+    /// (it rises by the fees the move collected, and by no more than those). Both directions.
+    function test_rule_aMoveDoesNotChangeWhatTheSharesAreWorth() public {
+        int24[2] memory ticks = [int24(300), int24(-300)];
+        for (uint256 i; i < 2; ++i) {
+            uint256 snap = vm.snapshotState();
+            _marketMovesTo(ticks[i]);
+            uint256 before = _ratio();
+            _swap(swapper, true, 1e12);
+            (int24 lower,) = _range();
+            assertEq(lower, ticks[i] - 600);
+            uint256 afterMove = _ratio();
+            assertGe(afterMove + 1e9, before); // a billionth of rounding
+            assertLe(afterMove, before + before / 100);
+            vm.revertToState(snap);
+        }
+    }
+
+    /// Only the FIRST swap of a block asks the rule. A later swap of the same block never moves the range.
+    function test_rule_onlyTheFirstSwapOfABlockAsks() public {
+        vm.roll(block.number + 1);
+        _swap(swapper, true, 1e12); // first swap: Chainlink has not moved, nothing to do
+        _chainlinkAt(300);
+        _arbitrage(swapper); // the market follows inside the same block
+        _swap(swapper, true, 1e12);
+        (int24 lower,) = _range();
+        assertEq(lower, -600);
+        vm.roll(block.number + 1);
+        _swap(swapper, true, 1e12);
+        (lower,) = _range();
+        assertEq(lower, -300);
+    }
+
     function test_rule_aRangeStillInsideTheBounds_isLeftAlone() public {
         _marketMovesTo(120); // exactly the offset limit: still inside
         _swap(swapper, true, 1e12);

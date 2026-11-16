@@ -40,6 +40,7 @@ contract Handler is Test {
     uint256 public failedExits;
     uint256 public swaps;
     uint256 public settles;
+    uint256 public moves;
     uint256 public settlesWithUnreleasedFee;
 
     struct World {
@@ -102,9 +103,9 @@ contract Handler is Test {
     function swap(bool zeroForOne, uint256 amountIn) external {
         if (StateLibrary.getLiquidity(manager, id) == 0) return;
         // stay inside the hook's range: with one range in the pool a larger swap only runs the price to v4's edge
-        (, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+        (, int24 spot,,) = StateLibrary.getSlot0(manager, id);
         Store.Book memory b = hook.bookOf(id);
-        if (zeroForOne ? tick <= b.lower : tick >= b.upper) return;
+        if (zeroForOne ? spot <= b.lower : spot >= b.upper) return;
         amountIn = bound(amountIn, 1e9, 1e20);
         uint160 limit = TickMath.getSqrtPriceAtTick(zeroForOne ? b.lower : b.upper);
         vm.prank(swapper);
@@ -158,6 +159,24 @@ contract Handler is Test {
         vm.warp(block.timestamp + bound(wait, 1, 3 days));
         uint256 sqrtP = uint256(PRICE_ONE) * bound(priceSeed, 980, 1020) / 1000;
         source.set(uint160(sqrtP), block.timestamp);
+    }
+
+    /// The market trades the pool's own price to Chainlink's, and a new block starts: the next swap may
+    /// then re-centre the range by the rule.
+    function arbitrageAndNextBlock() external {
+        vm.roll(block.number + 1);
+        if (StateLibrary.getLiquidity(manager, id) == 0) return;
+        (uint160 spot,,,) = StateLibrary.getSlot0(manager, id);
+        uint160 target = source.sqrtPriceX96();
+        if (spot == target) return;
+        vm.prank(swapper);
+        try router.swap(
+            key, SwapParams(target < spot, -1e30, target), PoolSwapTest.TestSettings(false, false), ""
+        ) {
+            ++swaps;
+        } catch {}
+        Store.Book memory b = hook.bookOf(id);
+        if (b.movedBlock == block.number) ++moves;
     }
 
     /// Time passes and Chainlink stays silent: the price goes stale.
@@ -267,6 +286,7 @@ contract MandateInvariantTest is Fixture {
         console2.log("exits", handler.exits());
         console2.log("swaps", handler.swaps());
         console2.log("settles", handler.settles());
+        console2.log("moves of the range seen", handler.moves());
         console2.log("settles that left an unreleased fee", handler.settlesWithUnreleasedFee());
     }
 }
