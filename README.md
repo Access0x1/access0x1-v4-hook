@@ -151,3 +151,41 @@ sequenceDiagram
 | `ratioOf`, `settingsOf`, `bookOf`, `balanceOf`, `totalSupply`, `allowance`, `isOperator` | anyone, read only | `ratioOf` refuses while an action of the hook is running | |
 
 There is no admin function. A pool's settings cannot be changed by anyone after `open`.
+
+## What happens inside each hook function
+
+Read from the code in `src/Mandate.sol` and `src/libraries/`. The mask `0x28C8` has four callbacks and one return-delta bit. Every callback accepts only the PoolManager (`onlyPoolManager`, from v4-periphery's `BaseHook`); anyone else gets `NotPoolManager`. v4 does not call a hook's callbacks for actions the hook itself starts (`Hooks.noSelfCall`), so the hook's own `initialize` and `modifyLiquidity` calls never come back into these functions.
+
+### How a call reaches the hook: verbs and callbacks
+
+```mermaid
+flowchart LR
+    subgraph VERBS["normal calls to the hook (guarded: one action at a time)"]
+        V1["open"] --> L1["Opening.open"]
+        V2["join"] --> L2["Money.join"]
+        V3["exit"] --> L3["Money.exit"]
+        V4["settle"] --> L4["Curation.settleUp"]
+        V5["transfer, transferFrom,<br/>approve, setOperator"] --> L5["Ledger"]
+        V6["steer by signature, switch<br/><i>not built</i>"]
+    end
+    L1 -- "initialize" --> PM["PoolManager"]
+    L2 -- "unlock" --> PM
+    L3 -- "unlock" --> PM
+    L4 -- "unlock" --> PM
+    PM -- "unlockCallback" --> U["Mandate.unlockCallback<br/>Money.onUnlock<br/>action 1 JOIN, 2 exit, 3 SETTLE UP"]
+    subgraph CALLBACKS["hook callbacks (PoolManager only)"]
+        C1["beforeInitialize"]
+        C2["beforeAddLiquidity"]
+        C3["beforeSwap"]
+        C4["afterSwap"]
+    end
+    R["any router or contract"] -- "initialize, modifyLiquidity, swap" --> PM
+    PM --> C1
+    PM --> C2
+    PM --> C3
+    PM --> C4
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class V6 todo
+```
+
+Every library function runs by DELEGATECALL, so it reads and writes the hook's own storage (one ERC-7201 slot, `Store`).
