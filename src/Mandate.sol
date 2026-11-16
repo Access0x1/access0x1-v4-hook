@@ -14,6 +14,8 @@ import {IMandate} from "./interfaces/IMandate.sol";
 import {ISources} from "./interfaces/IReferencePrice.sol";
 import {Store} from "./libraries/Store.sol";
 import {Opening} from "./libraries/Opening.sol";
+import {Money} from "./libraries/Money.sol";
+import {Ledger} from "./libraries/Ledger.sol";
 
 /// @title Mandate
 /// @notice One Uniswap v4 hook for curated pools. The hook is thin: it answers the PoolManager's
@@ -57,7 +59,60 @@ contract Mandate is BaseHook, IMandate {
         return Opening.open(poolManager, sources, key, settings, width);
     }
 
+    /// @notice JOIN: pay for `shares` of a pool; at most `max0` and `max1` are taken from the caller.
+    /// @param to the account that will hold the shares
+    function join(PoolKey calldata key, uint256 shares, uint256 max0, uint256 max1, address to, uint256 deadline)
+        external
+        guarded
+        returns (uint256 paid0, uint256 paid1)
+    {
+        return Money.join(poolManager, key, shares, max0, max1, to, deadline);
+    }
+
+    /// @notice The PoolManager's one door: every money move of a verb happens inside this callback.
+    function unlockCallback(bytes calldata data) external onlyPoolManager returns (bytes memory) {
+        return Money.onUnlock(poolManager, data);
+    }
+
+    // ---- TRANSFER: the share ledger (ERC-6909 shapes; a pool's share id is its pool id) ----
+
+    function transfer(address to, uint256 id, uint256 amount) external guarded returns (bool) {
+        Ledger.transfer(msg.sender, to, id, amount);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 id, uint256 amount) external guarded returns (bool) {
+        Ledger.transferFrom(msg.sender, from, to, id, amount);
+        return true;
+    }
+
+    function approve(address spender, uint256 id, uint256 amount) external guarded returns (bool) {
+        Ledger.approve(msg.sender, spender, id, amount);
+        return true;
+    }
+
+    function setOperator(address operator, bool approved) external guarded returns (bool) {
+        Ledger.setOperator(msg.sender, operator, approved);
+        return true;
+    }
+
     // ---- views ----
+
+    function balanceOf(address owner, uint256 id) external view returns (uint256) {
+        return Store.store().balanceOf[owner][id];
+    }
+
+    function totalSupply(uint256 id) external view returns (uint256) {
+        return Store.store().totalSupply[id];
+    }
+
+    function allowance(address owner, address spender, uint256 id) external view returns (uint256) {
+        return Store.store().allowance[owner][spender][id];
+    }
+
+    function isOperator(address owner, address operator) external view returns (bool) {
+        return Store.store().isOperator[owner][operator];
+    }
 
     function settingsOf(PoolId id) external view returns (Store.Settings memory) {
         return Store.store().settings[id];

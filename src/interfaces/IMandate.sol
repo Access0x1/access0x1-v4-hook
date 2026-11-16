@@ -50,4 +50,30 @@ interface IMandate {
     error DynamicFeeNotSupported();
     /// @notice A pool on this hook starts through OPEN only, never by a direct call to the PoolManager.
     error NotThroughOpen();
+
+    // ---- JOIN ----
+    /// @notice `payer` paid `amount0` and `amount1` and `to` received `shares` of the pool.
+    event Joined(
+        PoolId indexed id, address indexed payer, address indexed to, uint256 shares, uint256 amount0, uint256 amount1
+    );
+    /// @notice Swap fees the range earned were moved into idle, where every share owns its slice.
+    event FeesCollected(PoolId indexed id, uint256 amount0, uint256 amount1);
+
+    /// @notice No pool with this exact key was opened on this hook.
+    error UnknownPool();
+    /// @notice The caller's deadline has passed.
+    error Expired();
+    /// @notice The shares would go to the zero address.
+    error BadRecipient();
+    /// @notice The price moved past the caller's limit (the most to pay on a JOIN, the least to get on an exit).
+    error Slippage();
+    /// @notice The action would move no tokens: a share is never free.
+    error NothingPaid();
+    /// @notice The first deposit must be more than the 1,000 shares it locks, and fit in 128 bits.
+    error BadFirstDeposit();
+    /// @notice The pool is at its capacity.
+    error OverCapacity();
+    /// @notice Less arrived than was asked: a token that keeps a fee on transfer is refused.
+    error ShortPayment();
+    error BadAction();
 }

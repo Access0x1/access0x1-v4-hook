@@ -91,6 +91,42 @@ abstract contract Fixture is Test {
         hook.open(key, _settings(), 1200);
     }
 
+    function _openPool(PoolKey memory k, Store.Settings memory s, int24 width) internal {
+        vm.prank(s.curator);
+        hook.open(k, s, width);
+    }
+
+    /// Gives `who` plenty of both tokens and lets the hook take them.
+    function _fund(address who) internal {
+        token0.mint(who, 1e36);
+        token1.mint(who, 1e36);
+        vm.startPrank(who);
+        token0.approve(address(hook), type(uint256).max);
+        token1.approve(address(hook), type(uint256).max);
+        vm.stopPrank();
+    }
+
+    function _join(address who, uint256 shares) internal returns (uint256 paid0, uint256 paid1) {
+        vm.prank(who);
+        return hook.join(key, shares, type(uint256).max, type(uint256).max, who, block.timestamp);
+    }
+
+    function _shares(address who) internal view returns (uint256) {
+        return hook.balanceOf(who, uint256(PoolId.unwrap(id)));
+    }
+
+    function _supply() internal view returns (uint256) {
+        return hook.totalSupply(uint256(PoolId.unwrap(id)));
+    }
+
+    /// The liquidity of the hook's range inside the PoolManager.
+    function _rangeLiquidity() internal view returns (uint128) {
+        Store.Book memory b = hook.bookOf(id);
+        return StateLibrary.getPositionLiquidity(
+            manager, id, keccak256(abi.encodePacked(address(hook), b.lower, b.upper, bytes32(0)))
+        );
+    }
+
     function _poolPrice() internal view returns (uint160 sqrtPriceX96, int24 tick) {
         (sqrtPriceX96, tick,,) = StateLibrary.getSlot0(manager, id);
     }
