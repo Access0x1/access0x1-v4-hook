@@ -189,3 +189,19 @@ flowchart LR
 ```
 
 Every library function runs by DELEGATECALL, so it reads and writes the hook's own storage (one ERC-7201 slot, `Store`).
+
+### beforeInitialize
+
+```mermaid
+flowchart TD
+    A["PoolManager.initialize(key, price)<br/>called by anyone but the hook"] --> B["Mandate.beforeInitialize"]
+    B --> C{"caller is the<br/>PoolManager?"}
+    C -- "no" --> X1["revert NotPoolManager"]
+    C -- "yes" --> X2["revert NotThroughOpen<br/>always: no library is called"]
+    X2 --> X3["the PoolManager reverts the initialize"]
+    O["Opening.open (the verb OPEN)"] --> P["PoolManager.initialize at Chainlink's price"]
+    P --> Q["callback skipped by v4: the hook is the caller"]
+    Q --> S["pool exists"]
+```
+
+The refusal is the whole function. It is what makes every pool on this hook start through `open`, at Chainlink's price.
