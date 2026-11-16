@@ -1,0 +1,23 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+libs = ["lib"]
+# build output lives in .forge/ so the folders out/ and cache/ of the earlier work are left alone
+out = ".forge/out"
+cache_path = ".forge/cache"
+solc_version = "0.8.38"
+evm_version = "cancun"
+via_ir = false
+optimizer = true
+optimizer_runs = 20
+bytecode_hash = "none"
+ffi = false
+
+[fuzz]
+runs = 10000
+
+[invariant]
+runs = 64
+depth = 64
+fail_on_revert = false
