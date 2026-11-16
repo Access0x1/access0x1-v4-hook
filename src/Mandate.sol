@@ -87,9 +87,10 @@ contract Mandate is BaseHook, IMandate {
         });
     }
 
-    /// @dev Stub: OPEN is not built yet.
+    /// @dev Refuses every caller. v4 does not call a hook's own callbacks (Hooks.noSelfCall), so when OPEN
+    ///      starts a pool this is never asked: the refusal is what makes every pool start through OPEN.
     function _beforeInitialize(address, PoolKey calldata, uint160) internal pure override returns (bytes4) {
-        return IHooks.beforeInitialize.selector;
+        revert NotThroughOpen();
     }
 
     /// @dev Stub: the gate and close-only pools are not built yet.
