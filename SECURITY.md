@@ -29,4 +29,4 @@ Supported: plain ERC-20s. Refused: a token that keeps a fee on transfer (`ShortP
 
 ## Known limits and open findings
 
-See `FIXES.md` for every dated reading and review finding. Open today: the parts added after the 175-test core have focused tests only, apart from the sabotage mutations listed in `script/sabotage.sh`; the CCIP interfaces and the CRE forwarder's metadata layout are not checked against Chainlink's packages; dust waits can delay a waiting-swap queue; a limit-order bucket's swap fees go to whoever cancels first; no fork test against real feeds, forwarders or routers.
+See `FIXES.md` for every dated reading and review finding. Open today: the parts added after the 175-test core have focused tests only, apart from the sabotage mutations listed in `script/sabotage.sh`; the price relay and the CCIP mirror compile against Chainlink's own interfaces but were never run against a live forwarder or router; dust waits can delay a waiting-swap queue; a limit-order bucket's swap fees go to whoever cancels first; no fork test against real feeds, forwarders or routers.

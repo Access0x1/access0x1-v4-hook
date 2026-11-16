@@ -9,5 +9,4 @@ The relay accepts the report only from the chain's forwarder and only for the wo
 To verify before use, none of it assumed here:
 - the forwarder address for the target chain (Chainlink's forwarder directory); simulation uses a different, mock forwarder
 - whether CRE serves the target chain at all. If it does not, the fallback is the CCIP mirror (`src/price/PriceMirror.sol`), and where a feed exists on the same chain, anyone can call `poke`
-- the layout of the forwarder's metadata that `PriceRelay.onReport` reads (workflow id at byte 0, owner at byte 42), against Chainlink's `ReceiverTemplate`
 - every value marked REPLACE in `config.example.json`

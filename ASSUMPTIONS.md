@@ -16,7 +16,7 @@ What each external function takes for granted. If one of these is false, the fun
 | `park`, `takeBack` | A wait is filled at Chainlink's price while it is live, with no limit price of its own. |
 | `switchPool` | Both pools are on this hook and of the same pair; the exit covers the join. |
 | `ChainlinkSource.addCoin` / `price` | The aggregator is a real Chainlink proxy (the owner's check, with a public wait). Both coins have USD feeds. The sequencer feed, where given, is the chain's. |
-| `PriceRelay.onReport` | The forwarder address is the chain's real CRE forwarder and the metadata layout is workflow id at byte 0 and owner at byte 42. NOT verified against Chainlink's ReceiverTemplate. |
-| `PriceMirrorSender.mirror` / `PriceMirrorReceiver.ccipReceive` | The router is the chain's real CCIP router and the locally declared interfaces match Chainlink's. NOT compiled against `@chainlink/contracts-ccip`. |
+| `PriceRelay.onReport` | The forwarder address is the chain's real CRE forwarder. The metadata layout (64 bytes: workflow id at 0, name at 32, owner at 42, report id at 62) was read in `KeystoneForwarder.sol` and `KeystoneFeedsConsumer.sol` of chainlink-evm at e640e1c; "workflow id" there is the field named workflow_cid. Not run against a live forwarder. |
+| `PriceMirrorSender.mirror` / `PriceMirrorReceiver.ccipReceive` | The router is the chain's real CCIP router. Compiled against Chainlink's own `Client`, `IRouterClient` and `IAny2EVMMessageReceiver` (chainlink-ccip at f560834). The extraArgs are the deployer's, built for the lane. Not run against a live router. |
 | `StockDoor.join` / `exit` | The holder approved the helper for the tokens (join) and for the shares (exit). |
 | `script/Deploy.s.sol` | The deterministic CREATE2 deployer exists on the chain (checked) and `POOL_MANAGER` is the chain's real PoolManager (checked only for code). |
