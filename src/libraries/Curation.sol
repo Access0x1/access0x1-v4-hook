@@ -137,7 +137,7 @@ library Curation {
         uint256 idle1 = book.idle1 + out1;
         book.lower = lower;
         book.upper = upper;
-        book.movedBlock = uint64(block.number);
+        book.movedBlock = uint48(block.number);
 
         (uint160 spot,,,) = StateLibrary.getSlot0(manager, id);
         // one wei of each is kept back: v4 rounds what a range costs up

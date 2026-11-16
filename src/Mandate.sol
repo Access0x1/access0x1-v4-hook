@@ -186,15 +186,16 @@ contract Mandate is BaseHook, IMandate {
         return IHooks.beforeAddLiquidity.selector;
     }
 
-    /// @dev Re-centres by the rule on the first swap of a block. No fee override and no waiting swaps yet,
-    ///      so the delta is zero. A swap is never refused here.
+    /// @dev Re-centres by the rule on the first swap of a block, and for a changing-fee pool returns this
+    ///      swap's fee as v4's LP-fee override. No waiting swaps yet, so the delta is zero. A swap is never
+    ///      refused here.
     function _beforeSwap(address, PoolKey calldata key, SwapParams calldata, bytes calldata)
         internal
         override
         returns (bytes4, BeforeSwapDelta, uint24)
     {
-        Swapping.beforeSwap(poolManager, key);
-        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
+        uint24 feeOverride = Swapping.beforeSwap(poolManager, key);
+        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, feeOverride);
     }
 
     /// @dev Stub: limit orders are not built yet.
