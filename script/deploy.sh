@@ -27,6 +27,13 @@ case "${1:-}" in
     echo
     echo "with RPC_URL, POOL_MANAGER, SOURCE_OWNER, SOURCE_WAIT (and SEQUENCER, SOURCES if used) in the environment,"
     echo "and the explorer settings forge needs for --verify on that chain. Nothing was sent by this script."
+    if [ -n "${BUILDER_CODE:-}" ]; then
+      echo
+      echo "Attribution (ERC-8021, BUILDER_CODE=$BUILDER_CODE): forge script cannot append bytes to the transactions it"
+      echo "builds, so the deployment itself carries no suffix. Calls made with cast do: data = calldata + suffix."
+      echo "  suffix: $(script/suffix.sh)"
+      echo "  cast send \"\$HOOK\" \"\$(cast calldata '<signature>' <arguments>)\$(script/suffix.sh)\" --account $name --rpc-url \"\$RPC_URL\""
+    fi
     ;;
   *)
     echo "usage: script/deploy.sh rehearse | handoff <keystore-name>" >&2

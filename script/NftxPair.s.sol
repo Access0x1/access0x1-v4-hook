@@ -16,6 +16,9 @@ import {Price} from "../src/libraries/Price.sol";
 /// Every address comes from the environment. Rehearse on a fork only:
 ///   forge script script/NftxPair.s.sol --fork-url "$RPC_URL" --sender "$CURATOR" --skip-simulation
 ///
+/// Attribution: a forge script cannot append an ERC-8021 suffix to the transaction it builds. To carry a
+/// builder code, send the same `open` call with cast instead: data = calldata + `script/suffix.sh` (BUILDER_CODE).
+///
 ///   HOOK         the deployed Mandate
 ///   FLOOR_TOKEN  the collection's floor token (confirm it on chain against NFTX's Locker first)
 ///   QUOTE_TOKEN  USDG or another ERC-20 (native ETH pools are not supported by this build)
