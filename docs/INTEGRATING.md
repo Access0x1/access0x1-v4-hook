@@ -68,6 +68,23 @@ Through the helper (first `approve($DOOR, poolId, shares)` on the hook): `cast s
 
 **SWAP:** an ordinary v4 swap through any router with the pool's key and empty hook data.
 
+## Attribution with a builder code
+
+A builder code attributes a transaction to an app. It is a public identifier, set in the app's environment or config (`BUILDER_CODE`, for example `bc_ib8t0623`), never in a contract. It travels as an ERC-8021 data suffix appended to the END of the transaction's calldata:
+
+```
+data = calldata + codes (ASCII, several joined by commas) + length of codes (1 byte) + 0x00 + 0x80218021802180218021802180218021
+```
+
+The hook does not read it and needs no change: `test/Attribution.t.sol` shows a JOIN with the suffix does exactly what the same JOIN does without it. An indexer finds it by the last 16 bytes.
+
+- In TypeScript: `appendSuffix(calldata, [code])` from `sdk/attribution.ts` (no dependencies; `decodeSuffix` reads one back).
+- In a shell: `cast send "$HOOK" "$(cast calldata '<signature>' <arguments>)$(script/suffix.sh)"` with `BUILDER_CODE` set.
+- In a wallet that supports ERC-5792, pass the suffix as the data-suffix capability (as Base's documentation describes; not tried here).
+- For an ERC-4337 smart account the draft says the suffix goes on `userOp.callData`, not on the outer transaction.
+
+What is and is not verified: the layout was written from the ERC-8021 draft text (ethereum/ERCs pull request 1209, commit 457532f, not merged when read on 2026-11-16), and its own example reproduces byte for byte in the test. No transaction with a suffix was sent to any chain, so no indexer or registry has confirmed an attribution. Only Schema 0 (the chain's canonical registry) is built. Where rewards for a code are paid is set by the code's owner in the Base dashboard, outside this repository.
+
 ## Events an app listens to
 
 `PoolOpened`, `Joined`, `Exited`, `Switched`, `FeesCollected`, `CuratorFee`, `Vested`, `Clawback`, `Moved`, `RecentreSkipped`, `OrderPlaced`, `OrderFilled`, `OrderTaken`, `OrderCancelled`, `Waiting`, `HookSwap`, `TakenBack`, and the share ledger's `Transfer`, `Approval`, `OperatorSet`. All are declared in `src/interfaces/IMandate.sol`; use that interface's ABI to decode them.
