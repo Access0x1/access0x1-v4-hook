@@ -245,6 +245,18 @@ contract MandateExitTest is Fixture {
         assertGe(added * supplyBefore, liquidityBefore * shares);
     }
 
+    /// The exit rounds for the pool: a leaver never takes more liquidity than their shares' slice.
+    function testFuzz_exit_neverTakesMoreLiquidityThanTheSharesSlice(uint256 shares) public {
+        shares = bound(shares, 1, SHARES);
+        _churn(swapper, 1e16, 3);
+        hook.settle(key); // mints fee shares: supply > liquidity, so the division has a remainder
+        uint256 supplyBefore = _supply();
+        uint256 liquidityBefore = _rangeLiquidity();
+        _exit(bob, shares);
+        uint256 removed = liquidityBefore - _rangeLiquidity();
+        assertLe(removed * supplyBefore, liquidityBefore * shares);
+    }
+
     /// The Bunni lesson at the hook: many small exits never beat one big exit.
     function testFuzz_manySmallExitsNeverBeatOneBigExit(uint256 shares, uint8 parts, uint256 swapIn) public {
         shares = bound(shares, 1, SHARES);
