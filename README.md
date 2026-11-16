@@ -147,6 +147,8 @@ sequenceDiagram
 | `open` | only the curator named in the settings | sane settings, a source on the approved list, a live price, the pool not open yet | start at any price but Chainlink's |
 | `join` | anyone | pool open, deadline not passed, live price, capacity | take more than the caller's maximum, or take from anyone but the caller |
 | `exit` | the holder of the shares | deadline not passed | be blocked: no gate, no pause, no fee, no price needed |
+| `steer` | anyone, with a range the curator signed | fresh nonce, deadline, not moved this block, live price, pool price near it, range inside the bounds | move the range outside the bounds, or use a signature twice |
+| `switchPool` | the holder of the shares | same pair, deadline, and for the join side everything `join` needs | take money from the caller: the exit must cover the join |
 | `settle` | anyone | live price | pay above the cap, below the mark, or faster than vesting |
 | `transfer`, `approve`, `setOperator` | the holder | | |
 | `transferFrom` | the holder, an operator, or within an allowance | | move the locked shares or the hook's unreleased fee shares |
@@ -311,7 +313,7 @@ The bit is declared because the design needs it for waiting swaps, and the addre
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
 
-**Tests.** `forge test`: 13 test suites, 175 tests passed, 0 failed, 0 skipped.
+**Tests.** `forge test`: 16 test suites, 181 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the three added since are `test/ChainlinkSource.t.sol`, `test/Mandate.fee.t.sol` and `test/Mandate.signed.t.sol`, 2 tests each, one focused test per new part.
 
 | Suite | Tests |
 |---|---|
@@ -329,17 +331,18 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `test/Mandate.steer.t.sol` | 12 |
 | `test/Mandate.invariant.t.sol` (7 invariants over random sequences, counted by forge as 1 test: 4,096 calls, 0 reverts) | 1 |
 
-**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). Result of the full run: `sabotage: 68 red, 0 not caught or not applied`. The first full run found two gaps (one mutation whose text no longer matched, one rounding mutation that survived); a test was added for the second and the run repeated. It runs with 256 fuzz runs and 32 invariant runs per mutation.
+**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). Result of the full run at commit `d731c86`: `sabotage: 68 red, 0 not caught or not applied`. It has NOT been run again since the fee curve, the signed range and SWITCH were added, and those have no mutations. The first full run found two gaps (one mutation whose text no longer matched, one rounding mutation that survived); a test was added for the second and the run repeated. It runs with 256 fuzz runs and 32 invariant runs per mutation.
 
 **Sizes.** `forge inspect <contract> deployedBytecode`, bytes of runtime code (the limit is 24,576):
 
 | Contract | Bytes |
 |---|---|
-| `Mandate` (the hook) | 8,848 |
-| `Curation` (library) | 10,818 |
-| `Money` (library) | 9,188 |
-| `Opening` (library) | 6,018 |
-| `Swapping` (library) | 1,064 |
+| `Mandate` (the hook) | 10,051 |
+| `Curation` (library) | 13,200 |
+| `Money` (library) | 10,633 |
+| `Opening` (library) | 6,494 |
+| `Swapping` (library) | 3,740 |
+| `ChainlinkSource` (price source) | 3,570 |
 
 **Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The one-action-at-a-time guard and `ratioOf`'s refusal during an action have no test yet: they need a token that calls back, which arrives with the hostile mocks. No fork test, no deployment.
 
