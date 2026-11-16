@@ -70,7 +70,7 @@ Through the helper (first `approve($DOOR, poolId, shares)` on the hook): `cast s
 
 ## Attribution with a builder code
 
-A builder code attributes a transaction to an app. It is a public identifier, set in the app's environment or config (`BUILDER_CODE`, for example `bc_ib8t0623`), never in a contract. It travels as an ERC-8021 data suffix appended to the END of the transaction's calldata:
+A builder code attributes a transaction to an app. It is a public identifier, set in the app's environment or config (`BUILDER_CODE`; this project's own is `bc_5f824aso`, registered on the Base Dashboard as "Mandate"; a payout address for it is not set yet), never in a contract. It travels as an ERC-8021 data suffix appended to the END of the transaction's calldata:
 
 ```
 data = calldata + codes (ASCII, several joined by commas) + length of codes (1 byte) + 0x00 + 0x80218021802180218021802180218021
