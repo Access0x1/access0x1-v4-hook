@@ -201,5 +201,9 @@ mutate exit-fees-not-collected-first src/libraries/Money.sol \
   "// fees are collected even when Chainlink's price is stale
         Range.collect(manager, c.key, id, book);" "" "test/Mandate.exit.t.sol"
 
+# ---- TRANSFER at the hook ------------------------------------------------------------------------
+mutate transfer-a-stranger-spends-as-the-owner src/Mandate.sol \
+  "Ledger.transferFrom(msg.sender, from, to, id, amount);" "Ledger.transferFrom(from, from, to, id, amount);" "test/Mandate.transfer.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
