@@ -1,5 +1,17 @@
 {
   "merchantId": null,
   "payout": null,
-  "displayName": null
+  "displayName": null,
+  "mandate": {
+    "about": "The Mandate hook's record for these pages. Nothing is deployed yet: every address is null and deployed is false, so every page shows the not-deployed state and sample numbers marked Sample. Fill the addresses and set deployed to true only after the deployment is verified.",
+    "chainId": 1301,
+    "chainName": "Unichain Sepolia",
+    "deployed": false,
+    "poolManager": null,
+    "hook": null,
+    "lens": null,
+    "priceSource": null,
+    "mask": "0x28C8",
+    "pools": []
+  }
 }
