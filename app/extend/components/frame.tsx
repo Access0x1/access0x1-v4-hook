@@ -2,11 +2,12 @@
 // it), and, while nothing is deployed, the notice that says so. Plain parts, no hooks, so they render on the server and in the tests.
 
 import type { ReactNode } from "react";
+import { at } from "./site";
 import { Banner } from "../../components/kit/banner";
 import { SampleTag } from "../../components/kit/sample-tag";
 import type { Reading } from "../lens";
 
-export const EXIT_HREF = "/exit/";
+export const EXIT_HREF = at("/exit/");
 
 export function ExitLink() {
   return (

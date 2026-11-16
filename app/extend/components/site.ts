@@ -23,10 +23,15 @@ export const CONTENT_POLICY = [
   "form-action 'none'",
 ].join("; ");
 
+/** The folder these pages are served from on another site ("" at the root, "/hook" on access0x1.com): read at build time (next.config.ts BASE_PATH). */
+export const BASE = process.env.BASE_PATH ?? "";
+/** A path of these pages, with the folder in front of it. */
+export const at = (path: string): string => `${BASE}${path}`;
+
 export const NAV = [
-  { href: "/pool/", label: "Pool" },
-  { href: "/money/", label: "Money" },
-  { href: "/curators/", label: "Curators" },
-  { href: "/sign/", label: "Sign" },
+  { href: at("/pool/"), label: "Pool" },
+  { href: at("/money/"), label: "Money" },
+  { href: at("/curators/"), label: "Curators" },
+  { href: at("/sign/"), label: "Sign" },
 ] as const;
 

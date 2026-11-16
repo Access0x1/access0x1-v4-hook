@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "../../app/globals.css";
 import "../theme.css";
 import { EXIT_HREF } from "../components/frame";
-import { CONTENT_POLICY, NAV } from "../components/site";
+import { CONTENT_POLICY, NAV, at } from "../components/site";
 
 export const metadata: Metadata = {
   title: { default: "Mandate", template: "%s · Mandate" },
@@ -21,7 +21,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
         </a>
         <header className="site-bar">
           <div className="site-bar-inner">
-            <a className="brand" href="/">
+            <a className="brand" href={at("/")}>
               <span className="brand-mark" aria-hidden="true" />
               Mandate
             </a>

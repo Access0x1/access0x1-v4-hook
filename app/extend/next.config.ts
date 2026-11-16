@@ -9,6 +9,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "export",
+  // Served under a folder of another site (access0x1.com/hook): the folder is read at build time and written into every link and asset address.
+  basePath: process.env.NEXT_BASE_PATH ?? "",
   trailingSlash: true,
   images: { unoptimized: true },
   poweredByHeader: false,
@@ -17,6 +19,7 @@ const nextConfig: NextConfig = {
   env: {
     BUILDER_CODE: process.env.BUILDER_CODE ?? "",
     MANDATE_RPC_URL: process.env.MANDATE_RPC_URL ?? "",
+    BASE_PATH: process.env.NEXT_BASE_PATH ?? "",
   },
 };
 

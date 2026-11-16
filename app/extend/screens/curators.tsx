@@ -4,6 +4,7 @@
 // two ways the range moves: BY THE RULE (the hook itself, on the first swap of a block) and BY A SIGNED RANGE (the curator signs on the Sign
 // page; anyone sends it here). The page checks a signed range against the bounds before anything is sent; the hook checks again.
 
+import { at } from "../components/site";
 import { useState } from "react";
 import { isHex, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
@@ -142,7 +143,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
             <h2>Steer by a signed range</h2>
             {view.sample && <SampleTag />}
             <p>
-              The curator signs a range on the <a href="/sign/">Sign page</a>. Anyone may send it; the hook checks the signature, the nonce, the deadline, one move per block,
+              The curator signs a range on the <a href={at("/sign/")}>Sign page</a>. Anyone may send it; the hook checks the signature, the nonce, the deadline, one move per block,
               a live price and the bounds, and uses it once.
             </p>
             <p>{account ? <>Connected: <code>{account}</code></> : "No wallet connected."}</p>
