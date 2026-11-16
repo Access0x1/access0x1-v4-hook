@@ -104,5 +104,12 @@ mutate price-a-zero-price-counts src/libraries/Price.sol \
 mutate price-no-gas-cap src/libraries/Price.sol \
   "staticcall(gasCap, source" "staticcall(gas(), source" "test/Price.t.sol"
 
+# ---- Ledger: a stranger cannot spend another's shares ------------------------------------------
+mutate ledger-anyone-may-spend src/libraries/Ledger.sol \
+  "if (allowed < amount) revert IMandate.InsufficientAllowance();" "" "test/Ledger.t.sol"
+mutate ledger-allowance-never-spent src/libraries/Ledger.sol \
+  "if (allowed != type(uint256).max) s.allowance[from][caller][id] = allowed - amount;" "" "test/Ledger.t.sol"
+mutate ledger-burn-leaves-the-supply src/libraries/Ledger.sol \
+  "s.totalSupply[id] -= amount;" "" "test/Ledger.t.sol"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
