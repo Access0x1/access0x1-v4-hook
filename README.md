@@ -134,3 +134,20 @@ sequenceDiagram
     Router->>PM: settle and take
     Router-->>Swapper: tokens
 ```
+
+## Who can call what
+
+| Function | Who may call it | What must be true | What it can never do |
+|---|---|---|---|
+| `open` | only the curator named in the settings | sane settings, a source on the approved list, a live price, the pool not open yet | start at any price but Chainlink's |
+| `join` | anyone | pool open, deadline not passed, live price, capacity | take more than the caller's maximum, or take from anyone but the caller |
+| `exit` | the holder of the shares | deadline not passed | be blocked: no gate, no pause, no fee, no price needed |
+| `settle` | anyone | live price | pay above the cap, below the mark, or faster than vesting |
+| `transfer`, `approve`, `setOperator` | the holder | | |
+| `transferFrom` | the holder, an operator, or within an allowance | | move the locked shares or the hook's unreleased fee shares |
+| `beforeInitialize` | only the PoolManager | | accept: it refuses every caller, so a pool starts through `open` only |
+| `beforeSwap`, `afterSwap`, `beforeAddLiquidity` | only the PoolManager | | refuse a swap |
+| `unlockCallback` | only the PoolManager | | |
+| `ratioOf`, `settingsOf`, `bookOf`, `balanceOf`, `totalSupply`, `allowance`, `isOperator` | anyone, read only | `ratioOf` refuses while an action of the hook is running | |
+
+There is no admin function. A pool's settings cannot be changed by anyone after `open`.
