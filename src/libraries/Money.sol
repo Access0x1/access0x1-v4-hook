@@ -3,20 +3,34 @@ pragma solidity 0.8.38;
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IMandate} from "../interfaces/IMandate.sol";
+import {Store} from "./Store.sol";
+import {PoolMath} from "./PoolMath.sol";
+import {Ledger} from "./Ledger.sol";
+import {Price} from "./Price.sol";
+import {Range} from "./Range.sol";
+import {Curation} from "./Curation.sol";
 
 /// @title Money
 /// @notice JOIN and the exit (LEAVE in 02 section 4). Runs by DELEGATECALL from the hook.
 ///         A share is a slice of the range and of idle; joining pays for that slice rounded up,
 ///         leaving is paid that slice rounded down, in kind.
 library Money {
+    using PoolIdLibrary for PoolKey;
+
     uint8 internal constant JOIN = 1;
 
     struct Call {
         PoolKey key;
-        address actor; // who pays (JOIN) or whose shares are burned (exit)
-        address to; // who gets the shares (JOIN) or the tokens (exit)
+        address actor; // who pays
+        address to; // who gets the shares
         uint256 shares;
-        uint256 limit0; // the most to pay (JOIN) or the least to get (exit)
+        uint256 limit0; // the most to pay
         uint256 limit1;
     }
 
@@ -29,8 +43,93 @@ library Money {
         uint256 max1,
         address to,
         uint256 deadline
-    ) external returns (uint256 paid0, uint256 paid1) {}
+    ) external returns (uint256 paid0, uint256 paid1) {
+        if (block.timestamp > deadline) revert IMandate.Expired();
+        if (to == address(0)) revert IMandate.BadRecipient();
+        bytes memory answer =
+            manager.unlock(abi.encode(JOIN, abi.encode(Call(key, msg.sender, to, shares, max0, max1))));
+        return abi.decode(answer, (uint256, uint256));
+    }
 
     /// @notice The hook's unlock callback: everything that moves money happens in here.
-    function onUnlock(IPoolManager manager, bytes calldata data) external returns (bytes memory) {}
+    function onUnlock(IPoolManager manager, bytes calldata data) external returns (bytes memory) {
+        (uint8 action, bytes memory args) = abi.decode(data, (uint8, bytes));
+        if (action != JOIN) revert IMandate.BadAction();
+        Call memory c = abi.decode(args, (Call));
+        (uint256 amount0, uint256 amount1) = _join(manager, c);
+        return abi.encode(amount0, amount1);
+    }
+
+    // ---- JOIN ----
+
+    function _join(IPoolManager manager, Call memory c) private returns (uint256 owed0, uint256 owed1) {
+        PoolId id = c.key.toId();
+        Store.Layout storage s = Store.store();
+        Store.Settings storage set = s.settings[id];
+        if (set.curator == address(0)) revert IMandate.UnknownPool();
+        // new money needs a trusted price
+        (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
+        if (!live) revert IMandate.NoPrice();
+
+        Store.Book storage book = s.book[id];
+        Range.collect(manager, c.key, id, book);
+        // settle the curator's fee first, so a newcomer never pays for an old gain
+        uint256 before = Curation.settle(manager, id, sqrtRefX96);
+
+        uint256 shareId = uint256(PoolId.unwrap(id));
+        uint256 supply = s.totalSupply[shareId];
+        (owed0, owed1) = supply == 0 ? _first(manager, c, id, book, sqrtRefX96) : _more(manager, c, id, book, supply);
+        if (owed0 == 0 && owed1 == 0) revert IMandate.NothingPaid();
+        if (owed0 > c.limit0 || owed1 > c.limit1) revert IMandate.Slippage();
+        _take(manager, c.key.currency0, c.actor, owed0);
+        _take(manager, c.key.currency1, c.actor, owed1);
+        if (s.totalSupply[shareId] > set.capacity) revert IMandate.OverCapacity();
+        if (supply != 0) Curation.carry(manager, id, sqrtRefX96, before);
+        emit IMandate.Joined(id, c.actor, c.to, c.shares, owed0, owed1);
+    }
+
+    /// @dev The first deposit: one share per unit of liquidity. A few shares are locked for ever, so the
+    ///      share price can never be inflated by whoever comes first. The hold basket starts as what the
+    ///      range holds at Chainlink's price, so the ratio starts at exactly one.
+    function _first(IPoolManager manager, Call memory c, PoolId id, Store.Book storage book, uint160 sqrtRefX96)
+        private
+        returns (uint256 owed0, uint256 owed1)
+    {
+        if (c.shares <= PoolMath.LOCKED_SHARES || c.shares > type(uint128).max) revert IMandate.BadFirstDeposit();
+        (owed0, owed1) = Range.add(manager, c.key, id, book, c.shares);
+        (book.hold0, book.hold1) = Range.amountsAt(sqrtRefX96, book.lower, book.upper, uint128(c.shares));
+        uint256 shareId = uint256(PoolId.unwrap(id));
+        Ledger.mint(c.actor, address(0), shareId, PoolMath.LOCKED_SHARES);
+        Ledger.mint(c.actor, c.to, shareId, c.shares - PoolMath.LOCKED_SHARES);
+    }
+
+    /// @dev A later deposit pays for its slice of the range and of idle, each rounded up.
+    function _more(IPoolManager manager, Call memory c, PoolId id, Store.Book storage book, uint256 supply)
+        private
+        returns (uint256 owed0, uint256 owed1)
+    {
+        uint256 moreLiquidity = PoolMath.costOf(Range.liquidity(manager, id, book), c.shares, supply);
+        uint256 idle0 = PoolMath.costOf(book.idle0, c.shares, supply);
+        uint256 idle1 = PoolMath.costOf(book.idle1, c.shares, supply);
+        (owed0, owed1) = Range.add(manager, c.key, id, book, moreLiquidity);
+        Range.park(manager, c.key.currency0, idle0);
+        Range.park(manager, c.key.currency1, idle1);
+        book.idle0 += idle0;
+        book.idle1 += idle1;
+        owed0 += idle0;
+        owed1 += idle1;
+        // the hold basket grows with the shares
+        book.hold0 = FullMath.mulDivRoundingUp(book.hold0, supply + c.shares, supply);
+        book.hold1 = FullMath.mulDivRoundingUp(book.hold1, supply + c.shares, supply);
+        Ledger.mint(c.actor, c.to, uint256(PoolId.unwrap(id)), c.shares);
+    }
+
+    /// @dev Takes `amount` from `payer` into the PoolManager: sync, pay, settle, with nothing in between.
+    ///      What arrived is measured: a token that keeps a fee on transfer is refused.
+    function _take(IPoolManager manager, Currency currency, address payer, uint256 amount) private {
+        if (amount == 0) return;
+        manager.sync(currency);
+        SafeERC20.safeTransferFrom(IERC20(Currency.unwrap(currency)), payer, address(manager), amount);
+        if (manager.settle() != amount) revert IMandate.ShortPayment();
+    }
 }

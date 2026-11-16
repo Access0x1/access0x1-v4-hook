@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.38;
 
+import {stdError} from "forge-std/StdError.sol";
 import {Fixture} from "./utils/Fixture.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {ImmutableState} from "@uniswap/v4-periphery/src/base/ImmutableState.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
 import {Store} from "../src/libraries/Store.sol";
@@ -177,7 +177,7 @@ contract MandateJoinTest is Fixture {
     function test_join_aStrangerCannotSpendAnApprovalGivenToTheHook() public {
         _join(alice, SHARES);
         vm.prank(stranger);
-        vm.expectRevert(); // pinned below: the token refuses, because the stranger holds nothing
+        vm.expectRevert(stdError.arithmeticError); // the token's own refusal: the stranger approved nothing
         hook.join(key, SHARES, type(uint256).max, type(uint256).max, stranger, block.timestamp);
         assertEq(_shares(stranger), 0);
     }
