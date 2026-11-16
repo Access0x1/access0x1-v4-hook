@@ -22,7 +22,8 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 | TRANSFER | Built: `transfer`, `transferFrom`, `approve`, `setOperator`. |
 | Refused at OPEN for now | A pool with native ETH (`NativeNotSupported`). A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). |
 | Not built | Gate, plug-ins, strategy registry, swap-fee share, standing orders, receipts, every helper contract, the fee curve's direction setting (every swap pays the gap term), deployment scripts. |
-| Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin, add-only with a public wait, optional sequencer check. Tested against mock aggregators only: no fork test against real feeds yet. Most hook tests still use a settable stand-in behind the same interface. |
+| Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin (roundId, answer, updatedAt and decimals read; the pool's maxAge decides freshness), add-only with a public wait, optional sequencer check. Tested against mock aggregators only: no fork test against real feeds yet. Most hook tests still use a settable stand-in behind the same interface. |
+| Price for a chain with no feed | Built as contracts, tested with stand-ins for the forwarder and the CCIP router: `PriceRelay` (feed-shaped, immutable; written only by one CRE workflow through the forwarder, by the CCIP mirror, or by anyone re-reading a feed on the same chain) and `PriceMirrorSender` / `PriceMirrorReceiver` (the CCIP fallback). NOT done: the CCIP shapes are declared locally because `@chainlink/contracts-ccip` is not installed; no forwarder, router, selector or feed address is in the code (all constructor arguments); the CRE workflow in `cre/price-relay/` is source only, never simulated or deployed; nothing was run against a real forwarder or router. |
 
 Nothing is deployed. `lib/` is not in the repository: the libraries are forge-std, hookmate, openzeppelin-contracts and uniswap-hooks (which brings v4-core and v4-periphery).
 
@@ -90,6 +91,35 @@ flowchart TD
     D --> E{"ratio above the<br/>high-water mark?"}
     E -- "yes" --> F["FEE<br/>mint supply x cap x gain / (10,000 x ratio), rounded down<br/>held by the hook as unreleased<br/>mark and top rise to the ratio, vesting restarts"]
     E -- "no" --> G["nothing is minted"]
+```
+
+## Where the price comes from
+
+Only Chainlink writes a price. A price that stops arriving goes stale, and a stale price stops JOIN, STEER and SETTLE UP while swaps and exits carry on.
+
+```mermaid
+flowchart LR
+    subgraph A["a chain with a Chainlink Data Feed"]
+        F["Data Feed proxy"]
+        S["PriceMirrorSender<br/>mirror: anyone, pays the CCIP fee"]
+        F --> S
+    end
+    subgraph B["the hook's chain"]
+        F2["Data Feed proxy<br/>where one exists"]
+        R["PriceRelay<br/>time only forward, bounded jump"]
+        MR["PriceMirrorReceiver<br/>router, source chain and sender checked"]
+        CS["ChainlinkSource<br/>one USD feed or relay per coin<br/>add-only, public wait"]
+        P["Price.read in the hook<br/>150,000 gas, maxAge per pool"]
+        F2 --> CS
+        F2 -- "poke: anyone" --> R
+        MR -- "write" --> R
+        R --> CS --> P
+    end
+    W["CRE workflow, cron:<br/>heartbeat or deviation<br/><i>source only, not deployed</i>"] -- "report through the forwarder" --> R
+    F -. "read" .-> W
+    S -- "CCIP, data only" --> MR
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class W todo
 ```
 
 ## One swap, step by step
@@ -313,7 +343,7 @@ The bit is declared because the design needs it for waiting swaps, and the addre
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
 
-**Tests.** `forge test`: 16 test suites, 181 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the three added since are `test/ChainlinkSource.t.sol`, `test/Mandate.fee.t.sol` and `test/Mandate.signed.t.sol`, 2 tests each, one focused test per new part.
+**Tests.** `forge test`: 17 test suites, 183 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the four added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol` and `test/Mandate.signed.t.sol`, 2 tests each, one focused test per new part.
 
 | Suite | Tests |
 |---|---|
@@ -331,7 +361,7 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `test/Mandate.steer.t.sol` | 12 |
 | `test/Mandate.invariant.t.sol` (7 invariants over random sequences, counted by forge as 1 test: 4,096 calls, 0 reverts) | 1 |
 
-**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). Result of the full run at commit `d731c86`: `sabotage: 68 red, 0 not caught or not applied`. It has NOT been run again since the fee curve, the signed range and SWITCH were added, and those have no mutations. The first full run found two gaps (one mutation whose text no longer matched, one rounding mutation that survived); a test was added for the second and the run repeated. It runs with 256 fuzz runs and 32 invariant runs per mutation.
+**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). Result of the full run at commit `d731c86`: `sabotage: 68 red, 0 not caught or not applied`. It has NOT been run again since the fee curve, the signed range, SWITCH and the price contracts were added, and those have no mutations. The first full run found two gaps (one mutation whose text no longer matched, one rounding mutation that survived); a test was added for the second and the run repeated. It runs with 256 fuzz runs and 32 invariant runs per mutation.
 
 **Sizes.** `forge inspect <contract> deployedBytecode`, bytes of runtime code (the limit is 24,576):
 
@@ -342,7 +372,10 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `Money` (library) | 10,633 |
 | `Opening` (library) | 6,494 |
 | `Swapping` (library) | 3,740 |
-| `ChainlinkSource` (price source) | 3,570 |
+| `ChainlinkSource` (price source) | 3,664 |
+| `PriceRelay` | 2,687 |
+| `PriceMirrorSender` | 2,462 |
+| `PriceMirrorReceiver` | 1,319 |
 
 **Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The one-action-at-a-time guard and `ratioOf`'s refusal during an action have no test yet: they need a token that calls back, which arrives with the hostile mocks. No fork test, no deployment.
 
