@@ -23,7 +23,10 @@ interface IDecimals {
 /// @notice The default price source (pseudocode/08-PRICE-AND-GROWTH.md, parts C and D): every coin has one
 ///         Chainlink USD feed, and the price of a pair is one feed over the other. ADD-ONLY: a coin's feed can
 ///         never be changed or removed, and an added coin counts only after a public wait.
-/// @dev It answers "no price" (a zero) instead of reverting wherever it can; the hook also treats a revert as
+/// @dev It reads Chainlink Data Feeds (through their proxies) and nothing else. A coin's "feed" may also be a
+///      PriceRelay, which has the same interface and is itself written only by Chainlink (a CRE workflow or a
+///      CCIP mirror of a Data Feed), for chains that have no feed of their own.
+///      It answers "no price" (a zero) instead of reverting wherever it can; the hook also treats a revert as
 ///      no price. The time it reports is the OLDER of the two feeds: the hook compares it with the pool's maxAge.
 ///      It moves no money and holds none. The owner (a Safe) can only add.
 contract ChainlinkSource is IReferencePrice, ISources {
@@ -63,8 +66,11 @@ contract ChainlinkSource is IReferencePrice, ISources {
         if (address(feeds[coin].aggregator) != address(0)) revert AlreadyAdded();
         uint8 feedDecimals = aggregator.decimals();
         uint8 tokenDecimals = coin.isAddressZero() ? 18 : IDecimals(Currency.unwrap(coin)).decimals();
-        (, int256 answer,, uint256 updatedAt,) = aggregator.latestRoundData();
-        if (answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > 18 || tokenDecimals > 36) {
+        (uint80 roundId, int256 answer,, uint256 updatedAt,) = aggregator.latestRoundData();
+        if (
+            roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > 18
+                || tokenDecimals > 36
+        ) {
             revert BadFeed();
         }
         uint64 activeAt = uint64(block.timestamp + wait);
@@ -84,9 +90,10 @@ contract ChainlinkSource is IReferencePrice, ISources {
         if (f0.activeAt == 0 || f1.activeAt == 0) return (0, 0);
         if (block.timestamp < f0.activeAt || block.timestamp < f1.activeAt) return (0, 0);
         if (!_sequencerUp()) return (0, 0);
-        (, int256 usd0,, uint256 at0,) = f0.aggregator.latestRoundData();
-        (, int256 usd1,, uint256 at1,) = f1.aggregator.latestRoundData();
-        if (usd0 <= 0 || usd1 <= 0) return (0, 0);
+        (uint80 round0, int256 usd0,, uint256 at0,) = f0.aggregator.latestRoundData();
+        (uint80 round1, int256 usd1,, uint256 at1,) = f1.aggregator.latestRoundData();
+        // an unanswered round or a non-positive answer is no price (answeredInRound is deprecated and not read)
+        if (round0 == 0 || round1 == 0 || usd0 <= 0 || usd1 <= 0) return (0, 0);
 
         // raw token1 per raw token0 = (usd0 / 10^feed0) / (usd1 / 10^feed1) x 10^token1 / 10^token0
         uint256 numerator = uint256(usd0) * 10 ** (uint256(f1.feedDecimals) + f1.tokenDecimals);
@@ -99,7 +106,9 @@ contract ChainlinkSource is IReferencePrice, ISources {
 
     function _sequencerUp() private view returns (bool) {
         if (address(sequencer) == address(0)) return true;
-        (, int256 down, uint256 since,,) = sequencer.latestRoundData();
-        return down == 0 && block.timestamp - since > SEQUENCER_GRACE;
+        // answer 0 = up; startedAt = when the status last changed (0 or a future time = the feed is not ready)
+        (, int256 down, uint256 startedAt,,) = sequencer.latestRoundData();
+        if (down != 0 || startedAt == 0 || startedAt > block.timestamp) return false;
+        return block.timestamp - startedAt > SEQUENCER_GRACE;
     }
 }
