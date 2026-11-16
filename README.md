@@ -90,3 +90,47 @@ flowchart TD
     E -- "yes" --> F["FEE<br/>mint supply x cap x gain / (10,000 x ratio), rounded down<br/>held by the hook as unreleased<br/>mark and top rise to the ratio, vesting restarts"]
     E -- "no" --> G["nothing is minted"]
 ```
+
+## One swap, step by step
+
+This is what the code does today for a swap through any router. The price source in the tests is a stand-in behind the `IReferencePrice` interface; a Chainlink-backed source is not built yet.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Swapper
+    participant Router
+    participant PM as PoolManager
+    participant Hook as Mandate (thin hook)
+    participant Lib as Swapping and Curation (libraries, DELEGATECALL)
+    participant Price as Price source (Chainlink)
+
+    Swapper->>Router: swap
+    Router->>PM: unlock, then swap(key, params)
+    PM->>Hook: beforeSwap
+    Hook->>Lib: Swapping.beforeSwap
+    alt first swap of this block, range not moved in this block
+        Lib->>Lib: try Curation.recentre
+        Lib->>Price: price(currency0, currency1), STATICCALL capped at 150,000 gas
+        Price-->>Lib: sqrtPriceX96, updatedAt
+        Note over Lib: no price if it reverts, is malformed, zero,<br/>from the future or older than the pool's maxAge
+        alt price live, pool price near it, range outside the bounds
+            Lib->>PM: modifyLiquidity: take the whole range out
+            Lib->>PM: mint claims (idle)
+            Lib->>PM: modifyLiquidity: add what fits at the new range
+            Lib->>PM: burn claims used
+            Note over Lib: event Moved
+        else anything else
+            Note over Lib: range left alone, or event RecentreSkipped(reason)
+        end
+    else a later swap of the block
+        Note over Lib: nothing
+    end
+    Hook-->>PM: selector, zero delta, no fee override
+    PM->>PM: the swap, against the range, at the pool's fixed fee
+    PM->>Hook: afterSwap
+    Hook-->>PM: selector, 0
+    PM-->>Router: balance delta
+    Router->>PM: settle and take
+    Router-->>Swapper: tokens
+```
