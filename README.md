@@ -277,3 +277,18 @@ flowchart TD
 ```
 
 The address has no `afterSwapReturnDelta` bit, so the PoolManager ignores the second return value: nothing can be charged from a swap's output after the swap.
+
+### The beforeSwapReturnDelta path
+
+```mermaid
+flowchart TD
+    A["beforeSwap returns a BeforeSwapDelta"] --> B{"address has the<br/>beforeSwapReturnDelta bit 0x8?"}
+    B -- "yes, this hook" --> C["PoolManager reads the delta"]
+    C --> D["today: always ZERO_DELTA<br/>the swap amount is unchanged,<br/>the hook owes and is owed nothing"]
+    D --> E["the swap runs for the full amount"]
+    C --> F["design: a waiting swap is filled from a parked one,<br/>the hook takes the matched part of the amount<br/><i>not built</i>"]
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class F todo
+```
+
+The bit is declared because the design needs it for waiting swaps, and the address test pins it. Until that module is built the hook never returns a non-zero delta: there is no code path that builds one.
