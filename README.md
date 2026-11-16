@@ -222,3 +222,42 @@ flowchart TD
 ```
 
 Today this is a stub: outside liquidity is always accepted. Removing liquidity has no callback at all, for anyone.
+
+### beforeSwap
+
+```mermaid
+flowchart TD
+    A["PoolManager.swap"] --> B["Mandate.beforeSwap"]
+    B --> C{"caller is the<br/>PoolManager?"}
+    C -- "no" --> X1["revert NotPoolManager"]
+    C -- "yes" --> D["Swapping.beforeSwap"]
+    D --> E{"book.lookedBlock<br/>is this block?"}
+    E -- "yes: not the first swap" --> R
+    E -- "no" --> F["set lookedBlock to this block"]
+    F --> G{"book.movedBlock<br/>is this block?"}
+    G -- "yes" --> R
+    G -- "no" --> H["try Curation.recentre"]
+    H --> I["Price.read: STATICCALL to the pool's source,<br/>150,000 gas, exactly two words"]
+    I --> J{"live: in v4's range, not from the future,<br/>not older than maxAge?"}
+    J -- "no" --> S1["revert NoPrice, caught"]
+    J -- "yes" --> K{"pool tick within offsetMax<br/>of Chainlink's tick?"}
+    K -- "no" --> S2["revert PoolPriceOff, caught"]
+    K -- "yes" --> L{"Compass.inside: range still<br/>inside the bounds?"}
+    L -- "yes" --> R
+    L -- "no" --> M["Compass.centre: same width, on Chainlink's tick"]
+    M --> N{"new range inside<br/>the bounds?"}
+    N -- "no" --> S3["revert OutOfBounds, caught"]
+    N -- "yes" --> O["Range.remove all liquidity, fees to idle<br/>PoolManager.mint claims<br/>set lower, upper, movedBlock<br/>LiquidityAmounts: what fits at the pool's price<br/>Range.add, PoolManager.burn claims<br/>event Moved"]
+    S1 --> T["event RecentreSkipped(reason)"]
+    S2 --> T
+    S3 --> T
+    O --> R
+    T --> R
+    R["swap fee from the curve: base + gap x gapSlope + move x moveSlope<br/><i>not built: no fee override is returned</i>"]
+    R --> W["waiting swaps: park or fill<br/><i>not built</i>"]
+    W --> Z["return selector, ZERO_DELTA, fee 0"]
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class R,W todo
+```
+
+Between `beforeSwap` and `afterSwap` the PoolManager runs the swap itself against the pool's liquidity (the hook's range, plus any outside liquidity) at the pool's fixed fee, and adds the result to the router's balance delta.
