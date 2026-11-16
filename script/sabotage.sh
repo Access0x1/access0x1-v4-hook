@@ -129,5 +129,52 @@ mutate open-first-range-anywhere src/libraries/Opening.sol \
 mutate open-direct-initialize-accepted src/Mandate.sol \
   "revert NotThroughOpen();" "return IHooks.beforeInitialize.selector;" "test/Mandate.open.t.sol"
 
+# ---- JOIN ---------------------------------------------------------------------------------------
+mutate join-no-shares-are-locked src/libraries/Money.sol \
+  "Ledger.mint(c.actor, c.to, shareId, c.shares - PoolMath.LOCKED_SHARES);" "Ledger.mint(c.actor, c.to, shareId, c.shares);" "test/Mandate.join.t.sol"
+mutate join-the-maximum-is-ignored src/libraries/Money.sol \
+  "if (owed0 > c.limit0 || owed1 > c.limit1) revert IMandate.Slippage();" "" "test/Mandate.join.t.sol"
+mutate join-without-a-price src/libraries/Money.sol \
+  "if (!live) revert IMandate.NoPrice();
+
+        Store.Book storage book = s.book[id];
+        Range.collect(manager, c.key, id, book);
+        // settle" "Store.Book storage book = s.book[id];
+        Range.collect(manager, c.key, id, book);
+        // settle" "test/Mandate.join.t.sol"
+mutate join-capacity-is-ignored src/libraries/Money.sol \
+  "if (s.totalSupply[shareId] > set.capacity) revert IMandate.OverCapacity();" "" "test/Mandate.join.t.sol"
+mutate join-a-free-share src/libraries/Money.sol \
+  "if (owed0 == 0 && owed1 == 0) revert IMandate.NothingPaid();" "" "test/Mandate.join.t.sol"
+mutate join-after-the-deadline src/libraries/Money.sol \
+  "if (block.timestamp > deadline) revert IMandate.Expired();
+        if (to == address(0))" "if (to == address(0))" "test/Mandate.join.t.sol"
+mutate join-liquidity-rounds-down src/libraries/Money.sol \
+  "uint256 moreLiquidity = PoolMath.costOf(" "uint256 moreLiquidity = PoolMath.payoutOf(" "test/Mandate.*.t.sol"
+mutate join-idle-is-not-charged src/libraries/Money.sol \
+  "owed0 += idle0;" "" "test/Mandate.*.t.sol"
+mutate ledger-event-names-the-pool-manager src/libraries/Money.sol \
+  "Ledger.mint(c.actor, c.to, shareId, c.shares - PoolMath.LOCKED_SHARES);" "Ledger.mint(msg.sender, c.to, shareId, c.shares - PoolMath.LOCKED_SHARES);" "test/Mandate.join.t.sol"
+mutate callback-open-to-anyone src/Mandate.sol \
+  "function unlockCallback(bytes calldata data) external onlyPoolManager returns" "function unlockCallback(bytes calldata data) external returns" "test/Mandate.join.t.sol"
+
+# ---- SETTLE UP ----------------------------------------------------------------------------------
+mutate settle-without-a-price src/libraries/Curation.sol \
+  "if (!live) revert IMandate.NoPrice();" "" "test/Mandate.settle.t.sol"
+mutate settle-fee-straight-to-the-curator src/libraries/Curation.sol \
+  "Ledger.mint(escrow, escrow, shareId, minted);" "Ledger.mint(escrow, set.curator, shareId, minted);" "test/Mandate.settle.t.sol"
+mutate settle-clawback-burns-nothing src/libraries/Curation.sol \
+  "Ledger.burn(escrow, escrow, shareId, burned);" "" "test/Mandate.settle.t.sol"
+mutate settle-marks-not-saved src/libraries/Curation.sol \
+  "book.marks = marks;" "" "test/Mandate.settle.t.sol"
+mutate settle-fees-not-collected src/libraries/Curation.sol \
+  "Range.collect(manager, key, id, s.book[id]);" "" "test/Mandate.settle.t.sol"
+mutate ratio-read-at-the-pools-own-price src/libraries/Range.sol \
+  "(uint256 in0, uint256 in1) = amountsAt(sqrtRefX96, book.lower, book.upper, liquidity(manager, id, book));" \
+  "(uint160 spot,,,) = StateLibrary.getSlot0(manager, id);
+        (uint256 in0, uint256 in1) = amountsAt(spot, book.lower, book.upper, liquidity(manager, id, book));" "test/Mandate.settle.t.sol"
+mutate join-does-not-settle-first src/libraries/Money.sol \
+  "uint256 before = Curation.settle(manager, id, sqrtRefX96);" "uint256 before = Range.ratio(manager, id, book, sqrtRefX96);" "test/Mandate.settle.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
