@@ -64,6 +64,19 @@ library Store {
         FeeBook.Marks marks;
     }
 
+    /// @notice Limit orders of one pool, tick, direction and epoch (Orders).
+    /// @param filled true once a swap crossed the bucket and afterSwap took it out
+    /// @param liquidity the liquidity of all orders in the bucket
+    /// @param amount0 what the bucket turned into, set when it is filled
+    /// @param sizes each owner's liquidity in the bucket
+    struct Bucket {
+        bool filled;
+        uint128 liquidity;
+        uint256 amount0;
+        uint256 amount1;
+        mapping(address owner => uint128) sizes;
+    }
+
     struct Layout {
         mapping(PoolId => Settings) settings;
         mapping(PoolId => Book) book;
@@ -72,6 +85,9 @@ library Store {
         mapping(address owner => mapping(uint256 id => uint256)) balanceOf;
         mapping(address owner => mapping(address spender => mapping(uint256 id => uint256))) allowance;
         mapping(address owner => mapping(address operator => bool)) isOperator;
+        // ---- limit orders (appended: the layout above never moves) ----
+        mapping(bytes32 slot => uint256) orderEpoch;
+        mapping(bytes32 bucket => Bucket) buckets;
     }
 
     /// @dev keccak256(abi.encode(uint256(keccak256("mandate.store")) - 1)) & ~bytes32(uint256(0xff)) (ERC-7201)

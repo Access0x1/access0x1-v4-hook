@@ -106,6 +106,21 @@ interface IMandate {
     /// @notice The signature is not the curator's over this pool, range, nonce and deadline.
     error BadSignature();
 
+    // ---- limit orders ----
+    event OrderPlaced(PoolId indexed id, address indexed owner, int24 tick, bool zeroForOne, uint256 epoch, uint128 liquidity);
+    event OrderCancelled(PoolId indexed id, address indexed owner, int24 tick, bool zeroForOne, uint256 epoch);
+    event OrderFilled(PoolId indexed id, int24 tick, bool zeroForOne, uint256 epoch, uint256 amount0, uint256 amount1);
+    event OrderTaken(
+        PoolId indexed id, address indexed owner, int24 tick, bool zeroForOne, uint256 epoch, uint256 amount0, uint256 amount1
+    );
+    /// @notice Filling the orders a swap crossed failed; the swap went through and the orders stay cancellable.
+    event FillSkipped(PoolId indexed id, bytes4 reason);
+
+    /// @notice An order must be on the tick grid, on the far side of the price, and not empty.
+    error BadOrder();
+    /// @notice The caller has no order there (or, for a take, the bucket is not filled).
+    error NoOrder();
+
     // ---- SWITCH ----
     /// @notice `owner` left pool `from` and joined pool `to` in one go; `back0` and `back1` came back to them.
     event Switched(PoolId indexed from, PoolId indexed to, address indexed owner, uint256 back0, uint256 back1);
