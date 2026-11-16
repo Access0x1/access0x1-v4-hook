@@ -4,40 +4,10 @@ pragma solidity 0.8.38;
 import {IAggregator} from "./ChainlinkSource.sol";
 import {PriceRelay} from "./PriceRelay.sol";
 
-// The CCIP shapes this file needs, declared here because @chainlink/contracts-ccip is not installed in this
-// repository. They follow Chainlink's Client library and IRouterClient; before any deployment, install the
-// package, import the originals instead, and compile against them.
-library Client {
-    struct EVMTokenAmount {
-        address token;
-        uint256 amount;
-    }
-
-    struct EVM2AnyMessage {
-        bytes receiver;
-        bytes data;
-        EVMTokenAmount[] tokenAmounts;
-        address feeToken;
-        bytes extraArgs;
-    }
-
-    struct Any2EVMMessage {
-        bytes32 messageId;
-        uint64 sourceChainSelector;
-        bytes sender;
-        bytes data;
-        EVMTokenAmount[] destTokenAmounts;
-    }
-}
-
-interface IRouterClient {
-    function isChainSupported(uint64 destChainSelector) external view returns (bool);
-    function getFee(uint64 destChainSelector, Client.EVM2AnyMessage memory message) external view returns (uint256);
-    function ccipSend(uint64 destChainSelector, Client.EVM2AnyMessage calldata message)
-        external
-        payable
-        returns (bytes32);
-}
+// Chainlink's own CCIP library and interfaces (chainlink-ccip at f560834, chains/evm/contracts).
+import {Client} from "@chainlink/contracts-ccip/contracts/libraries/Client.sol";
+import {IRouterClient} from "@chainlink/contracts-ccip/contracts/interfaces/IRouterClient.sol";
+import {IAny2EVMMessageReceiver} from "@chainlink/contracts-ccip/contracts/interfaces/IAny2EVMMessageReceiver.sol";
 
 /// @title PriceMirrorSender
 /// @notice Lives on the chain that HAS the Chainlink Data Feed. Anyone may call `mirror`: it reads the feed
@@ -97,7 +67,7 @@ contract PriceMirrorSender {
 /// @notice Lives on the chain WITHOUT a feed. It accepts a CCIP message only from this chain's router, and
 ///         only from the one source chain and sender fixed at deployment (checked as a pair), and writes the
 ///         price into the PriceRelay. Immutable, no owner.
-contract PriceMirrorReceiver {
+contract PriceMirrorReceiver is IAny2EVMMessageReceiver {
     address public immutable router;
     uint64 public immutable sourceSelector;
     address public immutable sourceSender;
@@ -119,7 +89,7 @@ contract PriceMirrorReceiver {
         relay = relay_;
     }
 
-    function ccipReceive(Client.Any2EVMMessage calldata message) external {
+    function ccipReceive(Client.Any2EVMMessage calldata message) external override {
         if (msg.sender != router) revert NotRouter();
         if (
             message.sourceChainSelector != sourceSelector || message.sender.length != 32
@@ -134,6 +104,6 @@ contract PriceMirrorReceiver {
 
     /// @notice ERC-165: IAny2EVMMessageReceiver (the ccipReceive selector) and ERC-165 itself.
     function supportsInterface(bytes4 interfaceId) external pure returns (bool) {
-        return interfaceId == this.ccipReceive.selector || interfaceId == 0x01ffc9a7;
+        return interfaceId == type(IAny2EVMMessageReceiver).interfaceId || interfaceId == 0x01ffc9a7;
     }
 }
