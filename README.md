@@ -205,3 +205,20 @@ flowchart TD
 ```
 
 The refusal is the whole function. It is what makes every pool on this hook start through `open`, at Chainlink's price.
+
+### beforeAddLiquidity
+
+```mermaid
+flowchart TD
+    A["PoolManager.modifyLiquidity, liquidity added<br/>by anyone but the hook"] --> B["Mandate.beforeAddLiquidity"]
+    B --> C{"caller is the<br/>PoolManager?"}
+    C -- "no" --> X1["revert NotPoolManager"]
+    C -- "yes" --> D["close-only check<br/><i>not built</i>"]
+    D --> E["gate check<br/><i>not built</i>"]
+    E --> F["return the selector: the liquidity is accepted"]
+    J["Money (JOIN) and Curation (re-centre)<br/>add the hook's own liquidity"] --> K["callback skipped by v4: the hook is the caller"]
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class D,E todo
+```
+
+Today this is a stub: outside liquidity is always accepted. Removing liquidity has no callback at all, for anyone.
