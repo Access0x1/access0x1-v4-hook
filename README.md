@@ -372,7 +372,7 @@ An NFTX floor token is a plain ERC-20: one NFT of a collection goes into NFTX's 
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
 
-**Tests.** `forge test`: 17 test suites, 183 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the four added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol` and `test/Mandate.signed.t.sol`, 2 tests each, one focused test per new part.
+**Tests.** `forge test`: 19 test suites, 186 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the six added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol` (2 tests each) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
 
 | Suite | Tests |
 |---|---|
@@ -392,20 +392,21 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 
 **Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). Result of the full run at commit `d731c86`: `sabotage: 68 red, 0 not caught or not applied`. It has NOT been run again since the fee curve, the signed range, SWITCH and the price contracts were added, and those have no mutations. The first full run found two gaps (one mutation whose text no longer matched, one rounding mutation that survived); a test was added for the second and the run repeated. It runs with 256 fuzz runs and 32 invariant runs per mutation.
 
-**Sizes.** `forge inspect <contract> deployedBytecode`, bytes of runtime code (the limit is 24,576):
+**Sizes.** `script/sizes.sh` (`forge inspect <contract> deployedBytecode`), bytes of runtime code (the limit is 24,576):
 
 | Contract | Bytes |
 |---|---|
-| `Mandate` (the hook) | 10,051 |
+| `Mandate` (the hook) | 11,177 |
 | `Curation` (library) | 13,200 |
-| `Money` (library) | 10,633 |
+| `Money` (library) | 10,703 |
+| `Orders` (library) | 7,580 |
 | `Opening` (library) | 6,494 |
-| `Swapping` (library) | 3,740 |
+| `Swapping` (library) | 4,070 |
 | `ChainlinkSource` (price source) | 3,664 |
 | `PriceRelay` | 2,687 |
 | `PriceMirrorSender` | 2,462 |
 | `PriceMirrorReceiver` | 1,319 |
 
-**Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The one-action-at-a-time guard and `ratioOf`'s refusal during an action have no test yet: they need a token that calls back, which arrives with the hostile mocks. No fork test, no deployment.
+**Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. `install-deps.sh` and the CI workflow have not run. No fork test against real Chainlink feeds, no deployment.
 
 Readings taken where the pseudocode was silent are in [`FIXES.md`](FIXES.md), one dated line each.
