@@ -4,3 +4,7 @@ hookmate/=lib/hookmate/src/
 @uniswap/v4-core/=lib/uniswap-hooks/lib/v4-core/
 @uniswap/v4-periphery/=lib/uniswap-hooks/lib/v4-periphery/
 solmate/=lib/uniswap-hooks/lib/v4-core/lib/solmate/
+@chainlink/contracts-ccip/contracts/=lib/chainlink-ccip/chains/evm/contracts/
+@chainlink/contracts/=lib/chainlink-evm/contracts/
+@openzeppelin/contracts@5.0.2/=lib/openzeppelin-contracts/contracts/
+@openzeppelin/contracts@5.3.0/=lib/openzeppelin-contracts/contracts/
