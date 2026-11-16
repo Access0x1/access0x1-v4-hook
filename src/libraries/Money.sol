@@ -51,6 +51,18 @@ library Money {
         return abi.decode(answer, (uint256, uint256));
     }
 
+    /// @notice The exit: burn the caller's `shares` and pay their slice in kind to `to`.
+    ///         No gate, no pause, no fee, no price needed.
+    function exit(
+        IPoolManager manager,
+        PoolKey calldata key,
+        uint256 shares,
+        uint256 min0,
+        uint256 min1,
+        address to,
+        uint256 deadline
+    ) external returns (uint256 out0, uint256 out1) {}
+
     /// @notice The hook's unlock callback: everything that moves money happens in here.
     function onUnlock(IPoolManager manager, bytes calldata data) external returns (bytes memory) {
         (uint8 action, bytes memory args) = abi.decode(data, (uint8, bytes));

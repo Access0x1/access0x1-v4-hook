@@ -19,6 +19,31 @@ contract SettablePrice is IReferencePrice {
     }
 }
 
+/// A source that works until the test breaks it: it can then revert or burn all the gas it is given.
+contract FlakyPrice is IReferencePrice {
+    uint160 public sqrtPriceX96;
+    uint256 public updatedAt;
+    uint256 public mode; // 0 answers, 1 reverts, 2 burns gas
+
+    function set(uint160 sqrtPriceX96_, uint256 updatedAt_) external {
+        sqrtPriceX96 = sqrtPriceX96_;
+        updatedAt = updatedAt_;
+    }
+
+    function breakIt(uint256 mode_) external {
+        mode = mode_;
+    }
+
+    function price(Currency, Currency) external view returns (uint160, uint256) {
+        if (mode == 1) revert("dead feed");
+        if (mode == 2) {
+            uint256 i;
+            while (true) i++;
+        }
+        return (sqrtPriceX96, updatedAt);
+    }
+}
+
 contract RevertingPrice {
     function price(Currency, Currency) external pure returns (uint160, uint256) {
         revert("dead feed");

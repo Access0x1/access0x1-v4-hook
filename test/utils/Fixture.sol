@@ -153,6 +153,11 @@ abstract contract Fixture is Test {
         (, ratio) = hook.ratioOf(key);
     }
 
+    function _exit(address who, uint256 shares) internal returns (uint256 out0, uint256 out1) {
+        vm.prank(who);
+        return hook.exit(key, shares, 0, 0, who, block.timestamp);
+    }
+
     function _shares(address who) internal view returns (uint256) {
         return hook.balanceOf(who, uint256(PoolId.unwrap(id)));
     }

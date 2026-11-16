@@ -70,6 +70,16 @@ contract Mandate is BaseHook, IMandate {
         return Money.join(poolManager, key, shares, max0, max1, to, deadline);
     }
 
+    /// @notice The exit (LEAVE): burn the caller's `shares`, pay their slice in kind to `to`.
+    ///         No gate, no pause, no fee and no price is needed, in any state of the pool.
+    function exit(PoolKey calldata key, uint256 shares, uint256 min0, uint256 min1, address to, uint256 deadline)
+        external
+        guarded
+        returns (uint256 out0, uint256 out1)
+    {
+        return Money.exit(poolManager, key, shares, min0, min1, to, deadline);
+    }
+
     /// @notice SETTLE UP: clawback, vest, fee. Anyone may call it; it needs a live Chainlink price.
     function settle(PoolKey calldata key) external guarded {
         Curation.settleUp(poolManager, key);

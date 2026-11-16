@@ -84,4 +84,15 @@ interface IMandate {
     event Vested(PoolId indexed id, address indexed curator, uint256 shares);
     /// @notice New curator fee shares were minted for a gain above the high-water mark. They are unreleased.
     event CuratorFee(PoolId indexed id, uint256 shares, uint256 ratio);
+
+    // ---- the exit (LEAVE) ----
+    /// @notice `owner` burned `shares` and `to` received their slice of the range and of idle, in kind.
+    event Exited(
+        PoolId indexed id, address indexed owner, address indexed to, uint256 shares, uint256 amount0, uint256 amount1
+    );
+    /// @notice An exit went through although SETTLE UP failed inside it. Nothing may stop an exit; this says it happened.
+    event SettleSkipped(PoolId indexed id);
+
+    /// @notice The exit was sent with too little gas to try SETTLE UP. Send more; nobody else can cause this.
+    error NotEnoughGas();
 }
