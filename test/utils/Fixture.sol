@@ -129,16 +129,19 @@ abstract contract Fixture is Test {
     /// An exact-input swap through an ordinary router.
     function _swap(address who, bool zeroForOne, uint256 amountIn) internal returns (BalanceDelta) {
         vm.prank(who);
-        return router.swap(
-            key,
-            SwapParams({
-                zeroForOne: zeroForOne,
-                amountSpecified: -int256(amountIn),
-                sqrtPriceLimitX96: zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
-            }),
-            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
-            ""
-        );
+        return router.swap(key, _params(zeroForOne, amountIn), _plain(), "");
+    }
+
+    function _params(bool zeroForOne, uint256 amountIn) internal pure returns (SwapParams memory) {
+        return SwapParams({
+            zeroForOne: zeroForOne,
+            amountSpecified: -int256(amountIn),
+            sqrtPriceLimitX96: zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
+        });
+    }
+
+    function _plain() internal pure returns (PoolSwapTest.TestSettings memory) {
+        return PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false});
     }
 
     /// Swaps there and back `rounds` times, so the range earns fees and the price ends near where it began.
@@ -147,6 +150,25 @@ abstract contract Fixture is Test {
             BalanceDelta there = _swap(who, true, amountIn);
             _swap(who, false, uint256(uint128(there.amount1())));
         }
+    }
+
+    /// Chainlink reports a new price, given as a tick.
+    function _chainlinkAt(int24 tick) internal {
+        source.set(TickMath.getSqrtPriceAtTick(tick), block.timestamp);
+    }
+
+    /// An arbitrageur trades the pool's own price to Chainlink's, as the market would.
+    function _arbitrage(address who) internal {
+        (uint160 spot,) = _poolPrice();
+        uint160 target = source.sqrtPriceX96();
+        if (spot == target) return;
+        vm.prank(who);
+        router.swap(
+            key,
+            SwapParams({zeroForOne: target < spot, amountSpecified: -1e30, sqrtPriceLimitX96: target}),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
     }
 
     function _ratio() internal view returns (uint256 ratio) {

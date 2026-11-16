@@ -16,6 +16,7 @@ import {Store} from "./libraries/Store.sol";
 import {Opening} from "./libraries/Opening.sol";
 import {Money} from "./libraries/Money.sol";
 import {Curation} from "./libraries/Curation.sol";
+import {Swapping} from "./libraries/Swapping.sol";
 import {Ledger} from "./libraries/Ledger.sol";
 
 /// @title Mandate
@@ -185,13 +186,14 @@ contract Mandate is BaseHook, IMandate {
         return IHooks.beforeAddLiquidity.selector;
     }
 
-    /// @dev Stub: no re-centre, no fee override and no waiting swaps yet, so the delta is zero.
-    function _beforeSwap(address, PoolKey calldata, SwapParams calldata, bytes calldata)
+    /// @dev Re-centres by the rule on the first swap of a block. No fee override and no waiting swaps yet,
+    ///      so the delta is zero. A swap is never refused here.
+    function _beforeSwap(address, PoolKey calldata key, SwapParams calldata, bytes calldata)
         internal
-        pure
         override
         returns (bytes4, BeforeSwapDelta, uint24)
     {
+        Swapping.beforeSwap(poolManager, key);
         return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
     }
 

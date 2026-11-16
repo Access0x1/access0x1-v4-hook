@@ -33,6 +33,9 @@ library Store {
     /// @notice A pool's book: the numbers that change (02 section 3).
     /// @param lower the range's lower tick
     /// @param upper the range's upper tick
+    /// @param lookedBlock the last block whose first swap asked the rule whether to move the range
+    /// @param movedBlock the last block in which the range moved (at most one move per block)
+    /// @param nonce the curator's signing number: a signed range names it, and it is used once
     /// @param idle0 token0 that does not fit the range, held as claims on the PoolManager
     /// @param idle1 the same for token1
     /// @param hold0 the hold basket: the token0 the providers would hold had nothing been done
@@ -41,6 +44,9 @@ library Store {
     struct Book {
         int24 lower;
         int24 upper;
+        uint64 lookedBlock;
+        uint64 movedBlock;
+        uint64 nonce;
         uint256 idle0;
         uint256 idle1;
         uint256 hold0;

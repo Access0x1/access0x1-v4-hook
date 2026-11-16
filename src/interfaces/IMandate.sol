@@ -95,4 +95,13 @@ interface IMandate {
 
     /// @notice The exit was sent with too little gas to try SETTLE UP. Send more; nobody else can cause this.
     error NotEnoughGas();
+
+    // ---- STEER ----
+    /// @notice The range moved, by the rule (from the first swap of a block) or by the curator's signed range.
+    event Moved(PoolId indexed id, int24 lower, int24 upper, bool bySignature);
+    /// @notice The rule could not move the range; the swap went on with the old one. `reason` is the error's selector.
+    event RecentreSkipped(PoolId indexed id, bytes4 reason);
+
+    /// @notice The pool's own price is too far from Chainlink's to move the range safely.
+    error PoolPriceOff();
 }
