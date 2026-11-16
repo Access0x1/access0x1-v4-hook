@@ -25,7 +25,7 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 | TRANSFER | Built: `transfer`, `transferFrom`, `approve`, `setOperator`. |
 | Refused at OPEN for now | A pool with native ETH (`NativeNotSupported`). A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). |
 | Deployment | `script/Deploy.s.sol` mines the address for `0x28C8` and checks it. Rehearsed on a fork of Unichain Sepolia (chain 1301) without broadcasting: the script ran and printed a hook address ending `E8C8`; the stage that replays the transactions was skipped (no funded sender). Nothing is deployed. `script/deploy.sh handoff <keystore-name>` prints the owner's one send-and-verify command. |
-| CI | `.github/workflows/ci.yml` and `install-deps.sh` are written and have NOT run yet. |
+| CI | `install-deps.sh` was run on a clean clone: it installed the libraries at their pins and the build and the 192 tests passed there. `.github/workflows/ci.yml` has not run on GitHub yet. |
 | Not built | Gate, plug-ins, strategy registry, swap-fee share, standing orders, receipts, every helper contract, the fee curve's direction setting (every swap pays the gap term), deployment scripts. |
 | Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin (roundId, answer, updatedAt and decimals read; the pool's maxAge decides freshness), add-only with a public wait, optional sequencer check. Tested against mock aggregators only: no fork test against real feeds yet. Most hook tests still use a settable stand-in behind the same interface. |
 | Price for a chain with no feed | Built as contracts, tested with stand-ins for the forwarder and the CCIP router: `PriceRelay` (feed-shaped, immutable; written only by one CRE workflow through the forwarder, by the CCIP mirror, or by anyone re-reading a feed on the same chain) and `PriceMirrorSender` / `PriceMirrorReceiver` (the CCIP fallback). NOT done: the CCIP shapes are declared locally because `@chainlink/contracts-ccip` is not installed; no forwarder, router, selector or feed address is in the code (all constructor arguments); the CRE workflow in `cre/price-relay/` is source only, never simulated or deployed; nothing was run against a real forwarder or router. |
@@ -618,9 +618,9 @@ Four questions, each answered by a code path, and what is not met said plainly.
 | **C** | An exit is always open | The address has no remove-liquidity bit (`test/Mandate.address.t.sol`); `Money._exit` reads the price only to decide whether to TRY SETTLE UP, and that try cannot stop it; invariants `noExitOfTheSequenceEverFailed` and `everyHolderCanLeave_withAnyPrice` | A token that can freeze the hook's or the PoolManager's address can freeze that leg of an exit |
 | **C** | The curator cannot censor or take | The curator can only `open` and sign ranges, and every range must pass `Compass.inside` against bounds fixed at `open`; no curator function touches shares, exits or swaps; the fee is capped (`FeeBook.MAX_FEE_BPS`), vested and clawed back | A curator can stop steering; the pool then sits where it is and providers leave or `switchPool` |
 | **C** | No keeper, server or script of ours is needed | The rule runs inside `beforeSwap`; `settle`, `steer` (with a signature) and `PriceRelay.poke` are callable by anyone; `exit` is one call to the hook from any wallet or block explorer | JOIN, SETTLE UP and range moves need a live Chainlink price: they stop while a feed is stale. The CRE workflow that would feed a relay is not deployed |
-| **O** open | Builds and tests from this repository | `install-deps.sh` pins the libraries by commit; `forge test` needs no key, no `.env` and no network | The files are marked `UNLICENSED`: the licence is the owner's decision and is not made. `install-deps.sh` and CI have not run yet |
+| **O** open | Builds and tests from this repository | `install-deps.sh` pins the libraries by commit; `forge test` needs no key, no `.env` and no network | The files are marked `UNLICENSED`: the licence is the owner's decision and is not made. CI has not run on GitHub yet |
 | **P** privacy | The hook learns and stores nothing about a person | No callback reads `hookData`; no storage holds anything but addresses, balances and pool numbers (`src/libraries/Store.sol`); there is no server, no analytics and no front end in this repository | Everything is on a public chain: addresses, amounts and times are visible to all. No privacy layer is built |
-| **S** security | The hook keeps no tokens and no keys | Money is a position and ERC-6909 claims inside the PoolManager (invariants `theHookHoldsNoTokensButGifts`, `theIdleBookIsCoveredByTheHooksClaims`); shares sit in the holder's own account; one action at a time (`guarded`, `test/Mandate.guard.t.sol`); no key or `.env` in the repository | No outside audit. The parts added after the 175-test core have focused tests only |
+| **S** security | The hook keeps no tokens and no keys | Money is a position and ERC-6909 claims inside the PoolManager (invariants `theHookHoldsNoTokensButGifts`, `theIdleBookIsCoveredByTheHooksClaims`); shares sit in the holder's own account; one action at a time (`guarded`, `test/Mandate.guard.t.sol`); no key or `.env` in the repository | No outside audit. The parts added after the 175-test core have focused tests and sabotage mutations, no fuzz or invariant runs of their own, except the waiting-swap rounding fuzz |
 
 ## Use with NFTX (Robinhood Chain, 4663)
 
@@ -686,24 +686,25 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `test/Mandate.steer.t.sol` | 12 |
 | `test/Mandate.invariant.t.sol` (7 invariants over random sequences, counted by forge as 1 test: 4,096 calls, 0 reverts) | 1 |
 
-**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). Result of the full run at commit `d731c86`: `sabotage: 68 red, 0 not caught or not applied`. It has NOT been run again since the fee curve, the signed range, SWITCH and the price contracts were added, and those have no mutations. The first full run found two gaps (one mutation whose text no longer matched, one rounding mutation that survived); a test was added for the second and the run repeated. It runs with 256 fuzz runs and 32 invariant runs per mutation.
+**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). It has 86 mutations, covering the core and the parts added after it. The last full run: `sabotage: 85 red, 1 not caught or not applied`; the one was a mutation whose text had moved, and it is red after the repair (run alone). It runs with 256 fuzz runs and 32 invariant runs per mutation.
 
 **Sizes.** `script/sizes.sh` (`forge inspect <contract> deployedBytecode`), bytes of runtime code (the limit is 24,576):
 
 | Contract | Bytes |
 |---|---|
-| `Mandate` (the hook) | 11,853 |
+| `Mandate` (the hook) | 11,903 |
 | `Curation` (library) | 13,200 |
 | `Money` (library) | 10,838 |
 | `Orders` (library) | 7,580 |
 | `Waits` (library) | 6,655 |
 | `Opening` (library) | 6,494 |
-| `Swapping` (library) | 4,827 |
+| `Swapping` (library) | 4,965 |
+| `StockDoor` (helper) | 2,375 |
 | `ChainlinkSource` (price source) | 3,664 |
 | `PriceRelay` | 2,687 |
 | `PriceMirrorSender` | 2,462 |
 | `PriceMirrorReceiver` | 1,319 |
 
-**Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. `install-deps.sh` and the CI workflow have not run. No fork test against real Chainlink feeds, no deployment.
+**Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. A clean clone was installed with `install-deps.sh`, built and tested (192 passed). The CI workflow itself has not run on GitHub. No fork test against real Chainlink feeds, no deployment.
 
 Readings taken where the pseudocode was silent are in [`FIXES.md`](FIXES.md), one dated line each.
