@@ -368,6 +368,33 @@ An NFTX floor token is a plain ERC-20: one NFT of a collection goes into NFTX's 
 
 **Artwork and traits.** The hook stores no art. An app reads a collection's tokens and traits from NFTX's public read-only API (`/v1/4663/collections/{collection}/tokens`, `/tokens/{id}`, `/traits`); whether it returns image URLs is unconfirmed. Native ETH pools (and so a pool against a native-ETH wrapper used as native) are not supported by this build.
 
+## Tokenized stocks on Robinhood Chain (4663)
+
+Not deployed. `src/helpers/StockDoor.sol` is a helper around the hook for a pool of a stock token against a dollar token: no owner, no state, and it holds nothing between calls. The hook address is its one constructor argument; no token or chain address is in the code.
+
+```mermaid
+flowchart TD
+    H["a holder of a stock token and a dollar token"] -- "StockDoor.join(key, shares, max0, max1, deadline)" --> D["StockDoor<br/>pulls the tokens, measures what arrived<br/>(a fee-on-transfer token is refused)"]
+    D -- "Mandate.join, shares to the holder" --> P["the pool's range and idle<br/>shares held by the holder"]
+    D -- "what the shares did not cost" --> H
+    P -- "swap fees collect into idle" --> P
+    P -- "StockDoor.leave, or Mandate.exit directly:<br/>in kind, no price needed" --> H
+    C{"market closed:<br/>the Chainlink price is stale"} -- "join refused: NoPrice" --> D
+    C -. "leaving stays open" .-> P
+    X["exit below a price (standing order)<br/><i>not built</i>"]
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class X todo
+```
+
+What the code does today:
+- `join` is asked in shares, with a maximum of each token, like the hook's own JOIN. The shares belong to the holder, never to the helper, so the holder can always leave through the hook itself.
+- `leave` needs the holder's approval of the helper for those shares (`approve` on the hook) and pays in kind. It works while the price is stale.
+- When a stock's market is closed its feed stops updating; once the price is older than the pool's `maxAge`, JOIN, SETTLE UP and range moves refuse (`NoPrice`) and swaps and exits carry on. That is the existing price rule, not new code. Whether a feed carries a market-status field was not checked, and none is read.
+
+Not built, and not faked: an exit-below-a-price order (`setExit`). The design has it as a standing order; no standing-order code exists yet, so the helper has no such function. A one-sided join (stock only) is not built either: a join pays both tokens in the range's proportion.
+
+What a holder should know, plainly. The position is a mix of the stock token and the dollar token, not the stock alone. As the stock's price rises the range sells stock for dollars; as it falls the range buys more stock. Against simply holding, that is a loss when the price moves, and the swap fees may or may not make up for it. Until the exit-below order exists there is no automatic guard: the holder leaves by hand. Nothing here is a promise of earnings.
+
 ## The proof, with the commands
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
