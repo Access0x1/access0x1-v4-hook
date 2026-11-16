@@ -4,7 +4,10 @@ pragma solidity 0.8.38;
 import {Test} from "forge-std/Test.sol";
 import {IAggregator} from "../src/price/ChainlinkSource.sol";
 import {PriceRelay} from "../src/price/PriceRelay.sol";
-import {PriceMirrorReceiver, Client} from "../src/price/PriceMirror.sol";
+import {PriceMirrorReceiver} from "../src/price/PriceMirror.sol";
+import {Client} from "@chainlink/contracts-ccip/contracts/libraries/Client.sol";
+import {IAny2EVMMessageReceiver} from "@chainlink/contracts-ccip/contracts/interfaces/IAny2EVMMessageReceiver.sol";
+import {IReceiver} from "@chainlink/contracts/cre/src/v1/interfaces/IReceiver.sol";
 import {MockAggregator} from "./ChainlinkSource.t.sol";
 
 /// The relay's doors: only Chainlink's forwarder with the right workflow, only the CCIP mirror from the
@@ -61,6 +64,25 @@ contract PriceRelayTest is Test {
         vm.warp(block.timestamp + 1 hours + 1);
         relay.onReport(_metadata(WORKFLOW, workflowOwner), abi.encode(int256(200e8), block.timestamp));
         vm.stopPrank();
+    }
+
+    /// The layout is the one Chainlink's KeystoneForwarder passes on: exactly 64 bytes, id at 0, owner at 42.
+    /// A forwarder asks by ERC-165 whether the receiver takes reports before it calls it.
+    function test_onReport_metadataIsTheForwardersSixtyFourBytes_andTheInterfacesAreChainlinksOwn() public {
+        bytes memory report = abi.encode(int256(100e8), block.timestamp);
+        vm.startPrank(forwarder);
+        vm.expectRevert(PriceRelay.WrongWorkflow.selector); // one byte short
+        relay.onReport(abi.encodePacked(WORKFLOW, bytes10("price"), workflowOwner, bytes1(0)), report);
+        vm.expectRevert(PriceRelay.WrongWorkflow.selector); // one byte long
+        relay.onReport(abi.encodePacked(WORKFLOW, bytes10("price"), workflowOwner, bytes3(0)), report);
+        vm.expectRevert(PriceRelay.WrongWorkflow.selector); // the owner one byte to the left
+        relay.onReport(abi.encodePacked(WORKFLOW, bytes9("price"), workflowOwner, bytes3(0)), report);
+        relay.onReport(_metadata(WORKFLOW, workflowOwner), report);
+        vm.stopPrank();
+        assertEq(relay.price(), 100e8);
+        assertTrue(relay.supportsInterface(type(IReceiver).interfaceId));
+        assertTrue(receiver.supportsInterface(type(IAny2EVMMessageReceiver).interfaceId));
+        assertFalse(relay.supportsInterface(0xffffffff));
     }
 
     function test_mirrorAndPoke_onlyTheRouterFromTheRightChainAndSender_andAnyoneMayPokeTheFeed() public {
