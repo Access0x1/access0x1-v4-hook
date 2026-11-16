@@ -353,6 +353,21 @@ flowchart TD
 
 The bit is declared because the design needs it for waiting swaps, and the address test pins it. Until that module is built the hook never returns a non-zero delta: there is no code path that builds one.
 
+## Use with NFTX (Robinhood Chain, 4663)
+
+Not deployed and not rehearsed. This is how the pieces fit, and what must be true first.
+
+An NFTX floor token is a plain ERC-20: one NFT of a collection goes into NFTX's Locker and one floor token comes out; burning one redeems an NFT. Mandate does not attach to NFTX's own pools (a v4 pool names exactly one hook). It opens its OWN pool, floor token against USDG or another ERC-20, with `key.hooks` = Mandate.
+
+1. **Mint** the floor token through NFTX (their Locker; read its function names from NFTX's verified source, none are assumed here).
+2. **Open** the pool with `script/NftxPair.s.sol`. Every address is an environment variable: the hook, the floor token, the quote token, the price source. Confirm each on chain first.
+3. **Provide** liquidity with `join`, leave with `exit`, both through Mandate.
+4. **Redeem** NFTs for floor tokens through NFTX, outside Mandate.
+
+**The price.** Mandate opens a pool only at a live Chainlink price. No Chainlink feed for an NFT collection's floor is known to this repository, so today the script stops with "no live Chainlink price for this pair" and the pool cannot open. A `PriceRelay` could carry one only if a Chainlink feed or a Chainlink CRE workflow for that floor exists; none is invented here.
+
+**Artwork and traits.** The hook stores no art. An app reads a collection's tokens and traits from NFTX's public read-only API (`/v1/4663/collections/{collection}/tokens`, `/tokens/{id}`, `/traits`); whether it returns image URLs is unconfirmed. Native ETH pools (and so a pool against a native-ETH wrapper used as native) are not supported by this build.
+
 ## The proof, with the commands
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
