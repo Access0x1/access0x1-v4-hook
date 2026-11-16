@@ -1,0 +1,10 @@
+{
+  "schedule": "0 * * * * *",
+  "sourceChainSelectorName": "REPLACE: selector name of the chain with the Data Feed",
+  "feedAddress": "REPLACE: feed proxy address from Chainlink's address page",
+  "targetChainSelectorName": "REPLACE: selector name of the chain with the PriceRelay",
+  "relayAddress": "REPLACE: deployed PriceRelay",
+  "heartbeatSeconds": "3600",
+  "deviationBps": "50",
+  "gasLimit": "300000"
+}
