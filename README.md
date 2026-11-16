@@ -12,16 +12,17 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 |---|---|
 | OPEN | Built. Settings saved once, pool started at Chainlink's price, first range inside the bounds. |
 | JOIN | Built, for ERC-20 pairs. Asked in shares, with a maximum of each token. |
-| SWAP, before | Built: the rule re-centres the range on the first swap of a block. The swap fee rule (base + gap + move) is NOT built: the pool's fixed fee applies. Waiting swaps (CoW) are NOT built: the returned delta is always zero. |
+| SWAP, before | Built: the rule re-centres the range on the first swap of a block. Built: in a changing-fee pool the fee of each swap is `min(cap, base + gap x gapSlope + move x moveSlope)`, cap at most 1%, returned as v4's LP-fee override (the third return value of `beforeSwap`; the return delta is not used for it). A fixed-fee pool keeps its fixed fee. Waiting swaps (CoW) are NOT built: the returned delta is always zero. |
 | SWAP, after | A stub that returns its selector. Limit orders are NOT built. |
 | STEER by the rule | Built. Keeps the width, centres on Chainlink's tick, once per block. |
-| STEER by a signed range | NOT built. |
+| STEER by a signed range | Built: EIP-712 over chain, hook, pool, range, nonce and deadline; the curator's key or ERC-1271; used once; one move per block; inside the bounds. |
 | SETTLE UP | Built: clawback, vest, fee. The fee split list is NOT built: a released fee goes to the curator. |
 | LEAVE (`exit`) | Built. Pays the slice of the range and of idle in kind. Needs no price. |
-| SWITCH | NOT built. A provider can `exit` one pool and `join` another in two calls. |
+| SWITCH (`switchPool`) | Built, between two pools of the same pair on this hook. The caller names the shares to burn and the shares wanted; the exit must cover the join; the rest comes back. |
 | TRANSFER | Built: `transfer`, `transferFrom`, `approve`, `setOperator`. |
-| Refused at OPEN for now | A pool with native ETH (`NativeNotSupported`) and a changing-fee pool (`DynamicFeeNotSupported`). |
-| Not built | Gate, plug-ins, strategy registry, swap-fee share, standing orders, receipts, every helper contract, a Chainlink-backed price source (the tests use a settable stand-in behind the same interface), deployment scripts. |
+| Refused at OPEN for now | A pool with native ETH (`NativeNotSupported`). A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). |
+| Not built | Gate, plug-ins, strategy registry, swap-fee share, standing orders, receipts, every helper contract, the fee curve's direction setting (every swap pays the gap term), deployment scripts. |
+| Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin, add-only with a public wait, optional sequencer check. Tested against mock aggregators only: no fork test against real feeds yet. Most hook tests still use a settable stand-in behind the same interface. |
 
 Nothing is deployed. `lib/` is not in the repository: the libraries are forge-std, hookmate, openzeppelin-contracts and uniswap-hooks (which brings v4-core and v4-periphery).
 
