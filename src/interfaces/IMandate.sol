@@ -93,9 +93,6 @@ interface IMandate {
     /// @notice An exit went through although SETTLE UP failed inside it. Nothing may stop an exit; this says it happened.
     event SettleSkipped(PoolId indexed id);
 
-    /// @notice The exit was sent with too little gas to try SETTLE UP. Send more; nobody else can cause this.
-    error NotEnoughGas();
-
     // ---- STEER ----
     /// @notice The range moved, by the rule (from the first swap of a block) or by the curator's signed range.
     event Moved(PoolId indexed id, int24 lower, int24 upper, bool bySignature);

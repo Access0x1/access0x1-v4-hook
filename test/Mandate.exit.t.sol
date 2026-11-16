@@ -218,12 +218,6 @@ contract MandateExitTest is Fixture {
         assertGt(refused, 0);
     }
 
-    function test_exit_withTooLittleGasForSettleUp_revertsNotEnoughGas() public {
-        vm.prank(bob);
-        vm.expectRevert(IMandate.NotEnoughGas.selector);
-        hook.exit{gas: 450_000}(key, SHARES, 0, 0, bob, block.timestamp);
-    }
-
     // ---- NEVER: leak ----
 
     /// 09 pattern 3b: a round trip in one transaction cannot create value from accounting alone.

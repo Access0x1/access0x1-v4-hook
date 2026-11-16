@@ -26,10 +26,6 @@ library Money {
     uint8 internal constant JOIN = 1;
     uint8 internal constant EXIT = 2;
 
-    /// @notice The gas an exit must still have before it reads the price and tries SETTLE UP. With less the
-    ///         call reverts (the caller's own choice of gas), so SETTLE UP cannot be skipped on purpose.
-    uint256 internal constant EXIT_GAS = 500_000;
-
     struct Call {
         PoolKey key;
         address actor; // who pays (JOIN) or whose shares are burned (exit)
@@ -167,12 +163,13 @@ library Money {
         Store.Settings storage set = s.settings[id];
         if (set.curator == address(0)) revert IMandate.UnknownPool();
         if (c.shares == 0) revert IMandate.NothingPaid();
-        if (gasleft() < EXIT_GAS) revert IMandate.NotEnoughGas();
 
         Store.Book storage book = s.book[id];
         // fees are collected even when Chainlink's price is stale
         Range.collect(manager, c.key, id, book);
-        // leaving never waits for a price, and nothing inside SETTLE UP can stop it
+        // leaving never waits for a price, and nothing inside SETTLE UP can stop it. No gas floor: a try that
+        // runs out of gas leaves 1/64 of it, too little to finish the exit, so SETTLE UP cannot be skipped
+        // by choosing the gas (a test sweeps the gas limits)
         (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
         uint256 before;
         if (live) {
