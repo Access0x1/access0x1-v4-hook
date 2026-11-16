@@ -76,3 +76,17 @@ flowchart LR
     H["the hook<br/>holds no tokens<br/>holds the unreleased fee shares"] -. "books" .-> PM
 ```
 
+### What SETTLE UP does to the curator's fee
+
+The value ratio is what the pool holds now over what the providers would hold had nothing been done, both counted at Chainlink's price. A swap, a flash loan or a gift cannot move it.
+
+```mermaid
+flowchart TD
+    A["ratio measured at Chainlink's price"] --> B{"ratio below<br/>the window's top?"}
+    B -- "yes" --> C["CLAWBACK<br/>burn unreleased fee shares in proportion,<br/>all of them at or below the window's bottom, rounded up<br/>the top comes down to the ratio"]
+    B -- "no" --> D
+    C --> D["VEST<br/>release unreleased shares to the curator,<br/>linear over the vesting length, rounded down"]
+    D --> E{"ratio above the<br/>high-water mark?"}
+    E -- "yes" --> F["FEE<br/>mint supply x cap x gain / (10,000 x ratio), rounded down<br/>held by the hook as unreleased<br/>mark and top rise to the ratio, vesting restarts"]
+    E -- "no" --> G["nothing is minted"]
+```
