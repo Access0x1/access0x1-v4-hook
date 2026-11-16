@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Breaks each key rule once, on purpose, and requires a red test for each.
+# A mutation that the tests do not catch ("SURVIVED") or that does not apply makes this script exit 1.
+# Usage: script/sabotage.sh [filter]     (the filter is a substring of a mutation's name)
+set -u
+cd "$(dirname "$0")/.."
+FILTER="${1:-}"
+LOGS=.forge/sabotage
+mkdir -p "$LOGS"
+red=0
+bad=0
+BACKUP=""
+TARGET=""
+restore() { if [ -n "$BACKUP" ] && [ -f "$BACKUP" ]; then mv "$BACKUP" "$TARGET"; fi; }
+trap restore EXIT INT TERM
+
+# mutate <name> <file> <text that is there exactly once> <text that replaces it> <test path>
+mutate() {
+  local name="$1" file="$2" old="$3" new="$4" tests="$5"
+  case "$name" in *"$FILTER"*) ;; *) return ;; esac
+  TARGET="$file"
+  BACKUP="$file.sabotage-orig"
+  cp "$file" "$BACKUP"
+  if ! python3 - "$file" "$old" "$new" <<'PY'
+import sys
+path, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
+text = open(path).read()
+if text.count(old) != 1:
+    sys.exit(1)
+open(path, "w").write(text.replace(old, new))
+PY
+  then
+    restore; BACKUP=""
+    echo "NOT APPLIED  $name (the text is not in $file exactly once)"
+    bad=$((bad + 1))
+    return
+  fi
+  FOUNDRY_FUZZ_RUNS=256 FOUNDRY_INVARIANT_RUNS=8 forge test --match-path "$tests" > "$LOGS/$name.log" 2>&1
+  local code=$?
+  restore; BACKUP=""
+  # red means a TEST failed; a mutation that only breaks the compile proves nothing
+  if [ "$code" -ne 0 ] && grep -q "\[FAIL" "$LOGS/$name.log"; then
+    echo "RED          $name"
+    red=$((red + 1))
+  else
+    echo "SURVIVED     $name (see $LOGS/$name.log)"
+    bad=$((bad + 1))
+  fi
+}
+
+# ---- Block 0: the address is the permissions -------------------------------------------------
+mutate mask-drops-return-delta src/Mandate.sol \
+  "beforeSwapReturnDelta: true" "beforeSwapReturnDelta: false" "test/Mandate.address.t.sol"
+mutate mask-adds-before-remove src/Mandate.sol \
+  "beforeRemoveLiquidity: false" "beforeRemoveLiquidity: true" "test/Mandate.address.t.sol"
+
+echo "sabotage: $red red, $bad not caught or not applied"
+[ "$bad" -eq 0 ]
