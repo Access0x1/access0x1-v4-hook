@@ -17,6 +17,7 @@ import {Opening} from "./libraries/Opening.sol";
 import {Money} from "./libraries/Money.sol";
 import {Curation} from "./libraries/Curation.sol";
 import {Swapping} from "./libraries/Swapping.sol";
+import {Orders} from "./libraries/Orders.sol";
 import {Ledger} from "./libraries/Ledger.sol";
 
 /// @title Mandate
@@ -97,6 +98,21 @@ contract Mandate is BaseHook, IMandate {
         guarded
     {
         Curation.steer(poolManager, key, lower, upper, deadline, signature);
+    }
+
+    /// @notice PLACE a limit order: `liquidity` one tick-spacing wide at `tick`, on the far side of the price.
+    function place(PoolKey calldata key, int24 tick, bool zeroForOne, uint128 liquidity) external guarded {
+        Orders.place(poolManager, key, tick, zeroForOne, liquidity);
+    }
+
+    /// @notice CANCEL the caller's order before it is filled.
+    function cancel(PoolKey calldata key, int24 tick, bool zeroForOne) external guarded {
+        Orders.cancel(poolManager, key, tick, zeroForOne);
+    }
+
+    /// @notice TAKE the proceeds of the caller's filled order (`epoch` is in its OrderPlaced event).
+    function take(PoolKey calldata key, int24 tick, bool zeroForOne, uint256 epoch) external guarded {
+        Orders.take(poolManager, key, tick, zeroForOne, epoch);
     }
 
     /// @notice SETTLE UP: clawback, vest, fee. Anyone may call it; it needs a live Chainlink price.
@@ -216,13 +232,13 @@ contract Mandate is BaseHook, IMandate {
         return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, feeOverride);
     }
 
-    /// @dev Stub: limit orders are not built yet.
-    function _afterSwap(address, PoolKey calldata, SwapParams calldata, BalanceDelta, bytes calldata)
+    /// @dev Fills the limit orders the swap crossed. Never refuses a swap; nothing is charged after it.
+    function _afterSwap(address, PoolKey calldata key, SwapParams calldata, BalanceDelta, bytes calldata)
         internal
-        pure
         override
         returns (bytes4, int128)
     {
+        Swapping.afterSwap(poolManager, key);
         return (IHooks.afterSwap.selector, 0);
     }
 }

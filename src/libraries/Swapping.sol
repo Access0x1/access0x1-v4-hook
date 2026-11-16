@@ -7,6 +7,7 @@ import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 import {Curation} from "./Curation.sol";
+import {Orders} from "./Orders.sol";
 import {Price} from "./Price.sol";
 import {FeeCurve} from "./FeeCurve.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -28,6 +29,11 @@ library Swapping {
         PoolId id = key.toId();
         Store.Layout storage s = Store.store();
         Store.Book storage book = s.book[id];
+        // the tick before the swap, for afterSwap: transient, keyed by the pool, gone when the transaction ends
+        (, int24 tickBefore,,) = StateLibrary.getSlot0(manager, id);
+        assembly ("memory-safe") {
+            tstore(id, tickBefore)
+        }
         _rule(manager, key, id, book);
         Store.Settings storage set = s.settings[id];
         if (set.feeCap == 0) return 0;
@@ -42,6 +48,19 @@ library Swapping {
             book.lastRefTick = refTick;
         }
         return fee | LPFeeLibrary.OVERRIDE_FEE_FLAG;
+    }
+
+    /// @notice After a swap: fill the limit orders it crossed. A failure is logged and never refuses the swap.
+    function afterSwap(IPoolManager manager, PoolKey calldata key) external {
+        PoolId id = key.toId();
+        int24 tickBefore;
+        assembly ("memory-safe") {
+            tickBefore := tload(id)
+        }
+        try Orders.fill(manager, key, tickBefore) {}
+        catch (bytes memory why) {
+            emit IMandate.FillSkipped(id, bytes4(why));
+        }
     }
 
     function _distance(int24 a, int24 b) private pure returns (uint256) {

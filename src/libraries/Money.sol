@@ -15,6 +15,7 @@ import {Ledger} from "./Ledger.sol";
 import {Price} from "./Price.sol";
 import {Range} from "./Range.sol";
 import {Curation} from "./Curation.sol";
+import {Orders} from "./Orders.sol";
 
 /// @title Money
 /// @notice JOIN and the exit (LEAVE in 02 section 4). Runs by DELEGATECALL from the hook.
@@ -119,6 +120,10 @@ library Money {
         (uint8 action, bytes memory args) = abi.decode(data, (uint8, bytes));
         if (action == Curation.SETTLE || action == Curation.STEER) {
             Curation.onUnlock(manager, action, args);
+            return "";
+        }
+        if (action >= Orders.PLACE) {
+            Orders.onUnlock(manager, action, args);
             return "";
         }
         if (action == SWITCH) return _switch(manager, args);
