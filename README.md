@@ -261,3 +261,19 @@ flowchart TD
 ```
 
 Between `beforeSwap` and `afterSwap` the PoolManager runs the swap itself against the pool's liquidity (the hook's range, plus any outside liquidity) at the pool's fixed fee, and adds the result to the router's balance delta.
+
+### afterSwap
+
+```mermaid
+flowchart TD
+    A["PoolManager, after the swap"] --> B["Mandate.afterSwap"]
+    B --> C{"caller is the<br/>PoolManager?"}
+    C -- "no" --> X1["revert NotPoolManager"]
+    C -- "yes" --> D["fill the limit orders the swap passed<br/><i>not built</i>"]
+    D --> E["receipt for a swap that named a payee<br/><i>not built</i>"]
+    E --> F["return selector, 0<br/>no library is called, no state changes"]
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class D,E todo
+```
+
+The address has no `afterSwapReturnDelta` bit, so the PoolManager ignores the second return value: nothing can be charged from a swap's output after the swap.
