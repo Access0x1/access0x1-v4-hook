@@ -353,6 +353,20 @@ flowchart TD
 
 The bit is declared because the design needs it for waiting swaps, and the address test pins it. Until that module is built the hook never returns a non-zero delta: there is no code path that builds one.
 
+## CROPS
+
+Four questions, each answered by a code path, and what is not met said plainly.
+
+| | Guarantee | Enforced by | Not met |
+|---|---|---|---|
+| **C** control | No admin, pause or upgrade in the hook | `src/Mandate.sol` has no owner, no setter and no proxy; the libraries are linked at compile time; a pool's settings are written once in `Opening.open` and no function writes them again | The price source has an owner. It can only ADD a coin's feed (`ChainlinkSource.addCoin`, add-only, public wait), but a coin it never adds can never have a pool |
+| **C** | An exit is always open | The address has no remove-liquidity bit (`test/Mandate.address.t.sol`); `Money._exit` reads the price only to decide whether to TRY SETTLE UP, and that try cannot stop it; invariants `noExitOfTheSequenceEverFailed` and `everyHolderCanLeave_withAnyPrice` | A token that can freeze the hook's or the PoolManager's address can freeze that leg of an exit |
+| **C** | The curator cannot censor or take | The curator can only `open` and sign ranges, and every range must pass `Compass.inside` against bounds fixed at `open`; no curator function touches shares, exits or swaps; the fee is capped (`FeeBook.MAX_FEE_BPS`), vested and clawed back | A curator can stop steering; the pool then sits where it is and providers leave or `switchPool` |
+| **C** | No keeper, server or script of ours is needed | The rule runs inside `beforeSwap`; `settle`, `steer` (with a signature) and `PriceRelay.poke` are callable by anyone; `exit` is one call to the hook from any wallet or block explorer | JOIN, SETTLE UP and range moves need a live Chainlink price: they stop while a feed is stale. The CRE workflow that would feed a relay is not deployed |
+| **O** open | Builds and tests from this repository | `install-deps.sh` pins the libraries by commit; `forge test` needs no key, no `.env` and no network | The files are marked `UNLICENSED`: the licence is the owner's decision and is not made. `install-deps.sh` and CI have not run yet |
+| **P** privacy | The hook learns and stores nothing about a person | No callback reads `hookData`; no storage holds anything but addresses, balances and pool numbers (`src/libraries/Store.sol`); there is no server, no analytics and no front end in this repository | Everything is on a public chain: addresses, amounts and times are visible to all. No privacy layer is built |
+| **S** security | The hook keeps no tokens and no keys | Money is a position and ERC-6909 claims inside the PoolManager (invariants `theHookHoldsNoTokensButGifts`, `theIdleBookIsCoveredByTheHooksClaims`); shares sit in the holder's own account; one action at a time (`guarded`, `test/Mandate.guard.t.sol`); no key or `.env` in the repository | No outside audit. The parts added after the 175-test core have focused tests only |
+
 ## Use with NFTX (Robinhood Chain, 4663)
 
 Not deployed and not rehearsed. This is how the pieces fit, and what must be true first.
