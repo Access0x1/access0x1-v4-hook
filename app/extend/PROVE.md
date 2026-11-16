@@ -1,0 +1,31 @@
+# PROVE: the Mandate front end, each check and its command
+
+All commands run in `app/` of this repository, offline (no network: the tests use a scripted client, never a chain). One test process at a
+time. This file lives in `extend/` and not in `app/`, because every file of `app/` outside `extend/` and `deployment.json` is the template's,
+byte for byte, and is covered by its tree hash (check A2).
+
+| # | Check | Where | Command |
+|---|---|---|---|
+| A2 | The template's 268 files are byte for byte the GitHat `immutable` template (fleet commit `ce454aa0`, tree hash `151dabf9…d0d7`); one changed byte is named | `extend/tests/template.test.ts` | `npx vitest run extend/tests/template.test.ts` and `node scripts/verify.mjs` (prints the tree hash; says DRAFT because the template is not released) |
+| E1 | The exit page: says "This page sends nothing until you press Exit", one h1, one primary action (Exit), disabled until the exact amounts were read; not deployed shows the Sample tag; a deployed record with no read claims nothing | `extend/tests/exit.test.ts` | `npx vitest run extend/tests/exit.test.ts` |
+| E2 | The exit has no gate and reads no price: it imports only price-free reads from the lens, and those reads touch no price source (proven to fail on a planted `referencePrice` import) | `extend/tests/gates.test.ts` | `npx vitest run extend/tests/gates.test.ts` |
+| E3 | The exit works from a static export: no API route, every page prerendered as static HTML | `extend/next.config.ts` | `npx next build extend --webpack` (writes `extend/out/`; `--webpack` because Turbopack refuses a `node_modules` symlinked from outside the repository) |
+| G1 | One read client: only `extend/lens.ts` makes a client or names a transport, once; pages never call viem's client directly | `extend/tests/gates.test.ts`, `extend/tests/math.test.ts` | `npx vitest run extend/tests/gates.test.ts extend/tests/math.test.ts` |
+| G2 | Only `extend/wallet.ts` asks a wallet to send, only `extend/sign.ts` asks for a signature; no unlimited approval, no eval, no remote script; none of the banned words; every sample shown is tagged | `extend/tests/gates.test.ts` | as G1 |
+| C1 | The calls table: each selector is its signature's and is in the ABI from `forge inspect Mandate abi`; value, another target, hidden bytes, an unlisted selector, a key naming another hook, and a non-exact approval are refused; the ERC-8021 builder-code suffix is accepted and optional | `extend/tests/calls.test.ts` | `npx vitest run extend/tests/calls.test.ts` |
+| D1 | The fee: the page's arithmetic equals a plain transcription of FeeCurve.lpFee and Swapping._fee in 5,000 seeded cases (proven to fail on a planted slope swap) | `extend/tests/fee.test.ts` | `npx vitest run extend/tests/fee.test.ts` |
+| D2 | Shares: costOf and payoutOf equal a plain PoolMath in 5,000 seeded cases; a join rounds up, an exit down | `extend/tests/shares.test.ts` | `npx vitest run extend/tests/shares.test.ts` |
+| D3 | Pool ids and the slot0 slot equal `cast keccak $(cast abi-encode ...)`; slot0 decodes v4's own example word; tick math meets TickMath's constants and definition; Compass.inside's rules | `extend/tests/math.test.ts` | `npx vitest run extend/tests/math.test.ts` |
+| P1 | The pool page with the sample: the range band's shapes sit at their ticks and the table under it says the same; the fee sentence and table; the price age; every read of the loader pinned to one block | `extend/tests/pool.test.ts` | `npx vitest run extend/tests/pool.test.ts` |
+| P2 | Money, Curators, Sign: render with the sample; the join plan in exact units; the next step from the allowances; a signed range checked against bounds, deadline and price | `extend/tests/pages.test.ts` | `npx vitest run extend/tests/pages.test.ts` |
+| S1 | The EIP-712 range mirrors `src/libraries/Intents.sol`: both type strings are read from the source; the page's digest equals the contract's computation at 201 messages (proven to fail on a planted `int32`) | `extend/tests/sign.test.ts` | `npx vitest run extend/tests/sign.test.ts` |
+| R1 | The hook's low 14 address bits, `getHookPermissions()` and the design's 0x28C8 agree; the declared flags are parsed from `src/Mandate.sol`; each of the 14 bits flipped is caught | `extend/tests/record.test.ts` | `npx vitest run extend/tests/record.test.ts` |
+| T1 | `extend/theme.css` is custom properties only, no colour value, every `var()` defined by the template | `extend/tests/theme.test.ts` | `npx vitest run extend/tests/theme.test.ts` |
+| ALL | Types, and every test of the template and of ours | | `npx tsc --noEmit` then `npx vitest run` |
+
+## Not proven here
+
+- No page was opened in a browser and no wallet was driven: the render tests read the markup the server renders, before any effect runs.
+- Nothing is deployed, so no number on any page was read from a chain, and the fork checks of from-scratch/13 (A3, A4: real numbers from our record, an exit on a fork with no server running) are not done.
+- The fee and the tick math are compared with transcriptions and with TickMath's constants, not with golden vectors written by a Foundry test or with a fork call at random points (part B asks for both).
+- The hook has no lens contract and no view that returns a swap's fee; the pages compute it and say so.
