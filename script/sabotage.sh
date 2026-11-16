@@ -94,5 +94,15 @@ mutate compass-rounds-towards-zero src/libraries/Compass.sol \
 mutate compass-offset-may-reach-the-edge src/libraries/Compass.sol \
   "2 * b.offsetMax >= b.widthMin" "2 * b.offsetMax > b.widthMin" "test/Compass.t.sol"
 
+# ---- Price: Chainlink is the only price, and a bad source is "no price" ------------------------
+mutate price-a-stale-price-counts src/libraries/Price.sol \
+  " || block.timestamp - updatedAt > maxAge" "" "test/Price.t.sol"
+mutate price-a-malformed-answer-counts src/libraries/Price.sol \
+  " || size != 64" "" "test/Price.t.sol"
+mutate price-a-zero-price-counts src/libraries/Price.sol \
+  "answer < TickMath.MIN_SQRT_PRICE || " "" "test/Price.t.sol"
+mutate price-no-gas-cap src/libraries/Price.sol \
+  "staticcall(gasCap, source" "staticcall(gas(), source" "test/Price.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
