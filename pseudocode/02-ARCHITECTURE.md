@@ -183,6 +183,8 @@ DOES    in this order:
                     burn the matching part of the curator's unreleased fee
                     (the window runs from the mark where the oldest still-unreleased fee started, up to the highest
                     ratio since: all of it is burned at or below the bottom, none at or above the top, in proportion between)
+                    after a clawback the top of the window comes down to the ratio just measured, so the same fall is
+                    never charged twice; the high-water mark itself never falls, so the same gain is never paid twice
         2 VEST      release the part of the unreleased fee that time has earned
                     (by default straight to the curator; a split list shares it, see section 5)
         3 FEE       if the value ratio is above the high-water mark:
