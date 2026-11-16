@@ -165,6 +165,9 @@ A. THE RULE (automatic, at most once per block, from the first swap)
           3 squeeze the answer inside the bounds            <- a strategy can never leave them
             (optional per pool, default off: also limit each edge to a step of N ticks per move, against a bad price print; 09 part H, D6)
           4 if the new range is hardly different, stop
+            (the built-in rule, used when the pool names no strategy: the range keeps its width and is centred on Chainlink's price;
+            "hardly different" means the range in place is still inside the bounds around that price, so the pool's own
+            offset limit is how far the price may drift before the rule moves the range)
           5 collect fees, take the range out, put it back at the new place, rest stays idle
    TELLS  "moved (by rule)"
 
