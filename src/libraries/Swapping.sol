@@ -53,7 +53,7 @@ library Swapping {
         assembly ("memory-safe") {
             tstore(id, tickBefore)
         }
-        _rule(manager, key, id, book);
+        bool firstOfBlock = _rule(manager, key, id, book);
         Store.Settings storage set = s.settings[id];
         if (set.feeCap == 0) return (key.fee, 0);
         uint24 fee = set.feeBase;
@@ -61,10 +61,13 @@ library Swapping {
         if (live) {
             int24 refTick = TickMath.getTickAtSqrtPrice(sqrtRefX96);
             (, int24 spot,,) = StateLibrary.getSlot0(manager, id);
-            fee = FeeCurve.lpFee(
-                fee, set.feeCap, set.gapSlope, set.moveSlope, _distance(spot, refTick), _distance(refTick, book.lastRefTick)
-            );
+            // Chainlink's move is charged to EVERY swap of the block it is seen in, not only to the first:
+            // otherwise a dust swap sent first would pay it and the real swap behind it would not
+            uint256 move = (firstOfBlock ? 0 : book.moveTicks) + _distance(refTick, book.lastRefTick);
+            if (move > type(uint24).max) move = type(uint24).max;
+            book.moveTicks = uint24(move);
             book.lastRefTick = refTick;
+            fee = FeeCurve.lpFee(fee, set.feeCap, set.gapSlope, set.moveSlope, _distance(spot, refTick), move);
         }
         return (fee, fee | LPFeeLibrary.OVERRIDE_FEE_FLAG);
     }
@@ -86,10 +89,15 @@ library Swapping {
         return a > b ? uint256(int256(a) - b) : uint256(int256(b) - a);
     }
 
-    function _rule(IPoolManager manager, PoolKey calldata key, PoolId id, Store.Book storage book) private {
-        if (book.lookedBlock == block.number) return; // only the first swap of a block asks
+    /// @return firstOfBlock true for the first swap of a block
+    function _rule(IPoolManager manager, PoolKey calldata key, PoolId id, Store.Book storage book)
+        private
+        returns (bool firstOfBlock)
+    {
+        if (book.lookedBlock == block.number) return false; // only the first swap of a block asks
         book.lookedBlock = uint48(block.number);
-        if (book.movedBlock == block.number) return; // a signed range already moved it in this block
+        firstOfBlock = true;
+        if (book.movedBlock == block.number) return true; // a signed range already moved it in this block
         // no gas floor: a try that runs out of gas leaves 1/64 of it, too little to finish the swap, so the
         // transaction reverts as a whole and this block's attempt is not used up (a test sweeps the gas limits)
         try Curation.recentre(manager, key) {}

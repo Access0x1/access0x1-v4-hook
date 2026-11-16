@@ -43,7 +43,11 @@ contract MandateFeeTest is Fixture {
         assertEq(_feeOfASwap(), 500); // calm, on Chainlink's price
         _chainlinkAt(100); // Chainlink moves 100 ticks; the pool has not followed
         assertEq(_feeOfASwap(), 500 + 101 * 10 + 100 * 5); // the pool's tick is -1 after the first swap
-        assertEq(_feeOfASwap(), 500 + 101 * 10); // the move was charged once
+        // found by review: every swap of that block pays the move, so a dust swap sent first cannot take it
+        // away from the real swap behind it
+        assertEq(_feeOfASwap(), 500 + 101 * 10 + 100 * 5);
+        vm.roll(block.number + 1);
+        assertEq(_feeOfASwap(), 500 + 101 * 10); // a new block, Chainlink has not moved again
         _chainlinkAt(5000);
         assertEq(_feeOfASwap(), 10_000); // never above the cap
         vm.warp(block.timestamp + 3601);

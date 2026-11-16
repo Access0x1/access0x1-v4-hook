@@ -45,6 +45,7 @@ library Store {
     /// @param movedBlock the last block in which the range moved (at most one move per block)
     /// @param nonce the curator's signing number: a signed range names it, and it is used once
     /// @param lastRefTick Chainlink's tick when the hook last looked (for the fee's move term)
+    /// @param moveTicks how far Chainlink's price has moved in the current block: every swap of that block pays it
     /// @param idle0 token0 that does not fit the range, held as claims on the PoolManager
     /// @param idle1 the same for token1
     /// @param hold0 the hold basket: the token0 the providers would hold had nothing been done
@@ -57,6 +58,7 @@ library Store {
         uint48 movedBlock;
         uint64 nonce;
         int24 lastRefTick;
+        uint24 moveTicks;
         uint256 idle0;
         uint256 idle1;
         uint256 hold0;
