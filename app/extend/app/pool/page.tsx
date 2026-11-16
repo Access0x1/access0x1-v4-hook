@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { PoolPage } from "../../pages/pool";
+import { PoolPage } from "../../screens/pool";
 
 export const metadata: Metadata = { title: "Pool" };
 

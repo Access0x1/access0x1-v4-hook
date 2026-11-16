@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SignPage } from "../../pages/sign";
+import { SignPage } from "../../screens/sign";
 
 export const metadata: Metadata = { title: "Sign" };
 

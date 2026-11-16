@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CuratorsPage } from "../../pages/curators";
+import { CuratorsPage } from "../../screens/curators";
 
 export const metadata: Metadata = { title: "Curators" };
 

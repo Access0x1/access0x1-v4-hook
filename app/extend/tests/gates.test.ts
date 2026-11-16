@@ -26,7 +26,7 @@ describe("one read client", () => {
   });
 
   it("every page reads through the lens, never through viem's client directly", () => {
-    for (const p of code.filter((f) => f.startsWith("pages/"))) expect(text(p), p).not.toMatch(/\breadContract\b|\bsimulateContract\b|\bgetBlock\b/);
+    for (const p of code.filter((f) => f.startsWith("screens/"))) expect(text(p), p).not.toMatch(/\breadContract\b|\bsimulateContract\b|\bgetBlock\b/);
   });
 });
 
@@ -60,7 +60,7 @@ describe("the exit has no gate and reads no price", () => {
   });
 
   it("the exit page imports only price-free reads and names no price and no gate", () => {
-    const src = text("pages/exit.tsx");
+    const src = text("screens/exit.tsx");
     const used = lensImports(src);
     expect(used.length).toBeGreaterThan(0);
     for (const name of used) expect(PRICE_FREE.has(name), name).toBe(true);
@@ -99,7 +99,7 @@ describe("the words", () => {
 });
 
 describe("pages: one h1, at most one primary action, the exit link", () => {
-  const pages = code.filter((p) => p.startsWith("pages/"));
+  const pages = code.filter((p) => p.startsWith("screens/"));
   it("each page has one title (its PageFrame) and no other h1, at most one primary button, and the frame that carries the exit link", () => {
     expect(pages.length).toBeGreaterThan(0);
     for (const p of pages) {
@@ -112,6 +112,6 @@ describe("pages: one h1, at most one primary action, the exit link", () => {
   });
 
   it("every route renders one of our pages or the frame", () => {
-    for (const r of code.filter((p) => p.startsWith("app/") && p.endsWith("page.tsx"))) expect(readOurs(r), r).toMatch(/from "\.\.\/(\.\.\/pages\/\w+|components\/frame)"/);
+    for (const r of code.filter((p) => p.startsWith("app/") && p.endsWith("page.tsx"))) expect(readOurs(r), r).toMatch(/from "\.\.\/(\.\.\/screens\/\w+|components\/frame)"/);
   });
 });

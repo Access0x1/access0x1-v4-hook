@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ExitPage, castLine } from "../pages/exit";
+import { ExitPage, castLine } from "../screens/exit";
 import { DEPLOYED, NOT_DEPLOYED, draw, readOurs, stripComments } from "./helpers";
 import { mandate } from "../deployment";
 
@@ -72,7 +72,7 @@ describe("leaving without the page", () => {
   it("the page is part of the static export: a client page with no server route of its own", () => {
     const route = readFileSync(join(process.cwd(), "extend/app/exit/page.tsx"), "utf8");
     expect(route).not.toMatch(/"use server"|from "next\/headers"|export const dynamic/);
-    expect(stripComments(readOurs("pages/exit.tsx")).startsWith('"use client"')).toBe(true);
+    expect(stripComments(readOurs("screens/exit.tsx")).startsWith('"use client"')).toBe(true);
     expect(readOurs("next.config.ts")).toContain('output: "export"');
   });
 });

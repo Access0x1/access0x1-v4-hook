@@ -1,9 +1,9 @@
 // THE MONEY, CURATORS AND SIGN PAGES with the sample, and the checks they run before anything reaches a wallet.
 
 import { describe, expect, it } from "vitest";
-import { CuratorsPage, checkSteer } from "../pages/curators";
-import { MoneyPage, nextStep, planJoin } from "../pages/money";
-import { SignPage } from "../pages/sign";
+import { CuratorsPage, checkSteer } from "../screens/curators";
+import { MoneyPage, nextStep, planJoin } from "../screens/money";
+import { SignPage } from "../screens/sign";
 import { sampleView } from "../pool-view";
 import { SAMPLE_SETTINGS } from "../sample";
 import { NOT_DEPLOYED, draw } from "./helpers";

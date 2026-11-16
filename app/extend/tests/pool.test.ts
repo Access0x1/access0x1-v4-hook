@@ -7,7 +7,7 @@ import { RangeBand, scaleOf, type BandProps } from "../components/range-band";
 import { parseRecord } from "../deployment";
 import type { Reader } from "../lens";
 import { bounds, poolIdOf, sqrtAtTick } from "../math";
-import { PoolBody, PoolPage, feeOf, feeSentence } from "../pages/pool";
+import { PoolBody, PoolPage, feeOf, feeSentence } from "../screens/pool";
 import { loadPoolView, priceAge, sampleView } from "../pool-view";
 import { FLAGS } from "../record";
 import { SAMPLE_SETTINGS } from "../sample";

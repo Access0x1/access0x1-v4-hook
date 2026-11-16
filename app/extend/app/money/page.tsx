@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { MoneyPage } from "../../pages/money";
+import { MoneyPage } from "../../screens/money";
 
 export const metadata: Metadata = { title: "Money" };
 
