@@ -54,5 +54,13 @@ mutate mask-drops-return-delta src/Mandate.sol \
 mutate mask-adds-before-remove src/Mandate.sol \
   "beforeRemoveLiquidity: false" "beforeRemoveLiquidity: true" "test/Mandate.address.t.sol"
 
+# ---- PoolMath: rounding is against whoever acts -----------------------------------------------
+mutate poolmath-join-rounds-down src/libraries/PoolMath.sol \
+  "return FullMath.mulDivRoundingUp(amount, shares, supply);" "return FullMath.mulDiv(amount, shares, supply);" "test/PoolMath.t.sol"
+mutate poolmath-exit-rounds-up src/libraries/PoolMath.sol \
+  "return FullMath.mulDiv(amount, shares, supply);" "return FullMath.mulDivRoundingUp(amount, shares, supply);" "test/PoolMath.t.sol"
+mutate poolmath-empty-basket-is-zero src/libraries/PoolMath.sol \
+  "if (valueHold == 0) return ONE;" "if (valueHold == 0) return 0;" "test/PoolMath.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
