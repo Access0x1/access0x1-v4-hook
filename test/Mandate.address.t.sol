@@ -8,6 +8,7 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {V4PoolManagerDeployer} from "hookmate/artifacts/V4PoolManager.sol";
 import {Mandate} from "../src/Mandate.sol";
+import {ISources} from "../src/interfaces/IReferencePrice.sol";
 
 /// The first test of the hook: its address bits are its permissions. A mismatch fails silently in v4
 /// (the callback is never called), so the constructor must refuse every address but the right one.
@@ -15,6 +16,7 @@ contract MandateAddressTest is Test {
     /// The mask the design computes (pseudocode/02-ARCHITECTURE.md, section 12).
     uint160 constant MASK = 0x28C8;
 
+    ISources constant SOURCES = ISources(address(0x50));
     IPoolManager manager;
 
     function setUp() public {
@@ -23,7 +25,7 @@ contract MandateAddressTest is Test {
     }
 
     function _place(uint160 mask) internal view returns (address where, bytes32 salt) {
-        (where, salt) = HookMiner.find(address(this), mask, type(Mandate).creationCode, abi.encode(manager));
+        (where, salt) = HookMiner.find(address(this), mask, type(Mandate).creationCode, abi.encode(manager, SOURCES));
     }
 
     function test_theMaskIsTheSumOfTheFiveFlagsOfTheDesign() public pure {
@@ -36,7 +38,7 @@ contract MandateAddressTest is Test {
 
     function test_theHookDeploysAtAnAddressWhoseBitsAreTheMask() public {
         (address where, bytes32 salt) = _place(MASK);
-        Mandate hook = new Mandate{salt: salt}(manager);
+        Mandate hook = new Mandate{salt: salt}(manager, SOURCES);
         assertEq(address(hook), where);
         assertEq(uint160(address(hook)) & Hooks.ALL_HOOK_MASK, MASK);
         assertEq(address(hook.poolManager()), address(manager));
@@ -44,7 +46,7 @@ contract MandateAddressTest is Test {
 
     function test_everyAddressBitEqualsTheDeclaredPermission() public {
         (, bytes32 salt) = _place(MASK);
-        Mandate hook = new Mandate{salt: salt}(manager);
+        Mandate hook = new Mandate{salt: salt}(manager, SOURCES);
         Hooks.Permissions memory p = hook.getHookPermissions();
         IHooks h = IHooks(address(hook));
         assertEq(Hooks.hasPermission(h, Hooks.BEFORE_INITIALIZE_FLAG), p.beforeInitialize);
@@ -78,7 +80,7 @@ contract MandateAddressTest is Test {
         for (uint160 bit = 1; bit <= 0x2000; bit <<= 1) {
             (address where, bytes32 salt) = _place(MASK ^ bit);
             vm.expectRevert(abi.encodeWithSelector(Hooks.HookAddressNotValid.selector, where));
-            new Mandate{salt: salt}(manager);
+            new Mandate{salt: salt}(manager, SOURCES);
         }
     }
 
@@ -88,7 +90,7 @@ contract MandateAddressTest is Test {
         for (uint256 i; i < wrong.length; ++i) {
             (address where, bytes32 salt) = _place(wrong[i]);
             vm.expectRevert(abi.encodeWithSelector(Hooks.HookAddressNotValid.selector, where));
-            new Mandate{salt: salt}(manager);
+            new Mandate{salt: salt}(manager, SOURCES);
         }
     }
 }

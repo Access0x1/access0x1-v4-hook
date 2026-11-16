@@ -9,6 +9,11 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IMandate} from "./interfaces/IMandate.sol";
+import {ISources} from "./interfaces/IReferencePrice.sol";
+import {Store} from "./libraries/Store.sol";
+import {Opening} from "./libraries/Opening.sol";
 
 /// @title Mandate
 /// @notice One Uniswap v4 hook for curated pools. The hook is thin: it answers the PoolManager's
@@ -16,8 +21,51 @@ import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/Pool
 /// @dev The address bits are 0x28C8 (pseudocode/02-ARCHITECTURE.md, section 12):
 ///      beforeInitialize 0x2000 + beforeAddLiquidity 0x800 + beforeSwap 0x80 + afterSwap 0x40 +
 ///      beforeSwapReturnDelta 0x8. There is no remove-liquidity bit: nothing stands in the way of an exit.
-contract Mandate is BaseHook {
-    constructor(IPoolManager manager) BaseHook(manager) {}
+contract Mandate is BaseHook, IMandate {
+    /// @notice The add-only list of price sources a pool may name. Fixed when the hook is deployed.
+    ISources public immutable sources;
+
+    constructor(IPoolManager manager, ISources sources_) BaseHook(manager) {
+        sources = sources_;
+    }
+
+    /// @dev One action of the hook at a time. Why: a token that calls back during a JOIN or an exit must
+    ///      not move shares or read a value while the books are half written (09 part H, D5).
+    modifier guarded() {
+        assembly ("memory-safe") {
+            if tload(0) {
+                mstore(0, 0x0f2e5b6c) // Locked()
+                revert(0x1c, 0x04)
+            }
+            tstore(0, 1)
+        }
+        _;
+        assembly ("memory-safe") {
+            tstore(0, 0)
+        }
+    }
+
+    // ---- the verbs (each one line: the rule lives in a library) ----
+
+    /// @notice OPEN: the curator opens a pool at Chainlink's price. The settings never change.
+    /// @param width the width of the first range, in ticks
+    function open(PoolKey calldata key, Store.Settings calldata settings, int24 width)
+        external
+        guarded
+        returns (PoolId)
+    {
+        return Opening.open(poolManager, sources, key, settings, width);
+    }
+
+    // ---- views ----
+
+    function settingsOf(PoolId id) external view returns (Store.Settings memory) {
+        return Store.store().settings[id];
+    }
+
+    function bookOf(PoolId id) external view returns (Store.Book memory) {
+        return Store.store().book[id];
+    }
 
     /// @notice The callbacks this hook implements. The constructor refuses an address whose bits differ.
     function getHookPermissions() public pure override returns (Hooks.Permissions memory) {

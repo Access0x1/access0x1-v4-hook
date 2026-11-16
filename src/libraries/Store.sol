@@ -1,11 +1,56 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.38;
 
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {FeeBook} from "./FeeBook.sol";
+
 /// @title Store
 /// @notice The hook's one storage slot. The hook and every library reach the same layout through
 ///         `store()`, so a library that runs by DELEGATECALL reads and writes the hook's own state.
 library Store {
+    /// @notice A pool's settings: chosen once, when it opens, and never changed (02 section 2).
+    /// @param curator the only account that may open the pool and steer its range
+    /// @param feeCapBps the curator's fee, as basis points of the gain above the high-water mark (at most 2,000)
+    /// @param vestPeriod the seconds over which a curator fee is released
+    /// @param maxAge the oldest a Chainlink price may be, in seconds, and still count as live
+    /// @param source the price source that answers for this pair (on the hook's approved list)
+    /// @param widthMin the narrowest the range may be, in ticks
+    /// @param widthMax the widest the range may be, in ticks
+    /// @param offsetMax how far the range's centre may be from Chainlink's tick
+    /// @param capacity the most shares the pool may ever have
+    struct Settings {
+        address curator;
+        uint16 feeCapBps;
+        uint32 vestPeriod;
+        uint32 maxAge;
+        address source;
+        int24 widthMin;
+        int24 widthMax;
+        int24 offsetMax;
+        uint128 capacity;
+    }
+
+    /// @notice A pool's book: the numbers that change (02 section 3).
+    /// @param lower the range's lower tick
+    /// @param upper the range's upper tick
+    /// @param idle0 token0 that does not fit the range, held as claims on the PoolManager
+    /// @param idle1 the same for token1
+    /// @param hold0 the hold basket: the token0 the providers would hold had nothing been done
+    /// @param hold1 the same for token1
+    /// @param marks the curator-fee marks (FeeBook)
+    struct Book {
+        int24 lower;
+        int24 upper;
+        uint256 idle0;
+        uint256 idle1;
+        uint256 hold0;
+        uint256 hold1;
+        FeeBook.Marks marks;
+    }
+
     struct Layout {
+        mapping(PoolId => Settings) settings;
+        mapping(PoolId => Book) book;
         // ---- the share ledger ----
         mapping(uint256 id => uint256) totalSupply;
         mapping(address owner => mapping(uint256 id => uint256)) balanceOf;

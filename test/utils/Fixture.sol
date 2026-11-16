@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.38;
+
+import {Test} from "forge-std/Test.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
+import {V4PoolManagerDeployer} from "hookmate/artifacts/V4PoolManager.sol";
+import {Mandate} from "../../src/Mandate.sol";
+import {Store} from "../../src/libraries/Store.sol";
+import {SettablePrice, ApprovedSources} from "../mocks/PriceSources.sol";
+
+/// A PoolManager, two tokens, an approved price source and the hook at its mined address.
+abstract contract Fixture is Test {
+    using PoolIdLibrary for PoolKey;
+
+    uint160 constant MASK = 0x28C8;
+    uint256 constant NOW = 1_800_000_000;
+    int24 constant SPACING = 60;
+    uint24 constant FEE = 3000;
+    /// Chainlink's price at the start: one for one.
+    uint160 constant PRICE_ONE = 2 ** 96;
+
+    IPoolManager manager;
+    Mandate hook;
+    SettablePrice source;
+    ApprovedSources sources;
+    MockERC20 token0;
+    MockERC20 token1;
+    PoolKey key;
+    PoolId id;
+
+    address curator = makeAddr("curator");
+    address alice = makeAddr("alice");
+    address bob = makeAddr("bob");
+    address stranger = makeAddr("stranger");
+
+    function setUp() public virtual {
+        vm.chainId(31337);
+        vm.warp(NOW);
+        manager = IPoolManager(V4PoolManagerDeployer.deploy(address(this)));
+        sources = new ApprovedSources();
+        source = new SettablePrice();
+        source.set(PRICE_ONE, NOW);
+        sources.approve(address(source));
+
+        (, bytes32 salt) =
+            HookMiner.find(address(this), MASK, type(Mandate).creationCode, abi.encode(manager, sources));
+        hook = new Mandate{salt: salt}(manager, sources);
+
+        MockERC20 a = new MockERC20("Token A", "A", 18);
+        MockERC20 b = new MockERC20("Token B", "B", 6);
+        (token0, token1) = address(a) < address(b) ? (a, b) : (b, a);
+        key = _keyWith(FEE, SPACING);
+        id = key.toId();
+    }
+
+    function _keyWith(uint24 fee, int24 spacing) internal view returns (PoolKey memory) {
+        return PoolKey({
+            currency0: Currency.wrap(address(token0)),
+            currency1: Currency.wrap(address(token1)),
+            fee: fee,
+            tickSpacing: spacing,
+            hooks: IHooks(address(hook))
+        });
+    }
+
+    /// Settings a careful curator would choose: 20% cap, 30 days of vesting, a one-hour price.
+    function _settings() internal view returns (Store.Settings memory) {
+        return Store.Settings({
+            curator: curator,
+            feeCapBps: 2000,
+            vestPeriod: 30 days,
+            maxAge: 3600,
+            source: address(source),
+            widthMin: 600,
+            widthMax: 6000,
+            offsetMax: 120,
+            capacity: 1e30
+        });
+    }
+
+    function _open() internal {
+        vm.prank(curator);
+        hook.open(key, _settings(), 1200);
+    }
+
+    function _poolPrice() internal view returns (uint160 sqrtPriceX96, int24 tick) {
+        (sqrtPriceX96, tick,,) = StateLibrary.getSlot0(manager, id);
+    }
+}

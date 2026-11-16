@@ -18,4 +18,36 @@ interface IMandate {
     error InsufficientAllowance();
     /// @notice An action of the hook is running: transfers and value views wait until it is over.
     error Locked();
+
+    // ---- OPEN ----
+    /// @notice A pool was opened at Chainlink's price with its first range. Its settings never change.
+    event PoolOpened(
+        PoolId indexed id, address indexed curator, address source, uint160 sqrtPriceX96, int24 lower, int24 upper
+    );
+
+    /// @notice The pool key names another hook.
+    error WrongHook();
+    error AlreadyOpen();
+    /// @notice Only the curator named in the settings may open the pool.
+    error NotCurator();
+    /// @notice The curator fee cap is above 20%.
+    error FeeCapTooHigh();
+    /// @notice A pool with a curator fee must vest it over at least one day.
+    error VestTooShort();
+    /// @notice maxAge must be between 1 second and 259,200 seconds.
+    error BadMaxAge();
+    /// @notice The capacity must be above the shares the first deposit locks.
+    error BadCapacity();
+    /// @notice The price source is not on the hook's approved list.
+    error SourceNotApproved();
+    /// @notice The source has no live Chainlink price for the pair.
+    error NoPrice();
+    /// @notice The range is not inside the pool's bounds around Chainlink's price.
+    error OutOfBounds();
+    /// @notice Stated limit of this build: a pool with native ETH cannot open yet.
+    error NativeNotSupported();
+    /// @notice Stated limit of this build: a changing-fee pool cannot open until the swap fee curve is built.
+    error DynamicFeeNotSupported();
+    /// @notice A pool on this hook starts through OPEN only, never by a direct call to the PoolManager.
+    error NotThroughOpen();
 }
