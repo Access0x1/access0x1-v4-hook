@@ -1,0 +1,22 @@
+# Assumptions, per function
+
+What each external function takes for granted. If one of these is false, the function's promise may not hold.
+
+| Function | Assumes |
+|---|---|
+| every function | The PoolManager is Uniswap v4's and behaves as v4-core at the pinned commit. Tokens are plain ERC-20s: no fee on transfer (refused when seen), no rebasing, no freezing of the hook or the PoolManager. |
+| `open` | The approved-sources contract given at deployment is honest about which source is approved. The source's price is Chainlink's. The curator chose sane bounds for the pair: the hook checks their shape, not their wisdom. |
+| `join` | Chainlink's price, not older than the pool's `maxAge`, is close to the market. The caller's maximums are their real limits: the pool's own price decides the mix of tokens paid. |
+| `exit` | Nothing about the price. The receiver can receive the tokens. Enough gas for the whole call. |
+| `settle` | Chainlink's price is live. The ratio counts the range at Chainlink's price, so a pool whose own price is away from it is valued as if arbitrage had already happened. |
+| `steer` (signed) | The curator's key, or the contract behind ERC-1271, is not compromised. The chain id does not change between signing and sending (the domain is rebuilt at call time). |
+| the rule (in `beforeSwap`) | Someone swaps: the rule runs only inside a swap. The pool's own price is within the offset limit of Chainlink's when it runs; otherwise it waits. |
+| the fee curve | A changing-fee pool's fee is set by override on every swap, so the pool's stored fee does not matter. Chainlink's tick moves between swaps of different blocks; a swapper who waits a block after a move pays no move term. |
+| `place`, `cancel`, `take` | A limit order is filled only if a swap carries the price across its whole tick-spacing and within 32 spacings of where the swap started; otherwise it stays, cancellable. |
+| `park`, `takeBack` | A wait is filled at Chainlink's price while it is live, with no limit price of its own. |
+| `switchPool` | Both pools are on this hook and of the same pair; the exit covers the join. |
+| `ChainlinkSource.addCoin` / `price` | The aggregator is a real Chainlink proxy (the owner's check, with a public wait). Both coins have USD feeds. The sequencer feed, where given, is the chain's. |
+| `PriceRelay.onReport` | The forwarder address is the chain's real CRE forwarder and the metadata layout is workflow id at byte 0 and owner at byte 42. NOT verified against Chainlink's ReceiverTemplate. |
+| `PriceMirrorSender.mirror` / `PriceMirrorReceiver.ccipReceive` | The router is the chain's real CCIP router and the locally declared interfaces match Chainlink's. NOT compiled against `@chainlink/contracts-ccip`. |
+| `StockDoor.join` / `exit` | The holder approved the helper for the tokens (join) and for the shares (exit). |
+| `script/Deploy.s.sol` | The deterministic CREATE2 deployer exists on the chain (checked) and `POOL_MANAGER` is the chain's real PoolManager (checked only for code). |
