@@ -292,3 +292,41 @@ flowchart TD
 ```
 
 The bit is declared because the design needs it for waiting swaps, and the address test pins it. Until that module is built the hook never returns a non-zero delta: there is no code path that builds one.
+
+## The proof, with the commands
+
+Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
+
+**Tests.** `forge test`: 13 test suites, 175 tests passed, 0 failed, 0 skipped.
+
+| Suite | Tests |
+|---|---|
+| `test/Mandate.address.t.sol` (the address is the permissions; each of the 14 bits flipped once is refused) | 6 |
+| `test/PoolMath.t.sol` | 12 |
+| `test/FeeBook.t.sol` | 18 |
+| `test/Compass.t.sol` | 14 |
+| `test/Price.t.sol` | 10 |
+| `test/Ledger.t.sol` | 14 |
+| `test/Mandate.open.t.sol` | 22 |
+| `test/Mandate.join.t.sol` | 19 |
+| `test/Mandate.settle.t.sol` | 17 |
+| `test/Mandate.exit.t.sol` | 24 |
+| `test/Mandate.transfer.t.sol` | 6 |
+| `test/Mandate.steer.t.sol` | 12 |
+| `test/Mandate.invariant.t.sol` (7 invariants over random sequences, counted by forge as 1 test: 4,096 calls, 0 reverts) | 1 |
+
+**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). Result of the full run: `sabotage: 68 red, 0 not caught or not applied`. The first full run found two gaps (one mutation whose text no longer matched, one rounding mutation that survived); a test was added for the second and the run repeated. It runs with 256 fuzz runs and 32 invariant runs per mutation.
+
+**Sizes.** `forge inspect <contract> deployedBytecode`, bytes of runtime code (the limit is 24,576):
+
+| Contract | Bytes |
+|---|---|
+| `Mandate` (the hook) | 8,848 |
+| `Curation` (library) | 10,818 |
+| `Money` (library) | 9,188 |
+| `Opening` (library) | 6,018 |
+| `Swapping` (library) | 1,064 |
+
+**Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The one-action-at-a-time guard and `ratioOf`'s refusal during an action have no test yet: they need a token that calls back, which arrives with the hostile mocks. No fork test, no deployment.
+
+Readings taken where the pseudocode was silent are in [`FIXES.md`](FIXES.md), one dated line each.
