@@ -14,7 +14,7 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 |---|---|
 | OPEN | Built. Settings saved once, pool started at Chainlink's price, first range inside the bounds. |
 | JOIN | Built, for ERC-20 pairs. Asked in shares, with a maximum of each token. |
-| SWAP, before | Built: the rule re-centres the range on the first swap of a block. Built: in a changing-fee pool the fee of each swap is `min(cap, base + gap x gapSlope + move x moveSlope)`, cap at most 1%, returned as v4's LP-fee override (the third return value of `beforeSwap`; the return delta is not used for it). A fixed-fee pool keeps its fixed fee. Waiting swaps (CoW) are NOT built: the returned delta is always zero. |
+| SWAP, before | Built: the rule re-centres the range on the first swap of a block. Built: in a changing-fee pool the fee of each swap is `min(cap, base + gap x gapSlope + move x moveSlope)`, cap at most 1%, returned as v4's LP-fee override (the third return value of `beforeSwap`; the return delta is not used for it). A fixed-fee pool keeps its fixed fee. Built: waiting swaps (`park`, `takeBack`): an exact-input swap is first filled from tokens parked the other way, at Chainlink's price, for half the fee, which goes to the providers; this is the returned delta, and `HookSwap` is emitted. A wait is made by a verb, not by hook data. |
 | SWAP, after | Built: fills the limit orders the swap carried the price across (at most 32 tick-spacings per swap; a failure is logged and never refuses the swap). Receipts are NOT built. |
 | Limit orders (`place`, `cancel`, `take`) | Built, on every pool: one tick-spacing wide, on the far side of the price, in a position of their own. |
 | STEER by the rule | Built. Keeps the width, centres on Chainlink's tick, once per block. |
@@ -44,7 +44,7 @@ flowchart TD
     BEFORE["<b>SWAP, before</b> · anyone, through any router<br/>first swap of the block: ask the rule<br/>a failure is logged, the swap goes on"]
     RULE["<b>STEER by the rule</b><br/>needs a live price and the pool's own price near it<br/>range still inside the bounds: leave it<br/>else take the range out, centre it on Chainlink's tick,<br/>put back what fits, the rest stays idle"]
     FEE["changing-fee pools: swap fee = base + gap x gapSlope + move x moveSlope,<br/>never above the cap, cap at most 1%<br/>the base when Chainlink has no live price"]
-    COW["waiting swaps: park or fill<br/><i>not built</i>"]
+    COW["waiting swaps the other way fill an exact-input swap first,<br/>at Chainlink's price, for half the fee (to the providers)"]
     AFTER["<b>SWAP, after</b><br/>fill the limit orders the swap crossed<br/>a failure is logged, the swap goes on"]
     SIGNED["<b>STEER by a signed range</b> · anyone sends, the curator signed<br/>fresh nonce, deadline, not moved this block, live price,<br/>pool price near it, range inside the bounds<br/>collect, SETTLE UP, move"]
     SETTLE["<b>SETTLE UP</b> · anyone<br/>needs a live price<br/>1 CLAWBACK burn unreleased fee if the ratio fell<br/>2 VEST release what time has earned to the curator<br/>3 FEE mint at most the cap of the gain above the mark"]
@@ -64,7 +64,6 @@ flowchart TD
     EXIT --> OUT(["tokens back with the provider"])
 
     classDef todo stroke-dasharray: 6 4,color:#777
-    class COW todo
 ```
 
 ### Where the money is
@@ -97,6 +96,261 @@ flowchart TD
     E -- "yes" --> F["FEE<br/>mint supply x cap x gain / (10,000 x ratio), rounded down<br/>held by the hook as unreleased<br/>mark and top rise to the ratio, vesting restarts"]
     E -- "no" --> G["nothing is minted"]
 ```
+
+## Where the price comes from
+
+Only Chainlink writes a price. A price that stops arriving goes stale, and a stale price stops JOIN, STEER and SETTLE UP while swaps and exits carry on.
+
+```mermaid
+flowchart LR
+    subgraph A["a chain with a Chainlink Data Feed"]
+        F["Data Feed proxy"]
+        S["PriceMirrorSender<br/>mirror: anyone, pays the CCIP fee"]
+        F --> S
+    end
+    subgraph B["the hook's chain"]
+        F2["Data Feed proxy<br/>where one exists"]
+        R["PriceRelay<br/>time only forward, bounded jump"]
+        MR["PriceMirrorReceiver<br/>router, source chain and sender checked"]
+        CS["ChainlinkSource<br/>one USD feed or relay per coin<br/>add-only, public wait"]
+        P["Price.read in the hook<br/>150,000 gas, maxAge per pool"]
+        F2 --> CS
+        F2 -- "poke: anyone" --> R
+        MR -- "write" --> R
+        R --> CS --> P
+    end
+    W["CRE workflow, cron:<br/>heartbeat or deviation<br/><i>source only, not deployed</i>"] -- "report through the forwarder" --> R
+    F -. "read" .-> W
+    S -- "CCIP, data only" --> MR
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class W todo
+```
+
+## One swap, step by step
+
+This is what the code does today for a swap through any router. The price source is any contract behind the `IReferencePrice` interface: `ChainlinkSource` in `src/price/`, or the settable stand-in most tests use.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Swapper
+    participant Router
+    participant PM as PoolManager
+    participant Hook as Mandate (thin hook)
+    participant Lib as Swapping and Curation (libraries, DELEGATECALL)
+    participant Price as Price source (Chainlink)
+
+    Swapper->>Router: swap
+    Router->>PM: unlock, then swap(key, params)
+    PM->>Hook: beforeSwap
+    Hook->>Lib: Swapping.beforeSwap
+    alt first swap of this block, range not moved in this block
+        Lib->>Lib: try Curation.recentre
+        Lib->>Price: price(currency0, currency1), STATICCALL capped at 150,000 gas
+        Price-->>Lib: sqrtPriceX96, updatedAt
+        Note over Lib: no price if it reverts, is malformed, zero,<br/>from the future or older than the pool's maxAge
+        alt price live, pool price near it, range outside the bounds
+            Lib->>PM: modifyLiquidity: take the whole range out
+            Lib->>PM: mint claims (idle)
+            Lib->>PM: modifyLiquidity: add what fits at the new range
+            Lib->>PM: burn claims used
+            Note over Lib: event Moved
+        else anything else
+            Note over Lib: range left alone, or event RecentreSkipped(reason)
+        end
+    else a later swap of the block
+        Note over Lib: nothing
+    end
+    opt changing-fee pool
+        Lib->>Price: price(currency0, currency1) again
+        Note over Lib: fee = min(cap, base + gap x gapSlope + move x moveSlope),<br/>or the base with no live price
+    end
+    Hook-->>PM: selector, zero delta, fee override (0 for a fixed-fee pool)
+    PM->>PM: the swap, against the range, at that fee
+    PM->>Hook: afterSwap
+    Hook->>Lib: Swapping.afterSwap, try Orders.fill
+    Lib->>PM: for each limit order bucket the price crossed: modifyLiquidity out, mint claims
+    Hook-->>PM: selector, 0
+    PM-->>Router: balance delta
+    Router->>PM: settle and take
+    Router-->>Swapper: tokens
+```
+
+## Who can call what
+
+| Function | Who may call it | What must be true | What it can never do |
+|---|---|---|---|
+| `open` | only the curator named in the settings | sane settings, a source on the approved list, a live price, the pool not open yet | start at any price but Chainlink's |
+| `join` | anyone | pool open, deadline not passed, live price, capacity | take more than the caller's maximum, or take from anyone but the caller |
+| `exit` | the holder of the shares | deadline not passed | be blocked: no gate, no pause, no fee, no price needed |
+| `steer` | anyone, with a range the curator signed | fresh nonce, deadline, not moved this block, live price, pool price near it, range inside the bounds | move the range outside the bounds, or use a signature twice |
+| `switchPool` | the holder of the shares | same pair, deadline, and for the join side everything `join` needs | take money from the caller: the exit must cover the join |
+| `place` | anyone | pool open, tick on the grid and on the far side of the price | touch the providers' range |
+| `cancel`, `take` | the order's owner | `cancel` before the fill, `take` after it | pay anyone but the owner, or pay twice |
+| `settle` | anyone | live price | pay above the cap, below the mark, or faster than vesting |
+| `park` | anyone | pool open, a non-zero amount | mix waiting money with the providers' shares |
+| `takeBack` | the wait's owner | | pay anyone but the owner, or pay twice |
+| `transfer`, `approve`, `setOperator` | the holder | | |
+| `transferFrom` | the holder, an operator, or within an allowance | | move the locked shares or the hook's unreleased fee shares |
+| `beforeInitialize` | only the PoolManager | | accept: it refuses every caller, so a pool starts through `open` only |
+| `beforeSwap`, `afterSwap`, `beforeAddLiquidity` | only the PoolManager | | refuse a swap |
+| `unlockCallback` | only the PoolManager | | |
+| `ratioOf`, `settingsOf`, `bookOf`, `balanceOf`, `totalSupply`, `allowance`, `isOperator` | anyone, read only | `ratioOf` refuses while an action of the hook is running | |
+
+There is no admin function. A pool's settings cannot be changed by anyone after `open`.
+
+## What happens inside each hook function
+
+Read from the code in `src/Mandate.sol` and `src/libraries/`. The mask `0x28C8` has four callbacks and one return-delta bit. Every callback accepts only the PoolManager (`onlyPoolManager`, from v4-periphery's `BaseHook`); anyone else gets `NotPoolManager`. v4 does not call a hook's callbacks for actions the hook itself starts (`Hooks.noSelfCall`), so the hook's own `initialize` and `modifyLiquidity` calls never come back into these functions.
+
+### How a call reaches the hook: verbs and callbacks
+
+```mermaid
+flowchart LR
+    subgraph VERBS["normal calls to the hook (guarded: one action at a time)"]
+        V1["open"] --> L1["Opening.open"]
+        V2["join"] --> L2["Money.join"]
+        V3["exit"] --> L3["Money.exit"]
+        V4["settle"] --> L4["Curation.settleUp"]
+        V5["transfer, transferFrom,<br/>approve, setOperator"] --> L5["Ledger"]
+        V6["steer"] --> L6["Curation.steer"]
+        V7["switchPool"] --> L7["Money.switchPool"]
+    end
+    L1 -- "initialize" --> PM["PoolManager"]
+    L2 -- "unlock" --> PM
+    L3 -- "unlock" --> PM
+    L4 -- "unlock" --> PM
+    L6 -- "unlock" --> PM
+    L7 -- "unlock" --> PM
+    PM -- "unlockCallback" --> U["Mandate.unlockCallback<br/>Money.onUnlock<br/>action 1 JOIN, 2 exit, 3 SETTLE UP,<br/>4 STEER, 5 SWITCH"]
+    subgraph CALLBACKS["hook callbacks (PoolManager only)"]
+        C1["beforeInitialize"]
+        C2["beforeAddLiquidity"]
+        C3["beforeSwap"]
+        C4["afterSwap"]
+    end
+    R["any router or contract"] -- "initialize, modifyLiquidity, swap" --> PM
+    PM --> C1
+    PM --> C2
+    PM --> C3
+    PM --> C4
+```
+
+Every library function runs by DELEGATECALL, so it reads and writes the hook's own storage (one ERC-7201 slot, `Store`).
+
+### beforeInitialize
+
+```mermaid
+flowchart TD
+    A["PoolManager.initialize(key, price)<br/>called by anyone but the hook"] --> B["Mandate.beforeInitialize"]
+    B --> C{"caller is the<br/>PoolManager?"}
+    C -- "no" --> X1["revert NotPoolManager"]
+    C -- "yes" --> X2["revert NotThroughOpen<br/>always: no library is called"]
+    X2 --> X3["the PoolManager reverts the initialize"]
+    O["Opening.open (the verb OPEN)"] --> P["PoolManager.initialize at Chainlink's price"]
+    P --> Q["callback skipped by v4: the hook is the caller"]
+    Q --> S["pool exists"]
+```
+
+The refusal is the whole function. It is what makes every pool on this hook start through `open`, at Chainlink's price.
+
+### beforeAddLiquidity
+
+```mermaid
+flowchart TD
+    A["PoolManager.modifyLiquidity, liquidity added<br/>by anyone but the hook"] --> B["Mandate.beforeAddLiquidity"]
+    B --> C{"caller is the<br/>PoolManager?"}
+    C -- "no" --> X1["revert NotPoolManager"]
+    C -- "yes" --> D["close-only check<br/><i>not built</i>"]
+    D --> E["gate check<br/><i>not built</i>"]
+    E --> F["return the selector: the liquidity is accepted"]
+    J["Money (JOIN) and Curation (re-centre)<br/>add the hook's own liquidity"] --> K["callback skipped by v4: the hook is the caller"]
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class D,E todo
+```
+
+Today this is a stub: outside liquidity is always accepted. Removing liquidity has no callback at all, for anyone.
+
+### beforeSwap
+
+```mermaid
+flowchart TD
+    A["PoolManager.swap"] --> B["Mandate.beforeSwap"]
+    B --> C{"caller is the<br/>PoolManager?"}
+    C -- "no" --> X1["revert NotPoolManager"]
+    C -- "yes" --> D["Swapping.beforeSwap"]
+    D --> E{"book.lookedBlock<br/>is this block?"}
+    E -- "yes: not the first swap" --> R
+    E -- "no" --> F["set lookedBlock to this block"]
+    F --> G{"book.movedBlock<br/>is this block?"}
+    G -- "yes" --> R
+    G -- "no" --> H["try Curation.recentre"]
+    H --> I["Price.read: STATICCALL to the pool's source,<br/>150,000 gas, exactly two words"]
+    I --> J{"live: in v4's range, not from the future,<br/>not older than maxAge?"}
+    J -- "no" --> S1["revert NoPrice, caught"]
+    J -- "yes" --> K{"pool tick within offsetMax<br/>of Chainlink's tick?"}
+    K -- "no" --> S2["revert PoolPriceOff, caught"]
+    K -- "yes" --> L{"Compass.inside: range still<br/>inside the bounds?"}
+    L -- "yes" --> R
+    L -- "no" --> M["Compass.centre: same width, on Chainlink's tick"]
+    M --> N{"new range inside<br/>the bounds?"}
+    N -- "no" --> S3["revert OutOfBounds, caught"]
+    N -- "yes" --> O["Range.remove all liquidity, fees to idle<br/>PoolManager.mint claims<br/>set lower, upper, movedBlock<br/>LiquidityAmounts: what fits at the pool's price<br/>Range.add, PoolManager.burn claims<br/>event Moved"]
+    S1 --> T["event RecentreSkipped(reason)"]
+    S2 --> T
+    S3 --> T
+    O --> R
+    T --> R
+    R{"settings.feeCap<br/>is zero?"}
+    R -- "yes: fixed-fee pool" --> W
+    R -- "no" --> R1["Price.read again"]
+    R1 --> R2{"live?"}
+    R2 -- "no" --> R3["fee = base"]
+    R2 -- "yes" --> R4["gap = ticks between the pool's tick and Chainlink's<br/>move = ticks Chainlink moved since lastRefTick<br/>FeeCurve.lpFee: min(cap, base + gap x gapSlope + move x moveSlope)<br/>store lastRefTick"]
+    R3 --> R5["fee with v4's override flag"]
+    R4 --> R5
+    R5 --> W
+    W["try Waits.matchSwap: exact input only, live Chainlink price,<br/>at most 4 waits the other way, oldest first"]
+    W --> W1["per wait: x of the input to the wait, x at Chainlink's price to the swapper<br/>less half the fee, rounded up, which goes to idle"]
+    W1 --> W2["PoolManager.mint the input claims, burn the output claims<br/>event HookSwap"]
+    W -- "nothing matched, or any revert (MatchSkipped)" --> Z
+    W2 --> Z["return selector, the delta (taken, -given) or zero, the fee override (0 for a fixed-fee pool)"]
+```
+
+Between `beforeSwap` and `afterSwap` the PoolManager runs the swap itself against the pool's liquidity (the hook's range, plus any outside liquidity) at the pool's fixed fee, or at the override for a changing-fee pool, and adds the result to the router's balance delta.
+
+### afterSwap
+
+```mermaid
+flowchart TD
+    A["PoolManager, after the swap"] --> B["Mandate.afterSwap"]
+    B --> C{"caller is the<br/>PoolManager?"}
+    C -- "no" --> X1["revert NotPoolManager"]
+    C -- "yes" --> D["Swapping.afterSwap: read the tick noted before the swap (transient)"]
+    D --> D1["try Orders.fill: walk at most 32 tick-spacings the price crossed"]
+    D1 --> D2["each crossed bucket with orders: remove its liquidity,<br/>PoolManager.mint claims, mark it filled, start a new epoch<br/>event OrderFilled"]
+    D1 -- "any revert" --> D3["event FillSkipped(reason)"]
+    D2 --> E
+    D3 --> E
+    E["receipt for a swap that named a payee<br/><i>not built</i>"]
+    E --> F["return selector, 0"]
+    classDef todo stroke-dasharray: 6 4,color:#777
+    class E todo
+```
+
+The address has no `afterSwapReturnDelta` bit, so the PoolManager ignores the second return value: nothing can be charged from a swap's output after the swap.
+
+### The beforeSwapReturnDelta path
+
+```mermaid
+flowchart TD
+    A["beforeSwap returns a BeforeSwapDelta"] --> B{"did waiting swaps<br/>take part of this swap?"}
+    B -- "no" --> D["ZERO_DELTA: the swap runs in the pool for the full amount"]
+    B -- "yes" --> C["delta = (taken of the input, minus given of the output)<br/>the hook already minted and burned the matching claims, so it owes nothing"]
+    C --> E["the PoolManager swaps only the rest in the pool<br/>(nothing, when the waits took it all)"]
+```
+
+The bit `0x8` is what lets the PoolManager read this delta. It is non-zero only when `Waits.matchSwap` filled part of an exact-input swap.
 
 ## Where the price comes from
 
@@ -309,10 +563,11 @@ flowchart TD
     R3 --> R5["fee with v4's override flag"]
     R4 --> R5
     R5 --> W
-    W["waiting swaps: park or fill<br/><i>not built</i>"]
-    W --> Z["return selector, ZERO_DELTA, the fee override (0 for a fixed-fee pool)"]
-    classDef todo stroke-dasharray: 6 4,color:#777
-    class W todo
+    W["try Waits.matchSwap: exact input only, live Chainlink price,<br/>at most 4 waits the other way, oldest first"]
+    W --> W1["per wait: x of the input to the wait, x at Chainlink's price to the swapper<br/>less half the fee, rounded up, which goes to idle"]
+    W1 --> W2["PoolManager.mint the input claims, burn the output claims<br/>event HookSwap"]
+    W -- "nothing matched, or any revert (MatchSkipped)" --> Z
+    W2 --> Z["return selector, the delta (taken, -given) or zero, the fee override (0 for a fixed-fee pool)"]
 ```
 
 Between `beforeSwap` and `afterSwap` the PoolManager runs the swap itself against the pool's liquidity (the hook's range, plus any outside liquidity) at the pool's fixed fee, or at the override for a changing-fee pool, and adds the result to the router's balance delta.
@@ -392,7 +647,7 @@ flowchart TD
     D -- "Mandate.join, shares to the holder" --> P["the pool's range and idle<br/>shares held by the holder"]
     D -- "what the shares did not cost" --> H
     P -- "swap fees collect into idle" --> P
-    P -- "StockDoor.leave, or Mandate.exit directly:<br/>in kind, no price needed" --> H
+    P -- "StockDoor.exit, or Mandate.exit directly:<br/>in kind, no price needed" --> H
     C{"market closed:<br/>the Chainlink price is stale"} -- "join refused: NoPrice" --> D
     C -. "leaving stays open" .-> P
     X["exit below a price (standing order)<br/><i>not built</i>"]
@@ -402,7 +657,7 @@ flowchart TD
 
 What the code does today:
 - `join` is asked in shares, with a maximum of each token, like the hook's own JOIN. The shares belong to the holder, never to the helper, so the holder can always leave through the hook itself.
-- `leave` needs the holder's approval of the helper for those shares (`approve` on the hook) and pays in kind. It works while the price is stale.
+- `exit` on the helper needs the holder's approval of the helper for those shares (`approve` on the hook) and pays in kind. It works while the price is stale.
 - When a stock's market is closed its feed stops updating; once the price is older than the pool's `maxAge`, JOIN, SETTLE UP and range moves refuse (`NoPrice`) and swaps and exits carry on. That is the existing price rule, not new code. Whether a feed carries a market-status field was not checked, and none is read.
 
 Not built, and not faked: an exit-below-a-price order (`setExit`). The design has it as a standing order; no standing-order code exists yet, so the helper has no such function. A one-sided join (stock only) is not built either: a join pays both tokens in the range's proportion.
@@ -413,7 +668,7 @@ What a holder should know, plainly. The position is a mix of the stock token and
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
 
-**Tests.** `forge test`: 20 test suites, 188 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the seven added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol`, `test/StockDoor.t.sol` (2 tests each) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
+**Tests.** `forge test`: 21 test suites, 192 tests passed, 0 failed, 0 skipped. The table lists the first 13 suites (175 tests); the eight added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol`, `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol`, `test/StockDoor.t.sol` (2 tests each), `test/Mandate.waits.t.sol` (4) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
 
 | Suite | Tests |
 |---|---|
@@ -437,12 +692,13 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 
 | Contract | Bytes |
 |---|---|
-| `Mandate` (the hook) | 11,177 |
+| `Mandate` (the hook) | 11,853 |
 | `Curation` (library) | 13,200 |
-| `Money` (library) | 10,703 |
+| `Money` (library) | 10,838 |
 | `Orders` (library) | 7,580 |
+| `Waits` (library) | 6,655 |
 | `Opening` (library) | 6,494 |
-| `Swapping` (library) | 4,070 |
+| `Swapping` (library) | 4,827 |
 | `ChainlinkSource` (price source) | 3,664 |
 | `PriceRelay` | 2,687 |
 | `PriceMirrorSender` | 2,462 |
