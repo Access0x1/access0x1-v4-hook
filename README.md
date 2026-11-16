@@ -664,6 +664,21 @@ Not built, and not faked: an exit-below-a-price order (`setExit`). The design ha
 
 What a holder should know, plainly. The position is a mix of the stock token and the dollar token, not the stock alone. As the stock's price rises the range sells stock for dollars; as it falls the range buys more stock. Against simply holding, that is a loss when the price moves, and the swap fees may or may not make up for it. Until the exit-below order exists there is no automatic guard: the holder leaves by hand. Nothing here is a promise of earnings.
 
+## Use it from your app
+
+`docs/INTEGRATING.md` is the guide for any app, the owner's or a stranger's: who may call which verb, one example call per verb with every address from the environment, the events to listen to, and what is not built. There is no allowlist and no key of ours between an app and the hook. The helper `StockDoor` gives a one-transaction join and exit; `IMandate` is the ABI for every event and error.
+
+## Attribution
+
+An app can attribute its transactions with a builder code (Base Builder Codes, ERC-8021): a short data suffix appended to the end of the calldata. The code is the app's own public identifier and lives in its environment (`BUILDER_CODE`), never in a contract.
+
+| Piece | State |
+|---|---|
+| `sdk/attribution.ts` | Built: encodes, appends and decodes the Schema 0 suffix; no dependencies; `node --experimental-strip-types sdk/attribution.test.ts` passes 13 assertions, including the draft's own example |
+| `script/suffix.sh` | Built: prints the same bytes for `BUILDER_CODE` in a shell; `script/deploy.sh handoff` shows how a `cast send` carries it |
+| The hook | Needs nothing: `test/Attribution.t.sol` shows a JOIN with the suffix does exactly what it does without |
+| Not verified | The layout comes from the ERC-8021 draft (ethereum/ERCs pull request 1209, not merged when read on 2026-11-16) and may change. No transaction with a suffix was sent, so no indexer has confirmed an attribution. A `forge script` deployment cannot carry a suffix. Schemas 1 and 2 are not built |
+
 ## The proof, with the commands
 
 Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
