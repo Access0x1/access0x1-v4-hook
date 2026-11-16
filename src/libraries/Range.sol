@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT
 pragma solidity 0.8.38;
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -8,7 +8,6 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {Position} from "@uniswap/v4-core/src/libraries/Position.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
@@ -27,7 +26,9 @@ library Range {
 
     /// @notice The liquidity of the pool's range.
     function liquidity(IPoolManager manager, PoolId id, Store.Book storage book) internal view returns (uint128) {
-        bytes32 position = Position.calculatePositionKey(address(this), book.lower, book.upper, bytes32(0));
+        // The PoolManager keys a position by keccak256(abi.encodePacked(owner, tickLower, tickUpper, salt)); written out here so this file
+        // takes no code from v4-core's one business-source-licensed file (Position.sol). test/Range.key.t.sol proves it equals that function.
+        bytes32 position = keccak256(abi.encodePacked(address(this), book.lower, book.upper, bytes32(0)));
         return StateLibrary.getPositionLiquidity(manager, id, position);
     }
 

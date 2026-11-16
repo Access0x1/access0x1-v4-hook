@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT
 pragma solidity 0.8.38;
 
 import {IReceiver} from "@chainlink/contracts/cre/src/v1/interfaces/IReceiver.sol";

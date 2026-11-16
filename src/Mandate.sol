@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT
 pragma solidity 0.8.38;
 
 import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
