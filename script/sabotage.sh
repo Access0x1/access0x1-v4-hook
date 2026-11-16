@@ -62,5 +62,25 @@ mutate poolmath-exit-rounds-up src/libraries/PoolMath.sol \
 mutate poolmath-empty-basket-is-zero src/libraries/PoolMath.sol \
   "if (valueHold == 0) return ONE;" "if (valueHold == 0) return 0;" "test/PoolMath.t.sol"
 
+# ---- FeeBook: SETTLE UP -----------------------------------------------------------------------
+mutate feebook-every-fee-moves-the-window src/libraries/FeeBook.sol \
+  "if (m.unvested == 0) m.clawBase = m.hwm;" "m.clawBase = m.hwm;" "test/FeeBook.t.sol"
+mutate feebook-clawback-rounds-down src/libraries/FeeBook.sol \
+  "burned = FullMath.mulDivRoundingUp(m.unvested, m.clawTop - ratio, m.clawTop - m.clawBase);" \
+  "burned = FullMath.mulDiv(m.unvested, m.clawTop - ratio, m.clawTop - m.clawBase);" "test/FeeBook.t.sol"
+mutate feebook-a-dip-is-charged-twice src/libraries/FeeBook.sol \
+  "m.clawTop = ratio; // this fall" "// this fall" "test/FeeBook.t.sol"
+mutate feebook-fee-above-the-cap src/libraries/FeeBook.sol \
+  "ratio - m.hwm, ratio);" "ratio - m.hwm, m.hwm);" "test/FeeBook.t.sol"
+mutate feebook-fee-below-the-mark src/libraries/FeeBook.sol \
+  "if (ratio <= m.hwm) return 0;" "if (ratio <= m.clawBase) return 0;" "test/FeeBook.t.sol"
+mutate feebook-vest-pays-at-once src/libraries/FeeBook.sol \
+  "released = FullMath.mulDiv(m.unvested, time - m.vestLast, m.vestEnd - m.vestLast);" "released = m.unvested;" "test/FeeBook.t.sol"
+mutate feebook-vest-before-clawback src/libraries/FeeBook.sol \
+  "burned = clawback(m, ratio);
+        released = vest(m, time);" \
+  "released = vest(m, time);
+        burned = clawback(m, ratio);" "test/FeeBook.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
