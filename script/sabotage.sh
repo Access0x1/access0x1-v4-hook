@@ -464,5 +464,29 @@ mutate registry-cancel-keeps src/helpers/StrategyRegistry.sol \
 mutate registry-zero-owner src/helpers/StrategyRegistry.sol \
   $'        if (owner_ == address(0)) revert BadOwner();\n' $'' "test/Mandate.registry.t.sol"
 
+# ---- CCIP price mirror ----------------------------------------------------------------------------
+mutate mirror-round-zero-ok src/price/PriceMirror.sol \
+  $'roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp' $'answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp' "test/PriceMirror.t.sol"
+mutate mirror-zero-price-ok src/price/PriceMirror.sol \
+  $'roundId == 0 || answer <= 0 || updatedAt == 0' $'roundId == 0 || answer < 0 || updatedAt == 0' "test/PriceMirror.t.sol"
+mutate mirror-future-ok src/price/PriceMirror.sol \
+  $'|| updatedAt > block.timestamp) revert BadPrice();' $') revert BadPrice();' "test/PriceMirror.t.sol"
+mutate mirror-fee-unchecked src/price/PriceMirror.sol \
+  $'        if (msg.value < fee) revert FeeTooLow();\n' $'' "test/PriceMirror.t.sol"
+mutate mirror-lane-unchecked src/price/PriceMirror.sol \
+  $'        if (!router.isChainSupported(destinationSelector)) revert ChainNotSupported();\n' $'' "test/PriceMirror.t.sol"
+mutate mirror-no-refund src/price/PriceMirror.sol \
+  $'        if (msg.value > fee) {\n            (bool ok,) = msg.sender.call{value: msg.value - fee}("");\n            if (!ok) revert RefundFailed();\n        }\n' $'' "test/PriceMirror.t.sol"
+mutate mirror-refund-failure-ignored src/price/PriceMirror.sol \
+  $'            if (!ok) revert RefundFailed();\n' $'' "test/PriceMirror.t.sol"
+mutate mirror-pays-all src/price/PriceMirror.sol \
+  $'messageId = router.ccipSend{value: fee}(' $'messageId = router.ccipSend{value: msg.value}(' "test/PriceMirror.t.sol"
+mutate mirror-any-sender src/price/PriceMirror.sol \
+  $'|| abi.decode(message.sender, (address)) != sourceSender' $'|| false' "test/PriceMirror.t.sol"
+mutate mirror-any-chain src/price/PriceMirror.sol \
+  $'message.sourceChainSelector != sourceSelector ||' $'false ||' "test/PriceMirror.t.sol"
+mutate mirror-stale-fails-message src/price/PriceMirror.sol \
+  $'        try relay.write(price, updatedAt) {}\n        catch (bytes memory reason) {\n            emit Rejected(message.messageId, reason);\n        }' $'        relay.write(price, updatedAt);' "test/PriceMirror.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
