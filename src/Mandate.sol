@@ -305,7 +305,8 @@ contract Mandate is BaseHook, IMandate {
         revert NotThroughOpen();
     }
 
-    /// @dev Stub: the gate and close-only pools are not built yet.
+    /// @dev Stub: outside liquidity is accepted. The gate is not built; close-only is enforced on the hook's own
+    ///      JOIN (Money._join), the only way to get shares.
     function _beforeAddLiquidity(address, PoolKey calldata, ModifyLiquidityParams calldata, bytes calldata)
         internal
         pure

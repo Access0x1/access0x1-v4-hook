@@ -14,19 +14,25 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 |---|---|
 | OPEN | Built. Settings saved once, pool started at Chainlink's price, first range inside the bounds. |
 | JOIN | Built, for ERC-20 pairs. Asked in shares, with a maximum of each token. |
-| SWAP, before | Built: the rule re-centres the range on the first swap of a block. Built: in a changing-fee pool the fee of each swap is `min(cap, base + gap x gapSlope + move x moveSlope)`, cap at most 1%, returned as v4's LP-fee override (the third return value of `beforeSwap`; the return delta is not used for it). A fixed-fee pool keeps its fixed fee. Built: waiting swaps (`park`, `takeBack`): an exact-input swap is first filled from tokens parked the other way, at Chainlink's price, for half the fee, which goes to the providers; this is the returned delta, and `HookSwap` is emitted. A wait is made by a verb, not by hook data. |
-| SWAP, after | Built: fills the limit orders the swap carried the price across (at most 32 tick-spacings per swap; a failure is logged and never refuses the swap). Receipts are NOT built. |
+| SWAP, before | Built: the rule re-centres the range on the first swap of a block. Built: in a changing-fee pool the fee of each swap is `min(cap, base + gap x gapSlope + move x moveSlope)`, cap at most 1%, returned as v4's LP-fee override (the third return value of `beforeSwap`; the return delta is not used for it). The setting `flow`, fixed at OPEN, says which swaps pay the gap term: 0 every swap, 1 only those that move the pool's price away from Chainlink's, 2 only those that move it back. A fixed-fee pool keeps its fixed fee. Built: waiting swaps (`park`, `takeBack`): an exact-input swap is first filled from tokens parked the other way, at Chainlink's price, for half the fee, which goes to the providers; this is the returned delta, and `HookSwap` is emitted. A wait is made by a verb, not by hook data. |
+| SWAP, after | Built: fills the limit orders the swap carried the price across (at most 32 tick-spacings per swap; a failure is logged and never refuses the swap). Built: receipts. A pool that turned receipts on at OPEN (any payee, only a registry's credential holders, or only inside a time window; optionally through one router whose `msgSender()` is the payer) writes one `Receipt` for a swap whose hook data is `abi.encode(payee, orderRef)`, carrying the swapper's whole delta. Bad, refused or repeated data leaves `ReceiptRefused` and the swap goes through. |
+| Standing orders (`runOrder`, `cancelOrders`) | Built, on a pool that turned them on at OPEN. A provider signs (EIP-712) an exit of their OWN shares when Chainlink's price is at or below (`EXIT_BELOW`) or at or above (`EXIT_ABOVE`) a trigger, with the least they accept and a tip of at most 20 basis points for whoever runs it. Anyone may run it once it is triggered. `cancelOrders`, or moving shares out, raises the provider's epoch and kills every order signed before. The provider's own `exit` never needs an order. |
+| Swap-fee share (`claimShare`) | Built. A pool may set `shareBps`, at most 30% of the swap fees the range collects, for up to eight named recipients, fixed at OPEN. It is apart from the curator's fee (at most 20% of the gain). Nothing is sent inside JOIN, LEAVE, SETTLE UP or a swap: a recipient takes what it is owed with `claimShare`, so a recipient that refuses payment blocks only its own claim. |
+| Plug-in | Built. A pool may name one contract, fixed at OPEN, that is told of every JOIN, LEAVE and share transfer (`onMandate`, at most 100,000 gas, its answer ignored). A plug-in that reverts or burns its gas is skipped with `PluginSkipped`; a call sent with too little gas to tell it is refused (`PluginGas`), so a notice cannot be starved. A plug-in moves no money. |
+| Strategy registry | Built: `StrategyRegistry`, a list of curators with an owner whose every change waits 48 hours in public (`propose`, `cancel`, then anyone may `execute`). A pool that names a registry opens only if its curator is listed; a curator removed later makes the pool close-only (`CloseOnly` on JOIN; exits, swaps and settling go on). A registry that reverts or answers badly stops new money only. |
+| Native ETH | Built: a pool may have `address(0)` (ETH) as currency0. JOIN, PLACE and PARK are payable, spend only the ETH that call sent, and return the rest by `call`. |
+| Stats (URC-3) | Built: `MandateStats`, a separate contract with no owner and no state, answers `IHookStats` reads for a pool: reserves are the providers' range at the pool's price plus the pool's idle claims. Limit-order and waiting-swap escrow, which belongs to each owner, is not counted. |
 | Limit orders (`place`, `cancel`, `take`) | Built, on every pool: one tick-spacing wide, on the far side of the price, in a position of their own. |
 | STEER by the rule | Built. Keeps the width, centres on Chainlink's tick, once per block. |
 | STEER by a signed range | Built: EIP-712 over chain, hook, pool, range, nonce and deadline; the curator's key or ERC-1271; used once; one move per block; inside the bounds. |
-| SETTLE UP | Built: clawback, vest, fee. Built: the fee split. A pool opened with `openWithSplit` shares each released fee with up to eight named recipients, in basis points of that fee, and the curator keeps the rest; opened with `open`, the curator gets the whole fee. The list is fixed at OPEN. |
+| SETTLE UP | Built: clawback, vest, fee. Built: the fee split. A pool opened with `openWith` and a split list shares each released fee with up to eight named recipients, in basis points of that fee, and the curator keeps the rest; opened with `open`, the curator gets the whole fee. The lists (`Store.Lists`: the fee split and the swap-fee share) are fixed at OPEN. |
 | LEAVE (`exit`) | Built. Pays the slice of the range and of idle in kind. Needs no price. |
 | SWITCH (`switchPool`) | Built, between two pools of the same pair on this hook. The caller names the shares to burn and the shares wanted; the exit must cover the join; the rest comes back. |
 | TRANSFER | Built: `transfer`, `transferFrom`, `approve`, `setOperator`. |
-| Refused at OPEN for now | A pool with native ETH (`NativeNotSupported`). A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). |
+| Refused at OPEN | A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). A share above 30%, a share without a list or a list without a share (`BadSplit`). A curator not on the named registry (`NotListed`). A plug-in address with no code (`BadPlugin`). Bad receipt settings (`BadReceipts`). |
 | Deployment | `script/Deploy.s.sol` mines the address for `0x28C8` and checks it. Rehearsed on a fork of Unichain Sepolia (chain 1301) without broadcasting: the script ran and printed a hook address ending `E8C8`; the stage that replays the transactions was skipped (no funded sender). Nothing is deployed. `script/deploy.sh handoff <keystore-name>` prints the owner's one send-and-verify command. |
-| CI | `forge test` on 2026-11-16 printed `218 tests passed, 0 failed, 0 skipped` across 27 suites. `install-deps.sh` was run on a clean clone earlier (192 tests passed there, one commit before the 193rd test). `.github/workflows/ci.yml` started its first runs on GitHub on 2026-11-16; their result is read from the Actions page, not from this file. |
-| Not built | Gate, plug-ins, strategy registry, swap-fee share (a slice of swap fees), standing orders, receipts, every helper contract, the fee curve's direction setting (every swap pays the gap term), deployment scripts. |
+| CI | `forge test` on 2026-11-17 printed `307 tests passed, 0 failed, 0 skipped` across 36 suites. `install-deps.sh` was run on a clean clone earlier (192 tests passed there). `.github/workflows/ci.yml` runs on GitHub; its result is read from the Actions page, not from this file. |
+| Not built | The gate (who may put money in: design only, `FIXES.md`). A one-sided join. Close-only and the gate for OUTSIDE liquidity in `beforeAddLiquidity` (close-only is enforced on the hook's own JOIN). |
 | Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin (roundId, answer, updatedAt and decimals read; the pool's maxAge decides freshness), add-only with a public wait, optional sequencer check. Tested against mock aggregators, and on a fork of Unichain Sepolia (chain 1301) against the REAL ETH/USD and USDC/USD feeds and the real PoolManager: `test/fork/UnichainSepolia.fork.t.sol` (runs only when `UNICHAIN_SEPOLIA_RPC` is set; on 2026-11-16 it read ETH at 1,820.4978 dollars and matched the feeds within a millionth; a one-token change to the price formula turns it red). Most hook tests still use a settable stand-in behind the same interface. |
 | Price for a chain with no feed | Built as contracts, tested with stand-ins for the forwarder and the CCIP router: `PriceRelay` (feed-shaped, immutable; written only by one CRE workflow through the forwarder, by the CCIP mirror, or by anyone re-reading a feed on the same chain) and `PriceMirrorSender` / `PriceMirrorReceiver` (the CCIP fallback). They import Chainlink's own CCIP library and interfaces and CRE `IReceiver` (chainlink-ccip f560834, chainlink-evm e640e1c, pinned in `install-deps.sh`), and the report metadata layout was read in Chainlink's `KeystoneForwarder`. NOT done: no forwarder, router, selector or feed address is in the code (all constructor arguments); the CRE workflow in `cre/price-relay/` is source only, never simulated or deployed; nothing was run against a real forwarder or router. |
 
@@ -180,8 +186,11 @@ sequenceDiagram
 
 | Function | Who may call it | What must be true | What it can never do |
 |---|---|---|---|
-| `open` | only the curator named in the settings | sane settings, a source on the approved list, a live price, the pool not open yet | start at any price but Chainlink's |
-| `join` | anyone | pool open, deadline not passed, live price, capacity | take more than the caller's maximum, or take from anyone but the caller |
+| `open`, `openWith` | only the curator named in the settings | sane settings, a source on the approved list, a live price, the pool not open yet; with a registry, the curator listed; `openWith` also takes the fee-split and swap-fee-share lists | start at any price but Chainlink's |
+| `join` (payable for an ETH pool) | anyone | pool open, deadline not passed, live price, capacity, not close-only | take more than the caller's maximum, or take from anyone but the caller; keep ETH the call did not spend |
+| `runOrder` | anyone, with an order the holder signed | standing orders on for the pool, deadline, the holder's current epoch, unused, Chainlink's live price across the trigger, the holder gets at least the signed minimums | withdraw anyone's shares but the signer's, pay a tip above 0.2%, or run twice |
+| `cancelOrders` | anyone, for their own orders | | |
+| `claimShare` | a recipient of the pool's swap-fee share | something owed | pay anyone but the recipient, or pay twice |
 | `exit` | the holder of the shares | deadline not passed | be blocked: no gate, no pause, no fee, no price needed |
 | `steer` | anyone, with a range the curator signed | fresh nonce, deadline, not moved this block, live price, pool price near it, range inside the bounds | move the range outside the bounds, or use a signature twice |
 | `switchPool` | the holder of the shares | same pair, deadline, and for the join side everything `join` needs | take money from the caller: the exit must cover the join |
@@ -195,7 +204,7 @@ sequenceDiagram
 | `beforeInitialize` | only the PoolManager | | accept: it refuses every caller, so a pool starts through `open` only |
 | `beforeSwap`, `afterSwap`, `beforeAddLiquidity` | only the PoolManager | | refuse a swap |
 | `unlockCallback` | only the PoolManager | | |
-| `ratioOf`, `settingsOf`, `bookOf`, `balanceOf`, `totalSupply`, `allowance`, `isOperator` | anyone, read only | `ratioOf` refuses while an action of the hook is running | |
+| `ratioOf`, `settingsOf`, `bookOf`, `splitOf`, `shareOf`, `owedOf`, `orderEpochOf`, `orderDigest`, `balanceOf`, `totalSupply`, `allowance`, `isOperator` | anyone, read only | `ratioOf` refuses while an action of the hook is running | |
 
 There is no admin function. A pool's settings cannot be changed by anyone after `open`.
 
@@ -215,14 +224,18 @@ flowchart LR
         V5["transfer, transferFrom,<br/>approve, setOperator"] --> L5["Ledger"]
         V6["steer"] --> L6["Curation.steer"]
         V7["switchPool"] --> L7["Money.switchPool"]
+        V8["runOrder"] --> L8["Standing.check, then Money"]
+        V9["claimShare"] --> L9["Money (claim)"]
     end
+    L8 -- "unlock" --> PM
+    L9 -- "unlock" --> PM
     L1 -- "initialize" --> PM["PoolManager"]
     L2 -- "unlock" --> PM
     L3 -- "unlock" --> PM
     L4 -- "unlock" --> PM
     L6 -- "unlock" --> PM
     L7 -- "unlock" --> PM
-    PM -- "unlockCallback" --> U["Mandate.unlockCallback<br/>Money.onUnlock<br/>action 1 JOIN, 2 exit, 3 SETTLE UP,<br/>4 STEER, 5 SWITCH"]
+    PM -- "unlockCallback" --> U["Mandate.unlockCallback<br/>Money.onUnlock<br/>JOIN, exit, SETTLE UP, STEER, SWITCH,<br/>standing ORDER, CLAIM SHARE"]
     subgraph CALLBACKS["hook callbacks (PoolManager only)"]
         C1["beforeInitialize"]
         C2["beforeAddLiquidity"]
@@ -261,15 +274,14 @@ flowchart TD
     A["PoolManager.modifyLiquidity, liquidity added<br/>by anyone but the hook"] --> B["Mandate.beforeAddLiquidity"]
     B --> C{"caller is the<br/>PoolManager?"}
     C -- "no" --> X1["revert NotPoolManager"]
-    C -- "yes" --> D["close-only check<br/><i>not built</i>"]
-    D --> E["gate check<br/><i>not built</i>"]
-    E --> F["return the selector: the liquidity is accepted"]
-    J["Money (JOIN) and Curation (re-centre)<br/>add the hook's own liquidity"] --> K["callback skipped by v4: the hook is the caller"]
+    C -- "yes" --> D["close-only and gate checks for OUTSIDE liquidity<br/><i>not built</i>"]
+    D --> F["return the selector: the liquidity is accepted"]
+    J["Money (JOIN) and Curation (re-centre)<br/>add the hook's own liquidity<br/>JOIN refuses CloseOnly when the registry dropped the curator"] --> K["callback skipped by v4: the hook is the caller"]
     classDef todo stroke-dasharray: 6 4,color:#777
-    class D,E todo
+    class D todo
 ```
 
-Today this is a stub: outside liquidity is always accepted. Removing liquidity has no callback at all, for anyone.
+Today this is a stub: outside liquidity is always accepted. The close-only rule of a registry pool is enforced on the hook's own JOIN, which is the only way to get shares. Removing liquidity has no callback at all, for anyone.
 
 ### beforeSwap
 
@@ -332,10 +344,13 @@ flowchart TD
     D1 -- "any revert" --> D3["event FillSkipped(reason)"]
     D2 --> E
     D3 --> E
-    E["receipt for a swap that named a payee<br/><i>not built</i>"]
-    E --> F["return selector, 0"]
-    classDef todo stroke-dasharray: 6 4,color:#777
-    class E todo
+    E{"receipts on, and hook data<br/>abi.encode(payee, orderRef)?"}
+    E -- "no hook data" --> F
+    E -- "allowed payee, fresh orderRef" --> E1["event Receipt: payee, orderRef, payer<br/>(the router's msgSender() if the pool named a router),<br/>the swapper's whole delta"]
+    E -- "malformed, refused or repeated" --> E2["event ReceiptRefused(reason)<br/>the swap goes through"]
+    E1 --> F
+    E2 --> F
+    F["return selector, 0"]
 ```
 
 The address has no `afterSwapReturnDelta` bit, so the PoolManager ignores the second return value: nothing can be charged from a swap's output after the swap.
@@ -358,13 +373,13 @@ Four questions, each answered by a code path, and what is not met said plainly.
 
 | | Guarantee | Enforced by | Not met |
 |---|---|---|---|
-| **C** control | No admin, pause or upgrade in the hook | `src/Mandate.sol` has no owner, no setter and no proxy; the libraries are linked at compile time; a pool's settings are written once in `Opening.open` and no function writes them again | The price source has an owner. It can only ADD a coin's feed (`ChainlinkSource.addCoin`, add-only, public wait), but a coin it never adds can never have a pool |
+| **C** control | No admin, pause or upgrade in the hook | `src/Mandate.sol` has no owner, no setter and no proxy; the libraries are linked at compile time; a pool's settings are written once in `Opening.open` and no function writes them again | The price source has an owner. It can only ADD a coin's feed (`ChainlinkSource.addCoin`, add-only, public wait), but a coin it never adds can never have a pool. A pool that names a `StrategyRegistry` gives that registry's owner one power: removing the curator, after 48 hours in public, makes the pool close-only. It cannot touch money or stop an exit |
 | **C** | An exit is always open | The address has no remove-liquidity bit (`test/Mandate.address.t.sol`); `Money._exit` reads the price only to decide whether to TRY SETTLE UP, and that try cannot stop it; invariants `noExitOfTheSequenceEverFailed` and `everyHolderCanLeave_withAnyPrice` | A token that can freeze the hook's or the PoolManager's address can freeze that leg of an exit |
 | **C** | The curator cannot censor or take | The curator can only `open` and sign ranges, and every range must pass `Compass.inside` against bounds fixed at `open`; no curator function touches shares, exits or swaps; the fee is capped (`FeeBook.MAX_FEE_BPS`), vested and clawed back | A curator can stop steering; the pool then sits where it is and providers leave or `switchPool` |
 | **C** | No keeper, server or script of ours is needed | The rule runs inside `beforeSwap`; `settle`, `steer` (with a signature) and `PriceRelay.poke` are callable by anyone; `exit` is one call to the hook from any wallet or block explorer | JOIN, SETTLE UP and range moves need a live Chainlink price: they stop while a feed is stale. The CRE workflow that would feed a relay is not deployed |
 | **O** open | Builds and tests from this repository | `install-deps.sh` pins the libraries by commit; `forge test` needs no key, no `.env` and no network | MIT (`LICENSE`, and `SPDX-License-Identifier: MIT` in every Solidity file the repository owns). CI runs on every push |
-| **P** privacy | The hook learns and stores nothing about a person | No callback reads `hookData`; no storage holds anything but addresses, balances and pool numbers (`src/libraries/Store.sol`); there is no server and no analytics; the front end in `app/extend/` is a static export (no API route) whose only network calls are the chain's RPC and the visitor's own wallet | Everything is on a public chain: addresses, amounts and times are visible to all. No privacy layer is built |
-| **S** security | The hook keeps no tokens and no keys | Money is a position and ERC-6909 claims inside the PoolManager (invariants `theHookHoldsNoTokensButGifts`, `theIdleBookIsCoveredByTheHooksClaims`); shares sit in the holder's own account; one action at a time (`guarded`, `test/Mandate.guard.t.sol`); no key or `.env` in the repository | No outside audit. The parts added after the 175-test core have focused tests and sabotage mutations, no fuzz or invariant runs of their own, except the waiting-swap rounding fuzz |
+| **P** privacy | The hook learns and stores nothing about a person | The only callback that reads `hookData` is the receipt (a payee and an order reference the swapper chose to send; it is emitted, not stored, except a used-reference flag); no storage holds anything but addresses, balances and pool numbers (`src/libraries/Store.sol`); there is no server and no analytics; the front end in `app/extend/` is a static export (no API route) whose only network calls are the chain's RPC and the visitor's own wallet | Everything is on a public chain: addresses, amounts and times are visible to all. No privacy layer is built |
+| **S** security | The hook keeps no tokens and no keys | Money is a position and ERC-6909 claims inside the PoolManager (invariants `theHookHoldsNoTokensButGifts`, `theIdleBookIsCoveredByTheHooksClaims`); shares sit in the holder's own account; one action at a time (`guarded`, `test/Mandate.guard.t.sol`); no key or `.env` in the repository | No outside audit. The signed range, the limit orders, the guard, `StockDoor`, `ChainlinkSource` and `PriceRelay` have focused tests and sabotage mutations but no fuzz test of their own |
 
 ## Use with NFTX (Robinhood Chain, 4663)
 
@@ -379,7 +394,7 @@ An NFTX floor token is a plain ERC-20: one NFT of a collection goes into NFTX's 
 
 **The price.** Mandate opens a pool only at a live Chainlink price. No Chainlink feed for an NFT collection's floor is known to this repository, so today the script stops with "no live Chainlink price for this pair" and the pool cannot open. A `PriceRelay` could carry one only if a Chainlink feed or a Chainlink CRE workflow for that floor exists; none is invented here.
 
-**Artwork and traits.** The hook stores no art. An app reads a collection's tokens and traits from NFTX's public read-only API (`/v1/4663/collections/{collection}/tokens`, `/tokens/{id}`, `/traits`); whether it returns image URLs is unconfirmed. Native ETH pools (and so a pool against a native-ETH wrapper used as native) are not supported by this build.
+**Artwork and traits.** The hook stores no art. An app reads a collection's tokens and traits from NFTX's public read-only API (`/v1/4663/collections/{collection}/tokens`, `/tokens/{id}`, `/traits`); whether it returns image URLs is unconfirmed.
 
 ## Tokenized stocks on Robinhood Chain (4663)
 
@@ -394,9 +409,7 @@ flowchart TD
     P -- "StockDoor.exit, or Mandate.exit directly:<br/>in kind, no price needed" --> H
     C{"market closed:<br/>the Chainlink price is stale"} -- "join refused: NoPrice" --> D
     C -. "leaving stays open" .-> P
-    X["exit below a price (standing order)<br/><i>not built</i>"]
-    classDef todo stroke-dasharray: 6 4,color:#777
-    class X todo
+    X["standing order, signed by the holder:<br/>exit at or below a Chainlink price, run by anyone (runOrder)"] -- "pays in kind, less a tip of at most 0.2%" --> H
 ```
 
 What the code does today:
@@ -404,9 +417,11 @@ What the code does today:
 - `exit` on the helper needs the holder's approval of the helper for those shares (`approve` on the hook) and pays in kind. It works while the price is stale.
 - When a stock's market is closed its feed stops updating; once the price is older than the pool's `maxAge`, JOIN, SETTLE UP and range moves refuse (`NoPrice`) and swaps and exits carry on. That is the existing price rule, not new code. Whether a feed carries a market-status field was not checked, and none is read.
 
-Not built, and not faked: an exit-below-a-price order (`setExit`). The design has it as a standing order; no standing-order code exists yet, so the helper has no such function. A one-sided join (stock only) is not built either: a join pays both tokens in the range's proportion.
+- An exit below a price is a standing order on the hook itself (`runOrder`, kind `EXIT_BELOW`), in a pool opened with standing orders on. The holder signs it once; anyone may run it when Chainlink's price is at or below the trigger. While the market is closed and the feed is stale, the order waits (`NoPrice`): it fires on Chainlink's price only, never on the pool's own. The helper adds nothing to it.
 
-What a holder should know, plainly. The position is a mix of the stock token and the dollar token, not the stock alone. As the stock's price rises the range sells stock for dollars; as it falls the range buys more stock. Against simply holding, that is a loss when the price moves, and the swap fees may or may not make up for it. Until the exit-below order exists there is no automatic guard: the holder leaves by hand. Nothing here is a promise of earnings.
+Not built: a one-sided join (stock only). A join pays both tokens in the range's proportion.
+
+What a holder should know, plainly. The position is a mix of the stock token and the dollar token, not the stock alone. As the stock's price rises the range sells stock for dollars; as it falls the range buys more stock. Against simply holding, that is a loss when the price moves, and the swap fees may or may not make up for it. A standing order is a guard only once Chainlink's price is live again: a gap at the open is filled at the price then. Nothing here is a promise of earnings.
 
 ## Use it from your app
 
@@ -425,40 +440,64 @@ An app can attribute its transactions with a builder code (Base Builder Codes, E
 
 ## The proof, with the commands
 
-Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
+Measured on 2026-11-17 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
 
-**Tests.** `forge test`: 27 test suites, 218 tests passed, 0 failed, 0 skipped, with each of `--fuzz-seed 1` and `2` at this commit (193 with seeds 1, 2 and 3 two tests earlier). Forge picks a new fuzz seed on every run without that flag; one such run (seed `0x61fde1fe…c1bb`) found a wrong rule in a FeeBook fuzz test, which is corrected and pinned (see `FIXES.md`). The table lists the first 13 suites (176 tests now: `test/FeeBook.t.sol` has 19); the eight added since are `test/ChainlinkSource.t.sol`, `test/PriceRelay.t.sol` (3), `test/Mandate.fee.t.sol`, `test/Mandate.signed.t.sol` and `test/Mandate.orders.t.sol`, `test/StockDoor.t.sol` (2 tests each), `test/Mandate.waits.t.sol` (4) and `test/Mandate.guard.t.sol` (1), focused tests only: the newer parts have no fuzz, invariant or sabotage coverage.
+**Tests.** `forge test`: 36 test suites, 307 tests passed, 0 failed, 0 skipped. Of the parts added after the 175-test core, these have focused tests and sabotage mutations but no fuzz test of their own: the signed range, the limit orders, the guard, `StockDoor`, `ChainlinkSource`, `PriceRelay` and the donation; the fee curve and the fee split are fuzzed in their pure suites (`FeeCurve`, `FeeSplit`). Every other part has at least one fuzz test. Forge picks a new fuzz seed on every run without `--fuzz-seed`; one such run (seed `0x61fde1fe…c1bb`) found a wrong rule in a FeeBook fuzz test, which is corrected and pinned (see `FIXES.md`). The fork suite talks to the chain only when `UNICHAIN_SEPOLIA_RPC` is set.
 
 | Suite | Tests |
 |---|---|
-| `test/Mandate.address.t.sol` (the address is the permissions; each of the 14 bits flipped once is refused) | 6 |
-| `test/PoolMath.t.sol` | 12 |
-| `test/FeeBook.t.sol` | 19 |
+| `test/Attribution.t.sol` | 1 |
+| `test/ChainlinkSource.t.sol` | 2 |
 | `test/Compass.t.sol` | 14 |
-| `test/Price.t.sol` | 10 |
+| `test/FeeBook.t.sol` | 19 |
+| `test/FeeCurve.t.sol` | 3 |
+| `test/FeeSplit.t.sol` | 7 |
 | `test/Ledger.t.sol` | 14 |
-| `test/Mandate.open.t.sol` | 22 |
-| `test/Mandate.join.t.sol` | 19 |
-| `test/Mandate.settle.t.sol` | 17 |
+| `test/Mandate.address.t.sol` | 6 |
+| `test/Mandate.donate.t.sol` | 4 |
 | `test/Mandate.exit.t.sol` | 24 |
-| `test/Mandate.transfer.t.sol` | 6 |
+| `test/Mandate.fee.t.sol` | 6 |
+| `test/Mandate.guard.t.sol` | 1 |
+| `test/Mandate.invariant.t.sol` | 1 |
+| `test/Mandate.join.t.sol` | 19 |
+| `test/Mandate.native.t.sol` | 10 |
+| `test/Mandate.open.t.sol` | 22 |
+| `test/Mandate.orders.t.sol` | 2 |
+| `test/Mandate.plugins.t.sol` | 11 |
+| `test/Mandate.receipts.t.sol` | 13 |
+| `test/Mandate.registry.t.sol` | 7 |
+| `test/Mandate.settle.t.sol` | 17 |
+| `test/Mandate.share.t.sol` | 7 |
+| `test/Mandate.signed.t.sol` | 2 |
+| `test/Mandate.split.t.sol` | 8 |
+| `test/Mandate.standing.t.sol` | 20 |
 | `test/Mandate.steer.t.sol` | 12 |
-| `test/Mandate.invariant.t.sol` (7 invariants over random sequences, counted by forge as 1 test: 4,096 calls, 0 reverts) | 1 |
+| `test/Mandate.transfer.t.sol` | 6 |
+| `test/Mandate.waits.t.sol` | 4 |
+| `test/MandateStats.t.sol` | 6 |
+| `test/PoolMath.t.sol` | 12 |
+| `test/Price.t.sol` | 10 |
+| `test/PriceMirror.t.sol` | 8 |
+| `test/PriceRelay.t.sol` | 3 |
+| `test/Range.key.t.sol` | 2 |
+| `test/StockDoor.t.sol` | 2 |
+| `test/fork/UnichainSepolia.fork.t.sol` | 2 |
 
-**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). It has 87 mutations, covering the core and the parts added after it. The last full run (86 mutations): `sabotage: 85 red, 1 not caught or not applied`; the one was a mutation whose text had moved, and it is red after the repair (run alone), as is the mutation added since. It runs with 256 fuzz runs and 32 invariant runs per mutation.
+**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). It has 186 mutations. The full run on 2026-11-17: `sabotage: 183 red, 3 not caught or not applied`; the three were mutations whose text had moved (the fee release and the split list now read `Store.Lists`), and each is red after the repair, run alone. No mutation survived. It runs with 256 fuzz runs and 32 invariant runs per mutation.
 
 **Sizes.** `script/sizes.sh` (`forge inspect <contract> deployedBytecode`), bytes of runtime code (the limit is 24,576):
 
 | Contract | Bytes |
 |---|---|
-| `Mandate` (the hook) | 11,903 |
-| `Curation` (library) | 13,200 |
-| `Money` (library) | 10,838 |
-| `Orders` (library) | 7,580 |
-| `Waits` (library) | 6,655 |
-| `Opening` (library) | 6,494 |
-| `Swapping` (library) | 4,965 |
+| `Mandate` (the hook) | 18,251 |
+| `Opening` (library) | 10,040 |
+| `Money` (library) | 17,527 |
+| `Curation` (library) | 14,772 |
+| `Swapping` (library) | 6,577 |
+| `Orders` (library) | 7,706 |
+| `Waits` (library) | 6,801 |
 | `StockDoor` (helper) | 2,375 |
+| `MandateStats` (helper, URC-3 stats) | 4,363 |
 | `ChainlinkSource` (price source) | 3,664 |
 | `PriceRelay` | 2,686 |
 | `PriceMirrorSender` | 2,462 |
@@ -466,7 +505,7 @@ Measured on 2026-11-16 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 
 **Arrakis.** Whether Arrakis's v4 module accepts a pool on a hook with the mask `0x28C8` (it has a return-delta bit) is NOT tested: no module address could be verified from here, and none is guessed. Nothing in this README claims compatibility.
 
-**Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. A clean clone was installed with `install-deps.sh`, built and tested (192 passed, one commit before the 193rd test). The CI workflow itself has not run on GitHub. No fork test against real Chainlink feeds, no deployment.
+**Not checked.** The Mermaid diagrams were not rendered locally (no renderer on the build machine, no network). The second stage of the deploy rehearsal (replaying the transactions) was skipped. A clean clone was last installed with `install-deps.sh` and tested at 192 tests, not since. The CCIP mirror and the CRE relay were tested against Chainlink's mocks and a stand-in forwarder, never a real router or forwarder. No deployment.
 
 Readings taken where the written plan was silent are in [`FIXES.md`](FIXES.md), one dated line each.
 

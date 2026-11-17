@@ -229,7 +229,7 @@ mutate invariant-exit-waits-for-a-price src/libraries/Money.sol \
 mutate invariant-idle-book-overstated src/libraries/Money.sol \
   "book.idle0 += idle0;" "book.idle0 += idle0 + 1;" "test/Mandate.invariant.t.sol"
 mutate invariant-fee-shares-outside-the-bucket src/libraries/Curation.sol \
-  "Ledger.transfer(escrow, set.curator, shareId, released);" "" "test/Mandate.invariant.t.sol"
+  "Ledger.transfer(escrow, curator, shareId, rest);" "" "test/Mandate.invariant.t.sol"
 mutate invariant-burn-leaves-the-supply src/libraries/Ledger.sol \
   "s.totalSupply[id] -= amount;" "" "test/Mandate.invariant.t.sol"
 
@@ -286,9 +286,9 @@ mutate split-curator-gets-no-rest src/libraries/Curation.sol \
 mutate split-list-money-goes-to-the-curator src/libraries/Curation.sol \
   "Ledger.transfer(escrow, split.to[i], shareId, parts[i]);" "Ledger.transfer(escrow, curator, shareId, parts[i]);" "test/Mandate.split.t.sol"
 mutate split-open-skips-the-check src/libraries/Opening.sol \
-  "if (!FeeSplit.valid(to, bps, address(this))) revert IMandate.BadSplit();" "" "test/Mandate.split.t.sol"
+  "if (!FeeSplit.valid(lists.splitTo, lists.splitBps, address(this))) revert IMandate.BadSplit();" "" "test/Mandate.split.t.sol"
 mutate split-open-forgets-the-list src/libraries/Opening.sol \
-  "split.bps = bps;" "" "test/Mandate.split.t.sol"
+  "s.splits[id].bps = lists.splitBps;" "" "test/Mandate.split.t.sol"
 
 # ---- M13: which swaps pay the gap term ----------------------------------------------------------
 mutate flow-sides-swapped src/libraries/FeeCurve.sol \
