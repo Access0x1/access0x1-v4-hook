@@ -75,7 +75,8 @@ contract UnichainSepoliaForkTest is Test {
             feeBase: 0,
             feeCap: 0,
             gapSlope: 0,
-            moveSlope: 0
+            moveSlope: 0,
+            flow: 0
         });
     }
 

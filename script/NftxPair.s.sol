@@ -56,7 +56,8 @@ contract NftxPair is Script {
             feeBase: 0,
             feeCap: 0,
             gapSlope: 0,
-            moveSlope: 0
+            moveSlope: 0,
+            flow: 0
         });
         vm.startBroadcast(curator);
         id = hook.open(key, s, int24(int256(vm.envOr("WIDTH", uint256(2400)))));

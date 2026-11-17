@@ -290,5 +290,19 @@ mutate split-open-skips-the-check src/libraries/Opening.sol \
 mutate split-open-forgets-the-list src/libraries/Opening.sol \
   "split.bps = bps;" "" "test/Mandate.split.t.sol"
 
+# ---- M13: which swaps pay the gap term ----------------------------------------------------------
+mutate flow-sides-swapped src/libraries/FeeCurve.sol \
+  "bool away = (spot > ref) != zeroForOne;" "bool away = (spot > ref) == zeroForOne;" "test/{FeeCurve,Mandate.fee}.t.sol"
+mutate flow-ignored-everyone-pays src/libraries/FeeCurve.sol \
+  "if (flow == BOTH) return d;" "return d;" "test/{FeeCurve,Mandate.fee}.t.sol"
+mutate flow-equal-ticks-charge src/libraries/FeeCurve.sol \
+  "if (spot == ref) return 0;" "if (spot == ref) return 1;" "test/FeeCurve.t.sol"
+mutate flow-any-value-allowed src/libraries/FeeCurve.sol \
+  "return flow <= TOWARD;" "return true;" "test/{FeeCurve,Mandate.fee}.t.sol"
+mutate flow-on-a-fixed-fee-pool src/libraries/Opening.sol \
+  "settings.moveSlope != 0 || settings.flow != 0" "settings.moveSlope != 0" "test/Mandate.fee.t.sol"
+mutate flow-swap-path-uses-both src/libraries/Swapping.sol \
+  "FeeCurve.gap(set.flow, spot, refTick, zeroForOne)" "FeeCurve.gap(0, spot, refTick, zeroForOne)" "test/Mandate.fee.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

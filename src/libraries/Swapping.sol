@@ -27,14 +27,15 @@ library Swapping {
     ///         If the move fails for ANY reason the swap goes on with the old range, and the reason is logged.
     /// @return delta what waiting swaps took of this swap and gave for it (zero when nothing matched)
     /// @return feeOverride zero for a fixed-fee pool; for a changing-fee pool the fee of THIS swap with
-    ///         v4's override flag: min(cap, base + gap x gapSlope + move x moveSlope), or the base when
+    ///         v4's override flag: min(cap, base + gap x gapSlope + move x moveSlope), where gap counts only on the
+    ///         pool's chosen side (M13), or the base when
     ///         Chainlink has no live price
     function beforeSwap(IPoolManager manager, PoolKey calldata key, address sender, SwapParams calldata params)
         external
         returns (BeforeSwapDelta delta, uint24 feeOverride)
     {
         uint24 fee;
-        (fee, feeOverride) = _fee(manager, key);
+        (fee, feeOverride) = _fee(manager, key, params.zeroForOne);
         // waiting swaps the other way fill this one first; a failure only means the pool fills all of it
         try Waits.matchSwap(manager, key, sender, params, fee) returns (uint128 taken, uint128 given) {
             if (taken != 0) delta = toBeforeSwapDelta(int128(taken), -int128(given));
@@ -44,7 +45,7 @@ library Swapping {
     }
 
     /// @dev The rule, then this swap's fee: (fee in pips, the override to hand the PoolManager).
-    function _fee(IPoolManager manager, PoolKey calldata key) private returns (uint24, uint24) {
+    function _fee(IPoolManager manager, PoolKey calldata key, bool zeroForOne) private returns (uint24, uint24) {
         PoolId id = key.toId();
         Store.Layout storage s = Store.store();
         Store.Book storage book = s.book[id];
@@ -56,20 +57,32 @@ library Swapping {
         bool firstOfBlock = _rule(manager, key, id, book);
         Store.Settings storage set = s.settings[id];
         if (set.feeCap == 0) return (key.fee, 0);
-        uint24 fee = set.feeBase;
-        (bool live, uint160 sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);
-        if (live) {
-            int24 refTick = TickMath.getTickAtSqrtPrice(sqrtRefX96);
-            (, int24 spot,,) = StateLibrary.getSlot0(manager, id);
-            // Chainlink's move is charged to EVERY swap of the block it is seen in, not only to the first:
-            // otherwise a dust swap sent first would pay it and the real swap behind it would not
-            uint256 move = (firstOfBlock ? 0 : book.moveTicks) + _distance(refTick, book.lastRefTick);
-            if (move > type(uint24).max) move = type(uint24).max;
-            book.moveTicks = uint24(move);
-            book.lastRefTick = refTick;
-            fee = FeeCurve.lpFee(fee, set.feeCap, set.gapSlope, set.moveSlope, _distance(spot, refTick), move);
-        }
+        uint24 fee = _curve(manager, key, set, book, firstOfBlock, zeroForOne);
         return (fee, fee | LPFeeLibrary.OVERRIDE_FEE_FLAG);
+    }
+
+    /// @dev min(cap, base + gap x gapSlope + move x moveSlope), or the base when Chainlink has no live price.
+    function _curve(
+        IPoolManager manager,
+        PoolKey calldata key,
+        Store.Settings storage set,
+        Store.Book storage book,
+        bool firstOfBlock,
+        bool zeroForOne
+    ) private returns (uint24) {
+        (bool live, uint160 sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);
+        if (!live) return set.feeBase;
+        int24 refTick = TickMath.getTickAtSqrtPrice(sqrtRefX96);
+        (, int24 spot,,) = StateLibrary.getSlot0(manager, key.toId());
+        // Chainlink's move is charged to EVERY swap of the block it is seen in, not only to the first:
+        // otherwise a dust swap sent first would pay it and the real swap behind it would not
+        uint256 move = (firstOfBlock ? 0 : book.moveTicks) + _distance(refTick, book.lastRefTick);
+        if (move > type(uint24).max) move = type(uint24).max;
+        book.moveTicks = uint24(move);
+        book.lastRefTick = refTick;
+        // M13: only the swaps on the pool's chosen side pay the gap; the move term and the cap are unaffected
+        uint256 gap = FeeCurve.gap(set.flow, spot, refTick, zeroForOne);
+        return FeeCurve.lpFee(set.feeBase, set.feeCap, set.gapSlope, set.moveSlope, gap, move);
     }
 
     /// @notice After a swap: fill the limit orders it crossed. A failure is logged and never refuses the swap.

@@ -97,8 +97,10 @@ library Opening {
         if (key.currency0.isAddressZero()) revert IMandate.NativeNotSupported();
         // a changing-fee pool must bring a valid curve; a fixed-fee pool must bring none
         if (LPFeeLibrary.isDynamicFee(key.fee)) {
-            if (!FeeCurve.valid(settings.feeBase, settings.feeCap)) revert IMandate.BadCurve();
-        } else if (settings.feeBase | settings.feeCap | settings.gapSlope | settings.moveSlope != 0) {
+            if (!FeeCurve.valid(settings.feeBase, settings.feeCap) || !FeeCurve.validFlow(settings.flow)) {
+                revert IMandate.BadCurve();
+            }
+        } else if (settings.feeBase | settings.feeCap | settings.gapSlope | settings.moveSlope != 0 || settings.flow != 0) {
             revert IMandate.BadCurve();
         }
         if (settings.feeCapBps > FeeBook.MAX_FEE_BPS) revert IMandate.FeeCapTooHigh();

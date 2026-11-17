@@ -22,6 +22,8 @@ library Store {
     /// @param feeCap the most a swap can ever pay, in pips, at most 10,000 (1%); zero means the pool has a fixed fee
     /// @param gapSlope pips added per tick between the pool's price and Chainlink's
     /// @param moveSlope pips added per tick Chainlink's price moved since the hook last looked
+    /// @param flow which swaps pay the gap term (M13): 0 every swap, 1 only a swap that moves the pool away from
+    ///        Chainlink's price, 2 only a swap that moves it back toward it (changing-fee pools only)
     struct Settings {
         address curator;
         uint16 feeCapBps;
@@ -36,6 +38,7 @@ library Store {
         uint24 feeCap;
         uint24 gapSlope;
         uint24 moveSlope;
+        uint8 flow;
     }
 
     /// @notice A pool's book: the numbers that change (02 section 3).

@@ -65,4 +65,58 @@ contract MandateFeeTest is Fixture {
         vm.expectRevert(IMandate.BadCurve.selector);
         hook.open(_keyWith(500, 10), s, 1200);
     }
+
+    /// Opens a second changing-fee pool with the given direction, then moves Chainlink up 100 ticks so the pool
+    /// sits BELOW Chainlink's price; returns the fee of a zeroForOne swap (away) and of a oneForZero swap (toward).
+    function _feesWith(uint8 flow) internal returns (uint24 awayFee, uint24 towardFee) {
+        Store.Settings memory s = _settings();
+        (s.feeBase, s.feeCap, s.gapSlope, s.moveSlope, s.flow) = (500, 10_000, 10, 0, flow);
+        key = _keyWith(LPFeeLibrary.DYNAMIC_FEE_FLAG, 20);
+        id = key.toId();
+        _openPool(key, s, 1200);
+        _join(alice, 1e18);
+        _chainlinkAt(100);
+        vm.roll(block.number + 1);
+        awayFee = _feeOfASwap(); // zeroForOne: the tick goes further down, away from Chainlink's
+        vm.roll(block.number + 1);
+        vm.recordLogs();
+        _swap(swapper, false, 1e9); // oneForZero: back up, toward Chainlink's
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == keccak256("Swap(bytes32,address,int128,int128,uint160,uint128,int24,uint24)")) {
+                (,,,,, towardFee) = abi.decode(logs[i].data, (int128, int128, uint160, uint128, int24, uint24));
+            }
+        }
+    }
+
+    function test_flow_awayChargesOnlyTheSwapThatMovesAway() public {
+        (uint24 away, uint24 toward) = _feesWith(1);
+        assertGt(away, 500);
+        assertEq(toward, 500);
+    }
+
+    function test_flow_towardChargesOnlyTheSwapThatFixesIt() public {
+        (uint24 away, uint24 toward) = _feesWith(2);
+        assertEq(away, 500);
+        assertGt(toward, 500);
+    }
+
+    function test_flow_bothChargesEverySwap() public {
+        (uint24 away, uint24 toward) = _feesWith(0);
+        assertGt(away, 500);
+        assertGt(toward, 500);
+    }
+
+    function test_open_aBadFlow_orAFlowOnAFixedFeePool_reverts() public {
+        Store.Settings memory s = _settings();
+        (s.feeBase, s.feeCap, s.flow) = (500, 10_000, 3);
+        vm.prank(curator);
+        vm.expectRevert(IMandate.BadCurve.selector);
+        hook.open(_keyWith(LPFeeLibrary.DYNAMIC_FEE_FLAG, 30), s, 1200);
+        s = _settings();
+        s.flow = 1;
+        vm.prank(curator);
+        vm.expectRevert(IMandate.BadCurve.selector);
+        hook.open(_keyWith(500, 30), s, 1200);
+    }
 }
