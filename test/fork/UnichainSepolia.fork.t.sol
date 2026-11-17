@@ -81,7 +81,8 @@ contract UnichainSepoliaForkTest is Test {
             payeeRegistry: address(0),
             windowStart: 0,
             windowEnd: 0,
-            router: address(0)
+            router: address(0),
+            standing: 0
         });
     }
 

@@ -20,6 +20,7 @@ import {Swapping} from "./libraries/Swapping.sol";
 import {Orders} from "./libraries/Orders.sol";
 import {Waits} from "./libraries/Waits.sol";
 import {Ledger} from "./libraries/Ledger.sol";
+import {Standing} from "./libraries/Standing.sol";
 
 /// @title Mandate
 /// @notice One Uniswap v4 hook for curated pools. The hook is thin: it answers the PoolManager's
@@ -126,6 +127,31 @@ contract Mandate is BaseHook, IMandate {
         guarded
     {
         Curation.steer(poolManager, key, lower, upper, deadline, signature);
+    }
+
+    /// @notice RUN a provider's signed standing order (M14): anyone may, once Chainlink's price crosses its trigger.
+    ///         The caller is paid the order's tip (at most 0.2% of what it withdraws); the owner gets the rest.
+    function runOrder(Standing.Order calldata order, bytes calldata signature)
+        external
+        guarded
+        returns (uint256 out0, uint256 out1)
+    {
+        return Money.runOrder(poolManager, order, signature);
+    }
+
+    /// @notice CANCEL every standing order the caller has signed (their epoch goes up by one).
+    function cancelOrders() external guarded {
+        Standing.cancelAll(msg.sender);
+    }
+
+    /// @notice The epoch an owner's next standing order must carry.
+    function orderEpochOf(address owner) external view returns (uint64) {
+        return Store.store().standingEpoch[owner];
+    }
+
+    /// @notice The digest an owner signs for `order` (EIP-712, this hook's domain).
+    function orderDigest(Standing.Order calldata order) external view returns (bytes32) {
+        return Standing.digest(address(this), order);
     }
 
     /// @notice PLACE a limit order: `liquidity` one tick-spacing wide at `tick`, on the far side of the price.

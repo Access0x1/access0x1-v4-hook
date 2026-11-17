@@ -109,6 +109,7 @@ library Opening {
         if (settings.capacity <= PoolMath.LOCKED_SHARES) revert IMandate.BadCapacity();
         Compass.validate(_bounds(settings), key.tickSpacing);
         Receipts.check(settings);
+        if (settings.standing > 1) revert IMandate.StandingOff();
     }
 
     function _bounds(Store.Settings calldata settings) private pure returns (Compass.Bounds memory) {

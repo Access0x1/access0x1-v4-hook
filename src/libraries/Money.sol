@@ -16,6 +16,7 @@ import {Curation} from "./Curation.sol";
 import {Orders} from "./Orders.sol";
 import {Waits} from "./Waits.sol";
 import {Pay} from "./Pay.sol";
+import {Standing} from "./Standing.sol";
 
 /// @title Money
 /// @notice JOIN and the exit (LEAVE in 02 section 4). Runs by DELEGATECALL from the hook.
@@ -27,6 +28,8 @@ library Money {
     uint8 internal constant JOIN = 1;
     uint8 internal constant EXIT = 2;
     uint8 internal constant SWITCH = 5;
+    /// @dev 11: above every other action (Waits takes everything from 9 up, so this one is matched first)
+    uint8 internal constant ORDER = 11;
 
     struct Call {
         PoolKey key;
@@ -36,6 +39,17 @@ library Money {
         uint256 limit0; // the most to pay (JOIN) or the least to get (exit)
         uint256 limit1;
         bool held; // SWITCH: the tokens stay inside the PoolManager between the exit and the join
+    }
+
+    /// @dev A standing order on its way through the unlock (M14).
+    struct Run {
+        Call c;
+        address keeper;
+        uint16 tipBps;
+        uint8 kind;
+        uint256 min0;
+        uint256 min1;
+        bytes32 hash;
     }
 
     /// @notice JOIN: pay for `shares` of the pool. At most `max0` and `max1` are taken from the caller.
@@ -99,6 +113,42 @@ library Money {
         return abi.decode(answer, (uint256, uint256));
     }
 
+    /// @notice RUN a provider's standing order (M14): every check of Standing, then the owner's `shares` leave the
+    ///         pool exactly as an exit would, the keeper (the caller) gets the signed tip and the owner the rest.
+    function runOrder(IPoolManager manager, Standing.Order calldata order, bytes calldata signature)
+        external
+        returns (uint256 out0, uint256 out1)
+    {
+        Run memory r;
+        r.hash = Standing.check(order, signature);
+        r.c = Call(order.key, order.owner, order.owner, order.shares, 0, 0, true);
+        r.keeper = msg.sender;
+        r.tipBps = order.tipBps;
+        r.min0 = order.min0;
+        r.min1 = order.min1;
+        r.kind = order.kind;
+        bytes memory answer = manager.unlock(abi.encode(ORDER, abi.encode(r)));
+        return abi.decode(answer, (uint256, uint256));
+    }
+
+    /// @dev The exit of a standing order: the tokens stay as the hook's credit, the tip (rounded down) goes to the
+    ///      keeper, the rest to the owner, who must get at least what the order named.
+    function _order(IPoolManager manager, bytes memory args) private returns (bytes memory) {
+        Run memory r = abi.decode(args, (Run));
+        (uint256 out0, uint256 out1) = _exit(manager, r.c);
+        uint256 tip0 = out0 * r.tipBps / 10_000;
+        uint256 tip1 = out1 * r.tipBps / 10_000;
+        out0 -= tip0;
+        out1 -= tip1;
+        if (out0 < r.min0 || out1 < r.min1) revert IMandate.Slippage();
+        if (tip0 != 0) manager.take(r.c.key.currency0, r.keeper, tip0);
+        if (tip1 != 0) manager.take(r.c.key.currency1, r.keeper, tip1);
+        if (out0 != 0) manager.take(r.c.key.currency0, r.c.to, out0);
+        if (out1 != 0) manager.take(r.c.key.currency1, r.c.to, out1);
+        emit IMandate.OrderRun(r.c.key.toId(), r.c.actor, r.hash, r.kind, r.c.shares, tip0, tip1, r.keeper);
+        return abi.encode(out0, out1);
+    }
+
     /// @dev The exit's tokens stay as the hook's credit at the PoolManager, the join spends that credit, and
     ///      what is left is paid out. A join that costs more than the exit gave reverts: the caller adds no
     ///      money in a SWITCH.
@@ -118,6 +168,7 @@ library Money {
     /// @notice The hook's unlock callback: everything that moves money happens in here.
     function onUnlock(IPoolManager manager, bytes calldata data) external returns (bytes memory) {
         (uint8 action, bytes memory args) = abi.decode(data, (uint8, bytes));
+        if (action == ORDER) return _order(manager, args);
         if (action == Curation.SETTLE || action == Curation.STEER) {
             Curation.onUnlock(manager, action, args);
             return "";

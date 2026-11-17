@@ -30,6 +30,7 @@ library Store {
     /// @param windowStart the first second of rule 3's window (zero otherwise)
     /// @param windowEnd the first second after rule 3's window (zero otherwise)
     /// @param router the router whose msgSender() is a receipt's payer; zero means receipts carry no payer
+    /// @param standing M14: 1 lets a provider's signed standing order (EXIT_BELOW / EXIT_ABOVE) be run by anyone; 0 off
     struct Settings {
         address curator;
         uint16 feeCapBps;
@@ -50,6 +51,7 @@ library Store {
         uint40 windowStart;
         uint40 windowEnd;
         address router;
+        uint8 standing;
     }
 
     /// @notice A pool's book: the numbers that change (02 section 3).
@@ -133,6 +135,9 @@ library Store {
         mapping(PoolId => Split) splits;
         // M16: the receipts already written, by id = keccak256(pool, payee, orderRef, payer)
         mapping(bytes32 receiptId => bool) receipts;
+        // M14: each owner's order epoch (cancel or a transfer out raises it) and the orders already run
+        mapping(address owner => uint64) standingEpoch;
+        mapping(bytes32 orderHash => bool) standingUsed;
     }
 
     /// @dev keccak256(abi.encode(uint256(keccak256("mandate.store")) - 1)) & ~bytes32(uint256(0xff)) (ERC-7201)

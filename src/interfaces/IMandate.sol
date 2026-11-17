@@ -166,4 +166,20 @@ interface IMandate {
 
     /// @notice SWITCH works between two pools of the same pair only.
     error NotSamePair();
+
+    // ---- standing orders (M14) ----
+    /// @notice A provider's standing order ran: `shares` withdrawn, the keeper paid the tip.
+    event OrderRun(
+        PoolId indexed id, address indexed owner, bytes32 orderHash, uint8 kind, uint256 shares, uint256 tip0, uint256 tip1, address indexed keeper
+    );
+    /// @notice Every order `owner` signed before `epoch` is dead.
+    event OrdersCancelled(address indexed owner, uint64 epoch);
+    /// @notice The pool does not take standing orders, or OPEN was given a value other than 0 or 1.
+    error StandingOff();
+    /// @notice The order was cancelled, killed by a transfer, or already ran.
+    error StaleOrder();
+    /// @notice The tip is above 20 basis points.
+    error TipTooHigh();
+    /// @notice Chainlink's price has not crossed the trigger.
+    error NotTriggered();
 }

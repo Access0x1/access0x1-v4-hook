@@ -358,5 +358,43 @@ mutate native-pays-twice src/libraries/Pay.sol \
 mutate native-park-not-refunded src/Mandate.sol \
   $'        guarded\n        refunds\n        returns (uint256 number)' $'        guarded\n        returns (uint256 number)' "test/Mandate.native.t.sol"
 
+# ---- Standing orders (M14) ---------------------------------------------------------------------
+mutate standing-off-pools-run src/libraries/Standing.sol \
+  $'if (set.standing == 0) revert IMandate.StandingOff();' $'' "test/Mandate.standing.t.sol"
+mutate standing-no-deadline src/libraries/Standing.sol \
+  $'if (block.timestamp > o.deadline) revert IMandate.Expired();' $'' "test/Mandate.standing.t.sol"
+mutate standing-tip-uncapped src/libraries/Standing.sol \
+  $'if (o.tipBps > MAX_TIP_BPS) revert IMandate.TipTooHigh();' $'' "test/Mandate.standing.t.sol"
+mutate standing-epoch-ignored src/libraries/Standing.sol \
+  $'if (o.epoch != s.standingEpoch[o.owner]) revert IMandate.StaleOrder();' $'' "test/Mandate.standing.t.sol"
+mutate standing-replay src/libraries/Standing.sol \
+  $'if (s.standingUsed[hash]) revert IMandate.StaleOrder();' $'' "test/Mandate.standing.t.sol"
+mutate standing-no-signature src/libraries/Standing.sol \
+  $'if (!SignatureChecker.isValidSignatureNow(o.owner, hash, signature)) revert IMandate.BadSignature();' $'' "test/Mandate.standing.t.sol"
+mutate standing-stale-price-runs src/libraries/Standing.sol \
+  $'if (!live) revert IMandate.NoPrice();' $'' "test/Mandate.standing.t.sol"
+mutate standing-below-fires-early src/libraries/Standing.sol \
+  $'o.kind == EXIT_BELOW ? ref <= o.trigger' $'o.kind == EXIT_BELOW ? ref <= o.trigger + 1' "test/Mandate.standing.t.sol"
+mutate standing-above-fires-early src/libraries/Standing.sol \
+  $'o.kind == EXIT_ABOVE && ref >= o.trigger' $'o.kind == EXIT_ABOVE && ref + 1 >= o.trigger' "test/Mandate.standing.t.sol"
+mutate standing-any-kind-is-above src/libraries/Standing.sol \
+  $'o.kind == EXIT_ABOVE && ref >= o.trigger' $'ref >= o.trigger' "test/Mandate.standing.t.sol"
+mutate standing-pool-not-signed src/libraries/Standing.sol \
+  $'                PoolId.unwrap(o.key.toId()),\n' $'                bytes32(0),\n' "test/Mandate.standing.t.sol"
+mutate standing-hook-not-signed src/libraries/Standing.sol \
+  $'block.chainid, hook));' $'block.chainid, address(0)));' "test/Mandate.standing.t.sol"
+mutate standing-tip-rounds-up src/libraries/Money.sol \
+  $'uint256 tip0 = out0 * r.tipBps / 10_000;' $'uint256 tip0 = (out0 * r.tipBps + 9_999) / 10_000;' "test/Mandate.standing.t.sol"
+mutate standing-min-before-tip src/libraries/Money.sol \
+  $'if (out0 < r.min0 || out1 < r.min1) revert IMandate.Slippage();' $'' "test/Mandate.standing.t.sol"
+mutate standing-tip-to-owner src/libraries/Money.sol \
+  $'manager.take(r.c.key.currency0, r.keeper, tip0);' $'manager.take(r.c.key.currency0, r.c.to, tip0);' "test/Mandate.standing.t.sol"
+mutate standing-transfer-keeps-orders src/libraries/Ledger.sol \
+  $'if (amount != 0 && from != to) ++s.standingEpoch[from];' $'' "test/Mandate.standing.t.sol"
+mutate standing-zero-transfer-kills src/libraries/Ledger.sol \
+  $'if (amount != 0 && from != to) ++s.standingEpoch[from];' $'if (from != to) ++s.standingEpoch[from];' "test/Mandate.standing.t.sol"
+mutate standing-open-any-value src/libraries/Opening.sol \
+  $'if (settings.standing > 1) revert IMandate.StandingOff();' $'' "test/Mandate.standing.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

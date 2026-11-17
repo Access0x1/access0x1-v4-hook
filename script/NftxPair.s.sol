@@ -62,7 +62,8 @@ contract NftxPair is Script {
             payeeRegistry: address(0),
             windowStart: 0,
             windowEnd: 0,
-            router: address(0)
+            router: address(0),
+            standing: 0
         });
         vm.startBroadcast(curator);
         id = hook.open(key, s, int24(int256(vm.envOr("WIDTH", uint256(2400)))));
