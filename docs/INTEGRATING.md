@@ -9,7 +9,10 @@ A pool is named by its key: `(currency0, currency1, fee, tickSpacing, hooks)` wi
 | Verb | Function | Caller | Needs a live Chainlink price |
 |---|---|---|---|
 | OPEN | `open(key, settings, width)` | the curator named in `settings` | yes |
-| JOIN | `join(key, shares, max0, max1, to, deadline)` | anyone | yes |
+| JOIN | `join(key, shares, max0, max1, to, deadline)` | anyone; in a gated pool the holder `to` must be let in | yes |
+| ADMIT | `admit(key, account, proof)` | anyone, with a Merkle proof for `account` (LIST pools) | no |
+| RUN ORDER | `runOrder(order, signature)`, `cancelOrders()` | anyone, with the holder's signature; each holder cancels their own | yes, to run |
+| CLAIM SHARE | `claimShare(key)` | a recipient of the pool's swap-fee share | no |
 | LEAVE | `exit(key, shares, min0, min1, to, deadline)` | the holder of the shares | no |
 | SWITCH | `switchPool(from, to, sharesOut, sharesIn, deadline)` | the holder | yes, for the pool joined |
 | SETTLE UP | `settle(key)` | anyone | yes |
@@ -32,11 +35,12 @@ cast call $HOOK "balanceOf(address,uint256)(uint256)" $HOLDER $POOL_ID --rpc-url
 ```
 The price the hook uses is the pool's source: `cast call $SOURCE "price(address,address)(uint160,uint256)" $TOKEN0 $TOKEN1` returns the square-root price (Q64.96) and when it was set; it is live while it is not older than the pool's `maxAge`.
 
-**OPEN** (the curator; settings are for ever). The fields, in order: curator, feeCapBps (at most 2000), vestPeriod (at least 86400 when there is a fee), maxAge (1 to 259200), source, widthMin, widthMax, offsetMax, capacity, feeBase, feeCap, gapSlope, moveSlope (the last four are zero for a fixed-fee pool).
+**OPEN** (the curator; settings are for ever). The fields, in order (`Store.Settings`): curator, feeCapBps (at most 2000), vestPeriod (at least 86400 when there is a fee), maxAge (1 to 259200), source, widthMin, widthMax, offsetMax, capacity, feeBase, feeCap, gapSlope, moveSlope (these four are zero for a fixed-fee pool), flow, receipts, payeeRegistry, windowStart, windowEnd, router, standing, shareBps, registry, plugin, gate, gateRoot, gateVerifier. The example is an open pool with every optional part off.
 ```sh
-cast send $HOOK "open((address,address,uint24,int24,address),(address,uint16,uint32,uint32,address,int24,int24,int24,uint128,uint24,uint24,uint24,uint24),int24)" \
-  "$KEY" "($CURATOR,2000,2592000,3600,$SOURCE,600,6000,120,1000000000000000000000000000000,0,0,0,0)" 1200
+cast send $HOOK "open((address,address,uint24,int24,address),(address,uint16,uint32,uint32,address,int24,int24,int24,uint128,uint24,uint24,uint24,uint24,uint8,uint8,address,uint40,uint40,address,uint8,uint16,address,address,uint8,bytes32,address),int24)" \
+  "$KEY" "($CURATOR,2000,2592000,3600,$SOURCE,600,6000,120,1000000000000000000000000000000,0,0,0,0,0,0,0x0000000000000000000000000000000000000000,0,0,0x0000000000000000000000000000000000000000,0,0,0x0000000000000000000000000000000000000000,0x0000000000000000000000000000000000000000,0,0x0000000000000000000000000000000000000000000000000000000000000000,0x0000000000000000000000000000000000000000)" 1200
 ```
+**A gate** (fixed at OPEN): `gate` 1 with a non-zero `gateRoot` and no verifier is a LIST; `gate` 2 with a `gateVerifier` that has code and no root is a VERIFIER; `gate` 0 needs both empty; anything else is refused `BadGate`. A LIST leaf is `keccak256(bytes.concat(keccak256(abi.encode(account))))` and pairs are hashed sorted (OpenZeppelin `MerkleProof`); a proof with a zero element is refused `BadProof`, so pad an odd level by repeating a node, never with zero. Anyone sends the proof once: `cast send $HOOK "admit((address,address,uint24,int24,address),address,bytes32[])" "$KEY" $ACCOUNT "[$NODE1,$NODE2]"`, read back with `admittedOf(bytes32,address)`. A VERIFIER is asked `allowed(address)` on every JOIN with 30,000 gas, and only the exact word 1 is a yes. The gate asks about the holder `to`, not the payer. A gated pool refuses liquidity added from outside the hook (`OutsideLiquidity`); leaving, orders, waits and share transfers are never gated.
 `script/NftxPair.s.sol` is the same call as a script, with every value from the environment.
 
 **JOIN** (approve the hook for both tokens first; the first deposit must be more than 1,000 shares):
@@ -87,8 +91,8 @@ What is and is not verified: the layout was written from the ERC-8021 draft text
 
 ## Events an app listens to
 
-`PoolOpened`, `Joined`, `Exited`, `Switched`, `FeesCollected`, `CuratorFee`, `Vested`, `Clawback`, `Moved`, `RecentreSkipped`, `OrderPlaced`, `OrderFilled`, `OrderTaken`, `OrderCancelled`, `Waiting`, `HookSwap`, `TakenBack`, and the share ledger's `Transfer`, `Approval`, `OperatorSet`. All are declared in `src/interfaces/IMandate.sol`; use that interface's ABI to decode them.
+`PoolOpened`, `Joined`, `Exited`, `Switched`, `FeesCollected`, `CuratorFee`, `Vested`, `Clawback`, `Moved`, `RecentreSkipped`, `OrderPlaced`, `OrderFilled`, `OrderTaken`, `OrderCancelled`, `Waiting`, `HookSwap`, `TakenBack`, `Admitted`, and the share ledger's `Transfer`, `Approval`, `OperatorSet`. All are declared in `src/interfaces/IMandate.sol`; use that interface's ABI to decode them.
 
 ## Not built
 
-Native ETH pools, a gate on who may join, plug-ins, the curator-fee split, standing orders (an exit below a price), receipts, one-sided joins, a lens contract with ready-made views, a front end. See the README's built / not-built table.
+One-sided joins. See the README's built / not-built table.

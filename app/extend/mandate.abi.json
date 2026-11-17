@@ -17,6 +17,80 @@
  },
  {
   "type": "function",
+  "name": "admit",
+  "inputs": [
+   {
+    "name": "key",
+    "type": "tuple",
+    "internalType": "struct PoolKey",
+    "components": [
+     {
+      "name": "currency0",
+      "type": "address",
+      "internalType": "Currency"
+     },
+     {
+      "name": "currency1",
+      "type": "address",
+      "internalType": "Currency"
+     },
+     {
+      "name": "fee",
+      "type": "uint24",
+      "internalType": "uint24"
+     },
+     {
+      "name": "tickSpacing",
+      "type": "int24",
+      "internalType": "int24"
+     },
+     {
+      "name": "hooks",
+      "type": "address",
+      "internalType": "contract IHooks"
+     }
+    ]
+   },
+   {
+    "name": "account",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "proof",
+    "type": "bytes32[]",
+    "internalType": "bytes32[]"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "admittedOf",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "internalType": "PoolId"
+   },
+   {
+    "name": "account",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bool",
+    "internalType": "bool"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "afterAddLiquidity",
   "inputs": [
    {
@@ -1049,6 +1123,64 @@
  },
  {
   "type": "function",
+  "name": "cancelOrders",
+  "inputs": [],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "claimShare",
+  "inputs": [
+   {
+    "name": "key",
+    "type": "tuple",
+    "internalType": "struct PoolKey",
+    "components": [
+     {
+      "name": "currency0",
+      "type": "address",
+      "internalType": "Currency"
+     },
+     {
+      "name": "currency1",
+      "type": "address",
+      "internalType": "Currency"
+     },
+     {
+      "name": "fee",
+      "type": "uint24",
+      "internalType": "uint24"
+     },
+     {
+      "name": "tickSpacing",
+      "type": "int24",
+      "internalType": "int24"
+     },
+     {
+      "name": "hooks",
+      "type": "address",
+      "internalType": "contract IHooks"
+     }
+    ]
+   }
+  ],
+  "outputs": [
+   {
+    "name": "amount0",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "amount1",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
   "name": "exit",
   "inputs": [
    {
@@ -1306,7 +1438,7 @@
     "internalType": "uint256"
    }
   ],
-  "stateMutability": "nonpayable"
+  "stateMutability": "payable"
  },
  {
   "type": "function",
@@ -1413,6 +1545,71 @@
       "name": "moveSlope",
       "type": "uint24",
       "internalType": "uint24"
+     },
+     {
+      "name": "flow",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "receipts",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "payeeRegistry",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "windowStart",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
+      "name": "windowEnd",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
+      "name": "router",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "standing",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "shareBps",
+      "type": "uint16",
+      "internalType": "uint16"
+     },
+     {
+      "name": "registry",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "plugin",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "gate",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "gateRoot",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "gateVerifier",
+      "type": "address",
+      "internalType": "address"
      }
     ]
    },
@@ -1430,6 +1627,367 @@
    }
   ],
   "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "openWith",
+  "inputs": [
+   {
+    "name": "key",
+    "type": "tuple",
+    "internalType": "struct PoolKey",
+    "components": [
+     {
+      "name": "currency0",
+      "type": "address",
+      "internalType": "Currency"
+     },
+     {
+      "name": "currency1",
+      "type": "address",
+      "internalType": "Currency"
+     },
+     {
+      "name": "fee",
+      "type": "uint24",
+      "internalType": "uint24"
+     },
+     {
+      "name": "tickSpacing",
+      "type": "int24",
+      "internalType": "int24"
+     },
+     {
+      "name": "hooks",
+      "type": "address",
+      "internalType": "contract IHooks"
+     }
+    ]
+   },
+   {
+    "name": "settings",
+    "type": "tuple",
+    "internalType": "struct Store.Settings",
+    "components": [
+     {
+      "name": "curator",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "feeCapBps",
+      "type": "uint16",
+      "internalType": "uint16"
+     },
+     {
+      "name": "vestPeriod",
+      "type": "uint32",
+      "internalType": "uint32"
+     },
+     {
+      "name": "maxAge",
+      "type": "uint32",
+      "internalType": "uint32"
+     },
+     {
+      "name": "source",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "widthMin",
+      "type": "int24",
+      "internalType": "int24"
+     },
+     {
+      "name": "widthMax",
+      "type": "int24",
+      "internalType": "int24"
+     },
+     {
+      "name": "offsetMax",
+      "type": "int24",
+      "internalType": "int24"
+     },
+     {
+      "name": "capacity",
+      "type": "uint128",
+      "internalType": "uint128"
+     },
+     {
+      "name": "feeBase",
+      "type": "uint24",
+      "internalType": "uint24"
+     },
+     {
+      "name": "feeCap",
+      "type": "uint24",
+      "internalType": "uint24"
+     },
+     {
+      "name": "gapSlope",
+      "type": "uint24",
+      "internalType": "uint24"
+     },
+     {
+      "name": "moveSlope",
+      "type": "uint24",
+      "internalType": "uint24"
+     },
+     {
+      "name": "flow",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "receipts",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "payeeRegistry",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "windowStart",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
+      "name": "windowEnd",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
+      "name": "router",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "standing",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "shareBps",
+      "type": "uint16",
+      "internalType": "uint16"
+     },
+     {
+      "name": "registry",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "plugin",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "gate",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "gateRoot",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "gateVerifier",
+      "type": "address",
+      "internalType": "address"
+     }
+    ]
+   },
+   {
+    "name": "width",
+    "type": "int24",
+    "internalType": "int24"
+   },
+   {
+    "name": "lists",
+    "type": "tuple",
+    "internalType": "struct Store.Lists",
+    "components": [
+     {
+      "name": "splitTo",
+      "type": "address[]",
+      "internalType": "address[]"
+     },
+     {
+      "name": "splitBps",
+      "type": "uint16[]",
+      "internalType": "uint16[]"
+     },
+     {
+      "name": "shareTo",
+      "type": "address[]",
+      "internalType": "address[]"
+     },
+     {
+      "name": "shareBps",
+      "type": "uint16[]",
+      "internalType": "uint16[]"
+     }
+    ]
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "PoolId"
+   }
+  ],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "orderDigest",
+  "inputs": [
+   {
+    "name": "order",
+    "type": "tuple",
+    "internalType": "struct Standing.Order",
+    "components": [
+     {
+      "name": "key",
+      "type": "tuple",
+      "internalType": "struct PoolKey",
+      "components": [
+       {
+        "name": "currency0",
+        "type": "address",
+        "internalType": "Currency"
+       },
+       {
+        "name": "currency1",
+        "type": "address",
+        "internalType": "Currency"
+       },
+       {
+        "name": "fee",
+        "type": "uint24",
+        "internalType": "uint24"
+       },
+       {
+        "name": "tickSpacing",
+        "type": "int24",
+        "internalType": "int24"
+       },
+       {
+        "name": "hooks",
+        "type": "address",
+        "internalType": "contract IHooks"
+       }
+      ]
+     },
+     {
+      "name": "owner",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "kind",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "trigger",
+      "type": "uint160",
+      "internalType": "uint160"
+     },
+     {
+      "name": "shares",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "min0",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "min1",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "tipBps",
+      "type": "uint16",
+      "internalType": "uint16"
+     },
+     {
+      "name": "epoch",
+      "type": "uint64",
+      "internalType": "uint64"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256",
+      "internalType": "uint256"
+     }
+    ]
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "orderEpochOf",
+  "inputs": [
+   {
+    "name": "owner",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint64",
+    "internalType": "uint64"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "owedOf",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "internalType": "PoolId"
+   },
+   {
+    "name": "recipient",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "amount0",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "amount1",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
  },
  {
   "type": "function",
@@ -1485,7 +2043,7 @@
     "internalType": "uint256"
    }
   ],
-  "stateMutability": "nonpayable"
+  "stateMutability": "payable"
  },
  {
   "type": "function",
@@ -1540,7 +2098,7 @@
    }
   ],
   "outputs": [],
-  "stateMutability": "nonpayable"
+  "stateMutability": "payable"
  },
  {
   "type": "function",
@@ -1605,6 +2163,114 @@
    }
   ],
   "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "runOrder",
+  "inputs": [
+   {
+    "name": "order",
+    "type": "tuple",
+    "internalType": "struct Standing.Order",
+    "components": [
+     {
+      "name": "key",
+      "type": "tuple",
+      "internalType": "struct PoolKey",
+      "components": [
+       {
+        "name": "currency0",
+        "type": "address",
+        "internalType": "Currency"
+       },
+       {
+        "name": "currency1",
+        "type": "address",
+        "internalType": "Currency"
+       },
+       {
+        "name": "fee",
+        "type": "uint24",
+        "internalType": "uint24"
+       },
+       {
+        "name": "tickSpacing",
+        "type": "int24",
+        "internalType": "int24"
+       },
+       {
+        "name": "hooks",
+        "type": "address",
+        "internalType": "contract IHooks"
+       }
+      ]
+     },
+     {
+      "name": "owner",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "kind",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "trigger",
+      "type": "uint160",
+      "internalType": "uint160"
+     },
+     {
+      "name": "shares",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "min0",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "min1",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "tipBps",
+      "type": "uint16",
+      "internalType": "uint16"
+     },
+     {
+      "name": "epoch",
+      "type": "uint64",
+      "internalType": "uint64"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256",
+      "internalType": "uint256"
+     }
+    ]
+   },
+   {
+    "name": "signature",
+    "type": "bytes",
+    "internalType": "bytes"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "out0",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "out1",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "nonpayable"
  },
  {
   "type": "function",
@@ -1710,6 +2376,71 @@
       "name": "moveSlope",
       "type": "uint24",
       "internalType": "uint24"
+     },
+     {
+      "name": "flow",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "receipts",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "payeeRegistry",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "windowStart",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
+      "name": "windowEnd",
+      "type": "uint40",
+      "internalType": "uint40"
+     },
+     {
+      "name": "router",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "standing",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "shareBps",
+      "type": "uint16",
+      "internalType": "uint16"
+     },
+     {
+      "name": "registry",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "plugin",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "gate",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "gateRoot",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "gateVerifier",
+      "type": "address",
+      "internalType": "address"
      }
     ]
    }
@@ -1758,6 +2489,37 @@
  },
  {
   "type": "function",
+  "name": "shareOf",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "internalType": "PoolId"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "tuple",
+    "internalType": "struct Store.Split",
+    "components": [
+     {
+      "name": "to",
+      "type": "address[]",
+      "internalType": "address[]"
+     },
+     {
+      "name": "bps",
+      "type": "uint16[]",
+      "internalType": "uint16[]"
+     }
+    ]
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "sources",
   "inputs": [],
   "outputs": [
@@ -1765,6 +2527,37 @@
     "name": "",
     "type": "address",
     "internalType": "contract ISources"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "splitOf",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "internalType": "PoolId"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "tuple",
+    "internalType": "struct Store.Split",
+    "components": [
+     {
+      "name": "to",
+      "type": "address[]",
+      "internalType": "address[]"
+     },
+     {
+      "name": "bps",
+      "type": "uint16[]",
+      "internalType": "uint16[]"
+     }
+    ]
    }
   ],
   "stateMutability": "view"
@@ -2127,6 +2920,25 @@
    }
   ],
   "stateMutability": "nonpayable"
+ },
+ {
+  "type": "event",
+  "name": "Admitted",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "PoolId"
+   },
+   {
+    "name": "account",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   }
+  ],
+  "anonymous": false
  },
  {
   "type": "event",
@@ -2582,6 +3394,61 @@
  },
  {
   "type": "event",
+  "name": "OrderRun",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "PoolId"
+   },
+   {
+    "name": "owner",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "orderHash",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "kind",
+    "type": "uint8",
+    "indexed": false,
+    "internalType": "uint8"
+   },
+   {
+    "name": "shares",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   },
+   {
+    "name": "tip0",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   },
+   {
+    "name": "tip1",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   },
+   {
+    "name": "keeper",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
   "name": "OrderTaken",
   "inputs": [
    {
@@ -2631,6 +3498,44 @@
  },
  {
   "type": "event",
+  "name": "OrdersCancelled",
+  "inputs": [
+   {
+    "name": "owner",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "epoch",
+    "type": "uint64",
+    "indexed": false,
+    "internalType": "uint64"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "PluginSkipped",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "PoolId"
+   },
+   {
+    "name": "what",
+    "type": "uint8",
+    "indexed": false,
+    "internalType": "uint8"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
   "name": "PoolOpened",
   "inputs": [
    {
@@ -2674,6 +3579,86 @@
  },
  {
   "type": "event",
+  "name": "Receipt",
+  "inputs": [
+   {
+    "name": "receiptId",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "id",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "PoolId"
+   },
+   {
+    "name": "payee",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "orderRef",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "payer",
+    "type": "address",
+    "indexed": false,
+    "internalType": "address"
+   },
+   {
+    "name": "sender",
+    "type": "address",
+    "indexed": false,
+    "internalType": "address"
+   },
+   {
+    "name": "amount0",
+    "type": "int128",
+    "indexed": false,
+    "internalType": "int128"
+   },
+   {
+    "name": "amount1",
+    "type": "int128",
+    "indexed": false,
+    "internalType": "int128"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "ReceiptRefused",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "PoolId"
+   },
+   {
+    "name": "sender",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "reason",
+    "type": "uint8",
+    "indexed": false,
+    "internalType": "uint8"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
   "name": "RecentreSkipped",
   "inputs": [
    {
@@ -2700,6 +3685,124 @@
     "type": "bytes32",
     "indexed": true,
     "internalType": "PoolId"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "ShareClaimed",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "PoolId"
+   },
+   {
+    "name": "recipient",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "amount0",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   },
+   {
+    "name": "amount1",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "ShareCredited",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "PoolId"
+   },
+   {
+    "name": "recipient",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "amount0",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   },
+   {
+    "name": "amount1",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "ShareSet",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "PoolId"
+   },
+   {
+    "name": "slice",
+    "type": "uint16",
+    "indexed": false,
+    "internalType": "uint16"
+   },
+   {
+    "name": "to",
+    "type": "address[]",
+    "indexed": false,
+    "internalType": "address[]"
+   },
+   {
+    "name": "bps",
+    "type": "uint16[]",
+    "indexed": false,
+    "internalType": "uint16[]"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "SplitSet",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "PoolId"
+   },
+   {
+    "name": "to",
+    "type": "address[]",
+    "indexed": false,
+    "internalType": "address[]"
+   },
+   {
+    "name": "bps",
+    "type": "uint16[]",
+    "indexed": false,
+    "internalType": "uint16[]"
    }
   ],
   "anonymous": false
@@ -2909,6 +4012,11 @@
  },
  {
   "type": "error",
+  "name": "BadGate",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "BadMaxAge",
   "inputs": []
  },
@@ -2919,12 +4027,37 @@
  },
  {
   "type": "error",
+  "name": "BadPlugin",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "BadProof",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "BadReceipts",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "BadRecipient",
   "inputs": []
  },
  {
   "type": "error",
   "name": "BadSignature",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "BadSplit",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "CloseOnly",
   "inputs": []
  },
  {
@@ -2959,11 +4092,6 @@
  },
  {
   "type": "error",
-  "name": "NativeNotSupported",
-  "inputs": []
- },
- {
-  "type": "error",
   "name": "NoOrder",
   "inputs": []
  },
@@ -2974,7 +4102,17 @@
  },
  {
   "type": "error",
+  "name": "NotAllowed",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "NotCurator",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "NotListed",
   "inputs": []
  },
  {
@@ -2994,6 +4132,11 @@
  },
  {
   "type": "error",
+  "name": "NotTriggered",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "NothingPaid",
   "inputs": []
  },
@@ -3004,12 +4147,27 @@
  },
  {
   "type": "error",
+  "name": "OutsideLiquidity",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "OverCapacity",
   "inputs": []
  },
  {
   "type": "error",
+  "name": "PluginGas",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "PoolPriceOff",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "RefundFailed",
   "inputs": []
  },
  {
@@ -3025,6 +4183,21 @@
  {
   "type": "error",
   "name": "SourceNotApproved",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "StaleOrder",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "StandingOff",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "TipTooHigh",
   "inputs": []
  },
  {
