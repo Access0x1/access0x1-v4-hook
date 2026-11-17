@@ -77,16 +77,13 @@ contract Mandate is BaseHook, IMandate {
         return Opening.open(poolManager, sources, key, settings, width);
     }
 
-    /// @notice OPEN with a fee split: the pool's released curator fee is shared with up to eight named recipients,
-    ///         in basis points of that fee (the curator keeps the rest). The list never changes.
-    function openWithSplit(
-        PoolKey calldata key,
-        Store.Settings calldata settings,
-        int24 width,
-        address[] calldata to,
-        uint16[] calldata bps
-    ) external guarded returns (PoolId) {
-        return Opening.openWithSplit(poolManager, sources, key, settings, width, to, bps);
+    /// @notice OPEN with lists: a curator-fee split (M4) and/or a swap-fee share (M11). The lists never change.
+    function openWith(PoolKey calldata key, Store.Settings calldata settings, int24 width, Store.Lists calldata lists)
+        external
+        guarded
+        returns (PoolId)
+    {
+        return Opening.openWith(poolManager, sources, key, settings, width, lists);
     }
 
     /// @notice JOIN: pay for `shares` of a pool; at most `max0` and `max1` are taken from the caller.
@@ -152,6 +149,11 @@ contract Mandate is BaseHook, IMandate {
     /// @notice The digest an owner signs for `order` (EIP-712, this hook's domain).
     function orderDigest(Standing.Order calldata order) external view returns (bytes32) {
         return Standing.digest(address(this), order);
+    }
+
+    /// @notice CLAIM SHARE (M11): take what the pool's swap-fee share has credited the caller.
+    function claimShare(PoolKey calldata key) external guarded returns (uint256 amount0, uint256 amount1) {
+        return Money.claimShare(poolManager, key);
     }
 
     /// @notice PLACE a limit order: `liquidity` one tick-spacing wide at `tick`, on the far side of the price.
@@ -257,6 +259,17 @@ contract Mandate is BaseHook, IMandate {
 
     function splitOf(PoolId id) external view returns (Store.Split memory) {
         return Store.store().splits[id];
+    }
+
+    /// @notice A pool's swap-fee share list (M11).
+    function shareOf(PoolId id) external view returns (Store.Split memory) {
+        return Store.store().shares[id];
+    }
+
+    /// @notice What the pool's swap-fee share owes `recipient`, in each currency (M11).
+    function owedOf(PoolId id, address recipient) external view returns (uint256 amount0, uint256 amount1) {
+        Store.Owed storage o = Store.store().owed[id][recipient];
+        return (o.amount0, o.amount1);
     }
 
     function bookOf(PoolId id) external view returns (Store.Book memory) {

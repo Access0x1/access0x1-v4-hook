@@ -167,6 +167,14 @@ interface IMandate {
     /// @notice SWITCH works between two pools of the same pair only.
     error NotSamePair();
 
+    // ---- swap-fee share (M11) ----
+    /// @notice A pool's swap-fee share list, set once at OPEN: `slice` bps of every fee, divided by `bps` (of the slice).
+    event ShareSet(PoolId indexed id, uint16 slice, address[] to, uint16[] bps);
+    /// @notice A collect credited `recipient` its part of the slice. Nothing was sent.
+    event ShareCredited(PoolId indexed id, address indexed recipient, uint256 amount0, uint256 amount1);
+    /// @notice `recipient` took what it was owed.
+    event ShareClaimed(PoolId indexed id, address indexed recipient, uint256 amount0, uint256 amount1);
+
     // ---- standing orders (M14) ----
     /// @notice A provider's standing order ran: `shares` withdrawn, the keeper paid the tip.
     event OrderRun(

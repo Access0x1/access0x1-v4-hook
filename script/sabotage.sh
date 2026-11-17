@@ -396,5 +396,29 @@ mutate standing-zero-transfer-kills src/libraries/Ledger.sol \
 mutate standing-open-any-value src/libraries/Opening.sol \
   $'if (settings.standing > 1) revert IMandate.StandingOff();' $'' "test/Mandate.standing.t.sol"
 
+# ---- Swap-fee share (M11) ----------------------------------------------------------------------
+mutate share-slice-ignored src/libraries/Range.sol \
+  $'        if (slice == 0) return (0, 0);\n' $'        if (slice != 999_999) return (0, 0);\n' "test/Mandate.share.t.sol"
+mutate share-given-stays-in-idle src/libraries/Range.sol \
+  $'            book.idle0 += fees0 - given0;' $'            book.idle0 += fees0;' "test/Mandate.share.t.sol"
+mutate share-cut-rounds-up src/libraries/Range.sol \
+  $'uint256 cut0 = fees0 * slice / FeeSplit.WHOLE;' $'uint256 cut0 = (fees0 * slice + FeeSplit.WHOLE - 1) / FeeSplit.WHOLE;' "test/Mandate.share.t.sol"
+mutate share-part-ignores-bps src/libraries/Range.sol \
+  $'uint256 part0 = cut0 * list.bps[i] / FeeSplit.WHOLE;' $'uint256 part0 = cut0;' "test/Mandate.share.t.sol"
+mutate share-claim-not-zeroed src/libraries/Money.sol \
+  $'        o.amount0 = 0;\n' $'' "test/Mandate.share.t.sol"
+mutate share-claim-empty-ok src/libraries/Money.sol \
+  $'if (amount0 == 0 && amount1 == 0) revert IMandate.NothingPaid();' $'' "test/Mandate.share.t.sol"
+mutate share-claim-keeps-claims src/libraries/Money.sol \
+  $'        Range.unpark(manager, key.currency0, amount0);\n' $'' "test/Mandate.share.t.sol"
+mutate share-slice-uncapped src/libraries/Opening.sol \
+  $'if (settings.shareBps > FeeSplit.MAX_SHARE_BPS) revert IMandate.BadSplit();' $'' "test/Mandate.share.t.sol"
+mutate share-list-unchecked src/libraries/Opening.sol \
+  $'if (!FeeSplit.valid(lists.shareTo, lists.shareBps, address(this))) revert IMandate.BadSplit();' $'' "test/Mandate.share.t.sol"
+mutate share-slice-without-list src/libraries/Opening.sol \
+  $'if ((settings.shareBps == 0) != (lists.shareTo.length == 0)) revert IMandate.BadSplit();' $'' "test/Mandate.share.t.sol"
+mutate share-plain-open-slice src/libraries/Opening.sol \
+  $'        if (settings.shareBps != 0) revert IMandate.BadSplit();\n        return _open(' $'        return _open(' "test/Mandate.share.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

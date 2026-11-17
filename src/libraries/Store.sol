@@ -30,6 +30,8 @@ library Store {
     /// @param windowStart the first second of rule 3's window (zero otherwise)
     /// @param windowEnd the first second after rule 3's window (zero otherwise)
     /// @param router the router whose msgSender() is a receipt's payer; zero means receipts carry no payer
+    /// @param shareBps M11: the slice of every swap fee the range collects that goes to the pool's named recipients, in basis
+    ///        points (0 off, at most 3,000); the rest stays with the providers
     /// @param standing M14: 1 lets a provider's signed standing order (EXIT_BELOW / EXIT_ABOVE) be run by anyone; 0 off
     struct Settings {
         address curator;
@@ -52,6 +54,7 @@ library Store {
         uint40 windowEnd;
         address router;
         uint8 standing;
+        uint16 shareBps;
     }
 
     /// @notice A pool's book: the numbers that change (02 section 3).
@@ -114,6 +117,21 @@ library Store {
         uint16[] bps;
     }
 
+    /// @notice The lists a pool may name at OPEN, beside its settings: the curator-fee split (M4) and the swap-fee
+    ///         share (M11). Either may be empty.
+    struct Lists {
+        address[] splitTo;
+        uint16[] splitBps;
+        address[] shareTo;
+        uint16[] shareBps;
+    }
+
+    /// @notice What the hook owes one recipient of a pool's swap-fee share (M11), in each currency.
+    struct Owed {
+        uint256 amount0;
+        uint256 amount1;
+    }
+
     struct Layout {
         mapping(PoolId => Settings) settings;
         mapping(PoolId => Book) book;
@@ -138,6 +156,9 @@ library Store {
         // M14: each owner's order epoch (cancel or a transfer out raises it) and the orders already run
         mapping(address owner => uint64) standingEpoch;
         mapping(bytes32 orderHash => bool) standingUsed;
+        // M11: each pool's swap-fee share list (its bps divide the slice) and what each recipient is owed
+        mapping(PoolId => Split) shares;
+        mapping(PoolId => mapping(address recipient => Owed)) owed;
     }
 
     /// @dev keccak256(abi.encode(uint256(keccak256("mandate.store")) - 1)) & ~bytes32(uint256(0xff)) (ERC-7201)

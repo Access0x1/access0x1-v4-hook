@@ -38,26 +38,38 @@ library Opening {
         Store.Settings calldata settings,
         int24 width
     ) external returns (PoolId id) {
+        // a swap-fee share needs its list: only openWith can name one
+        if (settings.shareBps != 0) revert IMandate.BadSplit();
         return _open(manager, sources, key, settings, width);
     }
 
-    /// @notice OPEN with a fee split: the same as `open`, and the pool's released curator fee is shared with the
-    ///         listed recipients (FeeSplit). The list is fixed here, for ever.
-    function openWithSplit(
+    /// @notice OPEN with lists: the same as `open`, and the pool may name a curator-fee split (M4: the released
+    ///         curator fee shared with the listed recipients) and a swap-fee share (M11: `settings.shareBps` of every
+    ///         swap fee, divided among the listed recipients). Both lists are fixed here, for ever.
+    function openWith(
         IPoolManager manager,
         ISources sources,
         PoolKey calldata key,
         Store.Settings calldata settings,
         int24 width,
-        address[] calldata to,
-        uint16[] calldata bps
+        Store.Lists calldata lists
     ) external returns (PoolId id) {
-        if (!FeeSplit.valid(to, bps, address(this))) revert IMandate.BadSplit();
+        if (!FeeSplit.valid(lists.splitTo, lists.splitBps, address(this))) revert IMandate.BadSplit();
+        if (!FeeSplit.valid(lists.shareTo, lists.shareBps, address(this))) revert IMandate.BadSplit();
+        // a slice needs someone to receive it, and a list needs a slice
+        if ((settings.shareBps == 0) != (lists.shareTo.length == 0)) revert IMandate.BadSplit();
         id = _open(manager, sources, key, settings, width);
-        Store.Split storage split = Store.store().splits[id];
-        split.to = to;
-        split.bps = bps;
-        emit IMandate.SplitSet(id, to, bps);
+        Store.Layout storage s = Store.store();
+        if (lists.splitTo.length != 0) {
+            s.splits[id].to = lists.splitTo;
+            s.splits[id].bps = lists.splitBps;
+            emit IMandate.SplitSet(id, lists.splitTo, lists.splitBps);
+        }
+        if (lists.shareTo.length != 0) {
+            s.shares[id].to = lists.shareTo;
+            s.shares[id].bps = lists.shareBps;
+            emit IMandate.ShareSet(id, settings.shareBps, lists.shareTo, lists.shareBps);
+        }
     }
 
     function _open(
@@ -110,6 +122,7 @@ library Opening {
         Compass.validate(_bounds(settings), key.tickSpacing);
         Receipts.check(settings);
         if (settings.standing > 1) revert IMandate.StandingOff();
+        if (settings.shareBps > FeeSplit.MAX_SHARE_BPS) revert IMandate.BadSplit();
     }
 
     function _bounds(Store.Settings calldata settings) private pure returns (Compass.Bounds memory) {

@@ -14,6 +14,7 @@ import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 import {PoolMath} from "./PoolMath.sol";
+import {FeeSplit} from "./FeeSplit.sol";
 
 /// @title Range
 /// @notice The hook's one position per pool inside the PoolManager, and the idle claims beside it.
@@ -120,9 +121,33 @@ library Range {
         if (fees0 != 0 || fees1 != 0) {
             park(manager, key.currency0, fees0);
             park(manager, key.currency1, fees1);
-            book.idle0 += fees0;
-            book.idle1 += fees1;
+            (uint256 given0, uint256 given1) = _share(id, fees0, fees1);
+            book.idle0 += fees0 - given0;
+            book.idle1 += fees1 - given1;
             emit IMandate.FeesCollected(id, fees0, fees1);
+        }
+    }
+
+    /// @dev M11: credits each named recipient its part of the pool's slice of these fees, rounded down; nothing is
+    ///      sent (a recipient takes it with CLAIM SHARE). The credited parts stay as the hook's claims, outside idle.
+    /// @return given0 the token0 credited in all (the rest, rounding included, stays with the providers)
+    function _share(PoolId id, uint256 fees0, uint256 fees1) private returns (uint256 given0, uint256 given1) {
+        Store.Layout storage s = Store.store();
+        uint256 slice = s.settings[id].shareBps;
+        if (slice == 0) return (0, 0);
+        Store.Split storage list = s.shares[id];
+        uint256 cut0 = fees0 * slice / FeeSplit.WHOLE;
+        uint256 cut1 = fees1 * slice / FeeSplit.WHOLE;
+        for (uint256 i; i < list.to.length; ++i) {
+            uint256 part0 = cut0 * list.bps[i] / FeeSplit.WHOLE;
+            uint256 part1 = cut1 * list.bps[i] / FeeSplit.WHOLE;
+            if (part0 == 0 && part1 == 0) continue;
+            Store.Owed storage o = s.owed[id][list.to[i]];
+            o.amount0 += part0;
+            o.amount1 += part1;
+            given0 += part0;
+            given1 += part1;
+            emit IMandate.ShareCredited(id, list.to[i], part0, part1);
         }
     }
 }

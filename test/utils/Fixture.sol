@@ -98,7 +98,8 @@ abstract contract Fixture is Test {
             windowStart: 0,
             windowEnd: 0,
             router: address(0),
-            standing: 0
+            standing: 0,
+            shareBps: 0
         });
     }
 

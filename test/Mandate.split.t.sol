@@ -35,7 +35,7 @@ contract MandateSplitTest is Fixture {
     function _openSplit() internal {
         (address[] memory to, uint16[] memory bps) = _list();
         vm.prank(curator);
-        hook.openWithSplit(key, _settings(), 1200, to, bps);
+        hook.openWith(key, _settings(), 1200, Store.Lists(to, bps, new address[](0), new uint16[](0)));
     }
 
     /// Earns a fee, lets half of it vest, settles; returns what was minted.
@@ -49,7 +49,7 @@ contract MandateSplitTest is Fixture {
         hook.settle(key);
     }
 
-    function test_openWithSplit_storesTheListAndSaysSo() public {
+    function test_openWith_split_storesTheListAndSaysSo() public {
         (address[] memory to, uint16[] memory bps) = _list();
         vm.expectEmit(true, false, false, true, address(hook));
         emit IMandate.SplitSet(id, to, bps);
@@ -102,39 +102,39 @@ contract MandateSplitTest is Fixture {
         assertEq(_shares(app), 0);
     }
 
-    function test_openWithSplit_refusesBadLists_andOpensNothing() public {
+    function test_openWith_split_refusesBadLists_andOpensNothing() public {
         address[] memory to = new address[](1);
         uint16[] memory bps = new uint16[](1);
         vm.startPrank(curator);
         // a zero address
         bps[0] = 100;
         vm.expectRevert(IMandate.BadSplit.selector);
-        hook.openWithSplit(key, _settings(), 1200, to, bps);
+        hook.openWith(key, _settings(), 1200, Store.Lists(to, bps, new address[](0), new uint16[](0)));
         // the hook itself
         to[0] = address(hook);
         vm.expectRevert(IMandate.BadSplit.selector);
-        hook.openWithSplit(key, _settings(), 1200, to, bps);
+        hook.openWith(key, _settings(), 1200, Store.Lists(to, bps, new address[](0), new uint16[](0)));
         // a share above the whole
         to[0] = app;
         bps[0] = 10_001;
         vm.expectRevert(IMandate.BadSplit.selector);
-        hook.openWithSplit(key, _settings(), 1200, to, bps);
+        hook.openWith(key, _settings(), 1200, Store.Lists(to, bps, new address[](0), new uint16[](0)));
         // mismatched lengths
         vm.expectRevert(IMandate.BadSplit.selector);
-        hook.openWithSplit(key, _settings(), 1200, to, new uint16[](0));
+        hook.openWith(key, _settings(), 1200, Store.Lists(to, new uint16[](0), new address[](0), new uint16[](0)));
         vm.stopPrank();
         assertEq(hook.settingsOf(id).curator, address(0)); // still not open
     }
 
-    function test_openWithSplit_onlyTheCuratorMayOpen_andOnlyOnce() public {
+    function test_openWith_split_onlyTheCuratorMayOpen_andOnlyOnce() public {
         (address[] memory to, uint16[] memory bps) = _list();
         vm.prank(alice);
         vm.expectRevert(IMandate.NotCurator.selector);
-        hook.openWithSplit(key, _settings(), 1200, to, bps);
+        hook.openWith(key, _settings(), 1200, Store.Lists(to, bps, new address[](0), new uint16[](0)));
         _openSplit();
         vm.prank(curator);
         vm.expectRevert(IMandate.AlreadyOpen.selector);
-        hook.openWithSplit(key, _settings(), 1200, to, bps);
+        hook.openWith(key, _settings(), 1200, Store.Lists(to, bps, new address[](0), new uint16[](0)));
         // the second try did not replace the list
         assertEq(hook.splitOf(id).to[0], app);
     }
