@@ -304,5 +304,15 @@ mutate flow-on-a-fixed-fee-pool src/libraries/Opening.sol \
 mutate flow-swap-path-uses-both src/libraries/Swapping.sol \
   "FeeCurve.gap(set.flow, spot, refTick, zeroForOne)" "FeeCurve.gap(0, spot, refTick, zeroForOne)" "test/Mandate.fee.t.sol"
 
+# ---- URC-3 stats (MandateStats) -----------------------------------------------------------------
+mutate stats-idle-left-out src/helpers/MandateStats.sol \
+  "token0 += book.idle0;" "token0 += 0;" "test/MandateStats.t.sol"
+mutate stats-effective-counts-idle src/helpers/MandateStats.sol \
+  "(, token0, token1) = _range(key);" "Store.Book memory b; (b, token0, token1) = _range(key); token0 += b.idle0; token1 += b.idle1;" "test/MandateStats.t.sol"
+mutate stats-unopened-pool-answers src/helpers/MandateStats.sol \
+  "if (mandate.settingsOf(id).curator == address(0)) revert IMandate.UnknownPool();" "" "test/MandateStats.t.sol"
+mutate stats-wrong-salt src/helpers/MandateStats.sol \
+  "book.upper, bytes32(0)));" "book.upper, bytes32(uint256(1))));" "test/MandateStats.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

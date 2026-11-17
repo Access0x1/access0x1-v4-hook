@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 bad=0
 for c in src/Mandate.sol:Mandate src/libraries/Opening.sol:Opening src/libraries/Money.sol:Money \
-  src/libraries/Curation.sol:Curation src/libraries/Swapping.sol:Swapping src/libraries/Orders.sol:Orders src/libraries/Waits.sol:Waits src/helpers/StockDoor.sol:StockDoor \
+  src/libraries/Curation.sol:Curation src/libraries/Swapping.sol:Swapping src/libraries/Orders.sol:Orders src/libraries/Waits.sol:Waits src/helpers/StockDoor.sol:StockDoor src/helpers/MandateStats.sol:MandateStats \
   src/price/ChainlinkSource.sol:ChainlinkSource src/price/PriceRelay.sol:PriceRelay \
   src/price/PriceMirror.sol:PriceMirrorSender src/price/PriceMirror.sol:PriceMirrorReceiver; do
   hex=$(forge inspect "$c" deployedBytecode | tail -1)
