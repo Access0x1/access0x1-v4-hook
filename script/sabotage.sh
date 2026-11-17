@@ -273,5 +273,22 @@ mutate guard-gone src/Mandate.sol \
   "            tstore(0, 1)
 " "" "test/Mandate.guard.t.sol"
 
+mutate split-rounds-up src/libraries/FeeSplit.sol \
+  "parts[i] = FullMath.mulDiv(amount, bps[i], WHOLE);" "parts[i] = (amount * bps[i] + WHOLE - 1) / WHOLE;" "test/FeeSplit.t.sol"
+mutate split-total-unchecked src/libraries/FeeSplit.sol \
+  "return total <= WHOLE;" "return true;" "test/FeeSplit.t.sol"
+mutate split-the-hook-may-be-named src/libraries/FeeSplit.sol \
+  "|| to[i] == hook " "" "test/FeeSplit.t.sol"
+mutate split-zero-share-allowed src/libraries/FeeSplit.sol \
+  "|| bps[i] == 0) return false;" ") return false;" "test/FeeSplit.t.sol"
+mutate split-curator-gets-no-rest src/libraries/Curation.sol \
+  "Ledger.transfer(escrow, curator, shareId, rest);" "" "test/Mandate.split.t.sol"
+mutate split-list-money-goes-to-the-curator src/libraries/Curation.sol \
+  "Ledger.transfer(escrow, split.to[i], shareId, parts[i]);" "Ledger.transfer(escrow, curator, shareId, parts[i]);" "test/Mandate.split.t.sol"
+mutate split-open-skips-the-check src/libraries/Opening.sol \
+  "if (!FeeSplit.valid(to, bps, address(this))) revert IMandate.BadSplit();" "" "test/Mandate.split.t.sol"
+mutate split-open-forgets-the-list src/libraries/Opening.sol \
+  "split.bps = bps;" "" "test/Mandate.split.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

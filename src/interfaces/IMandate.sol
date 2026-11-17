@@ -25,6 +25,11 @@ interface IMandate {
         PoolId indexed id, address indexed curator, address source, uint160 sqrtPriceX96, int24 lower, int24 upper
     );
 
+    /// @notice The pool's fee split: who shares its released curator fee, in basis points of that fee. Set at OPEN, for ever.
+    event SplitSet(PoolId indexed id, address[] to, uint16[] bps);
+    /// @notice A split list is not allowed (more than eight, a zero address, the hook itself, a zero share, or a total above 10,000).
+    error BadSplit();
+
     /// @notice The pool key names another hook.
     error WrongHook();
     error AlreadyOpen();

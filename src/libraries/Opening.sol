@@ -14,6 +14,7 @@ import {FeeBook} from "./FeeBook.sol";
 import {PoolMath} from "./PoolMath.sol";
 import {Price} from "./Price.sol";
 import {FeeCurve} from "./FeeCurve.sol";
+import {FeeSplit} from "./FeeSplit.sol";
 
 /// @title Opening
 /// @notice OPEN (02 section 4): the curator opens a pool with settings that never change, at Chainlink's
@@ -36,6 +37,35 @@ library Opening {
         Store.Settings calldata settings,
         int24 width
     ) external returns (PoolId id) {
+        return _open(manager, sources, key, settings, width);
+    }
+
+    /// @notice OPEN with a fee split: the same as `open`, and the pool's released curator fee is shared with the
+    ///         listed recipients (FeeSplit). The list is fixed here, for ever.
+    function openWithSplit(
+        IPoolManager manager,
+        ISources sources,
+        PoolKey calldata key,
+        Store.Settings calldata settings,
+        int24 width,
+        address[] calldata to,
+        uint16[] calldata bps
+    ) external returns (PoolId id) {
+        if (!FeeSplit.valid(to, bps, address(this))) revert IMandate.BadSplit();
+        id = _open(manager, sources, key, settings, width);
+        Store.Split storage split = Store.store().splits[id];
+        split.to = to;
+        split.bps = bps;
+        emit IMandate.SplitSet(id, to, bps);
+    }
+
+    function _open(
+        IPoolManager manager,
+        ISources sources,
+        PoolKey calldata key,
+        Store.Settings calldata settings,
+        int24 width
+    ) private returns (PoolId id) {
         if (address(key.hooks) != address(this)) revert IMandate.WrongHook();
         id = key.toId();
         Store.Layout storage s = Store.store();

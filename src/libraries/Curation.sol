@@ -12,6 +12,7 @@ import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 import {FeeBook} from "./FeeBook.sol";
 import {Ledger} from "./Ledger.sol";
+import {FeeSplit} from "./FeeSplit.sol";
 import {Price} from "./Price.sol";
 import {Range} from "./Range.sol";
 import {Compass} from "./Compass.sol";
@@ -84,13 +85,26 @@ library Curation {
             Ledger.burn(escrow, escrow, shareId, burned);
             emit IMandate.Clawback(id, burned, ratio);
         }
-        if (released != 0) {
-            Ledger.transfer(escrow, set.curator, shareId, released);
-            emit IMandate.Vested(id, set.curator, released);
-        }
+        if (released != 0) _release(id, shareId, set.curator, released);
         if (minted != 0) {
             Ledger.mint(escrow, escrow, shareId, minted);
             emit IMandate.CuratorFee(id, minted, ratio);
+        }
+    }
+
+    /// @dev Pays a released fee: the listed recipients get their basis points of it, the curator the rest (FeeSplit).
+    function _release(PoolId id, uint256 shareId, address curator, uint256 released) private {
+        address escrow = address(this);
+        Store.Split storage split = Store.store().splits[id];
+        (uint256[] memory parts, uint256 rest) = FeeSplit.divide(released, split.bps);
+        for (uint256 i; i < parts.length; ++i) {
+            if (parts[i] == 0) continue;
+            Ledger.transfer(escrow, split.to[i], shareId, parts[i]);
+            emit IMandate.Vested(id, split.to[i], parts[i]);
+        }
+        if (rest != 0) {
+            Ledger.transfer(escrow, curator, shareId, rest);
+            emit IMandate.Vested(id, curator, rest);
         }
     }
 

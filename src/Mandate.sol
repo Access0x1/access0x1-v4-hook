@@ -63,6 +63,18 @@ contract Mandate is BaseHook, IMandate {
         return Opening.open(poolManager, sources, key, settings, width);
     }
 
+    /// @notice OPEN with a fee split: the pool's released curator fee is shared with up to eight named recipients,
+    ///         in basis points of that fee (the curator keeps the rest). The list never changes.
+    function openWithSplit(
+        PoolKey calldata key,
+        Store.Settings calldata settings,
+        int24 width,
+        address[] calldata to,
+        uint16[] calldata bps
+    ) external guarded returns (PoolId) {
+        return Opening.openWithSplit(poolManager, sources, key, settings, width, to, bps);
+    }
+
     /// @notice JOIN: pay for `shares` of a pool; at most `max0` and `max1` are taken from the caller.
     /// @param to the account that will hold the shares
     function join(PoolKey calldata key, uint256 shares, uint256 max0, uint256 max1, address to, uint256 deadline)
@@ -189,6 +201,10 @@ contract Mandate is BaseHook, IMandate {
 
     function settingsOf(PoolId id) external view returns (Store.Settings memory) {
         return Store.store().settings[id];
+    }
+
+    function splitOf(PoolId id) external view returns (Store.Split memory) {
+        return Store.store().splits[id];
     }
 
     function bookOf(PoolId id) external view returns (Store.Book memory) {

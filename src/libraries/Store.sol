@@ -90,6 +90,14 @@ library Store {
         uint128 got;
     }
 
+    /// @notice The people who share a pool's released curator fee besides the curator (FeeSplit).
+    /// @param to the recipients, at most eight
+    /// @param bps each one's share of the released fee, in basis points; the curator keeps the rest
+    struct Split {
+        address[] to;
+        uint16[] bps;
+    }
+
     struct Layout {
         mapping(PoolId => Settings) settings;
         mapping(PoolId => Book) book;
@@ -107,6 +115,8 @@ library Store {
         mapping(bytes32 queue => mapping(uint256 => uint256)) waitQueue;
         mapping(bytes32 queue => uint256) waitHead;
         mapping(bytes32 queue => uint256) waitTail;
+        // ---- the fee split (appended) ----
+        mapping(PoolId => Split) splits;
     }
 
     /// @dev keccak256(abi.encode(uint256(keccak256("mandate.store")) - 1)) & ~bytes32(uint256(0xff)) (ERC-7201)
