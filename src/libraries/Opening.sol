@@ -9,6 +9,7 @@ import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {ISources} from "../interfaces/IReferencePrice.sol";
 import {Store} from "./Store.sol";
+import {Plugins} from "./Plugins.sol";
 import {Compass} from "./Compass.sol";
 import {FeeBook} from "./FeeBook.sol";
 import {PoolMath} from "./PoolMath.sol";
@@ -123,6 +124,11 @@ library Opening {
         Receipts.check(settings);
         if (settings.standing > 1) revert IMandate.StandingOff();
         if (settings.shareBps > FeeSplit.MAX_SHARE_BPS) revert IMandate.BadSplit();
+        // M10: a named registry must list this curator; M9: a named plug-in must be a contract
+        if (settings.registry != address(0) && !Plugins.listed(settings.registry, settings.curator)) {
+            revert IMandate.NotListed();
+        }
+        if (settings.plugin != address(0) && settings.plugin.code.length == 0) revert IMandate.BadPlugin();
     }
 
     function _bounds(Store.Settings calldata settings) private pure returns (Compass.Bounds memory) {

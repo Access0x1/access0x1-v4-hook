@@ -420,5 +420,49 @@ mutate share-slice-without-list src/libraries/Opening.sol \
 mutate share-plain-open-slice src/libraries/Opening.sol \
   $'        if (settings.shareBps != 0) revert IMandate.BadSplit();\n        return _open(' $'        return _open(' "test/Mandate.share.t.sol"
 
+# ---- Plug-in (M9) and strategy registry (M10) -------------------------------------------------------
+mutate plugin-join-untold src/libraries/Money.sol \
+  $'        Plugins.tell(into, Plugins.JOINED, msg.sender, holder, bal[uint256(PoolId.unwrap(into))] - held);\n' $'' "test/Mandate.plugins.t.sol"
+mutate plugin-join-tells-the-whole-holding src/libraries/Money.sol \
+  $'bal[uint256(PoolId.unwrap(into))] - held);' $'bal[uint256(PoolId.unwrap(into))]);' "test/Mandate.plugins.t.sol"
+mutate plugin-leave-untold src/libraries/Money.sol \
+  $'        Plugins.tell(key.toId(), Plugins.LEFT, msg.sender, to, shares);\n' $'' "test/Mandate.plugins.t.sol"
+mutate plugin-switch-leave-untold src/libraries/Money.sol \
+  $'        if (sharesOut != 0) Plugins.tell(left, Plugins.LEFT, msg.sender, msg.sender, sharesOut);\n' $'' "test/Mandate.plugins.t.sol"
+mutate plugin-order-untold src/libraries/Money.sol \
+  $'        Plugins.tell(order.key.toId(), Plugins.LEFT, order.owner, order.owner, order.shares);\n' $'' "test/Mandate.plugins.t.sol"
+mutate plugin-transfer-untold src/Mandate.sol \
+  $'        Plugins.tell(PoolId.wrap(bytes32(id)), Plugins.MOVED, msg.sender, to, amount);\n' $'' "test/Mandate.plugins.t.sol"
+mutate plugin-transferfrom-untold src/Mandate.sol \
+  $'        Plugins.tell(PoolId.wrap(bytes32(id)), Plugins.MOVED, from, to, amount);\n' $'' "test/Mandate.plugins.t.sol"
+mutate plugin-gas-floor-gone src/libraries/Plugins.sol \
+  $'        if (gasleft() < PLUGIN_GAS + PLUGIN_GAS / 63 + OVERHEAD) revert IMandate.PluginGas();\n' $'' "test/Mandate.plugins.t.sol"
+mutate plugin-gas-floor-halved src/libraries/Plugins.sol \
+  $'if (gasleft() < PLUGIN_GAS + PLUGIN_GAS / 63 + OVERHEAD)' $'if (gasleft() < PLUGIN_GAS / 2)' "test/Mandate.plugins.t.sol"
+mutate plugin-failure-propagates src/libraries/Plugins.sol \
+  $'        if (!ok) emit IMandate.PluginSkipped(id, what);' $'        if (!ok) revert IMandate.PluginGas();' "test/Mandate.plugins.t.sol"
+mutate plugin-skip-silent src/libraries/Plugins.sol \
+  $'        if (!ok) emit IMandate.PluginSkipped(id, what);\n' $'' "test/Mandate.plugins.t.sol"
+mutate plugin-uncapped src/libraries/Plugins.sol \
+  $'ok := call(gasCap, plugin,' $'ok := call(gas(), plugin,' "test/Mandate.plugins.t.sol"
+mutate plugin-no-code-accepted src/libraries/Opening.sol \
+  $'        if (settings.plugin != address(0) && settings.plugin.code.length == 0) revert IMandate.BadPlugin();\n' $'' "test/Mandate.plugins.t.sol"
+mutate registry-open-unchecked src/libraries/Opening.sol \
+  $'!Plugins.listed(settings.registry, settings.curator)' $'false' "test/Mandate.registry.t.sol"
+mutate registry-join-unchecked src/libraries/Money.sol \
+  $'if (set.registry != address(0) && !Plugins.listed(set.registry, set.curator)) revert IMandate.CloseOnly();' $'if (false) revert IMandate.CloseOnly();' "test/Mandate.registry.t.sol"
+mutate registry-any-nonzero-answer src/libraries/Plugins.sol \
+  $'yes := eq(mload(0), 1)' $'yes := iszero(iszero(mload(0)))' "test/Mandate.registry.t.sol"
+mutate registry-long-answer-ok src/libraries/Plugins.sol \
+  $'if and(ok, eq(returndatasize(), 0x20))' $'if and(ok, iszero(lt(returndatasize(), 0x20)))' "test/Mandate.registry.t.sol"
+mutate registry-delay-47h src/helpers/StrategyRegistry.sol \
+  $'DELAY = 48 hours;' $'DELAY = 47 hours;' "test/Mandate.registry.t.sol"
+mutate registry-anyone-proposes src/helpers/StrategyRegistry.sol \
+  $'        if (msg.sender != owner) revert NotOwner();\n        bytes32 change = keccak256(abi.encode(curator, yes));\n        if (readyAt[change] != 0)' $'        bytes32 change = keccak256(abi.encode(curator, yes));\n        if (readyAt[change] != 0)' "test/Mandate.registry.t.sol"
+mutate registry-cancel-keeps src/helpers/StrategyRegistry.sol \
+  $'        delete readyAt[change];\n        emit Cancelled' $'        emit Cancelled' "test/Mandate.registry.t.sol"
+mutate registry-zero-owner src/helpers/StrategyRegistry.sol \
+  $'        if (owner_ == address(0)) revert BadOwner();\n' $'' "test/Mandate.registry.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

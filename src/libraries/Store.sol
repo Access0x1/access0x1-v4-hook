@@ -55,6 +55,8 @@ library Store {
         address router;
         uint8 standing;
         uint16 shareBps;
+        address registry;
+        address plugin;
     }
 
     /// @notice A pool's book: the numbers that change (02 section 3).

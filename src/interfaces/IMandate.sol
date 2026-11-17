@@ -190,4 +190,16 @@ interface IMandate {
     error TipTooHigh();
     /// @notice Chainlink's price has not crossed the trigger.
     error NotTriggered();
+
+    // ---- strategy registry (M10) and plug-in (M9) ----
+    /// @notice OPEN: the pool's registry does not list its curator (or is not a registry at all).
+    error NotListed();
+    /// @notice JOIN: the registry no longer lists the curator; the pool takes no new money. Exits are untouched.
+    error CloseOnly();
+    /// @notice OPEN: the plug-in has no code.
+    error BadPlugin();
+    /// @notice The caller sent too little gas for the plug-in's full allowance; send more and the action goes through.
+    error PluginGas();
+    /// @notice The plug-in reverted, ran out of its gas or tried to re-enter; the action went through without it.
+    event PluginSkipped(PoolId indexed id, uint8 what);
 }

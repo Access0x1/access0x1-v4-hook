@@ -17,6 +17,7 @@ import {Orders} from "./Orders.sol";
 import {Waits} from "./Waits.sol";
 import {Pay} from "./Pay.sol";
 import {Standing} from "./Standing.sol";
+import {Plugins} from "./Plugins.sol";
 
 /// @title Money
 /// @notice JOIN and the exit (LEAVE in 02 section 4). Runs by DELEGATECALL from the hook.
@@ -66,8 +67,14 @@ library Money {
     ) external returns (uint256 paid0, uint256 paid1) {
         if (block.timestamp > deadline) revert IMandate.Expired();
         if (to == address(0)) revert IMandate.BadRecipient();
-        bytes memory answer =
-            manager.unlock(abi.encode(JOIN, abi.encode(Call(key, msg.sender, to, shares, max0, max1, false))));
+        bytes memory answer = _unlockAndTell(
+            manager,
+            abi.encode(JOIN, abi.encode(Call(key, msg.sender, to, shares, max0, max1, false))),
+            PoolId.wrap(0),
+            0,
+            key.toId(),
+            to
+        );
         return abi.decode(answer, (uint256, uint256));
     }
 
@@ -85,6 +92,7 @@ library Money {
         if (block.timestamp > deadline) revert IMandate.Expired();
         bytes memory answer =
             manager.unlock(abi.encode(EXIT, abi.encode(Call(key, msg.sender, to, shares, min0, min1, false))));
+        Plugins.tell(key.toId(), Plugins.LEFT, msg.sender, to, shares);
         return abi.decode(answer, (uint256, uint256));
     }
 
@@ -103,16 +111,37 @@ library Money {
     ) external returns (uint256 back0, uint256 back1) {
         if (block.timestamp > deadline) revert IMandate.Expired();
         if (!(from.currency0 == to.currency0) || !(from.currency1 == to.currency1)) revert IMandate.NotSamePair();
-        bytes memory answer = manager.unlock(
+        bytes memory answer = _unlockAndTell(manager, 
             abi.encode(
                 SWITCH,
                 abi.encode(
                     Call(from, msg.sender, msg.sender, sharesOut, 0, 0, true),
                     Call(to, msg.sender, msg.sender, sharesIn, type(uint256).max, type(uint256).max, true)
                 )
-            )
+            ),
+            from.toId(),
+            sharesOut,
+            to.toId(),
+            msg.sender
         );
         return abi.decode(answer, (uint256, uint256));
+    }
+
+    /// @dev Unlocks, then tells the plug-ins (M9): first the LEAVE of `left` (if `sharesOut` is not zero), then the JOIN
+    ///      of `into` with what `holder` GOT, measured (a first deposit locks a few of the shares for ever).
+    function _unlockAndTell(
+        IPoolManager manager,
+        bytes memory payload,
+        PoolId left,
+        uint256 sharesOut,
+        PoolId into,
+        address holder
+    ) private returns (bytes memory answer) {
+        mapping(uint256 => uint256) storage bal = Store.store().balanceOf[holder];
+        uint256 held = bal[uint256(PoolId.unwrap(into))];
+        answer = manager.unlock(payload);
+        if (sharesOut != 0) Plugins.tell(left, Plugins.LEFT, msg.sender, msg.sender, sharesOut);
+        Plugins.tell(into, Plugins.JOINED, msg.sender, holder, bal[uint256(PoolId.unwrap(into))] - held);
     }
 
     /// @notice RUN a provider's standing order (M14): every check of Standing, then the owner's `shares` leave the
@@ -130,6 +159,7 @@ library Money {
         r.min1 = order.min1;
         r.kind = order.kind;
         bytes memory answer = manager.unlock(abi.encode(ORDER, abi.encode(r)));
+        Plugins.tell(order.key.toId(), Plugins.LEFT, order.owner, order.owner, order.shares);
         return abi.decode(answer, (uint256, uint256));
     }
 
@@ -219,6 +249,8 @@ library Money {
         Store.Layout storage s = Store.store();
         Store.Settings storage set = s.settings[id];
         if (set.curator == address(0)) revert IMandate.UnknownPool();
+        // M10: a curator the registry no longer lists makes the pool close-only (asked here, never on the way out)
+        if (set.registry != address(0) && !Plugins.listed(set.registry, set.curator)) revert IMandate.CloseOnly();
         // new money needs a trusted price
         (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
         if (!live) revert IMandate.NoPrice();

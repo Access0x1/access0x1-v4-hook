@@ -21,6 +21,7 @@ import {Orders} from "./libraries/Orders.sol";
 import {Waits} from "./libraries/Waits.sol";
 import {Ledger} from "./libraries/Ledger.sol";
 import {Standing} from "./libraries/Standing.sol";
+import {Plugins} from "./libraries/Plugins.sol";
 
 /// @title Mandate
 /// @notice One Uniswap v4 hook for curated pools. The hook is thin: it answers the PoolManager's
@@ -206,11 +207,13 @@ contract Mandate is BaseHook, IMandate {
 
     function transfer(address to, uint256 id, uint256 amount) external guarded returns (bool) {
         Ledger.transfer(msg.sender, to, id, amount);
+        Plugins.tell(PoolId.wrap(bytes32(id)), Plugins.MOVED, msg.sender, to, amount);
         return true;
     }
 
     function transferFrom(address from, address to, uint256 id, uint256 amount) external guarded returns (bool) {
         Ledger.transferFrom(msg.sender, from, to, id, amount);
+        Plugins.tell(PoolId.wrap(bytes32(id)), Plugins.MOVED, from, to, amount);
         return true;
     }
 
