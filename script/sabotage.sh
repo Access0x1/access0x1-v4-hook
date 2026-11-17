@@ -528,5 +528,23 @@ mutate closeonly-outside-open src/libraries/Opening.sol \
 mutate outside-unwired src/Mandate.sol \
   $'        Opening.outside(key);\n' $'' "test/Mandate.gate.t.sol"
 
+# the stranger: every state-changing call by an account with no role
+mutate stranger-order-owner-unsigned src/libraries/Standing.sol \
+  $'                o.owner,\n                o.kind,' $'                o.kind,' "test/Mandate.stranger.t.sol"
+mutate stranger-epoch-of-the-receiver src/libraries/Ledger.sol \
+  $'++s.standingEpoch[from];' $'++s.standingEpoch[to];' "test/Mandate.stranger.t.sol"
+mutate stranger-registry-cancel src/helpers/StrategyRegistry.sol \
+  $'        if (msg.sender != owner) revert NotOwner();\n        bytes32 change = keccak256(abi.encode(curator, yes));\n        if (readyAt[change] == 0) revert NotProposed();\n        delete' $'        bytes32 change = keccak256(abi.encode(curator, yes));\n        if (readyAt[change] == 0) revert NotProposed();\n        delete' "test/Mandate.stranger.t.sol"
+mutate stranger-relay-write src/price/PriceRelay.sol \
+  $'if (msg.sender != mirror) revert NotMirror();' $'' "test/Mandate.stranger.t.sol"
+mutate stranger-add-coin src/price/ChainlinkSource.sol \
+  $'if (msg.sender != owner) revert NotOwner();' $'' "test/Mandate.stranger.t.sol"
+mutate stranger-takes-back src/libraries/Waits.sol \
+  $'if (w.owner != c.owner || PoolId.unwrap(w.pool) != PoolId.unwrap(id)) revert IMandate.NoOrder();' $'if (PoolId.unwrap(w.pool) != PoolId.unwrap(id)) revert IMandate.NoOrder();' "test/Mandate.stranger.t.sol"
+mutate stranger-opens-as-curator src/libraries/Opening.sol \
+  $'if (msg.sender != settings.curator) revert IMandate.NotCurator();' $'' "test/Mandate.stranger.t.sol"
+mutate stranger-unlocks src/Mandate.sol \
+  $'function unlockCallback(bytes calldata data) external onlyPoolManager returns' $'function unlockCallback(bytes calldata data) external returns' "test/Mandate.stranger.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

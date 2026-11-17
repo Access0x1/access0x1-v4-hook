@@ -80,9 +80,10 @@ contract MandateStandingTest is Fixture {
         bytes32 body = keccak256(
             abi.encode(
                 keccak256(
-                    "StandingOrder(bytes32 pool,uint8 kind,uint160 trigger,uint256 shares,uint256 min0,uint256 min1,uint16 tipBps,uint64 epoch,uint256 deadline)"
+                    "StandingOrder(bytes32 pool,address owner,uint8 kind,uint160 trigger,uint256 shares,uint256 min0,uint256 min1,uint16 tipBps,uint64 epoch,uint256 deadline)"
                 ),
                 PoolId.unwrap(o.key.toId()),
+                o.owner,
                 o.kind,
                 o.trigger,
                 o.shares,

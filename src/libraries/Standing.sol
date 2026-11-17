@@ -25,7 +25,7 @@ library Standing {
     bytes32 internal constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 internal constant ORDER_TYPEHASH = keccak256(
-        "StandingOrder(bytes32 pool,uint8 kind,uint160 trigger,uint256 shares,uint256 min0,uint256 min1,uint16 tipBps,uint64 epoch,uint256 deadline)"
+        "StandingOrder(bytes32 pool,address owner,uint8 kind,uint160 trigger,uint256 shares,uint256 min0,uint256 min1,uint16 tipBps,uint64 epoch,uint256 deadline)"
     );
 
     /// @param owner whose shares are withdrawn, and who receives what they pay (less the tip)
@@ -45,7 +45,8 @@ library Standing {
         uint256 deadline;
     }
 
-    /// @notice The EIP-712 digest the owner signs. The chain, the hook and the pool are inside it: no replay elsewhere.
+    /// @notice The EIP-712 digest the owner signs. The chain, the hook, the pool and the owner are inside it: no replay
+    ///         elsewhere, and no order of one owner can use up another's (two owners' identical orders differ here).
     function digest(address hook, Order memory o) internal view returns (bytes32) {
         bytes32 domain =
             keccak256(abi.encode(DOMAIN_TYPEHASH, keccak256("Mandate"), keccak256("1"), block.chainid, hook));
@@ -53,6 +54,7 @@ library Standing {
             abi.encode(
                 ORDER_TYPEHASH,
                 PoolId.unwrap(o.key.toId()),
+                o.owner,
                 o.kind,
                 o.trigger,
                 o.shares,
