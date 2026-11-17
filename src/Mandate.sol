@@ -127,6 +127,11 @@ contract Mandate is BaseHook, IMandate {
         Curation.steer(poolManager, key, lower, upper, deadline, signature);
     }
 
+    /// @notice ADMIT (M8): records an account a LIST pool's Merkle root proves; anyone may send the proof.
+    function admit(PoolKey calldata key, address account, bytes32[] calldata proof) external guarded {
+        Opening.admit(key, account, proof);
+    }
+
     /// @notice RUN a provider's signed standing order (M14): anyone may, once Chainlink's price crosses its trigger.
     ///         The caller is paid the order's tip (at most 0.2% of what it withdraws); the owner gets the rest.
     function runOrder(Standing.Order calldata order, bytes calldata signature)
@@ -275,6 +280,11 @@ contract Mandate is BaseHook, IMandate {
         return (o.amount0, o.amount1);
     }
 
+    /// @notice Whether a LIST pool has admitted this account.
+    function admittedOf(PoolId id, address account) external view returns (bool) {
+        return Store.store().admitted[id][account];
+    }
+
     function bookOf(PoolId id) external view returns (Store.Book memory) {
         return Store.store().book[id];
     }
@@ -305,14 +315,15 @@ contract Mandate is BaseHook, IMandate {
         revert NotThroughOpen();
     }
 
-    /// @dev Stub: outside liquidity is accepted. The gate is not built; close-only is enforced on the hook's own
-    ///      JOIN (Money._join), the only way to get shares.
-    function _beforeAddLiquidity(address, PoolKey calldata, ModifyLiquidityParams calldata, bytes calldata)
+    /// @dev Liquidity added by anyone but the hook (v4 skips the hook's own): a gated pool and a close-only pool
+    ///      refuse it (OutsideLiquidity), so JOIN is their only door; any other pool accepts it.
+    function _beforeAddLiquidity(address, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
         internal
-        pure
+        view
         override
         returns (bytes4)
     {
+        Opening.outside(key);
         return IHooks.beforeAddLiquidity.selector;
     }
 

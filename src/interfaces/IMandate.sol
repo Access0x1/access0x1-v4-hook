@@ -202,4 +202,16 @@ interface IMandate {
     error PluginGas();
     /// @notice The plug-in reverted, ran out of its gas or tried to re-enter; the action went through without it.
     event PluginSkipped(PoolId indexed id, uint8 what);
+
+    // ---- M8 the gate ----
+    /// @notice A LIST pool admitted an account (it may now hold new shares).
+    event Admitted(PoolId indexed id, address indexed account);
+    /// @notice OPEN: a gate kind above 2, or the fields that kind needs missing or extra. ADMIT: the pool has no LIST gate.
+    error BadGate();
+    /// @notice ADMIT: the proof does not show this account under the root, or holds a zero element.
+    error BadProof();
+    /// @notice JOIN: the account that would hold the shares is not let in by the pool's gate.
+    error NotAllowed();
+    /// @notice A gated or close-only pool takes liquidity only through JOIN.
+    error OutsideLiquidity();
 }

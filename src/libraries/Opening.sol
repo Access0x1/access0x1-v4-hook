@@ -9,6 +9,7 @@ import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {ISources} from "../interfaces/IReferencePrice.sol";
 import {Store} from "./Store.sol";
+import {Gate} from "./Gate.sol";
 import {Plugins} from "./Plugins.sol";
 import {Compass} from "./Compass.sol";
 import {FeeBook} from "./FeeBook.sol";
@@ -129,6 +130,21 @@ library Opening {
             revert IMandate.NotListed();
         }
         if (settings.plugin != address(0) && settings.plugin.code.length == 0) revert IMandate.BadPlugin();
+        Gate.check(settings);
+    }
+
+    /// @notice ADMIT (M8): anyone records an account a LIST pool's root proves.
+    function admit(PoolKey calldata key, address account, bytes32[] calldata proof) external {
+        Gate.admit(key.toId(), account, proof);
+    }
+
+    /// @notice beforeAddLiquidity for liquidity added by anyone but the hook: a gated pool, and a pool whose registry
+    ///         no longer lists its curator (close-only), take money only through JOIN. The hook sees only the router
+    ///         here, never the person, so no gate can be asked about them.
+    function outside(PoolKey calldata key) external view {
+        Store.Settings storage set = Store.store().settings[key.toId()];
+        if (set.gate != Gate.NONE) revert IMandate.OutsideLiquidity();
+        if (set.registry != address(0) && !Plugins.listed(set.registry, set.curator)) revert IMandate.OutsideLiquidity();
     }
 
     function _bounds(Store.Settings calldata settings) private pure returns (Compass.Bounds memory) {

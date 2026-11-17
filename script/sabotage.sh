@@ -488,5 +488,45 @@ mutate mirror-any-chain src/price/PriceMirror.sol \
 mutate mirror-stale-fails-message src/price/PriceMirror.sol \
   $'        try relay.write(price, updatedAt) {}\n        catch (bytes memory reason) {\n            emit Rejected(message.messageId, reason);\n        }' $'        relay.write(price, updatedAt);' "test/PriceMirror.t.sol"
 
+# M8 the gate
+mutate gate-join-unchecked src/libraries/Money.sol \
+  $'if (!Gate.allows(id, set, c.to)) revert IMandate.NotAllowed();' $'if (false) revert IMandate.NotAllowed();' "test/Mandate.gate.t.sol"
+mutate gate-asks-the-payer src/libraries/Money.sol \
+  $'Gate.allows(id, set, c.to)' $'Gate.allows(id, set, c.actor)' "test/Mandate.gate.t.sol"
+mutate gate-open-unchecked src/libraries/Opening.sol \
+  $'        Gate.check(settings);\n' $'' "test/Mandate.gate.t.sol"
+mutate gate-list-without-root src/libraries/Gate.sol \
+  $'ok = s.gateRoot != bytes32(0) && s.gateVerifier == address(0);' $'ok = s.gateVerifier == address(0);' "test/Mandate.gate.t.sol"
+mutate gate-verifier-without-code src/libraries/Gate.sol \
+  $'s.gateVerifier.code.length != 0' $'true' "test/Mandate.gate.t.sol"
+mutate gate-none-with-extras src/libraries/Gate.sol \
+  $'if (s.gate == NONE) ok = s.gateRoot == bytes32(0) && s.gateVerifier == address(0);' $'if (s.gate == NONE) ok = true;' "test/Mandate.gate.t.sol"
+mutate gate-proof-ignored src/libraries/Gate.sol \
+  $'if (!MerkleProof.verifyCalldata(proof, s.gateRoot, leaf)) revert IMandate.BadProof();' $'' "test/Mandate.gate.t.sol"
+mutate gate-single-hash-leaf src/libraries/Gate.sol \
+  $'keccak256(bytes.concat(keccak256(abi.encode(account))))' $'keccak256(abi.encode(account))' "test/Mandate.gate.t.sol"
+mutate gate-zero-element-allowed src/libraries/Gate.sol \
+  $'if (proof[i] == bytes32(0)) revert IMandate.BadProof();' $'' "test/Mandate.gate.t.sol"
+mutate gate-admit-any-kind src/libraries/Gate.sol \
+  $'if (s.gate != LIST) revert IMandate.BadGate();' $'' "test/Mandate.gate.t.sol"
+mutate gate-admit-unknown-pool src/libraries/Gate.sol \
+  $'if (s.curator == address(0)) revert IMandate.UnknownPool();' $'' "test/Mandate.gate.t.sol"
+mutate gate-admit-forgets src/libraries/Gate.sol \
+  $'Store.store().admitted[id][account] = true;' $'' "test/Mandate.gate.t.sol"
+mutate gate-list-lets-anyone src/libraries/Gate.sol \
+  $'if (kind == LIST) return Store.store().admitted[id][holder];' $'if (kind == LIST) return true;' "test/Mandate.gate.t.sol"
+mutate gate-verifier-loose-yes src/libraries/Gate.sol \
+  $'yes := eq(mload(0), 1)' $'yes := iszero(iszero(mload(0)))' "test/Mandate.gate.t.sol"
+mutate gate-verifier-any-length src/libraries/Gate.sol \
+  $'if and(ok, eq(returndatasize(), 0x20))' $'if ok' "test/Mandate.gate.t.sol"
+mutate gate-verifier-all-gas src/libraries/Gate.sol \
+  $'uint256 gasCap = VERIFY_GAS;' $'uint256 gasCap = gasleft();' "test/Mandate.gate.t.sol"
+mutate gate-outside-open src/libraries/Opening.sol \
+  $'if (set.gate != Gate.NONE) revert IMandate.OutsideLiquidity();' $'' "test/Mandate.gate.t.sol"
+mutate closeonly-outside-open src/libraries/Opening.sol \
+  $'if (set.registry != address(0) && !Plugins.listed(set.registry, set.curator)) revert IMandate.OutsideLiquidity();' $'' "test/Mandate.gate.t.sol"
+mutate outside-unwired src/Mandate.sol \
+  $'        Opening.outside(key);\n' $'' "test/Mandate.gate.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

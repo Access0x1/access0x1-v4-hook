@@ -85,7 +85,10 @@ contract UnichainSepoliaForkTest is Test {
             standing: 0,
             shareBps: 0,
             registry: address(0),
-            plugin: address(0)
+            plugin: address(0),
+            gate: 0,
+            gateRoot: bytes32(0),
+            gateVerifier: address(0)
         });
     }
 

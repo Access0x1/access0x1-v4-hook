@@ -17,6 +17,7 @@ import {Orders} from "./Orders.sol";
 import {Waits} from "./Waits.sol";
 import {Pay} from "./Pay.sol";
 import {Standing} from "./Standing.sol";
+import {Gate} from "./Gate.sol";
 import {Plugins} from "./Plugins.sol";
 
 /// @title Money
@@ -251,6 +252,8 @@ library Money {
         if (set.curator == address(0)) revert IMandate.UnknownPool();
         // M10: a curator the registry no longer lists makes the pool close-only (asked here, never on the way out)
         if (set.registry != address(0) && !Plugins.listed(set.registry, set.curator)) revert IMandate.CloseOnly();
+        // M8: the gate asks about the account that will HOLD the shares, never the payer (D2)
+        if (!Gate.allows(id, set, c.to)) revert IMandate.NotAllowed();
         // new money needs a trusted price
         (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
         if (!live) revert IMandate.NoPrice();

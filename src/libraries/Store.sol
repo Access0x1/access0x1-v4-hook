@@ -57,6 +57,9 @@ library Store {
         uint16 shareBps;
         address registry;
         address plugin;
+        uint8 gate;
+        bytes32 gateRoot;
+        address gateVerifier;
     }
 
     /// @notice A pool's book: the numbers that change (02 section 3).
@@ -161,6 +164,8 @@ library Store {
         // M11: each pool's swap-fee share list (its bps divide the slice) and what each recipient is owed
         mapping(PoolId => Split) shares;
         mapping(PoolId => mapping(address recipient => Owed)) owed;
+        // M8: the accounts a LIST gate has admitted, per pool
+        mapping(PoolId => mapping(address account => bool)) admitted;
     }
 
     /// @dev keccak256(abi.encode(uint256(keccak256("mandate.store")) - 1)) & ~bytes32(uint256(0xff)) (ERC-7201)
