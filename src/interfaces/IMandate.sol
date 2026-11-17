@@ -49,8 +49,6 @@ interface IMandate {
     error NoPrice();
     /// @notice The range is not inside the pool's bounds around Chainlink's price.
     error OutOfBounds();
-    /// @notice Stated limit of this build: a pool with native ETH cannot open yet.
-    error NativeNotSupported();
     /// @notice A changing-fee pool needs a curve with base <= cap <= 1%; a fixed-fee pool must have none.
     error BadCurve();
     /// @notice A pool on this hook starts through OPEN only, never by a direct call to the PoolManager.
@@ -80,6 +78,8 @@ interface IMandate {
     error OverCapacity();
     /// @notice Less arrived than was asked: a token that keeps a fee on transfer is refused.
     error ShortPayment();
+    /// @notice The caller would not take back the ETH it sent and the verb did not spend.
+    error RefundFailed();
     error BadAction();
 
     // ---- SETTLE UP ----

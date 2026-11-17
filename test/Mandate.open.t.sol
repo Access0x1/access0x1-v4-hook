@@ -171,12 +171,12 @@ contract MandateOpenTest is Fixture {
         hook.open(other, _settings(), 1200);
     }
 
-    function test_open_aPoolWithNativeEth_reverts() public {
+    function test_open_aPoolWithNativeEth_opens() public {
         PoolKey memory native = key;
         native.currency0 = Currency.wrap(address(0));
         vm.prank(curator);
-        vm.expectRevert(IMandate.NativeNotSupported.selector);
         hook.open(native, _settings(), 1200);
+        assertEq(hook.settingsOf(native.toId()).curator, curator);
     }
 
     function test_open_aChangingFeePool_reverts() public {

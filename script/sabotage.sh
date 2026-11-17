@@ -342,5 +342,21 @@ mutate receipt-open-unchecked src/libraries/Opening.sol \
 mutate receipt-open-router-without-receipts src/libraries/Receipts.sol \
   $'&& (r != OFF || s.router == address(0));' $';' "test/Mandate.receipts.t.sol"
 
+# ---- Native ETH ---------------------------------------------------------------------------------
+mutate native-stray-eth-spendable src/Mandate.sol \
+  $'if (left < floor) revert IMandate.ShortPayment();' $'' "test/Mandate.native.t.sol"
+mutate native-no-refund src/Mandate.sol \
+  $'        if (left > floor) {\n' $'        if (false) {\n' "test/Mandate.native.t.sol"
+mutate native-refund-failure-ignored src/Mandate.sol \
+  $'if (!ok) revert IMandate.RefundFailed();' $'' "test/Mandate.native.t.sol"
+mutate native-floor-counts-the-value src/Mandate.sol \
+  $'uint256 floor = address(this).balance - msg.value;' $'uint256 floor = address(this).balance;' "test/Mandate.native.t.sol"
+mutate pay-fee-on-transfer-accepted src/libraries/Pay.sol \
+  $'if (paid != amount) revert IMandate.ShortPayment();' $'' "test/Mandate.native.t.sol"
+mutate native-pays-twice src/libraries/Pay.sol \
+  $'paid = manager.settle{value: amount}();' $'paid = manager.settle{value: amount * 2}() / 2;' "test/Mandate.native.t.sol"
+mutate native-park-not-refunded src/Mandate.sol \
+  $'        guarded\n        refunds\n        returns (uint256 number)' $'        guarded\n        returns (uint256 number)' "test/Mandate.native.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

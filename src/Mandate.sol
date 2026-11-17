@@ -51,6 +51,19 @@ contract Mandate is BaseHook, IMandate {
         }
     }
 
+    /// @dev Native ETH (09 part E): the verb may spend only the ETH this call sent. Before: the hook's balance less
+    ///      msg.value; after: refuse if the balance fell below it, and send the caller the rest by `call`.
+    modifier refunds() {
+        uint256 floor = address(this).balance - msg.value;
+        _;
+        uint256 left = address(this).balance;
+        if (left < floor) revert IMandate.ShortPayment();
+        if (left > floor) {
+            (bool ok,) = msg.sender.call{value: left - floor}("");
+            if (!ok) revert IMandate.RefundFailed();
+        }
+    }
+
     // ---- the verbs (each one line: the rule lives in a library) ----
 
     /// @notice OPEN: the curator opens a pool at Chainlink's price. The settings never change.
@@ -79,7 +92,9 @@ contract Mandate is BaseHook, IMandate {
     /// @param to the account that will hold the shares
     function join(PoolKey calldata key, uint256 shares, uint256 max0, uint256 max1, address to, uint256 deadline)
         external
+        payable
         guarded
+        refunds
         returns (uint256 paid0, uint256 paid1)
     {
         return Money.join(poolManager, key, shares, max0, max1, to, deadline);
@@ -114,7 +129,12 @@ contract Mandate is BaseHook, IMandate {
     }
 
     /// @notice PLACE a limit order: `liquidity` one tick-spacing wide at `tick`, on the far side of the price.
-    function place(PoolKey calldata key, int24 tick, bool zeroForOne, uint128 liquidity) external guarded {
+    function place(PoolKey calldata key, int24 tick, bool zeroForOne, uint128 liquidity)
+        external
+        payable
+        guarded
+        refunds
+    {
         Orders.place(poolManager, key, tick, zeroForOne, liquidity);
     }
 
@@ -129,7 +149,13 @@ contract Mandate is BaseHook, IMandate {
     }
 
     /// @notice WAIT: park a token to be filled by swaps the other way at Chainlink's price.
-    function park(PoolKey calldata key, bool zeroForOne, uint128 amountIn) external guarded returns (uint256 number) {
+    function park(PoolKey calldata key, bool zeroForOne, uint128 amountIn)
+        external
+        payable
+        guarded
+        refunds
+        returns (uint256 number)
+    {
         return Waits.park(poolManager, key, zeroForOne, amountIn);
     }
 

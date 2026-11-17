@@ -301,10 +301,10 @@ contract MandateReceiptsTest is Fixture {
         uint40 start = uint40(block.timestamp + 100);
         uint40 end = start + 1000;
         _openWith(3, address(0), start, end, address(0));
-        uint40[4] memory at = [start - 1, start, end - 1, end];
+        uint40[4] memory times = [start - 1, start, end - 1, end];
         bool[4] memory yes = [false, true, true, false];
         for (uint256 i; i < 4; ++i) {
-            vm.warp(at[i]);
+            vm.warp(times[i]);
             _chainlinkAt(0); // keep the price fresh at each time
             vm.recordLogs();
             _pay(true, 1e9, _data(payee, bytes32(i)));

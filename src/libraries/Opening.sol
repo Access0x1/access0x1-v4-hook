@@ -95,7 +95,6 @@ library Opening {
     }
 
     function _check(PoolKey calldata key, Store.Settings calldata settings) private view {
-        if (key.currency0.isAddressZero()) revert IMandate.NativeNotSupported();
         // a changing-fee pool must bring a valid curve; a fixed-fee pool must bring none
         if (LPFeeLibrary.isDynamicFee(key.fee)) {
             if (!FeeCurve.valid(settings.feeBase, settings.feeCap) || !FeeCurve.validFlow(settings.flow)) {

@@ -8,10 +8,9 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
+import {Pay} from "./Pay.sol";
 import {Price} from "./Price.sol";
 
 /// @title Waits
@@ -61,9 +60,7 @@ library Waits {
         if (action == WAIT) {
             if (c.amount == 0) revert IMandate.BadOrder();
             Currency sold = c.zeroForOne ? c.key.currency0 : c.key.currency1;
-            manager.sync(sold);
-            SafeERC20.safeTransferFrom(IERC20(Currency.unwrap(sold)), c.owner, address(manager), c.amount);
-            if (manager.settle() != c.amount) revert IMandate.ShortPayment();
+            Pay.pull(manager, sold, c.owner, c.amount);
             manager.mint(address(this), sold.toId(), c.amount);
             uint256 number = ++s.waitCount;
             s.waits[number] = Store.Wait(c.owner, id, c.zeroForOne, uint128(c.amount), 0);

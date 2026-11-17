@@ -10,10 +10,9 @@ import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.so
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
+import {Pay} from "./Pay.sol";
 
 /// @title Orders
 /// @notice Limit orders (02 section 11 C: PLACE, CANCEL, TAKE). An order is liquidity one tick-spacing wide
@@ -74,8 +73,8 @@ library Orders {
         uint256 epoch = s.orderEpoch[slot];
         Store.Bucket storage bucket = s.buckets[keccak256(abi.encode(slot, epoch))];
         BalanceDelta owed = _modify(manager, c, slot, c.amount.toInt256());
-        _pull(manager, c.key.currency0, c.owner, uint256(uint128(-owed.amount0())));
-        _pull(manager, c.key.currency1, c.owner, uint256(uint128(-owed.amount1())));
+        Pay.pull(manager, c.key.currency0, c.owner, uint256(uint128(-owed.amount0())));
+        Pay.pull(manager, c.key.currency1, c.owner, uint256(uint128(-owed.amount1())));
         bucket.liquidity += uint128(c.amount);
         bucket.sizes[c.owner] += uint128(c.amount);
         emit IMandate.OrderPlaced(id, c.owner, c.tick, c.zeroForOne, epoch, uint128(c.amount));
@@ -154,13 +153,6 @@ library Orders {
         (total,) = manager.modifyLiquidity(
             c.key, ModifyLiquidityParams(c.tick, c.tick + c.key.tickSpacing, delta, slot), ""
         );
-    }
-
-    function _pull(IPoolManager manager, Currency currency, address payer, uint256 amount) private {
-        if (amount == 0) return;
-        manager.sync(currency);
-        SafeERC20.safeTransferFrom(IERC20(Currency.unwrap(currency)), payer, address(manager), amount);
-        if (manager.settle() != amount) revert IMandate.ShortPayment();
     }
 
     function _send(IPoolManager manager, Currency currency, address to, uint256 amount) private {

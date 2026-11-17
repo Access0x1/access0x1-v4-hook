@@ -6,8 +6,6 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 import {PoolMath} from "./PoolMath.sol";
@@ -17,6 +15,7 @@ import {Range} from "./Range.sol";
 import {Curation} from "./Curation.sol";
 import {Orders} from "./Orders.sol";
 import {Waits} from "./Waits.sol";
+import {Pay} from "./Pay.sol";
 
 /// @title Money
 /// @notice JOIN and the exit (LEAVE in 02 section 4). Runs by DELEGATECALL from the hook.
@@ -157,8 +156,8 @@ library Money {
         if (owed0 == 0 && owed1 == 0) revert IMandate.NothingPaid();
         if (owed0 > c.limit0 || owed1 > c.limit1) revert IMandate.Slippage();
         if (!c.held) {
-            _take(manager, c.key.currency0, c.actor, owed0);
-            _take(manager, c.key.currency1, c.actor, owed1);
+            Pay.pull(manager, c.key.currency0, c.actor, owed0);
+            Pay.pull(manager, c.key.currency1, c.actor, owed1);
         }
         if (s.totalSupply[shareId] > set.capacity) revert IMandate.OverCapacity();
         if (supply != 0) Curation.carry(manager, id, sqrtRefX96, before);
@@ -199,15 +198,6 @@ library Money {
         book.hold0 = FullMath.mulDivRoundingUp(book.hold0, supply + c.shares, supply);
         book.hold1 = FullMath.mulDivRoundingUp(book.hold1, supply + c.shares, supply);
         Ledger.mint(c.actor, c.to, uint256(PoolId.unwrap(id)), c.shares);
-    }
-
-    /// @dev Takes `amount` from `payer` into the PoolManager: sync, pay, settle, with nothing in between.
-    ///      What arrived is measured: a token that keeps a fee on transfer is refused.
-    function _take(IPoolManager manager, Currency currency, address payer, uint256 amount) private {
-        if (amount == 0) return;
-        manager.sync(currency);
-        SafeERC20.safeTransferFrom(IERC20(Currency.unwrap(currency)), payer, address(manager), amount);
-        if (manager.settle() != amount) revert IMandate.ShortPayment();
     }
 
     // ---- EXIT ----
