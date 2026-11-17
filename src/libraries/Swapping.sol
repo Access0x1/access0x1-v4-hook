@@ -11,6 +11,8 @@ import {Orders} from "./Orders.sol";
 import {Waits} from "./Waits.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BeforeSwapDelta, toBeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {Receipts} from "./Receipts.sol";
 import {Price} from "./Price.sol";
 import {FeeCurve} from "./FeeCurve.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -37,11 +39,28 @@ library Swapping {
         uint24 fee;
         (fee, feeOverride) = _fee(manager, key, params.zeroForOne);
         // waiting swaps the other way fill this one first; a failure only means the pool fills all of it
+        BalanceDelta hookPart;
         try Waits.matchSwap(manager, key, sender, params, fee) returns (uint128 taken, uint128 given) {
-            if (taken != 0) delta = toBeforeSwapDelta(int128(taken), -int128(given));
+            if (taken != 0) {
+                delta = toBeforeSwapDelta(int128(taken), -int128(given));
+                // the same delta in currency order, as v4 turns it (Hooks.afterSwap), for a receipt's amounts
+                hookPart = (params.amountSpecified < 0 == params.zeroForOne)
+                    ? toBalanceDelta(int128(taken), -int128(given))
+                    : toBalanceDelta(-int128(given), int128(taken));
+            }
         } catch (bytes memory why) {
             emit IMandate.MatchSkipped(key.toId(), bytes4(why));
         }
+        // transient, keyed by the pool (next to the tick before), written on every swap so a second swap in the
+        // same transaction never reads the first one's
+        bytes32 slot = _hookPartSlot(key.toId());
+        assembly ("memory-safe") {
+            tstore(slot, hookPart)
+        }
+    }
+
+    function _hookPartSlot(PoolId id) private pure returns (bytes32) {
+        return bytes32(uint256(PoolId.unwrap(id)) ^ 1);
     }
 
     /// @dev The rule, then this swap's fee: (fee in pips, the override to hand the PoolManager).
@@ -85,9 +104,26 @@ library Swapping {
         return FeeCurve.lpFee(set.feeBase, set.feeCap, set.gapSlope, set.moveSlope, gap, move);
     }
 
-    /// @notice After a swap: fill the limit orders it crossed. A failure is logged and never refuses the swap.
-    function afterSwap(IPoolManager manager, PoolKey calldata key) external {
+    /// @notice After a swap: fill the limit orders it crossed, then write the receipt it asks for (M16). A failure
+    ///         is logged and never refuses the swap.
+    /// @param ammPart the AMM's part of the swap, as v4 hands it to afterSwap (without what waiting swaps filled)
+    function afterSwap(
+        IPoolManager manager,
+        PoolKey calldata key,
+        address sender,
+        BalanceDelta ammPart,
+        bytes calldata hookData
+    ) external {
         PoolId id = key.toId();
+        if (hookData.length != 0) {
+            bytes32 slot = _hookPartSlot(id);
+            BalanceDelta hookPart;
+            assembly ("memory-safe") {
+                hookPart := tload(slot)
+            }
+            // the swapper's whole delta: what v4 settles with them (Hooks.afterSwap: swapDelta - hookDelta)
+            Receipts.write(key, sender, ammPart - hookPart, hookData);
+        }
         int24 tickBefore;
         assembly ("memory-safe") {
             tickBefore := tload(id)

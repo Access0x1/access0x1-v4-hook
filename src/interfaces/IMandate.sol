@@ -142,6 +142,24 @@ interface IMandate {
     /// @notice Matching against waiting swaps failed; the swap went on against the pool alone.
     event MatchSkipped(PoolId indexed id, bytes4 reason);
 
+    // ---- RECEIPTS (M16) ----
+    /// @notice A swap named `payee` and `orderRef`: one receipt, with the swapper's whole delta (negative = paid in).
+    event Receipt(
+        bytes32 indexed receiptId,
+        PoolId indexed id,
+        address indexed payee,
+        bytes32 orderRef,
+        address payer,
+        address sender,
+        int128 amount0,
+        int128 amount1
+    );
+    /// @notice Receipt data came and no receipt was written; the swap went through. 1 malformed, 2 the payee rule
+    ///         said no, 3 already written.
+    event ReceiptRefused(PoolId indexed id, address indexed sender, uint8 reason);
+    /// @notice The receipt settings at OPEN do not hang together.
+    error BadReceipts();
+
     // ---- SWITCH ----
     /// @notice `owner` left pool `from` and joined pool `to` in one go; `back0` and `back1` came back to them.
     event Switched(PoolId indexed from, PoolId indexed to, address indexed owner, uint256 back0, uint256 back1);

@@ -314,5 +314,33 @@ mutate stats-unopened-pool-answers src/helpers/MandateStats.sol \
 mutate stats-wrong-salt src/helpers/MandateStats.sol \
   "book.upper, bytes32(0)));" "book.upper, bytes32(uint256(1))));" "test/MandateStats.t.sol"
 
+# ---- M16 receipts -------------------------------------------------------------------------------
+mutate receipt-amm-part-only src/libraries/Swapping.sol \
+  $'Receipts.write(key, sender, ammPart - hookPart, hookData);' $'Receipts.write(key, sender, ammPart, hookData);' "test/Mandate.receipts.t.sol"
+mutate receipt-stale-transient src/libraries/Swapping.sol \
+  $'            tstore(slot, hookPart)\n' $'            if iszero(iszero(hookPart)) { tstore(slot, hookPart) }\n' "test/Mandate.receipts.t.sol"
+mutate receipt-repeat-allowed src/libraries/Receipts.sol \
+  $'if (st.receipts[receiptId]) return _refuse(id, sender, REPEATED);' $'if (false) return _refuse(id, sender, REPEATED);' "test/Mandate.receipts.t.sol"
+mutate receipt-dirty-payee-allowed src/libraries/Receipts.sol \
+  $'if (uint256(rawPayee) >> 160 != 0) return _refuse(id, sender, MALFORMED);' $'' "test/Mandate.receipts.t.sol"
+mutate receipt-any-length src/libraries/Receipts.sol \
+  $'if (hookData.length != 64) return _refuse(id, sender, MALFORMED);' $'if (hookData.length < 64) return _refuse(id, sender, MALFORMED);' "test/Mandate.receipts.t.sol"
+mutate receipt-off-still-writes src/libraries/Receipts.sol \
+  $'if (set.receipts == OFF) return;' $'' "test/Mandate.receipts.t.sol"
+mutate receipt-credential-any-word src/libraries/Receipts.sol \
+  $'(payee))) == address(1);' $'(payee))) != address(0);' "test/Mandate.receipts.t.sol"
+mutate receipt-read-uncapped src/libraries/Receipts.sol \
+  $'let ok := staticcall(gasCap,' $'let ok := staticcall(gas(),' "test/Mandate.receipts.t.sol"
+mutate receipt-window-end-inclusive src/libraries/Receipts.sol \
+  $'block.timestamp < set.windowEnd' $'block.timestamp <= set.windowEnd' "test/Mandate.receipts.t.sol"
+mutate receipt-window-start-late src/libraries/Receipts.sol \
+  $'block.timestamp >= set.windowStart' $'block.timestamp > set.windowStart' "test/Mandate.receipts.t.sol"
+mutate receipt-payer-any-sender src/libraries/Receipts.sol \
+  $'sender == set.router ? set.router : address(0)' $'set.router' "test/Mandate.receipts.t.sol"
+mutate receipt-open-unchecked src/libraries/Opening.sol \
+  $'        Receipts.check(settings);\n' $'' "test/Mandate.receipts.t.sol"
+mutate receipt-open-router-without-receipts src/libraries/Receipts.sol \
+  $'&& (r != OFF || s.router == address(0));' $';' "test/Mandate.receipts.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

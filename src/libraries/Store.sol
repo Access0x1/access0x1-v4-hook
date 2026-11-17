@@ -24,6 +24,12 @@ library Store {
     /// @param moveSlope pips added per tick Chainlink's price moved since the hook last looked
     /// @param flow which swaps pay the gap term (M13): 0 every swap, 1 only a swap that moves the pool away from
     ///        Chainlink's price, 2 only a swap that moves it back toward it (changing-fee pools only)
+    /// @param receipts M16: 0 off, 1 a receipt for any payee, 2 only for a payee that holds `payeeRegistry`'s credential,
+    ///        3 only inside [windowStart, windowEnd)
+    /// @param payeeRegistry the credential registry of rule 2 (zero otherwise)
+    /// @param windowStart the first second of rule 3's window (zero otherwise)
+    /// @param windowEnd the first second after rule 3's window (zero otherwise)
+    /// @param router the router whose msgSender() is a receipt's payer; zero means receipts carry no payer
     struct Settings {
         address curator;
         uint16 feeCapBps;
@@ -39,6 +45,11 @@ library Store {
         uint24 gapSlope;
         uint24 moveSlope;
         uint8 flow;
+        uint8 receipts;
+        address payeeRegistry;
+        uint40 windowStart;
+        uint40 windowEnd;
+        address router;
     }
 
     /// @notice A pool's book: the numbers that change (02 section 3).
@@ -120,6 +131,8 @@ library Store {
         mapping(bytes32 queue => uint256) waitTail;
         // ---- the fee split (appended) ----
         mapping(PoolId => Split) splits;
+        // M16: the receipts already written, by id = keccak256(pool, payee, orderRef, payer)
+        mapping(bytes32 receiptId => bool) receipts;
     }
 
     /// @dev keccak256(abi.encode(uint256(keccak256("mandate.store")) - 1)) & ~bytes32(uint256(0xff)) (ERC-7201)

@@ -13,6 +13,7 @@ import {Compass} from "./Compass.sol";
 import {FeeBook} from "./FeeBook.sol";
 import {PoolMath} from "./PoolMath.sol";
 import {Price} from "./Price.sol";
+import {Receipts} from "./Receipts.sol";
 import {FeeCurve} from "./FeeCurve.sol";
 import {FeeSplit} from "./FeeSplit.sol";
 
@@ -93,7 +94,7 @@ library Opening {
         emit IMandate.PoolOpened(id, settings.curator, settings.source, sqrtPriceX96, lower, upper);
     }
 
-    function _check(PoolKey calldata key, Store.Settings calldata settings) private pure {
+    function _check(PoolKey calldata key, Store.Settings calldata settings) private view {
         if (key.currency0.isAddressZero()) revert IMandate.NativeNotSupported();
         // a changing-fee pool must bring a valid curve; a fixed-fee pool must bring none
         if (LPFeeLibrary.isDynamicFee(key.fee)) {
@@ -108,6 +109,7 @@ library Opening {
         if (settings.maxAge == 0 || settings.maxAge > Price.MAX_PRICE_AGE) revert IMandate.BadMaxAge();
         if (settings.capacity <= PoolMath.LOCKED_SHARES) revert IMandate.BadCapacity();
         Compass.validate(_bounds(settings), key.tickSpacing);
+        Receipts.check(settings);
     }
 
     function _bounds(Store.Settings calldata settings) private pure returns (Compass.Bounds memory) {

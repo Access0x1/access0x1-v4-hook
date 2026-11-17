@@ -260,12 +260,14 @@ contract Mandate is BaseHook, IMandate {
     }
 
     /// @dev Fills the limit orders the swap crossed. Never refuses a swap; nothing is charged after it.
-    function _afterSwap(address, PoolKey calldata key, SwapParams calldata, BalanceDelta, bytes calldata)
-        internal
-        override
-        returns (bytes4, int128)
-    {
-        Swapping.afterSwap(poolManager, key);
+    function _afterSwap(
+        address sender,
+        PoolKey calldata key,
+        SwapParams calldata,
+        BalanceDelta delta,
+        bytes calldata hookData
+    ) internal override returns (bytes4, int128) {
+        Swapping.afterSwap(poolManager, key, sender, delta, hookData);
         return (IHooks.afterSwap.selector, 0);
     }
 }
