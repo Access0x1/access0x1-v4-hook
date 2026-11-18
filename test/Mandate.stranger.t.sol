@@ -318,6 +318,23 @@ contract MandateStrangerTest is Fixture {
 
     // ---- the helpers around the hook ----
 
+    /// The stock door's one-sided join spends only the caller's own tokens, and only the PoolManager may call it back:
+    /// a stranger cannot make it swap, pay or join with anyone else's money.
+    function test_stranger_cannotMakeTheStockDoorMoveAnyoneElsesMoney() public {
+        StockDoor door = new StockDoor(hook);
+        vm.prank(alice);
+        token0.approve(address(door), type(uint256).max); // alice trusts the door; that gives a stranger nothing
+        Snap memory before = _snap();
+        vm.startPrank(stranger);
+        vm.expectRevert(StockDoor.NotManager.selector);
+        door.unlockCallback(abi.encode(key, true, uint256(1e17)));
+        vm.expectRevert(); // the stranger never approved the door: nothing of anyone's can be pulled
+        door.joinOne(key, true, 1e17, 1, block.timestamp);
+        vm.stopPrank();
+        _same(before, _snap());
+        assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);
+    }
+
     function test_stranger_cannotChangeTheRegistry() public {
         StrategyRegistry registry = new StrategyRegistry(address(this), new address[](0));
         registry.propose(curator, true);

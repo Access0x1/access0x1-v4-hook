@@ -565,5 +565,29 @@ mutate audit-a6-sender-not-signed src/libraries/Curation.sol \
 mutate audit-a7-tokens-leave-before-the-book src/libraries/Money.sol \
   $'        (out0, out1) = _pay(manager, c, id, book, supply);\n' $'        (out0, out1) = _pay(manager, c, id, book, supply);\n        if (!c.held && out0 != 0) manager.take(c.key.currency0, c.to, out0);\n        if (!c.held && out1 != 0) manager.take(c.key.currency1, c.to, out1);\n        c.held = true;\n' "test/Mandate.native.t.sol"
 
+# ---- plan 02 F3: the one-sided join (StockDoor.joinOne) ----
+mutate onesided-no-settle-before-pricing src/helpers/StockDoor.sol \
+  $'        hook.settle(key);\n' $'' "test/StockDoor.one.t.sol"
+mutate onesided-split-ignores-its-own-move src/helpers/StockDoor.sol \
+  $'(uint256 t0, uint256 t1) = Range.amountsAt(next, m.lower' $'(uint256 t0, uint256 t1) = Range.amountsAt(m.sqrtP, m.lower' "test/StockDoor.one.t.sol"
+mutate onesided-split-ignores-the-fee src/helpers/StockDoor.sol \
+  $'uint256 afterFee = swapIn - FullMath.mulDivRoundingUp(swapIn, m.lpFee, 1e6);' $'uint256 afterFee = swapIn;' "test/StockDoor.one.t.sol"
+mutate onesided-no-rounding-pad src/helpers/StockDoor.sol \
+  $'return held > pad ? held - pad : 0;' $'return held;' "test/StockDoor.one.t.sol"
+mutate onesided-min-shares-ignored src/helpers/StockDoor.sol \
+  $'if (shares == 0 || shares < minShares) revert TooFewShares();' $'if (shares == 0) revert TooFewShares();' "test/StockDoor.one.t.sol"
+mutate onesided-native-let-in src/helpers/StockDoor.sol \
+  $'if (key.currency0.isAddressZero()) revert NotForNative();' $'' "test/StockDoor.one.t.sol"
+mutate onesided-empty-pool-let-in src/helpers/StockDoor.sol \
+  $'if (hook.totalSupply(shareId) == 0) revert Empty();' $'' "test/StockDoor.one.t.sol"
+mutate onesided-shares-to-the-door src/helpers/StockDoor.sol \
+  $'hook.join(key, shares, held0, held1, msg.sender, deadline);' $'hook.join(key, shares, held0, held1, address(this), deadline);' "test/StockDoor.one.t.sol"
+mutate onesided-keeps-the-rest src/helpers/StockDoor.sol \
+  $'        _back(token0, back0);\n        _back(token1, back1);\n    }\n\n    /// @notice The PoolManager' $'        _back(token0, 0);\n        _back(token1, back1);\n    }\n\n    /// @notice The PoolManager' "test/StockDoor.one.t.sol"
+mutate onesided-approval-left-open src/helpers/StockDoor.sol \
+  $'        token.forceApprove(address(hook), 0);\n        if (amount != 0) token.safeTransfer' $'        if (amount != 0) token.safeTransfer' "test/StockDoor.one.t.sol"
+mutate onesided-callback-from-anyone src/helpers/StockDoor.sol \
+  $'if (msg.sender != address(manager)) revert NotManager();' $'' "test/StockDoor.one.t.sol"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

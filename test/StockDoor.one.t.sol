@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.38;
+
+import {Fixture} from "./utils/Fixture.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {IMandate} from "../src/interfaces/IMandate.sol";
+import {StockDoor} from "../src/helpers/StockDoor.sol";
+
+/// The one-sided join (plan 02 section F3), from the outside: a holder of ONE token gets shares for it, the rest
+/// comes back small, nothing stays in the door, and the two guards (minShares, and the hook's own price rule) hold.
+contract StockDoorOneSidedTest is Fixture {
+    StockDoor door;
+    address swapper = makeAddr("swapper");
+
+    function setUp() public override {
+        super.setUp();
+        _open();
+        door = new StockDoor(hook);
+        _fund(alice);
+        _join(alice, 1e20); // the range holds about 5.8e18 of each token
+        _fundSwapper(swapper);
+        token0.mint(bob, 1e30);
+        token1.mint(bob, 1e30);
+        vm.startPrank(bob);
+        token0.approve(address(door), type(uint256).max);
+        token1.approve(address(door), type(uint256).max);
+        vm.stopPrank();
+    }
+
+    function _swapTo(int24 tick) internal {
+        (, int24 spot) = _poolPrice();
+        if (spot == tick) return;
+        bool zeroForOne = tick < spot;
+        vm.prank(swapper);
+        router.swap(
+            key,
+            SwapParams({
+                zeroForOne: zeroForOne, amountSpecified: -int256(1e30), sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(tick)
+            }),
+            _plain(),
+            ""
+        );
+    }
+
+    struct Seen {
+        uint256 in0;
+        uint256 in1;
+        uint256 shares;
+        uint256 back0;
+        uint256 back1;
+    }
+
+    /// Pays `amount` of one token through the door and checks every promise that holds for any such join.
+    function _one(bool payIn0, uint256 amount) internal returns (Seen memory s) {
+        uint256 b0 = token0.balanceOf(bob);
+        uint256 b1 = token1.balanceOf(bob);
+        uint256 sharesBefore = _shares(bob);
+        vm.prank(bob);
+        (s.shares, s.back0, s.back1) = door.joinOne(key, payIn0, amount, 1, block.timestamp);
+        assertGt(s.shares, 0);
+        assertEq(_shares(bob) - sharesBefore, s.shares); // the shares are the caller's
+        // only the one token was paid; the other only ever came back
+        if (payIn0) {
+            assertEq(b0 - token0.balanceOf(bob), amount - s.back0);
+            assertEq(token1.balanceOf(bob) - b1, s.back1);
+        } else {
+            assertEq(b1 - token1.balanceOf(bob), amount - s.back1);
+            assertEq(token0.balanceOf(bob) - b0, s.back0);
+        }
+        // the door keeps nothing: no tokens, no shares, no approvals left to the hook
+        assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);
+        assertEq(_shares(address(door)), 0);
+        assertEq(token0.allowance(address(door), address(hook)) + token1.allowance(address(door), address(hook)), 0);
+    }
+
+    function test_joinOne_withToken0Only_givesShares_andTheRestBackSmall() public {
+        uint256 amount = 1e17;
+        Seen memory s = _one(true, amount);
+        // what came back is small: the split counts the swap's own move of the price and the pool's fee
+        // (measured 2026-11-17: 2,454,275,391,130 + 50,743,293,764 on 1e17, about 0.0025%)
+        assertLe(s.back0 + s.back1, amount / 10_000);
+        // and the shares are worth the deposit less the swap's cost: leave at once and count
+        (uint256 out0, uint256 out1) = _exit(bob, s.shares);
+        assertGe(out0 + out1 + s.back0 + s.back1, amount * 99 / 100);
+        assertLe(out0 + out1 + s.back0 + s.back1, amount); // never more than was paid
+    }
+
+    function test_joinOne_withToken1Only_givesShares_andTheRestBackSmall() public {
+        uint256 amount = 1e17;
+        Seen memory s = _one(false, amount);
+        assertLe(s.back0 + s.back1, amount / 10_000);
+        (uint256 out0, uint256 out1) = _exit(bob, s.shares);
+        assertGe(out0 + out1 + s.back0 + s.back1, amount * 99 / 100);
+        assertLe(out0 + out1 + s.back0 + s.back1, amount);
+    }
+
+    function test_joinOne_refusesFewerSharesThanNamed_andAfterTheDeadline() public {
+        vm.startPrank(bob);
+        vm.expectRevert(StockDoor.TooFewShares.selector);
+        door.joinOne(key, true, 1e17, 1e30, block.timestamp);
+        vm.expectRevert(IMandate.Expired.selector);
+        door.joinOne(key, true, 1e17, 1, block.timestamp - 1);
+        vm.stopPrank();
+    }
+
+    /// A sandwich: the price is pushed past offsetMax just before. The hook's own rule refuses the join (F2 A3).
+    function test_joinOne_afterThePoolsPriceWasPushed_isRefused() public {
+        _swapTo(300); // Chainlink says tick 0; offsetMax is 120
+        vm.prank(bob);
+        vm.expectRevert(IMandate.PoolPriceOff.selector);
+        door.joinOne(key, true, 1e17, 1, block.timestamp);
+    }
+
+    /// A join so large that its own swap pushes the price past offsetMax is refused too: the rule working.
+    function test_joinOne_largeEnoughToPushThePriceItself_isRefused() public {
+        vm.prank(bob);
+        vm.expectRevert(IMandate.PoolPriceOff.selector);
+        door.joinOne(key, true, 1e19, 1, block.timestamp);
+    }
+
+    function test_joinOne_refusesAnEmptyPool_andNativeETH() public {
+        PoolKey memory other = _keyWith(500, 10);
+        _openPool(other, _settings(), 1200);
+        vm.prank(bob);
+        vm.expectRevert(StockDoor.Empty.selector);
+        door.joinOne(other, true, 1e17, 1, block.timestamp);
+
+        PoolKey memory native =
+            PoolKey(Currency.wrap(address(0)), Currency.wrap(address(token1)), FEE, SPACING, IHooks(address(hook)));
+        vm.prank(bob);
+        vm.expectRevert(StockDoor.NotForNative.selector);
+        door.joinOne(native, true, 1e17, 1, block.timestamp);
+    }
+
+    /// Only the PoolManager may call the door back: a stranger cannot make it swap or pay.
+    function test_unlockCallback_fromAStranger_isRefused() public {
+        vm.prank(stranger);
+        vm.expectRevert(StockDoor.NotManager.selector);
+        door.unlockCallback(abi.encode(key, true, uint256(1e17)));
+    }
+
+    function test_joinOne_withAStalePrice_isRefused() public {
+        vm.warp(block.timestamp + 3601);
+        vm.prank(bob);
+        vm.expectRevert(IMandate.NoPrice.selector);
+        door.joinOne(key, true, 1e17, 1, block.timestamp);
+    }
+
+    /// Any amount, either token, the pool's price anywhere inside offsetMax: shares out, the rest small, the door empty,
+    /// and never more value back than was paid.
+    function testFuzz_joinOne_anyAmountAnySideAnyNearPrice(uint256 amount, bool payIn0, int24 tick) public {
+        amount = bound(amount, 1e6, 1e17);
+        tick = int24(bound(tick, -60, 60));
+        _swapTo(tick);
+        Seen memory s = _one(payIn0, amount);
+        assertLe(s.back0 + s.back1, amount / 500 + 100);
+        (uint256 out0, uint256 out1) = _exit(bob, s.shares);
+        assertLe(out0 + out1 + s.back0 + s.back1, amount + amount / 100); // a price near one, so tokens count about even
+    }
+}
