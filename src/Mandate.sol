@@ -109,22 +109,31 @@ contract Mandate is BaseHook, IMandate {
         return Money.exit(poolManager, key, shares, min0, min1, to, deadline);
     }
 
-    /// @notice SWITCH: leave one pool and join another of the same pair in one call. What the new pool does
-    ///         not take comes back to the caller.
-    function switchPool(PoolKey calldata from, PoolKey calldata to, uint256 sharesOut, uint256 sharesIn, uint256 deadline)
-        external
-        guarded
-        returns (uint256 back0, uint256 back1)
-    {
-        return Money.switchPool(poolManager, from, to, sharesOut, sharesIn, deadline);
+    /// @notice SWITCH: leave one pool and join another of the same pair in one call. The exit must give at least
+    ///         `min0` and `min1`; what the new pool does not take comes back to the caller.
+    function switchPool(
+        PoolKey calldata from,
+        PoolKey calldata to,
+        uint256 sharesOut,
+        uint256 sharesIn,
+        uint256 min0,
+        uint256 min1,
+        uint256 deadline
+    ) external guarded returns (uint256 back0, uint256 back1) {
+        return Money.switchPool(poolManager, from, to, sharesOut, sharesIn, min0, min1, deadline);
     }
 
-    /// @notice STEER by a signed range: anyone may send a range the curator signed (EIP-712, used once).
-    function steer(PoolKey calldata key, int24 lower, int24 upper, uint256 deadline, bytes calldata signature)
-        external
-        guarded
-    {
-        Curation.steer(poolManager, key, lower, upper, deadline, signature);
+    /// @notice STEER by a signed range (EIP-712, used once): sent by the `sender` the curator signed in, or by
+    ///         anyone when the curator signed address zero.
+    function steer(
+        PoolKey calldata key,
+        int24 lower,
+        int24 upper,
+        address sender,
+        uint256 deadline,
+        bytes calldata signature
+    ) external guarded {
+        Curation.steer(poolManager, key, lower, upper, sender, deadline, signature);
     }
 
     /// @notice ADMIT (M8): records an account a LIST pool's Merkle root proves; anyone may send the proof.

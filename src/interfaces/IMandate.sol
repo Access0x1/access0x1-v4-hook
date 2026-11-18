@@ -110,6 +110,8 @@ interface IMandate {
     error AlreadyMoved();
     /// @notice The signature is not the curator's over this pool, range, nonce and deadline.
     error BadSignature();
+    /// @notice A signed range names another sender (F2 A6).
+    error NotSender();
 
     // ---- limit orders ----
     event OrderPlaced(PoolId indexed id, address indexed owner, int24 tick, bool zeroForOne, uint256 epoch, uint128 liquidity);

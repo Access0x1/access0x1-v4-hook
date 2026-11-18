@@ -5,7 +5,7 @@
 // "Sign in my wallet" is pressed. A signature sends nothing: it becomes a move only when someone sends it on the Curators page.
 
 import { useState } from "react";
-import { getAddress, type Hex } from "viem";
+import { getAddress, isAddress, zeroAddress, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { NotDeployed, PageFrame } from "../components/frame";
 import { mandate, type MandateRecord } from "../deployment";
@@ -24,14 +24,16 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [lower, setLower] = useState(view?.sample ? "-540" : "");
   const [upper, setUpper] = useState(view?.sample ? "660" : "");
   const [minutes, setMinutes] = useState("30");
+  const [sender, setSender] = useState("");
   const [signature, setSignature] = useState<Hex | null>(null);
   const live = status !== "sample";
 
   const hook = rec.hook ?? getAddress(SAMPLE_HOOK);
-  const valid = /^-?\d+$/.test(lower) && /^-?\d+$/.test(upper) && /^\d+$/.test(minutes);
+  const named = sender.trim();
+  const valid = /^-?\d+$/.test(lower) && /^-?\d+$/.test(upper) && /^\d+$/.test(minutes) && (named === "" || isAddress(named));
   const message: RangeMessage | null =
     view && valid
-      ? { pool: view.poolId, lower: Number(lower), upper: Number(upper), nonce: view.book.value.nonce, deadline: view.now.value + BigInt(minutes) * 60n }
+      ? { pool: view.poolId, lower: Number(lower), upper: Number(upper), sender: named === "" ? zeroAddress : getAddress(named), nonce: view.book.value.nonce, deadline: view.now.value + BigInt(minutes) * 60n }
       : null;
   const fits = view && message && view.refTick !== null ? inside(view.settings.value, message.lower, message.upper, view.refTick, view.key.tickSpacing) : false;
   const isCurator = account !== null && view !== null && getAddress(view.settings.value.curator) === account;
@@ -59,6 +61,10 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
         <label className="field">
           Upper tick
           <input value={upper} onChange={(e) => setUpper(e.target.value)} />
+        </label>
+        <label className="field">
+          Who may send it (blank: anyone; an address: only that one, so nobody can copy it from the mempool and send it first)
+          <input value={sender} onChange={(e) => setSender(e.target.value)} placeholder="0x… or blank" />
         </label>
         <label className="field">
           Good for (minutes from the block read)
@@ -99,7 +105,7 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
         </button>
         {signature && (
           <p role="status">
-            Signature: <code>{signature}</code>. Take it, with the range and the deadline {message?.deadline.toString()}, to the <a href="/curators/">Curators page</a> to send it.
+            Signature: <code>{signature}</code>. Take it, with the range, the sender {message?.sender} and the deadline {message?.deadline.toString()}, to the <a href="/curators/">Curators page</a> to send it.
           </p>
         )}
         {(problem || connectProblem) && (

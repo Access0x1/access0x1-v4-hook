@@ -177,8 +177,9 @@ contract MandateShareTest is Fixture {
         _fundSwapper(swapper);
         vm.deal(swapper, 1e30);
         for (uint256 i; i < 3; ++i) {
+            // small enough that the pool stays within offsetMax of Chainlink, so the JOIN below is allowed (02 F2 A3)
             vm.prank(swapper);
-            router.swap{value: 1e17}(k, _params(true, 1e17), _plain(), "");
+            router.swap{value: 1e15}(k, _params(true, 1e15), _plain(), "");
             vm.prank(swapper);
             router.swap(k, _params(false, 1e5), _plain(), "");
         }

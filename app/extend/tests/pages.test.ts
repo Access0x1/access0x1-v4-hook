@@ -60,13 +60,19 @@ describe("the curators page", () => {
   it("a signed range is checked against the bounds, the deadline and the price before it can be sent", () => {
     const ctx = { ...SAMPLE_SETTINGS, refTick: 120, spacing: 60, now: 1000n };
     const sig = "0x" + "ab".repeat(65);
-    expect(checkSteer("-540", "660", "2000", sig, ctx)).toMatchObject({ ok: true, lower: -540, upper: 660 });
-    expect(checkSteer("-540", "660", "999", sig, ctx)).toMatchObject({ ok: false });
-    expect(checkSteer("-6000", "6000", "2000", sig, ctx)).toMatchObject({ ok: false }); // wider than widthMax
-    expect(checkSteer("-530", "670", "2000", sig, ctx)).toMatchObject({ ok: false }); // off the grid
-    expect(checkSteer("600", "1800", "2000", sig, ctx)).toMatchObject({ ok: false }); // centre 1200 ticks from Chainlink
-    expect(checkSteer("-540", "660", "2000", sig, { ...ctx, refTick: null })).toMatchObject({ ok: false });
-    expect(checkSteer("-540", "660", "2000", "nope", ctx)).toMatchObject({ ok: false });
+    expect(checkSteer("-540", "660", "2000", "", sig, ctx)).toMatchObject({ ok: true, lower: -540, upper: 660 });
+    expect(checkSteer("-540", "660", "999", "", sig, ctx)).toMatchObject({ ok: false });
+    expect(checkSteer("-6000", "6000", "2000", "", sig, ctx)).toMatchObject({ ok: false }); // wider than widthMax
+    expect(checkSteer("-530", "670", "2000", "", sig, ctx)).toMatchObject({ ok: false }); // off the grid
+    expect(checkSteer("600", "1800", "2000", "", sig, ctx)).toMatchObject({ ok: false }); // centre 1200 ticks from Chainlink
+    expect(checkSteer("-540", "660", "2000", "", sig, { ...ctx, refTick: null })).toMatchObject({ ok: false });
+    expect(checkSteer("-540", "660", "2000", "", "nope", ctx)).toMatchObject({ ok: false });
+    // a range signed for one sender (02 F2 A6): carried into the call, refused from any other wallet, refused if not an address
+    const bob = "0x00000000000000000000000000000000000000B0";
+    expect(checkSteer("-540", "660", "2000", bob, sig, { ...ctx, account: bob })).toMatchObject({ ok: true, sender: bob });
+    expect(checkSteer("-540", "660", "2000", bob, sig, { ...ctx, account: "0x00000000000000000000000000000000000000C0" })).toMatchObject({ ok: false });
+    expect(checkSteer("-540", "660", "2000", "bob", sig, ctx)).toMatchObject({ ok: false });
+    expect(checkSteer("-540", "660", "2000", "", sig, ctx)).toMatchObject({ ok: true, sender: "0x0000000000000000000000000000000000000000" });
   });
 });
 

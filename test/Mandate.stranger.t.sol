@@ -114,7 +114,7 @@ contract MandateStrangerTest is Fixture {
         vm.expectRevert(IMandate.InsufficientBalance.selector);
         hook.exit(key, 1e17, 0, 0, stranger, block.timestamp);
         vm.expectRevert(IMandate.InsufficientBalance.selector);
-        hook.switchPool(key, other, 1e17, 1e16, block.timestamp);
+        hook.switchPool(key, other, 1e17, 1e16, 0, 0, block.timestamp);
         vm.stopPrank();
         _same(before, _snap());
     }
@@ -214,7 +214,8 @@ contract MandateStrangerTest is Fixture {
         bytes32 domain = keccak256(
             abi.encode(Intents.DOMAIN_TYPEHASH, keccak256("Mandate"), keccak256("1"), block.chainid, address(hook))
         );
-        bytes32 range = keccak256(abi.encode(Intents.RANGE_TYPEHASH, PoolId.unwrap(id), lower, upper, 0, deadline));
+        bytes32 range =
+            keccak256(abi.encode(Intents.RANGE_TYPEHASH, PoolId.unwrap(id), lower, upper, address(0), 0, deadline));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, range)));
         return abi.encodePacked(r, s, v);
     }
@@ -224,7 +225,7 @@ contract MandateStrangerTest is Fixture {
         bytes memory sig = _rangeSig(strangerKey, -720, 600, deadline);
         vm.prank(stranger);
         vm.expectRevert(IMandate.BadSignature.selector);
-        hook.steer(key, -720, 600, deadline, sig);
+        hook.steer(key, -720, 600, address(0), deadline, sig);
     }
 
     function _order(address owner, uint256 shares) internal view returns (Standing.Order memory) {
@@ -332,17 +333,6 @@ contract MandateStrangerTest is Fixture {
         vm.stopPrank();
         assertFalse(registry.listed(stranger));
         assertFalse(registry.listed(curator));
-    }
-
-    function test_stranger_cannotLeaveThroughTheDoorWithSharesSomeoneLetTheDoorMove() public {
-        StockDoor door = new StockDoor(hook);
-        uint256 held = _shares(alice);
-        vm.prank(alice);
-        hook.setOperator(address(door), true); // alice lets the door move her shares
-        vm.prank(stranger);
-        vm.expectRevert(IMandate.InsufficientAllowance.selector);
-        door.exit(key, 1e17, 0, 0, block.timestamp); // the door moves the CALLER's shares, never alice's
-        assertEq(_shares(alice), held);
     }
 
     function test_stranger_cannotWriteAPrice_norAddACoin() public {

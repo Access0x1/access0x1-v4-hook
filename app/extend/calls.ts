@@ -61,8 +61,8 @@ export function buildJoin(rec: MandateRecord, key: PoolKey, a: { shares: bigint;
   return { name: "join", to: hookOf(rec), value: 0n, ...withSuffix(data, code), words: entry("join").words };
 }
 
-export function buildSteer(rec: MandateRecord, key: PoolKey, a: { lower: number; upper: number; deadline: bigint; signature: Hex }, code = builderCode()): Built {
-  const data = encodeFunctionData({ abi: MANDATE_ABI, functionName: "steer", args: [keyTuple(key), a.lower, a.upper, a.deadline, a.signature] });
+export function buildSteer(rec: MandateRecord, key: PoolKey, a: { lower: number; upper: number; sender: Address; deadline: bigint; signature: Hex }, code = builderCode()): Built {
+  const data = encodeFunctionData({ abi: MANDATE_ABI, functionName: "steer", args: [keyTuple(key), a.lower, a.upper, a.sender, a.deadline, a.signature] });
   return { name: "steer", to: hookOf(rec), value: 0n, ...withSuffix(data, code), words: entry("steer").words };
 }
 

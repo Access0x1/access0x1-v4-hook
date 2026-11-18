@@ -17,16 +17,16 @@
       "target": "hook",
       "page": "money",
       "needsPrice": true,
-      "words": "JOIN: pay at most the two amounts shown for the shares asked; the hook takes what the shares cost."
+      "words": "JOIN: pay at most the two amounts shown for the shares asked; the hook takes what the shares cost. Refused while the pool's price is further from Chainlink's than the pool allows."
     },
     {
       "name": "steer",
-      "signature": "steer((address,address,uint24,int24,address),int24,int24,uint256,bytes)",
-      "selector": "0x877cd465",
+      "signature": "steer((address,address,uint24,int24,address),int24,int24,address,uint256,bytes)",
+      "selector": "0xaf30f6ae",
       "target": "hook",
       "page": "curators",
       "needsPrice": true,
-      "words": "STEER: send a range the curator signed. Anyone may send it; it is used once."
+      "words": "STEER: send a range the curator signed. Anyone may send it, or only the sender it names; it is used once."
     },
     {
       "name": "approve",

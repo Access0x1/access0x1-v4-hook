@@ -129,7 +129,7 @@ contract MandateRegistryTest is Fixture {
         uint256 had = _shares(alice);
         _exit(alice, 1e17); // LEAVE
         vm.prank(alice);
-        hook.switchPool(key, other, 2e17, 1e17, block.timestamp); // SWITCH out
+        hook.switchPool(key, other, 2e17, 1e17, 0, 0, block.timestamp); // SWITCH out
         assertEq(_shares(alice), had - 3e17);
         vm.prank(app);
         (uint256 c0, uint256 c1) = hook.claimShare(key); // CLAIM SHARE

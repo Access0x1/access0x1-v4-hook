@@ -33,6 +33,7 @@ library Curation {
         PoolKey key;
         int24 lower;
         int24 upper;
+        address sender;
         uint256 deadline;
         bytes signature;
     }
@@ -48,10 +49,13 @@ library Curation {
         PoolKey calldata key,
         int24 lower,
         int24 upper,
+        address sender,
         uint256 deadline,
         bytes calldata signature
     ) external {
-        manager.unlock(abi.encode(STEER, abi.encode(Signed(key, lower, upper, deadline, signature))));
+        // F2 A6: a range signed for one sender (a relay the curator trusts) cannot be sent, and sandwiched, by anyone else
+        if (sender != address(0) && sender != msg.sender) revert IMandate.NotSender();
+        manager.unlock(abi.encode(STEER, abi.encode(Signed(key, lower, upper, sender, deadline, signature))));
     }
 
     /// @notice The unlock callback of `settleUp` and `steer`.
@@ -132,7 +136,7 @@ library Curation {
         if (set.curator == address(0)) revert IMandate.UnknownPool();
         if (block.timestamp > c.deadline) revert IMandate.Expired();
         if (book.movedBlock == block.number) revert IMandate.AlreadyMoved();
-        bytes32 digest = Intents.digest(address(this), id, c.lower, c.upper, book.nonce, c.deadline);
+        bytes32 digest = Intents.digest(address(this), id, c.lower, c.upper, c.sender, book.nonce, c.deadline);
         if (!SignatureChecker.isValidSignatureNow(set.curator, digest, c.signature)) revert IMandate.BadSignature();
         book.nonce += 1; // a signed range is used once
         (uint160 sqrtRefX96, int24 refTick) = _reference(manager, c.key, id, set);

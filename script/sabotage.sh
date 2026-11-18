@@ -2,6 +2,7 @@
 # Breaks each key rule once, on purpose, and requires a red test for each.
 # A mutation that the tests do not catch ("SURVIVED") or that does not apply makes this script exit 1.
 # Usage: script/sabotage.sh [filter]     (the filter is a substring of a mutation's name)
+#        ANCHORS_ONLY=1 script/sabotage.sh   checks only that every mutation still applies (no tests run)
 set -u
 cd "$(dirname "$0")/.."
 FILTER="${1:-}"
@@ -35,6 +36,7 @@ PY
     bad=$((bad + 1))
     return
   fi
+  if [ -n "${ANCHORS_ONLY:-}" ]; then restore; BACKUP=""; red=$((red + 1)); return; fi
   FOUNDRY_FUZZ_RUNS=256 FOUNDRY_INVARIANT_RUNS=32 forge test --match-path "$tests" > "$LOGS/$name.log" 2>&1
   local code=$?
   restore; BACKUP=""
@@ -138,12 +140,7 @@ mutate join-the-maximum-is-ignored src/libraries/Money.sol \
   "if (owed0 > c.limit0 || owed1 > c.limit1) revert IMandate.Slippage();" "" "test/Mandate.join.t.sol"
 mutate join-without-a-price src/libraries/Money.sol \
   "if (!live) revert IMandate.NoPrice();
-
-        Store.Book storage book = s.book[id];
-        Range.collect(manager, c.key, id, book);
-        // settle" "Store.Book storage book = s.book[id];
-        Range.collect(manager, c.key, id, book);
-        // settle" "test/Mandate.join.t.sol"
+        _near(" "_near(" "test/Mandate.join.t.sol"
 mutate join-capacity-is-ignored src/libraries/Money.sol \
   "if (s.totalSupply[shareId] > set.capacity) revert IMandate.OverCapacity();" "" "test/Mandate.join.t.sol"
 mutate join-a-free-share src/libraries/Money.sol \
@@ -545,6 +542,28 @@ mutate stranger-opens-as-curator src/libraries/Opening.sol \
   $'if (msg.sender != settings.curator) revert IMandate.NotCurator();' $'' "test/Mandate.stranger.t.sol"
 mutate stranger-unlocks src/Mandate.sol \
   $'function unlockCallback(bytes calldata data) external onlyPoolManager returns' $'function unlockCallback(bytes calldata data) external returns' "test/Mandate.stranger.t.sol"
+
+# ---- F2: the cold audit of 2026-11-17, each fix undone once ------------------------------------
+mutate audit-a1-rise-skips-the-entered-order src/libraries/Orders.sol \
+  $'int24 t = _floor(tickBefore, spacing);' $'int24 t = up ? _floor(tickBefore, spacing) + spacing : _floor(tickBefore, spacing);' "test/Mandate.audit.t.sol"
+mutate audit-a1-fall-skips-the-entered-order src/libraries/Orders.sol \
+  $'int24 t = _floor(tickBefore, spacing);' $'int24 t = up ? _floor(tickBefore, spacing) : _floor(tickBefore, spacing) - spacing;' "test/Mandate.audit.t.sol"
+mutate audit-a2-a-new-owner-takes-old-fees src/libraries/Orders.sol \
+  $'_payFees(manager, c.key, bucket, c.owner); // an owner adding' $'// an owner adding' "test/Mandate.audit.t.sol"
+mutate audit-a2-fees-not-shared src/libraries/Orders.sol \
+  $'bucket.growth1 += FullMath.mulDiv(fees1, Q128, liquidity);' $'' "test/Mandate.audit.t.sol"
+mutate audit-a3-join-at-a-pushed-price src/libraries/Money.sol \
+  $'        _near(manager, id, set.offsetMax, sqrtRefX96);\n' $'' "test/Mandate.audit.t.sol"
+mutate audit-a3-switch-ignores-the-mins src/libraries/Money.sol \
+  $'Call(from, msg.sender, msg.sender, sharesOut, min0, min1, true)' $'Call(from, msg.sender, msg.sender, sharesOut, 0, 0, true)' "test/Mandate.audit.t.sol"
+mutate audit-a5-got-unbounded src/libraries/Waits.sol \
+  $'if (room > space) room = space;' $'' "test/Mandate.audit.t.sol"
+mutate audit-a6-any-sender src/libraries/Curation.sol \
+  $'if (sender != address(0) && sender != msg.sender) revert IMandate.NotSender();' $'' "test/Mandate.signed.t.sol"
+mutate audit-a6-sender-not-signed src/libraries/Curation.sol \
+  $'Intents.digest(address(this), id, c.lower, c.upper, c.sender, book.nonce, c.deadline)' $'Intents.digest(address(this), id, c.lower, c.upper, address(0), book.nonce, c.deadline)' "test/Mandate.signed.t.sol"
+mutate audit-a7-tokens-leave-before-the-book src/libraries/Money.sol \
+  $'        (out0, out1) = _pay(manager, c, id, book, supply);\n' $'        (out0, out1) = _pay(manager, c, id, book, supply);\n        if (!c.held && out0 != 0) manager.take(c.key.currency0, c.to, out0);\n        if (!c.held && out1 != 0) manager.take(c.key.currency1, c.to, out1);\n        c.held = true;\n' "test/Mandate.native.t.sol"
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

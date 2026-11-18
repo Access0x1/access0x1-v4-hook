@@ -6,7 +6,7 @@
 
 import { at } from "../components/site";
 import { useState } from "react";
-import { isHex, type Hex } from "viem";
+import { getAddress, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { buildSteer, builderCode, type Built } from "../calls";
 import { BuilderCodeNote, NotDeployed, PageFrame, Source } from "../components/frame";
@@ -17,17 +17,23 @@ import { useAccount, useRunner } from "../use-account";
 import { usePool } from "../use-pool";
 import { sendOurCall, walletOrError } from "../wallet";
 
-export type SteerCheck = { ok: true; lower: number; upper: number; deadline: bigint; signature: Hex } | { ok: false; problem: string };
+export type SteerCheck = { ok: true; lower: number; upper: number; sender: Address; deadline: bigint; signature: Hex } | { ok: false; problem: string };
 
 export function checkSteer(
   lower: string,
   upper: string,
   deadline: string,
+  sender: string,
   signature: string,
-  ctx: { widthMin: number; widthMax: number; offsetMax: number; refTick: number | null; spacing: number; now: bigint },
+  ctx: { widthMin: number; widthMax: number; offsetMax: number; refTick: number | null; spacing: number; now: bigint; account?: Address | null },
 ): SteerCheck {
   if (!/^-?\d+$/.test(lower.trim()) || !/^-?\d+$/.test(upper.trim())) return { ok: false, problem: "Lower and upper are whole ticks." };
   if (!/^\d+$/.test(deadline.trim())) return { ok: false, problem: "The deadline is a time in unix seconds." };
+  const who = sender.trim();
+  if (who !== "" && !isAddress(who)) return { ok: false, problem: "The sender is the address the range was signed for, or blank if it names nobody." };
+  const named = who === "" ? zeroAddress : getAddress(who);
+  if (named !== zeroAddress && ctx.account && named !== getAddress(ctx.account))
+    return { ok: false, problem: "This range was signed for another sender: the hook would refuse it from this wallet (NotSender)." };
   const sig = signature.trim();
   if (!isHex(sig) || sig.length < 4 || sig.length % 2 !== 0) return { ok: false, problem: "The signature is the 0x… text the Sign page gave." };
   const l = Number(lower.trim());
@@ -36,14 +42,14 @@ export function checkSteer(
   if (d < ctx.now) return { ok: false, problem: "That deadline has passed: the hook would refuse it (Expired)." };
   if (ctx.refTick === null) return { ok: false, problem: "There is no live price: the hook would refuse any range now." };
   if (!inside(ctx, l, u, ctx.refTick, ctx.spacing)) return { ok: false, problem: "That range is outside the pool's bounds around Chainlink's price: the hook would refuse it (OutOfBounds)." };
-  return { ok: true, lower: l, upper: u, deadline: d, signature: sig as Hex };
+  return { ok: true, lower: l, upper: u, sender: named, deadline: d, signature: sig as Hex };
 }
 
 export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
   const { view, status, problem: readProblem } = usePool(rec, 0);
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, run } = useRunner();
-  const [form, setForm] = useState({ lower: "", upper: "", deadline: "", signature: "" });
+  const [form, setForm] = useState({ lower: "", upper: "", deadline: "", sender: "", signature: "" });
   const [sent, setSent] = useState<{ hash: Hex; call: Built } | null>(null);
   const code = builderCode();
   const live = status !== "sample";
@@ -52,12 +58,12 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
   const b = view && view.refTick !== null && s ? bounds(s, view.refTick) : null;
   const check =
     view && s
-      ? checkSteer(form.lower, form.upper, form.deadline, form.signature, { ...s, refTick: view.refTick, spacing: view.key.tickSpacing, now: view.now.value })
+      ? checkSteer(form.lower, form.upper, form.deadline, form.sender, form.signature, { ...s, refTick: view.refTick, spacing: view.key.tickSpacing, now: view.now.value, account })
       : ({ ok: false, problem: "Nothing read yet." } as const);
 
   const send = run(async () => {
     if (!account || !view || !check.ok) throw new Error("Connect a wallet and fill in a signed range that passes the check.");
-    const call = buildSteer(rec, view.key, { lower: check.lower, upper: check.upper, deadline: check.deadline, signature: check.signature }, code);
+    const call = buildSteer(rec, view.key, { lower: check.lower, upper: check.upper, sender: check.sender, deadline: check.deadline, signature: check.signature }, code);
     setSent({ hash: await sendOurCall(walletOrError(), rec, account, call), call });
   });
   const field = (name: keyof typeof form, label: string) => (
@@ -143,7 +149,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
             <h2>Steer by a signed range</h2>
             {view.sample && <SampleTag />}
             <p>
-              The curator signs a range on the <a href={at("/sign/")}>Sign page</a>. Anyone may send it; the hook checks the signature, the nonce, the deadline, one move per block,
+              The curator signs a range on the <a href={at("/sign/")}>Sign page</a>, for anyone to send or for one named sender; the hook checks the sender, the signature, the nonce, the deadline, one move per block,
               a live price and the bounds, and uses it once.
             </p>
             <p>{account ? <>Connected: <code>{account}</code></> : "No wallet connected."}</p>
@@ -153,11 +159,12 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
             {field("lower", "Lower tick")}
             {field("upper", "Upper tick")}
             {field("deadline", "Deadline (unix seconds)")}
+            {field("sender", "Sender the range was signed for (blank if it names nobody)")}
             {field("signature", "Signature (0x…)")}
             {live && !check.ok && <p className="hint">{check.problem}</p>}
             {check.ok && (
               <p>
-                Will send: <code>steer(key, {check.lower}, {check.upper}, {check.deadline.toString()}, signature)</code> to the hook.
+                Will send: <code>steer(key, {check.lower}, {check.upper}, {check.sender}, {check.deadline.toString()}, signature)</code> to the hook.
               </p>
             )}
             <BuilderCodeNote code={code} />

@@ -241,13 +241,13 @@ contract MandateGateTest is Fixture {
         _join(stranger, 1e18);
         vm.prank(stranger);
         vm.expectRevert(IMandate.NotAllowed.selector);
-        hook.switchPool(key, other, 5e17, 1e17, block.timestamp);
+        hook.switchPool(key, other, 5e17, 1e17, 0, 0, block.timestamp);
         // alice, admitted there, may switch in
         _fund(alice);
         _join(alice, 1e18);
         hook.admit(other, alice, forAlice);
         vm.prank(alice);
-        hook.switchPool(key, other, 5e17, 1e17, block.timestamp);
+        hook.switchPool(key, other, 5e17, 1e17, 0, 0, block.timestamp);
         assertGt(hook.balanceOf(alice, uint256(bytes32(abi.encode(other.toId())))), 0);
     }
 

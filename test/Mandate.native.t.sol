@@ -3,7 +3,8 @@ pragma solidity 0.8.38;
 
 import {Fixture} from "./utils/Fixture.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Store} from "../src/libraries/Store.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
@@ -31,6 +32,26 @@ interface IMandateLike {
         external
         payable
         returns (uint256, uint256);
+}
+
+/// Writes down the pool's whole book at the moment its ETH arrives (F2 A7).
+contract BookWatcher {
+    IBookLike immutable hook;
+    PoolId immutable id;
+    bytes public seen;
+
+    constructor(IBookLike hook_, PoolId id_) {
+        hook = hook_;
+        id = id_;
+    }
+
+    receive() external payable {
+        if (seen.length == 0) seen = abi.encode(hook.bookOf(id));
+    }
+}
+
+interface IBookLike {
+    function bookOf(PoolId id) external view returns (Store.Book memory);
 }
 
 /// Native ETH is address(0): a pool of ETH and token1. JOIN, PLACE and WAIT pay with the ETH the call sent and
@@ -142,6 +163,18 @@ contract MandateNativeTest is Fixture {
         (uint256 out0,) = hook.exit(key, 1e18 / 2, 0, 0, to, block.timestamp);
         assertGt(out0, 0);
         assertEq(to.balance, out0);
+    }
+
+    /// F2 A7: the exit changes every number of the book before any token leaves, so a receiver that is called
+    /// with the ETH sees the book exactly as it ends (it could swap on the pool there).
+    function test_exit_theBookIsFinalBeforeTheEthLeaves() public {
+        _joinEth(alice, 1e18, 1e30);
+        _swap(swapper, false, 1e15); // a swap, so the ratio has moved and the exit carries the marks
+        BookWatcher watcher = new BookWatcher(IBookLike(address(hook)), id);
+        vm.prank(alice);
+        hook.exit(key, 333333333333333333, 0, 0, address(watcher), block.timestamp);
+        assertGt(address(watcher).balance, 0);
+        assertEq(keccak256(watcher.seen()), keccak256(abi.encode(hook.bookOf(id))));
     }
 
     function test_aSwap_inEth_bothWays() public {

@@ -225,6 +225,14 @@ contract MandateExitTest is Fixture {
         shares = bound(shares, 1, 1e27);
         swapIn = bound(swapIn, 0, 2e16);
         if (swapIn != 0) _swap(swapper, direction, swapIn);
+        (, int24 spot) = _poolPrice();
+        if (spot > 120 || spot < -120) {
+            // pushed beyond offsetMax from Chainlink's tick 0: JOIN is refused (plan 02 F2 A3), so no round trip exists
+            vm.prank(bob);
+            vm.expectRevert(IMandate.PoolPriceOff.selector);
+            hook.join(key, shares, type(uint256).max, type(uint256).max, bob, block.timestamp);
+            return;
+        }
         (uint256 in0, uint256 in1) = _join(bob, shares);
         (uint256 out0, uint256 out1) = _exit(bob, shares);
         assertLe(out0, in0);

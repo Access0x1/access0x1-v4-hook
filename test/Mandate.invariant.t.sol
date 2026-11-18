@@ -276,6 +276,14 @@ contract MandateInvariantTest is Fixture {
             if (held == 0) continue;
             vm.prank(holders[i]);
             hook.exit(key, held, 0, 0, holders[i], block.timestamp);
+            uint256 left = hook.balanceOf(holders[i], shareId);
+            if (left != 0) {
+                // only the curator: SETTLE UP inside its exit vested fee shares to it after `held` was read
+                // (found by seed 0xdd11db1d…2c71 on 2026-11-17, on the code before and after the audit fixes)
+                assertEq(holders[i], curator);
+                vm.prank(holders[i]);
+                hook.exit(key, left, 0, 0, holders[i], block.timestamp);
+            }
             assertEq(hook.balanceOf(holders[i], shareId), 0);
         }
     }

@@ -2609,6 +2609,11 @@
     "internalType": "int24"
    },
    {
+    "name": "sender",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
     "name": "deadline",
     "type": "uint256",
     "internalType": "uint256"
@@ -2697,6 +2702,16 @@
    },
    {
     "name": "sharesIn",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "min0",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "min1",
     "type": "uint256",
     "internalType": "uint256"
    },
@@ -4123,6 +4138,11 @@
  {
   "type": "error",
   "name": "NotSamePair",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "NotSender",
   "inputs": []
  },
  {

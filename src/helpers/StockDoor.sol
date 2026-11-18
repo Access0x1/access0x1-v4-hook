@@ -2,21 +2,21 @@
 pragma solidity 0.8.38;
 
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Mandate} from "../Mandate.sol";
 
 /// @title StockDoor
-/// @notice One transaction in, one transaction out, for a holder of a stock token and a dollar token who wants
-///         to provide liquidity in a Mandate pool of that pair. A helper around the hook: no owner, no state,
-///         and it holds nothing between calls. The shares always belong to the user, never to this contract,
-///         so the user can also leave straight through the hook's `exit` without this contract.
-/// @dev It adds no power: JOIN and the exit are the hook's own. A JOIN needs a live Chainlink price, so while a
-///      stock's market is closed and its feed is stale the hook refuses it (`NoPrice`); leaving needs no price.
+/// @notice One transaction in, for a holder of a stock token and a dollar token who wants to provide liquidity in a
+///         Mandate pool of that pair. A helper around the hook: no owner, no state, and it holds nothing between
+///         calls. The shares always belong to the user, never to this contract, and the user leaves straight
+///         through the hook's own `exit`, which pays in kind to any address and needs no token approval.
+/// @dev It adds no power: JOIN is the hook's own. A JOIN needs a live Chainlink price, so while a stock's market is
+///      closed and its feed is stale the hook refuses it (`NoPrice`); leaving needs no price. It has no exit of its
+///      own (F2 A4): moving the user's shares to itself would count as shares leaving the owner and cancel every
+///      standing order the user signed.
 contract StockDoor {
-    using PoolIdLibrary for PoolKey;
     using SafeERC20 for IERC20;
 
     Mandate public immutable hook;
@@ -43,16 +43,6 @@ contract StockDoor {
         (paid0, paid1) = hook.join(key, shares, max0, max1, msg.sender, deadline);
         _back(token0, max0 - paid0);
         _back(token1, max1 - paid1);
-    }
-
-    /// @notice Leave with `shares`: the user's slice of the pool, in kind, straight to the user. Needs the user
-    ///         to have approved this contract for those shares on the hook. Works with a stale price.
-    function exit(PoolKey calldata key, uint256 shares, uint256 min0, uint256 min1, uint256 deadline)
-        external
-        returns (uint256 out0, uint256 out1)
-    {
-        hook.transferFrom(msg.sender, address(this), uint256(PoolId.unwrap(key.toId())), shares);
-        return hook.exit(key, shares, min0, min1, msg.sender, deadline);
     }
 
     function _pull(IERC20 token, uint256 amount) private {

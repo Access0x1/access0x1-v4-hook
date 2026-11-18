@@ -128,7 +128,7 @@ contract MandatePluginsTest is Fixture {
         vm.expectCall(address(r), abi.encodeCall(IMandatePlugin.onMandate, (id, 2, alice, alice, 5e17)));
         vm.expectCall(address(r), abi.encodeCall(IMandatePlugin.onMandate, (other.toId(), 1, alice, alice, 1e17 - LOCKED)));
         vm.prank(alice);
-        hook.switchPool(key, other, 5e17, 1e17, block.timestamp);
+        hook.switchPool(key, other, 5e17, 1e17, 0, 0, block.timestamp);
         assertEq(r.calls(), 3);
     }
 

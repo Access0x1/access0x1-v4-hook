@@ -101,6 +101,12 @@ library Store {
         uint256 amount0;
         uint256 amount1;
         mapping(address owner => uint128) sizes;
+        // F2 A2: the swap fees the bucket's shared position earned, per unit of liquidity (x 2^128, rounded down),
+        // and each owner's reading of it from when it last placed
+        uint256 growth0;
+        uint256 growth1;
+        mapping(address owner => uint256) kept0;
+        mapping(address owner => uint256) kept1;
     }
 
     /// @notice A waiting swap (Waits).

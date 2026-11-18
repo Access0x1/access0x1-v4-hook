@@ -159,6 +159,9 @@ library Waits {
     function _one(Store.Wait storage w, Terms memory terms, uint256 remaining, Sum memory sum) private returns (uint256 x) {
         // the most input this wait can absorb: what its parked token is worth, rounded down
         uint256 room = _convert(w.left, terms.sqrtRefX96, !terms.zeroForOne);
+        // F2 A5: never more than keeps the wait's `got` within uint128, so nothing below is cast without a bound
+        uint256 space = type(uint128).max - w.got;
+        if (room > space) room = space;
         if (room == 0) return 0;
         x = remaining < room ? remaining : room;
         uint256 gross = _convert(x, terms.sqrtRefX96, terms.zeroForOne); // rounded down: never more than w.left

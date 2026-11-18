@@ -6,6 +6,8 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 import {PoolMath} from "./PoolMath.sol";
@@ -98,8 +100,8 @@ library Money {
     }
 
     /// @notice SWITCH: leave pool `from` and join pool `to` (same pair) in one go. The caller names the shares
-    ///         to burn and the shares wanted; the exit must cover what the join costs, and the rest comes
-    ///         back to the caller. Nothing reaches the caller's wallet in between.
+    ///         to burn and the shares wanted; the exit must give at least `min0` and `min1` (F2 A3) and cover what
+    ///         the join costs, and the rest comes back to the caller. Nothing reaches the caller's wallet in between.
     /// @return back0 token0 that came back to the caller
     /// @return back1 token1 that came back to the caller
     function switchPool(
@@ -108,6 +110,8 @@ library Money {
         PoolKey calldata to,
         uint256 sharesOut,
         uint256 sharesIn,
+        uint256 min0,
+        uint256 min1,
         uint256 deadline
     ) external returns (uint256 back0, uint256 back1) {
         if (block.timestamp > deadline) revert IMandate.Expired();
@@ -116,7 +120,7 @@ library Money {
             abi.encode(
                 SWITCH,
                 abi.encode(
-                    Call(from, msg.sender, msg.sender, sharesOut, 0, 0, true),
+                    Call(from, msg.sender, msg.sender, sharesOut, min0, min1, true),
                     Call(to, msg.sender, msg.sender, sharesIn, type(uint256).max, type(uint256).max, true)
                 )
             ),
@@ -257,6 +261,7 @@ library Money {
         // new money needs a trusted price
         (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
         if (!live) revert IMandate.NoPrice();
+        _near(manager, id, set.offsetMax, sqrtRefX96);
 
         Store.Book storage book = s.book[id];
         Range.collect(manager, c.key, id, book);
@@ -275,6 +280,14 @@ library Money {
         if (s.totalSupply[shareId] > set.capacity) revert IMandate.OverCapacity();
         if (supply != 0) Curation.carry(manager, id, sqrtRefX96, before);
         emit IMandate.Joined(id, c.actor, c.to, c.shares, owed0, owed1);
+    }
+
+    /// @dev F2 A3: new money goes in only near Chainlink's price. A pool price pushed further than offsetMax (the
+    ///      test STEER uses) would sell the joiner's deposit at the pushed price.
+    function _near(IPoolManager manager, PoolId id, int24 offsetMax, uint160 sqrtRefX96) private view {
+        (, int24 spot,,) = StateLibrary.getSlot0(manager, id);
+        int256 gap = int256(spot) - TickMath.getTickAtSqrtPrice(sqrtRefX96);
+        if (gap > offsetMax || -gap > offsetMax) revert IMandate.PoolPriceOff();
     }
 
     /// @dev The first deposit: one share per unit of liquidity. A few shares are locked for ever, so the
@@ -347,9 +360,13 @@ library Money {
             try Curation.carry(manager, id, sqrtRefX96, before) {} catch {}
         }
         emit IMandate.Exited(id, c.actor, c.to, c.shares, out0, out1);
+        // F2 A7: tokens leave last, after every book change (a native-ETH payout calls the receiver)
+        if (c.held) return (out0, out1);
+        if (out0 != 0) manager.take(c.key.currency0, c.to, out0);
+        if (out1 != 0) manager.take(c.key.currency1, c.to, out1);
     }
 
-    /// @dev Pays the slice of the range and of idle, each rounded down, straight to the receiver.
+    /// @dev Frees the slice of the range and of idle, each rounded down, as the hook's credit; the exit pays it.
     function _pay(IPoolManager manager, Call memory c, PoolId id, Store.Book storage book, uint256 supply)
         private
         returns (uint256 out0, uint256 out1)
@@ -367,8 +384,5 @@ library Money {
         // the hold basket shrinks with the shares
         book.hold0 = FullMath.mulDiv(book.hold0, supply - c.shares, supply);
         book.hold1 = FullMath.mulDiv(book.hold1, supply - c.shares, supply);
-        if (c.held) return (out0, out1);
-        if (out0 != 0) manager.take(c.key.currency0, c.to, out0);
-        if (out1 != 0) manager.take(c.key.currency1, c.to, out1);
     }
 }

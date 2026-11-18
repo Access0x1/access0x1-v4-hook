@@ -1,10 +1,11 @@
 // THE ONE PLACE A SIGNATURE IS MADE: the curator's signed range (STEER), as EIP-712 typed data that mirrors src/libraries/Intents.sol:
 //
 //   domain   EIP712Domain(string name,string version,uint256 chainId,address verifyingContract) = ("Mandate", "1", chainId, hook)
-//   message  Range(bytes32 pool,int24 lower,int24 upper,uint256 nonce,uint256 deadline)
+//   message  Range(bytes32 pool,int24 lower,int24 upper,address sender,uint256 nonce,uint256 deadline)
 //   digest   keccak256("\x19\x01" || domainSeparator || hashStruct(message))
 //
-// The nonce is the pool's book.nonce at the time of signing; a signed range is used once. extend/tests/sign.test.ts reads both type strings
+// The nonce is the pool's book.nonce at the time of signing; a signed range is used once. `sender` is who may send it: the zero address
+// lets anyone send it, any other address only that one (plan 02 F2 A6: nobody can lift a signed range out of the mempool and send it first). extend/tests/sign.test.ts reads both type strings
 // from Intents.sol and checks that these types give the same type hashes and the same digest.
 
 import { hashTypedData, type Address, type Hex } from "viem";
@@ -15,12 +16,13 @@ export const RANGE_TYPES = {
     { name: "pool", type: "bytes32" },
     { name: "lower", type: "int24" },
     { name: "upper", type: "int24" },
+    { name: "sender", type: "address" },
     { name: "nonce", type: "uint256" },
     { name: "deadline", type: "uint256" },
   ],
 } as const;
 
-export type RangeMessage = { pool: Hex; lower: number; upper: number; nonce: bigint; deadline: bigint };
+export type RangeMessage = { pool: Hex; lower: number; upper: number; sender: Address; nonce: bigint; deadline: bigint };
 
 export function rangeTypedData(chainId: number, hook: Address, message: RangeMessage) {
   return {
@@ -49,7 +51,7 @@ export function typedDataJson(chainId: number, hook: Address, message: RangeMess
       },
       domain: t.domain,
       primaryType: t.primaryType,
-      message: { pool: message.pool, lower: message.lower, upper: message.upper, nonce: message.nonce.toString(), deadline: message.deadline.toString() },
+      message: { pool: message.pool, lower: message.lower, upper: message.upper, sender: message.sender, nonce: message.nonce.toString(), deadline: message.deadline.toString() },
     },
     null,
     2,

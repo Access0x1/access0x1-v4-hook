@@ -32,6 +32,8 @@ library Orders {
     /// @notice The most tick-spacings one swap's afterSwap walks. Orders further along stay where they are and
     ///         their owners can still cancel them (they then get the token the swap turned them into).
     uint256 internal constant MAX_STEPS = 32;
+    /// @notice The scale of a bucket's fee counter (F2 A2): fees per unit of liquidity, times 2^128.
+    uint256 internal constant Q128 = 1 << 128;
 
     struct Call {
         PoolKey key;
@@ -72,7 +74,10 @@ library Orders {
         if (c.tick % c.key.tickSpacing != 0 || !farSide || c.amount == 0) revert IMandate.BadOrder();
         uint256 epoch = s.orderEpoch[slot];
         Store.Bucket storage bucket = s.buckets[keccak256(abi.encode(slot, epoch))];
-        BalanceDelta owed = _modify(manager, c, slot, c.amount.toInt256());
+        (BalanceDelta owed, BalanceDelta fees) = _modify(manager, c, slot, c.amount.toInt256());
+        // F2 A2: the fees waiting in the shared position belong to the liquidity already in it, never to the caller
+        _accrue(manager, c.key, bucket, fees);
+        _payFees(manager, c.key, bucket, c.owner); // an owner adding to its own order is first paid what that earned
         Pay.pull(manager, c.key.currency0, c.owner, uint256(uint128(-owed.amount0())));
         Pay.pull(manager, c.key.currency1, c.owner, uint256(uint128(-owed.amount1())));
         bucket.liquidity += uint128(c.amount);
@@ -80,15 +85,18 @@ library Orders {
         emit IMandate.OrderPlaced(id, c.owner, c.tick, c.zeroForOne, epoch, uint128(c.amount));
     }
 
-    /// @dev Before it is filled: the owner takes their liquidity back out, whatever token it holds by now.
+    /// @dev Before it is filled: the owner takes their liquidity back out, whatever token it holds by now, and
+    ///      the fees their part of the bucket earned.
     function _cancel(IPoolManager manager, Call memory c, PoolId id, Store.Layout storage s, bytes32 slot) private {
         uint256 epoch = s.orderEpoch[slot];
         Store.Bucket storage bucket = s.buckets[keccak256(abi.encode(slot, epoch))];
         uint128 size = bucket.sizes[c.owner];
         if (size == 0) revert IMandate.NoOrder();
+        (BalanceDelta out, BalanceDelta fees) = _modify(manager, c, slot, -int256(uint256(size)));
+        _accrue(manager, c.key, bucket, fees); // shared by everyone in the bucket, the caller included
+        _payFees(manager, c.key, bucket, c.owner);
         bucket.sizes[c.owner] = 0;
         bucket.liquidity -= size;
-        BalanceDelta out = _modify(manager, c, slot, -int256(uint256(size)));
         _send(manager, c.key.currency0, c.owner, uint256(uint128(out.amount0())));
         _send(manager, c.key.currency1, c.owner, uint256(uint128(out.amount1())));
         emit IMandate.OrderCancelled(id, c.owner, c.tick, c.zeroForOne, epoch);
@@ -99,6 +107,7 @@ library Orders {
         Store.Bucket storage bucket = s.buckets[keccak256(abi.encode(slot, c.amount))];
         uint128 size = bucket.sizes[c.owner];
         if (size == 0 || !bucket.filled) revert IMandate.NoOrder();
+        _payFees(manager, c.key, bucket, c.owner);
         bucket.sizes[c.owner] = 0;
         uint256 out0 = FullMath.mulDiv(bucket.amount0, size, bucket.liquidity);
         uint256 out1 = FullMath.mulDiv(bucket.amount1, size, bucket.liquidity);
@@ -117,8 +126,9 @@ library Orders {
         if (tickAfter == tickBefore) return;
         bool up = tickAfter > tickBefore; // the price rose: orders selling token0 above the old price were bought
         int24 spacing = key.tickSpacing;
+        // F2 A1: start at the bucket holding the old price, both ways: a swap may finish crossing an order that
+        // an earlier swap only entered
         int24 t = _floor(tickBefore, spacing);
-        if (up) t += spacing;
         Store.Layout storage s = Store.store();
         for (uint256 i; i < MAX_STEPS; ++i) {
             // fully crossed: the whole spacing of the order lies behind the new price
@@ -136,9 +146,11 @@ library Orders {
         Store.Bucket storage bucket = s.buckets[keccak256(abi.encode(slot, epoch))];
         uint128 liquidity = bucket.liquidity;
         if (liquidity == 0) return;
-        (BalanceDelta out,) = manager.modifyLiquidity(
+        (BalanceDelta total, BalanceDelta fees) = manager.modifyLiquidity(
             key, ModifyLiquidityParams(tick, tick + key.tickSpacing, -int256(uint256(liquidity)), slot), ""
         );
+        _accrue(manager, key, bucket, fees);
+        BalanceDelta out = total - fees;
         bucket.amount0 = uint256(uint128(out.amount0()));
         bucket.amount1 = uint256(uint128(out.amount1()));
         bucket.filled = true;
@@ -149,10 +161,47 @@ library Orders {
     }
 
     /// @dev The order's own position: the salt is the order's slot, so it is never the providers' range (salt 0).
-    function _modify(IPoolManager manager, Call memory c, bytes32 slot, int256 delta) private returns (BalanceDelta total) {
-        (total,) = manager.modifyLiquidity(
+    /// @return principal what the liquidity change itself moved (the caller's)
+    /// @return fees what the whole shared position had earned, which v4 pays on any touch (the bucket's)
+    function _modify(IPoolManager manager, Call memory c, bytes32 slot, int256 delta)
+        private
+        returns (BalanceDelta principal, BalanceDelta fees)
+    {
+        BalanceDelta total;
+        (total, fees) = manager.modifyLiquidity(
             c.key, ModifyLiquidityParams(c.tick, c.tick + c.key.tickSpacing, delta, slot), ""
         );
+        principal = total - fees;
+    }
+
+    /// @dev Keeps the fees as the hook's claims and adds them to the bucket's counter, per unit of the liquidity
+    ///      that earned them (the bucket's liquidity before any change in this call), rounded down.
+    function _accrue(IPoolManager manager, PoolKey memory key, Store.Bucket storage bucket, BalanceDelta fees) private {
+        uint256 fees0 = uint256(uint128(fees.amount0()));
+        uint256 fees1 = uint256(uint128(fees.amount1()));
+        if (fees0 == 0 && fees1 == 0) return;
+        uint128 liquidity = bucket.liquidity;
+        if (fees0 != 0) {
+            manager.mint(address(this), key.currency0.toId(), fees0);
+            bucket.growth0 += FullMath.mulDiv(fees0, Q128, liquidity);
+        }
+        if (fees1 != 0) {
+            manager.mint(address(this), key.currency1.toId(), fees1);
+            bucket.growth1 += FullMath.mulDiv(fees1, Q128, liquidity);
+        }
+    }
+
+    /// @dev Pays `owner` the fees its size earned since it last placed, rounded down, and marks the counter read.
+    function _payFees(IPoolManager manager, PoolKey memory key, Store.Bucket storage bucket, address owner) private {
+        uint128 size = bucket.sizes[owner];
+        uint256 owed0 = FullMath.mulDiv(size, bucket.growth0 - bucket.kept0[owner], Q128);
+        uint256 owed1 = FullMath.mulDiv(size, bucket.growth1 - bucket.kept1[owner], Q128);
+        bucket.kept0[owner] = bucket.growth0;
+        bucket.kept1[owner] = bucket.growth1;
+        if (owed0 != 0) manager.burn(address(this), key.currency0.toId(), owed0);
+        if (owed1 != 0) manager.burn(address(this), key.currency1.toId(), owed1);
+        _send(manager, key.currency0, owner, owed0);
+        _send(manager, key.currency1, owner, owed1);
     }
 
     function _send(IPoolManager manager, Currency currency, address to, uint256 amount) private {
