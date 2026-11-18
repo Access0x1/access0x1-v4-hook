@@ -93,6 +93,6 @@ What is and is not verified: the layout was written from the ERC-8021 draft text
 
 `PoolOpened`, `Joined`, `Exited`, `Switched`, `FeesCollected`, `CuratorFee`, `Vested`, `Clawback`, `Moved`, `RecentreSkipped`, `OrderPlaced`, `OrderFilled`, `OrderTaken`, `OrderCancelled`, `Waiting`, `HookSwap`, `TakenBack`, `Admitted`, and the share ledger's `Transfer`, `Approval`, `OperatorSet`. All are declared in `src/interfaces/IMandate.sol`; use that interface's ABI to decode them.
 
-## Not built
+## Join with one token
 
-One-sided joins. See the README's built / not-built table.
+`StockDoor.joinOne(key, payIn0, amountIn, minShares, deadline)` returns `(shares, back0, back1)`. Approve the door for the one token. The door swaps the part the pool's mix needs through the pool, joins for the caller and sends the rest back in kind; the shares are the caller's. Name `minShares` from a quote you trust (for example a dry call of `joinOne` at the current block, less your tolerance). Refused: a stale price (`NoPrice`), a pool price further than offsetMax from Chainlink, before or after the door's own swap (`PoolPriceOff`), fewer shares than named (`TooFewShares`), an empty pool (`Empty`), a native-ETH pool (`NotForNative`), a token that keeps a fee on transfer (`ShortArrival`).
