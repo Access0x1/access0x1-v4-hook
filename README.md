@@ -32,7 +32,7 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 | TRANSFER | Built: `transfer`, `transferFrom`, `approve`, `setOperator`. |
 | Refused at OPEN | A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). A share above 30%, a share without a list or a list without a share (`BadSplit`). A curator not on the named registry (`NotListed`). A plug-in address with no code (`BadPlugin`). Bad receipt settings (`BadReceipts`). |
 | Deployment | `script/Deploy.s.sol` mines the address for `0x28C8` and checks it. Rehearsed on a fork of Unichain Sepolia (chain 1301) without broadcasting: the script ran and printed a hook address ending `E8C8`; the stage that replays the transactions was skipped (no funded sender). Nothing is deployed. `script/deploy.sh handoff <keystore-name>` prints the owner's one send-and-verify command. |
-| CI | `forge test` on 2026-11-17 printed `338 tests passed, 0 failed, 0 skipped` across 38 suites. `install-deps.sh` was run on a clean clone earlier (192 tests passed there). `.github/workflows/ci.yml` runs on GitHub; its result is read from the Actions page, not from this file. |
+| CI | `forge test` on 2026-11-17, after the cold-audit fixes, printed `347 tests passed, 0 failed, 0 skipped` across 39 suites. `install-deps.sh` was run on a clean clone earlier (192 tests passed there). `.github/workflows/ci.yml` runs on GitHub; its result is read from the Actions page, not from this file. |
 | Not built | A one-sided join. |
 | Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin (roundId, answer, updatedAt and decimals read; the pool's maxAge decides freshness), add-only with a public wait, optional sequencer check. Tested against mock aggregators, and on a fork of Unichain Sepolia (chain 1301) against the REAL ETH/USD and USDC/USD feeds and the real PoolManager: `test/fork/UnichainSepolia.fork.t.sol` (runs only when `UNICHAIN_SEPOLIA_RPC` is set; on 2026-11-16 it read ETH at 1,820.4978 dollars and matched the feeds within a millionth; a one-token change to the price formula turns it red). Most hook tests still use a settable stand-in behind the same interface. |
 | Price for a chain with no feed | Built as contracts, tested with stand-ins for the forwarder and the CCIP router: `PriceRelay` (feed-shaped, immutable; written only by one CRE workflow through the forwarder, by the CCIP mirror, or by anyone re-reading a feed on the same chain) and `PriceMirrorSender` / `PriceMirrorReceiver` (the CCIP fallback). They import Chainlink's own CCIP library and interfaces and CRE `IReceiver` (chainlink-ccip f560834, chainlink-evm e640e1c, pinned in `install-deps.sh`), and the report metadata layout was read in Chainlink's `KeystoneForwarder`. NOT done: no forwarder, router, selector or feed address is in the code (all constructor arguments); the CRE workflow in `cre/price-relay/` is source only, never simulated or deployed; nothing was run against a real forwarder or router. |
@@ -188,16 +188,16 @@ sequenceDiagram
 | Function | Who may call it | What must be true | What it can never do |
 |---|---|---|---|
 | `open`, `openWith` | only the curator named in the settings | sane settings, a source on the approved list, a live price, the pool not open yet; with a registry, the curator listed; `openWith` also takes the fee-split and swap-fee-share lists | start at any price but Chainlink's |
-| `join` (payable for an ETH pool) | anyone | pool open, deadline not passed, live price, capacity, not close-only; in a gated pool the HOLDER (`to`) is admitted (LIST) or allowed right now (VERIFIER) | take more than the caller's maximum, or take from anyone but the caller; keep ETH the call did not spend; let a holder in because the payer is let in |
+| `join` (payable for an ETH pool) | anyone | pool open, deadline not passed, live price, the pool's price within `offsetMax` ticks of Chainlink's, capacity, not close-only; in a gated pool the HOLDER (`to`) is admitted (LIST) or allowed right now (VERIFIER) | take more than the caller's maximum, or take from anyone but the caller; keep ETH the call did not spend; let a holder in because the payer is let in |
 | `admit` | anyone, with a Merkle proof | a LIST pool, a proof with no zero element that shows the account's leaf under the root fixed at `open` | admit any account but the one the proof shows |
 | `runOrder` | anyone, with an order the holder signed | standing orders on for the pool, deadline, the holder's current epoch, unused, Chainlink's live price across the trigger, the holder gets at least the signed minimums | withdraw anyone's shares but the signer's, pay a tip above 0.2%, run twice, or use up another holder's order (the holder's address is in the signed message) |
 | `cancelOrders` | anyone, for their own orders | | |
 | `claimShare` | a recipient of the pool's swap-fee share | something owed | pay anyone but the recipient, or pay twice |
 | `exit` | the holder of the shares | deadline not passed | be blocked: no gate, no pause, no fee, no price needed |
-| `steer` | anyone, with a range the curator signed | fresh nonce, deadline, not moved this block, live price, pool price near it, range inside the bounds | move the range outside the bounds, or use a signature twice |
-| `switchPool` | the holder of the shares | same pair, deadline, and for the join side everything `join` needs | take money from the caller: the exit must cover the join |
+| `steer` | anyone, or only the sender the curator's signature names | fresh nonce, deadline, the named sender (if any), not moved this block, live price, pool price near it, range inside the bounds | move the range outside the bounds, use a signature twice, or send a range signed for someone else |
+| `switchPool` | the holder of the shares | same pair, deadline, the exit side gives at least `min0`/`min1`, and for the join side everything `join` needs | take money from the caller: the exit must cover the join |
 | `place` | anyone | pool open, tick on the grid and on the far side of the price | touch the providers' range |
-| `cancel`, `take` | the order's owner | `cancel` before the fill, `take` after it | pay anyone but the owner, or pay twice |
+| `cancel`, `take` | the order's owner | `cancel` before the fill, `take` after it | pay anyone but the owner, pay twice, or pay one owner the swap fees another owner's size earned (each owner is paid from a per-bucket fee counter) |
 | `settle` | anyone | live price | pay above the cap, below the mark, or faster than vesting |
 | `park` | anyone | pool open, a non-zero amount | mix waiting money with the providers' shares |
 | `takeBack` | the wait's owner | | pay anyone but the owner, or pay twice |
@@ -409,7 +409,7 @@ flowchart TD
     D -- "Mandate.join, shares to the holder" --> P["the pool's range and idle<br/>shares held by the holder"]
     D -- "what the shares did not cost" --> H
     P -- "swap fees collect into idle" --> P
-    P -- "StockDoor.exit, or Mandate.exit directly:<br/>in kind, no price needed" --> H
+    P -- "Mandate.exit, by the holder<br/>(the door has no exit): in kind, no price needed" --> H
     C{"market closed:<br/>the Chainlink price is stale"} -- "join refused: NoPrice" --> D
     C -. "leaving stays open" .-> P
     X["standing order, signed by the holder:<br/>exit at or below a Chainlink price, run by anyone (runOrder)"] -- "pays in kind, less a tip of at most 0.2%" --> H
@@ -445,7 +445,7 @@ An app can attribute its transactions with a builder code (Base Builder Codes, E
 
 Measured on 2026-11-17 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
 
-**Tests.** `forge test`: 38 test suites, 338 tests passed, 0 failed, 0 skipped. `test/Mandate.stranger.t.sol` calls every state-changing external function of the hook and of its helpers as an account with no role, no signature and no allowance; each one reverts or changes nothing that belongs to anyone else (17 tests). It found that the standing order's signed message did not carry the holder's address (fixed; `FIXES.md`). `test/Mandate.gate.t.sol` has 14 tests, one of them fuzzed over every account. Of the parts added after the 175-test core, these have focused tests and sabotage mutations but no fuzz test of their own: the signed range, the limit orders, the guard, `StockDoor`, `ChainlinkSource`, `PriceRelay` and the donation; the fee curve and the fee split are fuzzed in their pure suites (`FeeCurve`, `FeeSplit`). Every other part has at least one fuzz test. Forge picks a new fuzz seed on every run without `--fuzz-seed`; one such run (seed `0x61fde1fe…c1bb`) found a wrong rule in a FeeBook fuzz test, which is corrected and pinned (see `FIXES.md`). The fork suite talks to the chain only when `UNICHAIN_SEPOLIA_RPC` is set.
+**Tests.** `forge test`: 39 test suites, 347 tests passed, 0 failed, 0 skipped. `test/Mandate.audit.t.sol` holds one test per finding of the cold audit of 2026-11-17 (A1 to A5; A6 and A7 are in the signed and native suites), each red on the code the audit read (`FIXES.md`). `test/Mandate.stranger.t.sol` calls every state-changing external function of the hook and of its helpers as an account with no role, no signature and no allowance; each one reverts or changes nothing that belongs to anyone else (16 tests; the 17th, a stranger leaving through the stock door, went with the door's exit). It found that the standing order's signed message did not carry the holder's address (fixed; `FIXES.md`). `test/Mandate.gate.t.sol` has 14 tests, one of them fuzzed over every account. Of the parts added after the 175-test core, these have focused tests and sabotage mutations but no fuzz test of their own: the signed range, the limit orders, the guard, `StockDoor`, `ChainlinkSource`, `PriceRelay` and the donation; the fee curve and the fee split are fuzzed in their pure suites (`FeeCurve`, `FeeSplit`). Every other part has at least one fuzz test. Forge picks a new fuzz seed on every run without `--fuzz-seed`; one such run (seed `0x61fde1fe…c1bb`) found a wrong rule in a FeeBook fuzz test, which is corrected and pinned (see `FIXES.md`). The fork suite talks to the chain only when `UNICHAIN_SEPOLIA_RPC` is set.
 
 | Suite | Tests |
 |---|---|
@@ -457,13 +457,15 @@ Measured on 2026-11-17 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `test/FeeSplit.t.sol` | 7 |
 | `test/Ledger.t.sol` | 14 |
 | `test/Mandate.address.t.sol` | 6 |
+| `test/Mandate.audit.t.sol` | 8 |
 | `test/Mandate.donate.t.sol` | 4 |
 | `test/Mandate.exit.t.sol` | 24 |
 | `test/Mandate.fee.t.sol` | 6 |
+| `test/Mandate.gate.t.sol` | 14 |
 | `test/Mandate.guard.t.sol` | 1 |
 | `test/Mandate.invariant.t.sol` | 1 |
 | `test/Mandate.join.t.sol` | 19 |
-| `test/Mandate.native.t.sol` | 10 |
+| `test/Mandate.native.t.sol` | 11 |
 | `test/Mandate.open.t.sol` | 22 |
 | `test/Mandate.orders.t.sol` | 2 |
 | `test/Mandate.plugins.t.sol` | 11 |
@@ -471,10 +473,11 @@ Measured on 2026-11-17 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `test/Mandate.registry.t.sol` | 7 |
 | `test/Mandate.settle.t.sol` | 17 |
 | `test/Mandate.share.t.sol` | 7 |
-| `test/Mandate.signed.t.sol` | 2 |
+| `test/Mandate.signed.t.sol` | 3 |
 | `test/Mandate.split.t.sol` | 8 |
 | `test/Mandate.standing.t.sol` | 20 |
 | `test/Mandate.steer.t.sol` | 12 |
+| `test/Mandate.stranger.t.sol` | 16 |
 | `test/Mandate.transfer.t.sol` | 6 |
 | `test/Mandate.waits.t.sol` | 4 |
 | `test/MandateStats.t.sol` | 6 |
@@ -486,20 +489,20 @@ Measured on 2026-11-17 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `test/StockDoor.t.sol` | 2 |
 | `test/fork/UnichainSepolia.fork.t.sol` | 2 |
 
-**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). It has 213 mutations. The full run on 2026-11-17 covered the first 186: `sabotage: 183 red, 3 not caught or not applied`; the three were mutations whose text had moved (the fee release and the split list now read `Store.Lists`), and each is red after the repair, run alone. The 27 added the same day were run by filter: the gate's 19 (`gate-` 17 red, `outside` 5 red, three names overlap) after two survivors (a zero proof element, the verifier's gas cap) were closed by two new tests, and the stranger's 8 (`stranger-` 9 red, one older name matches). No mutation survived. It runs with 256 fuzz runs and 32 invariant runs per mutation.
+**Sabotage.** `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test (a mutation that only breaks the compile does not count). It has 223 mutations. The full run on 2026-11-17 covered the first 186: `sabotage: 183 red, 3 not caught or not applied`; the three were mutations whose text had moved (the fee release and the split list now read `Store.Lists`), and each is red after the repair, run alone. The 27 added the same day were run by filter: the gate's 19 (`gate-` 17 red, `outside` 5 red, three names overlap) after two survivors (a zero proof element, the verifier's gas cap) were closed by two new tests, and the stranger's 8 (`stranger-` 9 red, one older name matches). The 10 added for the cold audit of 2026-11-17 (`audit-`) were run by filter: `sabotage: 10 red, 0 not caught or not applied`; one older mutation whose text the fixes moved (`join-without-a-price`) was re-anchored, and `ANCHORS_ONLY=1 bash script/sabotage.sh` printed `sabotage: 223 red, 0 not caught or not applied` (in that mode "red" only means the text applies; no test runs). No mutation survived. It runs with 256 fuzz runs and 32 invariant runs per mutation.
 
 **Sizes.** `script/sizes.sh` (`forge inspect <contract> deployedBytecode`), bytes of runtime code (the limit is 24,576):
 
 | Contract | Bytes |
 |---|---|
-| `Mandate` (the hook) | 19,040 |
+| `Mandate` (the hook) | 19,116 |
 | `Opening` (library) | 11,337 |
-| `Money` (library) | 17,833 |
-| `Curation` (library) | 14,772 |
+| `Money` (library) | 19,030 |
+| `Curation` (library) | 14,974 |
 | `Swapping` (library) | 6,577 |
-| `Orders` (library) | 7,706 |
-| `Waits` (library) | 6,801 |
-| `StockDoor` (helper) | 2,375 |
+| `Orders` (library) | 8,876 |
+| `Waits` (library) | 6,855 |
+| `StockDoor` (helper) | 1,783 |
 | `MandateStats` (helper, URC-3 stats) | 4,412 |
 | `ChainlinkSource` (price source) | 3,664 |
 | `PriceRelay` | 2,686 |

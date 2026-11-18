@@ -9,14 +9,14 @@ A pool is named by its key: `(currency0, currency1, fee, tickSpacing, hooks)` wi
 | Verb | Function | Caller | Needs a live Chainlink price |
 |---|---|---|---|
 | OPEN | `open(key, settings, width)` | the curator named in `settings` | yes |
-| JOIN | `join(key, shares, max0, max1, to, deadline)` | anyone; in a gated pool the holder `to` must be let in | yes |
+| JOIN | `join(key, shares, max0, max1, to, deadline)` | anyone; in a gated pool the holder `to` must be let in; refused (`PoolPriceOff`) while the pool's price is more than `offsetMax` ticks from Chainlink's | yes |
 | ADMIT | `admit(key, account, proof)` | anyone, with a Merkle proof for `account` (LIST pools) | no |
 | RUN ORDER | `runOrder(order, signature)`, `cancelOrders()` | anyone, with the holder's signature; each holder cancels their own | yes, to run |
 | CLAIM SHARE | `claimShare(key)` | a recipient of the pool's swap-fee share | no |
 | LEAVE | `exit(key, shares, min0, min1, to, deadline)` | the holder of the shares | no |
-| SWITCH | `switchPool(from, to, sharesOut, sharesIn, deadline)` | the holder | yes, for the pool joined |
+| SWITCH | `switchPool(from, to, sharesOut, sharesIn, min0, min1, deadline)` | the holder | yes, for the pool joined |
 | SETTLE UP | `settle(key)` | anyone | yes |
-| STEER | `steer(key, lower, upper, deadline, signature)` | anyone, with the curator's signature | yes |
+| STEER | `steer(key, lower, upper, sender, deadline, signature)` | anyone if the signed `sender` is zero, else only that sender | yes |
 | TRANSFER | `transfer`, `transferFrom`, `approve`, `setOperator` | the holder, an operator, or within an allowance | no |
 | Limit orders | `place(key, tick, zeroForOne, liquidity)`, `cancel(key, tick, zeroForOne)`, `take(key, tick, zeroForOne, epoch)` | anyone places; the owner cancels and takes | no |
 | Waiting swaps | `park(key, zeroForOne, amountIn)`, `takeBack(key, number)` | anyone parks; the owner takes back | only to be matched |
@@ -56,13 +56,13 @@ cast send $DOOR "join((address,address,uint24,int24,address),uint256,uint256,uin
 ```sh
 cast send $HOOK "exit((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)" "$KEY" $SHARES 0 0 $ME $DEADLINE
 ```
-Through the helper (first `approve($DOOR, poolId, shares)` on the hook): `cast send $DOOR "exit(...)" "$KEY" $SHARES 0 0 $DEADLINE`.
+The stock helper `StockDoor` has no exit: shares joined through it are the holder's, and the holder leaves with `exit` on the hook itself (an exit through a helper would move the holder's shares, which cancels their standing orders).
 
-**SWITCH** (same pair, both pools on this hook): `switchPool(fromKey, toKey, sharesOut, sharesIn, deadline)`. It reverts `Slippage` when the exit does not cover the join.
+**SWITCH** (same pair, both pools on this hook): `switchPool(fromKey, toKey, sharesOut, sharesIn, min0, min1, deadline)`. `min0`/`min1` bind what leaving the first pool must give, as `exit` does. It reverts `Slippage` when the exit gives less than that or does not cover the join.
 
 **SETTLE UP:** `cast send $HOOK "settle((address,address,uint24,int24,address))" "$KEY"`.
 
-**STEER:** the curator signs the EIP-712 message `Range(bytes32 pool,int24 lower,int24 upper,uint256 nonce,uint256 deadline)` under the domain `(name "Mandate", version "1", chainId, verifyingContract = HOOK)`, with `nonce` = the pool's `bookOf(...).nonce`. Anyone sends `steer(key, lower, upper, deadline, signature)`.
+**STEER:** the curator signs the EIP-712 message `Range(bytes32 pool,int24 lower,int24 upper,address sender,uint256 nonce,uint256 deadline)` under the domain `(name "Mandate", version "1", chainId, verifyingContract = HOOK)`, with `nonce` = the pool's `bookOf(...).nonce`. `sender` = the zero address lets anyone send it; any other address lets only that one send it (`NotSender` otherwise), so a range cannot be copied out of the mempool and sent first. The sender calls `steer(key, lower, upper, sender, deadline, signature)`.
 
 **TRANSFER:** `cast send $HOOK "transfer(address,uint256,uint256)" $TO $POOL_ID $AMOUNT`.
 
