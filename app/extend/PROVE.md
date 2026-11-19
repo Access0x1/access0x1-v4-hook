@@ -6,7 +6,7 @@ byte for byte, and is covered by its tree hash (check A2).
 
 | # | Check | Where | Command |
 |---|---|---|---|
-| A2 | The template's 268 files are byte for byte the GitHat `immutable` template (fleet commit `ce454aa0`, tree hash `151dabf9…d0d7`); one changed byte is named | `extend/tests/template.test.ts` | `npx vitest run extend/tests/template.test.ts` and `node scripts/verify.mjs` (prints the tree hash; says DRAFT because the template is not released) |
+| A2 | The template's 269 files are byte for byte the GitHat `immutable` template (fleet commit `f445642b`, tree hash `9432e5c4…774d`); one changed byte is named | `extend/tests/template.test.ts` | `npx vitest run extend/tests/template.test.ts` and `node scripts/verify.mjs` (prints the tree hash; says DRAFT because the template is not released) |
 | E1 | The exit page: says "This page sends nothing until you press Exit", one h1, one primary action (Exit), disabled until the exact amounts were read; not deployed shows the Sample tag; a deployed record with no read claims nothing | `extend/tests/exit.test.ts` | `npx vitest run extend/tests/exit.test.ts` |
 | E2 | The exit has no gate and reads no price: it imports only price-free reads from the lens, and those reads touch no price source (proven to fail on a planted `referencePrice` import) | `extend/tests/gates.test.ts` | `npx vitest run extend/tests/gates.test.ts` |
 | E3 | The exit works from a static export: no API route, every page prerendered as static HTML | `extend/next.config.ts` | `npx next build extend --webpack` (writes `extend/out/`; `--webpack` because Turbopack refuses a `node_modules` symlinked from outside the repository) |
@@ -21,6 +21,7 @@ byte for byte, and is covered by its tree hash (check A2).
 | S1 | The EIP-712 range mirrors `src/libraries/Intents.sol`: both type strings are read from the source; the page's digest equals the contract's computation at 201 messages (proven to fail on a planted `int32`) | `extend/tests/sign.test.ts` | `npx vitest run extend/tests/sign.test.ts` |
 | R1 | The hook's low 14 address bits, `getHookPermissions()` and the design's 0x28C8 agree; the declared flags are parsed from `src/Mandate.sol`; each of the 14 bits flipped is caught | `extend/tests/record.test.ts` | `npx vitest run extend/tests/record.test.ts` |
 | T1 | `extend/theme.css` is custom properties only, no colour value, every `var()` defined by the template | `extend/tests/theme.test.ts` | `npx vitest run extend/tests/theme.test.ts` |
+| N1 | On a 360 px phone no screen runs off the page: every `<dl>` is the template's `facts` list and every `<table>` sits in a `table-scroll` box (measured 2026-11-19: /curators was 41 px over, /pool 3 px); undoing either fix turns the test red | `extend/tests/narrow-screen.test.ts` | `npx vitest run extend/tests/narrow-screen.test.ts`, then the toolkit's `tools/duo-check.mjs` on the six live pages |
 | ALL | Types, and every test of the template and of ours | | `npx tsc --noEmit` then `npx vitest run` |
 
 ## Not proven here

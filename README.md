@@ -527,4 +527,4 @@ MIT, `LICENSE`: copyright 2026 Access0x1. It is an open-source licence approved 
 
 | What | Where | Licence | Pinned |
 |---|---|---|---|
-| GitHat's `immutable` template (the kit's pages, parts, calls table, record check and tree hash) | `app/`, every file outside `app/extend/` and `app/deployment.json`, byte for byte | MIT (`app/LICENSE`) | fleet commit `ce454aa080a66854f3cc34c9db20b546d2f54e39`, tree hash `151dabf91a2145783fecb5bb9a4f7079e883c2e1be7a1b0f515ef89fbc17d0d7` (268 files, `node app/scripts/verify.mjs`); the template is an unreleased draft, so no release is pinned yet |
+| GitHat's `immutable` template (the kit's pages, parts, calls table, record check and tree hash) | `app/`, every file outside `app/extend/` and `app/deployment.json`, byte for byte | MIT (`app/LICENSE`) | fleet commit `f445642bf1af3333ce274146400e4da3c5bb917d`, tree hash `9432e5c43248956e91bc4659435f9db4086b87e46bf04b2bc0224833a4a0774d` (269 files, `node app/scripts/verify.mjs`); the template is an unreleased draft, so no release is pinned yet |

@@ -4654,5 +4654,25 @@
       "tests/accent.test.ts"
     ],
     "note": "the picker's heading repeats the page's"
+  },
+  {
+    "id": "W1",
+    "file": "app/globals.css",
+    "from": "1fr);\n  gap: var(--space-2);\n}",
+    "to": "auto);\n  gap: var(--space-2);\n}",
+    "tests": [
+      "tests/narrow-screen.test.ts"
+    ],
+    "note": "the stack's column sized by its widest child again (a phone page runs off the right edge)"
+  },
+  {
+    "id": "W2",
+    "file": "app/globals.css",
+    "from": "running off it. */\n  overflow-wrap: anywhere;",
+    "to": "running off it. */\n  overflow-wrap: normal;",
+    "tests": [
+      "tests/narrow-screen.test.ts"
+    ],
+    "note": "a long fact value (a raw amount, an address) runs off its column"
   }
 ]
