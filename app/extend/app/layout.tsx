@@ -42,7 +42,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
         </main>
         <footer>
           <p>
-            Pages built on GitHat&apos;s immutable template (MIT). Testnet only: Unichain Sepolia. Nothing here is advice. Report a problem: see SECURITY.md in the
+            Pages built on GitHat&apos;s immutable template (MIT). Testnet only: Unichain Sepolia. Every number is read from the chain or marked Sample. Report a problem: see SECURITY.md in the
             repository.
           </p>
         </footer>
