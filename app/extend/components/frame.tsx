@@ -4,7 +4,6 @@
 import type { ReactNode } from "react";
 import { at } from "./site";
 import { Banner } from "../../components/kit/banner";
-import { SampleTag } from "../../components/kit/sample-tag";
 import type { Reading } from "../lens";
 
 export const EXIT_HREF = at("/exit/");
@@ -36,7 +35,7 @@ export function PageFrame({ title, lead, children }: { title: string; lead: Reac
 export function NotDeployed({ chainName }: { chainName: string }) {
   return (
     <Banner tone="warn" title="Not deployed yet">
-      The Mandate hook has no address on {chainName} in this copy&apos;s record, so nothing on this page was read from a chain. The numbers below are a <SampleTag>Sample</SampleTag>
+      The Mandate hook has no address on {chainName} in this copy&apos;s record, so nothing on this page was read from a chain. The numbers below are a sample, not a reading.
     </Banner>
   );
 }

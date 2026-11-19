@@ -3,10 +3,13 @@
 // <dl> whose value had no place to break) and /pool 3 px (the fee table, outside a scroll box). The template's `facts` list turns into one
 // column on a narrow screen and breaks a long value inside it; its `table-scroll` box lets a wide table scroll inside the panel. So:
 //   - every <dl> in extend/ carries className "facts";
-//   - every <table> in extend/ is the first child of an element whose className is "table-scroll".
+//   - every <table> in extend/ is the first child of an element whose className is "table-scroll";
+//   - the not-deployed notice is one whole sentence with no chip inside it (a chip as its last word wrapped onto its own line on a phone,
+//     indented, after "The numbers below are a", and read as cut-off text).
 
 import { describe, expect, it } from "vitest";
-import { ourFiles, readOurs, stripComments } from "./helpers";
+import { NotDeployed } from "../components/frame";
+import { draw, ourFiles, readOurs, stripComments } from "./helpers";
 
 type Miss = { file: string; what: string };
 
@@ -41,5 +44,14 @@ describe("on a narrow screen, our screens", () => {
       "a <table> that is not the first child of a table-scroll box",
     ]);
     expect(narrowScreenMisses("ok.tsx", `<dl className="facts"></dl><div className="table-scroll">\n  <table>`)).toEqual([]);
+  });
+});
+
+describe("the not-deployed notice", () => {
+  it("is whole sentences that end with a full stop, with no chip inside the text", () => {
+    const html = draw(NotDeployed, { chainName: "Unichain Sepolia" });
+    const text = html.replace(/<[^>]+>/g, "").trim();
+    expect(html).not.toContain('class="chip"');
+    expect(text).toMatch(/\.$/);
   });
 });
