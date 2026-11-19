@@ -79,7 +79,7 @@ export function PoolBody({ view }: { view: PoolView }) {
       <div className="panel stack">
         <h2>The two prices</h2>
         {view.sample && <SampleTag />}
-        <dl>
+        <dl className="facts">
           <dt>Chainlink&apos;s price (the pool&apos;s source)</dt>
           <dd className="num">{view.refTick === null ? "no price" : `${priceAtTick(view.refTick, d0, d1).toPrecision(8)} ${pair} (tick ${view.refTick})`}</dd>
           <dt>The pool&apos;s own price</dt>
@@ -113,53 +113,55 @@ export function PoolBody({ view }: { view: PoolView }) {
         <h2>The swap fee</h2>
         {view.sample && <SampleTag />}
         <p>{feeSentence(fee)}</p>
-        <table>
-          <caption className="sr-only">The swap fee, part by part, in pips (1 pip is 0.0001%)</caption>
-          <thead>
-            <tr>
-              <th scope="col">Part</th>
-              <th scope="col">Pips</th>
-              <th scope="col">Percent</th>
-              <th scope="col">From</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Base</th>
-              <td className="num">{fee.base}</td>
-              <td className="num">{pipsToPercent(fee.base)}</td>
-              <td>{fee.kind === "fixed" ? "the pool key's fee" : "settings.feeBase"}</td>
-            </tr>
-            <tr>
-              <th scope="row">Gap</th>
-              <td className="num">{fee.gapPart}</td>
-              <td className="num">{pipsToPercent(fee.gapPart)}</td>
-              <td>
-                {fee.gapTicks} ticks x gapSlope {s.gapSlope}
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Move</th>
-              <td className="num">{fee.movePart}</td>
-              <td className="num">{pipsToPercent(fee.movePart)}</td>
-              <td>
-                {fee.moveTicks} ticks x moveSlope {s.moveSlope}
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Taken off by the cap</th>
-              <td className="num">{fee.capped}</td>
-              <td className="num">{pipsToPercent(fee.capped)}</td>
-              <td>settings.feeCap {s.feeCap}</td>
-            </tr>
-            <tr>
-              <th scope="row">This swap pays</th>
-              <td className="num">{fee.fee}</td>
-              <td className="num">{pipsToPercent(fee.fee)}</td>
-              <td>computed by this page from the readings below (the hook has no view that returns it)</td>
-            </tr>
-          </tbody>
-        </table>
+        <div className="table-scroll">
+          <table>
+            <caption className="sr-only">The swap fee, part by part, in pips (1 pip is 0.0001%)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Part</th>
+                <th scope="col">Pips</th>
+                <th scope="col">Percent</th>
+                <th scope="col">From</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Base</th>
+                <td className="num">{fee.base}</td>
+                <td className="num">{pipsToPercent(fee.base)}</td>
+                <td>{fee.kind === "fixed" ? "the pool key's fee" : "settings.feeBase"}</td>
+              </tr>
+              <tr>
+                <th scope="row">Gap</th>
+                <td className="num">{fee.gapPart}</td>
+                <td className="num">{pipsToPercent(fee.gapPart)}</td>
+                <td>
+                  {fee.gapTicks} ticks x gapSlope {s.gapSlope}
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Move</th>
+                <td className="num">{fee.movePart}</td>
+                <td className="num">{pipsToPercent(fee.movePart)}</td>
+                <td>
+                  {fee.moveTicks} ticks x moveSlope {s.moveSlope}
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Taken off by the cap</th>
+                <td className="num">{fee.capped}</td>
+                <td className="num">{pipsToPercent(fee.capped)}</td>
+                <td>settings.feeCap {s.feeCap}</td>
+              </tr>
+              <tr>
+                <th scope="row">This swap pays</th>
+                <td className="num">{fee.fee}</td>
+                <td className="num">{pipsToPercent(fee.fee)}</td>
+                <td>computed by this page from the readings below (the hook has no view that returns it)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <p>Nothing a swapper sends can lower this fee: the hook never reads hook data to set it.</p>
         {src(view.settings)}
         {src(view.book)}

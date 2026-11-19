@@ -87,7 +87,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
             <h2>The curator record</h2>
             {view.sample && <SampleTag />}
             <p>Set once when the pool opened, and never changed: the hook has no owner, no pause and no way to edit them.</p>
-            <dl>
+            <dl className="facts">
               <dt>Curator</dt>
               <dd>
                 <code>{s.curator}</code>
@@ -116,7 +116,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
               </dd>
             </dl>
             <Source r={view.settings} sample={view.sample} />
-            <dl>
+            <dl className="facts">
               <dt>Signing number (nonce)</dt>
               <dd className="num">{book.nonce.toString()}: the next signed range must name it</dd>
               <dt>Last move</dt>

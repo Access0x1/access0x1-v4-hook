@@ -118,7 +118,7 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
       <div className="panel stack">
         <h2>2. Your shares</h2>
         {!live && <SampleTag />}
-        <dl>
+        <dl className="facts">
           <dt>Shares you hold</dt>
           <dd className="num">{shown.shares === null ? "not read yet" : shown.shares.toString()}</dd>
           <dt>All shares of the pool</dt>
@@ -139,7 +139,7 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
       <div className="panel stack">
         <h2>3. Exactly what you get</h2>
         {!live && <SampleTag />}
-        <dl>
+        <dl className="facts">
           <dt>Token0 (smallest units)</dt>
           <dd className="num">{shown.out ? shown.out.out0.toString() : "not read yet"}</dd>
           <dt>Token1 (smallest units)</dt>

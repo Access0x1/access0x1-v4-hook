@@ -107,7 +107,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         <button type="button" onClick={connect} disabled={!live}>
           Connect wallet
         </button>
-        <dl>
+        <dl className="facts">
           <dt>Shares you hold</dt>
           <dd className="num">{shown === null ? "not read yet" : shown.toString()}</dd>
           <dt>All shares of the pool</dt>
