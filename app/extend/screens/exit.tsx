@@ -79,7 +79,7 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
   return (
     <PageFrame
       title="Withdraw my money"
-      lead="Leave a Mandate pool with your own wallet: burn your shares and receive your slice of both tokens. No price, no gate, no fee, in any state of the pool."
+      lead="Take your money out with your own wallet: hand back your shares and get your part of both coins. No fee, no waiting, no one's permission, whatever state the pool is in."
     >
       <Banner tone="info" title="This page sends nothing until you press Exit">
         Connecting and reading are reads. The only transaction this page can send is the exit below, and only when you press Exit and approve it in your wallet.
@@ -120,9 +120,9 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
         {!live && <SampleTag />}
         <dl className="facts">
           <dt>Shares you hold</dt>
-          <dd className="num">{shown.shares === null ? "not read yet" : shown.shares.toString()}</dd>
+          <dd className="num">{shown.shares === null ? "not read yet" : formatUnitsExact(shown.shares, 0)}</dd>
           <dt>All shares of the pool</dt>
-          <dd className="num">{shown.supply === null ? "not read yet" : shown.supply.toString()}</dd>
+          <dd className="num">{shown.supply === null ? "not read yet" : formatUnitsExact(shown.supply, 0)}</dd>
           <dt>Your part of the pool</dt>
           <dd className="num">{shown.shares !== null && shown.supply !== null ? partOfPool(shown.shares, shown.supply).text : "not read yet"}</dd>
         </dl>

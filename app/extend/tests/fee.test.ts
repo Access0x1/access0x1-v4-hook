@@ -30,7 +30,7 @@ function rng(seed: number) {
 describe("the fee: the page equals a plain reimplementation", () => {
   it("the formula the page copies is the one in src/libraries/FeeCurve.sol", () => {
     const src = readFileSync(join(process.cwd(), "../src/libraries/FeeCurve.sol"), "utf8");
-    expect(src).toContain("uint256 fee = uint256(base) + gap * gapSlope + move * moveSlope;");
+    expect(src).toContain("uint256 fee = uint256(base) + gapTicks * gapSlope + moveTicks * moveSlope;");
     expect(src).toContain("return fee > cap ? cap : uint24(fee);");
     expect(src).toContain("uint24 internal constant MAX_SWAP_FEE = 10_000;");
   });

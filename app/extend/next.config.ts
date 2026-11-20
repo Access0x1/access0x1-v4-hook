@@ -2,7 +2,7 @@
 // local folder can serve. No API route, no server: the exit page in particular needs nobody. The template's own app (app/app/, with its
 // server routes) is untouched and built on its own.
 //
-// BUILDER_CODE and MANDATE_RPC_URL are read at build time and written into the pages (both are public values; neither is a secret).
+// BUILDER_CODE, MANDATE_RPC_URL and PUBLIC_URL are read at build time and written into the pages (both are public values; neither is a secret).
 
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
     BUILDER_CODE: process.env.BUILDER_CODE ?? "",
     MANDATE_RPC_URL: process.env.MANDATE_RPC_URL ?? "",
     BASE_PATH: process.env.NEXT_BASE_PATH ?? "",
+    // The address people are sent when they share a page (the live copy), not the address of whatever copy built it.
+    PUBLIC_URL: process.env.PUBLIC_URL ?? "https://access0x1.com/hook/",
   },
 };
 

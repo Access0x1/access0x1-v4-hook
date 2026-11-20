@@ -14,15 +14,16 @@ export function ExitLink() {
       <a href={EXIT_HREF} data-exit-link="true">
         Withdraw my money
       </a>{" "}
-      <span className="muted">(the exit page: no price, no gate, works from a static copy)</span>
+      <span className="muted">(always open, even when the price feed stops)</span>
     </p>
   );
 }
 
-export function PageFrame({ title, lead, children }: { title: string; lead: ReactNode; children: ReactNode }) {
+export function PageFrame({ title, lead, kicker, hero, children }: { title: string; lead: ReactNode; kicker?: string; hero?: boolean; children: ReactNode }) {
   return (
     <section className="stack">
-      <header>
+      <header className={hero ? "hero" : undefined}>
+        {kicker && <p className="kicker">{kicker}</p>}
         <h1>{title}</h1>
         <p className="lead">{lead}</p>
       </header>

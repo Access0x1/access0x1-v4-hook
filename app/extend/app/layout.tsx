@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import "../../app/globals.css";
 import "../theme.css";
+import "../look.css";
 import { EXIT_HREF } from "../components/frame";
+import { SiteMenu } from "../components/site-menu";
 import { CONTENT_POLICY, NAV, at } from "../components/site";
 
 export const metadata: Metadata = {
@@ -25,16 +27,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
               <span className="brand-mark" aria-hidden="true" />
               Mandate
             </a>
-            <nav aria-label="Pages">
-              {NAV.map((n) => (
-                <a key={n.href} href={n.href}>
-                  {n.label}
-                </a>
-              ))}
-              <a href={EXIT_HREF} data-exit-link="true">
-                Withdraw my money
-              </a>
-            </nav>
+            <SiteMenu links={[...NAV, { href: EXIT_HREF, label: "Withdraw my money", exit: true }]} />
           </div>
         </header>
         <main id="main" tabIndex={-1}>
@@ -42,8 +35,8 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
         </main>
         <footer>
           <p>
-            Pages built on GitHat&apos;s immutable template (MIT). Testnet only: Unichain Sepolia. Every number is read from the chain or marked Sample. Report a problem: see SECURITY.md in the
-            repository.
+            Testnet only: Unichain Sepolia. Every number is read from the chain or marked Sample. Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in
+            the repository.
           </p>
         </footer>
       </body>

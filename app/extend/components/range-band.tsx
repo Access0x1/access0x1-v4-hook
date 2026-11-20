@@ -13,9 +13,9 @@ export type BandProps = {
   poolTick: number;
 };
 
-const W = 640;
-const H = 150;
-const PAD = 24;
+const W = 420;
+const H = 158;
+const PAD = 20;
 
 /** Where a tick lands on the drawing (exported for the test that checks the picture against the numbers). */
 export function scaleOf(p: BandProps): (tick: number) => number {
@@ -42,22 +42,22 @@ export function RangeBand(p: BandProps) {
         {p.refTick !== null && (
           <g data-part="ref">
             <line x1={x(p.refTick)} x2={x(p.refTick)} y1={22} y2={108} stroke="var(--band-ref)" strokeWidth={2} />
-            <text x={x(p.refTick)} y={16} textAnchor="middle" fill="var(--band-text)" fontSize={12}>
+            <text x={x(p.refTick)} y={16} textAnchor="middle" fill="var(--band-text)" fontSize={15}>
               Chainlink
             </text>
           </g>
         )}
         <g data-part="pool">
           <line x1={x(p.poolTick)} x2={x(p.poolTick)} y1={30} y2={116} stroke="var(--band-pool)" strokeWidth={2} strokeDasharray="5 3" />
-          <text x={x(p.poolTick)} y={130} textAnchor="middle" fill="var(--band-text)" fontSize={12}>
+          <text x={x(p.poolTick)} y={132} textAnchor="middle" fill="var(--band-text)" fontSize={15}>
             Pool
           </text>
         </g>
         <line x1={PAD} x2={W - PAD} y1={140} y2={140} stroke="var(--band-axis)" />
-        <text x={PAD} y={148} fill="var(--band-axis)" fontSize={10}>
+        <text x={PAD} y={155} fill="var(--band-axis)" fontSize={12}>
           {Math.min(p.outerLow, p.lower, p.poolTick, p.refTick ?? p.poolTick)}
         </text>
-        <text x={W - PAD} y={148} textAnchor="end" fill="var(--band-axis)" fontSize={10}>
+        <text x={W - PAD} y={155} textAnchor="end" fill="var(--band-axis)" fontSize={12}>
           {Math.max(p.outerHigh, p.upper, p.poolTick, p.refTick ?? p.poolTick)}
         </text>
       </svg>

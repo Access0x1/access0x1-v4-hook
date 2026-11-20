@@ -52,7 +52,9 @@ export function PoolBody({ view }: { view: PoolView }) {
   const d0 = view.token0.value.decimals;
   const d1 = view.token1.value.decimals;
   const pair = `${view.token1.value.symbol} per ${view.token0.value.symbol}`;
-  const src = (r: { unit: string; call: string; block: bigint }) => <Source r={r} sample={view.sample} />;
+  type R = { unit: string; call: string; block: bigint };
+  // Where each number came from; a sample says so once per panel, not once per reading.
+  const src = (...rs: R[]) => (view.sample ? <Source sample /> : rs.map((r) => <Source key={`${r.call}@${r.block}`} r={r} />));
   return (
     <>
       <div className="panel stack">
@@ -72,8 +74,7 @@ export function PoolBody({ view }: { view: PoolView }) {
         ) : (
           <p>The source gave no price, so the bounds around it cannot be drawn. The range now is {view.book.value.lower} to {view.book.value.upper}.</p>
         )}
-        {src(view.book)}
-        {src(view.slot0)}
+        {src(view.book, view.slot0)}
       </div>
 
       <div className="panel stack">
@@ -105,8 +106,7 @@ export function PoolBody({ view }: { view: PoolView }) {
         <p className="muted">
           When the price is too old, JOIN, SETTLE UP and range moves refuse; swaps and exits carry on, and the exit needs no price at all.
         </p>
-        {src(view.ref)}
-        {src(view.now)}
+        {src(view.ref, view.now)}
       </div>
 
       <div className="panel stack">
@@ -163,9 +163,7 @@ export function PoolBody({ view }: { view: PoolView }) {
           </table>
         </div>
         <p>Nothing a swapper sends can lower this fee: the hook never reads hook data to set it.</p>
-        {src(view.settings)}
-        {src(view.book)}
-        {src(view.slot0)}
+        {src(view.settings, view.book, view.slot0)}
       </div>
     </>
   );

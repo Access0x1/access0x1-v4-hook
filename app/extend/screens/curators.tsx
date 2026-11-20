@@ -16,6 +16,7 @@ import { bounds, inside } from "../math";
 import { useAccount, useRunner } from "../use-account";
 import { usePool } from "../use-pool";
 import { sendOurCall, walletOrError } from "../wallet";
+import { formatUnitsExact } from "../shares";
 
 export type SteerCheck = { ok: true; lower: number; upper: number; sender: Address; deadline: bigint; signature: Hex } | { ok: false; problem: string };
 
@@ -109,7 +110,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
               <dt>Centre at most this far from Chainlink</dt>
               <dd className="num">{s.offsetMax} ticks</dd>
               <dt>Capacity</dt>
-              <dd className="num">{s.capacity.toString()} shares</dd>
+              <dd className="num">{formatUnitsExact(s.capacity, 0)} shares</dd>
               <dt>Swap fee curve</dt>
               <dd className="num">
                 {s.feeCap === 0 ? "none: a fixed fee" : `base ${pipsToPercent(s.feeBase)}, cap ${pipsToPercent(s.feeCap)}, gapSlope ${s.gapSlope}, moveSlope ${s.moveSlope} pips per tick`}

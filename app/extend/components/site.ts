@@ -27,11 +27,13 @@ export const CONTENT_POLICY = [
 export const BASE = process.env.BASE_PATH ?? "";
 /** A path of these pages, with the folder in front of it. */
 export const at = (path: string): string => `${BASE}${path}`;
+/** Where a shared link points: the live copy (next.config.ts PUBLIC_URL), so a link shared from a saved copy still reaches the real site. */
+export const PUBLIC_URL = process.env.PUBLIC_URL ?? "https://access0x1.com/hook/";
 
 export const NAV = [
-  { href: at("/pool/"), label: "Pool" },
-  { href: at("/money/"), label: "Money" },
+  { href: at("/pool/"), label: "The pool" },
+  { href: at("/money/"), label: "Put money in" },
   { href: at("/curators/"), label: "Curators" },
-  { href: at("/sign/"), label: "Sign" },
+  { href: at("/sign/"), label: "Curator tools" },
 ] as const;
 

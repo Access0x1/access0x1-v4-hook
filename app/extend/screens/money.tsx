@@ -7,8 +7,10 @@
 import { useState } from "react";
 import type { Address, Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
+import { ShareBar } from "../../components/kit/share";
 import { buildApprove, buildJoin, builderCode, type Built } from "../calls";
 import { BuilderCodeNote, NotDeployed, PageFrame, Source } from "../components/frame";
+import { PUBLIC_URL } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { allowanceOf, head, sharesOf, type Reading } from "../lens";
 import { priceAge, type PoolView } from "../pool-view";
@@ -19,6 +21,11 @@ import { usePool } from "../use-pool";
 import { sendOurCall, walletOrError } from "../wallet";
 
 const DEADLINE_SECONDS = 1200n;
+
+/** What goes out when someone shares their join: the pool's pair and what the page is, no amounts (those are theirs to tell). */
+export function joinedText(view: PoolView): string {
+  return `I just put money into the ${view.token0.value.symbol}/${view.token1.value.symbol} pool on Mandate: a Uniswap v4 pool whose range follows Chainlink's price, and I can take it out at any time.`;
+}
 
 export type JoinPlan = { max0: bigint; max1: bigint; shares: bigint } | { problem: string };
 
@@ -109,9 +116,9 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         </button>
         <dl className="facts">
           <dt>Shares you hold</dt>
-          <dd className="num">{shown === null ? "not read yet" : shown.toString()}</dd>
+          <dd className="num">{shown === null ? "not read yet" : formatUnitsExact(shown, 0)}</dd>
           <dt>All shares of the pool</dt>
-          <dd className="num">{view ? view.supply.value.toString() : "not read yet"}</dd>
+          <dd className="num">{view ? formatUnitsExact(view.supply.value, 0) : "not read yet"}</dd>
           <dt>Your part of the pool</dt>
           <dd className="num">{shown !== null && view ? partOfPool(shown, view.supply.value).text : "not read yet"}</dd>
         </dl>
@@ -181,6 +188,12 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
             Your wallet returned transaction <code>{sent.hash}</code> ({sent.call.name}). That is a submission, not yet a result: check its receipt for status 1, then read your
             allowances again.
           </p>
+        )}
+        {sent?.call.name === "join" && view && !view.sample && (
+          <div className="stack">
+            <h2>Tell someone</h2>
+            <ShareBar text={joinedText(view)} link={PUBLIC_URL} subject="Mandate" label="Share that you joined" />
+          </div>
         )}
         {(problem || connectProblem) && (
           <p role="alert" className="hint" data-kind="error">
