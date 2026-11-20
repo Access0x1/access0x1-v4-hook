@@ -178,8 +178,8 @@ mutate join-does-not-settle-first src/libraries/Money.sol \
 
 # ---- the exit: paid in kind, rounded down, never blocked ---------------------------------------
 mutate exit-waits-for-a-price src/libraries/Money.sol \
-  "uint256 before;
-        if (live) {" "uint256 before;
+  "uint256 before = 0;
+        if (live) {" "uint256 before = 0;
         if (!live) revert IMandate.NoPrice();
         if (live) {" "test/Mandate.exit.t.sol"
 mutate exit-blocked-when-settle-up-fails src/libraries/Money.sol \
@@ -219,8 +219,8 @@ mutate move-books-more-idle-than-there-is src/libraries/Curation.sol \
 
 # ---- the invariants (random sequences) must catch broken accounting too ------------------------
 mutate invariant-exit-waits-for-a-price src/libraries/Money.sol \
-  "uint256 before;
-        if (live) {" "uint256 before;
+  "uint256 before = 0;
+        if (live) {" "uint256 before = 0;
         if (!live) revert IMandate.NoPrice();
         if (live) {" "test/Mandate.invariant.t.sol"
 mutate invariant-idle-book-overstated src/libraries/Money.sol \
@@ -381,7 +381,7 @@ mutate standing-pool-not-signed src/libraries/Standing.sol \
 mutate standing-hook-not-signed src/libraries/Standing.sol \
   $'block.chainid, hook));' $'block.chainid, address(0)));' "test/Mandate.standing.t.sol"
 mutate standing-tip-rounds-up src/libraries/Money.sol \
-  $'uint256 tip0 = out0 * r.tipBps / 10_000;' $'uint256 tip0 = (out0 * r.tipBps + 9_999) / 10_000;' "test/Mandate.standing.t.sol"
+  $'uint256 tip0 = out0 * r.tipBps / BPS;' $'uint256 tip0 = (out0 * r.tipBps + BPS - 1) / BPS;' "test/Mandate.standing.t.sol"
 mutate standing-min-before-tip src/libraries/Money.sol \
   $'if (out0 < r.min0 || out1 < r.min1) revert IMandate.Slippage();' $'' "test/Mandate.standing.t.sol"
 mutate standing-tip-to-owner src/libraries/Money.sol \
@@ -588,6 +588,8 @@ mutate onesided-approval-left-open src/helpers/StockDoor.sol \
   $'        token.forceApprove(address(hook), 0);\n        if (amount != 0) token.safeTransfer' $'        if (amount != 0) token.safeTransfer' "test/StockDoor.one.t.sol"
 mutate onesided-callback-from-anyone src/helpers/StockDoor.sol \
   $'if (msg.sender != address(manager)) revert NotManager();' $'' "test/StockDoor.one.t.sol"
+mutate swap-runs-inside-an-action src/Mandate.sol \
+  $'            if tload(0) {\n                mstore(0, 0x0f2e5b6c) // Locked()\n                revert(0x1c, 0x04)\n            }\n        }\n        (BeforeSwapDelta delta' $'        }\n        (BeforeSwapDelta delta' "test/Mandate.guard.t.sol"
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

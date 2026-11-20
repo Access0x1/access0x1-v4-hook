@@ -338,12 +338,21 @@ contract Mandate is BaseHook, IMandate {
 
     /// @dev Re-centres by the rule on the first swap of a block, and for a changing-fee pool returns this
     ///      swap's fee as v4's LP-fee override. Waiting swaps the other way fill an exact-input swap first: that
-    ///      is the returned delta. A swap is never refused here.
+    ///      is the returned delta. A swap is refused only while a hook action is under way.
     function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata params, bytes calldata)
         internal
         override
         returns (bytes4, BeforeSwapDelta, uint24)
     {
+        // Static analysis 11-20: a swap that arrives while a hook action is under way (a pool's token calling the
+        // PoolManager the hook unlocked, from inside a transfer) is refused, so no re-centre, wait match or order
+        // fill ever runs in the middle of an action. The hook itself never swaps inside its own actions.
+        assembly ("memory-safe") {
+            if tload(0) {
+                mstore(0, 0x0f2e5b6c) // Locked()
+                revert(0x1c, 0x04)
+            }
+        }
         (BeforeSwapDelta delta, uint24 feeOverride) = Swapping.beforeSwap(poolManager, key, sender, params);
         return (IHooks.beforeSwap.selector, delta, feeOverride);
     }
