@@ -12,6 +12,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Mandate} from "../Mandate.sol";
@@ -158,7 +159,7 @@ contract StockDoor is IUnlockCallback {
             key,
             SwapParams({
                 zeroForOne: zeroForOne,
-                amountSpecified: -int256(amountIn),
+                amountSpecified: -SafeCast.toInt256(amountIn),
                 sqrtPriceLimitX96: zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
             }),
             ""
@@ -194,7 +195,7 @@ contract StockDoor is IUnlockCallback {
     function _part(PoolId id, bool payIn0, uint256 amountIn) private view returns (uint256) {
         Mix memory m = _mix(id);
         if (m.total0 + m.total1 == 0 || m.active == 0) return 0;
-        uint256 low;
+        uint256 low = 0;
         uint256 high = amountIn;
         for (uint256 i; i < 20; ++i) {
             uint256 mid = (low + high + 1) / 2;

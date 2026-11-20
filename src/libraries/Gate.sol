@@ -25,7 +25,7 @@ library Gate {
 
     /// @notice OPEN's checks: the kind and exactly the fields that kind needs.
     function check(Store.Settings calldata s) internal view {
-        bool ok;
+        bool ok = false; // a kind other than these three stays false
         if (s.gate == NONE) ok = s.gateRoot == bytes32(0) && s.gateVerifier == address(0);
         else if (s.gate == LIST) ok = s.gateRoot != bytes32(0) && s.gateVerifier == address(0);
         else if (s.gate == VERIFIER) ok = s.gateRoot == bytes32(0) && s.gateVerifier.code.length != 0;

@@ -53,8 +53,13 @@ contract ChainlinkSource is IReferencePrice, ISources {
     error NotOwner();
     error AlreadyAdded();
     error BadFeed();
+    error BadWait();
 
+    /// @dev A coin's start time is kept as a uint64: a wait above 2^32 seconds (136 years) is refused so that start
+    ///      can never wrap into the past; a zero owner is refused because nobody could ever add a coin.
     constructor(address owner_, uint256 wait_, IAggregator sequencer_) {
+        if (owner_ == address(0)) revert NotOwner();
+        if (wait_ > type(uint32).max) revert BadWait();
         owner = owner_;
         wait = wait_;
         sequencer = sequencer_;

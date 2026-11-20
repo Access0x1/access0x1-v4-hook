@@ -40,6 +40,34 @@ contract ChainlinkSourceTest is Fixture {
         chainlink.addCoin(c1, IAggregator(address(feed1)));
     }
 
+    /// Static analysis 11-19 (forge lint unsafe-typecast): a coin's start time is kept as a uint64, so a wait too
+    /// large for it would wrap the start back into the past and the coin would count at once. However the source
+    /// is built, a coin added now never counts now: such a wait is refused, or it really waits.
+    function test_aWaitTooLargeForTheClock_neverMakesACoinCountAtOnce() public {
+        // before the fix this source was built, its start time wrapped to 1 and both coins counted at once
+        uint256 wait = uint256(type(uint64).max) - block.timestamp + 2; // block.timestamp + wait = 2^64 + 1
+        // through an outside call: forge 1.8 turns `new` in a test into vm.deployCode, whose revert would end the
+        // test as a pass under expectRevert and skip every line below
+        vm.expectRevert(ChainlinkSource.BadWait.selector);
+        this.build(wait);
+        // the longest wait it takes (2^32 - 1 seconds, 136 years) really waits
+        ChainlinkSource src = new ChainlinkSource(address(this), type(uint32).max, IAggregator(address(0)));
+        src.addCoin(c0, IAggregator(address(feed0)));
+        src.addCoin(c1, IAggregator(address(feed1)));
+        (bool live,) = Price.read(address(src), c0, c1, 3600);
+        assertFalse(live, "a coin added now counted now");
+    }
+
+    function build(uint256 wait) external returns (ChainlinkSource) {
+        return new ChainlinkSource(address(this), wait, IAggregator(address(0)));
+    }
+
+    /// A source nobody owns could never add a coin: refused at deployment.
+    function test_aSourceWithNoOwner_isRefused() public {
+        vm.expectRevert(ChainlinkSource.NotOwner.selector);
+        new ChainlinkSource(address(0), 10 minutes, IAggregator(address(0)));
+    }
+
     function test_price_isTheFeedsPriceInRawUnits_afterTheWait_andStaleIsNoPrice() public {
         (bool live,) = Price.read(address(chainlink), c0, c1, 3600);
         assertFalse(live, "a coin counts only after the public wait");

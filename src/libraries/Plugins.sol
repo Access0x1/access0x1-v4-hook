@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.38;
 
+import {IStrategyRegistry} from "../interfaces/IStrategyRegistry.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
@@ -11,10 +12,6 @@ interface IMandatePlugin {
     function onMandate(PoolId id, uint8 what, address from, address to, uint256 shares) external;
 }
 
-/// @notice What a pool's strategy registry (M10) answers: does it list `curator`.
-interface IStrategyRegistry {
-    function listed(address curator) external view returns (bool);
-}
 
 /// @title Plugins
 /// @notice M9 and M10, the two outside contracts a pool may name at OPEN. Neither is ever asked on the way out:

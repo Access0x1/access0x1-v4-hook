@@ -36,13 +36,13 @@ library FeeCurve {
         return cap != 0 && base <= cap && cap <= MAX_SWAP_FEE;
     }
 
-    function lpFee(uint24 base, uint24 cap, uint24 gapSlope, uint24 moveSlope, uint256 gap, uint256 move)
+    function lpFee(uint24 base, uint24 cap, uint24 gapSlope, uint24 moveSlope, uint256 gapTicks, uint256 moveTicks)
         internal
         pure
         returns (uint24)
     {
         // ticks are below 2^21 and slopes below 2^24: the sum cannot overflow
-        uint256 fee = uint256(base) + gap * gapSlope + move * moveSlope;
+        uint256 fee = uint256(base) + gapTicks * gapSlope + moveTicks * moveSlope;
         return fee > cap ? cap : uint24(fee);
     }
 }

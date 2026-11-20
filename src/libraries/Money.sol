@@ -4,7 +4,6 @@ pragma solidity 0.8.38;
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -29,6 +28,8 @@ import {Plugins} from "./Plugins.sol";
 library Money {
     using PoolIdLibrary for PoolKey;
 
+    /// @dev A standing order's tip is in basis points of what the exit pays out.
+    uint256 internal constant BPS = 10_000;
     uint8 internal constant JOIN = 1;
     uint8 internal constant EXIT = 2;
     uint8 internal constant SWITCH = 5;
@@ -173,8 +174,8 @@ library Money {
     function _order(IPoolManager manager, bytes memory args) private returns (bytes memory) {
         Run memory r = abi.decode(args, (Run));
         (uint256 out0, uint256 out1) = _exit(manager, r.c);
-        uint256 tip0 = out0 * r.tipBps / 10_000;
-        uint256 tip1 = out1 * r.tipBps / 10_000;
+        uint256 tip0 = out0 * r.tipBps / BPS;
+        uint256 tip1 = out1 * r.tipBps / BPS;
         out0 -= tip0;
         out1 -= tip1;
         if (out0 < r.min0 || out1 < r.min1) revert IMandate.Slippage();
@@ -342,7 +343,7 @@ library Money {
         // runs out of gas leaves 1/64 of it, too little to finish the exit, so SETTLE UP cannot be skipped
         // by choosing the gas (a test sweeps the gas limits)
         (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
-        uint256 before;
+        uint256 before = 0;
         if (live) {
             try Curation.settle(manager, id, sqrtRefX96) returns (uint256 ratio) {
                 before = ratio;

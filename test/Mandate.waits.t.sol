@@ -68,6 +68,33 @@ contract MandateWaitsTest is Fixture {
         _exit(alice, 1e18 - 1000);
     }
 
+    /// Static analysis 11-19 (forge lint unsafe-typecast): a match is handed to the PoolManager as signed 128-bit
+    /// amounts. One wait can never be that large (the PoolManager refuses to take in 2^127 or more at once), but
+    /// up to four waits are matched by one swap, and two waits of 0.75 x 2^127 together are not. Such a match is
+    /// skipped, never wrapped into a delta of the wrong sign: the swap trades in the pool as if nobody waited,
+    /// and both waits are untouched.
+    function test_wait_aMatchTooLargeForASignedDelta_isSkipped_andTheWaitsAreUntouched() public {
+        uint128 big = uint128(3 << 125); // 0.75 x 2^127
+        token1.mint(bob, uint256(big) * 2);
+        vm.startPrank(bob);
+        uint256 first = hook.park(key, false, big);
+        uint256 second = hook.park(key, false, big);
+        vm.stopPrank();
+        uint256 swapIn = uint256(big) * 2; // 1.5 x 2^127 of token0, at one for one
+        token0.mint(swapper, swapIn);
+        vm.expectEmit(true, false, false, false, address(hook));
+        emit IMandate.MatchSkipped(id, bytes4(0));
+        _swap(swapper, true, swapIn);
+        uint256 b0 = token0.balanceOf(bob);
+        uint256 b1 = token1.balanceOf(bob);
+        vm.startPrank(bob);
+        hook.takeBack(key, first);
+        hook.takeBack(key, second);
+        vm.stopPrank();
+        assertEq(token1.balanceOf(bob) - b1, uint256(big) * 2, "a wait gave something away");
+        assertEq(token0.balanceOf(bob), b0);
+    }
+
     function test_wait_takenBackUnfilled_returnsExactlyWhatWasParked_andNoPriceMeansNoMatch() public {
         uint256 b1 = token1.balanceOf(bob);
         vm.prank(bob);

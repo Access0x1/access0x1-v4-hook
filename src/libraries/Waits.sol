@@ -8,6 +8,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 import {Pay} from "./Pay.sol";
@@ -112,15 +113,17 @@ library Waits {
         if (zeroForOne) book.idle1 += sum.fee;
         else book.idle0 += sum.fee;
         // URC-2: a swap the hook filled itself. Amounts are the swapper's, signed like the pool's Swap event.
-        int128 paid = -int128(sum.taken);
-        int128 got = int128(sum.given);
+        // A match too large for a signed 128-bit delta reverts here, inside the swap's try: the match is skipped
+        // (MatchSkipped) and the swap trades in the pool. What matchSwap returns therefore always fits an int128.
+        int128 paid = -SafeCast.toInt128(uint256(sum.taken));
+        int128 got = SafeCast.toInt128(uint256(sum.given));
         emit IMandate.HookSwap(
             PoolId.unwrap(id),
             sender,
             zeroForOne ? paid : got,
             zeroForOne ? got : paid,
-            zeroForOne ? 0 : uint128(sum.fee),
-            zeroForOne ? uint128(sum.fee) : 0
+            zeroForOne ? 0 : SafeCast.toUint128(sum.fee),
+            zeroForOne ? SafeCast.toUint128(sum.fee) : 0
         );
     }
 
@@ -146,7 +149,7 @@ library Waits {
         Store.Layout storage s = Store.store();
         bytes32 queue = keccak256(abi.encode(id, !terms.zeroForOne));
         uint256 head = s.waitHead[queue];
-        for (uint256 i; i < MAX_MATCHES && head < s.waitTail[queue] && remaining != 0; ++i) {
+        for (uint256 i = 0; i < MAX_MATCHES && head < s.waitTail[queue] && remaining != 0; ++i) {
             uint256 x = _one(s.waits[s.waitQueue[queue][head]], terms, remaining, sum);
             if (x == 0) ++head; // empty, taken back, or dust too small to fill: next
             remaining -= x;

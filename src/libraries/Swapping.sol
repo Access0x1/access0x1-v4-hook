@@ -11,7 +11,7 @@ import {Orders} from "./Orders.sol";
 import {Waits} from "./Waits.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BeforeSwapDelta, toBeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
-import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Receipts} from "./Receipts.sol";
 import {Price} from "./Price.sol";
 import {FeeCurve} from "./FeeCurve.sol";
@@ -39,9 +39,10 @@ library Swapping {
         uint24 fee;
         (fee, feeOverride) = _fee(manager, key, params.zeroForOne);
         // waiting swaps the other way fill this one first; a failure only means the pool fills all of it
-        BalanceDelta hookPart;
+        BalanceDelta hookPart = BalanceDeltaLibrary.ZERO_DELTA;
         try Waits.matchSwap(manager, key, sender, params, fee) returns (uint128 taken, uint128 given) {
             if (taken != 0) {
+                // both fit an int128: Waits._settle casts them with SafeCast before matchSwap returns them
                 delta = toBeforeSwapDelta(int128(taken), -int128(given));
                 // the same delta in currency order, as v4 turns it (Hooks.afterSwap), for a receipt's amounts
                 hookPart = (params.amountSpecified < 0 == params.zeroForOne)
