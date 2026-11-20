@@ -21,6 +21,9 @@ NONCE_KIT=183   # stage 1 uses 183..196 (165..182 went to the superseded test se
 NONCE_POOL=197  # stage 2 uses 197..200
 NONCE_END=201
 SCRIPT=script/UnichainSepoliaPool.s.sol:UnichainSepoliaPool
+# forge 1.8.3 sends chain 1301 to the old api-sepolia.uniscan.xyz/api, which answers an HTML error page (its key probe then prints
+# "inconclusive"); Etherscan v2 serves 1301 with the same key (measured 2026-11-20: getabi -> "Contract source code not verified")
+VERIFIER_URL="https://api.etherscan.io/v2/api?chainid=1301"
 STATE=deployments/1301.mandate.json
 KIT_RECORD=broadcast/UnichainSepoliaPool.s.sol/1301/kit-latest.json
 POOL_RECORD=broadcast/UnichainSepoliaPool.s.sol/1301/pool-latest.json
@@ -117,7 +120,7 @@ case "${1:-}" in
       kit)
         clean; guard "$NONCE_KIT"; etherscan_key; confirm "stage 1 (libraries, price source, hook, two test tokens, two coins)"
         forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast \
-          --verify --verifier etherscan --chain 1301 -vv
+          --verify --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 -vv
         write_state
         echo "stage 1 sent. Wait 10 minutes, then: bash script/unichain-sepolia.sh live pool"
         ;;
