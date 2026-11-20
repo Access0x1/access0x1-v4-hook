@@ -176,3 +176,39 @@
   max-width: 34rem;
   margin-inline: auto;
 }
+
+/* ---- the card people send: one big number, three plain points, the link, the small print ---- */
+.offer-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.offer-number {
+  margin: 0;
+}
+.offer-number strong {
+  display: block;
+  font-size: 2.5rem;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--color-accent);
+}
+.offer-points {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-3);
+}
+.offer-try {
+  margin: 0;
+}
+.offer-try .btn {
+  width: 100%;
+  justify-content: center;
+}
+.offer-small {
+  margin: 0;
+  font-size: var(--text-1);
+}

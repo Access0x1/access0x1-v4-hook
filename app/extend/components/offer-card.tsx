@@ -1,0 +1,61 @@
+// THE CARD PEOPLE SEND: the shape of a shop's offer card (a tag, one big number, what it means, a value to copy, a way to send it, the small print), filled with
+// Mandate's own facts. The big number is the fee a swap pays right now, read from the chain; with no reading it says so and shows nothing invented. No hooks, so it
+// renders on the server; the copy button and the share bar are the client parts inside it.
+
+import { CopyField } from "../../components/kit/copy-field";
+import { SampleTag } from "../../components/kit/sample-tag";
+import { ShareBar } from "../../components/kit/share";
+import { at } from "./site";
+
+export type Offer = {
+  /** "tETH/tUSDC" */
+  pair: string;
+  /** The fee a swap pays now, as a percent ("0.05%"), or null when there is no reading. */
+  fee: string | null;
+  /** The chain the pool lives on ("Unichain Sepolia"). */
+  chainName: string;
+  /** True when the numbers are the sample, not a reading. */
+  sample: boolean;
+  /** The link that goes out. */
+  link: string;
+  /** The words that go out with it. */
+  text: string;
+};
+
+export function OfferCard({ offer }: { offer: Offer }) {
+  const { pair, fee, chainName, sample, link, text } = offer;
+  return (
+    <section className="panel stack offer-card" aria-labelledby="offer-title">
+      <p className="offer-top">
+        <span className="chip" data-state="neutral">
+          Test pool · {chainName}
+        </span>
+        {sample && <SampleTag />}
+      </p>
+      <h2 id="offer-title">Mandate {pair} pool</h2>
+      {fee ? (
+        <p className="offer-number">
+          <strong>{fee}</strong>
+          <span className="muted"> a swap pays now, to the pool&apos;s members</span>
+        </p>
+      ) : (
+        <p className="muted">The fee a swap pays shows here once the pool is read from the chain.</p>
+      )}
+      <ul className="offer-points">
+        <li>The range follows Chainlink&apos;s price.</li>
+        <li>Your money comes out whenever you ask. No price, no permission.</li>
+        <li>A curator can move the range. A curator can never take the coins.</li>
+      </ul>
+      <CopyField id="offer-link" label="Your link to send" value={link} copyLabel="Copy" done="Copied." />
+      <ShareBar text={text} link={link} subject="Mandate" label="Send Mandate" copy={false} />
+      <p className="offer-try">
+        <a className="btn" href={at("/money/")}>
+          Try Mandate
+        </a>
+      </p>
+      <p className="muted offer-small">
+        A test pool on {chainName}: test coins only, nothing here has a price outside it. What you take out is worth what the two coins are worth then.
+      </p>
+    </section>
+  );
+}

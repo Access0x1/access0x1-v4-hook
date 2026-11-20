@@ -5,9 +5,9 @@
 
 import { useState } from "react";
 import { SampleTag } from "../../components/kit/sample-tag";
-import { ShareBar } from "../../components/kit/share";
 import { Stat, StatGrid } from "../../components/kit/stat";
 import { EXIT_HREF, NotDeployed, PageFrame } from "../components/frame";
+import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { pipsToPercent } from "../fee";
@@ -39,6 +39,19 @@ export function shareText(view: PoolView | null): string {
   if (!view || view.sample) return base;
   const h = headline(view);
   return `${base} A swap in the ${h.pair} pool pays ${h.fee} right now.`;
+}
+
+/** The card people send: the live fee when there is a reading, and nothing invented when there is not. */
+export function offerOf(view: PoolView | null, chainName: string) {
+  const h = view && !view.sample ? headline(view) : null;
+  return {
+    pair: view ? `${view.token0.value.symbol}/${view.token1.value.symbol}` : "",
+    fee: h ? h.fee : null,
+    chainName,
+    sample: !view || view.sample,
+    link: PUBLIC_URL,
+    text: shareText(view),
+  };
 }
 
 export function HomeBody({ view }: { view: PoolView }) {
@@ -122,13 +135,10 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
         </p>
       )}
       {view && <HomeBody view={view} />}
-      <div className="panel stack">
-        <h2>Send it to someone</h2>
-        <ShareBar text={shareText(view)} link={PUBLIC_URL} subject="Mandate" label="Share Mandate" />
-        <p className="muted">
-          Leaving? <a href={EXIT_HREF}>Withdraw my money</a> is always one press away, at the top of every page.
-        </p>
-      </div>
+      <OfferCard offer={offerOf(view, rec.chainName)} />
+      <p className="muted">
+        Leaving? <a href={EXIT_HREF}>Withdraw my money</a> is always one press away, at the top of every page.
+      </p>
     </PageFrame>
   );
 }
