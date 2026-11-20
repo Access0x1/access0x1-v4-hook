@@ -52,14 +52,14 @@
   "tool": "slither",
   "rule": "unused-return",
   "file": "src/Mandate.sol",
-  "code": "return Curation.ratioOf(poolManager, key);",
+  "code": "return Curation.claimShare(poolManager, key);",
   "reason": "slither misreads a linked-library call whose values the verb returns as unused"
  },
  {
   "tool": "slither",
   "rule": "unused-return",
   "file": "src/Mandate.sol",
-  "code": "return Money.claimShare(poolManager, key);",
+  "code": "return Curation.ratioOf(poolManager, key);",
   "reason": "slither misreads a linked-library call whose values the verb returns as unused"
  },
  {
@@ -311,6 +311,13 @@
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/libraries/Curation.sol",
+  "code": "emit IMandate.ShareClaimed(id, recipient, amount0, amount1);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
   "code": "emit IMandate.Vested(id, curator, rest);",
   "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
  },
@@ -333,6 +340,13 @@
   "rule": "reentrancy-events",
   "file": "src/libraries/Curation.sol",
   "code": "Range.collect(manager, key, id, s.book[id]);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "Range.unpark(manager, key.currency0, amount0);",
   "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
  },
  {
@@ -647,13 +661,6 @@
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/libraries/Money.sol",
-  "code": "emit IMandate.ShareClaimed(id, recipient, amount0, amount1);",
-  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
- },
- {
-  "tool": "forge-lint",
-  "rule": "reentrancy-events",
-  "file": "src/libraries/Money.sol",
   "code": "emit IMandate.Switched(leaving.key.toId(), enter.key.toId(), leaving.actor, back0, back1);",
   "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
  },
@@ -680,13 +687,6 @@
  },
  {
   "tool": "slither",
-  "rule": "reentrancy-events",
-  "file": "src/libraries/Money.sol",
-  "code": "Range.unpark(manager, key.currency0, amount0);",
-  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
- },
- {
-  "tool": "slither",
   "rule": "timestamp",
   "file": "src/libraries/Money.sol",
   "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
@@ -703,8 +703,36 @@
   "tool": "forge-lint",
   "rule": "unsafe-typecast",
   "file": "src/libraries/Money.sol",
-  "code": "(book.hold0, book.hold1) = Range.amountsAt(sqrtRefX96, book.lower, book.upper, uint128(c.shares));",
+  "code": "(uint256 hold0, uint256 hold1) = Range.amountsAt(sqrtRefX96, book.lower, book.upper, uint128(c.shares));",
   "reason": "the line above refuses c.shares > type(uint128).max (BadFirstDeposit)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Money.sol",
+  "code": "book.hold0 = uint128(FullMath.mulDiv(book.hold0, supply - c.shares, supply)); // at most the stored value",
+  "reason": "mulDiv(hold, supply - shares, supply) <= hold, the stored uint128 (an exit scales the hold basket down)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Money.sol",
+  "code": "book.hold1 = uint128(FullMath.mulDiv(book.hold1, supply - c.shares, supply));",
+  "reason": "mulDiv(hold, supply - shares, supply) <= hold, the stored uint128 (an exit scales the hold basket down)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Money.sol",
+  "code": "book.idle0 = uint128(book.idle0 - idle0); // payoutOf never exceeds book.idle0",
+  "reason": "an exit only shrinks the stored uint128: payoutOf(book.idle0, shares, supply) <= book.idle0 because shares <= supply, and the checked subtraction runs in uint256 first"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Money.sol",
+  "code": "book.idle1 = uint128(book.idle1 - idle1);",
+  "reason": "an exit only shrinks the stored uint128: payoutOf(book.idle1, shares, supply) <= book.idle1 because shares <= supply"
  },
  {
   "tool": "slither",
@@ -1543,7 +1571,7 @@
   "tool": "slither",
   "rule": "reentrancy-events",
   "file": "src/libraries/Waits.sol",
-  "code": "Pay.pull(manager, sold, c.owner, c.amount);",
+  "code": "Pay.pull(manager, parked, c.owner, c.amount);",
   "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
  },
  {
@@ -1564,7 +1592,7 @@
   "tool": "aderyn",
   "rule": "reentrancy-state-change",
   "file": "src/libraries/Waits.sol",
-  "code": "manager.mint(address(this), sold.toId(), c.amount);",
+  "code": "manager.mint(address(this), parked.toId(), c.amount);",
   "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
  },
  {
@@ -1599,7 +1627,7 @@
   "tool": "forge-lint",
   "rule": "unsafe-typecast",
   "file": "src/libraries/Waits.sol",
-  "code": "s.waits[number] = Store.Wait(c.owner, id, c.zeroForOne, uint128(c.amount), 0);",
+  "code": "s.waits[number] = Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0);",
   "reason": "for PARK c.amount is the verb's uint128 amountIn, widened only to share the Call struct"
  },
  {

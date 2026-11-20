@@ -5,6 +5,7 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
@@ -28,6 +29,8 @@ library Curation {
 
     uint8 internal constant SETTLE = 3;
     uint8 internal constant STEER = 4;
+    /// @dev 12: CLAIM SHARE (M11); Money's unlock callback matches it before its action ranges, as it does ORDER
+    uint8 internal constant CLAIM = 12;
 
     struct Signed {
         PoolKey key;
@@ -56,6 +59,30 @@ library Curation {
         // F2 A6: a range signed for one sender (a relay the curator trusts) cannot be sent, and sandwiched, by anyone else
         if (sender != address(0) && sender != msg.sender) revert IMandate.NotSender();
         manager.unlock(abi.encode(STEER, abi.encode(Signed(key, lower, upper, sender, deadline, signature))));
+    }
+
+    /// @notice CLAIM SHARE (M11): the caller takes what the pool's swap-fee share has credited it, in both currencies.
+    function claimShare(IPoolManager manager, PoolKey calldata key) external returns (uint256 amount0, uint256 amount1) {
+        bytes memory answer = manager.unlock(abi.encode(CLAIM, abi.encode(key, msg.sender)));
+        return abi.decode(answer, (uint256, uint256));
+    }
+
+    /// @notice The unlock callback of `claimShare`. Zero first, then burn the hook's claims and pay the caller (native ETH by the PoolManager's call).
+    function onClaim(IPoolManager manager, bytes memory args) external returns (bytes memory) {
+        (PoolKey memory key, address recipient) = abi.decode(args, (PoolKey, address));
+        PoolId id = key.toId();
+        Store.Owed storage o = Store.store().owed[id][recipient];
+        uint256 amount0 = o.amount0;
+        uint256 amount1 = o.amount1;
+        if (amount0 == 0 && amount1 == 0) revert IMandate.NothingPaid();
+        o.amount0 = 0;
+        o.amount1 = 0;
+        Range.unpark(manager, key.currency0, amount0);
+        Range.unpark(manager, key.currency1, amount1);
+        if (amount0 != 0) manager.take(key.currency0, recipient, amount0);
+        if (amount1 != 0) manager.take(key.currency1, recipient, amount1);
+        emit IMandate.ShareClaimed(id, recipient, amount0, amount1);
+        return abi.encode(amount0, amount1);
     }
 
     /// @notice The unlock callback of `settleUp` and `steer`.
@@ -216,8 +243,8 @@ library Curation {
         (uint256 in0, uint256 in1) = Range.add(manager, key, id, book, fits);
         Range.unpark(manager, key.currency0, in0);
         Range.unpark(manager, key.currency1, in1);
-        book.idle0 = idle0 - in0;
-        book.idle1 = idle1 - in1;
+        book.idle0 = SafeCast.toUint128(idle0 - in0);
+        book.idle1 = SafeCast.toUint128(idle1 - in1);
     }
 
     /// @notice The pool's value ratio at Chainlink's price, for anyone who values a share.

@@ -74,6 +74,9 @@ library Store {
     /// @param idle1 the same for token1
     /// @param hold0 the hold basket: the token0 the providers would hold had nothing been done
     /// @param hold1 the same for token1
+    /// @dev idle0/idle1 share one slot and hold0/hold1 another (every join, exit and re-centre writes both of a pair):
+    /// 3 slots after the packed first one instead of 4. A write at or above 2^128 reverts (SafeCast), as v4's own
+    /// amounts are 128-bit.
     /// @param marks the curator-fee marks (FeeBook)
     struct Book {
         int24 lower;
@@ -83,10 +86,10 @@ library Store {
         uint64 nonce;
         int24 lastRefTick;
         uint24 moveTicks;
-        uint256 idle0;
-        uint256 idle1;
-        uint256 hold0;
-        uint256 hold1;
+        uint128 idle0;
+        uint128 idle1;
+        uint128 hold0;
+        uint128 hold1;
         FeeBook.Marks marks;
     }
 
@@ -112,10 +115,11 @@ library Store {
     /// @notice A waiting swap (Waits).
     /// @param left the parked token still waiting
     /// @param got the other token the fills gave
+    /// @dev Ordered for packing: owner and zeroForOne share a slot, left and got share one (a fill writes both): 3 slots.
     struct Wait {
         address owner;
-        PoolId pool;
         bool zeroForOne;
+        PoolId pool;
         uint128 left;
         uint128 got;
     }

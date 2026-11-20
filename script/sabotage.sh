@@ -193,8 +193,8 @@ mutate exit-liquidity-rounds-up src/libraries/Money.sol \
 mutate exit-idle-rounds-up src/libraries/Money.sol \
   "uint256 idle0 = PoolMath.payoutOf(book.idle0, c.shares, supply);" "uint256 idle0 = PoolMath.costOf(book.idle0, c.shares, supply);" "test/Mandate.exit.t.sol"
 mutate exit-hold-basket-not-scaled src/libraries/Money.sol \
-  "book.hold0 = FullMath.mulDiv(book.hold0, supply - c.shares, supply);
-        book.hold1 = FullMath.mulDiv(book.hold1, supply - c.shares, supply);" "" "test/Mandate.exit.t.sol"
+  "book.hold0 = uint128(FullMath.mulDiv(book.hold0, supply - c.shares, supply)); // at most the stored value
+        book.hold1 = uint128(FullMath.mulDiv(book.hold1, supply - c.shares, supply));" "" "test/Mandate.exit.t.sol"
 mutate exit-fees-not-collected-first src/libraries/Money.sol \
   "// fees are collected even when Chainlink's price is stale
         Range.collect(manager, c.key, id, book);" "" "test/Mandate.exit.t.sol"
@@ -213,9 +213,9 @@ mutate rule-moves-a-range-that-is-still-inside src/libraries/Curation.sol \
 mutate rule-failure-refuses-the-swap src/libraries/Swapping.sol \
   "emit IMandate.RecentreSkipped(id, bytes4(why));" "revert IMandate.NoPrice();" "test/Mandate.steer.t.sol"
 mutate move-forgets-idle-money src/libraries/Curation.sol \
-  "book.idle0 = idle0 - in0;" "book.idle0 = 0;" "test/Mandate.steer.t.sol"
+  "book.idle0 = SafeCast.toUint128(idle0 - in0);" "book.idle0 = 0;" "test/Mandate.steer.t.sol"
 mutate move-books-more-idle-than-there-is src/libraries/Curation.sol \
-  "book.idle1 = idle1 - in1;" "book.idle1 = idle1;" "test/Mandate.*.t.sol"
+  "book.idle1 = SafeCast.toUint128(idle1 - in1);" "book.idle1 = SafeCast.toUint128(idle1);" "test/Mandate.*.t.sol"
 
 # ---- the invariants (random sequences) must catch broken accounting too ------------------------
 mutate invariant-exit-waits-for-a-price src/libraries/Money.sol \
@@ -224,7 +224,7 @@ mutate invariant-exit-waits-for-a-price src/libraries/Money.sol \
         if (!live) revert IMandate.NoPrice();
         if (live) {" "test/Mandate.invariant.t.sol"
 mutate invariant-idle-book-overstated src/libraries/Money.sol \
-  "book.idle0 += idle0;" "book.idle0 += idle0 + 1;" "test/Mandate.invariant.t.sol"
+  "book.idle0 = SafeCast.toUint128(book.idle0 + idle0);" "book.idle0 = SafeCast.toUint128(book.idle0 + idle0 + 1);" "test/Mandate.invariant.t.sol"
 mutate invariant-fee-shares-outside-the-bucket src/libraries/Curation.sol \
   "Ledger.transfer(escrow, curator, shareId, rest);" "" "test/Mandate.invariant.t.sol"
 mutate invariant-burn-leaves-the-supply src/libraries/Ledger.sol \
@@ -397,16 +397,16 @@ mutate standing-open-any-value src/libraries/Opening.sol \
 mutate share-slice-ignored src/libraries/Range.sol \
   $'        if (slice == 0) return (0, 0);\n' $'        if (slice != 999_999) return (0, 0);\n' "test/Mandate.share.t.sol"
 mutate share-given-stays-in-idle src/libraries/Range.sol \
-  $'            book.idle0 += fees0 - given0;' $'            book.idle0 += fees0;' "test/Mandate.share.t.sol"
+  $'            book.idle0 = (book.idle0 + (fees0 - given0)).toUint128();' $'            book.idle0 = (book.idle0 + fees0).toUint128();' "test/Mandate.share.t.sol"
 mutate share-cut-rounds-up src/libraries/Range.sol \
   $'uint256 cut0 = fees0 * slice / FeeSplit.WHOLE;' $'uint256 cut0 = (fees0 * slice + FeeSplit.WHOLE - 1) / FeeSplit.WHOLE;' "test/Mandate.share.t.sol"
 mutate share-part-ignores-bps src/libraries/Range.sol \
   $'uint256 part0 = cut0 * list.bps[i] / FeeSplit.WHOLE;' $'uint256 part0 = cut0;' "test/Mandate.share.t.sol"
-mutate share-claim-not-zeroed src/libraries/Money.sol \
+mutate share-claim-not-zeroed src/libraries/Curation.sol \
   $'        o.amount0 = 0;\n' $'' "test/Mandate.share.t.sol"
-mutate share-claim-empty-ok src/libraries/Money.sol \
+mutate share-claim-empty-ok src/libraries/Curation.sol \
   $'if (amount0 == 0 && amount1 == 0) revert IMandate.NothingPaid();' $'' "test/Mandate.share.t.sol"
-mutate share-claim-keeps-claims src/libraries/Money.sol \
+mutate share-claim-keeps-claims src/libraries/Curation.sol \
   $'        Range.unpark(manager, key.currency0, amount0);\n' $'' "test/Mandate.share.t.sol"
 mutate share-slice-uncapped src/libraries/Opening.sol \
   $'if (settings.shareBps > FeeSplit.MAX_SHARE_BPS) revert IMandate.BadSplit();' $'' "test/Mandate.share.t.sol"
@@ -590,6 +590,10 @@ mutate onesided-callback-from-anyone src/helpers/StockDoor.sol \
   $'if (msg.sender != address(manager)) revert NotManager();' $'' "test/StockDoor.one.t.sol"
 mutate swap-runs-inside-an-action src/Mandate.sol \
   $'            if tload(0) {\n                mstore(0, 0x0f2e5b6c) // Locked()\n                revert(0x1c, 0x04)\n            }\n        }\n        (BeforeSwapDelta delta' $'        }\n        (BeforeSwapDelta delta' "test/Mandate.guard.t.sol"
+
+# ---- packing 11-20: the packed Wait fields must keep their meaning (the uint128 casts guard amounts no pool can reach) ----
+mutate pack-wait-owner-and-side-swapped src/libraries/Waits.sol \
+  "Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0)" "Store.Wait(c.owner, !c.zeroForOne, id, uint128(c.amount), 0)" "test/Mandate.waits.t.sol"
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

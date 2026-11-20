@@ -60,11 +60,11 @@ library Waits {
         if (s.settings[id].curator == address(0)) revert IMandate.UnknownPool();
         if (action == WAIT) {
             if (c.amount == 0) revert IMandate.BadOrder();
-            Currency sold = c.zeroForOne ? c.key.currency0 : c.key.currency1;
-            Pay.pull(manager, sold, c.owner, c.amount);
-            manager.mint(address(this), sold.toId(), c.amount);
+            Currency parked = c.zeroForOne ? c.key.currency0 : c.key.currency1;
+            Pay.pull(manager, parked, c.owner, c.amount);
+            manager.mint(address(this), parked.toId(), c.amount);
             uint256 number = ++s.waitCount;
-            s.waits[number] = Store.Wait(c.owner, id, c.zeroForOne, uint128(c.amount), 0);
+            s.waits[number] = Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0);
             bytes32 queue = keccak256(abi.encode(id, c.zeroForOne));
             s.waitQueue[queue][s.waitTail[queue]++] = number;
             emit IMandate.Waiting(id, number, c.owner, c.zeroForOne, c.amount);
@@ -110,8 +110,8 @@ library Waits {
         manager.mint(address(this), input.toId(), sum.taken);
         manager.burn(address(this), output.toId(), sum.given);
         Store.Book storage book = Store.store().book[id];
-        if (zeroForOne) book.idle1 += sum.fee;
-        else book.idle0 += sum.fee;
+        if (zeroForOne) book.idle1 = SafeCast.toUint128(book.idle1 + sum.fee);
+        else book.idle0 = SafeCast.toUint128(book.idle0 + sum.fee);
         // URC-2: a swap the hook filled itself. Amounts are the swapper's, signed like the pool's Swap event.
         // A match too large for a signed 128-bit delta reverts here, inside the swap's try: the match is skipped
         // (MatchSkipped) and the swap trades in the pool. What matchSwap returns therefore always fits an int128.

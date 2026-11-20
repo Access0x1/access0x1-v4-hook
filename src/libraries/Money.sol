@@ -5,6 +5,7 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
@@ -35,8 +36,6 @@ library Money {
     uint8 internal constant SWITCH = 5;
     /// @dev 11: above every other action (Waits takes everything from 9 up, so this one is matched first)
     uint8 internal constant ORDER = 11;
-    /// @dev 12: CLAIM SHARE (M11), matched before the ranges below as ORDER is
-    uint8 internal constant CLAIM = 12;
 
     struct Call {
         PoolKey key;
@@ -187,30 +186,6 @@ library Money {
         return abi.encode(out0, out1);
     }
 
-    /// @notice CLAIM SHARE (M11): the caller takes what the pool's swap-fee share has credited it, in both currencies.
-    function claimShare(IPoolManager manager, PoolKey calldata key) external returns (uint256 amount0, uint256 amount1) {
-        bytes memory answer = manager.unlock(abi.encode(CLAIM, abi.encode(key, msg.sender)));
-        return abi.decode(answer, (uint256, uint256));
-    }
-
-    /// @dev Zero first, then burn the hook's claims and pay the caller (native ETH by the PoolManager's call).
-    function _claim(IPoolManager manager, bytes memory args) private returns (bytes memory) {
-        (PoolKey memory key, address recipient) = abi.decode(args, (PoolKey, address));
-        PoolId id = key.toId();
-        Store.Owed storage o = Store.store().owed[id][recipient];
-        uint256 amount0 = o.amount0;
-        uint256 amount1 = o.amount1;
-        if (amount0 == 0 && amount1 == 0) revert IMandate.NothingPaid();
-        o.amount0 = 0;
-        o.amount1 = 0;
-        Range.unpark(manager, key.currency0, amount0);
-        Range.unpark(manager, key.currency1, amount1);
-        if (amount0 != 0) manager.take(key.currency0, recipient, amount0);
-        if (amount1 != 0) manager.take(key.currency1, recipient, amount1);
-        emit IMandate.ShareClaimed(id, recipient, amount0, amount1);
-        return abi.encode(amount0, amount1);
-    }
-
     /// @dev The exit's tokens stay as the hook's credit at the PoolManager, the join spends that credit, and
     ///      what is left is paid out. A join that costs more than the exit gave reverts: the caller adds no
     ///      money in a SWITCH.
@@ -231,7 +206,7 @@ library Money {
     function onUnlock(IPoolManager manager, bytes calldata data) external returns (bytes memory) {
         (uint8 action, bytes memory args) = abi.decode(data, (uint8, bytes));
         if (action == ORDER) return _order(manager, args);
-        if (action == CLAIM) return _claim(manager, args);
+        if (action == Curation.CLAIM) return Curation.onClaim(manager, args);
         if (action == Curation.SETTLE || action == Curation.STEER) {
             Curation.onUnlock(manager, action, args);
             return "";
@@ -300,7 +275,8 @@ library Money {
     {
         if (c.shares <= PoolMath.LOCKED_SHARES || c.shares > type(uint128).max) revert IMandate.BadFirstDeposit();
         (owed0, owed1) = Range.add(manager, c.key, id, book, c.shares);
-        (book.hold0, book.hold1) = Range.amountsAt(sqrtRefX96, book.lower, book.upper, uint128(c.shares));
+        (uint256 hold0, uint256 hold1) = Range.amountsAt(sqrtRefX96, book.lower, book.upper, uint128(c.shares));
+        (book.hold0, book.hold1) = (SafeCast.toUint128(hold0), SafeCast.toUint128(hold1));
         uint256 shareId = uint256(PoolId.unwrap(id));
         Ledger.mint(c.actor, address(0), shareId, PoolMath.LOCKED_SHARES);
         Ledger.mint(c.actor, c.to, shareId, c.shares - PoolMath.LOCKED_SHARES);
@@ -317,13 +293,13 @@ library Money {
         (owed0, owed1) = Range.add(manager, c.key, id, book, moreLiquidity);
         Range.park(manager, c.key.currency0, idle0);
         Range.park(manager, c.key.currency1, idle1);
-        book.idle0 += idle0;
-        book.idle1 += idle1;
+        book.idle0 = SafeCast.toUint128(book.idle0 + idle0);
+        book.idle1 = SafeCast.toUint128(book.idle1 + idle1);
         owed0 += idle0;
         owed1 += idle1;
         // the hold basket grows with the shares
-        book.hold0 = FullMath.mulDivRoundingUp(book.hold0, supply + c.shares, supply);
-        book.hold1 = FullMath.mulDivRoundingUp(book.hold1, supply + c.shares, supply);
+        book.hold0 = SafeCast.toUint128(FullMath.mulDivRoundingUp(book.hold0, supply + c.shares, supply));
+        book.hold1 = SafeCast.toUint128(FullMath.mulDivRoundingUp(book.hold1, supply + c.shares, supply));
         Ledger.mint(c.actor, c.to, uint256(PoolId.unwrap(id)), c.shares);
     }
 
@@ -378,12 +354,12 @@ library Money {
         (out0, out1) = Range.remove(manager, c.key, id, book, lessLiquidity);
         Range.unpark(manager, c.key.currency0, idle0);
         Range.unpark(manager, c.key.currency1, idle1);
-        book.idle0 -= idle0;
-        book.idle1 -= idle1;
+        book.idle0 = uint128(book.idle0 - idle0); // payoutOf never exceeds book.idle0
+        book.idle1 = uint128(book.idle1 - idle1);
         out0 += idle0;
         out1 += idle1;
         // the hold basket shrinks with the shares
-        book.hold0 = FullMath.mulDiv(book.hold0, supply - c.shares, supply);
-        book.hold1 = FullMath.mulDiv(book.hold1, supply - c.shares, supply);
+        book.hold0 = uint128(FullMath.mulDiv(book.hold0, supply - c.shares, supply)); // at most the stored value
+        book.hold1 = uint128(FullMath.mulDiv(book.hold1, supply - c.shares, supply));
     }
 }

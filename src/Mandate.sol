@@ -168,7 +168,7 @@ contract Mandate is BaseHook, IMandate {
 
     /// @notice CLAIM SHARE (M11): take what the pool's swap-fee share has credited the caller.
     function claimShare(PoolKey calldata key) external guarded returns (uint256 amount0, uint256 amount1) {
-        return Money.claimShare(poolManager, key);
+        return Curation.claimShare(poolManager, key);
     }
 
     /// @notice PLACE a limit order: `liquidity` one tick-spacing wide at `tick`, on the far side of the price.

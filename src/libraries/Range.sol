@@ -122,8 +122,8 @@ library Range {
             park(manager, key.currency0, fees0);
             park(manager, key.currency1, fees1);
             (uint256 given0, uint256 given1) = _share(id, fees0, fees1);
-            book.idle0 += fees0 - given0;
-            book.idle1 += fees1 - given1;
+            book.idle0 = (book.idle0 + (fees0 - given0)).toUint128();
+            book.idle1 = (book.idle1 + (fees1 - given1)).toUint128();
             emit IMandate.FeesCollected(id, fees0, fees1);
         }
     }
