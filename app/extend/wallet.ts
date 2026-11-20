@@ -5,7 +5,7 @@
 import { getAddress, toHex, type Address, type Hex } from "viem";
 import { chainOf, injected, type Eip1193 } from "../lib/kit/wallet";
 import { assertOurCall, type Built, type Context } from "./calls";
-import type { MandateRecord } from "./deployment";
+import { NETWORK, type MandateRecord } from "./deployment";
 
 export { injected, type Eip1193 };
 
@@ -15,6 +15,23 @@ export function walletOrError(): Eip1193 {
   return found;
 }
 
+/** True when a wallet's error says it does not know the chain (EIP-3326 code 4902; some wallets wrap it). */
+export function unknownChain(e: unknown): boolean {
+  const err = e as { code?: number; data?: { originalError?: { code?: number } }; message?: string };
+  return err?.code === 4902 || err?.data?.originalError?.code === 4902 || /unrecognized chain|unknown chain/i.test(err?.message ?? "");
+}
+
+/** What wallet_addEthereumChain receives (EIP-3085): only the fixed public values of deployment.ts NETWORK. */
+export function addChainParams() {
+  return {
+    chainId: toHex(NETWORK.chainId),
+    chainName: NETWORK.chainName,
+    nativeCurrency: NETWORK.nativeCurrency,
+    rpcUrls: [...NETWORK.rpcUrls],
+    blockExplorerUrls: [NETWORK.explorer],
+  };
+}
+
 /** Asks the wallet for an account and moves it to the record's network. Returns the account only after the wallet answered. */
 export async function connectTo(provider: Eip1193, rec: MandateRecord): Promise<Address> {
   const accounts = (await provider.request({ method: "eth_requestAccounts" })) as string[];
@@ -22,8 +39,16 @@ export async function connectTo(provider: Eip1193, rec: MandateRecord): Promise<
   if ((await chainOf(provider)) !== rec.chainId) {
     try {
       await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: toHex(rec.chainId) }] });
-    } catch {
-      throw new Error(`Switch your wallet to ${rec.chainName} (chain ${rec.chainId}) and try again.`);
+    } catch (e) {
+      // 4902: the wallet does not know the network. Ask it to add it, with the fixed public values in deployment.ts, then it switches.
+      if (!unknownChain(e)) throw new Error(`Switch your wallet to ${rec.chainName} (chain ${rec.chainId}) and try again.`);
+      try {
+        await provider.request({ method: "wallet_addEthereumChain", params: [addChainParams()] });
+      } catch {
+        throw new Error(
+          `Your wallet does not have ${rec.chainName} yet. Add it by hand: chain ${NETWORK.chainId}, address ${NETWORK.rpcUrls[0]}, explorer ${NETWORK.explorer}. Then try again.`,
+        );
+      }
     }
     if ((await chainOf(provider)) !== rec.chainId) throw new Error(`Switch your wallet to ${rec.chainName} (chain ${rec.chainId}) and try again.`);
   }

@@ -1,15 +1,14 @@
 // OUR READ INTERFACE: every number our pages show comes through here, through ONE viem client, and comes back as a Reading: the value,
-// its unit, the call it came from and the block it was read at. A page shows all four. There is no lens contract (the hook has none: see
-// docs/INTEGRATING.md, "Not built"), so this file reads the hook's own views, the PoolManager's storage (extsload, as v4's StateLibrary does)
+// its unit, the call it came from and the block it was read at. A page shows all four. There is no lens contract (the hook has none), so this file reads the hook's own views, the PoolManager's storage (extsload, as v4's StateLibrary does)
 // and the pool's price source. extend/tests/gates.test.ts fails the build if any other file of ours makes a client or calls the network.
 //
-// The network: Unichain Sepolia (chain 1301) from viem's own chain list. MANDATE_RPC_URL (set at build time) overrides the address, for a
-// local fork. Every read of one page is pinned to one block number, so the numbers on a page belong together.
+// The network: Unichain Sepolia (chain 1301), read through the two public addresses in deployment.ts NETWORK, the second when the first
+// fails. MANDATE_RPC_URL (set at build time) replaces both, for a local fork. Every read of one page is pinned to one block number, so the numbers on a page belong together.
 
-import { createPublicClient, encodeAbiParameters, http, keccak256, parseAbi, type Address, type Hex } from "viem";
+import { createPublicClient, encodeAbiParameters, fallback, http, keccak256, parseAbi, type Address, type Hex } from "viem";
 import { unichainSepolia } from "viem/chains";
 import { ERC20_ABI, MANDATE_ABI } from "./calls";
-import type { PoolKey } from "./deployment";
+import { NETWORK, type PoolKey } from "./deployment";
 import type { Permissions } from "./record";
 
 export type Reading<T> = { value: T; unit: string; call: string; block: bigint };
@@ -19,7 +18,12 @@ export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" 
 let client: Reader | null = null;
 /** The one client. Made once, on first use. */
 export function lensClient(): Reader {
-  client ??= createPublicClient({ chain: unichainSepolia, transport: http(process.env.MANDATE_RPC_URL || undefined, { timeout: 4000, retryCount: 1 }) }) as unknown as Reader;
+  // A fork's address when one is set; otherwise both public addresses, the second tried when the first fails or is slow.
+  const urls: readonly string[] = process.env.MANDATE_RPC_URL ? [process.env.MANDATE_RPC_URL] : NETWORK.rpcUrls;
+  client ??= createPublicClient({
+    chain: unichainSepolia,
+    transport: fallback(urls.map((u) => http(u, { timeout: 4000, retryCount: 1 }))),
+  }) as unknown as Reader;
   return client;
 }
 

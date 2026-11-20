@@ -5,6 +5,16 @@
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import raw from "../deployment.json";
 
+/** The network these pages use, written once: the wallet is asked to add it if it does not know it, and the reads use both
+ *  addresses in turn (each was checked to answer eth_chainId 0x515 on 2026-11-20). Public values, no key. */
+export const NETWORK = {
+  chainId: 1301,
+  chainName: "Unichain Sepolia",
+  rpcUrls: ["https://sepolia.unichain.org", "https://unichain-sepolia-rpc.publicnode.com"],
+  explorer: "https://sepolia.uniscan.xyz",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+} as const;
+
 export type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
 export type PoolEntry = { id: Hex; label: string; key: Omit<PoolKey, "hooks"> };
 export type MandateRecord = {

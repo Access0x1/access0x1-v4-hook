@@ -66,7 +66,18 @@ describe("leaving without the page", () => {
     expect(line).toContain('"exit((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)"');
     expect(line).toContain('"(0x000000000000000000000000000000000000000A,0x000000000000000000000000000000000000000B,3000,60,0x00000000000000000000000000000000000028C8)" 5 1 2');
     expect(line).toContain("--account <your-keystore-name>");
+    expect(line).toContain("--rpc-url https://sepolia.unichain.org --chain 1301");
+    expect(line).not.toMatch(/<unichain-sepolia-rpc>/);
     expect(line).not.toMatch(/--private-key/);
+  });
+
+  it("with nothing deployed it prints the network facts and no terminal line, so no made-up pool key is ever shown", () => {
+    const html = draw(ExitPage, { rec: NOT_DEPLOYED });
+    expect(html).toContain("If this page fails: leave without it");
+    expect(html).toContain("chain 1301");
+    expect(html).toContain("https://unichain-sepolia-rpc.publicnode.com");
+    expect(html).not.toContain("cast send");
+    expect(html).toContain("never shown with a made-up pool key");
   });
 
   it("the page is part of the static export: a client page with no server route of its own", () => {

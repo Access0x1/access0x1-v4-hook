@@ -7,14 +7,14 @@
 // amounts become the exit's minimums, so the exit pays at least what was shown, or reverts and the shares stay where they are.
 
 import { useState } from "react";
-import { getAddress, isAddress, type Address, type Hex } from "viem";
+import { isAddress, type Address, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { Banner } from "../../components/kit/banner";
 import { buildExit, builderCode, type Built } from "../calls";
-import { fullKey, mandate, readable, type MandateRecord, type PoolKey } from "../deployment";
+import { NETWORK, fullKey, mandate, readable, type MandateRecord, type PoolKey } from "../deployment";
 import { head, previewExit, sharesOf, supplyOf, type Reading } from "../lens";
 import { poolIdOf } from "../math";
-import { SAMPLE_EXIT, SAMPLE_KEY, SAMPLE_SHARES, SAMPLE_SUPPLY } from "../sample";
+import { SAMPLE_EXIT, SAMPLE_SHARES, SAMPLE_SUPPLY } from "../sample";
 import { formatUnitsExact, partOfPool } from "../shares";
 import { connectTo, sendOurCall, walletOrError } from "../wallet";
 import { BuilderCodeNote, NotDeployed, PageFrame, Source } from "../components/frame";
@@ -26,7 +26,7 @@ type Reads = { block: bigint; timestamp: bigint; shares: Reading<bigint>; supply
 /** The cast line that does the same exit from a terminal, so leaving never depends on this page either. */
 export function castLine(key: PoolKey, shares: bigint, min0: bigint, min1: bigint, to: string, deadline: bigint): string {
   const k = `(${key.currency0},${key.currency1},${key.fee},${key.tickSpacing},${key.hooks})`;
-  return `cast send ${key.hooks} "exit((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)" "${k}" ${shares} ${min0} ${min1} ${to} ${deadline} --rpc-url <unichain-sepolia-rpc> --account <your-keystore-name>`;
+  return `cast send ${key.hooks} "exit((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)" "${k}" ${shares} ${min0} ${min1} ${to} ${deadline} --rpc-url ${NETWORK.rpcUrls[0]} --chain ${NETWORK.chainId} --account <your-keystore-name>`;
 }
 
 export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
@@ -112,7 +112,7 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
             </select>
           </label>
         )}
-        {live && rec.pools.length === 0 && <p>The record lists no pools yet. The cast line at the bottom works for any pool key.</p>}
+        {live && rec.pools.length === 0 && <p>The record lists no pools yet. If you know your pool's key, the terminal line at the bottom works with it.</p>}
       </div>
 
       <div className="panel stack">
@@ -169,7 +169,11 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
         </button>
         {sent && (
           <p role="status">
-            Your wallet returned transaction <code>{sent.hash}</code>. That is a submission, not yet a result: check its receipt on the explorer for status 1 and an Exited event.
+            Your wallet returned transaction <code>{sent.hash}</code>. That is a submission, not yet a result:{" "}
+            <a href={`${NETWORK.explorer}/tx/${sent.hash}`} target="_blank" rel="noreferrer">
+              open it on the explorer
+            </a>{" "}
+            and look for status Success and an Exited event.
           </p>
         )}
         {problem && (
@@ -179,19 +183,45 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
         )}
       </div>
 
-      <details className="panel">
-        <summary>Leave without this page</summary>
-        <p>The same exit from a terminal, with your own keystore. Put in your shares, the two minimums shown above and a deadline (unix seconds).</p>
-        <pre>
-          {castLine(
-            key ?? { ...SAMPLE_KEY, currency0: getAddress(SAMPLE_KEY.currency0), currency1: getAddress(SAMPLE_KEY.currency1), hooks: "0x0000000000000000000000000000000000000000" },
-            preview?.shares ?? 0n,
-            preview?.r.value.out0 ?? 0n,
-            preview?.r.value.out1 ?? 0n,
-            account && isAddress(account) ? account : "<your-address>",
-            preview?.deadline ?? 0n,
-          )}
-        </pre>
+      <details className="panel" open={problem !== null}>
+        <summary>If this page fails: leave without it</summary>
+        <p>Your money does not depend on this page. These are all you need, from any wallet or terminal:</p>
+        <dl className="facts">
+          <dt>Network</dt>
+          <dd>
+            {NETWORK.chainName}, chain {NETWORK.chainId}
+          </dd>
+          <dt>Network addresses</dt>
+          <dd>
+            <code>{NETWORK.rpcUrls[0]}</code> or <code>{NETWORK.rpcUrls[1]}</code>
+          </dd>
+          <dt>Explorer</dt>
+          <dd>
+            <code>{NETWORK.explorer}</code>
+          </dd>
+          <dt>The hook (where exit is sent)</dt>
+          <dd>{key ? <code>{key.hooks}</code> : "not deployed yet"}</dd>
+        </dl>
+        {key ? (
+          <>
+            <p>
+              The same exit from a terminal, with your own keystore. It carries your shares, the two minimums shown above and the deadline once you pressed Show
+              what I get; until then they are 0. Minimums of 0 accept any amount: use them only when no page can read the pool for you.
+            </p>
+            <pre>
+              {castLine(
+                key,
+                preview?.shares ?? 0n,
+                preview?.r.value.out0 ?? 0n,
+                preview?.r.value.out1 ?? 0n,
+                account && isAddress(account) ? account : "<your-address>",
+                preview?.deadline ?? 0n,
+              )}
+            </pre>
+          </>
+        ) : (
+          <p className="muted">The terminal line appears here once a pool is deployed and listed; it is never shown with a made-up pool key.</p>
+        )}
       </details>
     </PageFrame>
   );
