@@ -53,6 +53,9 @@ export function OfferCard({ offer }: { offer: Offer }) {
           Try Mandate
         </a>
       </p>
+      <p className="muted">
+        <a href={at("/share/")}>Make a QR code, a printed card or an Instagram picture</a>, or a link that opens Put money in or Withdraw my money.
+      </p>
       <p className="muted offer-small">
         A test pool on {chainName}: test coins only, nothing here has a price outside it. What you take out is worth what the two coins are worth then.
       </p>
