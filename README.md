@@ -32,7 +32,7 @@ The hook contract is thin: it answers the PoolManager and routes every rule to a
 | TRANSFER | Built: `transfer`, `transferFrom`, `approve`, `setOperator`. |
 | Refused at OPEN | A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). A share above 30%, a share without a list or a list without a share (`BadSplit`). A curator not on the named registry (`NotListed`). A plug-in address with no code (`BadPlugin`). Bad receipt settings (`BadReceipts`). |
 | Deployment | `script/Deploy.s.sol` mines the address for `0x28C8` and checks it. Rehearsed on a fork of Unichain Sepolia (chain 1301) without broadcasting: the script ran and printed a hook address ending `E8C8`; the stage that replays the transactions was skipped (no funded sender). Nothing is deployed. `script/deploy.sh handoff <keystore-name>` prints the owner's one send-and-verify command. |
-| CI | `forge test` on 2026-11-17, after the cold-audit fixes and the one-sided join, printed `357 tests passed, 0 failed, 0 skipped` across 40 suites. `install-deps.sh` was run on a clean clone earlier (192 tests passed there). `.github/workflows/ci.yml` runs on GitHub; its result is read from the Actions page, not from this file. |
+| CI | `forge test` on 2026-11-20, after the cold-audit fixes, the one-sided join, the optimizer change and the curator recipe test, printed `365 tests passed, 0 failed, 0 skipped` across 42 suites, with no warning. `install-deps.sh` was run on a clean clone earlier (192 tests passed there). `.github/workflows/ci.yml` runs on GitHub; its result is read from the Actions page, not from this file. |
 | One-sided join (`StockDoor.joinOne`) | Built, in the helper, not the hook (the hook never swaps for anyone). Pay one token; the door swaps the part the pool's mix needs through the pool itself, settles up, joins with what it holds and sends the rest back in kind. Measured on 1e17 at a price of one: 2,454,275,391,130 + 50,743,293,764 came back (about 0.0025%). Two guards bound a pushed price: `minShares`, and the hook's own rule that refuses a JOIN further than offsetMax from Chainlink. Two ERC-20s only; not into an empty pool. |
 | Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin (roundId, answer, updatedAt and decimals read; the pool's maxAge decides freshness), add-only with a public wait, optional sequencer check. Tested against mock aggregators, and on a fork of Unichain Sepolia (chain 1301) against the REAL ETH/USD and USDC/USD feeds and the real PoolManager: `test/fork/UnichainSepolia.fork.t.sol` (runs only when `UNICHAIN_SEPOLIA_RPC` is set; on 2026-11-16 it read ETH at 1,820.4978 dollars and matched the feeds within a millionth; a one-token change to the price formula turns it red). Most hook tests still use a settable stand-in behind the same interface. |
 | Price for a chain with no feed | Built as contracts, tested with stand-ins for the forwarder and the CCIP router: `PriceRelay` (feed-shaped, immutable; written only by one CRE workflow through the forwarder, by the CCIP mirror, or by anyone re-reading a feed on the same chain) and `PriceMirrorSender` / `PriceMirrorReceiver` (the CCIP fallback). They import Chainlink's own CCIP library and interfaces and CRE `IReceiver` (chainlink-ccip f560834, chainlink-evm e640e1c, pinned in `install-deps.sh`), and the report metadata layout was read in Chainlink's `KeystoneForwarder`. NOT done: no forwarder, router, selector or feed address is in the code (all constructor arguments); the CRE workflow in `cre/price-relay/` is source only, never simulated or deployed; nothing was run against a real forwarder or router. |
@@ -428,7 +428,7 @@ What a holder should know, plainly. The position is a mix of the stock token and
 
 ## Use it from your app
 
-`docs/INTEGRATING.md` is the guide for any app, the owner's or a stranger's: who may call which verb, one example call per verb with every address from the environment, the events to listen to, and what is not built. There is no allowlist and no key of ours between an app and the hook. The helper `StockDoor` gives a one-transaction join and exit; `IMandate` is the ABI for every event and error.
+`docs/INTEGRATING.md` is the guide for any app, the owner's or a stranger's: who may call which verb, one example call per verb with every address from the environment, the events to listen to, and what is not built. There is no allowlist and no key of ours between an app and the hook. The helper `StockDoor` gives a one-transaction join, with two tokens or with one (`joinOne`); a holder leaves with `exit` on the hook itself. An app or an agent reads one file, `app/extend/public/mandate.agent.json` (served at `access0x1.com/hook/mandate.agent.json`): the chain, the addresses once the deploy is read back, every read, the writes the pages build, every error and event with the linked libraries' included, and the rules. `script/agent-file.py` generates it from forge's build and `script/analyze.sh` stops when it is stale. `IMandate` declares the hook's events and errors only.
 
 ## Attribution
 
@@ -443,14 +443,15 @@ An app can attribute its transactions with a builder code (Base Builder Codes, E
 
 ## The proof, with the commands
 
-Measured on 2026-11-17 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 20, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls).
+Tests and sizes re-measured on 2026-11-20 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false`, optimizer runs 1,000,000 since `8a34883`, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of 64 calls): `forge test` printed `42 test suites ... 365 tests passed, 0 failed, 0 skipped` with no warning, and `python3 script/sizes.py .forge/out` printed the sizes below. The sabotage figures further down are from 2026-11-17 and were not re-run.
 
-**Tests.** `forge test`: 40 test suites, 357 tests passed, 0 failed, 0 skipped. `test/Mandate.audit.t.sol` holds one test per finding of the cold audit of 2026-11-17 (A1 to A5; A6 and A7 are in the signed and native suites), each red on the code the audit read (`FIXES.md`). `test/Mandate.stranger.t.sol` calls every state-changing external function of the hook and of its helpers as an account with no role, no signature and no allowance; each one reverts or changes nothing that belongs to anyone else (17 tests; an earlier one, a stranger leaving through the stock door, went with the door's exit, and one was added for the door's one-sided join). It found that the standing order's signed message did not carry the holder's address (fixed; `FIXES.md`). `test/Mandate.gate.t.sol` has 14 tests, one of them fuzzed over every account. Of the parts added after the 175-test core, these have focused tests and sabotage mutations but no fuzz test of their own: the signed range, the limit orders, the guard, `StockDoor`, `ChainlinkSource`, `PriceRelay` and the donation; the one-sided join has a fuzz test over amount, side and pool price (`test/StockDoor.one.t.sol`, 9 tests); the fee curve and the fee split are fuzzed in their pure suites (`FeeCurve`, `FeeSplit`). Every other part has at least one fuzz test. Forge picks a new fuzz seed on every run without `--fuzz-seed`; one such run (seed `0x61fde1fe…c1bb`) found a wrong rule in a FeeBook fuzz test, which is corrected and pinned (see `FIXES.md`). The fork suite talks to the chain only when `UNICHAIN_SEPOLIA_RPC` is set.
+**Tests.** `forge test`: 42 test suites, 365 tests passed, 0 failed, 0 skipped. `test/Mandate.audit.t.sol` holds one test per finding of the cold audit of 2026-11-17 (A1 to A5; A6 and A7 are in the signed and native suites), each red on the code the audit read (`FIXES.md`). `test/Mandate.stranger.t.sol` calls every state-changing external function of the hook and of its helpers as an account with no role, no signature and no allowance; each one reverts or changes nothing that belongs to anyone else (17 tests; an earlier one, a stranger leaving through the stock door, went with the door's exit, and one was added for the door's one-sided join). It found that the standing order's signed message did not carry the holder's address (fixed; `FIXES.md`). `test/Mandate.gate.t.sol` has 14 tests, one of them fuzzed over every account. Of the parts added after the 175-test core, these have focused tests and sabotage mutations but no fuzz test of their own: the signed range, the limit orders, the guard, `StockDoor`, `ChainlinkSource`, `PriceRelay` and the donation; the one-sided join has a fuzz test over amount, side and pool price (`test/StockDoor.one.t.sol`, 9 tests); the fee curve and the fee split are fuzzed in their pure suites (`FeeCurve`, `FeeSplit`). Every other part has at least one fuzz test. Forge picks a new fuzz seed on every run without `--fuzz-seed`; one such run (seed `0x61fde1fe…c1bb`) found a wrong rule in a FeeBook fuzz test, which is corrected and pinned (see `FIXES.md`). The fork suite talks to the chain only when `UNICHAIN_SEPOLIA_RPC` is set.
 
 | Suite | Tests |
 |---|---|
 | `test/Attribution.t.sol` | 1 |
-| `test/ChainlinkSource.t.sol` | 2 |
+| `test/ChainlinkSource.t.sol` | 4 |
+| `test/CuratorRecipe.t.sol` | 3 |
 | `test/Compass.t.sol` | 14 |
 | `test/FeeBook.t.sol` | 19 |
 | `test/FeeCurve.t.sol` | 3 |
@@ -461,8 +462,9 @@ Measured on 2026-11-17 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `test/Mandate.donate.t.sol` | 4 |
 | `test/Mandate.exit.t.sol` | 24 |
 | `test/Mandate.fee.t.sol` | 6 |
+| `test/Mandate.gas.t.sol` | 1 |
 | `test/Mandate.gate.t.sol` | 14 |
-| `test/Mandate.guard.t.sol` | 1 |
+| `test/Mandate.guard.t.sol` | 2 |
 | `test/Mandate.invariant.t.sol` | 1 |
 | `test/Mandate.join.t.sol` | 19 |
 | `test/Mandate.native.t.sol` | 11 |
@@ -479,7 +481,7 @@ Measured on 2026-11-17 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 | `test/Mandate.steer.t.sol` | 12 |
 | `test/Mandate.stranger.t.sol` | 17 |
 | `test/Mandate.transfer.t.sol` | 6 |
-| `test/Mandate.waits.t.sol` | 4 |
+| `test/Mandate.waits.t.sol` | 5 |
 | `test/MandateStats.t.sol` | 6 |
 | `test/PoolMath.t.sol` | 12 |
 | `test/Price.t.sol` | 10 |
@@ -494,21 +496,22 @@ Measured on 2026-11-17 with forge 1.8.3 and solc 0.8.38 (cancun, `via_ir = false
 
 **Sizes.** `script/sizes.sh` (`forge inspect <contract> deployedBytecode`), bytes of runtime code (the limit is 24,576):
 
-| Contract | Bytes |
+| Contract | Runtime bytes (limit 24,576) |
 |---|---|
-| `Mandate` (the hook) | 19,116 |
-| `Opening` (library) | 11,337 |
-| `Money` (library) | 19,030 |
-| `Curation` (library) | 14,974 |
-| `Swapping` (library) | 6,577 |
-| `Orders` (library) | 8,876 |
-| `Waits` (library) | 6,855 |
-| `StockDoor` (helper) | 9,561 |
-| `MandateStats` (helper, URC-3 stats) | 4,412 |
-| `ChainlinkSource` (price source) | 3,664 |
-| `PriceRelay` | 2,686 |
-| `PriceMirrorSender` | 2,462 |
-| `PriceMirrorReceiver` | 1,319 |
+| `Mandate` (the hook) | 22,915 |
+| `Opening` (library) | 14,665 |
+| `Money` (library) | 24,208 |
+| `Curation` (library) | 20,509 |
+| `Swapping` (library) | 8,376 |
+| `Orders` (library) | 11,582 |
+| `Waits` (library) | 9,166 |
+| `StockDoor` (helper) | 11,891 |
+| `MandateStats` (helper, URC-3 stats) | 5,293 |
+| `StrategyRegistry` (helper) | 1,661 |
+| `ChainlinkSource` (price source) | 4,408 |
+| `PriceRelay` | 3,364 |
+| `PriceMirrorSender` | 2,946 |
+| `PriceMirrorReceiver` | 1,675 |
 
 **Arrakis.** Whether Arrakis's v4 module accepts a pool on a hook with the mask `0x28C8` (it has a return-delta bit) is NOT tested: no module address could be verified from here, and none is guessed. Nothing in this README claims compatibility.
 

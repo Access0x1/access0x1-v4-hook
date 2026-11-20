@@ -17,43 +17,43 @@ contract MandateGasTest is Fixture {
 
         vm.prank(curator);
         hook.open(key, _settings(), 1200);
-        vm.snapshotGasLastCall("mandate", "open");
+        vm.snapshotGasLastFrame("mandate", "open");
 
         vm.prank(alice);
         hook.join(key, 1e18, type(uint256).max, type(uint256).max, alice, block.timestamp);
-        vm.snapshotGasLastCall("mandate", "join_first");
+        vm.snapshotGasLastFrame("mandate", "join_first");
 
         vm.prank(bob);
         hook.join(key, 1e17, type(uint256).max, type(uint256).max, bob, block.timestamp);
-        vm.snapshotGasLastCall("mandate", "join");
+        vm.snapshotGasLastFrame("mandate", "join");
 
         _swap(swapper, true, 1e15);
-        vm.snapshotGasLastCall("mandate", "swap_zeroForOne");
+        vm.snapshotGasLastFrame("mandate", "swap_zeroForOne");
 
         _swap(swapper, false, 1e15);
-        vm.snapshotGasLastCall("mandate", "swap_oneForZero");
+        vm.snapshotGasLastFrame("mandate", "swap_oneForZero");
 
         vm.prank(bob);
         uint256 number = hook.park(key, false, 1e15);
-        vm.snapshotGasLastCall("mandate", "park");
+        vm.snapshotGasLastFrame("mandate", "park");
 
         _swap(swapper, true, 4e14); // filled entirely by the wait: the hook's delta path
-        vm.snapshotGasLastCall("mandate", "swap_filledByAWait");
+        vm.snapshotGasLastFrame("mandate", "swap_filledByAWait");
 
         vm.prank(bob);
         hook.takeBack(key, number);
-        vm.snapshotGasLastCall("mandate", "takeBack");
+        vm.snapshotGasLastFrame("mandate", "takeBack");
 
         vm.prank(bob);
         hook.place(key, 120, true, 1e18);
-        vm.snapshotGasLastCall("mandate", "place");
+        vm.snapshotGasLastFrame("mandate", "place");
 
         vm.prank(bob);
         hook.cancel(key, 120, true);
-        vm.snapshotGasLastCall("mandate", "cancel");
+        vm.snapshotGasLastFrame("mandate", "cancel");
 
         vm.prank(bob);
         hook.exit(key, 1e17, 0, 0, bob, block.timestamp);
-        vm.snapshotGasLastCall("mandate", "exit");
+        vm.snapshotGasLastFrame("mandate", "exit");
     }
 }
