@@ -1,0 +1,2039 @@
+[
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/Mandate.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "transient storage (tload/tstore) for the hook's lock, the tick before a swap and its hook part, or a bounded staticcall return read: no Solidity form exists for these"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "eth-send-unchecked-address",
+  "file": "src/Mandate.sol",
+  "code": "function join(PoolKey calldata key, uint256 shares, uint256 max0, uint256 max1, address to, uint256 deadline)",
+  "reason": "the refunds modifier returns ETH only to msg.sender, never to an argument address"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "eth-send-unchecked-address",
+  "file": "src/Mandate.sol",
+  "code": "function park(PoolKey calldata key, bool zeroForOne, uint128 amountIn)",
+  "reason": "the refunds modifier returns ETH only to msg.sender, never to an argument address"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "eth-send-unchecked-address",
+  "file": "src/Mandate.sol",
+  "code": "function place(PoolKey calldata key, int24 tick, bool zeroForOne, uint128 liquidity)",
+  "reason": "the refunds modifier returns ETH only to msg.sender, never to an argument address"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-balance",
+  "file": "src/Mandate.sol",
+  "code": "Orders.place(poolManager, key, tick, zeroForOne, liquidity);",
+  "reason": "the refunds modifier runs inside guarded; since 11-20 a swap is also refused while the lock is held (test_aTokenThatSwapsInItsOwnPoolDuringAJoin_isRefused), so no call can move the balance between its two reads"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-erc20-operation",
+  "file": "src/Mandate.sol",
+  "code": "Ledger.approve(msg.sender, spender, id, amount);",
+  "reason": "Ledger is the hook's own share book (ERC-6909), not an outside ERC-20: it reverts on failure and returns nothing to check"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-erc20-operation",
+  "file": "src/Mandate.sol",
+  "code": "Ledger.transfer(msg.sender, to, id, amount);",
+  "reason": "Ledger is the hook's own share book (ERC-6909), not an outside ERC-20: it reverts on failure and returns nothing to check"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/Mandate.sol",
+  "code": "return Curation.ratioOf(poolManager, key);",
+  "reason": "slither misreads a linked-library call whose values the verb returns as unused"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/Mandate.sol",
+  "code": "return Money.claimShare(poolManager, key);",
+  "reason": "slither misreads a linked-library call whose values the verb returns as unused"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/Mandate.sol",
+  "code": "return Money.exit(poolManager, key, shares, min0, min1, to, deadline);",
+  "reason": "slither misreads a linked-library call whose values the verb returns as unused"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/Mandate.sol",
+  "code": "return Money.join(poolManager, key, shares, max0, max1, to, deadline);",
+  "reason": "slither misreads a linked-library call whose values the verb returns as unused"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/Mandate.sol",
+  "code": "return Money.runOrder(poolManager, order, signature);",
+  "reason": "slither misreads a linked-library call whose values the verb returns as unused"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/Mandate.sol",
+  "code": "return Money.switchPool(poolManager, from, to, sharesOut, sharesIn, min0, min1, deadline);",
+  "reason": "slither misreads a linked-library call whose values the verb returns as unused"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/MandateStats.sol",
+  "code": "(uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "if (token.balanceOf(address(this)) - before != amount) revert ShortArrival();",
+  "reason": "deliberate: a token that delivers less than sent (fee on transfer) is refused (ShortArrival)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "for (uint256 i; i < 20; ++i) {",
+  "reason": "the bisection runs at most 20 rounds; a revert inside means the whole one-sided join fails, as intended"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "manager.settle();",
+  "reason": "the amount is checked by the balance difference before it (ShortArrival)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "uint256 got = uint256(uint128(zeroForOne ? delta.amount1() : delta.amount0()));",
+  "reason": "v4 sign rule: an exact-input swap's output delta is >= 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "uint256 paid = uint256(uint128(-(zeroForOne ? delta.amount0() : delta.amount1())));",
+  "reason": "v4 sign rule: an exact-input swap's input delta is negative, so its negation is >= 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "manager.settle();",
+  "reason": "the amount is checked by the balance difference before it (ShortArrival)"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "(m.sqrtP,,, m.lpFee) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockDoor.sol",
+  "code": "manager.settle();",
+  "reason": "the amount is checked by the balance difference before it (ShortArrival)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StrategyRegistry.sol",
+  "code": "if (block.timestamp < when) revert TooEarly();",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StrategyRegistry.sol",
+  "code": "if (readyAt[change] == 0) revert NotProposed();",
+  "reason": "a zero check (not proposed, not added, nothing to vest, no answer), not a balance equality"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StrategyRegistry.sol",
+  "code": "if (when == 0) revert NotProposed();",
+  "reason": "a zero check (not proposed, not added, nothing to vest, no answer), not a balance equality"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StrategyRegistry.sol",
+  "code": "if (readyAt[change] != 0) revert AlreadyProposed();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StrategyRegistry.sol",
+  "code": "if (readyAt[change] == 0) revert NotProposed();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StrategyRegistry.sol",
+  "code": "if (when == 0) revert NotProposed();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Compass.sol",
+  "code": "return int24(q * spacing);",
+  "reason": "rounding a width or tick down to the spacing grid: the divide-then-multiply is the intent"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Compass.sol",
+  "code": "width = (width / spacing) * spacing;",
+  "reason": "rounding a width or tick down to the spacing grid: the divide-then-multiply is the intent"
+ },
+ {
+  "tool": "slither",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Compass.sol",
+  "code": "int256 q = tick / spacing;",
+  "reason": "rounding a width or tick down to the spacing grid: the divide-then-multiply is the intent"
+ },
+ {
+  "tool": "slither",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Compass.sol",
+  "code": "width = (width / spacing) * spacing;",
+  "reason": "rounding a width or tick down to the spacing grid: the divide-then-multiply is the intent"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Compass.sol",
+  "code": "newUpper = newLower + int24(width);",
+  "reason": "width is clamped between widthMin and widthMax, both int24, two lines above"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Compass.sol",
+  "code": "return int24(q * spacing);",
+  "reason": "q*spacing is the int24 tick rounded down to its spacing: at least MIN_TICK - 32767, inside int24"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/libraries/Curation.sol",
+  "code": "if (block.timestamp > c.deadline) revert IMandate.Expired();",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/libraries/Curation.sol",
+  "code": "if (set.curator == address(0)) return (false, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/libraries/Curation.sol",
+  "code": "if (book.movedBlock == block.number) revert IMandate.AlreadyMoved();",
+  "reason": "one action per block by design: an exact block-number match is the rule"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/libraries/Curation.sol",
+  "code": "if (parts[i] == 0) continue;",
+  "reason": "a zero check (not proposed, not added, nothing to vest, no answer), not a balance equality"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "emit IMandate.Clawback(id, burned, ratio);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "emit IMandate.CuratorFee(id, minted, ratio);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "emit IMandate.Moved(id, c.lower, c.upper, true);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "emit IMandate.Moved(id, lower, upper, false);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "emit IMandate.Vested(id, curator, rest);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "emit IMandate.Vested(id, split.to[i], parts[i]);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "Range.collect(manager, c.key, id, book);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "Range.collect(manager, key, id, s.book[id]);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Curation.sol",
+  "code": "_move(manager, key, id, book, lower, upper);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/libraries/Curation.sol",
+  "code": "for (uint256 i; i < parts.length; ++i) {",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/libraries/Curation.sol",
+  "code": "if (block.timestamp > c.deadline) revert IMandate.Expired();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/libraries/Curation.sol",
+  "code": "if (burned != 0) {",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Curation.sol",
+  "code": "manager.unlock(abi.encode(SETTLE, abi.encode(key)));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Curation.sol",
+  "code": "manager.unlock(abi.encode(STEER, abi.encode(Signed(key, lower, upper, sender, deadline, signature))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Curation.sol",
+  "code": "settle(manager, id, sqrtRefX96);",
+  "reason": "the settle's return is a value used only by JOIN; a steer needs only its effect"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-erc20-operation",
+  "file": "src/libraries/Curation.sol",
+  "code": "Ledger.transfer(escrow, curator, shareId, rest);",
+  "reason": "Ledger is the hook's own share book (ERC-6909), not an outside ERC-20: it reverts on failure and returns nothing to check"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-erc20-operation",
+  "file": "src/libraries/Curation.sol",
+  "code": "Ledger.transfer(escrow, split.to[i], shareId, parts[i]);",
+  "reason": "Ledger is the hook's own share book (ERC-6909), not an outside ERC-20: it reverts on failure and returns nothing to check"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Curation.sol",
+  "code": "book.movedBlock = uint48(block.number);",
+  "reason": "block numbers stay below 2^48 for millions of years"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Curation.sol",
+  "code": "manager.unlock(abi.encode(SETTLE, abi.encode(key)));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Curation.sol",
+  "code": "manager.unlock(abi.encode(STEER, abi.encode(Signed(key, lower, upper, sender, deadline, signature))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Curation.sol",
+  "code": "(, int24 spot,,) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Curation.sol",
+  "code": "(uint160 spot,,,) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Curation.sol",
+  "code": "manager.unlock(abi.encode(SETTLE, abi.encode(key)));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Curation.sol",
+  "code": "manager.unlock(abi.encode(STEER, abi.encode(Signed(key, lower, upper, sender, deadline, signature))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "internal-function-used-once",
+  "file": "src/libraries/FeeBook.sol",
+  "code": "function clawback(Marks memory m, uint256 ratio) internal pure returns (uint256 burned) {",
+  "reason": "a named, separately unit-tested piece of the rule (FeeBook, Gate, Range, Standing); inlining it would only remove its tests"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "internal-function-used-once",
+  "file": "src/libraries/FeeBook.sol",
+  "code": "function fee(Marks memory m, uint256 ratio, uint256 supply, uint256 capBps, uint256 time, uint256 vestPeriod)",
+  "reason": "a named, separately unit-tested piece of the rule (FeeBook, Gate, Range, Standing); inlining it would only remove its tests"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "internal-function-used-once",
+  "file": "src/libraries/FeeBook.sol",
+  "code": "function vest(Marks memory m, uint256 time) internal pure returns (uint256 released) {",
+  "reason": "a named, separately unit-tested piece of the rule (FeeBook, Gate, Range, Standing); inlining it would only remove its tests"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/FeeBook.sol",
+  "code": "uint256 internal constant BPS = 10_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/FeeBook.sol",
+  "code": "m.vestEnd = uint64(time + vestPeriod);",
+  "reason": "block.timestamp plus a vestPeriod that is a uint32: below 2^64"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/FeeBook.sol",
+  "code": "m.vestLast = uint64(time);",
+  "reason": "time is block.timestamp: below 2^64 for billions of years"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/FeeCurve.sol",
+  "code": "uint24 internal constant MAX_SWAP_FEE = 10_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/FeeCurve.sol",
+  "code": "return fee > cap ? cap : uint24(fee);",
+  "reason": "only reached when fee <= cap, and cap is a uint24"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/FeeCurve.sol",
+  "code": "uint256 d = spot > ref ? uint256(int256(spot) - ref) : uint256(int256(ref) - spot);",
+  "reason": "difference of two int24 ticks taken by branch so it is never negative"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/FeeSplit.sol",
+  "code": "uint256 internal constant WHOLE = 10_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/libraries/Gate.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "transient storage (tload/tstore) for the hook's lock, the tick before a swap and its hook part, or a bounded staticcall return read: no Solidity form exists for these"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "internal-function-used-once",
+  "file": "src/libraries/Gate.sol",
+  "code": "function verified(address verifier, address account) internal view returns (bool yes) {",
+  "reason": "a named, separately unit-tested piece of the rule (FeeBook, Gate, Range, Standing); inlining it would only remove its tests"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/Gate.sol",
+  "code": "uint256 internal constant VERIFY_GAS = 30_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Gate.sol",
+  "code": "emit IMandate.Admitted(id, account);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/libraries/Gate.sol",
+  "code": "if (proof[i] == bytes32(0)) revert IMandate.BadProof();",
+  "reason": "a zero proof element is malformed input; reverting the whole admit is the intent"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Ledger.sol",
+  "code": "emit IMandate.Approval(caller, spender, id, amount);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Ledger.sol",
+  "code": "emit IMandate.OperatorSet(caller, operator, approved);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Ledger.sol",
+  "code": "emit IMandate.Transfer(caller, address(0), to, id, amount);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Ledger.sol",
+  "code": "emit IMandate.Transfer(caller, from, address(0), id, amount);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Ledger.sol",
+  "code": "emit IMandate.Transfer(caller, from, to, id, amount);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/libraries/Ledger.sol",
+  "code": "if (held < amount) revert IMandate.InsufficientBalance();",
+  "reason": "a batch that moves more shares than held must fail as a whole"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/libraries/Money.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "cyclomatic-complexity",
+  "file": "src/libraries/Money.sol",
+  "code": "function _exit(IPoolManager manager, Call memory c) private returns (uint256 out0, uint256 out1) {",
+  "reason": "a flat list of independent setting checks or exit steps; splitting them would hide the order the review relies on"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/Money.sol",
+  "code": "uint256 internal constant BPS = 10_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "emit IMandate.Exited(id, c.actor, c.to, c.shares, out0, out1);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "emit IMandate.Joined(id, c.actor, c.to, c.shares, owed0, owed1);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "emit IMandate.OrderRun(r.c.key.toId(), r.c.actor, r.hash, r.kind, r.c.shares, tip0, tip1, r.keeper);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "emit IMandate.SettleSkipped(id);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "emit IMandate.ShareClaimed(id, recipient, amount0, amount1);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "emit IMandate.Switched(leaving.key.toId(), enter.key.toId(), leaving.actor, back0, back1);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "(uint256 out0, uint256 out1) = _exit(manager, leaving);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "(uint256 out0, uint256 out1) = _exit(manager, r.c);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "Range.collect(manager, c.key, id, book);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Money.sol",
+  "code": "Range.unpark(manager, key.currency0, amount0);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/libraries/Money.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "uninitialized-local",
+  "file": "src/libraries/Money.sol",
+  "code": "Run memory r;",
+  "reason": "every field is assigned on the following lines before r is used"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Money.sol",
+  "code": "(book.hold0, book.hold1) = Range.amountsAt(sqrtRefX96, book.lower, book.upper, uint128(c.shares));",
+  "reason": "the line above refuses c.shares > type(uint128).max (BadFirstDeposit)"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Money.sol",
+  "code": "(, int24 spot,,) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "cyclomatic-complexity",
+  "file": "src/libraries/Opening.sol",
+  "code": "function _check(PoolKey calldata key, Store.Settings calldata settings) private view {",
+  "reason": "a flat list of independent setting checks or exit steps; splitting them would hide the order the review relies on"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Opening.sol",
+  "code": "emit IMandate.PoolOpened(id, settings.curator, settings.source, sqrtPriceX96, lower, upper);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Opening.sol",
+  "code": "emit IMandate.ShareSet(id, settings.shareBps, lists.shareTo, lists.shareBps);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Opening.sol",
+  "code": "emit IMandate.SplitSet(id, lists.splitTo, lists.splitBps);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Opening.sol",
+  "code": "id = _open(manager, sources, key, settings, width);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Opening.sol",
+  "code": "manager.initialize(key, sqrtPriceX96);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Opening.sol",
+  "code": "manager.initialize(key, sqrtPriceX96);",
+  "reason": "the tick is read later from slot0 when needed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Opening.sol",
+  "code": "manager.initialize(key, sqrtPriceX96);",
+  "reason": "the tick is read later from slot0 when needed"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Opening.sol",
+  "code": "manager.initialize(key, sqrtPriceX96);",
+  "reason": "the tick is read later from slot0 when needed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "(BalanceDelta total, BalanceDelta fees) = manager.modifyLiquidity(",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "if (bucket.amount0 != 0) manager.mint(address(this), key.currency0.toId(), bucket.amount0);",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "if (bucket.amount1 != 0) manager.mint(address(this), key.currency1.toId(), bucket.amount1);",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.mint(address(this), key.currency0.toId(), fees0);",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.mint(address(this), key.currency1.toId(), fees1);",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "(BalanceDelta total, BalanceDelta fees) = manager.modifyLiquidity(",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "if (bucket.amount0 != 0) manager.mint(address(this), key.currency0.toId(), bucket.amount0);",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "if (bucket.amount1 != 0) manager.mint(address(this), key.currency1.toId(), bucket.amount1);",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.mint(address(this), key.currency0.toId(), fees0);",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.mint(address(this), key.currency1.toId(), fees1);",
+  "reason": "the order fill walks at most MAX_STEPS buckets; every call is to the PoolManager inside its unlock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Orders.sol",
+  "code": "return q * spacing;",
+  "reason": "rounding a tick down to the spacing grid: the divide-then-multiply is the intent"
+ },
+ {
+  "tool": "slither",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Orders.sol",
+  "code": "int24 q = tick / spacing;",
+  "reason": "rounding a tick down to the spacing grid: the divide-then-multiply is the intent"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Orders.sol",
+  "code": "emit IMandate.OrderCancelled(id, c.owner, c.tick, c.zeroForOne, epoch);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Orders.sol",
+  "code": "emit IMandate.OrderFilled(id, tick, zeroForOne, epoch, bucket.amount0, bucket.amount1);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Orders.sol",
+  "code": "emit IMandate.OrderPlaced(id, c.owner, c.tick, c.zeroForOne, epoch, uint128(c.amount));",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Orders.sol",
+  "code": "emit IMandate.OrderTaken(id, c.owner, c.tick, c.zeroForOne, c.amount, out0, out1);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Orders.sol",
+  "code": "(BalanceDelta out, BalanceDelta fees) = _modify(manager, c, slot, -int256(uint256(size)));",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Orders.sol",
+  "code": "(BalanceDelta owed, BalanceDelta fees) = _modify(manager, c, slot, c.amount.toInt256());",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Orders.sol",
+  "code": "(BalanceDelta total, BalanceDelta fees) = manager.modifyLiquidity(",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Orders.sol",
+  "code": "_payFees(manager, c.key, bucket, c.owner);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(PLACE, abi.encode(Call(key, msg.sender, tick, zeroForOne, liquidity))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(TAKE, abi.encode(Call(key, msg.sender, tick, zeroForOne, epoch))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "Pay.pull(manager, c.key.currency0, c.owner, uint256(uint128(-owed.amount0())));",
+  "reason": "v4 sign rule: placing an order adds liquidity, so what is owed is <= 0 and its negation fits uint128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "Pay.pull(manager, c.key.currency1, c.owner, uint256(uint128(-owed.amount1())));",
+  "reason": "v4 sign rule: placing an order adds liquidity, so what is owed is <= 0 and its negation fits uint128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "_send(manager, c.key.currency0, c.owner, uint256(uint128(out.amount0())));",
+  "reason": "v4 sign rule: cancelling or filling removes liquidity, so the amounts out are >= 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "_send(manager, c.key.currency1, c.owner, uint256(uint128(out.amount1())));",
+  "reason": "v4 sign rule: cancelling or filling removes liquidity, so the amounts out are >= 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "bucket.amount0 = uint256(uint128(out.amount0()));",
+  "reason": "v4 sign rule: cancelling or filling removes liquidity, so the amounts out are >= 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "bucket.amount1 = uint256(uint128(out.amount1()));",
+  "reason": "v4 sign rule: cancelling or filling removes liquidity, so the amounts out are >= 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "bucket.liquidity += uint128(c.amount);",
+  "reason": "for PLACE c.amount is the verb's uint128 liquidity argument, widened only to share the Call struct"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "bucket.sizes[c.owner] += uint128(c.amount);",
+  "reason": "for PLACE c.amount is the verb's uint128 liquidity argument, widened only to share the Call struct"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "emit IMandate.OrderPlaced(id, c.owner, c.tick, c.zeroForOne, epoch, uint128(c.amount));",
+  "reason": "for PLACE c.amount is the verb's uint128 liquidity argument, widened only to share the Call struct"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "uint256 fees0 = uint256(uint128(fees.amount0()));",
+  "reason": "v4 sign rule: fee deltas are never negative"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "uint256 fees1 = uint256(uint128(fees.amount1()));",
+  "reason": "v4 sign rule: fee deltas are never negative"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(PLACE, abi.encode(Call(key, msg.sender, tick, zeroForOne, liquidity))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(TAKE, abi.encode(Call(key, msg.sender, tick, zeroForOne, epoch))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "(, int24 spot,,) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "(, int24 tickAfter,,) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(PLACE, abi.encode(Call(key, msg.sender, tick, zeroForOne, liquidity))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(TAKE, abi.encode(Call(key, msg.sender, tick, zeroForOne, epoch))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/libraries/Pay.sol",
+  "code": "SafeERC20.safeTransferFrom(IERC20(Currency.unwrap(currency)), payer, address(manager), amount);",
+  "reason": "every payer is msg.sender in the hook's call (park, place, join) or a standing order's owner proven by signature (runOrder only exits, it never pulls)"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/libraries/Plugins.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "transient storage (tload/tstore) for the hook's lock, the tick before a swap and its hook part, or a bounded staticcall return read: no Solidity form exists for these"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/Plugins.sol",
+  "code": "uint256 internal constant PLUGIN_GAS = 100_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/Plugins.sol",
+  "code": "uint256 internal constant READ_GAS = 30_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Plugins.sol",
+  "code": "if (!ok) emit IMandate.PluginSkipped(id, what);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/libraries/Price.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "transient storage (tload/tstore) for the hook's lock, the tick before a swap and its hook part, or a bounded staticcall return read: no Solidity form exists for these"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/libraries/Price.sol",
+  "code": "if (updatedAt > block.timestamp || block.timestamp - updatedAt > maxAge) return (false, 0);",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/libraries/Price.sol",
+  "code": "if (!ok || size != 64) return (false, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/libraries/Price.sol",
+  "code": "if (answer < TickMath.MIN_SQRT_PRICE || answer >= TickMath.MAX_SQRT_PRICE) return (false, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/libraries/Price.sol",
+  "code": "if (updatedAt > block.timestamp || block.timestamp - updatedAt > maxAge) return (false, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/libraries/Price.sol",
+  "code": "return (true, uint160(answer));",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/Price.sol",
+  "code": "uint256 internal constant READ_GAS = 150_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/libraries/Price.sol",
+  "code": "if (updatedAt > block.timestamp || block.timestamp - updatedAt > maxAge) return (false, 0);",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Price.sol",
+  "code": "return (true, uint160(answer));",
+  "reason": "the line above returns no price unless MIN_SQRT_PRICE <= answer < MAX_SQRT_PRICE, which fits uint160"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Range.sol",
+  "code": "uint256 part0 = cut0 * list.bps[i] / FeeSplit.WHOLE;",
+  "reason": "the fee share rounds down at each step on purpose; the remainder stays with the providers"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Range.sol",
+  "code": "uint256 part1 = cut1 * list.bps[i] / FeeSplit.WHOLE;",
+  "reason": "the fee share rounds down at each step on purpose; the remainder stays with the providers"
+ },
+ {
+  "tool": "slither",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Range.sol",
+  "code": "uint256 cut0 = fees0 * slice / FeeSplit.WHOLE;",
+  "reason": "the fee share rounds down at each step on purpose; the remainder stays with the providers"
+ },
+ {
+  "tool": "slither",
+  "rule": "divide-before-multiply",
+  "file": "src/libraries/Range.sol",
+  "code": "uint256 cut1 = fees1 * slice / FeeSplit.WHOLE;",
+  "reason": "the fee share rounds down at each step on purpose; the remainder stays with the providers"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "internal-function-used-once",
+  "file": "src/libraries/Range.sol",
+  "code": "function amountsAt(uint160 sqrtPriceX96, int24 lower, int24 upper, uint128 amount)",
+  "reason": "a named, separately unit-tested piece of the rule (FeeBook, Gate, Range, Standing); inlining it would only remove its tests"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Range.sol",
+  "code": "emit IMandate.FeesCollected(id, fees0, fees1);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Range.sol",
+  "code": "emit IMandate.ShareCredited(id, list.to[i], part0, part1);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Range.sol",
+  "code": "(BalanceDelta total, BalanceDelta fees) = manager.modifyLiquidity(",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Range.sol",
+  "code": "_modify(manager, key, id, book, 0);",
+  "reason": "collecting fees touches the position with zero liquidity; only the fee part, read inside, matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Range.sol",
+  "code": "out0 = uint256(uint128(principal.amount0()));",
+  "reason": "v4 sign rule: removing liquidity makes the principal delta >= 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Range.sol",
+  "code": "out1 = uint256(uint128(principal.amount1()));",
+  "reason": "v4 sign rule: removing liquidity makes the principal delta >= 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Range.sol",
+  "code": "owed0 = uint256(uint128(-principal.amount0()));",
+  "reason": "v4 sign rule: adding liquidity makes the principal delta <= 0, so its negation is >= 0 and fits uint128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Range.sol",
+  "code": "owed1 = uint256(uint128(-principal.amount1()));",
+  "reason": "v4 sign rule: adding liquidity makes the principal delta <= 0, so its negation is >= 0 and fits uint128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Range.sol",
+  "code": "uint256 fees0 = uint256(uint128(fees.amount0()));",
+  "reason": "v4 sign rule: fee deltas are never negative"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Range.sol",
+  "code": "uint256 fees1 = uint256(uint128(fees.amount1()));",
+  "reason": "v4 sign rule: fee deltas are never negative"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/libraries/Receipts.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "transient storage (tload/tstore) for the hook's lock, the tick before a swap and its hook part, or a bounded staticcall return read: no Solidity form exists for these"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/libraries/Receipts.sol",
+  "code": "if (r == WINDOW) return block.timestamp >= set.windowStart && block.timestamp < set.windowEnd;",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/Receipts.sol",
+  "code": "uint256 internal constant READ_GAS = 30_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Receipts.sol",
+  "code": "emit IMandate.Receipt(receiptId, id, payee, orderRef, payer, sender, swapped.amount0(), swapped.amount1());",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Receipts.sol",
+  "code": "emit IMandate.ReceiptRefused(id, sender, reason);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/libraries/Receipts.sol",
+  "code": "if (r == WINDOW) return block.timestamp >= set.windowStart && block.timestamp < set.windowEnd;",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/libraries/Standing.sol",
+  "code": "if (block.timestamp > o.deadline) revert IMandate.Expired();",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "internal-function-used-once",
+  "file": "src/libraries/Standing.sol",
+  "code": "function digest(address hook, Order memory o) internal view returns (bytes32) {",
+  "reason": "a named, separately unit-tested piece of the rule (FeeBook, Gate, Range, Standing); inlining it would only remove its tests"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Standing.sol",
+  "code": "emit IMandate.OrdersCancelled(owner, epoch);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/libraries/Standing.sol",
+  "code": "if (block.timestamp > o.deadline) revert IMandate.Expired();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/libraries/Store.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "transient storage (tload/tstore) for the hook's lock, the tick before a swap and its hook part, or a bounded staticcall return read: no Solidity form exists for these"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/libraries/Swapping.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "transient storage (tload/tstore) for the hook's lock, the tick before a swap and its hook part, or a bounded staticcall return read: no Solidity form exists for these"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "incorrect-caret-operator",
+  "file": "src/libraries/Swapping.sol",
+  "code": "return bytes32(uint256(PoolId.unwrap(id)) ^ 1);",
+  "reason": "a bitwise XOR is meant: it derives the transient slot of the swap's hook part from the pool id, next to the tick-before slot"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/libraries/Swapping.sol",
+  "code": "if (book.lookedBlock == block.number) return false; // only the first swap of a block asks",
+  "reason": "one action per block by design: an exact block-number match is the rule"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/libraries/Swapping.sol",
+  "code": "if (book.movedBlock == block.number) return true; // a signed range already moved it in this block",
+  "reason": "one action per block by design: an exact block-number match is the rule"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-exp",
+  "file": "src/libraries/Swapping.sol",
+  "code": "return bytes32(uint256(PoolId.unwrap(id)) ^ 1);",
+  "reason": "a bitwise XOR is meant: it derives the transient slot of the swap's hook part from the pool id, next to the tick-before slot"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Swapping.sol",
+  "code": "emit IMandate.FillSkipped(id, bytes4(why));",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Swapping.sol",
+  "code": "emit IMandate.MatchSkipped(key.toId(), bytes4(why));",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Swapping.sol",
+  "code": "emit IMandate.RecentreSkipped(id, bytes4(why));",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Swapping.sol",
+  "code": "(fee, feeOverride) = _fee(manager, key, params.zeroForOne);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Swapping.sol",
+  "code": "try Curation.recentre(manager, key) {}",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Swapping.sol",
+  "code": "try Orders.fill(manager, key, tickBefore) {}",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Swapping.sol",
+  "code": ": toBalanceDelta(-int128(given), int128(taken));",
+  "reason": "taken and given passed SafeCast.toInt128 in Waits._settle before matchSwap returned them (test: a match too large for a signed delta is skipped)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Swapping.sol",
+  "code": "? toBalanceDelta(int128(taken), -int128(given))",
+  "reason": "taken and given passed SafeCast.toInt128 in Waits._settle before matchSwap returned them (test: a match too large for a signed delta is skipped)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Swapping.sol",
+  "code": "book.lookedBlock = uint48(block.number);",
+  "reason": "block numbers stay below 2^48 for millions of years"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Swapping.sol",
+  "code": "book.moveTicks = uint24(move);",
+  "reason": "move is clamped to type(uint24).max on the line above"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Swapping.sol",
+  "code": "delta = toBeforeSwapDelta(int128(taken), -int128(given));",
+  "reason": "taken and given passed SafeCast.toInt128 in Waits._settle before matchSwap returned them (test: a match too large for a signed delta is skipped)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Swapping.sol",
+  "code": "emit IMandate.FillSkipped(id, bytes4(why));",
+  "reason": "the first four bytes of a revert reason are its selector, logged; a shorter reason gives zeros"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Swapping.sol",
+  "code": "emit IMandate.MatchSkipped(key.toId(), bytes4(why));",
+  "reason": "the first four bytes of a revert reason are its selector, logged; a shorter reason gives zeros"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Swapping.sol",
+  "code": "emit IMandate.RecentreSkipped(id, bytes4(why));",
+  "reason": "the first four bytes of a revert reason are its selector, logged; a shorter reason gives zeros"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Swapping.sol",
+  "code": "return a > b ? uint256(int256(a) - b) : uint256(int256(b) - a);",
+  "reason": "difference of two int24 ticks taken by branch so it is never negative"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Swapping.sol",
+  "code": "(, int24 spot,,) = StateLibrary.getSlot0(manager, key.toId());",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Swapping.sol",
+  "code": "(, int24 tickBefore,,) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Swapping.sol",
+  "code": "try Curation.recentre(manager, key) {}",
+  "reason": "the re-centre returns nothing used; a failure is logged as RecentreSkipped"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/libraries/Waits.sol",
+  "code": "uint256 half = FullMath.mulDivRoundingUp(gross, terms.fee, 2_000_000);",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Waits.sol",
+  "code": "emit IMandate.HookSwap(",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Waits.sol",
+  "code": "emit IMandate.TakenBack(id, c.amount, c.owner, left, got);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Waits.sol",
+  "code": "emit IMandate.Waiting(id, number, c.owner, c.zeroForOne, c.amount);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Waits.sol",
+  "code": "Pay.pull(manager, sold, c.owner, c.amount);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Waits.sol",
+  "code": "_pay(manager, sold, c.owner, left);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Waits.sol",
+  "code": "manager.mint(address(this), input.toId(), sum.taken);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/libraries/Waits.sol",
+  "code": "manager.mint(address(this), sold.toId(), c.amount);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Waits.sol",
+  "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-casting",
+  "file": "src/libraries/Waits.sol",
+  "code": "sum.taken += uint128(x);",
+  "reason": "x <= room <= space = uint128.max - w.got (clamped two lines above, F2 A5)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-casting",
+  "file": "src/libraries/Waits.sol",
+  "code": "w.got += uint128(x);",
+  "reason": "x <= room <= space = uint128.max - w.got (clamped two lines above, F2 A5)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Waits.sol",
+  "code": "Sum memory sum = _fill(id, Terms(sqrtRefX96, params.zeroForOne, fee), uint256(-params.amountSpecified));",
+  "reason": "only after `amountSpecified >= 0` returned: negative, and negating int256.min would revert (checked) inside the swap's try, skipping the match"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Waits.sol",
+  "code": "s.waits[number] = Store.Wait(c.owner, id, c.zeroForOne, uint128(c.amount), 0);",
+  "reason": "for PARK c.amount is the verb's uint128 amountIn, widened only to share the Call struct"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Waits.sol",
+  "code": "sum.given += uint128(gross - half);",
+  "reason": "gross - half <= gross <= w.left, a uint128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Waits.sol",
+  "code": "sum.taken += uint128(x);",
+  "reason": "x <= room <= space = uint128.max - w.got (clamped two lines above, F2 A5)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Waits.sol",
+  "code": "w.got += uint128(x);",
+  "reason": "x <= room <= space = uint128.max - w.got (clamped two lines above, F2 A5)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Waits.sol",
+  "code": "w.left -= uint128(gross);",
+  "reason": "gross is converted from x <= room, the value of w.left: never more than w.left, a uint128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Waits.sol",
+  "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Waits.sol",
+  "code": "(, sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);",
+  "reason": "a stale price returns 0, which the next line treats as no price"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Waits.sol",
+  "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "if (block.timestamp < f0.activeAt || block.timestamp < f1.activeAt) return (0, 0);",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "if (down != 0 || startedAt == 0 || startedAt > block.timestamp) return false;",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "return block.timestamp - startedAt > SEQUENCER_GRACE;",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > 18",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "if (f0.activeAt == 0 || f1.activeAt == 0) return (0, 0);",
+  "reason": "a zero check (not proposed, not added, nothing to vest, no answer), not a balance equality"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "if (round0 == 0 || round1 == 0 || usd0 <= 0 || usd1 <= 0) return (0, 0);",
+  "reason": "a zero check (not proposed, not added, nothing to vest, no answer), not a balance equality"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > 18",
+  "reason": "10 and 18 are the decimal base and ERC-20's default decimals, each used where its meaning is plain"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "uint256 denominator = uint256(usd1) * 10 ** (uint256(f0.feedDecimals) + f0.tokenDecimals);",
+  "reason": "10 and 18 are the decimal base and ERC-20's default decimals, each used where its meaning is plain"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "uint256 numerator = uint256(usd0) * 10 ** (uint256(f1.feedDecimals) + f1.tokenDecimals);",
+  "reason": "10 and 18 are the decimal base and ERC-20's default decimals, each used where its meaning is plain"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "uint8 tokenDecimals = coin.isAddressZero() ? 18 : IDecimals(Currency.unwrap(coin)).decimals();",
+  "reason": "10 and 18 are the decimal base and ERC-20's default decimals, each used where its meaning is plain"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "(uint80 roundId, int256 answer,, uint256 updatedAt,) = aggregator.latestRoundData();",
+  "reason": "addCoin is owner-only and the calls are reads (decimals, latestRoundData) of the feed and token the owner names"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "uint8 feedDecimals = aggregator.decimals();",
+  "reason": "addCoin is owner-only and the calls are reads (decimals, latestRoundData) of the feed and token the owner names"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "uint8 tokenDecimals = coin.isAddressZero() ? 18 : IDecimals(Currency.unwrap(coin)).decimals();",
+  "reason": "addCoin is owner-only and the calls are reads (decimals, latestRoundData) of the feed and token the owner names"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "if (address(feeds[coin].aggregator) != address(0)) revert AlreadyAdded();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "if (down != 0 || startedAt == 0 || startedAt > block.timestamp) return false;",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "if (f0.activeAt == 0 || f1.activeAt == 0) return (0, 0);",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-casting",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "return (uint160(sqrtPriceX96), at0 < at1 ? at0 : at1);",
+  "reason": "numerator/denominator < 2^63 is required above, so price x 2^192 < 2^255 and its square root < 2^128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "return (uint160(sqrtPriceX96), at0 < at1 ? at0 : at1);",
+  "reason": "numerator/denominator < 2^63 is required above, so price x 2^192 < 2^255 and its square root < 2^128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "uint256 denominator = uint256(usd1) * 10 ** (uint256(f0.feedDecimals) + f0.tokenDecimals);",
+  "reason": "both prices are checked > 0 just above; the decimals are each <= 18 (addCoin), so the exponent is <= 36"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "uint256 numerator = uint256(usd0) * 10 ** (uint256(f1.feedDecimals) + f1.tokenDecimals);",
+  "reason": "both prices are checked > 0 just above; the decimals are each <= 18 (addCoin), so the exponent is <= 36"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "uint64 activeAt = uint64(block.timestamp + wait);",
+  "reason": "the constructor refuses a wait above 2^32 seconds (BadWait), so the sum stays far below 2^64"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "(, int256 down, uint256 startedAt,,) = sequencer.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "(uint80 round0, int256 usd0,, uint256 at0,) = f0.aggregator.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "(uint80 round1, int256 usd1,, uint256 at1,) = f1.aggregator.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "(uint80 roundId, int256 answer,, uint256 updatedAt,) = aggregator.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "(, int256 down, uint256 startedAt,,) = sequencer.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "(uint80 round0, int256 usd0,, uint256 at0,) = f0.aggregator.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "(uint80 round1, int256 usd1,, uint256 at1,) = f1.aggregator.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/price/ChainlinkSource.sol",
+  "code": "(uint80 roundId, int256 answer,, uint256 updatedAt,) = aggregator.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/price/PriceMirror.sol",
+  "code": "if (roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) revert BadPrice();",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "eth-send-unchecked-address",
+  "file": "src/price/PriceMirror.sol",
+  "code": "function mirror() external payable returns (bytes32 messageId) {",
+  "reason": "the change of the CCIP fee is returned to msg.sender only"
+ },
+ {
+  "tool": "slither",
+  "rule": "low-level-calls",
+  "file": "src/price/PriceMirror.sol",
+  "code": "(bool ok,) = msg.sender.call{value: msg.value - fee}(\"\");",
+  "reason": "returns the unspent fee to msg.sender with call (never transfer); a failure reverts"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/price/PriceMirror.sol",
+  "code": "emit Mirrored(messageId, answer, updatedAt);",
+  "reason": "the calls go to the Chainlink CCIP router named at deploy and to its own PriceRelay; the events only record what was sent or refused and nothing on chain reads them"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/price/PriceMirror.sol",
+  "code": "emit Rejected(message.messageId, reason);",
+  "reason": "the calls go to the Chainlink CCIP router named at deploy and to its own PriceRelay; the events only record what was sent or refused and nothing on chain reads them"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/price/PriceMirror.sol",
+  "code": "messageId = router.ccipSend{value: fee}(destinationSelector, message);",
+  "reason": "the calls go to the Chainlink CCIP router named at deploy and to its own PriceRelay; the events only record what was sent or refused and nothing on chain reads them"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/price/PriceMirror.sol",
+  "code": "try relay.write(price, updatedAt) {}",
+  "reason": "the calls go to the Chainlink CCIP router named at deploy and to its own PriceRelay; the events only record what was sent or refused and nothing on chain reads them"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "state-variable-could-be-immutable",
+  "file": "src/price/PriceMirror.sol",
+  "code": "bytes public extraArgs;",
+  "reason": "a bytes value cannot be immutable in Solidity; it is set once in the constructor and never written again"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/price/PriceMirror.sol",
+  "code": "if (roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) revert BadPrice();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/price/PriceMirror.sol",
+  "code": "(uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/price/PriceMirror.sol",
+  "code": "(uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/price/PriceRelay.sol",
+  "code": "if (last != 0 && block.timestamp - updatedAt <= jumpWindow) {",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/price/PriceRelay.sol",
+  "code": "if (timestamp > block.timestamp) revert FromTheFuture();",
+  "reason": "deadlines, feed ages, a public 48-hour delay and a receipts window: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/price/PriceRelay.sol",
+  "code": "if (jump * 10_000 > uint256(last) * maxJumpBps) revert JumpTooLarge();",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-zero-check",
+  "file": "src/price/PriceRelay.sol",
+  "code": "address forwarder_,",
+  "reason": "a zero address closes that door by design (no forwarder, no workflow owner, no mirror)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-zero-check",
+  "file": "src/price/PriceRelay.sol",
+  "code": "address mirror_,",
+  "reason": "a zero address closes that door by design (no forwarder, no workflow owner, no mirror)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-zero-check",
+  "file": "src/price/PriceRelay.sol",
+  "code": "address workflowOwner_,",
+  "reason": "a zero address closes that door by design (no forwarder, no workflow owner, no mirror)"
+ },
+ {
+  "tool": "slither",
+  "rule": "missing-zero-check",
+  "file": "src/price/PriceRelay.sol",
+  "code": "forwarder = forwarder_;",
+  "reason": "a zero address closes that door by design (no forwarder, no workflow owner, no mirror)"
+ },
+ {
+  "tool": "slither",
+  "rule": "missing-zero-check",
+  "file": "src/price/PriceRelay.sol",
+  "code": "mirror = mirror_;",
+  "reason": "a zero address closes that door by design (no forwarder, no workflow owner, no mirror)"
+ },
+ {
+  "tool": "slither",
+  "rule": "missing-zero-check",
+  "file": "src/price/PriceRelay.sol",
+  "code": "workflowOwner = workflowOwner_;",
+  "reason": "a zero address closes that door by design (no forwarder, no workflow owner, no mirror)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/price/PriceRelay.sol",
+  "code": "if (timestamp > block.timestamp) revert FromTheFuture();",
+  "reason": "deadlines, feed ages, a public delay and a receipts window: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/price/PriceRelay.sol",
+  "code": "if (jump * 10_000 > uint256(last) * maxJumpBps) revert JumpTooLarge();",
+  "reason": "last is a stored price, always > 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/price/PriceRelay.sol",
+  "code": "uint256 jump = uint256(newPrice > last ? newPrice - last : last - newPrice);",
+  "reason": "both prices are positive (newPrice checked > 0, last was stored the same way): the difference by branch is >= 0"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/price/PriceRelay.sol",
+  "code": "updatedAt = uint64(timestamp);",
+  "reason": "timestamp <= block.timestamp is required two lines above"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/price/PriceRelay.sol",
+  "code": "(uint80 roundId, int256 answer,, uint256 timestamp,) = sourceFeed.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/price/PriceRelay.sol",
+  "code": "(uint80 roundId, int256 answer,, uint256 timestamp,) = sourceFeed.latestRoundData();",
+  "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ }
+]
