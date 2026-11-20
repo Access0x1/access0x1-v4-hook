@@ -10,10 +10,18 @@ solc_version = "0.8.38"
 evm_version = "cancun"
 via_ir = false
 optimizer = true
-optimizer_runs = 20
+# The most the optimizer will do: 1,000,000 builds the same bytes as 2^32-1. Measured 2026-11-20 (script/gas.sh 20 1000000):
+# every swap about 6,000 gas cheaper, joins and exits about 3,500. Every deployed contract still fits EIP-170 (script/sizes.py:
+# Money 24,343 of 24,576 bytes is the tightest), and script/analyze.sh fails if one stops fitting.
+optimizer_runs = 1_000_000
 bytecode_hash = "none"
 ffi = false
 test_failures_file = ".forge/cache/test-failures"
+
+# forge lint runs in script/analyze.sh against the reviewed list in analysis/accepted.json, not on every build: a build
+# prints no warnings, and the gate prints the one line that counts
+[lint]
+lint_on_build = false
 
 [fuzz]
 runs = 10000

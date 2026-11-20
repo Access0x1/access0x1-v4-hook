@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.38;
+
+import {Fixture} from "./utils/Fixture.sol";
+
+/// The gas of every path a person pays for, one call each, written to snapshots/mandate.json.
+/// Run it with --isolate so every call is its own transaction (cold storage, as on a chain):
+///     forge test --match-contract MandateGasTest --isolate
+/// script/gas.sh runs it at two optimizer settings and prints both, so a change of `optimizer_runs` is measured.
+contract MandateGasTest is Fixture {
+    address swapper = makeAddr("swapper");
+
+    function test_gas_everyPathOnce() public {
+        _fund(alice);
+        _fund(bob);
+        _fundSwapper(swapper);
+
+        vm.prank(curator);
+        hook.open(key, _settings(), 1200);
+        vm.snapshotGasLastCall("mandate", "open");
+
+        vm.prank(alice);
+        hook.join(key, 1e18, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        vm.snapshotGasLastCall("mandate", "join_first");
+
+        vm.prank(bob);
+        hook.join(key, 1e17, type(uint256).max, type(uint256).max, bob, block.timestamp);
+        vm.snapshotGasLastCall("mandate", "join");
+
+        _swap(swapper, true, 1e15);
+        vm.snapshotGasLastCall("mandate", "swap_zeroForOne");
+
+        _swap(swapper, false, 1e15);
+        vm.snapshotGasLastCall("mandate", "swap_oneForZero");
+
+        vm.prank(bob);
+        uint256 number = hook.park(key, false, 1e15);
+        vm.snapshotGasLastCall("mandate", "park");
+
+        _swap(swapper, true, 4e14); // filled entirely by the wait: the hook's delta path
+        vm.snapshotGasLastCall("mandate", "swap_filledByAWait");
+
+        vm.prank(bob);
+        hook.takeBack(key, number);
+        vm.snapshotGasLastCall("mandate", "takeBack");
+
+        vm.prank(bob);
+        hook.place(key, 120, true, 1e18);
+        vm.snapshotGasLastCall("mandate", "place");
+
+        vm.prank(bob);
+        hook.cancel(key, 120, true);
+        vm.snapshotGasLastCall("mandate", "cancel");
+
+        vm.prank(bob);
+        hook.exit(key, 1e17, 0, 0, bob, block.timestamp);
+        vm.snapshotGasLastCall("mandate", "exit");
+    }
+}
