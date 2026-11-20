@@ -15,6 +15,10 @@ optimizer = true
 # Money 24,343 of 24,576 bytes is the tightest), and script/analyze.sh fails if one stops fitting.
 optimizer_runs = 1_000_000
 bytecode_hash = "none"
+# forge 1.8.3 links tests through generated foundry-pp/ files it then deletes, so every later command (a live send included) warns
+# "artifacts built from source files that no longer exist". Off, the src/ creation code is byte for byte the same
+# (toolkit knowledge/foundry/foundry.md, 2026-10-06), and vm.expectRevert before `new X()` checks every pair, not only the first.
+dynamic_test_linking = false
 ffi = false
 test_failures_file = ".forge/cache/test-failures"
 

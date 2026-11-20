@@ -72,11 +72,11 @@ contract PriceMirrorTest is Test {
         _mirror(0.05 ether);
         assertEq(relay.price(), 3000e8);
         assertEq(relay.updatedAt(), block.timestamp - 30);
-        (uint80 round, int256 answer,, uint256 at,) = relay.latestRoundData();
+        (uint80 round, int256 answer,, uint256 updatedAt,) = relay.latestRoundData();
         (, int256 feedAnswer,, uint256 feedAt,) = feed.latestRoundData();
         assertEq(round, 1);
         assertEq(answer, feedAnswer);
-        assertEq(at, feedAt);
+        assertEq(updatedAt, feedAt);
         assertEq(relay.decimals(), feed.decimals());
         // the caller paid exactly the CCIP fee and got the rest back
         assertEq(alice.balance, 1 ether - FEE);

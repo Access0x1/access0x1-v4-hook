@@ -94,7 +94,7 @@ contract UnichainSepoliaForkTest is Test {
 
     /// The source turns the two real feeds into a price a person can check: dollars per ETH read straight from the feeds
     /// against dollars per ETH read back out of the price the source returns.
-    function test_fork_theSourceReadsTheRealFeeds_andTheNumberIsRightWithinAMillionth() public {
+    function test_fork_theSourceReadsTheRealFeeds_andTheNumberIsRightWithinAMillionth() public view {
         if (!onFork) return;
         (uint160 sqrt, uint256 updatedAt) = source.price(key.currency0, key.currency1);
         assertGt(sqrt, 0, "no price from the real feeds");

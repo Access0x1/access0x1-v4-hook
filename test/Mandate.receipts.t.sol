@@ -107,7 +107,7 @@ contract MandateReceiptsTest is Fixture {
         int128 amount1;
     }
 
-    function _seen() internal returns (Seen memory s) {
+    function _seen() internal view returns (Seen memory s) {
         Vm.Log[] memory logs = vm.getRecordedLogs();
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter != address(hook)) continue;

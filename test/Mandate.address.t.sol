@@ -76,21 +76,36 @@ contract MandateAddressTest is Test {
     }
 
     /// A wrong mask fails: every one of the 14 bits is flipped once and the constructor must refuse.
+    /// Each bit is mined and deployed in calls of their own (`this.place`, `this.build`): mining 14 salts in one frame runs the
+    /// test out of memory (and, metered, out of gas), and a `new` straight after `vm.expectRevert` must be an external call to be checked every time
+    /// (forge 1.8.3 with dynamic test linking checked only the first of the 14; toolkit knowledge/foundry/foundry.md).
     function test_aWrongMask_isRefusedForEachOfThe14Bits() public {
+        vm.pauseGasMetering(); // 14 salt minings are set-up, not what is measured: metered, they pass the test's gas limit
+        uint256 refused;
         for (uint160 bit = 1; bit <= 0x2000; bit <<= 1) {
-            (address where, bytes32 salt) = _place(MASK ^ bit);
+            (address where, bytes32 salt) = this.place(MASK ^ bit);
             vm.expectRevert(abi.encodeWithSelector(Hooks.HookAddressNotValid.selector, where));
-            new Mandate{salt: salt}(manager, SOURCES);
+            this.build(salt);
+            ++refused;
         }
+        assertEq(refused, 14);
+    }
+
+    function place(uint160 mask) external view returns (address where, bytes32 salt) {
+        return _place(mask);
+    }
+
+    function build(bytes32 salt) external returns (address) {
+        return address(new Mandate{salt: salt}(manager, SOURCES));
     }
 
     /// The two masks of the earlier kit are not this hook's mask either.
     function test_theEarlierKitsMasks_areRefused() public {
         uint160[2] memory wrong = [uint160(0x28C0), uint160(0x2888)];
         for (uint256 i; i < wrong.length; ++i) {
-            (address where, bytes32 salt) = _place(wrong[i]);
+            (address where, bytes32 salt) = this.place(wrong[i]);
             vm.expectRevert(abi.encodeWithSelector(Hooks.HookAddressNotValid.selector, where));
-            new Mandate{salt: salt}(manager, SOURCES);
+            this.build(salt);
         }
     }
 }
