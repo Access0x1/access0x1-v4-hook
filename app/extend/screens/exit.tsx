@@ -79,7 +79,7 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
   return (
     <PageFrame
       title="Withdraw my money"
-      lead="Take your money out with your own wallet: hand back your shares and get your part of both coins. No fee, no waiting, no one's permission, whatever state the pool is in."
+      lead="Take your money out with your own wallet: hand back your shares and get your part of both coins. No exit fee, no waiting, no one's permission, whatever state the pool is in. If the pool's curator has earned a fee on gains so far, it is settled first, the same for everyone."
     >
       <Banner tone="info" title="This page sends nothing until you press Exit">
         Connecting and reading are reads. The only transaction this page can send is the exit below, and only when you press Exit and approve it in your wallet.

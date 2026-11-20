@@ -77,7 +77,7 @@ export function HomeBody({ view }: { view: PoolView }) {
           <a href={at("/pool/")}>See the pool in detail</a>
         </p>
         <p className="muted">
-          Every number here is read from the chain, or marked Sample when it is not.
+          Every number here is read from the chain or worked out from what was read, and marked Sample when it is not.
         </p>
       </div>
 
@@ -107,9 +107,9 @@ export function HomeBody({ view }: { view: PoolView }) {
         <h2>What it does not do</h2>
         <ul className="plain-list">
           <li>It does not hold the coins&apos; prices still. What you take out is worth what the two coins are worth then.</li>
-          <li>It does not let a curator take your coins. A curator can only move the range inside limits the pool fixed at the start.</li>
+          <li>It does not let a curator take your coins. A curator can only move the range inside limits the pool fixed at the start, and is paid only a share of the gain above the pool's best mark so far, in pool shares, released over days.</li>
           <li>
-            It does not need you to trust this page. The contracts are public; the <a href={at("/curators/")}>curators page</a> shows what each curator did.
+            It does not need you to trust this page. The contracts are public; the <a href={at("/curators/")}>curators page</a> shows each pool's curator, its fixed limits and its last move.
           </li>
         </ul>
       </div>

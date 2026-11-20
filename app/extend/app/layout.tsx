@@ -35,7 +35,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
         </main>
         <footer>
           <p>
-            Testnet only: Unichain Sepolia. Every number is read from the chain or marked Sample. Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in
+            Testnet only: Unichain Sepolia. Every number is read from the chain, worked out from what was read, or marked Sample. Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in
             the repository.
           </p>
         </footer>

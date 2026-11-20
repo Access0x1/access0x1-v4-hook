@@ -8,6 +8,7 @@ import { useState } from "react";
 import { getAddress, isAddress, zeroAddress, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { NotDeployed, PageFrame } from "../components/frame";
+import { at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { inside } from "../math";
 import { rangeDigest, signRange, typedDataJson, type RangeMessage } from "../sign";
@@ -105,7 +106,7 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
         </button>
         {signature && (
           <p role="status">
-            Signature: <code>{signature}</code>. Take it, with the range, the sender {message?.sender} and the deadline {message?.deadline.toString()}, to the <a href="/curators/">Curators page</a> to send it.
+            Signature: <code>{signature}</code>. Take it, with the range, the sender {message?.sender} and the deadline {message?.deadline.toString()}, to the <a href={at("/curators/")}>Curators page</a> to send it.
           </p>
         )}
         {(problem || connectProblem) && (

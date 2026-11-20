@@ -44,7 +44,7 @@ export function OfferCard({ offer }: { offer: Offer }) {
       <ul className="offer-points">
         <li>The range follows Chainlink&apos;s price.</li>
         <li>Your money comes out whenever you ask. No price, no permission.</li>
-        <li>A curator can move the range. A curator can never take the coins.</li>
+        <li>A curator can move the range and earns only a share of gains. A curator can never take the coins.</li>
       </ul>
       <CopyField id="offer-link" label="Your link to send" value={link} copyLabel="Copy" done="Copied." />
       <ShareBar text={text} link={link} subject="Mandate" label="Send Mandate" copy={false} />
