@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.38;
+
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency, CurrencyLibrary} from "@uniswap/v4-core/src/types/Currency.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IReferencePrice, ISources} from "../interfaces/IReferencePrice.sol";
+import {IMandate} from "../interfaces/IMandate.sol";
+import {Mandate} from "../Mandate.sol";
+import {StockDoor} from "./StockDoor.sol";
+
+/// @notice The part of a Chainlink feed (its proxy) that StockGate reads.
+interface IChainlinkFeed {
+    function decimals() external view returns (uint8);
+    function latestRoundData()
+        external
+        view
+        returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound);
+    function getRoundData(uint80 roundId)
+        external
+        view
+        returns (uint80, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound);
+}
+
+/// @notice The two reads StockGate makes on a Robinhood Chain stock token (its verified "Stock" code: ERC-8056).
+interface IStockToken {
+    /// @notice True while the issuer has paused the token's oracle for a corporate action (advisory).
+    function oraclePaused() external view returns (bool);
+    /// @notice When the last scheduled multiplier change applies, or applied (0: never scheduled).
+    function effectiveAt() external view returns (uint256);
+}
+
+/// @title StockGate
+/// @notice Robinhood Chain's one big contract for Mandate (plan 02 section 13, decision 29). Two jobs:
+///         1. PRICE: the stock-token price kind (plan 08 part P). It is also the hook's list of sources on Robinhood
+///            Chain: it approves itself and nothing else.
+///         2. ENTER: a person joins a Mandate stock pool with ANY listed token in one call. The token goes through a
+///            PINNED Uniswap v4 route to one of the pool's coins, the arrival must be at least the Chainlink price less
+///            a fixed band, and StockDoor joins with it. The shares are minted straight to the person and everything
+///            left goes back to the person in kind.
+/// @dev What it never does: hold anything after a call, sit on the exit path (a member leaves through the hook's own
+///      `exit`, which needs no price and no helper), take a route the caller supplies, or let its owner change, remove or
+///      pause anything. The owner (a Safe) can only ADD a coin or a route, and each one counts only after a public wait:
+///      the hook's sources list is fixed when the hook is deployed and this contract IS that list, so a table fixed at
+///      deploy would freeze the stock list for ever (plan 02 section 13, rule (e) refined).
+///      Prices answer "no price" (a zero) instead of reverting wherever they can; the hook also treats a revert as no
+///      price, and its caller checks the age (the OLDER of the two feeds) against the pool's maxAge.
+contract StockGate is IReferencePrice, ISources, IUnlockCallback {
+    using SafeERC20 for IERC20;
+
+    struct Coin {
+        IChainlinkFeed feed;
+        uint8 feedDecimals;
+        uint8 tokenDecimals;
+        bool stock; // answers oraclePaused() and effectiveAt(): read at every price
+        uint64 activeAt; // added + wait
+    }
+
+    struct Route {
+        uint64 activeAt; // added + wait
+        PoolKey[] hops;
+    }
+
+    /// @notice A stock token's read gets this much gas, and is made only when the full amount is there to give.
+    uint256 public constant TOKEN_READ_GAS = 40_000;
+    uint256 public constant MAX_HOPS = 3;
+    uint256 public constant MAX_BAND_BPS = 1_000;
+    uint256 public constant MAX_WINDOW = 1 days;
+
+    /// @notice The only account that may add a coin or a route. It can do nothing else.
+    address public immutable owner;
+    /// @notice The public wait between adding a coin or a route and it counting.
+    uint256 public immutable wait;
+    /// @notice No price within this many seconds of a stock token's multiplier change, before or after it.
+    uint256 public immutable window;
+    /// @notice No price when a feed's answer moved more than this, in basis points, from the round before.
+    uint256 public immutable jumpBps;
+    /// @notice ENTER refuses a route that delivers less than the Chainlink price less this band, in basis points.
+    uint256 public immutable bandBps;
+    StockDoor public immutable door;
+    Mandate public immutable hook;
+    IPoolManager public immutable manager;
+
+    mapping(Currency => Coin) public coins;
+    mapping(bytes32 => Route) private _routes;
+
+    bool private transient _entered;
+
+    event CoinAdded(Currency indexed coin, address feed, bool stock, uint256 activeAt);
+    event RouteAdded(bytes32 indexed routeId, Currency indexed tokenIn, Currency indexed tokenOut, uint256 hops, uint256 activeAt);
+    event Entered(address indexed person, PoolId indexed id, Currency tokenIn, uint256 amountIn, uint256 shares);
+
+    error NotOwner();
+    error AlreadyAdded();
+    error BadFeed();
+    error BadSetting();
+    error BadRoute();
+    error NoRoute();
+    /// @notice A price this contract needs is missing, stale for the pool, or held back by a stock token's guard.
+    error NoPrice();
+    /// @notice The route delivered less than the Chainlink price less the band.
+    error BelowFeed();
+    error NotMandatePool();
+    error NotForNative();
+    error NothingIn();
+    error BadValue();
+    error ShortArrival();
+    error PartFilled();
+    error NotManager();
+    error Busy();
+    error RefundFailed();
+
+    modifier onlyOwner() {
+        if (msg.sender != owner) revert NotOwner();
+        _;
+    }
+
+    modifier once() {
+        if (_entered) revert Busy();
+        _entered = true;
+        _;
+        _entered = false;
+    }
+
+    /// @dev The hook and the PoolManager come from the door, so the three can never disagree.
+    constructor(address owner_, uint256 wait_, StockDoor door_, uint256 window_, uint256 jumpBps_, uint256 bandBps_) {
+        if (owner_ == address(0)) revert NotOwner();
+        if (
+            wait_ > type(uint32).max || window_ > MAX_WINDOW || jumpBps_ == 0 || jumpBps_ > 10_000
+                || bandBps_ > MAX_BAND_BPS
+        ) revert BadSetting();
+        owner = owner_;
+        wait = wait_;
+        window = window_;
+        jumpBps = jumpBps_;
+        bandBps = bandBps_;
+        door = door_;
+        hook = door_.hook();
+        manager = door_.manager();
+    }
+
+    // ---------------------------------------------------------------- the tables (add-only)
+
+    /// @notice ADD COIN: the feed must answer right now with a positive price and sane decimals. A token that answers
+    ///         both stock reads now is marked a stock and read at every price; native ETH and dollar tokens are not.
+    function addCoin(Currency coin, IChainlinkFeed feed) external onlyOwner {
+        if (address(coins[coin].feed) != address(0)) revert AlreadyAdded();
+        uint8 feedDecimals = feed.decimals();
+        uint8 tokenDecimals = coin.isAddressZero() ? 18 : IERC20Decimals(Currency.unwrap(coin)).decimals();
+        (uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
+        if (
+            roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > 18
+                || tokenDecimals > 36
+        ) revert BadFeed();
+        bool stock = !coin.isAddressZero() && _answers(coin, IStockToken.oraclePaused.selector)
+            && _answers(coin, IStockToken.effectiveAt.selector);
+        uint64 activeAt = uint64(block.timestamp + wait);
+        coins[coin] = Coin(feed, feedDecimals, tokenDecimals, stock, activeAt);
+        emit CoinAdded(coin, address(feed), stock, activeAt);
+    }
+
+    /// @notice ADD ROUTE: one to three v4 pools from `tokenIn` to the last pool's other coin. Checked now: every pool
+    ///         is initialized, the coins chain, every pool's hook is none or the Mandate hook, and both ends are listed
+    ///         coins (the Chainlink minimum needs their prices). A pair has one route, for ever.
+    function addRoute(Currency tokenIn, PoolKey[] calldata hops) external onlyOwner returns (bytes32 id) {
+        uint256 n = hops.length;
+        if (n == 0 || n > MAX_HOPS) revert BadRoute();
+        Currency cur = tokenIn;
+        for (uint256 i; i < n; ++i) {
+            PoolKey calldata k = hops[i];
+            if (address(k.hooks) != address(0) && address(k.hooks) != address(hook)) revert BadRoute();
+            if (k.currency0 == cur) cur = k.currency1;
+            else if (k.currency1 == cur) cur = k.currency0;
+            else revert BadRoute();
+            (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(manager, k.toId());
+            if (sqrtPriceX96 == 0) revert BadRoute();
+        }
+        if (cur == tokenIn) revert BadRoute();
+        if (address(coins[tokenIn].feed) == address(0) || address(coins[cur].feed) == address(0)) revert BadRoute();
+        id = routeId(tokenIn, cur);
+        Route storage r = _routes[id];
+        if (r.activeAt != 0) revert AlreadyAdded();
+        r.activeAt = uint64(block.timestamp + wait);
+        for (uint256 i; i < n; ++i) {
+            r.hops.push(hops[i]);
+        }
+        emit RouteAdded(id, tokenIn, cur, n, r.activeAt);
+    }
+
+    function routeId(Currency tokenIn, Currency tokenOut) public pure returns (bytes32) {
+        return keccak256(abi.encode(tokenIn, tokenOut));
+    }
+
+    /// @notice The pinned route from `tokenIn` to `tokenOut` and when it counts (0: none).
+    function routeOf(Currency tokenIn, Currency tokenOut) external view returns (uint64 activeAt, PoolKey[] memory hops) {
+        Route storage r = _routes[routeId(tokenIn, tokenOut)];
+        return (r.activeAt, r.hops);
+    }
+
+    // ---------------------------------------------------------------- PRICE
+
+    /// @notice This contract vouches only for itself: a hook built with it as its list accepts it and nothing else.
+    function isApproved(address source) external view returns (bool) {
+        return source == address(this);
+    }
+
+    /// @inheritdoc IReferencePrice
+    function price(Currency currency0, Currency currency1) external view returns (uint160, uint256) {
+        (bool ok, uint256 usd0, uint256 usd1, uint256 oldest, Coin memory k0, Coin memory k1) = _pair(currency0, currency1);
+        if (!ok) return (0, 0);
+        // raw token1 per raw token0 = (usd0 / 10^feed0) / (usd1 / 10^feed1) x 10^token1 / 10^token0
+        uint256 numerator = usd0 * 10 ** (uint256(k1.feedDecimals) + k1.tokenDecimals);
+        uint256 denominator = usd1 * 10 ** (uint256(k0.feedDecimals) + k0.tokenDecimals);
+        // sqrtPriceX96 = sqrt(price x 2^192); a pair too far apart for this has no price
+        if (numerator / denominator >= 2 ** 63) return (0, 0);
+        return (uint160(Math.sqrt(FullMath.mulDiv(numerator, 2 ** 192, denominator))), oldest);
+    }
+
+    /// @notice The least ENTER accepts from the route: `amountIn` of `tokenIn` in `tokenOut` at the Chainlink price,
+    ///         less the band. Reverts `NoPrice` when either price is missing, guarded, or older than `maxAge`.
+    function minOut(Currency tokenIn, Currency tokenOut, uint256 amountIn, uint256 maxAge) public view returns (uint256) {
+        (bool ok, uint256 usdIn, uint256 usdOut, uint256 oldest, Coin memory kIn, Coin memory kOut) = _pair(tokenIn, tokenOut);
+        if (!ok || maxAge == 0 || block.timestamp - oldest > maxAge) revert NoPrice();
+        uint256 out = FullMath.mulDiv(
+            amountIn,
+            usdIn * 10 ** (uint256(kOut.feedDecimals) + kOut.tokenDecimals),
+            usdOut * 10 ** (uint256(kIn.feedDecimals) + kIn.tokenDecimals)
+        );
+        return FullMath.mulDiv(out, 10_000 - bandBps, 10_000);
+    }
+
+    /// @dev Both coins' USD answers and the older time, or not ok. The stock tokens are read BEFORE the feeds, so a call
+    ///      given too little gas cannot make a token read fail and still finish with a price (see `_clear`).
+    function _pair(Currency a, Currency b)
+        private
+        view
+        returns (bool ok, uint256 usdA, uint256 usdB, uint256 oldest, Coin memory ka, Coin memory kb)
+    {
+        ka = coins[a];
+        kb = coins[b];
+        if (!_active(ka.activeAt) || !_active(kb.activeAt)) return (false, 0, 0, 0, ka, kb);
+        (bool clearA, uint256 effA) = _clear(a, ka.stock);
+        if (!clearA) return (false, 0, 0, 0, ka, kb);
+        (bool clearB, uint256 effB) = _clear(b, kb.stock);
+        if (!clearB) return (false, 0, 0, 0, ka, kb);
+        uint256 atA;
+        uint256 atB;
+        (ok, usdA, atA) = _feed(ka.feed, effA);
+        if (!ok) return (false, 0, 0, 0, ka, kb);
+        (ok, usdB, atB) = _feed(kb.feed, effB);
+        if (!ok) return (false, 0, 0, 0, ka, kb);
+        oldest = atA < atB ? atA : atB;
+    }
+
+    function _active(uint64 activeAt) private view returns (bool) {
+        return activeAt != 0 && block.timestamp >= activeAt;
+    }
+
+    /// @dev A stock token's guards (plan 08 part P): no price while its oracle is paused, or within `window` of a
+    ///      multiplier change, before or after. A read that reverts counts as "not paused" and "no change", as the docs
+    ///      say (the feed's age stays the main guard). A read is made only when the full TOKEN_READ_GAS can be given:
+    ///      otherwise this answers "not clear", so starving the call fails closed.
+    function _clear(Currency coin, bool stock) private view returns (bool clear, uint256 effective) {
+        if (!stock) return (true, 0);
+        (bool ok, uint256 paused) = _read(coin, IStockToken.oraclePaused.selector);
+        if (!ok) return (false, 0);
+        if (paused != 0) return (false, 0);
+        (ok, effective) = _read(coin, IStockToken.effectiveAt.selector);
+        if (!ok) return (false, 0);
+        if (effective != 0) {
+            uint256 apart = effective > block.timestamp ? effective - block.timestamp : block.timestamp - effective;
+            if (apart <= window) return (false, effective);
+        }
+        return (true, effective);
+    }
+
+    /// @dev One word from the token, capped. `ok` false only when the gas to give the read in full is not there; a
+    ///      read that reverts or answers short is a zero.
+    function _read(Currency coin, bytes4 selector) private view returns (bool ok, uint256 word) {
+        // 64/63 for what a call may forward (EIP-150), plus the call's own cost
+        if (gasleft() < TOKEN_READ_GAS * 64 / 63 + 5_000) return (false, 0);
+        (bool done, bytes memory data) =
+            Currency.unwrap(coin).staticcall{gas: TOKEN_READ_GAS}(abi.encodeWithSelector(selector));
+        if (done && data.length >= 32) word = abi.decode(data, (uint256));
+        return (true, word);
+    }
+
+    function _answers(Currency coin, bytes4 selector) private view returns (bool) {
+        (bool done, bytes memory data) =
+            Currency.unwrap(coin).staticcall{gas: TOKEN_READ_GAS}(abi.encodeWithSelector(selector));
+        return done && data.length >= 32;
+    }
+
+    /// @dev The feed's answer, or not ok: an unanswered round, a non-positive answer, a time from the future, a last
+    ///      update older than a multiplier change that has applied (the answer still carries the old multiplier), or a
+    ///      move of more than `jumpBps` from the round before (a round before that does not answer is no comparison).
+    function _feed(IChainlinkFeed feed, uint256 effective) private view returns (bool, uint256, uint256) {
+        (uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
+        if (roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) return (false, 0, 0);
+        if (effective != 0 && effective <= block.timestamp && updatedAt < effective) return (false, 0, 0);
+        try feed.getRoundData(roundId - 1) returns (uint80, int256 before, uint256, uint256 beforeAt, uint80) {
+            if (before > 0 && beforeAt != 0) {
+                uint256 a = uint256(answer);
+                uint256 b = uint256(before);
+                if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);
+            }
+        } catch {}
+        return (true, uint256(answer), updatedAt);
+    }
+
+    // ---------------------------------------------------------------- ENTER
+
+    /// @notice Join `key`'s Mandate pool paying `amountIn` of `tokenIn` (native ETH: address 0, sent as value). The token
+    ///         goes through the pinned route to the pool's currency0 (`payIn0`) or currency1, StockDoor joins with what
+    ///         arrives, the shares go to the caller, and everything left comes back to the caller in kind.
+    /// @dev Refused: an expired deadline, a pool that is not the Mandate hook's, a native-ETH pool (the door takes two
+    ///      ERC-20 tokens), no route or one still waiting (`NoRoute`), a stale or guarded price (`NoPrice`), a route that
+    ///      delivers less than the Chainlink price less the band (`BelowFeed`), and everything the door and the hook
+    ///      refuse (fewer shares than `minShares`, a pool price too far from Chainlink's, ...).
+    /// @return shares the shares the caller now holds from this call
+    function enter(PoolKey calldata key, bool payIn0, Currency tokenIn, uint256 amountIn, uint256 minShares, uint256 deadline)
+        external
+        payable
+        once
+        returns (uint256 shares)
+    {
+        if (block.timestamp > deadline) revert IMandate.Expired();
+        if (address(key.hooks) != address(hook)) revert NotMandatePool();
+        if (key.currency0.isAddressZero()) revert NotForNative();
+        if (amountIn == 0) revert NothingIn();
+        Currency target = payIn0 ? key.currency0 : key.currency1;
+
+        if (tokenIn.isAddressZero()) {
+            if (msg.value != amountIn) revert BadValue();
+        } else {
+            if (msg.value != 0) revert BadValue();
+            _pull(IERC20(Currency.unwrap(tokenIn)), amountIn);
+        }
+
+        uint256 got = tokenIn == target ? amountIn : _route(key, tokenIn, target, amountIn);
+        shares = _join(key, payIn0, target, got, minShares, deadline);
+        emit Entered(msg.sender, key.toId(), tokenIn, amountIn, shares);
+    }
+
+    /// @dev The pinned route, under the Chainlink minimum; what the first pool did not take goes back to the caller.
+    function _route(PoolKey calldata key, Currency tokenIn, Currency target, uint256 amountIn)
+        private
+        returns (uint256 got)
+    {
+        bytes32 id = routeId(tokenIn, target);
+        if (!_active(_routes[id].activeAt)) revert NoRoute();
+        uint256 floor = minOut(tokenIn, target, amountIn, hook.settingsOf(key.toId()).maxAge);
+        uint256 used;
+        (used, got) = abi.decode(manager.unlock(abi.encode(id, tokenIn, amountIn)), (uint256, uint256));
+        if (got < floor) revert BelowFeed();
+        if (used < amountIn) _send(tokenIn, msg.sender, amountIn - used);
+    }
+
+    /// @dev The door's one-sided join with what arrived: the shares to the caller, the rest back to the caller, and no
+    ///      approval left open.
+    function _join(PoolKey calldata key, bool payIn0, Currency target, uint256 got, uint256 minShares, uint256 deadline)
+        private
+        returns (uint256 shares)
+    {
+        IERC20 token = IERC20(Currency.unwrap(target));
+        token.forceApprove(address(door), got);
+        uint256 back0;
+        uint256 back1;
+        (shares, back0, back1) = door.joinOne(key, payIn0, got, minShares, msg.sender, deadline);
+        token.forceApprove(address(door), 0);
+        _send(key.currency0, msg.sender, back0);
+        _send(key.currency1, msg.sender, back1);
+    }
+
+    /// @notice The PoolManager's call back for ENTER's route: exact input through every pinned pool in order, the first
+    ///         pool paid and the last one taken here; nothing in between is left owed.
+    function unlockCallback(bytes calldata data) external returns (bytes memory) {
+        if (msg.sender != address(manager)) revert NotManager();
+        (bytes32 id, Currency tokenIn, uint256 amountIn) = abi.decode(data, (bytes32, Currency, uint256));
+        PoolKey[] storage hops = _routes[id].hops;
+        Currency cur = tokenIn;
+        uint256 amount = amountIn;
+        uint256 used;
+        uint256 n = hops.length;
+        for (uint256 i; i < n; ++i) {
+            PoolKey memory k = hops[i];
+            bool zeroForOne = k.currency0 == cur;
+            BalanceDelta delta = manager.swap(
+                k,
+                SwapParams({
+                    zeroForOne: zeroForOne,
+                    amountSpecified: -SafeCast.toInt256(amount),
+                    sqrtPriceLimitX96: zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
+                }),
+                ""
+            );
+            uint256 paid = uint256(uint128(-(zeroForOne ? delta.amount0() : delta.amount1())));
+            uint256 out = uint256(uint128(zeroForOne ? delta.amount1() : delta.amount0()));
+            // only the first pool may take less than it was offered (the rest goes back); a later one must take it all
+            if (i == 0) used = paid;
+            else if (paid != amount) revert PartFilled();
+            cur = zeroForOne ? k.currency1 : k.currency0;
+            amount = out;
+        }
+        if (tokenIn.isAddressZero()) {
+            manager.sync(CurrencyLibrary.ADDRESS_ZERO);
+            manager.settle{value: used}();
+        } else {
+            manager.sync(tokenIn);
+            IERC20(Currency.unwrap(tokenIn)).safeTransfer(address(manager), used);
+            manager.settle();
+        }
+        if (amount != 0) manager.take(cur, address(this), amount);
+        return abi.encode(used, amount);
+    }
+
+    function _pull(IERC20 token, uint256 amount) private {
+        uint256 before = token.balanceOf(address(this));
+        token.safeTransferFrom(msg.sender, address(this), amount);
+        if (token.balanceOf(address(this)) - before != amount) revert ShortArrival();
+    }
+
+    function _send(Currency coin, address to, uint256 amount) private {
+        if (amount == 0) return;
+        if (coin.isAddressZero()) {
+            (bool sent,) = to.call{value: amount}("");
+            if (!sent) revert RefundFailed();
+        } else {
+            IERC20(Currency.unwrap(coin)).safeTransfer(to, amount);
+        }
+    }
+}
+
+interface IERC20Decimals {
+    function decimals() external view returns (uint8);
+}
