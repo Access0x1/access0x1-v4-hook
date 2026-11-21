@@ -94,6 +94,22 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     ///         stock's own print limit is far shorter and applies first; ENTER uses the pool's maxAge.)
     uint256 public constant SWAP_MAX_AGE = 90_000;
 
+    /// @dev The basis-point whole.
+    uint256 private constant BPS = 10_000;
+    /// @dev Native ETH's decimals, and the most a listed coin's feed may have.
+    uint8 private constant NATIVE_DECIMALS = 18;
+    uint8 private constant MAX_FEED_DECIMALS = 18;
+    /// @dev The most a listed token may have: with a feed's 18, every price scale (at most 10^54) stays inside a word.
+    uint8 private constant MAX_TOKEN_DECIMALS = 36;
+    /// @dev What a capped read costs beyond the gas it is given (the call itself and EIP-150's kept-back 64th).
+    uint256 private constant CALL_COST = 5_000;
+    /// @dev The answer of a capped read is one word, copied into scratch space only.
+    uint256 private constant WORD = 32;
+    /// @dev A raw price at or above this has no price here: price x 2^192 must stay inside a word.
+    uint256 private constant MAX_RATIO = 2 ** 63;
+    /// @dev sqrtPriceX96 squared is a raw price x 2^192.
+    uint256 private constant Q192 = 2 ** 192;
+
     /// @notice The only account that may add a coin or a route, or queue a replacement of one. It can do nothing else.
     address public immutable owner;
     /// @notice The public wait between adding a coin or a route and it counting.
@@ -152,7 +168,6 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     error PartFilled();
     error NotManager();
     error Busy();
-    error RefundFailed();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -170,7 +185,7 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     constructor(address owner_, uint256 wait_, StockDoor door_, uint256 window_, uint256 jumpBps_, uint256 bandBps_) {
         if (owner_ == address(0)) revert NotOwner();
         if (
-            wait_ > type(uint32).max || window_ > MAX_WINDOW || jumpBps_ == 0 || jumpBps_ > 10_000
+            wait_ > type(uint32).max || window_ > MAX_WINDOW || jumpBps_ == 0 || jumpBps_ > BPS
                 || bandBps_ > MAX_BAND_BPS
         ) revert BadSetting();
         owner = owner_;
@@ -230,11 +245,12 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         returns (Coin memory)
     {
         uint8 feedDecimals = feed.decimals();
-        uint8 tokenDecimals = coin.isAddressZero() ? 18 : IERC20Decimals(Currency.unwrap(coin)).decimals();
+        uint8 tokenDecimals = NATIVE_DECIMALS;
+        if (!coin.isAddressZero()) tokenDecimals = IERC20Decimals(Currency.unwrap(coin)).decimals();
         (uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
         if (
-            roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > 18
-                || tokenDecimals > 36
+            roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > MAX_FEED_DECIMALS
+                || tokenDecimals > MAX_TOKEN_DECIMALS
         ) revert BadFeed();
         bool stock = !coin.isAddressZero() && _answers(coin, IStockToken.oraclePaused.selector)
             && _answers(coin, IStockToken.effectiveAt.selector);
@@ -338,11 +354,11 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         (bool ok, uint256 usd0, uint256 usd1, uint256 oldest, Coin memory k0, Coin memory k1) = _pair(currency0, currency1);
         if (!ok) return (0, 0);
         // raw token1 per raw token0 = (usd0 / 10^feed0) / (usd1 / 10^feed1) x 10^token1 / 10^token0
-        uint256 numerator = usd0 * 10 ** (uint256(k1.feedDecimals) + k1.tokenDecimals);
-        uint256 denominator = usd1 * 10 ** (uint256(k0.feedDecimals) + k0.tokenDecimals);
+        uint256 numerator = usd0 * _scale(k1);
+        uint256 denominator = usd1 * _scale(k0);
         // sqrtPriceX96 = sqrt(price x 2^192); a pair too far apart for this has no price
-        if (numerator / denominator >= 2 ** 63) return (0, 0);
-        return (uint160(Math.sqrt(FullMath.mulDiv(numerator, 2 ** 192, denominator))), oldest);
+        if (numerator / denominator >= MAX_RATIO) return (0, 0);
+        return (uint160(Math.sqrt(FullMath.mulDiv(numerator, Q192, denominator))), oldest);
     }
 
     /// @notice The least ENTER accepts from the route: `amountIn` of `tokenIn` in `tokenOut` at the Chainlink price,
@@ -350,12 +366,13 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     function minOut(Currency tokenIn, Currency tokenOut, uint256 amountIn, uint256 maxAge) public view returns (uint256) {
         (bool ok, uint256 usdIn, uint256 usdOut, uint256 oldest, Coin memory kIn, Coin memory kOut) = _pair(tokenIn, tokenOut);
         if (!ok || maxAge == 0 || block.timestamp - oldest > maxAge) revert NoPrice();
-        uint256 out = FullMath.mulDiv(
-            amountIn,
-            usdIn * 10 ** (uint256(kOut.feedDecimals) + kOut.tokenDecimals),
-            usdOut * 10 ** (uint256(kIn.feedDecimals) + kIn.tokenDecimals)
-        );
-        return FullMath.mulDiv(out, 10_000 - bandBps, 10_000);
+        uint256 out = FullMath.mulDiv(amountIn, usdIn * _scale(kOut), usdOut * _scale(kIn));
+        return FullMath.mulDiv(out, BPS - bandBps, BPS);
+    }
+
+    /// @dev 10^(feed decimals + token decimals): a raw amount of the coin times its feed's answer, over this, is dollars.
+    function _scale(Coin memory k) private pure returns (uint256) {
+        return 10 ** (uint256(k.feedDecimals) + k.tokenDecimals);
     }
 
     /// @dev Both coins' USD answers and the older time, or not ok: both coins counting, both clear of their stock guards,
@@ -407,17 +424,30 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     ///      read that reverts or answers short is a zero.
     function _read(Currency coin, bytes4 selector) private view returns (bool ok, uint256 word) {
         // 64/63 for what a call may forward (EIP-150), plus the call's own cost
-        if (gasleft() < TOKEN_READ_GAS * 64 / 63 + 5_000) return (false, 0);
-        (bool done, bytes memory data) =
-            Currency.unwrap(coin).staticcall{gas: TOKEN_READ_GAS}(abi.encodeWithSelector(selector));
-        if (done && data.length >= 32) word = abi.decode(data, (uint256));
+        if (gasleft() < TOKEN_READ_GAS * 64 / 63 + CALL_COST) return (false, 0);
+        (, word) = _word(coin, selector);
         return (true, word);
     }
 
-    function _answers(Currency coin, bytes4 selector) private view returns (bool) {
-        (bool done, bytes memory data) =
-            Currency.unwrap(coin).staticcall{gas: TOKEN_READ_GAS}(abi.encodeWithSelector(selector));
-        return done && data.length >= 32;
+    function _answers(Currency coin, bytes4 selector) private view returns (bool answered) {
+        (answered,) = _word(coin, selector);
+    }
+
+    /// @dev The token's answer to `selector` under TOKEN_READ_GAS, copied into scratch space only, so a huge answer
+    ///      costs the gate no memory: `answered` only for a call that succeeds with at least one word, `word` 0 otherwise.
+    function _word(Currency coin, bytes4 selector) private view returns (bool answered, uint256 word) {
+        address token = Currency.unwrap(coin);
+        uint256 gasCap = TOKEN_READ_GAS;
+        bool done;
+        uint256 size;
+        assembly ("memory-safe") {
+            mstore(0x00, selector)
+            done := staticcall(gasCap, token, 0x00, 0x04, 0x00, 0x20)
+            size := returndatasize()
+            word := mload(0x00)
+        }
+        answered = done && size >= WORD;
+        if (!answered) word = 0;
     }
 
     /// @dev The feed's answer, or not ok: an unanswered round, a non-positive answer, a time from the future, an
@@ -435,7 +465,7 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
             try feed.getRoundData(roundId - i) returns (uint80, int256 before, uint256, uint256 beforeAt, uint80) {
                 if (before > 0 && beforeAt != 0) {
                     uint256 b = uint256(before);
-                    if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);
+                    if ((a > b ? a - b : b - a) * BPS > jumpBps * b) return (false, 0, 0);
                 }
             } catch {}
         }
@@ -577,14 +607,10 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         if (token.balanceOf(address(this)) - before != amount) revert ShortArrival();
     }
 
+    /// @dev Only ever an ERC-20: SWAP refuses native ETH as the token out, and ENTER refuses a native-ETH pool, so the
+    ///      gate never sends ETH (what comes in as value is settled to the PoolManager in the same call).
     function _send(Currency coin, address to, uint256 amount) private {
-        if (amount == 0) return;
-        if (coin.isAddressZero()) {
-            (bool sent,) = to.call{value: amount}("");
-            if (!sent) revert RefundFailed();
-        } else {
-            IERC20(Currency.unwrap(coin)).safeTransfer(to, amount);
-        }
+        if (amount != 0) IERC20(Currency.unwrap(coin)).safeTransfer(to, amount);
     }
 }
 

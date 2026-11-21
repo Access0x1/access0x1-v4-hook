@@ -7,6 +7,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {Mandate} from "../Mandate.sol";
 import {Store} from "../libraries/Store.sol";
 import {Range} from "../libraries/Range.sol";
@@ -34,6 +35,7 @@ contract StockLens {
     /// @notice The gas a token read may use, the same cap StockGate gives its own.
     uint256 public constant READ_GAS = 40_000;
     uint256 private constant ONE = 1e18;
+    uint256 private constant WORD = 32;
 
     StockGate public immutable gate;
     Mandate public immutable hook;
@@ -115,7 +117,7 @@ contract StockLens {
             manager, id, keccak256(abi.encodePacked(address(hook), book.lower, book.upper, bytes32(0)))
         );
         // the holder's slice of the range and of idle, each rounded down, as the hook's own exit pays it
-        uint128 slice = uint128(FullMath.mulDiv(range, p.shares, p.supply));
+        uint128 slice = SafeCast.toUint128(FullMath.mulDiv(range, p.shares, p.supply));
         (p.amount0, p.amount1) = Range.amountsAt(sqrtP, book.lower, book.upper, slice);
         p.amount0 += FullMath.mulDiv(book.idle0, p.shares, p.supply);
         p.amount1 += FullMath.mulDiv(book.idle1, p.shares, p.supply);
@@ -123,9 +125,18 @@ contract StockLens {
         if (p.coin1.stock) p.underlying1 = FullMath.mulDiv(p.amount1, p.coin1.multiplier, ONE);
     }
 
-    /// @dev One word from the token under the gas cap; anything else is zero.
+    /// @dev One word from the token under the gas cap, copied into scratch space only (a huge answer costs no memory);
+    ///      a revert or an answer shorter than a word is zero.
     function _read(address token, bytes4 selector) private view returns (uint256 word) {
-        (bool done, bytes memory data) = token.staticcall{gas: READ_GAS}(abi.encodeWithSelector(selector));
-        if (done && data.length >= 32) word = abi.decode(data, (uint256));
+        uint256 gasCap = READ_GAS;
+        bool done;
+        uint256 size;
+        assembly ("memory-safe") {
+            mstore(0x00, selector)
+            done := staticcall(gasCap, token, 0x00, 0x04, 0x00, 0x20)
+            size := returndatasize()
+            word := mload(0x00)
+        }
+        if (!done || size < WORD) word = 0;
     }
 }

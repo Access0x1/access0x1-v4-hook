@@ -608,19 +608,22 @@ mutate stockgate-no-window $G $'if (apart <= window) return (false, effective);'
 mutate stockgate-window-only-before-the-change $G $': block.timestamp - effective;' $': type(uint256).max;' "$GP"
 mutate stockgate-a-feed-older-than-the-change-counts $G \
   $'if (effective != 0 && effective <= block.timestamp && updatedAt < effective) return (false, 0, 0);' $'' "$GP"
-mutate stockgate-no-jump-guard $G $'if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);' $'' "$GP"
-mutate stockgate-a-jump-of-the-limit-is-refused $G $'* 10_000 > jumpBps * b)' $'* 10_000 >= jumpBps * b)' "$GP"
-mutate stockgate-no-gas-precheck $G $'if (gasleft() < TOKEN_READ_GAS * 64 / 63 + 5_000) return (false, 0);' $'' "$GP"
+mutate stockgate-no-jump-guard $G $'if ((a > b ? a - b : b - a) * BPS > jumpBps * b) return (false, 0, 0);' $'' "$GP"
+mutate stockgate-a-jump-of-the-limit-is-refused $G $'* BPS > jumpBps * b)' $'* BPS >= jumpBps * b)' "$GP"
+mutate stockgate-no-gas-precheck $G $'if (gasleft() < TOKEN_READ_GAS * 64 / 63 + CALL_COST) return (false, 0);' $'' "$GP"
+mutate stockgate-a-read-without-its-gas-cap $G $'done := staticcall(gasCap, token,' $'done := staticcall(gas(), token,' "$GP"
+mutate stockgate-a-short-answer-counts $G $'answered = done && size >= WORD;' $'answered = done;' "$GP"
+mutate stockgate-a-failed-read-keeps-its-word $G $'        if (!answered) word = 0;\n' $'' "$GP"
 mutate stockgate-a-coin-counts-before-its-wait $G \
   $'if (!_active(ka.activeAt) || !_active(kb.activeAt)) return (false, 0, 0, 0, ka, kb);' $'' "$GP"
 mutate stockgate-no-coin-is-a-stock $G $'bool stock = !coin.isAddressZero() && _answers' $'bool stock = false && _answers' "$GP"
 mutate stockgate-a-coin-added-twice $G $'if (address(coins[coin].feed) != address(0)) revert AlreadyAdded();' $'' "$GP"
 mutate stockgate-a-feed-from-the-future-is-added $G \
-  $'updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > 18' $'updatedAt == 0 || feedDecimals > 18' "$GP"
+  $'updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > MAX_FEED_DECIMALS' $'updatedAt == 0 || feedDecimals > MAX_FEED_DECIMALS' "$GP"
 mutate stockgate-anyone-adds-a-coin $G \
   $'function addCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external onlyOwner {' \
   $'function addCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external {' "$GP"
-mutate stockgate-minout-without-the-band $G $'return FullMath.mulDiv(out, 10_000 - bandBps, 10_000);' $'return out;' "$GP"
+mutate stockgate-minout-without-the-band $G $'return FullMath.mulDiv(out, BPS - bandBps, BPS);' $'return out;' "$GP"
 mutate stockgate-minout-ignores-the-age $G $'|| block.timestamp - oldest > maxAge) revert NoPrice();' $') revert NoPrice();' "$GP"
 mutate stockgate-anyone-adds-a-route $G \
   $'function addRoute(Currency tokenIn, PoolKey[] calldata hops) external onlyOwner returns' \
@@ -701,8 +704,8 @@ mutate stockgate-only-the-round-before-is-compared $G \
 mutate stockgate-three-rounds-before-are-compared $G \
   $'uint256 public constant JUMP_ROUNDS = 2;' $'uint256 public constant JUMP_ROUNDS = 3;' "$GP"
 mutate stockgate-a-zero-round-ends-the-comparison $G \
-  $'                    if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);\n                }\n            } catch {}' \
-  $'                    if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);\n                } else break;\n            } catch {}' "$GP"
+  $'                    if ((a > b ? a - b : b - a) * BPS > jumpBps * b) return (false, 0, 0);\n                }\n            } catch {}' \
+  $'                    if ((a > b ? a - b : b - a) * BPS > jumpBps * b) return (false, 0, 0);\n                } else break;\n            } catch {}' "$GP"
 
 # ---- StockGate 11-20 (build 6c): SWAP through the pinned route under the Chainlink minimum ----
 mutate stockgate-swap-below-the-feed-accepted $G $'if (got < floor) revert BelowFeed();' $'' "$GE"
@@ -728,13 +731,13 @@ mutate lens-the-stock-shown-without-its-multiplier $L \
   $'p.underlying0 = FullMath.mulDiv(p.amount0, p.coin0.multiplier, ONE);\n        if (p.coin1.stock) p.underlying1 = FullMath.mulDiv(p.amount1, p.coin1.multiplier, ONE);' \
   $'p.underlying0 = p.amount0;\n        if (p.coin1.stock) p.underlying1 = p.amount1;' "$LT"
 mutate lens-a-position-shown-as-the-whole-pool $L \
-  $'uint128 slice = uint128(FullMath.mulDiv(range, p.shares, p.supply));' $'uint128 slice = range;' "$LT"
+  $'uint128 slice = SafeCast.toUint128(FullMath.mulDiv(range, p.shares, p.supply));' $'uint128 slice = range;' "$LT"
 mutate lens-a-change-that-applied-shows-as-pending $L \
   $'v.changePending = v.effectiveAt > block.timestamp;' $'v.changePending = v.effectiveAt >= block.timestamp;' "$LT"
 mutate lens-the-token-pause-read-from-the-oracle-pause $L \
   $'v.tokenPaused = _read(token, IStockReads.paused.selector) != 0;' $'v.tokenPaused = _read(token, IStockReads.oraclePaused.selector) != 0;' "$LT"
 mutate lens-priced-whatever-the-gate-says $L $'p.priced = gatePrice != 0;' $'p.priced = true;' "$LT"
-mutate lens-a-token-read-without-its-gas-cap $L $'token.staticcall{gas: READ_GAS}(' $'token.staticcall(' "$LT"
+mutate lens-a-token-read-without-its-gas-cap $L $'done := staticcall(gasCap, token,' $'done := staticcall(gas(), token,' "$LT"
 mutate lens-the-print-age-of-another-clock $L \
   $'v.printAge = block.timestamp - updatedAt;' $'v.printAge = 0;' "$LT"
 
