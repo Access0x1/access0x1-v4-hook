@@ -12,7 +12,7 @@ import { PUBLIC_URL, at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { pipsToPercent } from "../fee";
 import { priceAtTick } from "../math";
-import { priceAge, type PoolView } from "../pool-view";
+import { priceAge, priceGap, ticksAsPercent, type PoolView } from "../pool-view";
 import { usePool } from "../use-pool";
 import { feeOf } from "./pool";
 
@@ -34,6 +34,16 @@ export function headline(view: PoolView) {
         ? "goes to the pool's members"
         : `the higher fee for a swap that moves the price ${view.settings.value.flow === 1 ? "further from" : "back toward"} Chainlink's; goes to the pool's members`,
     live: age.live,
+    // the hook's two rules before it takes new money (Price.sol `read`, Money.sol `_near`), the same ones the money page applies
+    join: (() => {
+      if (!age.live) return { open: false, hint: "Chainlink's price is too old; leaving never waits" };
+      const g = priceGap(view);
+      if (g.near) return { open: true, hint: "the price is live and the pool is at it" };
+      return {
+        open: false,
+        hint: g.gap === null ? "no price from Chainlink; leaving never waits" : `the pool is ${ticksAsPercent(g.gap)}% from Chainlink's price; leaving never waits`,
+      };
+    })(),
     inRange: view.slot0.value.tick >= view.book.value.lower && view.slot0.value.tick < view.book.value.upper,
     block: view.slot0.block,
   };
@@ -72,7 +82,7 @@ export function HomeBody({ view }: { view: PoolView }) {
           <StatGrid label={`The ${h.pair} pool right now`}>
             <Stat label="Chainlink's price" value={h.price ?? "no price"} state={h.price ? "ok" : "bad"} hint={h.unit} source={where} />
             <Stat label="A swap pays" value={h.fee} hint={h.feeNote} source={where} />
-            <Stat label="The price is" value={h.live ? "Live" : "Too old"} state={h.live ? "ok" : "bad"} hint={h.live ? "joins are open" : "joins wait; exits never do"} />
+            <Stat label="Joining is" value={h.join.open ? "Open" : "Paused"} state={h.join.open ? "ok" : "bad"} hint={h.join.hint} />
             <Stat label="The pool's money is" value={h.inRange ? "Working" : "Waiting"} state={h.inRange ? "ok" : "unknown"} hint={h.inRange ? "in range, earning fees" : "out of range until the next move"} />
           </StatGrid>
         </div>

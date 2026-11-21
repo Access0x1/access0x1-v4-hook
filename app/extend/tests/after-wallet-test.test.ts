@@ -21,6 +21,7 @@ import { WalletLine } from "../components/frame";
 import { autoAccount, busyLabel, problemOf } from "../use-account";
 import { MoneyPage, leftoverText, partHeld } from "../screens/money";
 import { ExitPage, exitAmountsText, exitBlocker, shareOfHolding, sharesForPercent } from "../screens/exit";
+import { HomeBody } from "../screens/home";
 import { NO_WALLET } from "../wallet";
 import { joinBlocker, priceGap, sampleView, ticksAsPercent, type PoolView } from "../pool-view";
 import type { Reading } from "../lens";
@@ -223,6 +224,22 @@ describe("7. a join the hook would refuse is said before anyone presses (the liv
     expect(joinBlocker(live(-202074, REF, -202074, 90001n))).toMatch(/90001 seconds old.*under 90000 seconds/);
     expect(joinBlocker(live(-202074, 0n, -202074))).toMatch(/cannot be read/);
     expect(priceGap({ ...live(-202074, REF, -202074), refTick: null }).near).toBe(false);
+  });
+
+  // Found by the build check of 2026-11-21 before the deploy: the front page said "joins are open" from the price's age alone while the money
+  // page said "Joining paused" (Chainlink at 1,677.54, the pool at 1,690.74, 78 ticks apart). The front page reads the same rule now.
+  it("the front page says what the money page says: paused when the pool is too far from Chainlink, open only when a join is let in", () => {
+    const far = draw(HomeBody, { view: live(-202204, REF, -202074) });
+    expect(far).toContain("Joining is");
+    expect(far).toContain("Paused");
+    expect(far).toContain("1.31% from Chainlink");
+    expect(far).not.toContain("joins are open");
+    const near = draw(HomeBody, { view: live(-202074, REF, -202074) });
+    expect(near).toContain("Open");
+    expect(near).not.toContain("Paused");
+    const old = draw(HomeBody, { view: live(-202074, REF, -202074, 90001n) });
+    expect(old).toContain("Paused");
+    expect(old).toContain("too old");
   });
 
   it("the money page's one button is dead while the hook would refuse, and says why under it", () => {

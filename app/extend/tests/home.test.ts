@@ -29,7 +29,7 @@ describe("the front page", () => {
   });
 
   it("shows the four live numbers", () => {
-    for (const label of ["Chainlink&#x27;s price", "A swap pays", "The price is", "The pool&#x27;s money is"]) expect(html).toContain(label);
+    for (const label of ["Chainlink&#x27;s price", "A swap pays", "Joining is", "The pool&#x27;s money is"]) expect(html).toContain(label);
   });
 
   it("the share text carries no number while the view is a sample", () => {
