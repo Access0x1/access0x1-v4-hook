@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from "react";
 import type { Address, Hex } from "viem";
+import { ChoiceGroup } from "../../components/kit/choice";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { ShareBar } from "../../components/kit/share";
 import { buildApprove, buildJoin, builderCode, paysInEth, type Built } from "../calls";
@@ -18,7 +19,7 @@ import { mandate, type MandateRecord } from "../deployment";
 import { allowanceOf, balanceOf, head, receiptOf, sharesOf, type Reading } from "../lens";
 import { joinInputs, priceAge, type PoolView } from "../pool-view";
 import { SAMPLE_SHARES } from "../sample";
-import { formatUnitsExact, parseUnitsExact, partOfPool, quoteJoin, type JoinQuote } from "../shares";
+import { formatAbout, formatUnitsExact, parseUnitsExact, partOfPool, quoteJoin, type JoinQuote } from "../shares";
 import { useAccount, useRunner } from "../use-account";
 import { usePool } from "../use-pool";
 import { sendOurCall, walletOrError } from "../wallet";
@@ -107,6 +108,8 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const age = view ? priceAge(view) : null;
   const fmt0 = (v: bigint) => `${formatUnitsExact(v, t0?.decimals ?? 18)} ${t0?.symbol ?? ""}`;
   const fmt1 = (v: bigint) => `${formatUnitsExact(v, t1?.decimals ?? 18)} ${t1?.symbol ?? ""}`;
+  const about0 = (v: bigint) => `${formatAbout(v, t0?.decimals ?? 18)} ${t0?.symbol ?? ""}`;
+  const about1 = (v: bigint) => `${formatAbout(v, t1?.decimals ?? 18)} ${t1?.symbol ?? ""}`;
 
   const readMine = run(async () => {
     if (!account || !view || !rec.hook) throw new Error("Connect a wallet first.");
@@ -183,15 +186,15 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
       )}
 
       {rec.pools.length > 1 ? (
-        <fieldset className="panel stack">
-          <legend>Which pool</legend>
-          {rec.pools.map((p, i) => (
-            <label key={p.id} className="field">
-              <input type="radio" name="pool" checked={i === index} onChange={() => setIndex(i)} /> {p.label}
-              {p.note && <span className="muted"> {p.note}</span>}
-            </label>
-          ))}
-        </fieldset>
+        <div className="panel stack">
+          <ChoiceGroup
+            legend="Which pool"
+            name="pool"
+            options={rec.pools.map((p, i) => ({ id: String(i), name: p.label, detail: p.note ?? undefined }))}
+            value={String(index)}
+            onChange={(id) => setIndex(Number(id))}
+          />
+        </div>
       ) : (
         entry && (
           <div className="panel stack">
@@ -238,15 +241,16 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
 
         {view && t0 && t1 && (
           <>
-            <fieldset className="stack">
-              <legend>I want to put in</legend>
-              <label className="field">
-                <input type="radio" name="side" checked={side === 0} onChange={() => setSide(0)} disabled={!live} /> {t0.symbol}
-              </label>
-              <label className="field">
-                <input type="radio" name="side" checked={side === 1} onChange={() => setSide(1)} disabled={!live} /> {t1.symbol}
-              </label>
-            </fieldset>
+            <ChoiceGroup
+              legend="I want to put in"
+              name="side"
+              options={[
+                { id: "0", name: t0.symbol, detail: coinWords(view.key.currency0, t0.symbol).what },
+                { id: "1", name: t1.symbol, detail: coinWords(view.key.currency1, t1.symbol).what },
+              ]}
+              value={String(side)}
+              onChange={(id) => setSide(id === "1" ? 1 : 0)}
+            />
             <label className="field">
               How much {side === 0 ? t0.symbol : t1.symbol}
               <input inputMode="decimal" placeholder={side === 0 ? "0.001" : "2"} value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!live} />
@@ -260,7 +264,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         {ok && view && t0 && t1 && (
           <div className="stack" aria-live="polite">
             <p>
-              You pay about <strong>{fmt0(ok.cost0)}</strong> and <strong>{fmt1(ok.cost1)}</strong>.
+              You pay about <strong>{about0(ok.cost0)}</strong> and <strong>{about1(ok.cost1)}</strong>.
             </p>
             <p>
               The most that can be taken is {fmt0(ok.max0)} and {fmt1(ok.max1)}. The pool takes only what your shares cost when the join lands; if that is more

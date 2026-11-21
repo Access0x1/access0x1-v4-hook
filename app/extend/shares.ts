@@ -37,6 +37,16 @@ export function formatUnitsExact(value: bigint, decimals: number): string {
   return `${negative ? "-" : ""}${whole.toLocaleString("en-US")}${rest ? "." + rest : ""}`;
 }
 
+/** An estimate for reading: at most `digits` significant digits, rounded to the nearest ("about 0.0099", not 0.009899999999999767). Never
+ *  for an amount that is sent: those are shown exact. */
+export function formatAbout(value: bigint, decimals: number, digits = 6): string {
+  if (value <= 0n) return formatUnitsExact(value, decimals);
+  const drop = value.toString().length - digits;
+  if (drop <= 0) return formatUnitsExact(value, decimals);
+  const p = 10n ** BigInt(drop);
+  return formatUnitsExact(((value + p / 2n) / p) * p, decimals);
+}
+
 /** A typed amount in whole units ("1.5") to the token's smallest units, exact; null when it is not a plain non-negative number or has too many decimals. */
 export function parseUnitsExact(text: string, decimals: number): bigint | null {
   const t = text.trim().replace(/,/g, "");

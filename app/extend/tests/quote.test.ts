@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { positionKeyOf, positionSlotOf, slot0SlotOf } from "../lens";
 import { amount0Delta, amount1Delta, amountsForLiquidity, sqrtAtTick } from "../math";
-import { joinCost, quoteJoin } from "../shares";
+import { formatAbout, joinCost, quoteJoin } from "../shares";
 
 // Unichain Sepolia, block 68367856, pool 0x7de7...fdaa (tETH/tUSDC): slot0, the hook's range, its position's liquidity, its share supply.
 const LIVE = { sqrtPriceX96: 3187119409759078057385653n, tick: -202430, lower: -202630, upper: -202230, liquidity: 10n ** 15n, supply: 10n ** 15n };
@@ -93,5 +93,16 @@ describe("a later join", () => {
     expect(quoteJoin(pool, 0, 1n)).toHaveProperty("problem"); // too little for one share
     // above the range the pool holds token1 only: an amount of token0 buys nothing
     expect(quoteJoin({ ...pool, tick: LIVE.upper, sqrtPriceX96: sqrtAtTick(LIVE.upper) }, 0, 10n ** 16n)).toHaveProperty("problem");
+  });
+});
+
+describe("an estimate for reading", () => {
+  it("keeps six significant digits, rounded to the nearest; short amounts stay exact", () => {
+    expect(formatAbout(9899999999999767n, 18)).toBe("0.0099"); // the page showed 0.009899999999999767 before
+    expect(formatAbout(16098228n, 6)).toBe("16.0982");
+    expect(formatAbout(16098250n, 6)).toBe("16.0983");
+    expect(formatAbout(5n, 6)).toBe("0.000005");
+    expect(formatAbout(0n, 6)).toBe("0");
+    expect(formatAbout(1234567890123n, 6)).toBe("1,234,570");
   });
 });
