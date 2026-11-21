@@ -19,6 +19,7 @@ import {Store} from "../../src/libraries/Store.sol";
 import {StockDoor} from "../../src/helpers/StockDoor.sol";
 import {StockGate, IChainlinkFeed} from "../../src/helpers/StockGate.sol";
 import {StockLens, IStockReads} from "../../src/helpers/StockLens.sol";
+import {StockShelf} from "../../src/helpers/StockShelf.sol";
 
 interface IFeedProxy {
     function aggregator() external view returns (address);
@@ -560,6 +561,60 @@ contract RobinhoodChainForkTest is Test {
         (uint256 out0, uint256 out1) = hook.exit(mkey, p.shares, 0, 0, alice, block.timestamp);
         assertEq(out0, p.amount0);
         assertEq(out1, p.amount1);
+    }
+
+    /// Build 6e on the real token: a holder of 100 TSLA and not one USDG shelves ten rungs of 10 TSLA above the price
+    /// of a Mandate TSLA/USDG pool, while the gate has no price at all (the stock's print is past its limit, as on a
+    /// weekend). A buyer carries the pool's price across three rungs; the holder is paid USDG for exactly those three,
+    /// never under the rungs' own prices; the shelf holds nothing.
+    function test_fork_aHolderOfTSLAOnly_shelvesTenRungs_withNoPrice_andIsPaidForTheThreeCrossed() public {
+        if (!onFork) return;
+        _openTsla(5e16);
+        StockShelf shelf = new StockShelf(hook);
+        (,,, uint256 tAt,) = IChainlinkFeed(TSLA_USD).latestRoundData();
+        vm.warp(tAt + PRINT + 1);
+        (uint160 none,) = gate.price(Currency.wrap(TSLA), Currency.wrap(USDG));
+        assertEq(none, 0, "the gate still has a price: this is not the closed-market case");
+
+        (, int24 spot,,) = StateLibrary.getSlot0(MANAGER, tkey.toId());
+        int24 first = (spot / 60) * 60; // ticks are negative here: this rounds toward zero, to the grid line above
+        if (first <= spot) first += 60;
+        _give(TSLA, dave, 100e18);
+        vm.startPrank(dave);
+        IERC20(TSLA).approve(address(shelf), 100e18);
+        uint256 spent = shelf.shelve(tkey, true, first, 10, 10e18, block.timestamp);
+        vm.stopPrank();
+        assertEq(IERC20(USDG).balanceOf(dave), 0);
+        assertEq(IERC20(TSLA).balanceOf(dave), 100e18 - spent);
+        assertLe(100e18 - spent, 10_000, "more than the rounding of ten rungs came back");
+        assertEq(IERC20(TSLA).balanceOf(address(shelf)), 0);
+
+        _give(USDG, erin, 100_000e6);
+        vm.startPrank(erin);
+        IERC20(USDG).approve(address(swapper), type(uint256).max);
+        swapper.swap(
+            tkey,
+            SwapParams({zeroForOne: false, amountSpecified: -100_000e6, sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(first + 190)}),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
+        vm.stopPrank();
+
+        int24[] memory ticks = new int24[](3);
+        (ticks[0], ticks[1], ticks[2]) = (first, first + 60, first + 120);
+        shelf.takeAll(tkey, true, ticks, new uint256[](3), dave);
+        uint256 got = IERC20(USDG).balanceOf(dave);
+        // 30 TSLA at no less than the first rung's own price (USDG units per TSLA wei is 1.0001^tick)
+        uint256 p = uint256(TickMath.getSqrtPriceAtTick(first));
+        uint256 least = 30e18 * p / 2 ** 96 * p / 2 ** 96;
+        console.log("USDG paid for the three rungs (6 decimals):", got);
+        console.log("30 TSLA at the first rung's price:         ", least);
+        assertGe(got, least * 9999 / 10000, "paid under the rungs' own prices");
+        int24[] memory fourth = new int24[](1);
+        fourth[0] = first + 180;
+        vm.expectRevert();
+        shelf.takeAll(tkey, true, fourth, new uint256[](1), dave);
+        assertEq(IERC20(USDG).balanceOf(address(shelf)) + IERC20(TSLA).balanceOf(address(shelf)), 0);
     }
 
     // ---- item 7: the one-call ceilings, measured (not arithmetic) ----

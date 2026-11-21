@@ -772,5 +772,27 @@ mutate order-placed-for-nobody $O $'        if (owner == address(0)) revert IMan
 mutate order-taken-for-pays-the-caller src/Mandate.sol \
   $'Orders.take(poolManager, key, tick, zeroForOne, epoch, owner);' $'Orders.take(poolManager, key, tick, zeroForOne, epoch, msg.sender);' "$OT"
 
+# ---- StockShelf 11-20 (build 6e): a holder's ladder of one-token orders ----
+SH=src/helpers/StockShelf.sol
+ST="test/StockShelf.t.sol"
+mutate shelf-the-orders-are-the-shelfs $SH \
+  $'_liquidity(tick, key.tickSpacing, zeroForOne, amountPerRung), msg.sender);' \
+  $'_liquidity(tick, key.tickSpacing, zeroForOne, amountPerRung), address(this));' "$ST"
+mutate shelf-keeps-the-rest $SH $'        if (rest != 0) token.safeTransfer(msg.sender, rest);\n' $'' "$ST"
+mutate shelf-leaves-the-approval-open $SH $'        token.forceApprove(address(hook), 0);\n' $'' "$ST"
+mutate shelf-the-rungs-all-at-one-tick $SH \
+  $'int24 tick = zeroForOne ? firstTick + step : firstTick - step;' $'int24 tick = firstTick;' "$ST"
+mutate shelf-the-other-token-laddered-upward $SH \
+  $'int24 tick = zeroForOne ? firstTick + step : firstTick - step;' $'int24 tick = firstTick + step;' "$ST"
+mutate shelf-any-pool $SH $'        if (address(key.hooks) != address(hook)) revert NotMandatePool();\n' $'' "$ST"
+mutate shelf-a-native-pool-let-in $SH $'        if (key.currency0.isAddressZero()) revert NotForNative();\n' $'' "$ST"
+mutate shelf-any-number-of-rungs $SH \
+  $'if (rungs == 0 || rungs > MAX_RUNGS || amountPerRung == 0) revert BadShelf();' $'if (rungs == 0 || amountPerRung == 0) revert BadShelf();' "$ST"
+mutate shelf-a-short-arrival-accepted $SH \
+  $'        if (token.balanceOf(address(this)) - before != total) revert ShortArrival();\n' $'' "$ST"
+mutate shelf-after-the-deadline $SH $'        if (block.timestamp > deadline) revert IMandate.Expired();\n' $'' "$ST"
+mutate shelf-take-all-pays-the-caller $SH \
+  $'hook.takeFor(key, ticks[i], zeroForOne, epochs[i], owner);' $'hook.takeFor(key, ticks[i], zeroForOne, epochs[i], msg.sender);' "$ST"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
