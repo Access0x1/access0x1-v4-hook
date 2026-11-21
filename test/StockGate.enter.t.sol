@@ -38,6 +38,22 @@ contract ReenteringToken is MockERC20("Reenter", "RE", 18) {
     }
 }
 
+/// A token that calls back into StockGate's swap while it is being paid in.
+contract ReenteringSwapToken is MockERC20("ReenterSwap", "RES", 18) {
+    StockGate public gate;
+    Currency public out;
+
+    function aim(StockGate gate_, Currency out_) external {
+        gate = gate_;
+        out = out_;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) public override returns (bool) {
+        if (address(gate) != address(0)) gate.swap(Currency.wrap(address(this)), out, 1, 0, from, block.timestamp);
+        return super.transferFrom(from, to, amount);
+    }
+}
+
 /// A token that keeps 1% of every transfer it is asked to make.
 contract FeeToken is MockERC20("Fee", "FEE", 18) {
     function transferFrom(address from, address to, uint256 amount) public override returns (bool) {
@@ -416,6 +432,160 @@ contract StockGateEnterTest is Fixture {
         (uint256 nvdaOut, uint256 usdgOut) = _exitAll(carol);
         assertGt(nvdaOut + usdgOut, 0);
         assertEq(_shareOf(carol), 0);
+    }
+
+    // ---- SWAP: one listed token for another, through the pinned route, under the Chainlink minimum ----
+
+    function _pushRoutePool() internal {
+        _mintAll(dumper, address(router));
+        bool tslaIs0 = rkey.currency0 == c(tsla);
+        vm.prank(dumper);
+        router.swap(
+            rkey,
+            SwapParams({
+                zeroForOne: tslaIs0,
+                amountSpecified: -int256(2e26),
+                sqrtPriceLimitX96: tslaIs0 ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
+            }),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
+    }
+
+    function _twoPoolRoute() internal {
+        PoolKey[] memory hops = new PoolKey[](2);
+        hops[0] = rkey;
+        hops[1] = mkey;
+        vm.prank(safe);
+        gate.addRoute(c(tsla), hops); // TSLA to USDG to NVDA, the second pool the Mandate pool
+    }
+
+    /// One TSLA at $400 for dollars: what arrives is at least the Chainlink value less the 2% band and never more
+    /// than the Chainlink value; it goes to the address named, and nothing stays with the gate.
+    function test_swap_aStockForTheDollar_paysTheNamedAddress_withinTheBandOfChainlink() public {
+        address payee = makeAddr("payee");
+        uint256 tslaBefore = tsla.balanceOf(carol);
+        vm.prank(carol);
+        uint256 out = gate.swap(c(tsla), c(usdg), 1e18, 0, payee, block.timestamp);
+        assertEq(tslaBefore - tsla.balanceOf(carol), 1e18);
+        assertEq(usdg.balanceOf(payee), out);
+        assertEq(usdg.balanceOf(carol), 1e12, "the caller was paid, not the named address");
+        assertGe(out, 392e6);
+        assertLe(out, 400e6);
+        _nothingStays();
+    }
+
+    /// Stock for stock through two pools, the second one the Mandate pool: one TSLA is 400/180 NVDA at Chainlink.
+    function test_swap_aStockForAStock_throughTheMandatePool() public {
+        _twoPoolRoute();
+        vm.prank(carol);
+        uint256 out = gate.swap(c(tsla), c(nvda), 1e18, 0, carol, block.timestamp);
+        assertEq(nvda.balanceOf(carol), out);
+        assertGe(out, uint256(1e18) * 400 / 180 * 98 / 100);
+        assertLe(out, uint256(1e18) * 400 / 180);
+        _nothingStays();
+    }
+
+    /// A sale of NVDA waits in the Mandate pool. The swap's second pool is that pool, so the buyer is filled from the
+    /// wait at Chainlink's price and the Mandate pool's own price does not move.
+    function test_swap_isFilledFromASaleWaitingInTheMandatePool_atChainlinksPrice() public {
+        _twoPoolRoute();
+        address dave = makeAddr("dave");
+        nvda.mint(dave, 10e18);
+        vm.startPrank(dave);
+        nvda.approve(address(hook), 10e18);
+        uint256 number = hook.park(mkey, !usdgIs0, 10e18);
+        vm.stopPrank();
+        uint160 before = _priceOf(mkey);
+        vm.prank(carol);
+        uint256 out = gate.swap(c(tsla), c(nvda), 1e18, 0, carol, block.timestamp);
+        assertEq(_priceOf(mkey), before, "the wait did not fill the swap");
+        assertGe(out, uint256(1e18) * 400 / 180 * 98 / 100);
+        uint256 usdgBefore = usdg.balanceOf(dave);
+        vm.prank(dave);
+        hook.takeBack(mkey, number);
+        uint256 got = usdg.balanceOf(dave) - usdgBefore;
+        uint256 sold = 10e18 - nvda.balanceOf(dave);
+        // the waiting seller is paid Chainlink's $180 for every NVDA sold, never less
+        assertGe(got, sold * 180 / 1e12);
+        assertLe(got, sold * 180 / 1e12 + 1);
+        _nothingStays();
+    }
+
+    function test_swap_withNativeETH_forTheDollar() public {
+        uint256 ethBefore = carol.balance;
+        vm.prank(carol);
+        uint256 out = gate.swap{value: 0.1 ether}(ETH, c(usdg), 0.1 ether, 0, carol, block.timestamp);
+        assertEq(ethBefore - carol.balance, 0.1 ether);
+        assertEq(usdg.balanceOf(carol) - 1e12, out);
+        assertGe(out, 294e6); // 0.1 ETH at $3,000 is 300 USDG, less 2%
+        assertLe(out, 300e6);
+        _nothingStays();
+    }
+
+    function testFuzz_swap_anyAmount_withinTheBand_nothingStays(uint256 amount) public {
+        amount = bound(amount, 1e12, 2e19);
+        vm.prank(carol);
+        uint256 out = gate.swap(c(tsla), c(usdg), amount, 0, carol, block.timestamp);
+        assertGe(out, gate.minOut(c(tsla), c(usdg), amount, 90_000));
+        assertLe(out, amount * 400 / 1e12);
+        _nothingStays();
+    }
+
+    function test_swap_whenTheRoutePoolWasPushed_isRefusedBelowTheFeed() public {
+        _pushRoutePool();
+        uint256 before = tsla.balanceOf(carol);
+        vm.prank(carol);
+        vm.expectRevert(StockGate.BelowFeed.selector);
+        gate.swap(c(tsla), c(usdg), 1e18, 0, carol, block.timestamp);
+        assertEq(tsla.balanceOf(carol), before);
+    }
+
+    function test_swap_refusesLessThanTheCallersOwnMinimum_andTheWrongCall() public {
+        vm.startPrank(carol);
+        vm.expectRevert(StockGate.TooLittle.selector);
+        gate.swap(c(tsla), c(usdg), 1e18, 400e6, carol, block.timestamp); // the pool's fee alone keeps it under $400
+        vm.expectRevert(IMandate.Expired.selector);
+        gate.swap(c(tsla), c(usdg), 1e18, 0, carol, block.timestamp - 1);
+        vm.expectRevert(StockGate.NothingIn.selector);
+        gate.swap(c(tsla), c(usdg), 0, 0, carol, block.timestamp);
+        vm.expectRevert(StockGate.NoRoute.selector); // USDG to TSLA was never pinned
+        gate.swap(c(usdg), c(tsla), 400e6, 0, carol, block.timestamp);
+        vm.expectRevert(StockGate.NoRoute.selector);
+        gate.swap(c(tsla), c(tsla), 1e18, 0, carol, block.timestamp);
+        vm.expectRevert(StockGate.NotForNative.selector);
+        gate.swap(c(usdg), ETH, 400e6, 0, carol, block.timestamp);
+        vm.expectRevert(StockGate.BadValue.selector);
+        gate.swap{value: 1}(c(tsla), c(usdg), 1e18, 0, carol, block.timestamp);
+        vm.expectRevert(StockGate.BadValue.selector);
+        gate.swap{value: 0.1 ether}(ETH, c(usdg), 0.2 ether, 0, carol, block.timestamp);
+        vm.stopPrank();
+    }
+
+    /// A stock's print past its limit, and a dollar pair's print past a day and an hour: no swap on either.
+    function test_swap_onAnOldPrint_isRefused() public {
+        vm.warp(NOW + 4 hours + 1);
+        vm.prank(carol);
+        vm.expectRevert(StockGate.NoPrice.selector);
+        gate.swap(c(tsla), c(usdg), 1e18, 0, carol, block.timestamp);
+        vm.warp(NOW + 90_000);
+        vm.prank(carol);
+        gate.swap{value: 0.1 ether}(ETH, c(usdg), 0.1 ether, 0, carol, block.timestamp); // exactly at the limit
+        vm.warp(NOW + 90_001);
+        vm.prank(carol);
+        vm.expectRevert(StockGate.NoPrice.selector);
+        gate.swap{value: 0.1 ether}(ETH, c(usdg), 0.1 ether, 0, carol, block.timestamp);
+    }
+
+    function test_swap_cannotBeEnteredAgainFromInside() public {
+        ReenteringSwapToken re = new ReenteringSwapToken();
+        re.aim(gate, c(usdg));
+        re.mint(carol, 1e18);
+        vm.startPrank(carol);
+        re.approve(address(gate), 1e18);
+        vm.expectRevert(StockGate.Busy.selector);
+        gate.swap(Currency.wrap(address(re)), c(usdg), 1e18, 0, carol, block.timestamp);
+        vm.stopPrank();
     }
 
     // ---- a closed market (finding 5b) ----

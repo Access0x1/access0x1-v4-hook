@@ -17,6 +17,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IReferencePrice, ISources} from "../interfaces/IReferencePrice.sol";
 import {Mandate} from "../Mandate.sol";
+import {IMandate} from "../interfaces/IMandate.sol";
 import {StockDoor} from "./StockDoor.sol";
 
 /// @notice The part of a Chainlink feed (its proxy) that StockGate reads.
@@ -48,6 +49,7 @@ interface IStockToken {
 ///            PINNED Uniswap v4 route to one of the pool's coins, the arrival must be at least the Chainlink price less
 ///            a fixed band, and StockDoor joins with it. The shares are minted straight to the person and everything
 ///            left goes back to the person in kind.
+///         3. SWAP: one listed token for another through the same pinned routes, under the same Chainlink minimum.
 /// @dev What it never does: hold anything after a call, sit on the exit path (a member leaves through the hook's own
 ///      `exit`, which needs no price and no helper), take a route the caller supplies, or let its owner remove or pause
 ///      anything, or change anything at once. The owner (a Safe) can ADD a coin or a route, which counts only after a
@@ -88,6 +90,9 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     ///         not more: each round read costs gas inside the hook's fixed budget for a price (measured on a fork of
     ///         Robinhood Chain), and two already refuse an odd value on its first and on its second print.
     uint256 public constant JUMP_ROUNDS = 2;
+    /// @notice SWAP's Chainlink minimum takes no price older than this: the feeds' one-day heartbeat and an hour. (A
+    ///         stock's own print limit is far shorter and applies first; ENTER uses the pool's maxAge.)
+    uint256 public constant SWAP_MAX_AGE = 90_000;
 
     /// @notice The only account that may add a coin or a route, or queue a replacement of one. It can do nothing else.
     address public immutable owner;
@@ -118,6 +123,9 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     event RouteQueued(bytes32 indexed routeId, Currency indexed tokenIn, Currency indexed tokenOut, uint256 hops, uint256 activeAt);
     event RouteReplaced(bytes32 indexed routeId);
     event Entered(address indexed person, PoolId indexed id, Currency tokenIn, uint256 amountIn, uint256 shares);
+    event Swapped(
+        address indexed person, Currency indexed tokenIn, Currency indexed tokenOut, uint256 amountIn, uint256 amountOut, address to
+    );
 
     error NotOwner();
     error AlreadyAdded();
@@ -134,6 +142,8 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     error NoPrice();
     /// @notice The route delivered less than the Chainlink price less the band.
     error BelowFeed();
+    /// @notice SWAP delivered less than the caller's own minimum.
+    error TooLittle();
     error NotMandatePool();
     error NotForNative();
     error NothingIn();
@@ -453,27 +463,55 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         if (amountIn == 0) revert NothingIn();
         Currency target = payIn0 ? key.currency0 : key.currency1;
 
+        _take(tokenIn, amountIn);
+        uint256 got = tokenIn == target
+            ? amountIn
+            : _route(tokenIn, target, amountIn, hook.settingsOf(key.toId()).maxAge);
+        shares = _join(key, payIn0, target, got, minShares, deadline);
+        emit Entered(msg.sender, key.toId(), tokenIn, amountIn, shares);
+    }
+
+    // ---------------------------------------------------------------- SWAP
+
+    /// @notice Swap `amountIn` of one listed token (native ETH: address 0, sent as value) for another through the pair's
+    ///         pinned route, and send what arrives to `to`. Every pool on a route is hookless or a Mandate pool, so a
+    ///         Mandate pool on the way first fills the swap from sales waiting there at Chainlink's price.
+    /// @dev Refused: an expired deadline, native ETH as the token out, a zero amount, no route or one still waiting
+    ///      (`NoRoute`), a price that is missing, guarded or older than SWAP_MAX_AGE (`NoPrice`), a route that delivers
+    ///      less than the Chainlink price less the band (`BelowFeed`) or less than `minAmountOut` (`TooLittle`), and a
+    ///      pool that cannot take the whole amount (`PartFilled`). Nothing stays here after the call.
+    function swap(Currency tokenIn, Currency tokenOut, uint256 amountIn, uint256 minAmountOut, address to, uint256 deadline)
+        external
+        payable
+        once
+        returns (uint256 amountOut)
+    {
+        if (block.timestamp > deadline) revert IMandate.Expired();
+        if (tokenOut.isAddressZero()) revert NotForNative();
+        if (amountIn == 0) revert NothingIn();
+        _take(tokenIn, amountIn);
+        amountOut = _route(tokenIn, tokenOut, amountIn, SWAP_MAX_AGE);
+        if (amountOut < minAmountOut) revert TooLittle();
+        _send(tokenOut, to, amountOut);
+        emit Swapped(msg.sender, tokenIn, tokenOut, amountIn, amountOut, to);
+    }
+
+    /// @dev What the caller pays in: native ETH is the call's value, exactly; a token is pulled and measured.
+    function _take(Currency tokenIn, uint256 amountIn) private {
         if (tokenIn.isAddressZero()) {
             if (msg.value != amountIn) revert BadValue();
         } else {
             if (msg.value != 0) revert BadValue();
             _pull(IERC20(Currency.unwrap(tokenIn)), amountIn);
         }
-
-        uint256 got = tokenIn == target ? amountIn : _route(key, tokenIn, target, amountIn);
-        shares = _join(key, payIn0, target, got, minShares, deadline);
-        emit Entered(msg.sender, key.toId(), tokenIn, amountIn, shares);
     }
 
     /// @dev The pinned route, under the Chainlink minimum. Every pool takes the whole amount (`PartFilled` otherwise),
     ///      so nothing paid in is left over.
-    function _route(PoolKey calldata key, Currency tokenIn, Currency target, uint256 amountIn)
-        private
-        returns (uint256 got)
-    {
+    function _route(Currency tokenIn, Currency target, uint256 amountIn, uint256 maxAge) private returns (uint256 got) {
         bytes32 id = routeId(tokenIn, target);
         if (!_active(_routes[id].activeAt)) revert NoRoute();
-        uint256 floor = minOut(tokenIn, target, amountIn, hook.settingsOf(key.toId()).maxAge);
+        uint256 floor = minOut(tokenIn, target, amountIn, maxAge);
         got = abi.decode(manager.unlock(abi.encode(id, tokenIn, amountIn)), (uint256));
         if (got < floor) revert BelowFeed();
     }

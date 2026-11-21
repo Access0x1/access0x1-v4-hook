@@ -650,7 +650,8 @@ mutate stockgate-native-value-unchecked $G $'if (msg.value != amountIn) revert B
 mutate stockgate-value-with-a-token-kept $G $'if (msg.value != 0) revert BadValue();' $'' "$GE"
 mutate stockgate-any-pool $G $'if (address(key.hooks) != address(hook)) revert NotMandatePool();' $'' "$GE"
 mutate stockgate-native-pool-let-in $G $'if (key.currency0.isAddressZero()) revert NotForNative();' $'' "$GE"
-mutate stockgate-nothing-in-let-in $G $'if (amountIn == 0) revert NothingIn();' $'' "$GE"
+mutate stockgate-nothing-in-let-in $G \
+  $'        if (amountIn == 0) revert NothingIn();\n        Currency target' $'        Currency target' "$GE"
 
 # ---- StockGate 11-20 (finding 5a): a feed or a route is replaced only through the wait ----
 mutate stockgate-a-feed-replaced-at-once $G \
@@ -702,6 +703,23 @@ mutate stockgate-three-rounds-before-are-compared $G \
 mutate stockgate-a-zero-round-ends-the-comparison $G \
   $'                    if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);\n                }\n            } catch {}' \
   $'                    if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);\n                } else break;\n            } catch {}' "$GP"
+
+# ---- StockGate 11-20 (build 6c): SWAP through the pinned route under the Chainlink minimum ----
+mutate stockgate-swap-below-the-feed-accepted $G $'if (got < floor) revert BelowFeed();' $'' "$GE"
+mutate stockgate-swap-the-callers-minimum-ignored $G $'if (amountOut < minAmountOut) revert TooLittle();' $'' "$GE"
+mutate stockgate-swap-pays-the-caller $G $'_send(tokenOut, to, amountOut);' $'_send(tokenOut, msg.sender, amountOut);' "$GE"
+mutate stockgate-swap-keeps-what-arrived $G $'        _send(tokenOut, to, amountOut);\n' $'' "$GE"
+mutate stockgate-swap-after-the-deadline $G $'        if (block.timestamp > deadline) revert IMandate.Expired();\n' $'' "$GE"
+mutate stockgate-swap-on-a-price-of-any-age $G \
+  $'amountOut = _route(tokenIn, tokenOut, amountIn, SWAP_MAX_AGE);' $'amountOut = _route(tokenIn, tokenOut, amountIn, type(uint256).max);' "$GE"
+mutate stockgate-swap-a-price-at-the-age-limit-is-refused $G \
+  $'amountOut = _route(tokenIn, tokenOut, amountIn, SWAP_MAX_AGE);' $'amountOut = _route(tokenIn, tokenOut, amountIn, SWAP_MAX_AGE - 1);' "$GE"
+mutate stockgate-swap-to-native-let-in $G $'if (tokenOut.isAddressZero()) revert NotForNative();' $'' "$GE"
+mutate stockgate-swap-entered-again-from-inside $G \
+  $'        payable\n        once\n        returns (uint256 amountOut)' $'        payable\n        returns (uint256 amountOut)' "$GE"
+mutate stockgate-swap-nothing-in-let-in $G \
+  $'        if (amountIn == 0) revert NothingIn();\n        _take(tokenIn, amountIn);\n        amountOut' \
+  $'        _take(tokenIn, amountIn);\n        amountOut' "$GE"
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
