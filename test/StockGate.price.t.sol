@@ -126,6 +126,113 @@ contract StockGatePriceTest is Fixture {
         assertGt(p, 0);
     }
 
+    // ---- replacing a coin's feed: only through the wait ----
+
+    function _other(int256 answer) internal returns (MockFeed f, ChainlinkSource plain2) {
+        f = new MockFeed();
+        f.set(answer, NOW);
+        plain2 = new ChainlinkSource(safe, 0, IAggregator(address(0)));
+        vm.startPrank(safe);
+        plain2.addCoin(c(tsla), IAggregator(address(f)));
+        plain2.addCoin(c(usdg), IAggregator(address(fUsdg)));
+        vm.stopPrank();
+    }
+
+    /// The gate here was built with a wait of zero, and a replacement still waits a day: the feed in place prices
+    /// until the day has passed and someone applies the queued one.
+    function test_replaceCoin_theFeedInPlaceServes_untilTheWaitHasPassedAndSomeoneApplies() public {
+        (MockFeed f, ChainlinkSource plain2) = _other(800e8);
+        vm.prank(safe);
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(f)));
+        _sameAsPlain(c(tsla), c(usdg)); // still the feed in place
+        vm.expectRevert(StockGate.TooEarly.selector);
+        gate.applyCoin(c(tsla));
+        vm.warp(NOW + 1 days - 1);
+        vm.expectRevert(StockGate.TooEarly.selector);
+        gate.applyCoin(c(tsla));
+        (uint160 before,) = gate.price(c(tsla), c(usdg));
+        (uint160 old,) = plain.price(c(tsla), c(usdg));
+        assertEq(before, old, "the queued feed priced before it was applied");
+        vm.warp(NOW + 1 days);
+        (before,) = gate.price(c(tsla), c(usdg));
+        assertEq(before, old, "the queued feed priced without being applied");
+        vm.prank(stranger);
+        gate.applyCoin(c(tsla)); // anyone
+        (uint160 p,) = gate.price(c(tsla), c(usdg));
+        (uint160 q,) = plain2.price(c(tsla), c(usdg));
+        assertEq(p, q);
+        assertGt(p, old);
+        (IChainlinkFeed queued,,,,) = gate.queuedCoins(c(tsla));
+        assertEq(address(queued), address(0));
+        vm.expectRevert(StockGate.NothingQueued.selector);
+        gate.applyCoin(c(tsla));
+    }
+
+    function test_replaceCoin_isTheOwnersOnly_ofAListedCoinOnly_andChecksTheFeed() public {
+        (MockFeed f,) = _other(800e8);
+        vm.expectRevert(StockGate.NotOwner.selector);
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(f)));
+        vm.startPrank(safe);
+        MockERC20 other = new MockERC20("Other", "OTH", 18);
+        vm.expectRevert(StockGate.NotAdded.selector);
+        gate.replaceCoin(c(other), IChainlinkFeed(address(f)));
+        MockFeed zero = new MockFeed();
+        zero.set(0, NOW);
+        vm.expectRevert(StockGate.BadFeed.selector);
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(zero)));
+        vm.stopPrank();
+        vm.expectRevert(StockGate.NothingQueued.selector);
+        gate.applyCoin(c(tsla));
+    }
+
+    /// Queuing again starts the wait again: the first queued feed can never be applied on the second one's clock.
+    function test_replaceCoin_queuedAgain_startsTheWaitAgain() public {
+        (MockFeed f,) = _other(800e8);
+        (MockFeed g, ChainlinkSource plain3) = _other(200e8);
+        vm.prank(safe);
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(f)));
+        vm.warp(NOW + 1 days - 1);
+        vm.prank(safe);
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(g)));
+        vm.warp(NOW + 1 days);
+        vm.expectRevert(StockGate.TooEarly.selector);
+        gate.applyCoin(c(tsla));
+        vm.warp(NOW + 2 days - 1);
+        gate.applyCoin(c(tsla));
+        (uint160 p,) = gate.price(c(tsla), c(usdg));
+        (uint160 q,) = plain3.price(c(tsla), c(usdg));
+        assertEq(p, q);
+    }
+
+    /// Whatever wait the gate was built with and however long has passed short of the replacement wait, the owner
+    /// cannot make a new feed price: the wait is the gate's own, and never under a day.
+    function testFuzz_replaceCoin_neverCountsBeforeTheReplacementWait(uint256 wait_, uint256 passed) public {
+        wait_ = bound(wait_, 0, 30 days);
+        StockGate g = new StockGate(safe, wait_, new StockDoor(hook), WINDOW, JUMP, BAND);
+        uint256 need = wait_ < 1 days ? 1 days : wait_;
+        assertEq(g.replaceWait(), need);
+        passed = bound(passed, 0, need - 1);
+        vm.startPrank(safe);
+        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
+        g.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        vm.stopPrank();
+        vm.warp(NOW + wait_);
+        (uint160 old,) = g.price(c(tsla), c(usdg));
+        assertGt(old, 0);
+        (MockFeed f,) = _other(800e8);
+        f.set(800e8, NOW + wait_);
+        vm.prank(safe);
+        g.replaceCoin(c(tsla), IChainlinkFeed(address(f)));
+        vm.warp(NOW + wait_ + passed);
+        vm.expectRevert(StockGate.TooEarly.selector);
+        g.applyCoin(c(tsla));
+        vm.prank(safe);
+        vm.expectRevert(StockGate.TooEarly.selector);
+        g.applyCoin(c(tsla));
+        (uint160 p,) = g.price(c(tsla), c(usdg));
+        assertEq(p, old, "a queued feed priced before its wait");
+    }
+
     function test_constructor_refusesSettingsOutOfBounds() public {
         StockDoor door = new StockDoor(hook);
         vm.expectRevert(StockGate.NotOwner.selector);

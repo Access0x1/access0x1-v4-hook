@@ -651,5 +651,30 @@ mutate stockgate-any-pool $G $'if (address(key.hooks) != address(hook)) revert N
 mutate stockgate-native-pool-let-in $G $'if (key.currency0.isAddressZero()) revert NotForNative();' $'' "$GE"
 mutate stockgate-nothing-in-let-in $G $'if (amountIn == 0) revert NothingIn();' $'' "$GE"
 
+# ---- StockGate 11-20 (finding 5a): a feed or a route is replaced only through the wait ----
+mutate stockgate-a-feed-replaced-at-once $G \
+  $'Coin memory k = _checked(coin, feed, block.timestamp + replaceWait());' $'Coin memory k = _checked(coin, feed, block.timestamp);' "$GP"
+mutate stockgate-a-queued-feed-applied-early $G $'if (block.timestamp < k.activeAt) revert TooEarly();' $'' "$GP"
+mutate stockgate-a-queued-feed-prices-unapplied $G $'queuedCoins[coin] = k;' $'coins[coin] = k;' "$GP"
+mutate stockgate-the-replacement-wait-has-no-floor $G \
+  $'return wait < MIN_REPLACE_WAIT ? MIN_REPLACE_WAIT : wait;' $'return wait;' "$GP"
+mutate stockgate-anyone-queues-a-feed $G \
+  $'function replaceCoin(Currency coin, IChainlinkFeed feed) external onlyOwner {' \
+  $'function replaceCoin(Currency coin, IChainlinkFeed feed) external {' "$GP"
+mutate stockgate-an-unlisted-coin-is-queued $G $'if (address(coins[coin].feed) == address(0)) revert NotAdded();' $'' "$GP"
+mutate stockgate-an-applied-feed-stays-queued $G $'        delete queuedCoins[coin];\n' $'' "$GP"
+mutate stockgate-a-route-replaced-at-once $G \
+  $'_write(q, hops, block.timestamp + replaceWait());' $'_write(q, hops, block.timestamp);' "$GE"
+mutate stockgate-a-queued-route-applied-early $G $'if (block.timestamp < q.activeAt) revert TooEarly();' $'' "$GE"
+mutate stockgate-a-queued-route-is-taken-unapplied $G \
+  $'Route storage q = _queuedRoutes[id];\n        _write(q' $'Route storage q = _routes[id];\n        _write(q' "$GE"
+mutate stockgate-anyone-queues-a-route $G \
+  $'function replaceRoute(Currency tokenIn, PoolKey[] calldata hops) external onlyOwner returns' \
+  $'function replaceRoute(Currency tokenIn, PoolKey[] calldata hops) external returns' "$GE"
+mutate stockgate-an-unadded-route-is-queued $G $'if (_routes[id].activeAt == 0) revert NotAdded();' $'' "$GE"
+mutate stockgate-an-applied-route-keeps-the-old-pools $G \
+  $'        delete r.hops;\n        uint256 n = q.hops.length;' $'        uint256 n = q.hops.length;' "$GE"
+mutate stockgate-an-applied-route-stays-queued $G $'        delete _queuedRoutes[id];\n' $'' "$GE"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

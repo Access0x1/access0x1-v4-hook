@@ -49,10 +49,12 @@ interface IStockToken {
 ///            a fixed band, and StockDoor joins with it. The shares are minted straight to the person and everything
 ///            left goes back to the person in kind.
 /// @dev What it never does: hold anything after a call, sit on the exit path (a member leaves through the hook's own
-///      `exit`, which needs no price and no helper), take a route the caller supplies, or let its owner change, remove or
-///      pause anything. The owner (a Safe) can only ADD a coin or a route, and each one counts only after a public wait:
-///      the hook's sources list is fixed when the hook is deployed and this contract IS that list, so a table fixed at
-///      deploy would freeze the stock list for ever (plan 02 section 13, rule (e) refined).
+///      `exit`, which needs no price and no helper), take a route the caller supplies, or let its owner remove or pause
+///      anything, or change anything at once. The owner (a Safe) can ADD a coin or a route, which counts only after a
+///      public wait, and can QUEUE A REPLACEMENT of a coin's feed or a pair's route, which anyone may apply only after
+///      the replacement wait (the same wait, and never less than MIN_REPLACE_WAIT); the entry in place serves until
+///      then. The hook's sources list is fixed when the hook is deployed and this contract IS that list, so a table
+///      fixed at deploy would freeze the stock list, every feed and every route for ever (plan 02 section 13, rule (e)).
 ///      Prices answer "no price" (a zero) instead of reverting wherever they can; the hook also treats a revert as no
 ///      price, and its caller checks the age (the OLDER of the two feeds) against the pool's maxAge.
 contract StockGate is IReferencePrice, ISources, IUnlockCallback {
@@ -76,8 +78,10 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     uint256 public constant MAX_HOPS = 3;
     uint256 public constant MAX_BAND_BPS = 1_000;
     uint256 public constant MAX_WINDOW = 1 days;
+    /// @notice A replacement of a feed or a route never counts sooner than this after it is queued, whatever `wait` is.
+    uint256 public constant MIN_REPLACE_WAIT = 1 days;
 
-    /// @notice The only account that may add a coin or a route. It can do nothing else.
+    /// @notice The only account that may add a coin or a route, or queue a replacement of one. It can do nothing else.
     address public immutable owner;
     /// @notice The public wait between adding a coin or a route and it counting.
     uint256 public immutable wait;
@@ -92,16 +96,28 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     IPoolManager public immutable manager;
 
     mapping(Currency => Coin) public coins;
+    /// @notice A coin's queued replacement (activeAt 0: none). It prices nothing until `applyCoin` moves it in.
+    mapping(Currency => Coin) public queuedCoins;
     mapping(bytes32 => Route) private _routes;
+    mapping(bytes32 => Route) private _queuedRoutes;
 
     bool private transient _entered;
 
     event CoinAdded(Currency indexed coin, address feed, bool stock, uint256 activeAt);
     event RouteAdded(bytes32 indexed routeId, Currency indexed tokenIn, Currency indexed tokenOut, uint256 hops, uint256 activeAt);
+    event CoinQueued(Currency indexed coin, address feed, bool stock, uint256 activeAt);
+    event CoinReplaced(Currency indexed coin, address feed);
+    event RouteQueued(bytes32 indexed routeId, Currency indexed tokenIn, Currency indexed tokenOut, uint256 hops, uint256 activeAt);
+    event RouteReplaced(bytes32 indexed routeId);
     event Entered(address indexed person, PoolId indexed id, Currency tokenIn, uint256 amountIn, uint256 shares);
 
     error NotOwner();
     error AlreadyAdded();
+    /// @notice Only a coin or a route that was added can be replaced.
+    error NotAdded();
+    error NothingQueued();
+    /// @notice The replacement's wait has not passed.
+    error TooEarly();
     error BadFeed();
     error BadSetting();
     error BadRoute();
@@ -149,12 +165,43 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         manager = door_.manager();
     }
 
-    // ---------------------------------------------------------------- the tables (add-only)
+    // ---------------------------------------------------------------- the tables (add, and replace after the wait)
 
     /// @notice ADD COIN: the feed must answer right now with a positive price and sane decimals. A token that answers
     ///         both stock reads now is marked a stock and read at every price; native ETH and dollar tokens are not.
     function addCoin(Currency coin, IChainlinkFeed feed) external onlyOwner {
         if (address(coins[coin].feed) != address(0)) revert AlreadyAdded();
+        Coin memory k = _checked(coin, feed, block.timestamp + wait);
+        coins[coin] = k;
+        emit CoinAdded(coin, address(feed), k.stock, k.activeAt);
+    }
+
+    /// @notice QUEUE A REPLACEMENT of a listed coin's feed, checked like a new coin. Nothing changes now: the coin keeps
+    ///         its feed until the replacement wait has passed AND someone calls `applyCoin`. Queuing again replaces what
+    ///         was queued and starts the wait again.
+    function replaceCoin(Currency coin, IChainlinkFeed feed) external onlyOwner {
+        if (address(coins[coin].feed) == address(0)) revert NotAdded();
+        Coin memory k = _checked(coin, feed, block.timestamp + replaceWait());
+        queuedCoins[coin] = k;
+        emit CoinQueued(coin, address(feed), k.stock, k.activeAt);
+    }
+
+    /// @notice Anyone: move a coin's queued replacement in, once its wait has passed.
+    function applyCoin(Currency coin) external {
+        Coin memory k = queuedCoins[coin];
+        if (k.activeAt == 0) revert NothingQueued();
+        if (block.timestamp < k.activeAt) revert TooEarly();
+        coins[coin] = k;
+        delete queuedCoins[coin];
+        emit CoinReplaced(coin, address(k.feed));
+    }
+
+    /// @notice The wait of a replacement: `wait`, and never less than MIN_REPLACE_WAIT.
+    function replaceWait() public view returns (uint256) {
+        return wait < MIN_REPLACE_WAIT ? MIN_REPLACE_WAIT : wait;
+    }
+
+    function _checked(Currency coin, IChainlinkFeed feed, uint256 activeAt) private view returns (Coin memory) {
         uint8 feedDecimals = feed.decimals();
         uint8 tokenDecimals = coin.isAddressZero() ? 18 : IERC20Decimals(Currency.unwrap(coin)).decimals();
         (uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
@@ -164,18 +211,55 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         ) revert BadFeed();
         bool stock = !coin.isAddressZero() && _answers(coin, IStockToken.oraclePaused.selector)
             && _answers(coin, IStockToken.effectiveAt.selector);
-        uint64 activeAt = uint64(block.timestamp + wait);
-        coins[coin] = Coin(feed, feedDecimals, tokenDecimals, stock, activeAt);
-        emit CoinAdded(coin, address(feed), stock, activeAt);
+        return Coin(feed, feedDecimals, tokenDecimals, stock, uint64(activeAt));
     }
 
     /// @notice ADD ROUTE: one to three v4 pools from `tokenIn` to the last pool's other coin. Checked now: every pool
     ///         is initialized, the coins chain, every pool's hook is none or the Mandate hook, and both ends are listed
-    ///         coins (the Chainlink minimum needs their prices). A pair has one route, for ever.
+    ///         coins (the Chainlink minimum needs their prices). A pair has one route at a time.
     function addRoute(Currency tokenIn, PoolKey[] calldata hops) external onlyOwner returns (bytes32 id) {
+        Currency tokenOut = _checkedRoute(tokenIn, hops);
+        id = routeId(tokenIn, tokenOut);
+        Route storage r = _routes[id];
+        if (r.activeAt != 0) revert AlreadyAdded();
+        _write(r, hops, block.timestamp + wait);
+        emit RouteAdded(id, tokenIn, tokenOut, hops.length, r.activeAt);
+    }
+
+    /// @notice QUEUE A REPLACEMENT of a pair's route, checked like a new route. The route in place is taken until the
+    ///         replacement wait has passed AND someone calls `applyRoute`. Queuing again replaces what was queued and
+    ///         starts the wait again.
+    function replaceRoute(Currency tokenIn, PoolKey[] calldata hops) external onlyOwner returns (bytes32 id) {
+        Currency tokenOut = _checkedRoute(tokenIn, hops);
+        id = routeId(tokenIn, tokenOut);
+        if (_routes[id].activeAt == 0) revert NotAdded();
+        Route storage q = _queuedRoutes[id];
+        _write(q, hops, block.timestamp + replaceWait());
+        emit RouteQueued(id, tokenIn, tokenOut, hops.length, q.activeAt);
+    }
+
+    /// @notice Anyone: move a pair's queued route in, once its wait has passed.
+    function applyRoute(Currency tokenIn, Currency tokenOut) external {
+        bytes32 id = routeId(tokenIn, tokenOut);
+        Route storage q = _queuedRoutes[id];
+        if (q.activeAt == 0) revert NothingQueued();
+        if (block.timestamp < q.activeAt) revert TooEarly();
+        Route storage r = _routes[id];
+        delete r.hops;
+        uint256 n = q.hops.length;
+        for (uint256 i; i < n; ++i) {
+            r.hops.push(q.hops[i]);
+        }
+        r.activeAt = q.activeAt;
+        delete _queuedRoutes[id];
+        emit RouteReplaced(id);
+    }
+
+    /// @dev The checks of a route, and the coin it ends at.
+    function _checkedRoute(Currency tokenIn, PoolKey[] calldata hops) private view returns (Currency cur) {
         uint256 n = hops.length;
         if (n == 0 || n > MAX_HOPS) revert BadRoute();
-        Currency cur = tokenIn;
+        cur = tokenIn;
         for (uint256 i; i < n; ++i) {
             PoolKey calldata k = hops[i];
             if (address(k.hooks) != address(0) && address(k.hooks) != address(hook)) revert BadRoute();
@@ -187,14 +271,15 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         }
         if (cur == tokenIn) revert BadRoute();
         if (address(coins[tokenIn].feed) == address(0) || address(coins[cur].feed) == address(0)) revert BadRoute();
-        id = routeId(tokenIn, cur);
-        Route storage r = _routes[id];
-        if (r.activeAt != 0) revert AlreadyAdded();
-        r.activeAt = uint64(block.timestamp + wait);
+    }
+
+    function _write(Route storage r, PoolKey[] calldata hops, uint256 activeAt) private {
+        delete r.hops;
+        r.activeAt = uint64(activeAt);
+        uint256 n = hops.length;
         for (uint256 i; i < n; ++i) {
             r.hops.push(hops[i]);
         }
-        emit RouteAdded(id, tokenIn, cur, n, r.activeAt);
     }
 
     function routeId(Currency tokenIn, Currency tokenOut) public pure returns (bytes32) {
@@ -204,6 +289,12 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     /// @notice The pinned route from `tokenIn` to `tokenOut` and when it counts (0: none).
     function routeOf(Currency tokenIn, Currency tokenOut) external view returns (uint64 activeAt, PoolKey[] memory hops) {
         Route storage r = _routes[routeId(tokenIn, tokenOut)];
+        return (r.activeAt, r.hops);
+    }
+
+    /// @notice The pair's queued replacement route and when it may be applied (0: none).
+    function queuedRouteOf(Currency tokenIn, Currency tokenOut) external view returns (uint64 activeAt, PoolKey[] memory hops) {
+        Route storage r = _queuedRoutes[routeId(tokenIn, tokenOut)];
         return (r.activeAt, r.hops);
     }
 

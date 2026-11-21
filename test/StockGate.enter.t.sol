@@ -8,6 +8,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {PoolModifyLiquidityTest} from "@uniswap/v4-core/src/test/PoolModifyLiquidityTest.sol";
@@ -465,9 +466,150 @@ contract StockGateEnterTest is Fixture {
         gate.addRoute(c(tsla), roundTrip);
 
         hops[0] = rkey;
-        vm.expectRevert(StockGate.AlreadyAdded.selector); // a pair has one route, for ever
+        vm.expectRevert(StockGate.AlreadyAdded.selector); // a pair has one route: a second is a replacement
         gate.addRoute(c(tsla), hops);
         vm.stopPrank();
+    }
+
+    // ---- replacing a route: only through the wait ----
+
+    /// A second hookless TSLA/USDG pool, deep, at the Chainlink price.
+    function _secondPool() internal returns (PoolKey memory k) {
+        k = address(tsla) < address(usdg)
+            ? PoolKey(c(tsla), c(usdg), 500, SPACING, IHooks(address(0)))
+            : PoolKey(c(usdg), c(tsla), 500, SPACING, IHooks(address(0)));
+        _seed(k, 1e22, 0);
+    }
+
+    function _priceOf(PoolKey memory k) internal view returns (uint160 p) {
+        (p,,,) = StateLibrary.getSlot0(manager, k.toId());
+    }
+
+    /// The gate here was built with a wait of zero, and a replaced route still waits a day: the entry goes through the
+    /// route in place until the day has passed and someone applies the queued one. Which pool traded is read from the
+    /// pools' own prices.
+    function test_replaceRoute_theRouteInPlaceIsTaken_untilTheWaitHasPassedAndSomeoneApplies() public {
+        PoolKey memory second = _secondPool();
+        PoolKey[] memory hops = new PoolKey[](1);
+        hops[0] = second;
+        vm.prank(safe);
+        gate.replaceRoute(c(tsla), hops);
+        (uint64 queuedAt, PoolKey[] memory queued) = gate.queuedRouteOf(c(tsla), c(usdg));
+        assertEq(queuedAt, NOW + 1 days);
+        assertEq(queued.length, 1);
+        vm.expectRevert(StockGate.TooEarly.selector);
+        gate.applyRoute(c(tsla), c(usdg));
+
+        (uint160 first0, uint160 second0) = (_priceOf(rkey), _priceOf(second));
+        vm.prank(carol);
+        gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        assertTrue(_priceOf(rkey) != first0, "the route in place did not trade");
+        assertEq(_priceOf(second), second0, "the queued route traded before it was applied");
+
+        vm.warp(NOW + 1 days - 1);
+        vm.expectRevert(StockGate.TooEarly.selector);
+        gate.applyRoute(c(tsla), c(usdg));
+        vm.warp(NOW + 1 days);
+        _fresh();
+        vm.prank(stranger);
+        gate.applyRoute(c(tsla), c(usdg)); // anyone
+        (uint64 activeAt, PoolKey[] memory pinned) = gate.routeOf(c(tsla), c(usdg));
+        assertEq(activeAt, NOW + 1 days);
+        assertEq(pinned.length, 1);
+        assertEq(pinned[0].fee, 500);
+        (queuedAt, queued) = gate.queuedRouteOf(c(tsla), c(usdg));
+        assertEq(queuedAt, 0);
+        assertEq(queued.length, 0);
+
+        first0 = _priceOf(rkey);
+        vm.prank(carol);
+        gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        assertEq(_priceOf(rkey), first0, "the replaced route traded");
+        assertTrue(_priceOf(second) != second0, "the new route did not trade");
+        _nothingStays();
+        vm.expectRevert(StockGate.NothingQueued.selector);
+        gate.applyRoute(c(tsla), c(usdg));
+    }
+
+    /// A longer route replaced by a shorter one leaves none of the old pools in it.
+    function test_replaceRoute_aTwoPoolRouteReplacedByOnePool_keepsNoneOfTheOldPools() public {
+        PoolKey memory second = _secondPool();
+        PoolKey[] memory two = new PoolKey[](2);
+        two[0] = rkey;
+        two[1] = mkey;
+        vm.prank(safe);
+        gate.addRoute(c(tsla), two); // TSLA to NVDA through two pools
+        PoolKey memory direct = address(tsla) < address(nvda)
+            ? PoolKey(c(tsla), c(nvda), FEE, SPACING, IHooks(address(0)))
+            : PoolKey(c(nvda), c(tsla), FEE, SPACING, IHooks(address(0)));
+        _seed(direct, 1e22, 0);
+        PoolKey[] memory one = new PoolKey[](1);
+        one[0] = direct;
+        vm.prank(safe);
+        gate.replaceRoute(c(tsla), one);
+        vm.warp(NOW + 1 days);
+        _fresh();
+        gate.applyRoute(c(tsla), c(nvda));
+        (, PoolKey[] memory pinned) = gate.routeOf(c(tsla), c(nvda));
+        assertEq(pinned.length, 1);
+        uint160 first0 = _priceOf(rkey);
+        vm.prank(carol);
+        uint256 shares = gate.enter(mkey, !usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        assertGt(shares, 0);
+        assertEq(_priceOf(rkey), first0, "a pool of the replaced route traded");
+        _nothingStays();
+        second; // the second TSLA/USDG pool is not on any route here
+    }
+
+    function test_replaceRoute_isTheOwnersOnly_ofAnAddedPairOnly_andChecksTheRoute() public {
+        PoolKey memory second = _secondPool();
+        PoolKey[] memory hops = new PoolKey[](1);
+        hops[0] = second;
+        vm.expectRevert(StockGate.NotOwner.selector);
+        gate.replaceRoute(c(tsla), hops);
+        vm.startPrank(safe);
+        vm.expectRevert(StockGate.NotAdded.selector); // USDG to TSLA was never added
+        gate.replaceRoute(c(usdg), hops);
+        PoolKey memory foreign = PoolKey(rkey.currency0, rkey.currency1, LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(address(0xBEEF << 14)));
+        manager.initialize(foreign, TickMath.getSqrtPriceAtTick(0));
+        hops[0] = foreign;
+        vm.expectRevert(StockGate.BadRoute.selector);
+        gate.replaceRoute(c(tsla), hops);
+        vm.stopPrank();
+        vm.expectRevert(StockGate.NothingQueued.selector);
+        gate.applyRoute(c(tsla), c(usdg));
+    }
+
+    /// Whatever wait the gate was built with, a queued route cannot be applied before the replacement wait.
+    function testFuzz_replaceRoute_neverCountsBeforeTheReplacementWait(uint256 wait_, uint256 passed) public {
+        wait_ = bound(wait_, 0, 30 days);
+        uint256 need = wait_ < 1 days ? 1 days : wait_;
+        passed = bound(passed, 0, need - 1);
+        StockGate g = new StockGate(safe, wait_, door, 3600, 2500, 200);
+        PoolKey memory second = _secondPool();
+        PoolKey[] memory hops = new PoolKey[](1);
+        hops[0] = rkey;
+        vm.startPrank(safe);
+        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
+        g.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        g.addRoute(c(tsla), hops);
+        hops[0] = second;
+        g.replaceRoute(c(tsla), hops);
+        vm.stopPrank();
+        vm.warp(NOW + passed);
+        vm.expectRevert(StockGate.TooEarly.selector);
+        g.applyRoute(c(tsla), c(usdg));
+        (, PoolKey[] memory pinned) = g.routeOf(c(tsla), c(usdg));
+        assertEq(pinned[0].fee, FEE, "the queued route is in place before its wait");
+    }
+
+    /// Every feed publishes again at the block's time.
+    function _fresh() internal {
+        fNvda.set(180e8, block.timestamp);
+        fTsla.set(400e8, block.timestamp);
+        fUsdg.set(1e8, block.timestamp);
+        fEth.set(3000e8, block.timestamp);
+        source.set(PRICE_ONE, block.timestamp);
     }
 
     function test_aRoute_countsOnlyAfterThePublicWait() public {
