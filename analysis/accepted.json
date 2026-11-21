@@ -2924,5 +2924,376 @@
   "file": "src/libraries/Waits.sol",
   "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number, 0, 0))));",
   "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-events-access-control",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "_floats[id].closed = true;",
+  "reason": "close emits Closed on the next line; the lint does not look past the write"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "t.agent == address(0) || t.agent == msg.sender || t.cash.isAddressZero() || t.expiry <= block.timestamp",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "IERC20(Currency.unwrap(f.terms.cash)).safeTransferFrom(f.owner, to, amount);",
+  "reason": "`from` is always the float's owner (msg.sender at `open`, never changed), who approved this contract; only that float's agent can call, inside the owner's caps, payees, coins and expiry (sabotaged: float-anyone-is-the-agent, float-pays-any-payee)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "amountOut = gate.swap(cash, coin, got, floor > minOut ? floor : minOut, f.owner, deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "emit Bought(id, coin, got, amountOut);",
+  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, f.owner, deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "emit Sold(id, coin, got, cashOut);",
+  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(shares, back0, back1) = door.joinOne(key, cashIs0, got, minShares, f.owner, deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "emit Joined(id, key.toId(), got, shares);",
+  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.exit(key, shares, 0, 0, address(this), deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "gate.swap(coin, cash, coinPart, _floor(f.terms.slipBps, coin, cash, coinPart), address(this), deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "emit Left(id, key.toId(), shares, cashOut);",
+  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);",
+  "reason": "Mandate.transferFrom returns true or reverts; there is no false to check"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.exit(key, shares, 0, 0, address(this), deadline);",
+  "reason": "what arrived is measured by the balance difference (the coin part after the exit, then the dollars after the sale), which counts what was really paid, and the dollars are checked against minCash"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "gate.swap(coin, cash, coinPart, _floor(f.terms.slipBps, coin, cash, coinPart), address(this), deadline);",
+  "reason": "what arrived is measured by the balance difference (the coin part after the exit, then the dollars after the sale), which counts what was really paid, and the dollars are checked against minCash"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(uint256 spent, uint256 traded) = u.window == w ? (uint256(u.spent), uint256(u.traded)) : (0, 0);",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "payLeft = f.terms.burstCap - (b.window == w ? uint256(b.spent) : 0);",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "if (f.closed || block.timestamp > f.terms.expiry) revert Over();",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "if (chain == 0 || block.timestamp - oldest > hook.settingsOf(key.toId()).maxAge) revert NoPrice();",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "token.safeTransferFrom(from, address(this), amount);",
+  "reason": "`from` is always the float's owner (msg.sender at `open`, never changed), who approved this contract; only that float's agent can call, inside the owner's caps, payees, coins and expiry (sabotaged: float-anyone-is-the-agent, float-pays-any-payee)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "if (token.balanceOf(address(this)) - before != amount) revert ShortArrival();",
+  "reason": "deliberate: a token that delivers less than sent (fee on transfer) is refused (ShortArrival)"
+ },
+ {
+  "tool": "slither",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "IERC20(Currency.unwrap(f.terms.cash)).safeTransferFrom(f.owner, to, amount);",
+  "reason": "`from` is always the float's owner (msg.sender at `open`, never changed), who approved this contract; only that float's agent can call, inside the owner's caps, payees, coins and expiry (sabotaged: float-anyone-is-the-agent, float-pays-any-payee)"
+ },
+ {
+  "tool": "slither",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "token.safeTransferFrom(from, address(this), amount);",
+  "reason": "`from` is always the float's owner (msg.sender at `open`, never changed), who approved this contract; only that float's agent can call, inside the owner's caps, payees, coins and expiry (sabotaged: float-anyone-is-the-agent, float-pays-any-payee)"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(uint256 spent, uint256 traded) = u.window == w ? (uint256(u.spent), uint256(u.traded)) : (0, 0);",
+  "reason": "a period or burst window number compared with the current one, not a balance"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "uint256 spent = (b.window == w ? uint256(b.spent) : 0) + spend;",
+  "reason": "a period or burst window number compared with the current one, not a balance"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "payLeft = f.terms.burstCap - (b.window == w ? uint256(b.spent) : 0);",
+  "reason": "a period or burst window number compared with the current one, not a balance"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "gate.swap(coin, cash, coinPart, _floor(f.terms.slipBps, coin, cash, coinPart), address(this), deadline);",
+  "reason": "what arrived is measured by the balance difference (the coin part after the exit, then the dollars after the sale), which counts what was really paid, and the dollars are checked against minCash"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.exit(key, shares, 0, 0, address(this), deadline);",
+  "reason": "what arrived is measured by the balance difference (the coin part after the exit, then the dollars after the sale), which counts what was really paid, and the dollars are checked against minCash"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(uint160 pool,,,) = manager.getSlot0(key.toId());",
+  "reason": "only the price of slot0 is needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);",
+  "reason": "Mandate.transferFrom returns true or reverts; there is no false to check"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-benign",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, f.owner, deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-benign",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-benign",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(shares, back0, back1) = door.joinOne(key, cashIs0, got, minShares, f.owner, deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);",
+  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(shares, back0, back1) = door.joinOne(key, cashIs0, got, minShares, f.owner, deadline);",
+  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, f.owner, deadline);",
+  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "amountOut = gate.swap(cash, coin, got, floor > minOut ? floor : minOut, f.owner, deadline);",
+  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "if (chain == 0 || block.timestamp - oldest > hook.settingsOf(key.toId()).maxAge) revert NoPrice();",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "if (payee == address(0) || payee == _floats[id].terms.agent) revert NotPayee();",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "if (spent > f.terms.burstCap) revert OverBurst();",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "if (u.window != w) u = Used({window: w, spent: 0, traded: 0});",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "t.agent == address(0) || t.agent == msg.sender || t.cash.isAddressZero() || t.expiry <= block.timestamp",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "if (f.closed || block.timestamp > f.terms.expiry) revert Over();",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "payLeft = f.terms.burstCap - (b.window == w ? uint256(b.spent) : 0);",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(uint256 spent, uint256 traded) = u.window == w ? (uint256(u.spent), uint256(u.traded)) : (0, 0);",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "if (_floats[id].owner != msg.sender || msg.sender == address(0)) revert NotOwner();",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "door = gate_.door();",
+  "reason": "the constructor reads the door, the hook and the PoolManager from the gate it is given, so the four can never disagree; nothing can call back into a contract that is being built"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook = gate_.hook();",
+  "reason": "the constructor reads the door, the hook and the PoolManager from the gate it is given, so the four can never disagree; nothing can call back into a contract that is being built"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "uint256 private constant BPS = 10_000;",
+  "reason": "a named constant (basis points) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);",
+  "reason": "Mandate.transferFrom returns true or reverts; there is no false to check"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.exit(key, shares, 0, 0, address(this), deadline);",
+  "reason": "what arrived is measured by the balance difference (the coin part after the exit, then the dollars after the sale), which counts what was really paid, and the dollars are checked against minCash"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "gate.swap(coin, cash, coinPart, _floor(f.terms.slipBps, coin, cash, coinPart), address(this), deadline);",
+  "reason": "what arrived is measured by the balance difference (the coin part after the exit, then the dollars after the sale), which counts what was really paid, and the dollars are checked against minCash"
  }
 ]
