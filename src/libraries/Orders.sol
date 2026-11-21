@@ -41,18 +41,27 @@ library Orders {
         int24 tick;
         bool zeroForOne;
         uint256 amount; // PLACE: liquidity. TAKE: the epoch.
+        address payer; // PLACE: who pays for the order (the caller); the order is the owner's
     }
 
-    function place(IPoolManager manager, PoolKey calldata key, int24 tick, bool zeroForOne, uint128 liquidity) external {
-        manager.unlock(abi.encode(PLACE, abi.encode(Call(key, msg.sender, tick, zeroForOne, liquidity))));
+    /// @notice PLACE an order that belongs to `owner`, paid for by the caller. Only the owner can cancel it, and what
+    ///         it earns and turns into is paid to the owner and to nobody else.
+    function place(IPoolManager manager, PoolKey calldata key, int24 tick, bool zeroForOne, uint128 liquidity, address owner)
+        external
+    {
+        if (owner == address(0)) revert IMandate.BadOrder();
+        manager.unlock(abi.encode(PLACE, abi.encode(Call(key, owner, tick, zeroForOne, liquidity, msg.sender))));
     }
 
     function cancel(IPoolManager manager, PoolKey calldata key, int24 tick, bool zeroForOne) external {
-        manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0))));
+        manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0, address(0)))));
     }
 
-    function take(IPoolManager manager, PoolKey calldata key, int24 tick, bool zeroForOne, uint256 epoch) external {
-        manager.unlock(abi.encode(TAKE, abi.encode(Call(key, msg.sender, tick, zeroForOne, epoch))));
+    /// @notice TAKE the proceeds of `owner`'s filled order: paid to the owner, whoever calls.
+    function take(IPoolManager manager, PoolKey calldata key, int24 tick, bool zeroForOne, uint256 epoch, address owner)
+        external
+    {
+        manager.unlock(abi.encode(TAKE, abi.encode(Call(key, owner, tick, zeroForOne, epoch, address(0)))));
     }
 
     function onUnlock(IPoolManager manager, uint8 action, bytes memory args) external {
@@ -78,8 +87,8 @@ library Orders {
         // F2 A2: the fees waiting in the shared position belong to the liquidity already in it, never to the caller
         _accrue(manager, c.key, bucket, fees);
         _payFees(manager, c.key, bucket, c.owner); // an owner adding to its own order is first paid what that earned
-        Pay.pull(manager, c.key.currency0, c.owner, uint256(uint128(-owed.amount0())));
-        Pay.pull(manager, c.key.currency1, c.owner, uint256(uint128(-owed.amount1())));
+        Pay.pull(manager, c.key.currency0, c.payer, uint256(uint128(-owed.amount0())));
+        Pay.pull(manager, c.key.currency1, c.payer, uint256(uint128(-owed.amount1())));
         bucket.liquidity += uint128(c.amount);
         bucket.sizes[c.owner] += uint128(c.amount);
         emit IMandate.OrderPlaced(id, c.owner, c.tick, c.zeroForOne, epoch, uint128(c.amount));

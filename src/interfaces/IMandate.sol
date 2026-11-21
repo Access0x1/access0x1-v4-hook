@@ -130,6 +130,8 @@ interface IMandate {
 
     // ---- waiting swaps ----
     event Waiting(PoolId indexed id, uint256 indexed number, address indexed owner, bool zeroForOne, uint256 amount);
+    /// @notice The limit and the expiry of a wait parked with either (emitted after its Waiting).
+    event WaitTerms(PoolId indexed id, uint256 indexed number, uint160 limit, uint40 expiry);
     event TakenBack(PoolId indexed id, uint256 indexed number, address indexed owner, uint256 left, uint256 got);
     /// @notice URC-2 (the shape of OpenZeppelin uniswap-hooks' IHookEvents): a swap, or part of one, that the
     ///         hook filled itself from waiting swaps. The amounts are the swapper's; the fee went to the providers.

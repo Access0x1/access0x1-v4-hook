@@ -34,7 +34,7 @@ contract MandateGasTest is Fixture {
         vm.snapshotGasLastFrame("mandate", "swap_oneForZero");
 
         vm.prank(bob);
-        uint256 number = hook.park(key, false, 1e15);
+        uint256 number = hook.park(key, false, 1e15, 0, 0);
         vm.snapshotGasLastFrame("mandate", "park");
 
         _swap(swapper, true, 4e14); // filled entirely by the wait: the hook's delta path

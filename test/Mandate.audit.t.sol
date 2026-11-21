@@ -180,9 +180,9 @@ contract MandateAuditTest is Fixture {
         token1.mint(carol, 1e18);
         token0.mint(swapper, 2 ** 129);
         vm.prank(bob);
-        hook.park(key, false, uint128(2 ** 127 - 1));
+        hook.park(key, false, uint128(2 ** 127 - 1), 0, 0);
         vm.prank(carol);
-        hook.park(key, false, 1e18);
+        hook.park(key, false, 1e18, 0, 0);
         _swap(swapper, true, 2 ** 127 - 1);
         _swap(swapper, true, 2 ** 127 - 1);
         vm.recordLogs();

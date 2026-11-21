@@ -6,6 +6,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
 /// Waiting swaps: the one path where the hook returns a delta. Fill, partial fill, take back, another
 /// pool's swap, and rounding that never favours the swapper.
@@ -27,7 +28,7 @@ contract MandateWaitsTest is Fixture {
     /// (one for one here), less half the 0.3% fee, which goes to the providers.
     function test_wait_isFilledByASwapTheOtherWay_atChainlinksPrice_forHalfTheFee() public {
         vm.prank(bob);
-        uint256 number = hook.park(key, false, 1e15);
+        uint256 number = hook.park(key, false, 1e15, 0, 0);
         (uint160 priceBefore,) = _poolPrice();
         uint256 idle1Before = hook.bookOf(id).idle1;
         uint256 s1 = token1.balanceOf(swapper);
@@ -77,8 +78,8 @@ contract MandateWaitsTest is Fixture {
         uint128 big = uint128(3 << 125); // 0.75 x 2^127
         token1.mint(bob, uint256(big) * 2);
         vm.startPrank(bob);
-        uint256 first = hook.park(key, false, big);
-        uint256 second = hook.park(key, false, big);
+        uint256 first = hook.park(key, false, big, 0, 0);
+        uint256 second = hook.park(key, false, big, 0, 0);
         vm.stopPrank();
         uint256 swapIn = uint256(big) * 2; // 1.5 x 2^127 of token0, at one for one
         token0.mint(swapper, swapIn);
@@ -98,7 +99,7 @@ contract MandateWaitsTest is Fixture {
     function test_wait_takenBackUnfilled_returnsExactlyWhatWasParked_andNoPriceMeansNoMatch() public {
         uint256 b1 = token1.balanceOf(bob);
         vm.prank(bob);
-        uint256 number = hook.park(key, false, 1e15);
+        uint256 number = hook.park(key, false, 1e15, 0, 0);
         assertEq(b1 - token1.balanceOf(bob), 1e15);
         vm.warp(block.timestamp + 3601); // Chainlink is stale: the swap trades in the pool, the wait is untouched
         (uint160 priceBefore,) = _poolPrice();
@@ -117,7 +118,7 @@ contract MandateWaitsTest is Fixture {
         vm.prank(alice);
         hook.join(other, 1e18, type(uint256).max, type(uint256).max, alice, block.timestamp);
         vm.prank(bob);
-        uint256 number = hook.park(key, false, 1e15);
+        uint256 number = hook.park(key, false, 1e15, 0, 0);
         PoolKey memory mine = key;
         key = other;
         _swap(swapper, true, 4e14);
@@ -136,7 +137,7 @@ contract MandateWaitsTest is Fixture {
         uint256 sqrtP = uint256(PRICE_ONE) * bound(priceSeed, 9990, 10010) / 10000;
         source.set(uint160(sqrtP), block.timestamp);
         vm.prank(bob);
-        uint256 number = hook.park(key, false, uint128(parked));
+        uint256 number = hook.park(key, false, uint128(parked), 0, 0);
         uint256 snap = vm.snapshotState();
         vm.prank(bob);
         hook.takeBack(key, number);
@@ -153,5 +154,181 @@ contract MandateWaitsTest is Fixture {
         uint256 worth = got0 * sqrtP / 2 ** 96 * sqrtP / 2 ** 96;
         assertLe(gave1, worth + 1);
         plain; // (the unmatched swap is only there to show both paths run)
+    }
+
+    // ---- a wait's terms: a limit price and an expiry (2026-11-20) ----
+
+    function _back(address who, uint256 number) internal returns (uint256 got0, uint256 got1) {
+        uint256 b0 = token0.balanceOf(who);
+        uint256 b1 = token1.balanceOf(who);
+        vm.prank(who);
+        hook.takeBack(key, number);
+        return (token0.balanceOf(who) - b0, token1.balanceOf(who) - b1);
+    }
+
+    /// Bob sells token1 and names the worst price he accepts (a ceiling on token1 per token0). At exactly that price
+    /// he is filled; while Chainlink's price is worse he is not, and his wait is whole; when it comes back he is filled
+    /// again. He never sold at a price worse than his limit.
+    function test_waitWithALimit_sellingToken1_isFilledOnlyWhileChainlinksPriceIsNoWorse() public {
+        vm.prank(bob);
+        uint256 number = hook.park(key, false, 1e15, PRICE_ONE, uint40(block.timestamp + 1 days));
+        (uint160 priceBefore,) = _poolPrice();
+        _swap(swapper, true, 4e14); // at the limit exactly: filled
+        (uint160 priceAfter,) = _poolPrice();
+        assertEq(priceAfter, priceBefore, "at the limit the wait did not fill the swap");
+
+        _chainlinkAt(10); // token0 is dearer than his limit now
+        _swap(swapper, true, 4e14);
+        (priceAfter,) = _poolPrice();
+        assertLt(priceAfter, priceBefore, "past the limit the swap did not trade in the pool");
+        _swap(swapper, false, 4e14); // someone trades the pool back
+        (priceBefore,) = _poolPrice();
+
+        _chainlinkAt(0);
+        _swap(swapper, true, 2e14); // back at the limit: filled again
+        (priceAfter,) = _poolPrice();
+        assertEq(priceAfter, priceBefore);
+
+        (uint256 got0, uint256 left1) = _back(bob, number);
+        assertEq(got0, 6e14, "filled at a price past the limit, or not filled inside it");
+        assertEq(left1, 1e15 - 6e14); // one for one: he gave exactly what he got
+    }
+
+    /// The other side: selling token0 with a floor on token1 per token0.
+    function test_waitWithALimit_sellingToken0_isNotFilledBelowTheFloor() public {
+        vm.prank(bob);
+        uint256 number = hook.park(key, true, 1e15, PRICE_ONE, uint40(block.timestamp + 1 days));
+        _chainlinkAt(-10); // token0 is worth less than his floor
+        _swap(swapper, false, 4e14);
+        (uint256 left0, uint256 got1) = _back(bob, number);
+        assertEq(got1, 0, "sold under the floor");
+        assertEq(left0, 1e15);
+
+        vm.prank(bob);
+        number = hook.park(key, true, 1e15, PRICE_ONE, uint40(block.timestamp + 1 days));
+        _chainlinkAt(10); // above the floor: filled, at Chainlink's price, which is better than the floor
+        _swap(swapper, false, 4e14);
+        (left0, got1) = _back(bob, number);
+        assertEq(got1, 4e14);
+        assertGt(left0, 1e15 - 4e14, "he gave a whole token0 for each token1 at a price above one");
+    }
+
+    /// Whatever the limit and wherever Chainlink's price is: a wait is never filled at a price worse than its limit,
+    /// and whatever happens the owner takes back everything he parked or its price in the other token.
+    function testFuzz_waitWithALimit_isNeverFilledAtAWorsePrice(int256 limitTick, int256 refTick, bool sellsToken0) public {
+        limitTick = bound(limitTick, -100, 100);
+        refTick = bound(refTick, -100, 100);
+        uint160 limit = TickMath.getSqrtPriceAtTick(int24(limitTick));
+        vm.prank(bob);
+        uint256 number = hook.park(key, sellsToken0, 1e15, limit, uint40(block.timestamp + 1 days));
+        _chainlinkAt(int24(refTick));
+        uint160 ref = TickMath.getSqrtPriceAtTick(int24(refTick));
+        _swap(swapper, !sellsToken0, 4e14);
+        (uint256 back0, uint256 back1) = _back(bob, number);
+        (uint256 left, uint256 got) = sellsToken0 ? (back0, back1) : (back1, back0);
+        bool worse = sellsToken0 ? ref < limit : ref > limit;
+        if (worse) {
+            assertEq(got, 0, "filled at a price worse than the limit");
+            assertEq(left, 1e15);
+        } else {
+            assertEq(got, 4e14, "not filled at a price inside the limit");
+            assertLt(left, 1e15);
+        }
+    }
+
+    /// A wait is filled up to and in its last second, never after; what is left is the owner's to take back.
+    function test_waitWithAnExpiry_isFilledUntilItsLastSecond_andNeverAfter() public {
+        vm.prank(bob);
+        uint256 number = hook.park(key, false, 1e15, 0, uint40(block.timestamp + 100));
+        vm.warp(block.timestamp + 100);
+        source.set(PRICE_ONE, block.timestamp);
+        (uint160 priceBefore,) = _poolPrice();
+        _swap(swapper, true, 4e14);
+        (uint160 priceAfter,) = _poolPrice();
+        assertEq(priceAfter, priceBefore, "in its last second the wait did not fill the swap");
+        vm.warp(block.timestamp + 1);
+        source.set(PRICE_ONE, block.timestamp);
+        _swap(swapper, true, 4e14);
+        (priceAfter,) = _poolPrice();
+        assertLt(priceAfter, priceBefore, "past its expiry the wait filled a swap");
+        (uint256 got0, uint256 left1) = _back(bob, number);
+        assertEq(got0, 4e14);
+        assertEq(left1, 6e14);
+    }
+
+    /// Found 2026-11-20. A wait of one unit, at a price where that unit buys less than one unit of the other token:
+    /// it can absorb one unit of a swap's input and has nothing to give for it. It must count as done. If it stayed at
+    /// the head of the line it would take a unit from every swap for nothing and hold up every wait behind it for ever,
+    /// and anyone could park one unit to do exactly that.
+    function test_wait_ofDustThatCanGiveNothing_isPassed_andNeverHoldsUpTheLine() public {
+        _chainlinkAt(-60); // one token1 buys a little more than one token0, so one unit of token1 is worth under a unit
+        vm.prank(bob);
+        uint256 dust = hook.park(key, false, 1, 0, 0);
+        vm.prank(alice);
+        uint256 hers = hook.park(key, false, 1e15, 0, 0);
+        _swap(swapper, true, 1e14);
+        (uint256 got0,) = _back(alice, hers);
+        assertEq(got0, 1e14, "a wait of dust held up the wait behind it");
+        (uint256 dustGot0, uint256 dustLeft1) = _back(bob, dust);
+        assertEq(dustGot0, 0, "the dust wait was paid for nothing");
+        assertEq(dustLeft1, 1);
+    }
+
+    function test_park_refusesTermsThatCannotHold() public {
+        vm.startPrank(bob);
+        vm.expectRevert(IMandate.BadOrder.selector); // already over
+        hook.park(key, false, 1e15, 0, uint40(block.timestamp - 1));
+        vm.expectRevert(IMandate.BadOrder.selector); // a limit with no end
+        hook.park(key, false, 1e15, PRICE_ONE, 0);
+        vm.expectRevert(IMandate.BadOrder.selector); // a limit for longer than 30 days
+        hook.park(key, false, 1e15, PRICE_ONE, uint40(block.timestamp + 30 days + 1));
+        hook.park(key, false, 1e15, PRICE_ONE, uint40(block.timestamp + 30 days));
+        hook.park(key, false, 1e15, 0, uint40(block.timestamp)); // ends with this second
+        hook.park(key, false, 1e15, 0, uint40(block.timestamp + 3650 days)); // no limit: any expiry
+        vm.stopPrank();
+    }
+
+    /// Five waits whose limit is not met stand at the front of the line, and alice's plain wait behind them. One swap
+    /// looks at four waits, so the five could hold alice up for ever. They cannot: a wait at the head whose limit is not
+    /// met goes to the back, one per swap. Alice is filled within a few swaps; none of the five lost anything by being
+    /// moved; and when Chainlink's price meets their limit they are filled like any other wait.
+    function test_waitsWhoseLimitIsNotMet_neverHoldUpTheLine_andLoseNothingByWaiting() public {
+        uint160 below = TickMath.getSqrtPriceAtTick(-50); // a ceiling under today's price: not met at one for one
+        uint256[5] memory numbers;
+        vm.startPrank(bob);
+        for (uint256 i; i < 5; ++i) {
+            numbers[i] = hook.park(key, false, 1e14, below, uint40(block.timestamp + 1 days));
+        }
+        vm.stopPrank();
+        vm.prank(alice);
+        uint256 hers = hook.park(key, false, 1e15, 0, 0);
+
+        uint256 swaps;
+        (uint160 priceBefore,) = _poolPrice();
+        for (; swaps < 6; ++swaps) {
+            _swap(swapper, true, 1e14);
+            (uint160 p,) = _poolPrice();
+            if (p == priceBefore) break; // this swap was filled from a wait
+            _swap(swapper, false, 1e14); // trade the pool back
+            (priceBefore,) = _poolPrice();
+        }
+        assertLt(swaps, 6, "alice's wait was held up by waits whose limit is not met");
+        (uint256 got0,) = _back(alice, hers);
+        assertEq(got0, 1e14, "the swap was not filled from alice's wait");
+
+        // Chainlink's price falls to where the five accept it: each is filled, at that price
+        _chainlinkAt(-60);
+        for (uint256 i; i < 5; ++i) {
+            _swap(swapper, true, 5e13);
+        }
+        uint256 filled;
+        for (uint256 i; i < 5; ++i) {
+            (uint256 g0, uint256 l1) = _back(bob, numbers[i]);
+            assertGe(g0 + l1, 99e12, "a wait lost money by being moved");
+            // never worse than his limit: at most 1.0001^-50 token1 given per token0 got
+            assertLe(1e14 - l1, g0);
+            filled += g0;
+        }
+        assertEq(filled, 25e13, "the moved waits were not filled once their limit was met");
     }
 }

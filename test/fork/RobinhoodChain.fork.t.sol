@@ -405,7 +405,7 @@ contract RobinhoodChainForkTest is Test {
         _give(TSLA, dave, 20e18);
         vm.startPrank(dave);
         IERC20(TSLA).approve(address(hook), 20e18);
-        uint256 number = hook.park(tkey, true, 20e18);
+        uint256 number = hook.park(tkey, true, 20e18, 0, 0);
         vm.stopPrank();
         assertEq(IERC20(TSLA).balanceOf(dave), 0);
 

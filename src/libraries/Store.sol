@@ -115,13 +115,19 @@ library Store {
     /// @notice A waiting swap (Waits).
     /// @param left the parked token still waiting
     /// @param got the other token the fills gave
-    /// @dev Ordered for packing: owner and zeroForOne share a slot, left and got share one (a fill writes both): 3 slots.
+    /// @param limit the worst Chainlink price the owner accepts, as sqrtPriceX96 (0: none): a wait selling token0 is
+    ///        filled only at or above it, one selling token1 only at or below it
+    /// @param expiry the last second the wait may be filled (0: none); what is left is the owner's to take back
+    /// @dev Ordered for packing: owner and zeroForOne share a slot, left and got share one (a fill writes both). The
+    ///      limit and the expiry were appended (2026-11-20) and share a fourth slot: the first three never moved.
     struct Wait {
         address owner;
         bool zeroForOne;
         PoolId pool;
         uint128 left;
         uint128 got;
+        uint160 limit;
+        uint40 expiry;
     }
 
     /// @notice The people who share a pool's released curator fee besides the curator (FeeSplit).

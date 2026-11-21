@@ -28,29 +28,41 @@ library Waits {
 
     uint8 internal constant WAIT = 9;
     uint8 internal constant TAKE_BACK = 10;
-    /// @notice The most waiting swaps one swap is matched against.
+    /// @notice The most waiting swaps one swap looks at.
     uint256 internal constant MAX_MATCHES = 4;
+    /// @notice A wait with a limit price must end within this long: a wait whose limit is never met cannot sit in
+    ///         the line for ever.
+    uint256 internal constant MAX_LIMIT_LIFE = 30 days;
 
     struct Call {
         PoolKey key;
         address owner;
         bool zeroForOne;
         uint256 amount; // WAIT: the amount parked. TAKE BACK: the wait's number.
+        uint160 limit;
+        uint40 expiry;
     }
 
     /// @notice WAIT: park `amountIn` of the token you would sell (token0 if `zeroForOne`). It is filled by
     ///         swaps the other way, at Chainlink's price, until you take it back.
-    function park(IPoolManager manager, PoolKey calldata key, bool zeroForOne, uint128 amountIn)
+    /// @param limit the worst Chainlink price the owner accepts, as sqrtPriceX96 (token1 per token0): selling token0,
+    ///        the wait is filled only while Chainlink's price is at or above it; selling token1, only at or below it.
+    ///        0: no limit. A wait with a limit must name an expiry within MAX_LIMIT_LIFE.
+    /// @param expiry the last second the wait may be filled (0: until taken back). Past it the wait is only taken back.
+    function park(IPoolManager manager, PoolKey calldata key, bool zeroForOne, uint128 amountIn, uint160 limit, uint40 expiry)
         external
         returns (uint256 number)
     {
-        bytes memory answer = manager.unlock(abi.encode(WAIT, abi.encode(Call(key, msg.sender, zeroForOne, amountIn))));
+        if (expiry != 0 && expiry < block.timestamp) revert IMandate.BadOrder();
+        if (limit != 0 && (expiry == 0 || expiry > block.timestamp + MAX_LIMIT_LIFE)) revert IMandate.BadOrder();
+        bytes memory answer =
+            manager.unlock(abi.encode(WAIT, abi.encode(Call(key, msg.sender, zeroForOne, amountIn, limit, expiry))));
         return abi.decode(answer, (uint256));
     }
 
     /// @notice TAKE BACK: the owner takes what is left of their wait and what the fills gave. Any time.
     function takeBack(IPoolManager manager, PoolKey calldata key, uint256 number) external {
-        manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number))));
+        manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number, 0, 0))));
     }
 
     function onUnlock(IPoolManager manager, uint8 action, bytes memory args) external returns (bytes memory) {
@@ -64,10 +76,11 @@ library Waits {
             Pay.pull(manager, parked, c.owner, c.amount);
             manager.mint(address(this), parked.toId(), c.amount);
             uint256 number = ++s.waitCount;
-            s.waits[number] = Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0);
+            s.waits[number] = Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry);
             bytes32 queue = keccak256(abi.encode(id, c.zeroForOne));
             s.waitQueue[queue][s.waitTail[queue]++] = number;
             emit IMandate.Waiting(id, number, c.owner, c.zeroForOne, c.amount);
+            if (c.limit != 0 || c.expiry != 0) emit IMandate.WaitTerms(id, number, c.limit, c.expiry);
             return abi.encode(number);
         }
         if (action != TAKE_BACK) revert IMandate.BadAction();
@@ -144,17 +157,59 @@ library Waits {
         uint256 fee;
     }
 
-    /// @dev Walks the queue of waits the other way, oldest first, at most MAX_MATCHES of them.
+    /// @dev Walks the line of waits the other way, oldest first, in at most MAX_MATCHES steps. A wait that is empty,
+    ///      taken back, past its expiry or dust too small to fill is done: the line's head moves past it. A wait whose
+    ///      limit Chainlink's price does not meet now is passed over and keeps its place, with one exception: when it
+    ///      stands at the head of the line it is moved to the back (at most one move per swap), so waits with limits
+    ///      that are never met cannot hold up the waits behind them for longer than a few swaps.
     function _fill(PoolId id, Terms memory terms, uint256 remaining) private returns (Sum memory sum) {
         Store.Layout storage s = Store.store();
         bytes32 queue = keccak256(abi.encode(id, !terms.zeroForOne));
-        uint256 head = s.waitHead[queue];
-        for (uint256 i = 0; i < MAX_MATCHES && head < s.waitTail[queue] && remaining != 0; ++i) {
-            uint256 x = _one(s.waits[s.waitQueue[queue][head]], terms, remaining, sum);
-            if (x == 0) ++head; // empty, taken back, or dust too small to fill: next
+        // end: a wait moved to the back in this swap is not looked at again
+        Line memory line = Line(s.waitHead[queue], s.waitTail[queue], 0, false);
+        line.at = line.head;
+        for (uint256 i = 0; i < MAX_MATCHES && line.at < line.end && remaining != 0; ++i) {
+            uint256 number = s.waitQueue[queue][line.at];
+            Store.Wait storage w = s.waits[number];
+            uint256 state = _state(w, terms.sqrtRefX96);
+            if (state == UNMET) {
+                if (line.at == line.head && !line.moved) {
+                    s.waitQueue[queue][line.end] = number;
+                    s.waitTail[queue] = line.end + 1;
+                    line.moved = true;
+                    ++line.head;
+                }
+                ++line.at;
+                continue;
+            }
+            uint256 x = state == OVER ? 0 : _one(w, terms, remaining, sum);
+            if (x == 0) {
+                if (line.at == line.head) ++line.head; // done: the head moves past it
+                ++line.at;
+            }
             remaining -= x;
         }
-        s.waitHead[queue] = head;
+        s.waitHead[queue] = line.head;
+    }
+
+    struct Line {
+        uint256 head;
+        uint256 end;
+        uint256 at;
+        bool moved;
+    }
+
+    uint256 private constant OPEN = 0;
+    uint256 private constant OVER = 1;
+    uint256 private constant UNMET = 2;
+
+    /// @dev OVER: past its expiry. UNMET: it still holds something and Chainlink's price is worse than its limit
+    ///      (selling token0: below it; selling token1: above it). OPEN otherwise.
+    function _state(Store.Wait storage w, uint160 sqrtRefX96) private view returns (uint256) {
+        (uint160 limit, uint40 expiry) = (w.limit, w.expiry);
+        if (expiry != 0 && block.timestamp > expiry) return OVER;
+        if (limit != 0 && w.left != 0 && (w.zeroForOne ? sqrtRefX96 < limit : sqrtRefX96 > limit)) return UNMET;
+        return OPEN;
     }
 
     /// @dev One wait against the swap: `x` of the swap's input goes to the wait, part of the wait's parked
@@ -168,6 +223,9 @@ library Waits {
         if (room == 0) return 0;
         x = remaining < room ? remaining : room;
         uint256 gross = _convert(x, terms.sqrtRefX96, terms.zeroForOne); // rounded down: never more than w.left
+        // dust that can absorb a unit of input and has nothing to give for it is done, like an empty wait: left at the
+        // head it would take from every swap for nothing and hold up the line behind it for ever
+        if (gross == 0) return 0;
         uint256 half = FullMath.mulDivRoundingUp(gross, terms.fee, 2_000_000);
         w.left -= uint128(gross);
         w.got += uint128(x);

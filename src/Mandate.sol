@@ -178,7 +178,18 @@ contract Mandate is BaseHook, IMandate {
         guarded
         refunds
     {
-        Orders.place(poolManager, key, tick, zeroForOne, liquidity);
+        Orders.place(poolManager, key, tick, zeroForOne, liquidity, msg.sender);
+    }
+
+    /// @notice PLACE a limit order that belongs to `owner`, paid for by the caller: only the owner can cancel it, and
+    ///         its fees and proceeds are paid to the owner alone.
+    function placeFor(PoolKey calldata key, int24 tick, bool zeroForOne, uint128 liquidity, address owner)
+        external
+        payable
+        guarded
+        refunds
+    {
+        Orders.place(poolManager, key, tick, zeroForOne, liquidity, owner);
     }
 
     /// @notice CANCEL the caller's order before it is filled.
@@ -188,18 +199,25 @@ contract Mandate is BaseHook, IMandate {
 
     /// @notice TAKE the proceeds of the caller's filled order (`epoch` is in its OrderPlaced event).
     function take(PoolKey calldata key, int24 tick, bool zeroForOne, uint256 epoch) external guarded {
-        Orders.take(poolManager, key, tick, zeroForOne, epoch);
+        Orders.take(poolManager, key, tick, zeroForOne, epoch, msg.sender);
     }
 
-    /// @notice WAIT: park a token to be filled by swaps the other way at Chainlink's price.
-    function park(PoolKey calldata key, bool zeroForOne, uint128 amountIn)
+    /// @notice TAKE the proceeds of `owner`'s filled order for them: anyone may call, the owner is paid.
+    function takeFor(PoolKey calldata key, int24 tick, bool zeroForOne, uint256 epoch, address owner) external guarded {
+        Orders.take(poolManager, key, tick, zeroForOne, epoch, owner);
+    }
+
+    /// @notice WAIT: park a token to be filled by swaps the other way at Chainlink's price, only while that price is no
+    ///         worse than `limit` (sqrtPriceX96; selling token0: at or above it, selling token1: at or below it; 0: no
+    ///         limit) and only until `expiry` (0: until taken back; a wait with a limit must name one within 30 days).
+    function park(PoolKey calldata key, bool zeroForOne, uint128 amountIn, uint160 limit, uint40 expiry)
         external
         payable
         guarded
         refunds
         returns (uint256 number)
     {
-        return Waits.park(poolManager, key, zeroForOne, amountIn);
+        return Waits.park(poolManager, key, zeroForOne, amountIn, limit, expiry);
     }
 
     /// @notice TAKE BACK what is left of the caller's wait and what its fills gave.

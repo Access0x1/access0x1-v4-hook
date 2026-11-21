@@ -143,7 +143,7 @@ contract MandateReceiptsTest is Fixture {
         address bob = makeAddr("bob");
         _fund(bob);
         vm.prank(bob);
-        hook.park(key, false, 1e15);
+        hook.park(key, false, 1e15, 0, 0);
         vm.recordLogs();
         BalanceDelta d = _pay(true, 3e15, _data(payee, "order-1")); // more than the wait: the pool fills the rest
         Vm.Log[] memory logs = vm.getRecordedLogs();
@@ -166,7 +166,7 @@ contract MandateReceiptsTest is Fixture {
         address bob = makeAddr("bob");
         _fund(bob);
         vm.prank(bob);
-        hook.park(key, false, 1e15);
+        hook.park(key, false, 1e15, 0, 0);
         Twice twice = new Twice();
         _fundSwapper(address(twice));
         vm.recordLogs();

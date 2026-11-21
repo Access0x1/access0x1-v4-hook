@@ -198,7 +198,7 @@ contract MandateStrangerTest is Fixture {
 
     function test_stranger_cannotTakeBackSomeoneElsesWait() public {
         vm.prank(bob);
-        uint256 number = hook.park(key, false, 1e15);
+        uint256 number = hook.park(key, false, 1e15, 0, 0);
         vm.prank(stranger);
         vm.expectRevert(IMandate.NoOrder.selector);
         hook.takeBack(key, number);

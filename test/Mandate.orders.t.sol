@@ -71,4 +71,65 @@ contract MandateOrdersTest is Fixture {
         assertApproxEqAbs(token0.balanceOf(bob), b0, 2);
         assertLe(token0.balanceOf(bob), b0);
     }
+
+    // ---- an order placed for someone else (2026-11-20) ----
+
+    /// Alice pays for an order that belongs to bob (a helper placing a holder's ladder does this). It is bob's alone:
+    /// alice can neither cancel it nor take it, bob paid nothing, and when it is filled anyone may ask for it to be
+    /// taken and bob is the one paid.
+    function test_orderPlacedFor_belongsToTheOwner_isPaidByTheCaller_andPaysOnlyTheOwner() public {
+        uint256 a0 = token0.balanceOf(alice);
+        uint256 a1 = token1.balanceOf(alice);
+        uint256 b0 = token0.balanceOf(bob);
+        uint256 b1 = token1.balanceOf(bob);
+        vm.prank(alice);
+        hook.placeFor(key, 120, true, 1e18, bob);
+        uint256 paid0 = a0 - token0.balanceOf(alice);
+        assertGt(paid0, 0, "the caller did not pay");
+        assertEq(token0.balanceOf(bob), b0, "the owner paid");
+
+        vm.startPrank(alice);
+        vm.expectRevert(IMandate.NoOrder.selector);
+        hook.cancel(key, 120, true);
+        vm.stopPrank();
+
+        _swap(swapper, false, 2e16); // the price rises across the order
+        vm.prank(alice);
+        vm.expectRevert(IMandate.NoOrder.selector); // alice has no order to take
+        hook.take(key, 120, true, 0);
+        uint256 s1 = token1.balanceOf(stranger);
+        vm.prank(stranger);
+        hook.takeFor(key, 120, true, 0, bob); // anyone asks, bob is paid
+        assertGe((token1.balanceOf(bob) - b1) * 1e6, paid0 * 1_012_000);
+        assertEq(token1.balanceOf(stranger), s1, "the caller of takeFor was paid");
+        assertEq(token1.balanceOf(alice), a1, "the payer was paid");
+        assertEq(token0.balanceOf(alice), a0 - paid0);
+        vm.prank(stranger);
+        vm.expectRevert(IMandate.NoOrder.selector); // once
+        hook.takeFor(key, 120, true, 0, bob);
+    }
+
+    /// Before it is filled, only the owner cancels an order placed for him, and what comes back comes to him.
+    function test_orderPlacedFor_isCancelledByItsOwnerOnly_andReturnsToTheOwner() public {
+        uint256 b0 = token0.balanceOf(bob);
+        vm.prank(alice);
+        hook.placeFor(key, 120, true, 1e18, bob);
+        uint256 a0 = token0.balanceOf(alice);
+        vm.prank(stranger);
+        vm.expectRevert(IMandate.NoOrder.selector);
+        hook.cancel(key, 120, true);
+        vm.prank(bob);
+        hook.cancel(key, 120, true);
+        assertGt(token0.balanceOf(bob), b0, "the cancelled order did not come back to its owner");
+        assertEq(token0.balanceOf(alice), a0);
+        vm.prank(stranger);
+        vm.expectRevert(IMandate.NoOrder.selector); // nothing is filled: nothing to take for him
+        hook.takeFor(key, 120, true, 0, bob);
+    }
+
+    function test_orderPlacedFor_nobody_isRefused() public {
+        vm.prank(alice);
+        vm.expectRevert(IMandate.BadOrder.selector);
+        hook.placeFor(key, 120, true, 1e18, address(0));
+    }
 }

@@ -192,7 +192,7 @@ contract MandateNativeTest is Fixture {
         _joinEth(alice, 1e18, 1e30);
         uint256 before = alice.balance;
         vm.prank(alice);
-        uint256 number = hook.park{value: 3e15}(key, true, 1e15);
+        uint256 number = hook.park{value: 3e15}(key, true, 1e15, 0, 0);
         assertEq(before - alice.balance, 1e15); // the rest came back
         assertEq(address(hook).balance, 0);
         vm.prank(alice);

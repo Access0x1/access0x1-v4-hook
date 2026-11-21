@@ -494,7 +494,7 @@ contract StockGateEnterTest is Fixture {
         nvda.mint(dave, 10e18);
         vm.startPrank(dave);
         nvda.approve(address(hook), 10e18);
-        uint256 number = hook.park(mkey, !usdgIs0, 10e18);
+        uint256 number = hook.park(mkey, !usdgIs0, 10e18, 0, 0);
         vm.stopPrank();
         uint160 before = _priceOf(mkey);
         vm.prank(carol);
@@ -607,7 +607,7 @@ contract StockGateEnterTest is Fixture {
         nvda.mint(dave, 10e18);
         vm.startPrank(dave);
         nvda.approve(address(hook), 10e18);
-        uint256 number = hook.park(wkey, !usdgIs0, 10e18); // sells NVDA to buyers, at Chainlink's price
+        uint256 number = hook.park(wkey, !usdgIs0, 10e18, 0, 0); // sells NVDA to buyers, at Chainlink's price
         vm.stopPrank();
         _mintAll(dumper, address(router));
         SwapParams memory buy = SwapParams({

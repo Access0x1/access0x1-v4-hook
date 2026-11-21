@@ -597,7 +597,7 @@ mutate swap-runs-inside-an-action src/Mandate.sol \
 
 # ---- packing 11-20: the packed Wait fields must keep their meaning (the uint128 casts guard amounts no pool can reach) ----
 mutate pack-wait-owner-and-side-swapped src/libraries/Waits.sol \
-  "Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0)" "Store.Wait(c.owner, !c.zeroForOne, id, uint128(c.amount), 0)" "test/Mandate.waits.t.sol"
+  "Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry)" "Store.Wait(c.owner, !c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry)" "test/Mandate.waits.t.sol"
 
 # ---- StockGate 11-20 (Robinhood Chain, task 233): the stock price kind and ENTER ----
 G=src/helpers/StockGate.sol
@@ -737,6 +737,40 @@ mutate lens-priced-whatever-the-gate-says $L $'p.priced = gatePrice != 0;' $'p.p
 mutate lens-a-token-read-without-its-gas-cap $L $'token.staticcall{gas: READ_GAS}(' $'token.staticcall(' "$LT"
 mutate lens-the-print-age-of-another-clock $L \
   $'v.printAge = block.timestamp - updatedAt;' $'v.printAge = 0;' "$LT"
+
+# ---- the hook, 11-20: a wait's limit price and expiry; an order placed for its owner ----
+W=src/libraries/Waits.sol
+WT="test/Mandate.waits.t.sol"
+mutate wait-the-limit-is-ignored $W \
+  $'        if (limit != 0 && w.left != 0 && (w.zeroForOne ? sqrtRefX96 < limit : sqrtRefX96 > limit)) return UNMET;\n' $'' "$WT"
+mutate wait-the-limit-is-read-the-wrong-way-round $W \
+  $'(w.zeroForOne ? sqrtRefX96 < limit : sqrtRefX96 > limit)' $'(w.zeroForOne ? sqrtRefX96 > limit : sqrtRefX96 < limit)' "$WT"
+mutate wait-a-price-at-the-limit-is-refused $W \
+  $'(w.zeroForOne ? sqrtRefX96 < limit : sqrtRefX96 > limit)' $'(w.zeroForOne ? sqrtRefX96 <= limit : sqrtRefX96 >= limit)' "$WT"
+mutate wait-the-expiry-is-ignored $W $'        if (expiry != 0 && block.timestamp > expiry) return OVER;\n' $'' "$WT"
+mutate wait-ends-a-second-early $W \
+  $'if (expiry != 0 && block.timestamp > expiry) return OVER;' $'if (expiry != 0 && block.timestamp >= expiry) return OVER;' "$WT"
+mutate wait-an-unmet-limit-holds-up-the-line $W \
+  $'if (line.at == line.head && !line.moved) {' $'if (false) {' "$WT"
+mutate wait-a-moved-wait-is-lost $W $'                    s.waitQueue[queue][line.end] = number;\n' $'' "$WT"
+mutate wait-a-limit-with-no-end-is-parked $W \
+  $'        if (limit != 0 && (expiry == 0 || expiry > block.timestamp + MAX_LIMIT_LIFE)) revert IMandate.BadOrder();\n' $'' "$WT"
+mutate wait-already-over-is-parked $W \
+  $'        if (expiry != 0 && expiry < block.timestamp) revert IMandate.BadOrder();\n' $'' "$WT"
+mutate wait-the-terms-are-not-kept $W \
+  $'Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry)' \
+  $'Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, 0, 0)' "$WT"
+mutate wait-dust-that-gives-nothing-stays-at-the-head $W $'        if (gross == 0) return 0;\n' $'' "$WT"
+O=src/libraries/Orders.sol
+OT="test/Mandate.orders.t.sol"
+mutate order-placed-for-is-the-payers $O \
+  $'Call(key, owner, tick, zeroForOne, liquidity, msg.sender)' $'Call(key, msg.sender, tick, zeroForOne, liquidity, msg.sender)' "$OT"
+mutate order-placed-for-is-paid-by-the-owner $O \
+  $'Pay.pull(manager, c.key.currency0, c.payer, uint256(uint128(-owed.amount0())));' \
+  $'Pay.pull(manager, c.key.currency0, c.owner, uint256(uint128(-owed.amount0())));' "$OT"
+mutate order-placed-for-nobody $O $'        if (owner == address(0)) revert IMandate.BadOrder();\n' $'' "$OT"
+mutate order-taken-for-pays-the-caller src/Mandate.sol \
+  $'Orders.take(poolManager, key, tick, zeroForOne, epoch, owner);' $'Orders.take(poolManager, key, tick, zeroForOne, epoch, msg.sender);' "$OT"
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
