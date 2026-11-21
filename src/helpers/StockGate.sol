@@ -84,6 +84,10 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     uint256 public constant MIN_REPLACE_WAIT = 1 days;
     /// @notice The longest a stock coin's print limit may be: half the feeds' one-day heartbeat.
     uint256 public constant MAX_STOCK_PRINT = 12 hours;
+    /// @notice A feed's answer is compared with this many rounds before it; a jump from any of them is no price. Two,
+    ///         not more: each round read costs gas inside the hook's fixed budget for a price (measured on a fork of
+    ///         Robinhood Chain), and two already refuse an odd value on its first and on its second print.
+    uint256 public constant JUMP_ROUNDS = 2;
 
     /// @notice The only account that may add a coin or a route, or queue a replacement of one. It can do nothing else.
     address public immutable owner;
@@ -91,7 +95,7 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     uint256 public immutable wait;
     /// @notice No price within this many seconds of a stock token's multiplier change, before or after it.
     uint256 public immutable window;
-    /// @notice No price when a feed's answer moved more than this, in basis points, from the round before.
+    /// @notice No price when a feed's answer moved more than this, in basis points, from any of the JUMP_ROUNDS rounds before.
     uint256 public immutable jumpBps;
     /// @notice ENTER refuses a route that delivers less than the Chainlink price less this band, in basis points.
     uint256 public immutable bandBps;
@@ -408,21 +412,24 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
 
     /// @dev The feed's answer, or not ok: an unanswered round, a non-positive answer, a time from the future, an
     ///      answer older than the coin's print limit (a closed market), a last update older than a multiplier change
-    ///      that has applied (the answer still carries the old multiplier), or a move of more than `jumpBps` from the
-    ///      round before (a round before that does not answer is no comparison).
+    ///      that has applied (the answer still carries the old multiplier), or a move of more than `jumpBps` from ANY of
+    ///      the JUMP_ROUNDS rounds before it (a round that does not answer is no comparison). One round back is not
+    ///      enough: an odd value printed twice would be accepted on its second print.
     function _feed(IChainlinkFeed feed, uint256 effective, uint256 maxPrint) private view returns (bool, uint256, uint256) {
         (uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
         if (roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) return (false, 0, 0);
         if (maxPrint != 0 && block.timestamp - updatedAt > maxPrint) return (false, 0, 0);
         if (effective != 0 && effective <= block.timestamp && updatedAt < effective) return (false, 0, 0);
-        try feed.getRoundData(roundId - 1) returns (uint80, int256 before, uint256, uint256 beforeAt, uint80) {
-            if (before > 0 && beforeAt != 0) {
-                uint256 a = uint256(answer);
-                uint256 b = uint256(before);
-                if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);
-            }
-        } catch {}
-        return (true, uint256(answer), updatedAt);
+        uint256 a = uint256(answer);
+        for (uint80 i = 1; i <= JUMP_ROUNDS && i <= roundId; ++i) {
+            try feed.getRoundData(roundId - i) returns (uint80, int256 before, uint256, uint256 beforeAt, uint80) {
+                if (before > 0 && beforeAt != 0) {
+                    uint256 b = uint256(before);
+                    if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);
+                }
+            } catch {}
+        }
+        return (true, a, updatedAt);
     }
 
     // ---------------------------------------------------------------- ENTER

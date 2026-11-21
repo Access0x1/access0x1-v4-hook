@@ -694,5 +694,14 @@ mutate stockgate-the-first-coins-limit-on-the-second $G \
 mutate stockgate-the-second-coins-limit-on-the-first $G \
   $'(ok, usdA, atA) = _feed(ka.feed, effA, ka.maxPrint);' $'(ok, usdA, atA) = _feed(ka.feed, effA, kb.maxPrint);' "$GP"
 
+# ---- StockGate 11-20 (finding 5c): the jump guard looks two rounds back ----
+mutate stockgate-only-the-round-before-is-compared $G \
+  $'for (uint80 i = 1; i <= JUMP_ROUNDS && i <= roundId; ++i) {' $'for (uint80 i = 1; i <= 1 && i <= roundId; ++i) {' "$GP"
+mutate stockgate-three-rounds-before-are-compared $G \
+  $'uint256 public constant JUMP_ROUNDS = 2;' $'uint256 public constant JUMP_ROUNDS = 3;' "$GP"
+mutate stockgate-a-zero-round-ends-the-comparison $G \
+  $'                    if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);\n                }\n            } catch {}' \
+  $'                    if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);\n                } else break;\n            } catch {}' "$GP"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

@@ -280,9 +280,11 @@ contract StockGatePriceTest is Fixture {
         b = int256(bound(b, 1, 1e15));
         fTsla.set(a, NOW);
         fUsdg.set(b, NOW);
-        // a move this large is a jump: compare without the guard by writing each value twice
-        fTsla.set(a, NOW);
-        fUsdg.set(b, NOW);
+        // a move this large is a jump: compare without the guard by writing each value three times
+        for (uint256 i; i < 2; ++i) {
+            fTsla.set(a, NOW);
+            fUsdg.set(b, NOW);
+        }
         (uint160 p, uint256 atP) = gate.price(c(tsla), c(usdg));
         (uint160 q, uint256 bt) = plain.price(c(tsla), c(usdg));
         assertEq(p, q);
@@ -324,15 +326,61 @@ contract StockGatePriceTest is Fixture {
         _sameAsPlain(c(tsla), c(usdg));
     }
 
-    function test_price_aJumpFromTheRoundBefore_isNoPrice_andTheNextSmallMovePrices() public {
+    /// A jump is no price, and stays no price until the new level has been printed twice more: the answer is compared
+    /// with each of the two rounds before it, not only the last one.
+    function test_price_aJumpFromEitherOfTheTwoRoundsBefore_isNoPrice_untilTheNewLevelHasHeld() public {
         fTsla.set(520e8, NOW); // +30%
         assertFalse(_priced(c(tsla), c(usdg)));
-        fTsla.set(530e8, NOW); // +1.9% from the round before
+        fTsla.set(530e8, NOW); // +1.9% from the round before, +32.5% from two rounds before
+        assertFalse(_priced(c(tsla), c(usdg)));
+        fTsla.set(530e8, NOW); // the two rounds before are both at the new level
         _sameAsPlain(c(tsla), c(usdg));
         fUsdg.set(0.7e8, NOW); // -30% on the dollar leg
         assertFalse(_priced(c(tsla), c(usdg)));
-        fUsdg.set(0.76e8, NOW); // +8.6% from the round before
+        fUsdg.set(0.72e8, NOW); // +2.9% from the round before, -28% from two rounds before
+        assertFalse(_priced(c(tsla), c(usdg)));
+        fUsdg.set(0.72e8, NOW);
         _sameAsPlain(c(tsla), c(usdg));
+    }
+
+    /// Finding 5c: an odd value printed twice in a row is not a price. With one round of memory the second print
+    /// would be compared with the first odd one and accepted, and waiting swaps would fill at it.
+    function test_price_anOddValuePrintedTwice_isStillNoPrice() public {
+        fTsla.set(200e8, NOW); // half the real price
+        assertFalse(_priced(c(tsla), c(usdg)));
+        fTsla.set(200e8, NOW); // printed twice
+        assertFalse(_priced(c(tsla), c(usdg)), "an odd value printed twice was accepted");
+        assertFalse(_priced(c(usdg), c(tsla)), "an odd value printed twice was accepted");
+    }
+
+    /// The bound, stated: the guard remembers two rounds, so a value printed three times in a row is taken as the
+    /// new level. (A real 25% move must be able to become the price again.)
+    function test_price_aValuePrintedThreeTimes_isTheNewLevel() public {
+        fTsla.set(200e8, NOW);
+        fTsla.set(200e8, NOW);
+        fTsla.set(200e8, NOW);
+        _sameAsPlain(c(tsla), c(usdg));
+    }
+
+    /// One odd print, then the real price again: no price until the odd round is more than two rounds back.
+    function test_price_oneOddPrint_holdsThePriceBackForTwoRoundsOnly() public {
+        fTsla.set(1e8, NOW);
+        fTsla.set(400e8, NOW);
+        assertFalse(_priced(c(tsla), c(usdg)));
+        fTsla.set(401e8, NOW);
+        assertFalse(_priced(c(tsla), c(usdg)));
+        fTsla.set(402e8, NOW);
+        _sameAsPlain(c(tsla), c(usdg));
+    }
+
+    /// A round before that answers zero (or not at all) is no comparison, and the round behind it still is.
+    function test_price_aZeroRoundBefore_isNoComparison_butTheRoundBehindItIs() public {
+        fTsla.set(0, NOW);
+        fTsla.set(404e8, NOW); // rounds before: 0 (skipped), 400 (+1%)
+        _sameAsPlain(c(tsla), c(usdg));
+        fTsla.set(0, NOW);
+        fTsla.set(600e8, NOW); // rounds before: 0 (skipped), 404 (+48.5%)
+        assertFalse(_priced(c(tsla), c(usdg)));
     }
 
     function test_price_aJumpOfExactlyTheLimit_stillPrices() public {
