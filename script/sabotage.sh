@@ -985,5 +985,49 @@ mutate pot-cap-any-age $PL \
 mutate pot-cap-native-six-decimals $PL \
   'coin == address(0) ? 18 :' 'coin == address(0) ? 6 :' "$PLT"
 
+# The TipJar (R3 and R4): DONATE reaches only Mandate pools and pulls only from its caller; TIP takes the listed coins and
+# counts what arrives; ENTER is once a day for verified humans; the winner is the word mod the entries; only the coordinator
+# answers, and only a waiting day; an unanswered day expires after 3 days and gives its prize back; only the winner claims, once.
+TJ=src/helpers/TipJar.sol
+TJT=test/TipJar.t.sol
+mutate tipjar-second-entry $TJ \
+  $'        if (entered[day][msg.sender]) revert AlreadyIn();\n' '' "$TJT"
+mutate tipjar-winner-always-first $TJ \
+  '_entrant[day][words[0] % d.entries]' '_entrant[day][0]' "$TJT"
+mutate tipjar-close-same-day $TJ \
+  'if (day >= today()) revert DayNotOver();' 'if (day > today()) revert DayNotOver();' "$TJT"
+mutate tipjar-close-twice $TJ \
+  $'        ++head;\n' '' "$TJT"
+mutate tipjar-anyone-answers $TJ \
+  $'        if (msg.sender != address(coordinator)) revert NotCoordinator();\n' '' "$TJT"
+mutate tipjar-late-answer-counts $TJ \
+  'if (d.state != State.Asked || d.requestId != requestId) return;' 'if (d.requestId != requestId) return;' "$TJT"
+mutate tipjar-expire-keeps-prize $TJ \
+  $'                open[c] += a;\n' '' "$TJT"
+mutate tipjar-expire-anytime $TJ \
+  $'        if (block.timestamp < uint256(d.askedAt) + ANSWER_WAIT) revert TooSoon();\n' '' "$TJT"
+mutate tipjar-no-prize-still-asks $TJ \
+  $'        if (!any) {\n' $'        if (false) {\n' "$TJT"
+mutate tipjar-no-human-check $TJ \
+  $'        if (!isHuman(msg.sender)) revert NotHuman();\n' '' "$TJT"
+mutate tipjar-human-gas-uncapped $TJ \
+  'ok := staticcall(gasCap, h, add(input, 0x20), mload(input), 0, 0)' 'ok := staticcall(gas(), h, add(input, 0x20), mload(input), 0, 0)' "$TJT"
+mutate tipjar-any-coin-tip $TJ \
+  $'        if (!isPrizeCoin[coin]) revert NotAPrizeCoin();\n' '' "$TJT"
+mutate tipjar-tip-counts-asked $TJ \
+  'got = token.balanceOf(address(this)) - before;' 'got = amount;' "$TJT"
+mutate tipjar-claim-anyone $TJ \
+  'if (d.state != State.Won || msg.sender != d.winner) revert NotTheWinner();' 'if (d.state != State.Won) revert NotTheWinner();' "$TJT"
+mutate tipjar-claim-twice $TJ \
+  'if (amount == 0 || claimed[day][coin]) revert NothingToClaim();' 'if (amount == 0) revert NothingToClaim();' "$TJT"
+mutate tipjar-subscription-anyone $TJ \
+  'function setSubscription(uint256 subId_, bool payInNative_) external onlySafe {' 'function setSubscription(uint256 subId_, bool payInNative_) external {' "$TJT"
+mutate tipjar-donate-any-hook $TJ \
+  $'        if (address(key.hooks) != address(hook)) revert NotMandate();\n' '' "$TJT"
+mutate tipjar-callback-outside-donate $TJ \
+  $'        if (!_entered) revert Locked();\n' '' "$TJT"
+mutate tipjar-value-unchecked $TJ \
+  $'        if (msg.value != (key.currency0.isAddressZero() ? amount0 : 0)) revert BadValue();\n' '' "$TJT"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
