@@ -16,17 +16,17 @@ import {Pay} from "./Pay.sol";
 import {Price} from "./Price.sol";
 
 /// @title Waits
-/// @notice Waiting swaps (02, WAIT / TAKE BACK): someone parks a token and waits; a later exact-input swap the
+/// @notice Waiting swaps (WAIT / TAKE BACK): someone parks a token and waits; a later exact-input swap the
 ///         other way is filled from it, in beforeSwap, without touching the pool's liquidity. This is the one
 ///         place the hook returns a non-zero BeforeSwapDelta. Runs by DELEGATECALL.
 /// @dev The match is at CHAINLINK's price, never the pool's own (a pool's price can be pushed for one
-///      transaction; the plan said "the pool's price", this is the safer reading). No live price, no match.
+///      transaction). No live price, no match.
 ///      The swapper pays half the swap's fee on the matched part, in the token they receive, and that fee
 ///      goes to the providers (idle). Every rounding is against the swapper. Waiting money is a bucket of
-///      its own (09 pattern 3): it is never part of a pool's shares.
+///      its own: it is never part of a pool's shares.
 ///      A match never trades in the pool, so the PoolManager's protocol fee would not be taken on it, and no hook can
 ///      credit that fee itself. So while the pool's protocol fee for the swap's direction is not zero, nothing is
-///      matched and the whole swap trades in the pool, paying it (06 row 20, 2026-11-21). The waits are paused, never
+///      matched and the whole swap trades in the pool, paying it (2026-11-21, FIXES.md). The waits are paused, never
 ///      lost: TAKE BACK works throughout, and matching resumes once the fee is zero again.
 library Waits {
     using PoolIdLibrary for PoolKey;
@@ -253,7 +253,7 @@ library Waits {
     function _one(Store.Wait storage w, Terms memory terms, uint256 remaining, Sum memory sum) private returns (uint256 x) {
         // the most input this wait can absorb: what its parked token is worth, rounded down
         uint256 room = _convert(w.left, terms.sqrtRefX96, !terms.zeroForOne);
-        // F2 A5: never more than keeps the wait's `got` within uint128, so nothing below is cast without a bound
+        // audit A5: never more than keeps the wait's `got` within uint128, so nothing below is cast without a bound
         uint256 space = type(uint128).max - w.got;
         if (room > space) room = space;
         if (room == 0) return 0;

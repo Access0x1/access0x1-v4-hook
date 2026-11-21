@@ -30,7 +30,7 @@ import {StockGate} from "./StockGate.sol";
 ///      After `expiry`, or once the owner closes the float, the agent can do nothing. The owner needs no one's leave to
 ///      stop it: `close` here, or take back the approvals given to this contract. The owner's own exits from a pool go
 ///      straight through the hook and never through this contract.
-///      `leavePool` moves the owner's shares here for one call. The hook counts shares that leave a wallet (M14) and ends
+///      `leavePool` moves the owner's shares here for one call. The hook counts shares that leave a wallet and ends
 ///      every standing order that wallet signed, so a float's owner is a wallet kept for the float.
 contract AgentFloat {
     using SafeERC20 for IERC20;

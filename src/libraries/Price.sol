@@ -6,12 +6,12 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {IReferencePrice} from "../interfaces/IReferencePrice.sol";
 
 /// @title Price
-/// @notice Reads a pool's price source and decides "live" or "no price" (08, part C). It never reverts:
+/// @notice Reads a pool's price source and decides "live" or "no price". It never reverts:
 ///         a source that reverts, lies about the shape of its answer or burns gas simply has no price.
 library Price {
     /// @notice The gas a price source may use. A source that needs more has no price.
     uint256 internal constant READ_GAS = 150_000;
-    /// @notice The oldest a price may ever be allowed to be: 3 days (02 section 2).
+    /// @notice The oldest a price may ever be allowed to be: 3 days.
     uint256 internal constant MAX_PRICE_AGE = 259_200;
 
     /// @notice Asks `source` for the price of the pair.

@@ -28,9 +28,9 @@ import {Range} from "../libraries/Range.sol";
 ///         and needs no token approval.
 /// @dev It adds no power: JOIN is the hook's own. A JOIN needs a live Chainlink price, so while a stock's market is
 ///      closed and its feed is stale the hook refuses it (`NoPrice`); leaving needs no price. It has no exit of its
-///      own (F2 A4): moving the user's shares to itself would count as shares leaving the owner and cancel every
+///      own (audit A4): moving the user's shares to itself would count as shares leaving the owner and cancel every
 ///      standing order the user signed. The one-sided join's swap is made HERE, through the pool like any router;
-///      the hook never swaps for anyone (plan 02 section F3).
+///      the hook never swaps for anyone.
 contract StockDoor is IUnlockCallback {
     using SafeERC20 for IERC20;
 
@@ -81,7 +81,7 @@ contract StockDoor is IUnlockCallback {
     ///         The door swaps the part of it that the pool's mix needs in the other token through the pool itself,
     ///         joins with what it then holds, and sends back what the join did not use, in kind.
     /// @dev Two guards bound a price pushed against the caller: `minShares`, and the hook's own rule that refuses a
-    ///      JOIN when the pool's price is further than offsetMax from Chainlink's (F2 A3).
+    ///      JOIN when the pool's price is further than offsetMax from Chainlink's (audit A3).
     ///      The shares go to `to`, the rest back to the caller (a helper that routes a person's payment here forwards it).
     /// @return shares the shares `to` now holds from this join
     /// @return back0 currency0 sent back

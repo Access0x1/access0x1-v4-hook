@@ -3,7 +3,7 @@ pragma solidity 0.8.38;
 
 import {IStrategyRegistry} from "../interfaces/IStrategyRegistry.sol";
 
-/// @title StrategyRegistry (M10)
+/// @title StrategyRegistry
 /// @notice The list of curators a pool may require. Owned by one account (a Safe), set once at deploy; every change
 ///         is proposed in public and may be carried out by anyone only DELAY later, and the owner may cancel it before.
 ///         No upgrade and no other power: it cannot touch a pool, a share or an exit. A curator removed from the list

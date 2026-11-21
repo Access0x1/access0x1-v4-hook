@@ -14,7 +14,7 @@ library Intents {
         keccak256("Range(bytes32 pool,int24 lower,int24 upper,address sender,uint256 nonce,uint256 deadline)");
 
     /// @param hook the hook the range is for (the verifying contract)
-    /// @param sender the only account that may send it, or address zero for anyone (F2 A6)
+    /// @param sender the only account that may send it, or address zero for anyone (audit A6)
     function digest(address hook, PoolId id, int24 lower, int24 upper, address sender, uint256 nonce, uint256 deadline)
         internal
         view

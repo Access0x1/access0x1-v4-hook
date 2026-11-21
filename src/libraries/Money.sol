@@ -23,7 +23,7 @@ import {Gate} from "./Gate.sol";
 import {Plugins} from "./Plugins.sol";
 
 /// @title Money
-/// @notice JOIN and the exit (LEAVE in 02 section 4). Runs by DELEGATECALL from the hook.
+/// @notice JOIN and the exit (LEAVE). Runs by DELEGATECALL from the hook.
 ///         A share is a slice of the range and of idle; joining pays for that slice rounded up,
 ///         leaving is paid that slice rounded down, in kind.
 library Money {
@@ -47,7 +47,7 @@ library Money {
         bool held; // SWITCH: the tokens stay inside the PoolManager between the exit and the join
     }
 
-    /// @dev A standing order on its way through the unlock (M14).
+    /// @dev A standing order on its way through the unlock.
     struct Run {
         Call c;
         address keeper;
@@ -100,7 +100,7 @@ library Money {
     }
 
     /// @notice SWITCH: leave pool `from` and join pool `to` (same pair) in one go. The caller names the shares
-    ///         to burn and the shares wanted; the exit must give at least `min0` and `min1` (F2 A3) and cover what
+    ///         to burn and the shares wanted; the exit must give at least `min0` and `min1` (audit A3) and cover what
     ///         the join costs, and the rest comes back to the caller. Nothing reaches the caller's wallet in between.
     /// @return back0 token0 that came back to the caller
     /// @return back1 token1 that came back to the caller
@@ -132,7 +132,7 @@ library Money {
         return abi.decode(answer, (uint256, uint256));
     }
 
-    /// @dev Unlocks, then tells the plug-ins (M9): first the LEAVE of `left` (if `sharesOut` is not zero), then the JOIN
+    /// @dev Unlocks, then tells the plug-ins: first the LEAVE of `left` (if `sharesOut` is not zero), then the JOIN
     ///      of `into` with what `holder` GOT, measured (a first deposit locks a few of the shares for ever).
     function _unlockAndTell(
         IPoolManager manager,
@@ -149,7 +149,7 @@ library Money {
         Plugins.tell(into, Plugins.JOINED, msg.sender, holder, bal[uint256(PoolId.unwrap(into))] - held);
     }
 
-    /// @notice RUN a provider's standing order (M14): every check of Standing, then the owner's `shares` leave the
+    /// @notice RUN a provider's standing order: every check of Standing, then the owner's `shares` leave the
     ///         pool exactly as an exit would, the keeper (the caller) gets the signed tip and the owner the rest.
     function runOrder(IPoolManager manager, Standing.Order calldata order, bytes calldata signature)
         external
@@ -230,9 +230,9 @@ library Money {
         Store.Layout storage s = Store.store();
         Store.Settings storage set = s.settings[id];
         if (set.curator == address(0)) revert IMandate.UnknownPool();
-        // M10: a curator the registry no longer lists makes the pool close-only (asked here, never on the way out)
+        // a curator the registry no longer lists makes the pool close-only (asked here, never on the way out)
         if (set.registry != address(0) && !Plugins.listed(set.registry, set.curator)) revert IMandate.CloseOnly();
-        // M8: the gate asks about the account that will HOLD the shares, never the payer (D2)
+        // the gate asks about the account that will HOLD the shares, never the payer
         if (!Gate.allows(id, set, c.to)) revert IMandate.NotAllowed();
         // new money needs a trusted price
         (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
@@ -258,7 +258,7 @@ library Money {
         emit IMandate.Joined(id, c.actor, c.to, c.shares, owed0, owed1);
     }
 
-    /// @dev F2 A3: new money goes in only near Chainlink's price. A pool price pushed further than offsetMax (the
+    /// @dev audit A3: new money goes in only near Chainlink's price. A pool price pushed further than offsetMax (the
     ///      test STEER uses) would sell the joiner's deposit at the pushed price.
     function _near(IPoolManager manager, PoolId id, int24 offsetMax, uint160 sqrtRefX96) private view {
         (, int24 spot,,) = StateLibrary.getSlot0(manager, id);
@@ -337,7 +337,7 @@ library Money {
             try Curation.carry(manager, id, sqrtRefX96, before) {} catch {}
         }
         emit IMandate.Exited(id, c.actor, c.to, c.shares, out0, out1);
-        // F2 A7: tokens leave last, after every book change (a native-ETH payout calls the receiver)
+        // audit A7: tokens leave last, after every book change (a native-ETH payout calls the receiver)
         if (c.held) return (out0, out1);
         if (out0 != 0) manager.take(c.key.currency0, c.to, out0);
         if (out1 != 0) manager.take(c.key.currency1, c.to, out1);

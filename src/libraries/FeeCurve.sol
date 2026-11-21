@@ -9,7 +9,7 @@ library FeeCurve {
     /// @notice The most any pool on this hook may ever charge a swap: 1% (in pips).
     uint24 internal constant MAX_SWAP_FEE = 10_000;
 
-    /// @notice Which swaps pay the gap term (M13), fixed at OPEN: every swap, only a swap that moves the pool
+    /// @notice Which swaps pay the gap term, fixed at OPEN: every swap, only a swap that moves the pool
     ///         further from Chainlink's price, or only a swap that moves it back toward it.
     uint8 internal constant BOTH = 0;
     uint8 internal constant AWAY = 1;

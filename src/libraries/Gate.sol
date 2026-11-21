@@ -12,8 +12,8 @@ interface IGateVerifier {
 }
 
 /// @title Gate
-/// @notice M8: who may put money IN to a pool, fixed at OPEN (02 M8). Asked only by JOIN (and SWITCH's join side)
-///         about the account that will HOLD the shares (decision D2), never by anything that takes money out.
+/// @notice Who may put money IN to a pool, fixed at OPEN. Asked only by JOIN (and SWITCH's join side)
+///         about the account that will HOLD the shares, never by anything that takes money out.
 library Gate {
     uint8 internal constant NONE = 0;
     /// @notice A Merkle root of allowed accounts; an account is admitted once with ADMIT and a proof.

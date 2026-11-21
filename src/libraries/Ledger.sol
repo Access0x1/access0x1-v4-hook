@@ -53,7 +53,7 @@ library Ledger {
         private
     {
         _debit(s, from, id, amount);
-        // M14: shares that leave an owner kill the owner's standing orders (never on zero: anyone may move zero of anyone's)
+        // shares that leave an owner kill the owner's standing orders (never on zero: anyone may move zero of anyone's)
         if (amount != 0 && from != to) ++s.standingEpoch[from];
         s.balanceOf[to][id] += amount;
         emit IMandate.Transfer(caller, from, to, id, amount);

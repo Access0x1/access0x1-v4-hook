@@ -21,7 +21,7 @@ import {Intents} from "./Intents.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 
 /// @title Curation
-/// @notice SETTLE UP (02 section 4): the curator's fee, kept honest. Its own library, so an exit can
+/// @notice SETTLE UP: the curator's fee, kept honest. Its own library, so an exit can
 ///         call it inside a try/catch and nothing in here can ever stop a provider leaving.
 ///         Runs by DELEGATECALL from the hook. Unreleased fee shares are held by the hook itself.
 library Curation {
@@ -29,7 +29,7 @@ library Curation {
 
     uint8 internal constant SETTLE = 3;
     uint8 internal constant STEER = 4;
-    /// @dev 12: CLAIM SHARE (M11); Money's unlock callback matches it before its action ranges, as it does ORDER
+    /// @dev 12: CLAIM SHARE; Money's unlock callback matches it before its action ranges, as it does ORDER
     uint8 internal constant CLAIM = 12;
 
     struct Signed {
@@ -56,12 +56,12 @@ library Curation {
         uint256 deadline,
         bytes calldata signature
     ) external {
-        // F2 A6: a range signed for one sender (a relay the curator trusts) cannot be sent, and sandwiched, by anyone else
+        // audit A6: a range signed for one sender (a relay the curator trusts) cannot be sent, and sandwiched, by anyone else
         if (sender != address(0) && sender != msg.sender) revert IMandate.NotSender();
         manager.unlock(abi.encode(STEER, abi.encode(Signed(key, lower, upper, sender, deadline, signature))));
     }
 
-    /// @notice CLAIM SHARE (M11): the caller takes what the pool's swap-fee share has credited it, in both currencies.
+    /// @notice CLAIM SHARE: the caller takes what the pool's swap-fee share has credited it, in both currencies.
     function claimShare(IPoolManager manager, PoolKey calldata key) external returns (uint256 amount0, uint256 amount1) {
         bytes memory answer = manager.unlock(abi.encode(CLAIM, abi.encode(key, msg.sender)));
         return abi.decode(answer, (uint256, uint256));
@@ -152,7 +152,7 @@ library Curation {
 
     // ---- STEER ----
 
-    /// @dev NEEDS in the order of 02 section 4: deadline, one move per block, the curator's signature over
+    /// @dev NEEDS, in order: deadline, one move per block, the curator's signature over
     ///      this hook, chain, pool, range and the pool's current nonce, a live price with the pool's own price
     ///      near it, the range inside the bounds. DOES: collect, SETTLE UP, move.
     function _steer(IPoolManager manager, Signed memory c) private {

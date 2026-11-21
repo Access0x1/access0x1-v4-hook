@@ -20,7 +20,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 
 /// @title Swapping
-/// @notice What the hook does around a swap (02 section 4, SWAP). Runs by DELEGATECALL from the hook.
+/// @notice What the hook does around a swap (SWAP). Runs by DELEGATECALL from the hook.
 ///         Nothing in here can refuse a swap.
 library Swapping {
     using PoolIdLibrary for PoolKey;
@@ -30,7 +30,7 @@ library Swapping {
     /// @return delta what waiting swaps took of this swap and gave for it (zero when nothing matched)
     /// @return feeOverride zero for a fixed-fee pool; for a changing-fee pool the fee of THIS swap with
     ///         v4's override flag: min(cap, base + gap x gapSlope + move x moveSlope), where gap counts only on the
-    ///         pool's chosen side (M13), or the base when
+    ///         pool's chosen side, or the base when
     ///         Chainlink has no live price
     function beforeSwap(IPoolManager manager, PoolKey calldata key, address sender, SwapParams calldata params)
         external
@@ -106,12 +106,12 @@ library Swapping {
         if (move > type(uint24).max) move = type(uint24).max;
         book.moveTicks = uint24(move);
         book.lastRefTick = refTick;
-        // M13: only the swaps on the pool's chosen side pay the gap; the move term and the cap are unaffected
+        // only the swaps on the pool's chosen side pay the gap; the move term and the cap are unaffected
         uint256 gap = FeeCurve.gap(set.flow, spot, refTick, zeroForOne);
         return FeeCurve.lpFee(set.feeBase, set.feeCap, set.gapSlope, set.moveSlope, gap, move);
     }
 
-    /// @notice After a swap: fill the limit orders it crossed, then write the receipt it asks for (M16). A failure
+    /// @notice After a swap: fill the limit orders it crossed, then write the receipt it asks for. A failure
     ///         is logged and never refuses the swap.
     /// @param ammPart the AMM's part of the swap, as v4 hands it to afterSwap (without what waiting swaps filled)
     function afterSwap(

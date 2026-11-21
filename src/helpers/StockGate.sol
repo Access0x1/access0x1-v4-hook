@@ -42,8 +42,8 @@ interface IStockToken {
 }
 
 /// @title StockGate
-/// @notice Robinhood Chain's one big contract for Mandate (plan 02 section 13, decision 29). Two jobs:
-///         1. PRICE: the stock-token price kind (plan 08 part P). It is also the hook's list of sources on Robinhood
+/// @notice Robinhood Chain's one big contract for Mandate. Two jobs:
+///         1. PRICE: the stock-token price kind. It is also the hook's list of sources on Robinhood
 ///            Chain: it approves itself and nothing else.
 ///         2. ENTER: a person joins a Mandate stock pool with ANY listed token in one call. The token goes through a
 ///            PINNED Uniswap v4 route to one of the pool's coins, the arrival must be at least the Chainlink price less
@@ -56,7 +56,7 @@ interface IStockToken {
 ///      public wait, and can QUEUE A REPLACEMENT of a coin's feed or a pair's route, which anyone may apply only after
 ///      the replacement wait (the same wait, and never less than MIN_REPLACE_WAIT); the entry in place serves until
 ///      then. The hook's sources list is fixed when the hook is deployed and this contract IS that list, so a table
-///      fixed at deploy would freeze the stock list, every feed and every route for ever (plan 02 section 13, rule (e)).
+///      fixed at deploy would freeze the stock list, every feed and every route for ever.
 ///      Prices answer "no price" (a zero) instead of reverting wherever they can; the hook also treats a revert as no
 ///      price, and its caller checks the age (the OLDER of the two feeds) against the pool's maxAge. A stock coin also
 ///      has a print limit of its own, far under a day: a closed market's last print stops pricing within hours.
@@ -402,7 +402,7 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         return activeAt != 0 && block.timestamp >= activeAt;
     }
 
-    /// @dev A stock token's guards (plan 08 part P): no price while its oracle is paused, or within `window` of a
+    /// @dev A stock token's guards: no price while its oracle is paused, or within `window` of a
     ///      multiplier change, before or after. A read that reverts counts as "not paused" and "no change", as the docs
     ///      say (the feed's age stays the main guard). A read is made only when the full TOKEN_READ_GAS can be given:
     ///      otherwise this answers "not clear", so starving the call fails closed.

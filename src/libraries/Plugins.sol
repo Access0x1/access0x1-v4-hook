@@ -6,7 +6,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 
-/// @notice What a pool's plug-in (M9) is told. It answers nothing the hook reads.
+/// @notice What a pool's plug-in is told. It answers nothing the hook reads.
 interface IMandatePlugin {
     /// @param what 1 JOIN (from = payer, to = holder), 2 LEAVE (from = owner, to = recipient), 3 TRANSFER (from, to)
     function onMandate(PoolId id, uint8 what, address from, address to, uint256 shares) external;
@@ -14,7 +14,7 @@ interface IMandatePlugin {
 
 
 /// @title Plugins
-/// @notice M9 and M10, the two outside contracts a pool may name at OPEN. Neither is ever asked on the way out:
+/// @notice The two outside contracts a pool may name at OPEN. Neither is ever asked on the way out:
 ///         a plug-in is told after the money has moved, with a fixed allowance of gas, and cannot stop anything;
 ///         a registry is asked only by OPEN and JOIN, so a removed curator makes the pool close-only.
 library Plugins {

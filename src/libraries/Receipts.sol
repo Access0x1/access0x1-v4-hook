@@ -17,7 +17,7 @@ interface IMsgSender {
     function msgSender() external view returns (address);
 }
 
-/// @title Receipts (M16)
+/// @title Receipts
 /// @notice A swap whose hookData is abi.encode(bytes32 payee, bytes32 orderRef) leaves one receipt. Nothing here can
 ///         refuse a swap, move money, return a delta or change a price: bad data only means no receipt.
 library Receipts {

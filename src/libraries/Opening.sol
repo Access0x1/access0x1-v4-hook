@@ -20,7 +20,7 @@ import {FeeCurve} from "./FeeCurve.sol";
 import {FeeSplit} from "./FeeSplit.sol";
 
 /// @title Opening
-/// @notice OPEN (02 section 4): the curator opens a pool with settings that never change, at Chainlink's
+/// @notice OPEN: the curator opens a pool with settings that never change, at Chainlink's
 ///         price, with its first range around that price. Runs by DELEGATECALL from the hook.
 library Opening {
     using PoolIdLibrary for PoolKey;
@@ -45,8 +45,8 @@ library Opening {
         return _open(manager, sources, key, settings, width);
     }
 
-    /// @notice OPEN with lists: the same as `open`, and the pool may name a curator-fee split (M4: the released
-    ///         curator fee shared with the listed recipients) and a swap-fee share (M11: `settings.shareBps` of every
+    /// @notice OPEN with lists: the same as `open`, and the pool may name a curator-fee split (the released
+    ///         curator fee shared with the listed recipients) and a swap-fee share (`settings.shareBps` of every
     ///         swap fee, divided among the listed recipients). Both lists are fixed here, for ever.
     function openWith(
         IPoolManager manager,
@@ -125,7 +125,7 @@ library Opening {
         Receipts.check(settings);
         if (settings.standing > 1) revert IMandate.StandingOff();
         if (settings.shareBps > FeeSplit.MAX_SHARE_BPS) revert IMandate.BadSplit();
-        // M10: a named registry must list this curator; M9: a named plug-in must be a contract
+        // a named registry must list this curator; a named plug-in must be a contract
         if (settings.registry != address(0) && !Plugins.listed(settings.registry, settings.curator)) {
             revert IMandate.NotListed();
         }
@@ -133,7 +133,7 @@ library Opening {
         Gate.check(settings);
     }
 
-    /// @notice ADMIT (M8): anyone records an account a LIST pool's root proves.
+    /// @notice ADMIT: anyone records an account a LIST pool's root proves.
     function admit(PoolKey calldata key, address account, bytes32[] calldata proof) external {
         Gate.admit(key.toId(), account, proof);
     }

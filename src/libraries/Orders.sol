@@ -15,11 +15,11 @@ import {Store} from "./Store.sol";
 import {Pay} from "./Pay.sol";
 
 /// @title Orders
-/// @notice Limit orders (02 section 11 C: PLACE, CANCEL, TAKE). An order is liquidity one tick-spacing wide
+/// @notice Limit orders (PLACE, CANCEL, TAKE). An order is liquidity one tick-spacing wide
 ///         on the far side of the price, in a position of its own (never the providers' range). When a swap
 ///         carries the price all the way across it, afterSwap takes it out: the owner's token has turned
 ///         into the other token at prices inside that one spacing, never worse. Runs by DELEGATECALL.
-/// @dev A third labelled bucket of money (09 pattern 3): order money is counted per bucket here and is never
+/// @dev A third labelled bucket of money: order money is counted per bucket here and is never
 ///      part of a pool's shares. Orders of one tick and direction share a bucket until it is filled; the next
 ///      order at that tick starts a new one (the epoch).
 library Orders {
@@ -32,7 +32,7 @@ library Orders {
     /// @notice The most tick-spacings one swap's afterSwap walks. Orders further along stay where they are and
     ///         their owners can still cancel them (they then get the token the swap turned them into).
     uint256 internal constant MAX_STEPS = 32;
-    /// @notice The scale of a bucket's fee counter (F2 A2): fees per unit of liquidity, times 2^128.
+    /// @notice The scale of a bucket's fee counter (audit A2): fees per unit of liquidity, times 2^128.
     uint256 internal constant Q128 = 1 << 128;
 
     struct Call {
@@ -84,7 +84,7 @@ library Orders {
         uint256 epoch = s.orderEpoch[slot];
         Store.Bucket storage bucket = s.buckets[keccak256(abi.encode(slot, epoch))];
         (BalanceDelta owed, BalanceDelta fees) = _modify(manager, c, slot, c.amount.toInt256());
-        // F2 A2: the fees waiting in the shared position belong to the liquidity already in it, never to the caller
+        // audit A2: the fees waiting in the shared position belong to the liquidity already in it, never to the caller
         _accrue(manager, c.key, bucket, fees);
         _payFees(manager, c.key, bucket, c.owner); // an owner adding to its own order is first paid what that earned
         Pay.pull(manager, c.key.currency0, c.payer, uint256(uint128(-owed.amount0())));
@@ -135,7 +135,7 @@ library Orders {
         if (tickAfter == tickBefore) return;
         bool up = tickAfter > tickBefore; // the price rose: orders selling token0 above the old price were bought
         int24 spacing = key.tickSpacing;
-        // F2 A1: start at the bucket holding the old price, both ways: a swap may finish crossing an order that
+        // audit A1: start at the bucket holding the old price, both ways: a swap may finish crossing an order that
         // an earlier swap only entered
         int24 t = _floor(tickBefore, spacing);
         Store.Layout storage s = Store.store();

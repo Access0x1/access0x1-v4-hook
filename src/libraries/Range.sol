@@ -19,7 +19,7 @@ import {FeeSplit} from "./FeeSplit.sol";
 /// @title Range
 /// @notice The hook's one position per pool inside the PoolManager, and the idle claims beside it.
 ///         Every function that moves money must run inside the PoolManager's unlock.
-/// @dev Money is in two labelled buckets here (09 pattern 3): THE RANGE (the position) and IDLE
+/// @dev Money is in two labelled buckets here: THE RANGE (the position) and IDLE
 ///      (ERC-6909 claims on the PoolManager, counted per pool in the book, never read from a balance).
 library Range {
     using SafeCast for uint256;
@@ -128,7 +128,7 @@ library Range {
         }
     }
 
-    /// @dev M11: credits each named recipient its part of the pool's slice of these fees, rounded down; nothing is
+    /// @dev credits each named recipient its part of the pool's slice of these fees, rounded down; nothing is
     ///      sent (a recipient takes it with CLAIM SHARE). The credited parts stay as the hook's claims, outside idle.
     /// @return given0 the token0 credited in all (the rest, rounding included, stays with the providers)
     function _share(PoolId id, uint256 fees0, uint256 fees1) private returns (uint256 given0, uint256 given1) {

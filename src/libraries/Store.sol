@@ -8,7 +8,7 @@ import {FeeBook} from "./FeeBook.sol";
 /// @notice The hook's one storage slot. The hook and every library reach the same layout through
 ///         `store()`, so a library that runs by DELEGATECALL reads and writes the hook's own state.
 library Store {
-    /// @notice A pool's settings: chosen once, when it opens, and never changed (02 section 2).
+    /// @notice A pool's settings: chosen once, when it opens, and never changed.
     /// @param curator the only account that may open the pool and steer its range
     /// @param feeCapBps the curator's fee, as basis points of the gain above the high-water mark (at most 2,000)
     /// @param vestPeriod the seconds over which a curator fee is released
@@ -22,17 +22,17 @@ library Store {
     /// @param feeCap the most a swap can ever pay, in pips, at most 10,000 (1%); zero means the pool has a fixed fee
     /// @param gapSlope pips added per tick between the pool's price and Chainlink's
     /// @param moveSlope pips added per tick Chainlink's price moved since the hook last looked
-    /// @param flow which swaps pay the gap term (M13): 0 every swap, 1 only a swap that moves the pool away from
+    /// @param flow which swaps pay the gap term: 0 every swap, 1 only a swap that moves the pool away from
     ///        Chainlink's price, 2 only a swap that moves it back toward it (changing-fee pools only)
-    /// @param receipts M16: 0 off, 1 a receipt for any payee, 2 only for a payee that holds `payeeRegistry`'s credential,
+    /// @param receipts 0 off, 1 a receipt for any payee, 2 only for a payee that holds `payeeRegistry`'s credential,
     ///        3 only inside [windowStart, windowEnd)
     /// @param payeeRegistry the credential registry of rule 2 (zero otherwise)
     /// @param windowStart the first second of rule 3's window (zero otherwise)
     /// @param windowEnd the first second after rule 3's window (zero otherwise)
     /// @param router the router whose msgSender() is a receipt's payer; zero means receipts carry no payer
-    /// @param shareBps M11: the slice of every swap fee the range collects that goes to the pool's named recipients, in basis
+    /// @param shareBps the slice of every swap fee the range collects that goes to the pool's named recipients, in basis
     ///        points (0 off, at most 3,000); the rest stays with the providers
-    /// @param standing M14: 1 lets a provider's signed standing order (EXIT_BELOW / EXIT_ABOVE) be run by anyone; 0 off
+    /// @param standing 1 lets a provider's signed standing order (EXIT_BELOW / EXIT_ABOVE) be run by anyone; 0 off
     struct Settings {
         address curator;
         uint16 feeCapBps;
@@ -62,7 +62,7 @@ library Store {
         address gateVerifier;
     }
 
-    /// @notice A pool's book: the numbers that change (02 section 3).
+    /// @notice A pool's book: the numbers that change.
     /// @param lower the range's lower tick
     /// @param upper the range's upper tick
     /// @param lookedBlock the last block whose first swap asked the rule whether to move the range
@@ -104,7 +104,7 @@ library Store {
         uint256 amount0;
         uint256 amount1;
         mapping(address owner => uint128) sizes;
-        // F2 A2: the swap fees the bucket's shared position earned, per unit of liquidity (x 2^128, rounded down),
+        // audit A2: the swap fees the bucket's shared position earned, per unit of liquidity (x 2^128, rounded down),
         // and each owner's reading of it from when it last placed
         uint256 growth0;
         uint256 growth1;
@@ -138,8 +138,8 @@ library Store {
         uint16[] bps;
     }
 
-    /// @notice The lists a pool may name at OPEN, beside its settings: the curator-fee split (M4) and the swap-fee
-    ///         share (M11). Either may be empty.
+    /// @notice The lists a pool may name at OPEN, beside its settings: the curator-fee split and the swap-fee
+    ///         share. Either may be empty.
     struct Lists {
         address[] splitTo;
         uint16[] splitBps;
@@ -147,7 +147,7 @@ library Store {
         uint16[] shareBps;
     }
 
-    /// @notice What the hook owes one recipient of a pool's swap-fee share (M11), in each currency.
+    /// @notice What the hook owes one recipient of a pool's swap-fee share, in each currency.
     struct Owed {
         uint256 amount0;
         uint256 amount1;
@@ -172,15 +172,15 @@ library Store {
         mapping(bytes32 queue => uint256) waitTail;
         // ---- the fee split (appended) ----
         mapping(PoolId => Split) splits;
-        // M16: the receipts already written, by id = keccak256(pool, payee, orderRef, payer)
+        // the receipts already written, by id = keccak256(pool, payee, orderRef, payer)
         mapping(bytes32 receiptId => bool) receipts;
-        // M14: each owner's order epoch (cancel or a transfer out raises it) and the orders already run
+        // each owner's order epoch (cancel or a transfer out raises it) and the orders already run
         mapping(address owner => uint64) standingEpoch;
         mapping(bytes32 orderHash => bool) standingUsed;
-        // M11: each pool's swap-fee share list (its bps divide the slice) and what each recipient is owed
+        // each pool's swap-fee share list (its bps divide the slice) and what each recipient is owed
         mapping(PoolId => Split) shares;
         mapping(PoolId => mapping(address recipient => Owed)) owed;
-        // M8: the accounts a LIST gate has admitted, per pool
+        // the accounts a LIST gate has admitted, per pool
         mapping(PoolId => mapping(address account => bool)) admitted;
     }
 

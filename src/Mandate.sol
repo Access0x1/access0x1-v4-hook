@@ -38,7 +38,7 @@ contract Mandate is BaseHook, IMandate {
     }
 
     /// @dev One action of the hook at a time. Why: a token that calls back during a JOIN or an exit must
-    ///      not move shares or read a value while the books are half written (09 part H, D5).
+    ///      not move shares or read a value while the books are half written.
     modifier guarded() {
         assembly ("memory-safe") {
             if tload(0) {
@@ -53,7 +53,7 @@ contract Mandate is BaseHook, IMandate {
         }
     }
 
-    /// @dev Native ETH (09 part E): the verb may spend only the ETH this call sent. Before: the hook's balance less
+    /// @dev Native ETH: the verb may spend only the ETH this call sent. Before: the hook's balance less
     ///      msg.value; after: refuse if the balance fell below it, and send the caller the rest by `call`.
     modifier refunds() {
         uint256 floor = address(this).balance - msg.value;
@@ -78,7 +78,7 @@ contract Mandate is BaseHook, IMandate {
         return Opening.open(poolManager, sources, key, settings, width);
     }
 
-    /// @notice OPEN with lists: a curator-fee split (M4) and/or a swap-fee share (M11). The lists never change.
+    /// @notice OPEN with lists: a curator-fee split and/or a swap-fee share. The lists never change.
     function openWith(PoolKey calldata key, Store.Settings calldata settings, int24 width, Store.Lists calldata lists)
         external
         guarded
@@ -136,12 +136,12 @@ contract Mandate is BaseHook, IMandate {
         Curation.steer(poolManager, key, lower, upper, sender, deadline, signature);
     }
 
-    /// @notice ADMIT (M8): records an account a LIST pool's Merkle root proves; anyone may send the proof.
+    /// @notice ADMIT: records an account a LIST pool's Merkle root proves; anyone may send the proof.
     function admit(PoolKey calldata key, address account, bytes32[] calldata proof) external guarded {
         Opening.admit(key, account, proof);
     }
 
-    /// @notice RUN a provider's signed standing order (M14): anyone may, once Chainlink's price crosses its trigger.
+    /// @notice RUN a provider's signed standing order: anyone may, once Chainlink's price crosses its trigger.
     ///         The caller is paid the order's tip (at most 0.2% of what it withdraws); the owner gets the rest.
     function runOrder(Standing.Order calldata order, bytes calldata signature)
         external
@@ -166,7 +166,7 @@ contract Mandate is BaseHook, IMandate {
         return Standing.digest(address(this), order);
     }
 
-    /// @notice CLAIM SHARE (M11): take what the pool's swap-fee share has credited the caller.
+    /// @notice CLAIM SHARE: take what the pool's swap-fee share has credited the caller.
     function claimShare(PoolKey calldata key) external guarded returns (uint256 amount0, uint256 amount1) {
         return Curation.claimShare(poolManager, key);
     }
@@ -262,7 +262,7 @@ contract Mandate is BaseHook, IMandate {
     // ---- views ----
 
     /// @notice A pool's value ratio at Chainlink's price (1e18 = what doing nothing would hold).
-    /// @dev Refuses while an action of the hook is running, so nobody can read half-written books (D5).
+    /// @dev Refuses while an action of the hook is running, so nobody can read half-written books.
     function ratioOf(PoolKey calldata key) external view returns (bool live, uint256 ratio) {
         bool busy;
         assembly ("memory-safe") {
@@ -296,12 +296,12 @@ contract Mandate is BaseHook, IMandate {
         return Store.store().splits[id];
     }
 
-    /// @notice A pool's swap-fee share list (M11).
+    /// @notice A pool's swap-fee share list.
     function shareOf(PoolId id) external view returns (Store.Split memory) {
         return Store.store().shares[id];
     }
 
-    /// @notice What the pool's swap-fee share owes `recipient`, in each currency (M11).
+    /// @notice What the pool's swap-fee share owes `recipient`, in each currency.
     function owedOf(PoolId id, address recipient) external view returns (uint256 amount0, uint256 amount1) {
         Store.Owed storage o = Store.store().owed[id][recipient];
         return (o.amount0, o.amount1);

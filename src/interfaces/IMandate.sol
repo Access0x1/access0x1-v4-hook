@@ -110,7 +110,7 @@ interface IMandate {
     error AlreadyMoved();
     /// @notice The signature is not the curator's over this pool, range, nonce and deadline.
     error BadSignature();
-    /// @notice A signed range names another sender (F2 A6).
+    /// @notice A signed range names another sender (audit A6).
     error NotSender();
 
     // ---- limit orders ----
@@ -146,7 +146,7 @@ interface IMandate {
     /// @notice Matching against waiting swaps failed; the swap went on against the pool alone.
     event MatchSkipped(PoolId indexed id, bytes4 reason);
 
-    // ---- RECEIPTS (M16) ----
+    // ---- RECEIPTS ----
     /// @notice A swap named `payee` and `orderRef`: one receipt, with the swapper's whole delta (negative = paid in).
     event Receipt(
         bytes32 indexed receiptId,
@@ -171,7 +171,7 @@ interface IMandate {
     /// @notice SWITCH works between two pools of the same pair only.
     error NotSamePair();
 
-    // ---- swap-fee share (M11) ----
+    // ---- swap-fee share ----
     /// @notice A pool's swap-fee share list, set once at OPEN: `slice` bps of every fee, divided by `bps` (of the slice).
     event ShareSet(PoolId indexed id, uint16 slice, address[] to, uint16[] bps);
     /// @notice A collect credited `recipient` its part of the slice. Nothing was sent.
@@ -179,7 +179,7 @@ interface IMandate {
     /// @notice `recipient` took what it was owed.
     event ShareClaimed(PoolId indexed id, address indexed recipient, uint256 amount0, uint256 amount1);
 
-    // ---- standing orders (M14) ----
+    // ---- standing orders ----
     /// @notice A provider's standing order ran: `shares` withdrawn, the keeper paid the tip.
     event OrderRun(
         PoolId indexed id, address indexed owner, bytes32 orderHash, uint8 kind, uint256 shares, uint256 tip0, uint256 tip1, address indexed keeper
@@ -195,7 +195,7 @@ interface IMandate {
     /// @notice Chainlink's price has not crossed the trigger.
     error NotTriggered();
 
-    // ---- strategy registry (M10) and plug-in (M9) ----
+    // ---- strategy registry and plug-in ----
     /// @notice OPEN: the pool's registry does not list its curator (or is not a registry at all).
     error NotListed();
     /// @notice JOIN: the registry no longer lists the curator; the pool takes no new money. Exits are untouched.
@@ -207,7 +207,7 @@ interface IMandate {
     /// @notice The plug-in reverted, ran out of its gas or tried to re-enter; the action went through without it.
     event PluginSkipped(PoolId indexed id, uint8 what);
 
-    // ---- M8 the gate ----
+    // ---- the gate ----
     /// @notice A LIST pool admitted an account (it may now hold new shares).
     event Admitted(PoolId indexed id, address indexed account);
     /// @notice OPEN: a gate kind above 2, or the fields that kind needs missing or extra. ADMIT: the pool has no LIST gate.

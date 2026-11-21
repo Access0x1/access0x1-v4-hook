@@ -9,8 +9,8 @@ import {Store} from "./Store.sol";
 import {Price} from "./Price.sol";
 
 /// @title Standing
-/// @notice M14, standing orders: what a provider signs about their OWN shares, and the checks before anyone may
-///         run it (02 M14). A keeper runs it; the provider signed the trigger, the size, the least they accept and
+/// @notice Standing orders: what a provider signs about their OWN shares, and the checks before anyone may
+///         run it. A keeper runs it; the provider signed the trigger, the size, the least they accept and
 ///         the keeper's tip. The provider's own exit never needs an order: this is an extra door, never the only one.
 library Standing {
     using PoolIdLibrary for PoolKey;
