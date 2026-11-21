@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.38;
 
-import {Script, console2} from "forge-std/Script.sol";
+import {console2} from "forge-std/Script.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
@@ -22,41 +22,7 @@ import {ISources} from "../src/interfaces/IReferencePrice.sol";
 import {StockDoor} from "../src/helpers/StockDoor.sol";
 import {StockGate, IChainlinkFeed} from "../src/helpers/StockGate.sol";
 import {MandateStats} from "../src/helpers/MandateStats.sol";
-
-/// Safe 1.4.1, the calls this script makes (safe-global/safe-deployments, v1.4.1, listed for chain 4663 as canonical).
-interface ISafeProxyFactory {
-    function createProxyWithNonce(address singleton, bytes memory initializer, uint256 saltNonce)
-        external
-        returns (address proxy);
-}
-
-interface ISafe {
-    function setup(
-        address[] calldata owners,
-        uint256 threshold,
-        address to,
-        bytes calldata data,
-        address fallbackHandler,
-        address paymentToken,
-        uint256 payment,
-        address payable paymentReceiver
-    ) external;
-    function execTransaction(
-        address to,
-        uint256 value,
-        bytes calldata data,
-        uint8 operation,
-        uint256 safeTxGas,
-        uint256 baseGas,
-        uint256 gasPrice,
-        address gasToken,
-        address payable refundReceiver,
-        bytes memory signatures
-    ) external payable returns (bool success);
-    function getOwners() external view returns (address[] memory);
-    function getThreshold() external view returns (uint256);
-    function nonce() external view returns (uint256);
-}
+import {SafeOwner} from "./utils/SafeOwner.sol";
 
 interface IBeacon {
     function implementation() external view returns (address);
@@ -76,7 +42,7 @@ interface IBeacon {
 ///   swaps()  ON A FORK ONLY (script/robinhood.sh check pools): a small swap each way through each new pool, so the gate
 ///            pricing a pool with the changing fee and every switch on is proven before anything is sent
 /// Run only through script/robinhood.sh. Nothing in this file holds a key or an address of the split.
-contract RobinhoodChain is Script {
+contract RobinhoodChain is SafeOwner {
     using PoolIdLibrary for PoolKey;
 
     // ---- the chain (every address read back on chain and checked by test/fork/RobinhoodChain.fork.t.sol) ----
@@ -93,15 +59,6 @@ contract RobinhoodChain is Script {
     bytes32 internal constant BEACON_SLOT = 0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50;
     bytes32 internal constant TSLA_USDG_POOL = 0x8517f8071ae5b831b738052f12125e8e3d6c158b78728aa44ce3b25e5104d32e;
     bytes32 internal constant NVDA_USDG_POOL = 0x3bb34a44f1b2b5f32c034c38a53065a521a47b199700fa9bd19d60985ff24bf1;
-
-    // ---- Safe 1.4.1: address and code hash from safe-global/safe-deployments (v1.4.1, "canonical", 4663 listed) ----
-    ISafeProxyFactory internal constant SAFE_FACTORY = ISafeProxyFactory(0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67);
-    bytes32 internal constant SAFE_FACTORY_CODEHASH = 0x50c3cdc4074750a7a974204a716c999edd37482f907608d960b2b025ee0b3317;
-    address internal constant SAFE_L2 = 0x29fcB43b46531BcA003ddC8FCB67FFE91900C762;
-    bytes32 internal constant SAFE_L2_CODEHASH = 0xb1f926978a0f44a2c0ec8fe822418ae969bd8c3f18d61e5103100339894f81ff;
-    address internal constant SAFE_FALLBACK = 0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99;
-    bytes32 internal constant SAFE_FALLBACK_CODEHASH = 0x7c6007a5d711cea8dfd5d91f5940ec29c7f200fe511eb1fc1397b367af3c42f9;
-    uint256 internal constant SAFE_SALT = uint256(keccak256("Mandate: the owner of StockGate on Robinhood Chain"));
 
     // ---- the gate (plan 08 part P; 02 section 13) ----
     uint160 internal constant MASK = 0x28C8;
@@ -123,9 +80,7 @@ contract RobinhoodChain is Script {
     function _checkChain() internal view {
         require(block.chainid == 4663, "Robinhood Chain only");
         require(address(MANAGER).code.length != 0 && CREATE2_DEPLOYER.code.length != 0, "PoolManager or CREATE2 deployer missing");
-        require(address(SAFE_FACTORY).codehash == SAFE_FACTORY_CODEHASH, "not Safe 1.4.1's proxy factory");
-        require(SAFE_L2.codehash == SAFE_L2_CODEHASH, "not Safe 1.4.1's L2 singleton");
-        require(SAFE_FALLBACK.codehash == SAFE_FALLBACK_CODEHASH, "not Safe 1.4.1's fallback handler");
+        _checkSafeCode();
         // the stock tokens are beacon proxies: a new implementation stops the deploy until it is read again
         require(IBeacon(STOCK_BEACON).implementation() == STOCK_IMPL, "the stock tokens' implementation changed");
         require(address(uint160(uint256(vm.load(NVDA, BEACON_SLOT)))) == STOCK_BEACON, "NVDA's beacon");
@@ -159,16 +114,6 @@ contract RobinhoodChain is Script {
         console2.log("DOOR", address(door));
         console2.log("GATE", address(gate));
         console2.log("STATS", address(stats));
-    }
-
-    /// The gate's owner: a Safe 1.4.1 (L2 singleton, the standard fallback handler) with the deployer as its one owner.
-    function _safe() internal returns (address) {
-        address[] memory owners = new address[](1);
-        owners[0] = msg.sender;
-        bytes memory setup = abi.encodeCall(
-            ISafe.setup, (owners, 1, address(0), "", SAFE_FALLBACK, address(0), 0, payable(address(0)))
-        );
-        return SAFE_FACTORY.createProxyWithNonce(SAFE_L2, setup, SAFE_SALT);
     }
 
     /// The circle: the hook names the gate, the gate names the door, the door names the hook. The hook takes the
@@ -207,9 +152,7 @@ contract RobinhoodChain is Script {
         require(address(hook.sources()) == address(gate), "the hook does not name the gate");
         require(address(door.hook()) == address(hook) && address(gate.hook()) == address(hook), "the circle");
         require(address(gate.door()) == address(door) && gate.owner() == safe && gate.wait() == WAIT, "the gate");
-        address[] memory got = ISafe(safe).getOwners();
-        require(got.length == 1 && got[0] == msg.sender && ISafe(safe).getThreshold() == 1, "the Safe's owners");
-        require(ISafe(safe).nonce() == 5, "the Safe sent five calls");
+        _checkSafe(safe, 5);
         _checkCoin(gate, NVDA, NVDA_USD, true, PRINT);
         _checkCoin(gate, TSLA, TSLA_USD, true, PRINT);
         _checkCoin(gate, USDG, USDG_USD, false, 0);
@@ -217,15 +160,6 @@ contract RobinhoodChain is Script {
         (, PoolKey[] memory r2) = gate.routeOf(Currency.wrap(NVDA), Currency.wrap(USDG));
         require(r1.length == 1 && r2.length == 1, "the routes");
         require(stats.hook() == address(hook), "the stats helper");
-    }
-
-    /// One call from the Safe, signed by the deployer as its one owner: a "pre-validated" signature (r = the owner,
-    /// s = 0, v = 1), which the Safe accepts only when the owner itself sends the transaction. safeTxGas and gasPrice 0
-    /// make the Safe revert the whole transaction if the call fails.
-    function _viaSafe(address safe, address to, bytes memory data) internal {
-        bytes memory signature = abi.encodePacked(uint256(uint160(msg.sender)), uint256(0), uint8(1));
-        bool done = ISafe(safe).execTransaction(to, 0, data, 0, 0, 0, 0, address(0), payable(address(0)), signature);
-        require(done, "the Safe's call failed");
     }
 
     function _checkCoin(StockGate gate, address coin, address feed, bool stock, uint256 print) internal view {

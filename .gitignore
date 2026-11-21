@@ -10,3 +10,7 @@ broadcast/UnichainSepoliaPool.s.sol/1301/run-*.json
 broadcast/RobinhoodChain.s.sol/4663/pools-latest.json
 # forge also writes each run as run-<time>.json beside it: the stage 2 copy carries the split too. Stage 1's run file is added by name.
 broadcast/RobinhoodChain.s.sol/4663/run-*.json
+# stage 2 on Ethereum, Base, Unichain and Arc (script/mainnet.sh): the pool record carries the split wallets, which stay on chain only
+broadcast/MainnetKit.s.sol/*/pool-latest.json
+# forge also writes each run as run-<time>.json beside it: the stage 2 copy carries the split too. Stage 1's run file is added by name.
+broadcast/MainnetKit.s.sol/*/run-*.json

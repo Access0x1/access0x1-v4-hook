@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.38;
+
+import {console2} from "forge-std/Script.sol";
+import {IERC20} from "forge-std/interfaces/IERC20.sol";
+import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
+import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
+import {Mandate} from "../src/Mandate.sol";
+import {Store} from "../src/libraries/Store.sol";
+import {ISources} from "../src/interfaces/IReferencePrice.sol";
+import {ChainlinkSource, IAggregator} from "../src/price/ChainlinkSource.sol";
+import {MandateStats} from "../src/helpers/MandateStats.sol";
+import {SafeOwner} from "./utils/SafeOwner.sol";
+
+/// Mandate on Ethereum (1), Base (8453), Unichain (130) and Arc (5042), the main networks: one kit for the four (plan 08 part Q).
+///
+/// The hook's list of price sources is a ChainlinkSource whose owner, wait and sequencer feed can never change, so the Safe of
+/// script/utils/SafeOwner.sol (one address on every chain) owns it from its first block. A coin the source lists counts only after
+/// WAIT (one day), so the deployment takes two stages:
+///   kit()    the linked libraries, the Safe, the source, the hook at an address mined for 0x28C8 that names the source, the stats
+///            helper (URC-3), then through the Safe the pool's two coins with their Chainlink feeds (12 transactions)
+///   pool()   a day later: the chain's pool, every switch on, seeded with at most the amounts the owner sets
+///   swaps()  ON A FORK ONLY (script/mainnet.sh check pool): a small swap each way through the new pool
+/// The pools: native ETH / Circle's USDC on Ethereum, Base and Unichain; Circle's USDC / EURC on Arc.
+/// Run only through script/mainnet.sh. Nothing in this file holds a key or an address of the split.
+contract MainnetKit is SafeOwner {
+    using PoolIdLibrary for PoolKey;
+
+    address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
+    uint160 internal constant MASK = 0x28C8;
+    uint256 internal constant WAIT = 1 days; // a coin the source lists counts a day after it is added
+    uint24 internal constant FEE_BASE = 500; // 0.05%, the hook's tier (2026-11-05)
+    int24 internal constant SPACING = 10;
+    int24 internal constant WIDTH = 1200; // the opening range, about 6% each side of Chainlink's price
+    uint32 internal constant MAX_AGE = 90_000; // the USDC / USD feeds print once a day (heartbeats 82,800 s and 86,400 s)
+    uint256 internal constant LOCKED_SHARES = 1000;
+
+    /// One chain's kit. coin0 = address(0) is the chain's native coin (ETH). Every address below was read from its publisher on
+    /// 2026-11-21 and then on its chain (script/mainnet.sh check reads them again): the PoolManager from Uniswap's v4 deployments
+    /// page; USDC and EURC from Circle's contract-address pages (USDC also from Uniswap's default token list); the feeds from
+    /// Chainlink's reference-data directory, by the rule of plan 08 part Q: the plain feed where Chainlink lists one, otherwise
+    /// the SHARED SVR feed ("for use by any protocol"), never a dedicated Aave or Compound SVR feed.
+    struct Net {
+        string name;
+        IPoolManager manager;
+        address coin0;
+        address coin1;
+        IAggregator feed0;
+        IAggregator feed1;
+        string desc0; // the feed's description(), checked before the coin is added
+        string desc1;
+        IAggregator sequencer; // Chainlink's L2 sequencer-uptime feed, or zero where Chainlink lists none
+    }
+
+    function net() public view returns (Net memory) {
+        if (block.chainid == 1) {
+            // Ethereum: plain "eth-usd" and "usdc-usd"; not a rollup, no sequencer feed
+            return Net(
+                "Ethereum",
+                IPoolManager(0x000000000004444c5dc75cB358380D2e3dE08A90),
+                address(0),
+                0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48,
+                IAggregator(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419),
+                IAggregator(0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6),
+                "ETH / USD",
+                "USDC / USD",
+                IAggregator(address(0))
+            );
+        }
+        if (block.chainid == 8453) {
+            // Base: no plain ETH / USD is listed, so the shared SVR "eth-usd-shared-svr-2" (8 decimals); plain "usdc-usd"
+            return Net(
+                "Base",
+                IPoolManager(0x498581fF718922c3f8e6A244956aF099B2652b2b),
+                address(0),
+                0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913,
+                IAggregator(0x50015f8b17fb2C290Dde41fDc246ed0dcEE93a8b),
+                IAggregator(0x7e860098F58bBFC8648a4311b374B1D669a2bc6B),
+                "ETH / USD",
+                "USDC / USD",
+                IAggregator(0xBCF85224fc0756B9Fa45aA7892530B47e10b6433)
+            );
+        }
+        if (block.chainid == 130) {
+            // Unichain: the only ETH / USD listed is "eth-usd-svr" (18 decimals, a day's heartbeat); plain "usdc-usd" (18 decimals)
+            return Net(
+                "Unichain",
+                IPoolManager(0x1F98400000000000000000000000000000000004),
+                address(0),
+                0x078D782b760474a361dDA0AF3839290b0EF57AD6,
+                IAggregator(0xBcE70e194940a157f3A80566505a7E96f5238CCa),
+                IAggregator(0xbd1cD1518eFB92a92100da62D4C488c810dFd75b),
+                "ETH / USD",
+                "USDC / USD",
+                IAggregator(0x495639D9914e7D270c5dCC641BfB1d807423F813)
+            );
+        }
+        if (block.chainid == 5042) {
+            // Arc: USDC's ERC-20 face (it moves the same balance as Arc's coin) and EURC; shared SVR feeds; no sequencer feed listed
+            return Net(
+                "Arc",
+                IPoolManager(0x8366a39CC670B4001A1121B8F6A443A643e40951),
+                0x3600000000000000000000000000000000000000,
+                0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1,
+                IAggregator(0x84EA90AC252Dc437031461836DB5164219147905),
+                IAggregator(0x361b95c10b76Ca3f35C686d423e43A951755Bf23),
+                "USDC / USD",
+                "EURC / USD",
+                IAggregator(address(0))
+            );
+        }
+        revert("not Ethereum, Base, Unichain or Arc");
+    }
+
+    function key(address hook) public view returns (PoolKey memory) {
+        Net memory n = net();
+        return PoolKey(Currency.wrap(n.coin0), Currency.wrap(n.coin1), LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(hook));
+    }
+
+    function _checkChain(Net memory n) internal view {
+        require(address(n.manager).code.length != 0 && CREATE2_DEPLOYER.code.length != 0, "PoolManager or CREATE2 deployer missing");
+        _checkSafeCode();
+        require(n.coin0 < n.coin1, "the coins are not sorted");
+        if (n.coin0 != address(0)) require(IERC20(n.coin0).decimals() == 6, "coin0 is not a 6-decimal coin");
+        require(IERC20(n.coin1).decimals() == 6, "coin1 is not a 6-decimal coin");
+        _checkFeed(n.feed0, n.desc0);
+        _checkFeed(n.feed1, n.desc1);
+        if (address(n.sequencer) != address(0)) {
+            (, int256 down,,,) = n.sequencer.latestRoundData();
+            require(down == 0, "the sequencer feed says down");
+        }
+    }
+
+    function _checkFeed(IAggregator feed, string memory desc) internal view {
+        require(keccak256(bytes(_description(feed))) == keccak256(bytes(desc)), "a feed's description");
+        (uint80 round, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
+        require(round != 0 && answer > 0 && updatedAt <= block.timestamp, "a feed's answer");
+        require(block.timestamp - updatedAt <= MAX_AGE, "a feed's last answer is older than the pools' maxAge");
+    }
+
+    function _description(IAggregator feed) internal view returns (string memory) {
+        (bool ok, bytes memory out) = address(feed).staticcall(abi.encodeWithSignature("description()"));
+        require(ok, "a feed has no description");
+        return abi.decode(out, (string));
+    }
+
+    // ================================================================ stage 1: the kit
+
+    /// When the wrapper sets EXPECT_SOURCE, EXPECT_HOOK and EXPECT_STATS (the live stage), the run stops before anything is sent
+    /// unless each lands where the rehearsal put it: the deployer's nonce moved, or the tree is not the rehearsed one.
+    function kit() external returns (address safe, ChainlinkSource source, Mandate hook, MandateStats stats) {
+        Net memory n = net();
+        _checkChain(n);
+        vm.startBroadcast();
+        safe = _safe();
+        source = new ChainlinkSource(safe, WAIT, n.sequencer);
+        bytes memory args = abi.encode(n.manager, ISources(address(source)));
+        (address expected, bytes32 salt) = HookMiner.find(CREATE2_DEPLOYER, MASK, type(Mandate).creationCode, args);
+        // the CREATE2 deployer is called directly (salt, then init code), so the address does not depend on how forge routes a
+        // salted `new` (script/Deploy.s.sol)
+        (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Mandate).creationCode, args));
+        require(ok && expected.code.length != 0, "the hook's constructor refused the address");
+        hook = Mandate(expected);
+        stats = new MandateStats(hook);
+        _expect("EXPECT_SOURCE", address(source));
+        _expect("EXPECT_HOOK", address(hook));
+        _expect("EXPECT_STATS", address(stats));
+        _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin0), n.feed0)));
+        _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin1), n.feed1)));
+        vm.stopBroadcast();
+        _readKit(n, safe, source, hook, stats);
+        console2.log("CHAIN", n.name);
+        console2.log("SAFE", safe);
+        console2.log("SOURCE", address(source));
+        console2.log("HOOK", address(hook));
+        console2.log("STATS", address(stats));
+        console2.logBytes32(salt);
+    }
+
+    function _expect(string memory name, address got) internal view {
+        address want = vm.envOr(name, address(0));
+        require(want == address(0) || want == got, string.concat(name, ": not where the rehearsal put it"));
+    }
+
+    /// Read back: the address carries the permissions; the hook names the source; the Safe owns the source; the coins.
+    function _readKit(Net memory n, address safe, ChainlinkSource source, Mandate hook, MandateStats stats) internal view {
+        require(uint160(address(hook)) & Hooks.ALL_HOOK_MASK == MASK, "address bits are not 0x28C8");
+        require(address(hook.poolManager()) == address(n.manager), "wrong PoolManager");
+        require(address(hook.sources()) == address(source), "the hook does not name the source");
+        require(
+            source.owner() == safe && source.wait() == WAIT && address(source.sequencer()) == address(n.sequencer), "the source"
+        );
+        _checkSafe(safe, 2);
+        (IAggregator f0,,, uint64 at0) = source.feeds(Currency.wrap(n.coin0));
+        (IAggregator f1,,, uint64 at1) = source.feeds(Currency.wrap(n.coin1));
+        require(address(f0) == address(n.feed0) && address(f1) == address(n.feed1), "the coins' feeds");
+        require(at0 == block.timestamp + WAIT && at1 == block.timestamp + WAIT, "the coins' wait");
+        require(stats.hook() == address(hook), "the stats helper");
+    }
+
+    // ================================================================ stage 2: the pool
+
+    /// @notice Every switch on, as on Robinhood Chain, with this pool's own numbers: a 0.05% base, a price age that outlasts the
+    ///         USDC / USD feeds' one-day heartbeat, and range limits that are multiples of spacing 10.
+    function poolSettings(address curator, address source, uint16 shareBps) public pure returns (Store.Settings memory s) {
+        s.curator = curator;
+        s.feeCapBps = 2000; // the curator's share of fees, at most 20%
+        s.vestPeriod = 1 days; // the hook's minimum
+        s.maxAge = MAX_AGE;
+        s.source = source;
+        s.widthMin = 600;
+        s.widthMax = 6000;
+        s.offsetMax = 120; // at least the spacing, and 2 x offsetMax under widthMin
+        s.capacity = 1e30;
+        s.feeBase = FEE_BASE; // 0.05% when the pool's price sits on Chainlink's
+        s.feeCap = 10_000; // never above 1%
+        s.gapSlope = 10; // + 0.001% per tick the swap leaves between the pool's price and Chainlink's
+        s.moveSlope = 20; // + 0.002% per tick Chainlink moved in the block
+        s.flow = 1; // the gap term is paid only by swaps that move the price AWAY from Chainlink's
+        s.receipts = 1; // any payee, through any router
+        s.standing = 1; // signed standing exits
+        s.shareBps = shareBps;
+        // no registry: nothing can make the pool close-only; no window, router, plug-in or gate
+    }
+
+    /// @notice The split, from the environment the wrapper fills from a private file (never from this repository).
+    function lists() public view returns (Store.Lists memory l, uint16 shareBps) {
+        address[] memory to = vm.envAddress("SPLIT_TO", ",");
+        uint256[] memory raw = vm.envUint("SPLIT_BPS", ",");
+        require(to.length != 0 && to.length <= 8 && to.length == raw.length, "SPLIT_TO and SPLIT_BPS");
+        uint16[] memory bps = new uint16[](raw.length);
+        uint256 sum;
+        for (uint256 i; i < raw.length; ++i) {
+            require(raw[i] != 0 && raw[i] <= 10_000, "a share of 1 to 10,000 basis points");
+            bps[i] = uint16(raw[i]);
+            sum += raw[i];
+        }
+        require(sum == 10_000, "the split must sum to 10,000 basis points");
+        uint256 share = vm.envUint("SHARE_BPS");
+        require(share != 0 && share <= 3000, "SHARE_BPS: 1 to 3,000");
+        l = Store.Lists(to, bps, to, bps);
+        shareBps = uint16(share);
+    }
+
+    /// @notice The seed: SEED0 and SEED1, the most it may take of coin0 and coin1 in raw units (ETH in wei; USDC and EURC 6
+    ///         decimals). The hook sends back what the range does not use (native ETH by a call).
+    function pool() external returns (PoolId id) {
+        Net memory n = net();
+        _checkChain(n);
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
+        require(address(hook.poolManager()) == address(n.manager), "HOOK is not this chain's hook");
+        address source = address(hook.sources());
+        PoolKey memory k = key(address(hook));
+        (uint160 sqrtP,) = ChainlinkSource(source).price(k.currency0, k.currency1);
+        require(sqrtP != 0, "no price: the coins' wait has not passed, a feed is stale, or the sequencer is down");
+        (Store.Lists memory l, uint16 shareBps) = lists();
+        uint256 max0 = vm.envUint("SEED0");
+        uint256 max1 = vm.envUint("SEED1");
+        vm.startBroadcast();
+        id = hook.openWith(k, poolSettings(msg.sender, source, shareBps), WIDTH, l);
+        if (n.coin0 != address(0)) IERC20(n.coin0).approve(address(hook), max0);
+        IERC20(n.coin1).approve(address(hook), max1);
+        uint256 shares = _seed(hook, k, n.coin0 == address(0), max0, max1);
+        vm.stopBroadcast();
+        require(hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id))) == shares - LOCKED_SHARES, "shares readback");
+        _checkPool(hook, id, source, shareBps, l);
+        console2.log("SHARES", shares);
+        console2.log("POOL_ID");
+        console2.logBytes32(PoolId.unwrap(id));
+    }
+
+    /// The shares the two most-amounts buy at the pool's price over its range, less 1% for the hook's rounding up.
+    function _seed(Mandate hook, PoolKey memory k, bool native, uint256 max0, uint256 max1) internal returns (uint256 shares) {
+        Store.Book memory b = hook.bookOf(k.toId());
+        (uint160 sqrtP,,,) = StateLibrary.getSlot0(IPoolManager(address(hook.poolManager())), k.toId());
+        uint128 liq = LiquidityAmounts.getLiquidityForAmounts(
+            sqrtP, TickMath.getSqrtPriceAtTick(b.lower), TickMath.getSqrtPriceAtTick(b.upper), max0, max1
+        );
+        shares = uint256(liq) * 99 / 100;
+        require(shares > LOCKED_SHARES * 100, "the seed is too small for the range");
+        hook.join{value: native ? max0 : 0}(k, shares, max0, max1, msg.sender, block.timestamp + 1 hours);
+    }
+
+    function _checkPool(Mandate hook, PoolId id, address source, uint16 shareBps, Store.Lists memory l) internal view {
+        Store.Settings memory got = hook.settingsOf(id);
+        require(
+            got.source == source && got.curator == msg.sender && got.feeBase == FEE_BASE && got.feeCap == 10_000
+                && got.flow == 1 && got.receipts == 1 && got.standing == 1 && got.shareBps == shareBps
+                && got.maxAge == MAX_AGE && got.registry == address(0),
+            "settings readback"
+        );
+        require(hook.splitOf(id).to.length == l.splitTo.length && hook.shareOf(id).to.length == l.shareTo.length, "lists");
+        Store.Book memory b = hook.bookOf(id);
+        require(b.upper - b.lower == WIDTH, "range readback");
+    }
+
+    // ================================================================ fork only: the pool trades
+
+    /// @notice ON A FORK ONLY, after pool(): a small swap each way through the pool. Never run against the live chain
+    ///         (script/mainnet.sh calls it only on its local fork, and it deploys a test router).
+    function swaps() external {
+        Net memory n = net();
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
+        PoolKey memory k = key(address(hook));
+        vm.startBroadcast();
+        PoolSwapTest router = new PoolSwapTest(n.manager);
+        if (n.coin0 != address(0)) IERC20(n.coin0).approve(address(router), type(uint256).max);
+        IERC20(n.coin1).approve(address(router), type(uint256).max);
+        // ETH pools: 0.001 ETH for USDC, then 2 USDC for ETH; Arc: 2 USDC for EURC, then 2 EURC for USDC
+        uint256 in0 = n.coin0 == address(0) ? 0.001 ether : 2e6;
+        _swap(router, k, true, in0, n.coin0 == address(0) ? in0 : 0);
+        _swap(router, k, false, 2e6, 0);
+        vm.stopBroadcast();
+        console2.log("SWAPS 2");
+    }
+
+    function _swap(PoolSwapTest router, PoolKey memory k, bool zeroForOne, uint256 amountIn, uint256 value) internal {
+        router.swap{value: value}(
+            k,
+            SwapParams({
+                zeroForOne: zeroForOne,
+                amountSpecified: -int256(amountIn),
+                sqrtPriceLimitX96: zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
+            }),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
+    }
+}

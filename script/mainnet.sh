@@ -1,0 +1,486 @@
+#!/usr/bin/env bash
+# Mandate on Ethereum, Base, Unichain and Arc, the main networks: the Safe, the price source it owns, the hook, the stats helper,
+# then the chain's pool. script/MainnetKit.s.sol holds what is sent; this file decides when (plan 08 part Q).
+#
+#   bash script/mainnet.sh <chain> check        sends nothing: committed tree, chain, the deployer's nonce now, stage 1 on a local
+#                                               fork of the live chain, the live node's gas for it; writes what the rehearsal put
+#                                               where into deployments/<id>.rehearsal.json (commit it before the live stage)
+#   bash script/mainnet.sh <chain> check pool   sends nothing: stage 1 (or the live kit, once sent), a day passed, stage 2 with the
+#                                               real split file, and a swap each way through the new pool, all on a local fork
+#   bash script/mainnet.sh <chain> live kit     SENDS stage 1 (12 transactions): six linked libraries, the Safe, the source, the
+#                                               hook mined for 0x28C8, the stats helper, then through the Safe the pool's two coins
+#                                               with their Chainlink feeds; verifies every contract on Sourcify
+#   (wait a day: a coin the source lists counts a day after it is added)
+#   bash script/mainnet.sh <chain> live pool    SENDS stage 2 (3 transactions with ETH, 4 on Arc): the pool opened, its coins
+#                                               approved, its seed
+#   bash script/mainnet.sh <chain> read         sends nothing: reads the deployment back from the chain
+#   bash script/mainnet.sh <chain> sourcify     sends nothing: asks Sourcify whether every contract is verified
+# <chain> is ethereum, base, unichain or arc.
+#
+# The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
+#   SPLIT_FILE (default ~/.config/estate/mandate-split-<id>.json), shaped like script/mandate-split.example.json.
+# The seed is the most the pool's seed may take, in raw units: SEED0 of coin0 (ETH in wei; USDC on Arc, 6 decimals) and SEED1 of
+# coin1 (USDC, or EURC on Arc, 6 decimals). The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73).
+# The live kit refuses unless the deployer's nonce, latest AND pending, is the one deployments/<id>.rehearsal.json was rehearsed at
+# (every address follows from it), and the run itself stops before sending if the source, the hook or the stats helper would land
+# anywhere else. Each live stage needs a terminal, the typed word SEND, then the keystore password.
+# If a live stage stops part way, do not run it again: paste the output.
+set -euo pipefail
+self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+cd "$(dirname "$self")/.."
+
+CHAIN="${1:-}"
+shift || true
+case "$CHAIN" in
+  ethereum) ID=1;    DEFAULT_RPC=https://ethereum-rpc.publicnode.com; COIN=ETH;  OP=0
+            MANAGER=0x000000000004444c5dc75cB358380D2e3dE08A90; C0=0x0000000000000000000000000000000000000000; C1=0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
+            REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
+  base)     ID=8453; DEFAULT_RPC=https://mainnet.base.org; COIN=ETH; OP=1
+            MANAGER=0x498581fF718922c3f8e6A244956aF099B2652b2b; C0=0x0000000000000000000000000000000000000000; C1=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+            REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
+  unichain) ID=130;  DEFAULT_RPC=https://mainnet.unichain.org; COIN=ETH; OP=1
+            MANAGER=0x1F98400000000000000000000000000000000004; C0=0x0000000000000000000000000000000000000000; C1=0x078D782b760474a361dDA0AF3839290b0EF57AD6
+            REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
+  arc)      ID=5042; DEFAULT_RPC=https://rpc.mainnet.arc.io; COIN=USDC; OP=0
+            MANAGER=0x8366a39CC670B4001A1121B8F6A443A643e40951; C0=0x3600000000000000000000000000000000000000; C1=0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1
+            REHEARSAL_SEEDS="SEED0=50000000 SEED1=50000000";;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc check | check pool | live kit | live pool | read | sourcify" >&2; exit 2;;
+esac
+
+RPC="${RPC_URL:-$DEFAULT_RPC}"
+ACCOUNT="${ACCOUNT:-default}"
+DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
+SPLIT_FILE="${SPLIT_FILE:-$HOME/.config/estate/mandate-split-$ID.json}"
+SCRIPT=script/MainnetKit.s.sol:MainnetKit
+PIN=deployments/$ID.rehearsal.json         # what the rehearsal put where (public: addresses, nonces, gas)
+STATE=deployments/$ID.mandate.json         # what the live stages sent (public: addresses, pool id, hashes)
+KIT_RECORD=broadcast/MainnetKit.s.sol/$ID/kit-latest.json
+POOL_RECORD=broadcast/MainnetKit.s.sol/$ID/pool-latest.json  # holds the split's addresses: never committed
+LOCAL_DIR=broadcast/local/MainnetKit.s.sol/$ID
+
+stop() { echo "STOP: $*" >&2; exit 1; }
+lower() { tr '[:upper:]' '[:lower:]'; }
+same() { [ "$(echo "$1" | lower)" = "$(echo "$2" | lower)" ]; }
+add() { python3 -c "import sys;print(sum(int(x) for x in sys.argv[1:]))" "$@"; }  # token amounts pass bash's 64 bits
+jget() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$1" "$2"; }
+
+# forge builds the files on disk, not the commit: a send from a half-edited tree deploys code no commit holds
+clean() {
+  local dirty
+  dirty="$(git status --porcelain -- src script/MainnetKit.s.sol script/utils/SafeOwner.sol script/mainnet.sh foundry.toml foundry.lock lib remappings.txt "$@")"
+  [ -z "$dirty" ] || stop "uncommitted changes in what gets deployed:
+$dirty"
+  echo "ok   src, the deploy script and foundry.toml are committed ($(git rev-parse --short HEAD))"
+}
+
+on_chain() {
+  [ "$(cast chain-id --rpc-url "$1")" = "$ID" ] || stop "the RPC is not $CHAIN ($ID)"
+}
+
+nonce_now() {
+  local latest pending
+  latest="$(cast nonce "$DEPLOYER" --rpc-url "$RPC")"
+  pending="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
+  [ "$latest" = "$pending" ] || stop "deployer nonce is latest $latest / pending $pending: wait for the pending send"
+  echo "$latest"
+}
+
+# the deployer's gas coin against the most stage 1 may cost: the fork's gas at twice the live gas price, plus the L1 data fee's
+# allowance on Base and Unichain (refused below it on the live chain, so a send never stops half way for gas)
+ceiling() {
+  local gas="$1" wei price need
+  wei="$(cast balance "$DEPLOYER" --rpc-url "$RPC")"
+  price="$(cast gas-price --rpc-url "$RPC")"
+  need="$(python3 -c "print($gas * $price * 2 + ($OP * 300000000000000))")"
+  echo "ok   deployer holds $(cast from-wei "$wei") $COIN on $CHAIN; stage 1 may cost up to $(cast from-wei "$need") $COIN ($gas gas at twice $(cast from-wei "$price" gwei) gwei$([ "$OP" = 1 ] && echo ', plus 0.0003 ETH for the L1 data fee'))"
+  [ "$(python3 -c "print(int($wei >= $need))")" = 1 ] || {
+    [ "${2:-}" = live ] && stop "the deployer holds under $(cast from-wei "$need") $COIN on $CHAIN: send $COIN to $DEPLOYER on $CHAIN first"
+    echo "NOTE the deployer holds under that on $CHAIN: the live stage refuses until $COIN is sent to it there (the fork gives itself gas)"
+  }
+}
+
+confirm() {
+  [ -t 0 ] || stop "a live stage needs a terminal"
+  printf 'Type SEND to send %s from %s on %s (%s, the MAIN network): ' "$1" "$DEPLOYER" "$CHAIN" "$ID"
+  read -r word
+  [ "$word" = SEND ] || stop "not sent"
+}
+
+# the split from the private file, checked, as the three variables the script reads (or five stand-ins for a rehearsal)
+split_env() {
+  python3 - "$SPLIT_FILE" "${1:-live}" <<'PY2'
+import json, os, re, sys
+path, mode = sys.argv[1:3]
+if not os.path.exists(path):
+    if mode == "live":
+        sys.exit(f"STOP: no split file at {path} (see script/mandate-split.example.json)")
+    print("export SPLIT_TO=" + ",".join(f"0x50000000000000000000000000000000000000{i:02x}" for i in range(1, 6)))
+    print("export SPLIT_BPS=2000,2000,2000,2000,2000 SHARE_BPS=1000")
+    print("echo 'note the rehearsal uses five STAND-IN wallets: the live stage refuses without the split file' >&2")
+    sys.exit(0)
+d = json.load(open(path))
+w = d.get("wallets") or []
+share = d.get("shareBps")
+bad = []
+if not 1 <= len(w) <= 8: bad.append(f"{len(w)} wallets (1 to 8)")
+seen = set()
+for i, x in enumerate(w, 1):
+    a, b = str(x.get("to", "")), x.get("bps")
+    if not re.fullmatch(r"0x[0-9a-fA-F]{40}", a) or int(a, 16) == 0: bad.append(f"wallet {i}: {a!r} is not an address")
+    elif a.lower() in seen: bad.append(f"wallet {i} repeats {a}")
+    seen.add(a.lower())
+    if not isinstance(b, int) or b <= 0: bad.append(f"wallet {i}: bps {b!r}")
+if sum(x.get("bps", 0) for x in w if isinstance(x.get("bps"), int)) != 10000: bad.append("the bps do not sum to 10,000")
+if not isinstance(share, int) or not 1 <= share <= 3000: bad.append(f"shareBps {share!r} (1 to 3,000)")
+if bad: sys.exit("STOP: split file " + path + ": " + "; ".join(bad))
+print("export SPLIT_TO=" + ",".join(x["to"] for x in w))
+print("export SPLIT_BPS=" + ",".join(str(x["bps"]) for x in w) + f" SHARE_BPS={share}")
+print(f"echo 'ok   split: {len(w)} wallets from {path}, {share} bps of the swap fees to the same wallets' >&2")
+PY2
+}
+
+# the seed: set by the owner for the live stage (refused if missing), the rehearsal's own otherwise
+seeds() {
+  if [ -z "${SEED0:-}" ] || [ -z "${SEED1:-}" ]; then
+    [ "${1:-}" = live ] && stop "set the seed first: SEED0 (coin0 raw units) and SEED1 (coin1 raw units)"
+    export $REHEARSAL_SEEDS
+    echo "note the rehearsal seeds the pool with its own amounts ($REHEARSAL_SEEDS)"
+  fi
+  export SEED0 SEED1
+}
+
+# the deployer's coins against the seed (refused below them on the live chain)
+holdings() {
+  local rpc="$1" have
+  if same "$C0" 0x0000000000000000000000000000000000000000; then
+    have="$(cast balance "$DEPLOYER" --rpc-url "$rpc")"
+  else
+    have="$(cast call "$C0" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$rpc" | cut -d' ' -f1)"
+  fi
+  [ "$(python3 -c "print(int($have >= $SEED0))")" = 1 ] || stop "the deployer holds $have of coin0, the seed needs $SEED0"
+  have="$(cast call "$C1" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$rpc" | cut -d' ' -f1)"
+  [ "$(python3 -c "print(int($have >= $SEED1))")" = 1 ] || stop "the deployer holds $have of coin1, the seed needs $SEED1"
+  echo "ok   deployer holds the seed: at least $SEED0 of coin0 and $SEED1 of coin1"
+}
+
+# a local fork of the live chain at its head; a rehearsal never writes into the live records
+fork_up() {
+  local port=8551
+  anvil --fork-url "$RPC" --port "$port" --auto-impersonate --silent & apid=$!
+  trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local/MainnetKit.s.sol .forge/cache/local' EXIT
+  for _ in $(seq 1 60); do cast chain-id --rpc-url "http://127.0.0.1:$port" >/dev/null 2>&1 && break; sleep 0.5; done
+  local_rpc="http://127.0.0.1:$port"
+  case "$(cast rpc web3_clientVersion --rpc-url "$local_rpc")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
+  on_chain "$local_rpc"
+  export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=.forge/cache/local
+  # the fork gives the deployer gas (on the fork only: the live stage refuses without the deployer's own)
+  cast rpc anvil_setBalance "$DEPLOYER" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
+  echo "note the fork gives the deployer 10 $COIN of gas (fork only)"
+}
+
+# stage 1 on the fork, from the deployer's nonce now; prints what landed where
+kit_on_fork() {
+  local start out=.forge/mn-kit.out
+  start="$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")"
+  forge script "$SCRIPT" --sig 'kit()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
+    > "$out" 2>&1 || { cat "$out"; stop "stage 1 failed on the fork"; }
+  grep -E "^ *(CHAIN|SAFE|SOURCE|HOOK|STATS) " "$out"
+  fork_safe="$(awk '$1=="SAFE"{print $2}' "$out")"; fork_source="$(awk '$1=="SOURCE"{print $2}' "$out")"
+  fork_hook="$(awk '$1=="HOOK"{print $2}' "$out")"; fork_stats="$(awk '$1=="STATS"{print $2}' "$out")"
+  rm -f "$out"
+  fork_start="$start"; fork_end="$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")"
+  kit_txs="$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['transactions']))" "$LOCAL_DIR/kit-latest.json")"
+  [ "$((fork_end - fork_start))" = "$kit_txs" ] || stop "the deployer's nonce moved $((fork_end - fork_start)) on the fork, the record holds $kit_txs transactions"
+  echo "ok   stage 1 on the fork: $kit_txs transactions from nonce $fork_start (12 when no library is on the chain yet)"
+}
+
+# The gas each stage-1 transaction may use, against the limit actually sent (read from the node by hash: forge's record shows the
+# wrong limit for the Safe's calls). The need is the LIVE node's estimate for a transaction that needs nothing earlier ones leave (the
+# libraries, the Safe), and the fork's own gas used for the rest. Stops if need x 1.2 > the limit sent. Prints the stage's total.
+node_gas() {
+  python3 - "$LOCAL_DIR/$1-latest.json" "$RPC" "$local_rpc" "$DEPLOYER" <<'PY2'
+import json, subprocess, sys
+path, rpc, fork, sender = sys.argv[1:5]
+def rpc_call(url, method, params):
+    p = subprocess.run(["cast", "rpc", method, *params, "--rpc-url", url], capture_output=True, text=True)
+    return json.loads(p.stdout) if p.returncode == 0 else None
+bad, total = 0, 0
+txs = json.load(open(path))["transactions"]
+first_source = next(i for i, t in enumerate(txs) if t.get("contractName") == "ChainlinkSource")
+for i, t in enumerate(txs):
+    tx = rpc_call(fork, "eth_getTransactionByHash", [t["hash"]])
+    rc = rpc_call(fork, "eth_getTransactionReceipt", [t["hash"]])
+    if not tx or not rc or rc.get("status") != "0x1":
+        print(f"STOP the fork has no good receipt for transaction {i}"); bad = 1; continue
+    limit, used = int(tx["gas"], 16), int(rc["gasUsed"], 16)
+    total += used
+    what = t.get("function") or t.get("contractName") or t["transactionType"]
+    need, src = used, "fork used"
+    if i < first_source:  # the libraries and the Safe: nothing they need is made earlier in the stage, so the live node prices them
+        where = ["--create", t["transaction"]["input"]] if t["transaction"].get("to") is None else [t["transaction"]["to"], t["transaction"]["input"]]
+        p = subprocess.run(["cast", "estimate", "--from", sender, "--rpc-url", rpc, *where], capture_output=True, text=True)
+        if p.returncode != 0:
+            print(f"STOP the live node refused {what} (transaction {i}): {p.stderr.strip()[:160]}"); bad = 1; continue
+        need, src = max(int(p.stdout.strip()), used), "live node"
+    fits = need * 12 // 10 <= limit
+    bad |= not fits
+    print(f"{'ok  ' if fits else 'STOP'} tx {i:>2} {what[:34]:34} needs {need:>9,} ({src}), limit sent {limit:>9,}")
+print(f"ok   stage total {total:,} gas")
+print(f"GAS_TOTAL {total}")
+sys.exit(bad)
+PY2
+}
+
+# the gas each transaction of a fork stage used, read from the fork's receipts (what a live stage pays at the chain's gas price)
+used_gas() {
+  python3 - "$LOCAL_DIR/$1-latest.json" "$local_rpc" <<'PY2'
+import json, subprocess, sys
+path, fork = sys.argv[1:3]
+total = 0
+for t in json.load(open(path))["transactions"]:
+    p = subprocess.run(["cast", "rpc", "eth_getTransactionReceipt", t["hash"], "--rpc-url", fork], capture_output=True, text=True)
+    used = int(json.loads(p.stdout)["gasUsed"], 16)
+    total += used
+    print(f"ok   {(t.get('function') or t.get('contractName') or '')[:40]:40} used {used:>9,} gas")
+print(f"ok   stage total {total:,} gas")
+print(f"GAS_TOTAL {total}")
+PY2
+}
+
+# the rehearsal's addresses, nonces and gas, for the live stage to hold itself to
+write_pin() {
+  python3 - "$PIN" "$ID" "$CHAIN" "$(git rev-parse HEAD)" "$(cast block-number --rpc-url "$RPC")" "$DEPLOYER" \
+    "$fork_start" "$fork_end" "$fork_safe" "$fork_source" "$fork_hook" "$fork_stats" "$1" <<'PY2'
+import json, sys
+path, cid, name, commit, block, deployer, n0, n1, safe, source, hook, stats, gas = sys.argv[1:]
+json.dump({"chainId": int(cid), "chain": name, "rehearsedAtCommit": commit, "rehearsedAtBlock": int(block), "deployer": deployer,
+           "nonceKit": int(n0), "nonceKitEnd": int(n1), "safe": safe, "source": source, "hook": hook, "stats": stats,
+           "kitGas": int(gas)}, open(path, "w"), indent=2)
+open(path, "a").write("\n")
+print("wrote", path)
+PY2
+}
+
+# stage 1's public record into deployments/<id>.mandate.json
+write_kit() {
+  python3 - "$KIT_RECORD" "$STATE" "$PIN" <<'PY2'
+import json, sys
+rec_path, state_path, pin_path = sys.argv[1:4]
+rec, pin = json.load(open(rec_path)), json.load(open(pin_path))
+r = rec["returns"]
+got = {k: r[k]["value"] for k in ("safe", "source", "hook", "stats")}
+for k, g in got.items():
+    if g.lower() != pin[k].lower():
+        sys.exit(f"STOP: stage 1's record names the {k} {g}, the rehearsal put it at {pin[k]}; nothing written")
+state = {"chainId": pin["chainId"], "chain": pin["chain"], "deployer": rec["transactions"][0]["transaction"]["from"],
+         "commit": rec.get("commit"), **got, "libraries": rec.get("libraries", []),
+         "kitTransactions": [{"hash": t["hash"], "contract": t.get("contractName"), "address": t.get("contractAddress"),
+                              "function": t.get("function")} for t in rec["transactions"]]}
+json.dump(state, open(state_path, "w"), indent=2)
+open(state_path, "a").write("\n")
+print("wrote", state_path)
+PY2
+}
+
+# the pool's id into deployments/<id>.mandate.json (never the split's addresses: those are on chain only)
+write_pool() {
+  python3 - "$POOL_RECORD" "$STATE" "$C0" "$C1" <<'PY2'
+import json, sys
+rec_path, state_path, c0, c1 = sys.argv[1:5]
+rec = json.load(open(rec_path))
+state = json.load(open(state_path))
+state["pool"] = {"poolId": rec["returns"]["id"]["value"], "currency0": c0, "currency1": c1, "fee": "0x800000", "tickSpacing": 10,
+                 "transactions": [t["hash"] for t in rec["transactions"]]}
+json.dump(state, open(state_path, "w"), indent=2)
+open(state_path, "a").write("\n")
+print("wrote", state_path)
+PY2
+}
+
+# a day later on the fork, and every feed with a fresh answer: the USDC / USD feeds print once a day, so a day ahead most real feeds
+# are past the pool's maxAge; the rehearsal puts script/utils/FreshFeed.sol's code at each such feed's address holding that feed's own
+# last answer (FORK ONLY, said aloud)
+fresh_feeds() {
+  cast rpc evm_increaseTime 86460 --rpc-url "$local_rpc" >/dev/null
+  cast rpc evm_mine --rpc-url "$local_rpc" >/dev/null
+  local code feed answer dec round updated now source desc
+  code="$(forge inspect script/utils/FreshFeed.sol:FreshFeed deployedBytecode)"
+  now="$(cast block latest --field timestamp --rpc-url "$local_rpc")"
+  source="$(cast call "$1" 'sources()(address)' --rpc-url "$local_rpc")"
+  for coin in "$C0" "$C1"; do
+    feed="$(cast call "$source" 'feeds(address)(address,uint8,uint8,uint64)' "$coin" --rpc-url "$local_rpc" | head -1)"
+    read -r round answer _ updated _ <<< "$(cast call "$feed" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url "$local_rpc" | awk '{print $1}' | tr '\n' ' ')"
+    if [ $((now - updated)) -le 3600 ]; then echo "ok   feed $feed printed $((now - updated)) s ago on the fork: kept"; continue; fi
+    dec="$(cast call "$feed" 'decimals()(uint8)' --rpc-url "$local_rpc")"
+    desc="$(cast call "$feed" 'description()(string)' --rpc-url "$local_rpc" | tr -d '"')"
+    cast rpc anvil_setCode "$feed" "$code" --rpc-url "$local_rpc" >/dev/null
+    cast rpc anvil_setStorageAt "$feed" 0x3 "$(python3 -c "import sys;b=sys.argv[1].encode();assert len(b)<32;print('0x'+(b.ljust(31,b'\\0')+bytes([2*len(b)])).hex())" "$desc")" --rpc-url "$local_rpc" >/dev/null
+    cast rpc anvil_setStorageAt "$feed" 0x0 "$(cast to-uint256 "$answer")" --rpc-url "$local_rpc" >/dev/null
+    cast rpc anvil_setStorageAt "$feed" 0x1 "$(cast to-uint256 "$dec")" --rpc-url "$local_rpc" >/dev/null
+    cast rpc anvil_setStorageAt "$feed" 0x2 "$(cast to-uint256 "$round")" --rpc-url "$local_rpc" >/dev/null
+    echo "NOTE feed $feed ($desc) last printed $((now - updated)) s before the fork's clock (a day ahead): the FORK ONLY answers its last real answer $answer now"
+  done
+}
+
+# the deployer's seed on the fork: ETH by the fork's own balance, the coins from the PoolManager's balance (FORK ONLY: the live stage
+# needs the owner's own coins)
+fund_on_fork() {
+  cast rpc anvil_setBalance "$MANAGER" 0xDE0B6B3A7640000 --rpc-url "$local_rpc" >/dev/null
+  if ! same "$C0" 0x0000000000000000000000000000000000000000; then
+    cast send "$C0" 'transfer(address,uint256)' "$DEPLOYER" "$(add "$SEED0" 10000000)" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
+      || stop "the fork could not move coin0 from the PoolManager"
+  fi
+  cast send "$C1" 'transfer(address,uint256)' "$DEPLOYER" "$(add "$SEED1" 10000000)" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
+    || stop "the fork could not move coin1 from the PoolManager"
+  echo "note the fork moves the seed, and a little for the swaps, from the PoolManager to the deployer (fork only)"
+}
+
+pool_on_fork() {
+  local out=.forge/mn-pool.out
+  HOOK="$1" forge script "$SCRIPT" --sig 'pool()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
+    > "$out" 2>&1 || { cat "$out"; stop "stage 2 failed on the fork"; }
+  grep -A1 -E "POOL_ID|SHARES" "$out"
+  used_gas pool > "$out.gas"
+  grep -v '^GAS_TOTAL' "$out.gas"
+  pool_gas="$(awk '$1=="GAS_TOTAL"{print $2}' "$out.gas")"; rm -f "$out.gas"
+  [ ! -f "$PIN" ] || python3 - "$PIN" "$pool_gas" <<'PY2'
+import json, sys
+path, gas = sys.argv[1], int(sys.argv[2])
+pin = json.load(open(path))
+pin["poolGas"] = gas
+json.dump(pin, open(path, "w"), indent=2)
+open(path, "a").write("\n")
+print(f"ok   wrote poolGas {gas:,} into {path}")
+PY2
+  HOOK="$1" forge script "$SCRIPT" --sig 'swaps()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
+    > "$out" 2>&1 || { cat "$out"; stop "a swap through the new pool failed on the fork"; }
+  grep -q "SWAPS 2" "$out" || stop "the swaps did not both run"
+  rm -f "$out"
+  echo "ok   stage 2 on the fork: the pool open with every switch on and seeded, and a swap each way through it"
+}
+
+read_back() {
+  local rpc="$1" safe="$2" source="$3" hook="$4" stats="$5"
+  [ "$(cast codesize "$hook" --rpc-url "$rpc")" -gt 0 ] || stop "no code at the hook"
+  [ "$(python3 -c "print(hex(int('$hook',16) & 0x3fff))")" = 0x28c8 ] || stop "the hook's address bits are not 0x28C8"
+  same "$(cast call "$hook" 'poolManager()(address)' --rpc-url "$rpc")" "$MANAGER" || stop "the hook's PoolManager"
+  same "$(cast call "$hook" 'sources()(address)' --rpc-url "$rpc")" "$source" || stop "the hook's price source"
+  same "$(cast call "$source" 'owner()(address)' --rpc-url "$rpc")" "$safe" || stop "the source's owner is not the Safe"
+  same "$(cast call "$stats" 'hook()(address)' --rpc-url "$rpc")" "$hook" || stop "the stats helper's hook"
+  echo "ok   the hook (bits 0x28C8, $CHAIN's PoolManager) names the source; the Safe owns the source; the stats helper names the hook"
+  echo "ok   the Safe $safe: owners $(cast call "$safe" 'getOwners()(address[])' --rpc-url "$rpc"), threshold $(cast call "$safe" 'getThreshold()(uint256)' --rpc-url "$rpc")"
+  echo "ok   the source waits $(cast call "$source" 'wait()(uint256)' --rpc-url "$rpc" | cut -d' ' -f1) s; sequencer feed $(cast call "$source" 'sequencer()(address)' --rpc-url "$rpc")"
+  for coin in "$C0" "$C1"; do
+    echo "ok   source coin $coin: $(cast call "$source" 'feeds(address)(address,uint8,uint8,uint64)' "$coin" --rpc-url "$rpc" | tr '\n' ' ')"
+  done
+  if [ -f "$STATE" ] && python3 -c "import json,sys;sys.exit(0 if 'pool' in json.load(open('$STATE')) else 1)"; then
+    pid="$(python3 -c "import json;print(json.load(open('$STATE'))['pool']['poolId'])")"
+    echo "ok   pool $pid: deployer shares $(cast call "$hook" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$(cast to-dec "$pid")" --rpc-url "$rpc")"
+  fi
+}
+
+sourcify() {
+  local a status bad=0
+  for a in $(jget "$STATE" source) $(jget "$STATE" hook) $(jget "$STATE" stats) $(python3 -c "import json;[print(l.split(':')[-1]) for l in json.load(open('$STATE')).get('libraries',[])]"); do
+    status="$(curl -sS --max-time 15 "https://sourcify.dev/server/v2/contract/$ID/$a" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('match') or d.get('error') or d.get('message') or 'unknown')" 2>/dev/null || echo unreachable)"
+    case "$status" in exact_match|match) echo "ok   Sourcify $a: $status";; *) echo "MISS Sourcify $a: $status"; bad=1;; esac
+  done
+  return $bad
+}
+
+case "${1:-}" in
+  check)
+    clean
+    forge build >/dev/null
+    on_chain "$RPC"
+    case "${2:-kit}" in
+      kit)
+        n="$(nonce_now)"
+        echo "ok   chain $ID ($CHAIN), deployer $DEPLOYER nonce $n (latest and pending)"
+        mark=".forge/analyze-ok-$(git rev-parse HEAD)"
+        if [ -f "$mark" ]; then
+          echo "ok   the analysis gate passed at this commit already"
+        else
+          bash script/analyze.sh > .forge/mn-analyze.out 2>&1 || { tail -40 .forge/mn-analyze.out; stop "the analysis gate is not clean"; }
+          rm -f .forge/mn-analyze.out; touch "$mark"
+          echo "ok   the analysis gate is clean"
+        fi
+        fork_up
+        kit_on_fork
+        node_gas kit > .forge/mn-gas.out || { cat .forge/mn-gas.out; stop "a stage-1 transaction's limit is too tight"; }
+        grep -v '^GAS_TOTAL' .forge/mn-gas.out
+        gas="$(awk '$1=="GAS_TOTAL"{print $2}' .forge/mn-gas.out)"; rm -f .forge/mn-gas.out
+        [ -n "$gas" ] || stop "no gas total from the fork"
+        ceiling "$gas" check
+        read_back "$local_rpc" "$fork_safe" "$fork_source" "$fork_hook" "$fork_stats"
+        write_pin "$gas"
+        echo "check done: stage 1 passes on a fork of $CHAIN from nonce $n. Commit $PIN; the live kit sends $kit_txs transactions from nonce $n"
+        ;;
+      pool)
+        [ "$CHAIN" = arc ] && stop "a local copy of Arc refuses every token transfer (measured 2026-10-12): Arc's pool is rehearsed on Arc's test network (plan 08 part Q, G-MN3)"
+        envs="$(split_env check)" || exit 1; eval "$envs"
+        seeds check
+        fork_up
+        if [ -f "$STATE" ]; then
+          hook="$(jget "$STATE" hook)"
+          echo "ok   the live kit is on chain: the fork starts from it"
+        else
+          echo "note stage 1 is not on chain yet: the fork runs it first"
+          kit_on_fork
+          hook="$fork_hook"
+        fi
+        fresh_feeds "$hook"
+        fund_on_fork
+        holdings "$local_rpc"
+        pool_on_fork "$hook"
+        echo "check pool done: stage 2 and a swap each way through the pool pass on a fork of $CHAIN"
+        ;;
+      *) stop "check | check pool";;
+    esac
+    ;;
+  live)
+    [ -f "$PIN" ] || stop "no $PIN: run bash script/mainnet.sh $CHAIN check, then commit it"
+    case "${2:-}" in
+      kit)
+        clean "$PIN"
+        on_chain "$RPC"
+        [ ! -f "$STATE" ] || stop "$STATE exists: stage 1 was sent already"
+        n="$(nonce_now)"
+        [ "$n" = "$(jget "$PIN" nonceKit)" ] || stop "deployer nonce is $n, the rehearsal ran at $(jget "$PIN" nonceKit): run check again (every address moves)"
+        echo "ok   chain $ID ($CHAIN), deployer nonce $n, as rehearsed"
+        ceiling "$(jget "$PIN" kitGas)" live
+        confirm "stage 1 (libraries, the Safe, the source, the hook mined for 0x28C8, the stats helper, the source's two coins)"
+        EXPECT_SOURCE="$(jget "$PIN" source)" EXPECT_HOOK="$(jget "$PIN" hook)" EXPECT_STATS="$(jget "$PIN" stats)" \
+          forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow \
+          --verify --verifier sourcify --chain "$ID" -vv
+        write_kit
+        bash "$self" "$CHAIN" read
+        sourcify || echo "NOTE a contract is not on Sourcify yet: run bash script/mainnet.sh $CHAIN sourcify again in a minute"
+        echo "stage 1 sent. After a day: bash script/mainnet.sh $CHAIN check pool, then live pool"
+        ;;
+      pool)
+        clean "$STATE"
+        on_chain "$RPC"
+        [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
+        envs="$(split_env live)" || exit 1; eval "$envs"   # a refusal must stop here, not pass as an empty eval
+        seeds live
+        holdings "$RPC"
+        confirm "stage 2 (the pool with every switch on, its approvals and its seed)"
+        HOOK="$(jget "$STATE" hook)" forge script "$SCRIPT" --sig 'pool()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" \
+          --broadcast --slow --chain "$ID" -vv
+        write_pool
+        bash "$self" "$CHAIN" read
+        ;;
+      *) stop "live kit | live pool";;
+    esac
+    ;;
+  read)
+    [ -f "$STATE" ] || stop "no $STATE yet"
+    read_back "$RPC" "$(jget "$STATE" safe)" "$(jget "$STATE" source)" "$(jget "$STATE" hook)" "$(jget "$STATE" stats)"
+    ;;
+  sourcify)
+    [ -f "$STATE" ] || stop "no $STATE yet"
+    sourcify
+    ;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc check | check pool | live kit | live pool | read | sourcify" >&2; exit 2;;
+esac

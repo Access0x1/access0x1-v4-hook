@@ -48,7 +48,7 @@ FEEDS="0x379EC4f7C378F34a1B47E4F3cbeBCbAC3E8E9F15 0x4A1166a659A55625345e9515b32a
 # (nonce 6), the hook a call to the CREATE2 deployer (nonce 7) at an address mined for 0x28C8 that names the gate, the door a plain
 # create at nonce 8, the gate at nonce 9 (the address the hook names), the stats helper at 10, then five calls through the Safe
 # (11-15). A send from any other nonce or tree lands elsewhere: the read and the pools stage stop.
-EXPECT_SAFE=0x9441C3279Ae14559218FA56CF0065075E0c5a940
+EXPECT_SAFE=0x303dD8247D4F33E57564714e410cEdF66af65c12
 EXPECT_HOOK=0xcAAE3A0d8528626FB5DAE0281C90ba23678bE8c8
 EXPECT_DOOR=0x4e099b81a9A46A99378Ac70cAd195Bf8E25F0c82
 EXPECT_GATE=0x1001dc04da8706D53b24389c3348Ca512A5bA6b7
