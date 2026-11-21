@@ -23,13 +23,20 @@ interface IFeedProxy {
     function aggregator() external view returns (address);
 }
 
+interface IBeacon {
+    function implementation() external view returns (address);
+}
+
 /// StockGate, the hook and the door against the REAL Robinhood Chain (4663): its PoolManager, its NVDA, TSLA and USDG
 /// tokens, their Chainlink feeds and the hookless TSLA/USDG pool. It runs only when ROBINHOOD_RPC is set (`forge test`
 /// stays keyless and offline otherwise) and sends nothing: the contracts are deployed on the fork, the tokens a person
 /// holds are moved to them from the PoolManager's own balance on the fork.
 ///   ROBINHOOD_RPC=https://rpc.mainnet.chain.robinhood.com forge test --match-path test/fork/RobinhoodChain.fork.t.sol -vv
-/// The feeds are 24/5: run it while the US market is open, or the price is older than the pool's maxAge and the
-/// refusals below are what you see instead.
+/// The feeds are 24/5. While the US market is closed the stocks' last print is older than their print limit and the
+/// gate gives no price (that is the guard working). So that the suite still runs then, setUp sets the fork's clock back
+/// to one minute after the newest of the three feeds' last prints and says so ("REPLAY"): every test then prices off
+/// the last print, as it would have a minute after it. The pools are as they are at the forked block, so on a replay
+/// a pool that kept trading after the close can be further from the feed than the checks allow.
 contract RobinhoodChainForkTest is Test {
     using PoolIdLibrary for PoolKey;
 
@@ -54,6 +61,13 @@ contract RobinhoodChainForkTest is Test {
     PoolKey mkey; // the Mandate USDG/NVDA pool, priced by StockGate
     PoolKey route; // the hookless TSLA/USDG pool
     bool onFork;
+    uint256 forkBlock; // Robinhood Chain's own block number the fork was made at
+    bool replay; // the market is closed: the clock was set back to just after the last print
+    PoolKey tkey; // a Mandate TSLA/USDG pool, priced by StockGate
+    address dave = makeAddr("dave");
+    address erin = makeAddr("erin");
+    PoolSwapTest swapper;
+    bytes32 constant BEACON_SLOT = 0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50;
     address curator = makeAddr("curator");
     address alice = makeAddr("alice");
     address carol = makeAddr("carol");
@@ -61,10 +75,30 @@ contract RobinhoodChainForkTest is Test {
     function setUp() public {
         string memory rpc = vm.envOr("ROBINHOOD_RPC", string(""));
         if (bytes(rpc).length == 0) return; // offline: every test below returns at once
-        vm.createSelectFork(rpc);
+        // Pinned to the head as it is now, so the block every figure below was measured at is known. (On this chain the
+        // EVM's block.number is the L1 block, not the chain's own.)
+        bytes memory head = vm.rpc(rpc, "eth_blockNumber", "[]");
+        for (uint256 i; i < head.length; ++i) {
+            forkBlock = (forkBlock << 8) | uint8(head[i]);
+        }
+        vm.createSelectFork(rpc, forkBlock);
         onFork = true;
         require(block.chainid == 4663, "not Robinhood Chain");
         require(address(MANAGER).code.length != 0, "no PoolManager here");
+        console.log("forked at Robinhood Chain block", forkBlock);
+        {
+            (,,, uint256 tAt,) = IChainlinkFeed(TSLA_USD).latestRoundData();
+            (,,, uint256 nAt,) = IChainlinkFeed(NVDA_USD).latestRoundData();
+            (,,, uint256 uAt,) = IChainlinkFeed(USDG_USD).latestRoundData();
+            uint256 oldest = tAt < nAt ? tAt : nAt;
+            if (block.timestamp - oldest > PRINT / 2) {
+                uint256 newest = tAt > nAt ? tAt : nAt;
+                if (uAt > newest) newest = uAt;
+                console.log("REPLAY: the stock feeds are quiet; clock set back from", block.timestamp, "to", newest + 60);
+                vm.warp(newest + 60);
+                replay = true;
+            }
+        }
 
         // The circle (plan 02 section 13): the hook is built naming its sources list, which is StockGate; StockGate is
         // built naming the door, which is built naming the hook. The deployer's next CREATE addresses break it: the hook
@@ -98,6 +132,43 @@ contract RobinhoodChainForkTest is Test {
         hook.join(mkey, 1e16, 20_000e6, 100e18, alice, block.timestamp);
         vm.stopPrank();
         _give(TSLA, carol, 5e18);
+        swapper = new PoolSwapTest(MANAGER);
+    }
+
+    /// A Mandate TSLA/USDG pool (TSLA is currency0), priced by StockGate, seeded by alice with `shares`.
+    function _openTsla(uint256 shares) internal {
+        tkey = PoolKey(Currency.wrap(TSLA), Currency.wrap(USDG), 3000, 60, IHooks(address(hook)));
+        vm.prank(curator);
+        hook.open(tkey, _settings(), 1200);
+        _give(TSLA, alice, 400e18);
+        _give(USDG, alice, 200_000e6);
+        vm.startPrank(alice);
+        IERC20(TSLA).approve(address(hook), type(uint256).max);
+        hook.join(tkey, shares, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        vm.stopPrank();
+    }
+
+    function _slot0(PoolKey memory k) internal view returns (uint160 p) {
+        (p,,,) = StateLibrary.getSlot0(MANAGER, k.toId());
+    }
+
+    function _usd(address feed) internal view returns (uint256) {
+        (, int256 answer,,,) = IChainlinkFeed(feed).latestRoundData();
+        return uint256(answer);
+    }
+
+    function _swapIn(address who, PoolKey memory k, bool zeroForOne, uint256 amountIn) internal {
+        vm.prank(who);
+        swapper.swap(
+            k,
+            SwapParams({
+                zeroForOne: zeroForOne,
+                amountSpecified: -int256(amountIn),
+                sqrtPriceLimitX96: zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
+            }),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
     }
 
     function _settings() internal view returns (Store.Settings memory) {
@@ -263,7 +334,6 @@ contract RobinhoodChainForkTest is Test {
         if (!onFork) return;
         // move the live pool's price far down by a large TSLA sale, made on the fork from the PoolManager's balance
         (uint160 sqrtBefore,,,) = StateLibrary.getSlot0(MANAGER, PoolId.wrap(TSLA_USDG_POOL));
-        PoolSwapTest swapper = new PoolSwapTest(MANAGER);
         address dumper = makeAddr("dumper");
         _give(TSLA, dumper, 250e18);
         vm.startPrank(dumper);
@@ -282,5 +352,257 @@ contract RobinhoodChainForkTest is Test {
         vm.expectRevert(StockGate.BelowFeed.selector);
         gate.enter(mkey, true, Currency.wrap(TSLA), 1e18, 1, block.timestamp);
         vm.stopPrank();
+    }
+
+    /// Finding 5e: the two reads the price guard makes are pinned. NVDA and TSLA sit behind the beacon and the
+    /// implementation recorded here, and each read answers one word inside the gas the gate gives it. If the issuer
+    /// upgrades the code or renames a read, this fails, instead of the gate silently counting a failed read as clear.
+    function test_fork_theStockReadsArePinned_theBeaconItsCodeAndBothReads() public view {
+        if (!onFork) return;
+        address[2] memory stocks = [NVDA, TSLA];
+        for (uint256 i; i < 2; ++i) {
+            address beacon = address(uint160(uint256(vm.load(stocks[i], BEACON_SLOT))));
+            assertEq(beacon, STOCK_BEACON, "the stock token names another beacon");
+            bytes4[2] memory reads = [bytes4(keccak256("oraclePaused()")), bytes4(keccak256("effectiveAt()"))];
+            for (uint256 j; j < 2; ++j) {
+                (bool ok, bytes memory out) = stocks[i].staticcall{gas: gate.TOKEN_READ_GAS()}(abi.encodeWithSelector(reads[j]));
+                assertTrue(ok, "a stock read no longer answers");
+                assertEq(out.length, 32, "a stock read no longer answers one word");
+            }
+            // the reads the lens shows a holder
+            bytes4[3] memory shown =
+                [bytes4(keccak256("uiMultiplier()")), bytes4(keccak256("newUIMultiplier()")), bytes4(keccak256("paused()"))];
+            for (uint256 j; j < 3; ++j) {
+                (bool ok, bytes memory out) = stocks[i].staticcall(abi.encodeWithSelector(shown[j]));
+                assertTrue(ok && out.length == 32, "a read the lens shows no longer answers");
+            }
+        }
+        assertEq(IBeacon(STOCK_BEACON).implementation(), STOCK_IMPL, "the stock tokens' code was upgraded: read it again");
+    }
+
+    /// Finding 5b on the real feed: one second past TSLA's print limit the gate has no price for it, while the pool
+    /// here would still allow that print for two days.
+    function test_fork_pastTheRealFeedsPrintLimit_thereIsNoPrice() public {
+        if (!onFork) return;
+        (,,, uint256 tAt,) = IChainlinkFeed(TSLA_USD).latestRoundData();
+        (uint160 p,) = gate.price(Currency.wrap(TSLA), Currency.wrap(USDG));
+        assertGt(p, 0, "no price inside the limit");
+        vm.warp(tAt + PRINT + 1);
+        (p,) = gate.price(Currency.wrap(TSLA), Currency.wrap(USDG));
+        assertEq(p, 0, "a print past its limit priced");
+        assertLt(block.timestamp - tAt, _settings().maxAge);
+    }
+
+    /// Build 6a: a holder parks 20 real TSLA in a Mandate TSLA/USDG pool. Four buyers' swaps are filled from it at
+    /// Chainlink's price: the Mandate pool's own price does not move, the live hookless TSLA/USDG pool is not touched,
+    /// and the holder is paid exactly the dollars the buyers sent, which is the Chainlink value of the TSLA sold (never
+    /// less, and more only by rounding). Each buyer gets less than Chainlink's value: half the pool's fee stays with the
+    /// pool's providers.
+    function test_fork_aHolderParksTSLA_andBuyersFillItAtChainlinksPrice_noPoolMoves() public {
+        if (!onFork) return;
+        _openTsla(5e16);
+        _give(TSLA, dave, 20e18);
+        vm.startPrank(dave);
+        IERC20(TSLA).approve(address(hook), 20e18);
+        uint256 number = hook.park(tkey, true, 20e18);
+        vm.stopPrank();
+        assertEq(IERC20(TSLA).balanceOf(dave), 0);
+
+        uint160 mandateBefore = _slot0(tkey);
+        uint160 liveBefore = _slot0(route);
+        uint256 idle0Before = hook.bookOf(tkey.toId()).idle0;
+        _give(USDG, erin, 4_000e6);
+        vm.prank(erin);
+        IERC20(USDG).approve(address(swapper), type(uint256).max);
+        for (uint256 i; i < 4; ++i) {
+            _swapIn(erin, tkey, false, 1_000e6);
+        }
+        assertEq(_slot0(tkey), mandateBefore, "the Mandate pool's price moved: the wait did not fill the swaps");
+        assertEq(_slot0(route), liveBefore, "the live hookless pool moved");
+
+        vm.prank(dave);
+        hook.takeBack(tkey, number);
+        uint256 got = IERC20(USDG).balanceOf(dave);
+        uint256 sold = 20e18 - IERC20(TSLA).balanceOf(dave);
+        assertEq(got, 4_000e6, "the holder was not paid exactly what the buyers sent");
+        // the Chainlink value of what was sold, in USDG (6 decimals): TSLA/USD over USDG/USD, both 8 decimals
+        uint256 value = sold * _usd(TSLA_USD) / _usd(USDG_USD) / 1e12;
+        console.log("TSLA sold (18 decimals):       ", sold);
+        console.log("USDG received (6 decimals):    ", got);
+        console.log("Chainlink value of the TSLA:   ", value);
+        assertGe(got, value, "the holder got less than Chainlink's value");
+        assertLe(got - value, 4, "more than the rounding of four fills");
+        // the buyer: less than Chainlink's value, by half the 0.30% fee, which is now the providers'
+        uint256 bought = IERC20(TSLA).balanceOf(erin);
+        uint256 fee = hook.bookOf(tkey.toId()).idle0 - idle0Before;
+        assertEq(bought + fee, sold, "TSLA went somewhere else");
+        assertGe(fee * 1_000_000, sold * 1_500);
+        assertLe(fee * 1_000_000, sold * 1_500 + 4_000_000);
+        console.log("TSLA to the buyers:            ", bought);
+        console.log("TSLA fee to the providers:     ", fee);
+    }
+
+    /// Build 6b: a Mandate pool of TWO stock tokens, TSLA against NVDA, with no dollar in it. It opens at the gate's
+    /// cross price (two feeds, four token reads), takes a join, swaps both ways within 1% of the Chainlink cross price
+    /// less the 0.30% fee, takes a one-token join, and pays its members out with the gate's code gone.
+    function test_fork_aPoolOfTwoStocks_opensJoinsSwapsBothWays_andExitsWithTheGateGone() public {
+        if (!onFork) return;
+        PoolKey memory pair = PoolKey(Currency.wrap(TSLA), Currency.wrap(NVDA), 3000, 60, IHooks(address(hook)));
+        vm.prank(curator);
+        hook.open(pair, _settings(), 1200);
+        (uint160 cross,) = gate.price(Currency.wrap(TSLA), Currency.wrap(NVDA));
+        // opened inside one tick of the gate's price
+        assertEq(TickMath.getTickAtSqrtPrice(_slot0(pair)), TickMath.getTickAtSqrtPrice(cross), "not opened at the gate's price");
+        _give(TSLA, alice, 100e18);
+        _give(NVDA, alice, 300e18);
+        vm.startPrank(alice);
+        IERC20(TSLA).approve(address(hook), type(uint256).max);
+        hook.join(pair, 2e21, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        vm.stopPrank();
+        uint256 pairId = uint256(PoolId.unwrap(pair.toId()));
+
+        // 1 TSLA for NVDA, then 1 NVDA for TSLA, each against the Chainlink cross
+        uint256 tslaUsd = _usd(TSLA_USD);
+        uint256 nvdaUsd = _usd(NVDA_USD);
+        _give(TSLA, erin, 1e18);
+        vm.startPrank(erin);
+        IERC20(TSLA).approve(address(swapper), type(uint256).max);
+        IERC20(NVDA).approve(address(swapper), type(uint256).max);
+        vm.stopPrank();
+        _swapIn(erin, pair, true, 1e18);
+        uint256 nvdaOut = IERC20(NVDA).balanceOf(erin);
+        uint256 fair = 1e18 * tslaUsd / nvdaUsd;
+        console.log("1 TSLA bought NVDA (18 decimals):", nvdaOut);
+        console.log("Chainlink cross for 1 TSLA:      ", fair);
+        assertGe(nvdaOut, fair * 987 / 1000);
+        assertLe(nvdaOut, fair);
+        _swapIn(erin, pair, false, 1e18);
+        uint256 tslaOut = IERC20(TSLA).balanceOf(erin);
+        fair = 1e18 * nvdaUsd / tslaUsd;
+        console.log("1 NVDA bought TSLA (18 decimals):", tslaOut);
+        console.log("Chainlink cross for 1 NVDA:      ", fair);
+        assertGe(tslaOut, fair * 987 / 1000);
+        assertLe(tslaOut, fair * 1003 / 1000); // the first swap left the pool a little cheap in TSLA
+
+        // a holder of TSLA alone joins through the door
+        vm.startPrank(carol);
+        IERC20(TSLA).approve(address(door), 1e18);
+        (uint256 shares,,) = door.joinOne(pair, true, 1e18, 1, carol, block.timestamp);
+        vm.stopPrank();
+        assertEq(hook.balanceOf(carol, pairId), shares);
+
+        vm.etch(address(gate), hex"60006000fd");
+        vm.warp(block.timestamp + 30 days);
+        vm.prank(carol);
+        (uint256 out0, uint256 out1) = hook.exit(pair, shares, 0, 0, carol, block.timestamp);
+        assertGt(out0, 0);
+        assertGt(out1, 0);
+        uint256 all = hook.balanceOf(alice, pairId);
+        vm.prank(alice);
+        hook.exit(pair, all, 0, 0, alice, block.timestamp);
+        assertEq(hook.balanceOf(alice, pairId), 0);
+    }
+
+    /// Build 6c on the real chain: 1 TSLA for USDG through the pinned live pool, inside the band of Chainlink; after a
+    /// 250 TSLA sale pushes that pool, the same swap is refused.
+    function test_fork_swapTSLAForUSDG_withinTheBand_andRefusedOnAPushedPool() public {
+        if (!onFork) return;
+        vm.startPrank(carol);
+        IERC20(TSLA).approve(address(gate), 2e18);
+        uint256 out = gate.swap(Currency.wrap(TSLA), Currency.wrap(USDG), 1e18, 0, carol, block.timestamp);
+        vm.stopPrank();
+        uint256 value = 1e18 * _usd(TSLA_USD) / _usd(USDG_USD) / 1e12;
+        console.log("1 TSLA swapped for USDG:", out);
+        console.log("Chainlink value:        ", value);
+        assertEq(IERC20(USDG).balanceOf(carol), out);
+        assertGe(out, value * 98 / 100);
+        assertLe(out, value * 101 / 100);
+        assertEq(IERC20(TSLA).balanceOf(address(gate)) + IERC20(USDG).balanceOf(address(gate)), 0);
+        _give(TSLA, dave, 250e18);
+        vm.prank(dave);
+        IERC20(TSLA).approve(address(swapper), type(uint256).max);
+        _swapIn(dave, route, true, 250e18);
+        vm.prank(carol);
+        vm.expectRevert(StockGate.BelowFeed.selector);
+        gate.swap(Currency.wrap(TSLA), Currency.wrap(USDG), 1e18, 0, carol, block.timestamp);
+    }
+
+    // ---- item 7: the one-call ceilings, measured (not arithmetic) ----
+
+    function _trySwap(uint256 amount) external returns (uint256) {
+        require(msg.sender == address(this));
+        _give(TSLA, erin, amount);
+        // one prank per call: a prank left open by an attempt that reverts would break the next attempt
+        vm.prank(erin);
+        IERC20(TSLA).approve(address(gate), amount);
+        vm.prank(erin);
+        return gate.swap(Currency.wrap(TSLA), Currency.wrap(USDG), amount, 0, erin, block.timestamp);
+    }
+
+    function _tryJoinOne(uint256 amount) external returns (uint256) {
+        require(msg.sender == address(this));
+        _give(TSLA, erin, amount);
+        vm.prank(erin);
+        IERC20(TSLA).approve(address(door), amount);
+        vm.prank(erin);
+        (uint256 shares,,) = door.joinOne(tkey, true, amount, 1, erin, block.timestamp);
+        return shares;
+    }
+
+    /// The largest amount (to 1e15, a thousandth of a TSLA) for which `attempt` does not revert, between 0 and `high`.
+    function _ceiling(function(uint256) external returns (uint256) attempt, uint256 high) internal returns (uint256 low) {
+        while (high - low > 1e15) {
+            uint256 mid = (low + high) / 2;
+            uint256 snap = vm.snapshotState();
+            bool ok;
+            try attempt(mid) returns (uint256) {
+                ok = true;
+            } catch {}
+            vm.revertToState(snap);
+            if (ok) low = mid;
+            else high = mid;
+        }
+    }
+
+    /// The most TSLA one call can sell through the pinned live TSLA/USDG pool before what arrives falls under
+    /// Chainlink's price less the 2% band. This is the route's ceiling for ENTER (paying TSLA into another pool) and
+    /// for SWAP. Logged with the block; the live pool's depth sets it, so it moves with that pool.
+    function test_fork_measured_theCeilingOfOneCallThroughTheLiveTSLAPool() public {
+        if (!onFork) return;
+        uint256 top = this._ceilingOfSwap();
+        console.log("ceiling of one swap or entry with TSLA through the live pool (18 decimals):", top);
+        console.log("at Robinhood Chain block", forkBlock);
+        assertGt(top, 1e18, "the live pool takes less than 1 TSLA inside the band");
+        assertLt(top, 1_000e18, "the live pool takes 1,000 TSLA inside the band: the finding no longer holds");
+    }
+
+    function _ceilingOfSwap() external returns (uint256) {
+        return _ceiling(this._trySwap, 2_000e18);
+    }
+
+    function _ceilingOfJoinOne() external returns (uint256) {
+        return _ceiling(this._tryJoinOne, 400e18);
+    }
+
+    /// The most TSLA one `joinOne` can pay into a Mandate TSLA/USDG pool (width 1,200 ticks, offsetMax 120) before
+    /// the door's own swap leaves the pool further than offsetMax from Chainlink and the hook refuses the join. Given
+    /// as an amount and against what the pool held, so it carries to a pool of another size.
+    function test_fork_measured_theCeilingOfAOneTokenJoin_againstThePoolsSize() public {
+        if (!onFork) return;
+        _openTsla(5e16);
+        uint256 tslaHeld = 400e18 - IERC20(TSLA).balanceOf(alice);
+        uint256 usdgHeld = 200_000e6 - IERC20(USDG).balanceOf(alice);
+        uint256 poolValue = tslaHeld * _usd(TSLA_USD) / 1e20 + usdgHeld * _usd(USDG_USD) / 1e8; // USD, 6 decimals
+        uint256 top = this._ceilingOfJoinOne();
+        uint256 topValue = top * _usd(TSLA_USD) / 1e20;
+        console.log("the pool holds TSLA (18 decimals):", tslaHeld);
+        console.log("the pool holds USDG (6 decimals): ", usdgHeld);
+        console.log("the pool's value, USD 6 decimals: ", poolValue);
+        console.log("ceiling of one joinOne, TSLA:     ", top);
+        console.log("its value, USD 6 decimals:        ", topValue);
+        console.log("as parts per 10,000 of the pool:  ", topValue * 10_000 / poolValue);
+        console.log("at Robinhood Chain block", forkBlock);
+        assertGt(top, 0);
+        assertLt(topValue, poolValue, "a one-token join larger than the whole pool passed");
     }
 }
