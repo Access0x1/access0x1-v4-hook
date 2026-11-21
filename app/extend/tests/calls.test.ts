@@ -65,6 +65,28 @@ describe("what the table refuses", () => {
     expect(assertOurCall(DEPLOYED, buildSteer(DEPLOYED, key, { lower: -60, upper: 60, sender: "0x0000000000000000000000000000000000000000", deadline: 9n, signature: "0x1234" }, null)).name).toBe("steer");
   });
 
+  it("a JOIN into an ETH pool carries exactly its ETH maximum, and nothing else carries value", () => {
+    const ethKey = { ...key, currency0: "0x0000000000000000000000000000000000000000" as const };
+    const join = buildJoin(DEPLOYED, ethKey, { shares: 2000n, max0: 5n, max1: 6n, to: ME, deadline: 9n }, null);
+    expect(join.value).toBe(5n);
+    expect(assertOurCall(DEPLOYED, join).name).toBe("join");
+    for (const wrong of [0n, 4n, 6n]) expect(() => assertOurCall(DEPLOYED, { ...join, value: wrong })).toThrow(/exactly its ETH maximum/);
+    // the same join into a pool of two tokens carries none
+    const tokens = buildJoin(DEPLOYED, key, { shares: 2000n, max0: 5n, max1: 6n, to: ME, deadline: 9n }, null);
+    expect(tokens.value).toBe(0n);
+    expect(() => assertOurCall(DEPLOYED, { ...tokens, value: 5n })).toThrow(/no native value/);
+    // an exit or a steer of an ETH pool carries none either
+    const ethExit = buildExit(DEPLOYED, ethKey, { shares: 1n, min0: 0n, min1: 0n, to: ME, deadline: 1n }, null);
+    expect(ethExit.value).toBe(0n);
+    expect(() => assertOurCall(DEPLOYED, { ...ethExit, value: 1n })).toThrow(/no native value/);
+    // ETH is never approved, and an approval never carries value
+    expect(() => buildApprove(DEPLOYED, ethKey.currency0, 5n, null)).toThrow(/needs no approval/);
+    const usdc = buildApprove(DEPLOYED, ethKey.currency1, 6n, null);
+    expect(assertOurCall(DEPLOYED, usdc, { key: ethKey, exactApproval: 6n }).name).toBe("approve");
+    expect(() => assertOurCall(DEPLOYED, { ...usdc, value: 1n }, { key: ethKey, exactApproval: 6n })).toThrow(/no native value/);
+    expect(() => assertOurCall(DEPLOYED, { ...usdc, to: ethKey.currency0 }, { key: ethKey, exactApproval: 6n })).toThrow(/needs no approval/);
+  });
+
   it("nothing can be built or sent while the hook is not deployed", () => {
     expect(() => buildExit(NOT_DEPLOYED, key, { shares: 1n, min0: 0n, min1: 0n, to: ME, deadline: 1n }, null)).toThrow(/not deployed/);
     expect(() => assertOurCall(NOT_DEPLOYED, exit)).toThrow(/not deployed/);

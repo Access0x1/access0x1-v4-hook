@@ -55,10 +55,11 @@ export async function connectTo(provider: Eip1193, rec: MandateRecord): Promise<
   return getAddress(accounts[0]);
 }
 
-/** Sends one of our calls. It is checked against extend/calls.json and the network first; anything else never reaches the wallet. */
+/** Sends one of our calls. It is checked against extend/calls.json and the network first; anything else never reaches the wallet. The value
+ *  is the one the check passed: 0, or a JOIN's ETH maximum. */
 export async function sendOurCall(provider: Eip1193, rec: MandateRecord, from: Address, call: Built, ctx: Context = {}): Promise<Hex> {
   assertOurCall(rec, call, ctx);
   const current = await chainOf(provider);
   if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${rec.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
-  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: "0x0" }] })) as Hex;
+  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: toHex(call.value) }] })) as Hex;
 }
