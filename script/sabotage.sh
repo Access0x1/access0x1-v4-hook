@@ -914,5 +914,53 @@ mutate quote-at-a-higher-fee $SW \
   $'        (fee, feeOverride, protocolFee) = _fee(manager, key, params.zeroForOne);\n' \
   $'        (fee, feeOverride, protocolFee) = _fee(manager, key, params.zeroForOne);\n        if (sender.code.length < 7500 && feeOverride != 0) feeOverride += 100;\n' "$QT"
 
+# ---- Part R (2026-11-21): the human check and the pot ----------------------------------------------------------
+# A rebate is the pool's lowest fee x a rate of at most a tenth, held to the day's cap and to the pot; only a verified
+# human is paid; nothing about the rebate can stop a swap; the Safe sets terms and names the check once, and never
+# takes a coin out.
+HR=src/helpers/HumanRebate.sol
+HC=src/helpers/HumanCheck.sol
+HRT=test/HumanRebate.t.sol
+HCT=test/HumanCheck.t.sol
+mutate rebate-ceiling-the-whole-fee $HR \
+  'uint256 public constant MAX_RATE_BPS = 1_000;' 'uint256 public constant MAX_RATE_BPS = 10_000;' "$HRT"
+mutate rebate-skips-the-human-check $HR \
+  'if (amount == 0 || !isHuman(caller)) return 0;' 'if (amount == 0) return 0;' "$HRT"
+mutate rebate-skips-the-day-cap $HR \
+  $'        if (amount > left) amount = left;\n' '' "$HRT"
+mutate rebate-on-the-cap-not-the-base $HR \
+  'if (s.feeCap != 0) return s.feeBase;' 'if (s.feeCap != 0) return s.feeCap;' "$HRT"
+mutate rebate-refused-keeps-the-day $HR \
+  $'        _used[caller][id] = before;\n' '' "$HRT"
+mutate rebate-refused-keeps-the-pot $HR \
+  $'        if (zeroForOne) p.amount0 += uint128(amount);\n        else p.amount1 += uint128(amount);\n' '' "$HRT"
+mutate rebate-check-says-two $HR \
+  '        return ok && word == 1;' '        return ok && word != 0;' "$HRT"
+mutate rebate-check-takes-all-gas $HR \
+  'ok := staticcall(gasCap, h, add(input, 0x20), mload(input), 0, 0)' 'ok := staticcall(gas(), h, add(input, 0x20), mload(input), 0, 0)' "$HRT"
+mutate rebate-human-named-twice $HR \
+  $'        if (address(human) != address(0)) revert HumanAlreadySet();\n' '' "$HRT"
+mutate rebate-terms-by-anyone $HR \
+  'uint112 cap1) external onlySafe {' 'uint112 cap1) external {' "$HRT"
+mutate rebate-cashout-by-anyone $HR \
+  $'        onlySafe\n        once\n' $'        once\n' "$HRT"
+mutate rebate-retire-by-anyone $HR \
+  'function retire(PoolKey calldata key) external onlySafe once' 'function retire(PoolKey calldata key) external once' "$HRT"
+mutate rebate-collect-counts-one-more $HR \
+  '        amount0 = _balance(key.currency0) - before0;' '        amount0 = _balance(key.currency0) - before0 + 1;' "$HRT"
+mutate rebate-eth-from-anyone $HR \
+  $'        if (msg.sender != address(poolManager)) revert NotManager();\n    }\n}' $'    }\n}' "$HRT"
+mutate rebate-another-hooks-pool $HR \
+  $'        if (address(key.hooks) != address(hook)) revert NotMandate();\n        if (block.timestamp > deadline) revert Expired();' \
+  $'        if (block.timestamp > deadline) revert Expired();' "$HRT"
+mutate human-book-at-the-second $HC \
+  'return ok && until > block.timestamp;' 'return ok && until >= block.timestamp;' "$HCT"
+mutate human-badge-any-answer $HC \
+  '        return ok && word == 1;' '        return ok && word != 0;' "$HCT"
+mutate human-source-takes-all-gas $HC \
+  'ok := staticcall(gasCap, source, add(input, 0x20), mload(input), 0, 0)' 'ok := staticcall(gas(), source, add(input, 0x20), mload(input), 0, 0)' "$HCT"
+mutate human-no-source-allowed $HC \
+  $'        if (addressBook_ == address(0) && badges_ == address(0)) revert NoSource();\n' '' "$HCT"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
