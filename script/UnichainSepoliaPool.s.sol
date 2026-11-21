@@ -2,12 +2,11 @@
 pragma solidity 0.8.38;
 
 import {Script, console2} from "forge-std/Script.sol";
-import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
@@ -20,16 +19,14 @@ import {StrategyRegistry} from "../src/helpers/StrategyRegistry.sol";
 import {MandateStats} from "../src/helpers/MandateStats.sol";
 
 /// The Mandate hook and its pools on Unichain Sepolia (chain 1301), so the pages at access0x1.com/hook read real pools.
-/// The price source makes an added coin wait SOURCE_WAIT seconds before it counts, so each new pair takes two stages:
-///   kit()      SENT 2026-11-20 (nonces 183-196): the price source (owned by the deployer), the hook at an address mined for
-///              0x28C8, two demo tokens tETH/tUSDC and their coins. Their pool (nonces 197-200) stays open for leaving only:
-///              nobody but the deployer holds those tokens, so it is not the public test pool.
-///   coins()    the public test pool's coins on the same source: native ETH and Circle's testnet USDC, with the real feeds
+/// The price source makes an added coin wait SOURCE_WAIT seconds before it counts, so the deployment takes two stages:
+///   kit()      the linked libraries, the price source (owned by the deployer), the hook at an address mined for 0x28C8, and the
+///              pool's two coins on the source: native ETH and Circle's testnet USDC, with the real Chainlink feeds
 ///   ethUsdc()  after the wait: the public test pool, ETH / USDC, every setting the hook has turned on, seeded
+/// The first deployment of 2026-11-20 (hook 0xAd28...68c8, a pool of two demo coins) was built before the hook's changes of that night;
+/// this script replaces it with a new address. What is on chain from it is named in uhi11 from-scratch/README.md, "What is what".
 /// Run only through script/unichain-sepolia.sh (check, live, read). Nothing in this file holds a key or an address of the split.
 contract UnichainSepoliaPool is Script {
-    using PoolIdLibrary for PoolKey;
-
     IPoolManager internal constant MANAGER = IPoolManager(0x00B036B58a818B1BC34d502D3fE730Db729e62AC); // Uniswap v4, Unichain Sepolia
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
     IAggregator internal constant ETH_USD = IAggregator(0xd9c93081210dFc33326B2af4C2c11848095E6a9a); // "ETH / USD", 8 decimals
@@ -39,9 +36,6 @@ contract UnichainSepoliaPool is Script {
     uint24 internal constant FEE = 500; // 0.05%, the hook's fee tier (decision 11-05)
     int24 internal constant SPACING = 10;
     int24 internal constant WIDTH = 400; // the opening range: 400 ticks, about 4% around the feeds' price
-    uint256 internal constant MINT_ETH = 1_000_000e18; // the deployer's test ETH
-    uint256 internal constant MINT_USDC = 1_000_000_000e6; // the deployer's test USDC
-    uint256 internal constant SHARES = 1e15; // the seed; its cost is measured by the rehearsal and printed
     uint256 internal constant LOCKED_SHARES = 1000; // the first join leaves these with the pool for ever
 
     function settings(address curator, address source) public pure returns (Store.Settings memory s) {
@@ -57,17 +51,13 @@ contract UnichainSepoliaPool is Script {
         // every other field stays 0: a fixed 0.05% fee, no receipts, no window, no router, no split, no plug-in, no gate
     }
 
-    function key(address hook, address t0, address t1) public pure returns (PoolKey memory) {
-        require(t0 < t1, "currency0 must be the lower address");
-        return PoolKey(Currency.wrap(t0), Currency.wrap(t1), FEE, SPACING, IHooks(hook));
-    }
-
-    function kit() external returns (Mandate hook, ChainlinkSource source, MockERC20 eth, MockERC20 usdc) {
+    function kit() external returns (Mandate hook, ChainlinkSource source) {
         require(block.chainid == 1301, "Unichain Sepolia only");
         require(
             address(MANAGER).code.length != 0 && CREATE2_DEPLOYER.code.length != 0,
             "PoolManager or CREATE2 deployer missing"
         );
+        require(USDC.code.length != 0 && IERC20(USDC).decimals() == 6, "USDC is not Circle's 6-decimal coin here");
         vm.startBroadcast();
         source = new ChainlinkSource(msg.sender, SOURCE_WAIT, IAggregator(address(0)));
         bytes memory args = abi.encode(MANAGER, ISources(address(source)));
@@ -75,12 +65,8 @@ contract UnichainSepoliaPool is Script {
         (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Mandate).creationCode, args));
         require(ok && expected.code.length != 0, "the hook's constructor refused the address");
         hook = Mandate(expected);
-        eth = new MockERC20("Test ETH (Mandate demo)", "tETH", 18);
-        usdc = new MockERC20("Test USDC (Mandate demo)", "tUSDC", 6);
-        eth.mint(msg.sender, MINT_ETH);
-        usdc.mint(msg.sender, MINT_USDC);
-        source.addCoin(Currency.wrap(address(eth)), ETH_USD);
-        source.addCoin(Currency.wrap(address(usdc)), USDC_USD);
+        source.addCoin(Currency.wrap(address(0)), ETH_USD);
+        source.addCoin(Currency.wrap(USDC), USDC_USD);
         vm.stopBroadcast();
 
         // read back: the address carries the permissions, the hook points at this PoolManager and this source
@@ -90,8 +76,6 @@ contract UnichainSepoliaPool is Script {
         require(source.owner() == msg.sender, "source owner");
         console2.log("SOURCE", address(source));
         console2.log("HOOK", address(hook));
-        console2.log("TETH", address(eth));
-        console2.log("TUSDC", address(usdc));
     }
 
     // ---- the public test pool: native ETH and Circle's testnet USDC, every setting on ----
@@ -145,19 +129,6 @@ contract UnichainSepoliaPool is Script {
         require(share != 0 && share <= 3000, "SHARE_BPS: 1 to 3,000");
         l = Store.Lists(to, bps, to, bps);
         shareBps = uint16(share);
-    }
-
-    function coins() external {
-        require(block.chainid == 1301, "Unichain Sepolia only");
-        Mandate hook = Mandate(vm.envAddress("HOOK"));
-        ChainlinkSource source = ChainlinkSource(address(hook.sources()));
-        require(source.owner() == msg.sender, "the deployer does not own the price source");
-        require(USDC.code.length != 0 && IERC20(USDC).decimals() == 6, "USDC is not Circle's 6-decimal coin here");
-        vm.startBroadcast();
-        source.addCoin(Currency.wrap(address(0)), ETH_USD);
-        source.addCoin(Currency.wrap(USDC), USDC_USD);
-        vm.stopBroadcast();
-        console2.log("COINS ETH and USDC added to", address(source));
     }
 
     function ethUsdc() external returns (PoolId id, StrategyRegistry registry, MandateStats stats) {

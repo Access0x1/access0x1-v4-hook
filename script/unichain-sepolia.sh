@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# The Mandate hook and its pools on Unichain Sepolia (chain 1301), for the pages at access0x1.com/hook.
+# The Mandate hook and its public test pool on Unichain Sepolia (chain 1301), for the pages at access0x1.com/hook.
 #
-# SENT on 2026-11-20: stage 1 (the kit: source, hook, demo tokens tETH/tUSDC, nonces 183-196) and stage 2 (the tETH/tUSDC pool,
-# nonces 197-200). Only the deployer holds those demo tokens, so that pool stays open for leaving only. Stage 3 is the PUBLIC test
-# pool, on the same hook: native ETH and Circle's testnet USDC, which anyone can get.
+# This deploys the hook as it is on main, at a new address. The first deployment (hook 0xAd28...68c8 and a pool of two demo coins,
+# sent 2026-11-20 at the deployer's nonces 183-200) was built before the hook's changes of that night; it stays on chain, immutable,
+# and is named in uhi11 from-scratch/README.md, "What is what". Nothing here talks to it.
 #
-#   bash script/unichain-sepolia.sh check        sends nothing: chain, nonce, balances, the split file, then stage 3 on a local fork
-#   bash script/unichain-sepolia.sh live coins   SENDS stage 3a (2 transactions): ETH and USDC added to the price source
-#   (wait 10 minutes: the price source's public wait)
-#   bash script/unichain-sepolia.sh live pool    SENDS stage 3b (5 transactions): registry, stats, the pool with every setting on,
-#                                                and the seed, and verifies the two new contracts on Uniscan
-#   bash script/unichain-sepolia.sh read         sends nothing: reads the deployment back from the chain
+#   bash script/unichain-sepolia.sh check       sends nothing: committed tree, chain, nonce, balances, the split file, the analysis gate,
+#                                               then both stages on a local fork of the live chain, every address checked
+#   bash script/unichain-sepolia.sh live kit    SENDS stage 1 (8 transactions): four linked libraries, the price source, the hook at an
+#                                               address mined for 0x28C8, native ETH and Circle's USDC added to the source; verifies
+#                                               every new contract on Uniscan in the same run
+#   (wait 10 minutes: the price source's public wait before an added coin counts)
+#   bash script/unichain-sepolia.sh live pool   SENDS stage 2 (5 transactions): registry, stats, the ETH/USDC pool with every setting on,
+#                                               and the seed; verifies the two new contracts in the same run
+#   bash script/unichain-sepolia.sh read        sends nothing: reads the deployment back from the chain
 #
-# The split (the five wallets and their basis points) is read from a PRIVATE file, never from this repository:
+# The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-1301.json), shaped like script/mandate-split.example.json.
 # The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73). Each live stage refuses unless the deployer's
 # nonce, latest AND pending, is the one the stage was rehearsed at, needs a terminal, the typed word SEND, then the keystore password.
@@ -24,9 +27,9 @@ cd "$(dirname "$self")/.."
 RPC="${RPC_URL:-https://sepolia.unichain.org}"
 ACCOUNT="${ACCOUNT:-default}"
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
-NONCE_COINS=201 # stage 3a uses 201..202 (183..196 the kit, 197..200 the tETH pool, both sent 11-20)
-NONCE_POOL=203  # stage 3b uses 203..207
-NONCE_END=208
+NONCE_KIT=201   # stage 1 uses 201..208 (183..200 went to the first deployment, 11-20)
+NONCE_POOL=209  # stage 2 uses 209..213
+NONCE_END=214
 SPLIT_FILE="${SPLIT_FILE:-$HOME/.config/estate/mandate-split-1301.json}"
 USDC=0x31d0220469e10c4E71834a79b1f276d740d3768F
 SCRIPT=script/UnichainSepoliaPool.s.sol:UnichainSepoliaPool
@@ -34,14 +37,21 @@ SCRIPT=script/UnichainSepoliaPool.s.sol:UnichainSepoliaPool
 # "inconclusive"); Etherscan v2 serves 1301 with the same key (measured 2026-11-20: getabi -> "Contract source code not verified")
 VERIFIER_URL="https://api.etherscan.io/v2/api?chainid=1301"
 STATE=deployments/1301.mandate.json
+KIT_RECORD=broadcast/UnichainSepoliaPool.s.sol/1301/kit-latest.json
 LIVE_RECORD=broadcast/UnichainSepoliaPool.s.sol/1301/ethUsdc-latest.json  # holds the split's addresses: never committed
-# What stage 1 put on chain (rehearsed from nonce 183, sent 11-20). A hook anywhere else stops the read.
-EXPECT_HOOK=0xAd281312445679356e73C34De46e36Bf77f628c8
-# What the stage 3 rehearsal predicted from nonce 201 (commit 1fe3cf7): the pool id is its key's hash, the two helpers are the deployer's
-# nonces 203 and 204. The seed took 2467379800163393 wei and 4012166 USDC units there.
-EXPECT_POOL=0xbe4a839ed0225a0286860a8c5f77809b7d712c03552210299a634bdbc5b99309
-EXPECT_REGISTRY=0x2d867DfFA066ceF5614DB92A9138bDda3bE97AFe
-EXPECT_STATS=0xDfb6c6c671CA29461d5602d852D7C12922bA4e8C
+# What the rehearsal predicted (fork of the live chain at block 68408214, the deployer's nonce 201). forge 1.8.3 puts each linked
+# library at its CREATE2 address (salt 0, the 0x4e59...956C factory) and skips one whose address already has code: Curation
+# (0x2D1d...4F27) and Opening (0xe0a7...35C8) are byte for byte the first deployment's (their address is the hash of today's code)
+# and already verified, so only Waits, Orders, Swapping and Money are sent (nonces 201-204). The source is a plain create at nonce 205;
+# the hook's address follows from the libraries' (linked into its code) and the source's (its constructor argument), mined for 0x28C8.
+# A send from any other nonce or tree lands elsewhere: the read and the pool stage stop.
+EXPECT_SOURCE=0xEb058222b2BA213696D1E03CC0B96a7849Db4970
+EXPECT_HOOK=0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8
+# the pool id is its key's hash (it names the hook); the two helpers are the deployer's nonces 209 and 210. The seed took
+# 2337767491584065 wei and 4224499 USDC units on the fork.
+EXPECT_POOL=0x82c5b15645b1fd683408d2d14b3c48ce14b05de69fefc380d6b6a1861726e4a9
+EXPECT_REGISTRY=0xbDfE238CDf0c5497Af008ba9CeC5dE8a1034f236
+EXPECT_STATS=0x3140fC44ab369853D633e39e10698Dc14AA5628F
 
 stop() { echo "STOP: $*" >&2; exit 1; }
 lower() { tr '[:upper:]' '[:lower:]'; }
@@ -115,6 +125,25 @@ print(f"echo 'ok   swap-fee share: {share} bps of the swap fees to the same wall
 PY2
 }
 
+# stage 1's public record into deployments/1301.mandate.json (replaces the first deployment's record; that one stays in git history)
+write_kit() {
+  python3 - "$KIT_RECORD" "$STATE" "$EXPECT_HOOK" <<'PY2'
+import json, sys
+rec_path, state_path, expect = sys.argv[1:4]
+rec = json.load(open(rec_path))
+r = rec["returns"]
+hook = r["hook"]["value"]
+if hook.lower() != expect.lower():
+    sys.exit(f"STOP: stage 1's record names the hook {hook}, the rehearsal predicted {expect}; nothing written")
+state = {"chainId": 1301, "deployer": rec["transactions"][0]["transaction"]["from"], "commit": rec.get("commit"),
+         "source": r["source"]["value"], "hook": hook, "libraries": rec.get("libraries", []),
+         "kitTransactions": [{"hash": t["hash"], "contract": t.get("contractName"), "address": t.get("contractAddress")}
+                             for t in rec["transactions"]]}
+json.dump(state, open(state_path, "w"), indent=2)
+print("wrote", state_path)
+PY2
+}
+
 # the public test pool's addresses into deployments/1301.mandate.json (never the split's addresses: those are on chain only)
 write_live() {
   python3 - "$LIVE_RECORD" "$STATE" <<'PY2'
@@ -131,6 +160,8 @@ print("wrote", state_path)
 PY2
 }
 
+state_hook() { python3 -c "import json;print(json.load(open('$STATE'))['hook'])"; }
+
 balances() {
   echo "ok   deployer holds $(cast balance --ether "$DEPLOYER" --rpc-url "$1") ETH and $(cast call "$USDC" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$1") USDC units (6 decimals); the seed may take 0.004 ETH and 6 USDC"
 }
@@ -138,7 +169,7 @@ balances() {
 case "${1:-}" in
   check)
     clean
-    guard "$NONCE_COINS"
+    guard "$NONCE_KIT"
     balances "$RPC"
     envs="$(split_env check)" || exit 1; eval "$envs"
     bash script/analyze.sh || stop "the analysis gate is not clean"
@@ -150,49 +181,60 @@ case "${1:-}" in
     local_rpc="http://127.0.0.1:$port"
     case "$(cast rpc web3_clientVersion --rpc-url "$local_rpc")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
     export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=.forge/cache/local   # a rehearsal never writes into the live records
-    HOOK=$EXPECT_HOOK forge script "$SCRIPT" --sig 'coins()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv | grep COINS
+    forge script "$SCRIPT" --sig 'kit()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
+      > .forge/stage1.out || { cat .forge/stage1.out; stop "stage 1 failed on the fork"; }
+    grep -E "SOURCE|HOOK" .forge/stage1.out
+    for want in "SOURCE $EXPECT_SOURCE" "HOOK $EXPECT_HOOK"; do
+      grep -qi "$want" .forge/stage1.out || stop "the fork did not give $want"
+    done
+    [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_POOL" ] || stop "the fork's nonce after stage 1 is not $NONCE_POOL"
     cast rpc evm_increaseTime 601 --rpc-url "$local_rpc" >/dev/null; cast rpc evm_mine --rpc-url "$local_rpc" >/dev/null
     HOOK=$EXPECT_HOOK forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
-      > .forge/stage3.out || { cat .forge/stage3.out; stop "stage 3b failed on the fork"; }
-    grep -A1 -E "POOL_ID|REGISTRY|STATS|PAID" .forge/stage3.out
+      > .forge/stage2.out || { cat .forge/stage2.out; stop "stage 2 failed on the fork"; }
+    grep -A1 -E "POOL_ID|REGISTRY|STATS|PAID" .forge/stage2.out
     for want in "$EXPECT_POOL" "REGISTRY $EXPECT_REGISTRY" "STATS $EXPECT_STATS"; do
-      grep -qi "$want" .forge/stage3.out || stop "the fork did not give $want"
+      grep -qi "$want" .forge/stage2.out || stop "the fork did not give $want"
     done
-    rm -f .forge/stage3.out
-    [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_END" ] || stop "the fork's nonce after stage 3 is not $NONCE_END"
+    rm -f .forge/stage1.out .forge/stage2.out
+    [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_END" ] || stop "the fork's nonce after stage 2 is not $NONCE_END"
     balances "$local_rpc"
     rm -rf broadcast/local/UnichainSepoliaPool.s.sol .forge/cache/local
-    echo "check done: stage 3 passes on a fork; the live stages send 2 then 5 transactions"
+    echo "check done: both stages pass on a fork; the live stages send 8 then 5 transactions"
     ;;
   live)
     case "${2:-}" in
-      coins)
-        clean; guard "$NONCE_COINS"
-        confirm "stage 3a (native ETH and Circle's USDC added to the price source, with the real Chainlink feeds)"
-        HOOK=$EXPECT_HOOK forge script "$SCRIPT" --sig 'coins()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast -vv
-        echo "stage 3a sent. Wait 10 minutes, then: bash script/unichain-sepolia.sh live pool"
+      kit)
+        clean; guard "$NONCE_KIT"; etherscan_key
+        confirm "stage 1 (libraries, price source, the hook mined for 0x28C8, ETH and USDC on the source)"
+        forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast \
+          --verify --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 -vv
+        write_kit
+        echo "stage 1 sent. Wait 10 minutes, then: bash script/unichain-sepolia.sh live pool"
         ;;
       pool)
         clean; guard "$NONCE_POOL"; balances "$RPC"; etherscan_key
         envs="$(split_env live)" || exit 1; eval "$envs"   # a refusal must stop here, not pass as an empty eval
         [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
-        confirm "stage 3b (registry, stats, the ETH/USDC pool with every setting on, and its seed)"
-        HOOK=$EXPECT_HOOK forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast \
+        hook="$(state_hook)"
+        [ "$(echo "$hook" | lower)" = "$(echo "$EXPECT_HOOK" | lower)" ] || stop "$STATE names the hook $hook, not the rehearsed $EXPECT_HOOK"
+        confirm "stage 2 (registry, stats, the ETH/USDC pool with every setting on, and its seed)"
+        HOOK="$hook" forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast \
           --verify --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 -vv
         write_live
         bash "$self" read
         ;;
-      *) stop "live coins | live pool";;
+      *) stop "live kit | live pool";;
     esac
     ;;
   read)
     [ -f "$STATE" ] || stop "no $STATE yet"
-    python3 -c "import json;d=json.load(open('$STATE'));[print(f'{k:8} {d[k]}') for k in ('source','hook','tETH','tUSDC','poolId') if k in d];e=d.get('ethUsdc');e and [print(f'{k:8} {e[k]}') for k in ('poolId','registry','stats')]"
-    hook="$(python3 -c "import json;print(json.load(open('$STATE'))['hook'])")"
-    [ "$(echo "$hook" | lower)" = "$(echo "$EXPECT_HOOK" | lower)" ] || echo "NOTE: the hook is not at the rehearsed address $EXPECT_HOOK"
+    python3 -c "import json;d=json.load(open('$STATE'));[print(f'{k:8} {d[k]}') for k in ('source','hook') if k in d];e=d.get('ethUsdc');e and [print(f'{k:8} {e[k]}') for k in ('poolId','registry','stats')]"
+    hook="$(state_hook)"
+    [ "$(echo "$hook" | lower)" = "$(echo "$EXPECT_HOOK" | lower)" ] || stop "$STATE names the hook $hook, not the rehearsed $EXPECT_HOOK (the first deployment's record?)"
     [ "$(cast codesize "$hook" --rpc-url "$RPC")" -gt 0 ] || stop "no code at the hook"
     [ "$(cast call "$hook" 'poolManager()(address)' --rpc-url "$RPC" | lower)" = 0x00b036b58a818b1bc34d502d3fe730db729e62ac ] || stop "hook's PoolManager"
-    echo "ok   hook has code and points at Unichain Sepolia's PoolManager"
+    [ "$(cast call "$hook" 'sources()(address)' --rpc-url "$RPC" | lower)" = "$(echo "$EXPECT_SOURCE" | lower)" ] || stop "hook's price source"
+    echo "ok   hook has code, points at Unichain Sepolia's PoolManager and the rehearsed price source"
     pid="$(python3 -c "import json;e=json.load(open('$STATE')).get('ethUsdc');print(e['poolId'] if e else '')")"
     if [ -n "$pid" ]; then
       curator="$(cast call "$hook" 'settingsOf(bytes32)((address,uint16,uint32,uint32,address,int24,int24,int24,uint128,uint24,uint24,uint24,uint24,uint8,uint8,address,uint40,uint40,address,uint8,uint16,address,address,uint8,bytes32,address))' "$pid" --rpc-url "$RPC" | cut -c2-43)"
@@ -201,5 +243,5 @@ case "${1:-}" in
       echo "ok   the ETH/USDC pool is open, curator $curator; deployer shares $(cast call "$hook" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$(cast to-dec "$pid")" --rpc-url "$RPC")"
     fi
     ;;
-  *) echo "usage: bash script/unichain-sepolia.sh check | live coins | live pool | read" >&2; exit 2;;
+  *) echo "usage: bash script/unichain-sepolia.sh check | live kit | live pool | read" >&2; exit 2;;
 esac
