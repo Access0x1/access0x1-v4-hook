@@ -13,16 +13,23 @@ const origin = (url: string): string | null => {
 };
 // Every network address the reads may use (lens.ts tries them in turn): a policy that allowed only the first would block the second.
 const rpcOrigins = [...NETWORK.rpcUrls.map(origin), origin(process.env.MANDATE_RPC_URL ?? "")].filter((o): o is string => o !== null);
-export const CONTENT_POLICY = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  `connect-src 'self' ${rpcOrigins.join(" ")}`,
-  "base-uri 'none'",
-  "form-action 'none'",
-].join("; ");
+/**
+ * The policy for one build. React's development build (next dev) uses eval() for its call stacks and Fast Refresh, so only there script-src
+ * adds 'unsafe-eval'; next build runs with NODE_ENV=production and its pages never allow eval. Any other value gets the strict policy.
+ */
+export function contentPolicy(env: string | undefined): string {
+  return [
+    "default-src 'self'",
+    env === "development" ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    `connect-src 'self' ${rpcOrigins.join(" ")}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+}
+export const CONTENT_POLICY = contentPolicy(process.env.NODE_ENV);
 
 /** The folder these pages are served from on another site ("" at the root, "/hook" on access0x1.com): read at build time (next.config.ts BASE_PATH). */
 export const BASE = process.env.BASE_PATH ?? "";

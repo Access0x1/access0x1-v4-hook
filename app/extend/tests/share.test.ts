@@ -2,7 +2,7 @@
 // a picture for Instagram, plain words, and no money moved from this page.
 
 import { describe, expect, it } from "vitest";
-import { SHARE_LINKS, CONTENT_POLICY } from "../components/site";
+import { SHARE_LINKS, CONTENT_POLICY, contentPolicy } from "../components/site";
 import { NETWORK } from "../deployment";
 import { SharePage, postOf } from "../screens/share";
 import { NOT_DEPLOYED, draw, readOurs, stripComments } from "./helpers";
@@ -38,5 +38,19 @@ describe("the share page", () => {
 describe("the content policy lets every network address through", () => {
   it("names both addresses the reads may use", () => {
     for (const u of NETWORK.rpcUrls) expect(CONTENT_POLICY).toContain(new URL(u).origin);
+  });
+});
+
+// React's development build uses eval() (call stacks, Fast Refresh); its production build never does. Without 'unsafe-eval' the development
+// server shows a red "eval() is not supported" issue on every page. The built pages (next build sets NODE_ENV=production) must stay without it.
+describe("the content policy allows eval on the development server only", () => {
+  it("never in the built pages, nor when the environment is unknown", () => {
+    for (const env of ["production", "test", undefined]) expect(contentPolicy(env)).not.toContain("unsafe-eval");
+    expect(CONTENT_POLICY).not.toContain("unsafe-eval");
+  });
+  it("on next dev, script-src adds 'unsafe-eval' and nothing else changes", () => {
+    const dev = contentPolicy("development");
+    expect(dev).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'");
+    expect(dev.replace(" 'unsafe-eval'", "")).toBe(contentPolicy("production"));
   });
 });
