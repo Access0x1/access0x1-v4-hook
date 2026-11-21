@@ -780,6 +780,10 @@
       "topic0": "0x2d55b67117a9bcd2d19c5c727208d6527730453f165940d8215ed549ff9130da"
     },
     {
+      "signature": "WaitTerms(bytes32,uint256,uint160,uint40)",
+      "topic0": "0x3cb54a0361407a786316505a0a6fa0787a2ac3e29c854047a164b4283b61d18d"
+    },
+    {
       "signature": "Waiting(bytes32,uint256,address,bool,uint256)",
       "topic0": "0x8c584bbf6e90b676c9b59562c35e5d1427a98b66818120e8481aea2510eafc87"
     }
@@ -2821,6 +2825,16 @@
             "name": "amountIn",
             "type": "uint128",
             "internalType": "uint128"
+          },
+          {
+            "name": "limit",
+            "type": "uint160",
+            "internalType": "uint160"
+          },
+          {
+            "name": "expiry",
+            "type": "uint40",
+            "internalType": "uint40"
           }
         ],
         "outputs": [
@@ -2882,6 +2896,66 @@
             "name": "liquidity",
             "type": "uint128",
             "internalType": "uint128"
+          }
+        ],
+        "outputs": [],
+        "stateMutability": "payable"
+      },
+      {
+        "type": "function",
+        "name": "placeFor",
+        "inputs": [
+          {
+            "name": "key",
+            "type": "tuple",
+            "internalType": "struct PoolKey",
+            "components": [
+              {
+                "name": "currency0",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "currency1",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "fee",
+                "type": "uint24",
+                "internalType": "uint24"
+              },
+              {
+                "name": "tickSpacing",
+                "type": "int24",
+                "internalType": "int24"
+              },
+              {
+                "name": "hooks",
+                "type": "address",
+                "internalType": "contract IHooks"
+              }
+            ]
+          },
+          {
+            "name": "tick",
+            "type": "int24",
+            "internalType": "int24"
+          },
+          {
+            "name": "zeroForOne",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "liquidity",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "owner",
+            "type": "address",
+            "internalType": "address"
           }
         ],
         "outputs": [],
@@ -3617,6 +3691,66 @@
             "name": "number",
             "type": "uint256",
             "internalType": "uint256"
+          }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
+        "name": "takeFor",
+        "inputs": [
+          {
+            "name": "key",
+            "type": "tuple",
+            "internalType": "struct PoolKey",
+            "components": [
+              {
+                "name": "currency0",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "currency1",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "fee",
+                "type": "uint24",
+                "internalType": "uint24"
+              },
+              {
+                "name": "tickSpacing",
+                "type": "int24",
+                "internalType": "int24"
+              },
+              {
+                "name": "hooks",
+                "type": "address",
+                "internalType": "contract IHooks"
+              }
+            ]
+          },
+          {
+            "name": "tick",
+            "type": "int24",
+            "internalType": "int24"
+          },
+          {
+            "name": "zeroForOne",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "epoch",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "owner",
+            "type": "address",
+            "internalType": "address"
           }
         ],
         "outputs": [],
@@ -4747,6 +4881,37 @@
       },
       {
         "type": "event",
+        "name": "WaitTerms",
+        "inputs": [
+          {
+            "name": "id",
+            "type": "bytes32",
+            "indexed": true,
+            "internalType": "PoolId"
+          },
+          {
+            "name": "number",
+            "type": "uint256",
+            "indexed": true,
+            "internalType": "uint256"
+          },
+          {
+            "name": "limit",
+            "type": "uint160",
+            "indexed": false,
+            "internalType": "uint160"
+          },
+          {
+            "name": "expiry",
+            "type": "uint40",
+            "indexed": false,
+            "internalType": "uint40"
+          }
+        ],
+        "anonymous": false
+      },
+      {
+        "type": "event",
         "name": "Waiting",
         "inputs": [
           {
@@ -5717,6 +5882,19 @@
       },
       {
         "type": "function",
+        "name": "JUMP_ROUNDS",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
         "name": "MAX_BAND_BPS",
         "inputs": [],
         "outputs": [
@@ -5743,7 +5921,46 @@
       },
       {
         "type": "function",
+        "name": "MAX_STOCK_PRINT",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
         "name": "MAX_WINDOW",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "MIN_REPLACE_WAIT",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "SWAP_MAX_AGE",
         "inputs": [],
         "outputs": [
           {
@@ -5780,6 +5997,11 @@
             "name": "feed",
             "type": "address",
             "internalType": "contract IChainlinkFeed"
+          },
+          {
+            "name": "maxPrint",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ],
         "outputs": [],
@@ -5838,6 +6060,37 @@
       },
       {
         "type": "function",
+        "name": "applyCoin",
+        "inputs": [
+          {
+            "name": "coin",
+            "type": "address",
+            "internalType": "Currency"
+          }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
+        "name": "applyRoute",
+        "inputs": [
+          {
+            "name": "tokenIn",
+            "type": "address",
+            "internalType": "Currency"
+          },
+          {
+            "name": "tokenOut",
+            "type": "address",
+            "internalType": "Currency"
+          }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
         "name": "bandBps",
         "inputs": [],
         "outputs": [
@@ -5882,8 +6135,13 @@
           },
           {
             "name": "activeAt",
-            "type": "uint64",
-            "internalType": "uint64"
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "maxPrint",
+            "type": "uint32",
+            "internalType": "uint32"
           }
         ],
         "stateMutability": "view"
@@ -6108,6 +6366,193 @@
       },
       {
         "type": "function",
+        "name": "queuedCoins",
+        "inputs": [
+          {
+            "name": "",
+            "type": "address",
+            "internalType": "Currency"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "feed",
+            "type": "address",
+            "internalType": "contract IChainlinkFeed"
+          },
+          {
+            "name": "feedDecimals",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "tokenDecimals",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "stock",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "activeAt",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "maxPrint",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "queuedRouteOf",
+        "inputs": [
+          {
+            "name": "tokenIn",
+            "type": "address",
+            "internalType": "Currency"
+          },
+          {
+            "name": "tokenOut",
+            "type": "address",
+            "internalType": "Currency"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "activeAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "hops",
+            "type": "tuple[]",
+            "internalType": "struct PoolKey[]",
+            "components": [
+              {
+                "name": "currency0",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "currency1",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "fee",
+                "type": "uint24",
+                "internalType": "uint24"
+              },
+              {
+                "name": "tickSpacing",
+                "type": "int24",
+                "internalType": "int24"
+              },
+              {
+                "name": "hooks",
+                "type": "address",
+                "internalType": "contract IHooks"
+              }
+            ]
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "replaceCoin",
+        "inputs": [
+          {
+            "name": "coin",
+            "type": "address",
+            "internalType": "Currency"
+          },
+          {
+            "name": "feed",
+            "type": "address",
+            "internalType": "contract IChainlinkFeed"
+          },
+          {
+            "name": "maxPrint",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
+        "name": "replaceRoute",
+        "inputs": [
+          {
+            "name": "tokenIn",
+            "type": "address",
+            "internalType": "Currency"
+          },
+          {
+            "name": "hops",
+            "type": "tuple[]",
+            "internalType": "struct PoolKey[]",
+            "components": [
+              {
+                "name": "currency0",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "currency1",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "fee",
+                "type": "uint24",
+                "internalType": "uint24"
+              },
+              {
+                "name": "tickSpacing",
+                "type": "int24",
+                "internalType": "int24"
+              },
+              {
+                "name": "hooks",
+                "type": "address",
+                "internalType": "contract IHooks"
+              }
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "id",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
+        "name": "replaceWait",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
         "name": "routeId",
         "inputs": [
           {
@@ -6188,6 +6633,50 @@
       },
       {
         "type": "function",
+        "name": "swap",
+        "inputs": [
+          {
+            "name": "tokenIn",
+            "type": "address",
+            "internalType": "Currency"
+          },
+          {
+            "name": "tokenOut",
+            "type": "address",
+            "internalType": "Currency"
+          },
+          {
+            "name": "amountIn",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minAmountOut",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "to",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "deadline",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "amountOut",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "payable"
+      },
+      {
+        "type": "function",
         "name": "unlockCallback",
         "inputs": [
           {
@@ -6254,10 +6743,72 @@
             "internalType": "bool"
           },
           {
+            "name": "maxPrint",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          },
+          {
             "name": "activeAt",
             "type": "uint256",
             "indexed": false,
             "internalType": "uint256"
+          }
+        ],
+        "anonymous": false
+      },
+      {
+        "type": "event",
+        "name": "CoinQueued",
+        "inputs": [
+          {
+            "name": "coin",
+            "type": "address",
+            "indexed": true,
+            "internalType": "Currency"
+          },
+          {
+            "name": "feed",
+            "type": "address",
+            "indexed": false,
+            "internalType": "address"
+          },
+          {
+            "name": "stock",
+            "type": "bool",
+            "indexed": false,
+            "internalType": "bool"
+          },
+          {
+            "name": "maxPrint",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          },
+          {
+            "name": "activeAt",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          }
+        ],
+        "anonymous": false
+      },
+      {
+        "type": "event",
+        "name": "CoinReplaced",
+        "inputs": [
+          {
+            "name": "coin",
+            "type": "address",
+            "indexed": true,
+            "internalType": "Currency"
+          },
+          {
+            "name": "feed",
+            "type": "address",
+            "indexed": false,
+            "internalType": "address"
           }
         ],
         "anonymous": false
@@ -6337,6 +6888,99 @@
         "anonymous": false
       },
       {
+        "type": "event",
+        "name": "RouteQueued",
+        "inputs": [
+          {
+            "name": "routeId",
+            "type": "bytes32",
+            "indexed": true,
+            "internalType": "bytes32"
+          },
+          {
+            "name": "tokenIn",
+            "type": "address",
+            "indexed": true,
+            "internalType": "Currency"
+          },
+          {
+            "name": "tokenOut",
+            "type": "address",
+            "indexed": true,
+            "internalType": "Currency"
+          },
+          {
+            "name": "hops",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          },
+          {
+            "name": "activeAt",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          }
+        ],
+        "anonymous": false
+      },
+      {
+        "type": "event",
+        "name": "RouteReplaced",
+        "inputs": [
+          {
+            "name": "routeId",
+            "type": "bytes32",
+            "indexed": true,
+            "internalType": "bytes32"
+          }
+        ],
+        "anonymous": false
+      },
+      {
+        "type": "event",
+        "name": "Swapped",
+        "inputs": [
+          {
+            "name": "person",
+            "type": "address",
+            "indexed": true,
+            "internalType": "address"
+          },
+          {
+            "name": "tokenIn",
+            "type": "address",
+            "indexed": true,
+            "internalType": "Currency"
+          },
+          {
+            "name": "tokenOut",
+            "type": "address",
+            "indexed": true,
+            "internalType": "Currency"
+          },
+          {
+            "name": "amountIn",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          },
+          {
+            "name": "amountOut",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          },
+          {
+            "name": "to",
+            "type": "address",
+            "indexed": false,
+            "internalType": "address"
+          }
+        ],
+        "anonymous": false
+      },
+      {
         "type": "error",
         "name": "AlreadyAdded",
         "inputs": []
@@ -6373,12 +7017,22 @@
       },
       {
         "type": "error",
+        "name": "Expired",
+        "inputs": []
+      },
+      {
+        "type": "error",
         "name": "NoPrice",
         "inputs": []
       },
       {
         "type": "error",
         "name": "NoRoute",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "NotAdded",
         "inputs": []
       },
       {
@@ -6408,12 +7062,670 @@
       },
       {
         "type": "error",
+        "name": "NothingQueued",
+        "inputs": []
+      },
+      {
+        "type": "error",
         "name": "PartFilled",
         "inputs": []
       },
       {
         "type": "error",
         "name": "RefundFailed",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "SafeERC20FailedOperation",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "address",
+            "internalType": "address"
+          }
+        ]
+      },
+      {
+        "type": "error",
+        "name": "ShortArrival",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "TooEarly",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "TooLittle",
+        "inputs": []
+      }
+    ],
+    "StockLens": [
+      {
+        "type": "constructor",
+        "inputs": [
+          {
+            "name": "gate_",
+            "type": "address",
+            "internalType": "contract StockGate"
+          }
+        ],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
+        "name": "READ_GAS",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "coin",
+        "inputs": [
+          {
+            "name": "c",
+            "type": "address",
+            "internalType": "Currency"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "v",
+            "type": "tuple",
+            "internalType": "struct StockLens.CoinView",
+            "components": [
+              {
+                "name": "listed",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "stock",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "feed",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "feedDecimals",
+                "type": "uint8",
+                "internalType": "uint8"
+              },
+              {
+                "name": "usd",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "printAge",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "maxPrint",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "oraclePaused",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "tokenPaused",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "multiplier",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "newMultiplier",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "effectiveAt",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "changePending",
+                "type": "bool",
+                "internalType": "bool"
+              }
+            ]
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "gate",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "address",
+            "internalType": "contract StockGate"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "hook",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "address",
+            "internalType": "contract Mandate"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "manager",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "address",
+            "internalType": "contract IPoolManager"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "position",
+        "inputs": [
+          {
+            "name": "key",
+            "type": "tuple",
+            "internalType": "struct PoolKey",
+            "components": [
+              {
+                "name": "currency0",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "currency1",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "fee",
+                "type": "uint24",
+                "internalType": "uint24"
+              },
+              {
+                "name": "tickSpacing",
+                "type": "int24",
+                "internalType": "int24"
+              },
+              {
+                "name": "hooks",
+                "type": "address",
+                "internalType": "contract IHooks"
+              }
+            ]
+          },
+          {
+            "name": "holder",
+            "type": "address",
+            "internalType": "address"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "p",
+            "type": "tuple",
+            "internalType": "struct StockLens.Position",
+            "components": [
+              {
+                "name": "shares",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "supply",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "amount0",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "amount1",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "underlying0",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "underlying1",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "priced",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "coin0",
+                "type": "tuple",
+                "internalType": "struct StockLens.CoinView",
+                "components": [
+                  {
+                    "name": "listed",
+                    "type": "bool",
+                    "internalType": "bool"
+                  },
+                  {
+                    "name": "stock",
+                    "type": "bool",
+                    "internalType": "bool"
+                  },
+                  {
+                    "name": "feed",
+                    "type": "address",
+                    "internalType": "address"
+                  },
+                  {
+                    "name": "feedDecimals",
+                    "type": "uint8",
+                    "internalType": "uint8"
+                  },
+                  {
+                    "name": "usd",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "printAge",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "maxPrint",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "oraclePaused",
+                    "type": "bool",
+                    "internalType": "bool"
+                  },
+                  {
+                    "name": "tokenPaused",
+                    "type": "bool",
+                    "internalType": "bool"
+                  },
+                  {
+                    "name": "multiplier",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "newMultiplier",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "effectiveAt",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "changePending",
+                    "type": "bool",
+                    "internalType": "bool"
+                  }
+                ]
+              },
+              {
+                "name": "coin1",
+                "type": "tuple",
+                "internalType": "struct StockLens.CoinView",
+                "components": [
+                  {
+                    "name": "listed",
+                    "type": "bool",
+                    "internalType": "bool"
+                  },
+                  {
+                    "name": "stock",
+                    "type": "bool",
+                    "internalType": "bool"
+                  },
+                  {
+                    "name": "feed",
+                    "type": "address",
+                    "internalType": "address"
+                  },
+                  {
+                    "name": "feedDecimals",
+                    "type": "uint8",
+                    "internalType": "uint8"
+                  },
+                  {
+                    "name": "usd",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "printAge",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "maxPrint",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "oraclePaused",
+                    "type": "bool",
+                    "internalType": "bool"
+                  },
+                  {
+                    "name": "tokenPaused",
+                    "type": "bool",
+                    "internalType": "bool"
+                  },
+                  {
+                    "name": "multiplier",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "newMultiplier",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "effectiveAt",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "changePending",
+                    "type": "bool",
+                    "internalType": "bool"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "stateMutability": "view"
+      }
+    ],
+    "StockShelf": [
+      {
+        "type": "constructor",
+        "inputs": [
+          {
+            "name": "hook_",
+            "type": "address",
+            "internalType": "contract Mandate"
+          }
+        ],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
+        "name": "MAX_RUNGS",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "hook",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "address",
+            "internalType": "contract Mandate"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "shelve",
+        "inputs": [
+          {
+            "name": "key",
+            "type": "tuple",
+            "internalType": "struct PoolKey",
+            "components": [
+              {
+                "name": "currency0",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "currency1",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "fee",
+                "type": "uint24",
+                "internalType": "uint24"
+              },
+              {
+                "name": "tickSpacing",
+                "type": "int24",
+                "internalType": "int24"
+              },
+              {
+                "name": "hooks",
+                "type": "address",
+                "internalType": "contract IHooks"
+              }
+            ]
+          },
+          {
+            "name": "zeroForOne",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "firstTick",
+            "type": "int24",
+            "internalType": "int24"
+          },
+          {
+            "name": "rungs",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "amountPerRung",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "deadline",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "spent",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
+        "name": "takeAll",
+        "inputs": [
+          {
+            "name": "key",
+            "type": "tuple",
+            "internalType": "struct PoolKey",
+            "components": [
+              {
+                "name": "currency0",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "currency1",
+                "type": "address",
+                "internalType": "Currency"
+              },
+              {
+                "name": "fee",
+                "type": "uint24",
+                "internalType": "uint24"
+              },
+              {
+                "name": "tickSpacing",
+                "type": "int24",
+                "internalType": "int24"
+              },
+              {
+                "name": "hooks",
+                "type": "address",
+                "internalType": "contract IHooks"
+              }
+            ]
+          },
+          {
+            "name": "zeroForOne",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "ticks",
+            "type": "int24[]",
+            "internalType": "int24[]"
+          },
+          {
+            "name": "epochs",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "owner",
+            "type": "address",
+            "internalType": "address"
+          }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "event",
+        "name": "Shelved",
+        "inputs": [
+          {
+            "name": "person",
+            "type": "address",
+            "indexed": true,
+            "internalType": "address"
+          },
+          {
+            "name": "id",
+            "type": "bytes32",
+            "indexed": true,
+            "internalType": "PoolId"
+          },
+          {
+            "name": "zeroForOne",
+            "type": "bool",
+            "indexed": false,
+            "internalType": "bool"
+          },
+          {
+            "name": "firstTick",
+            "type": "int24",
+            "indexed": false,
+            "internalType": "int24"
+          },
+          {
+            "name": "rungs",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          },
+          {
+            "name": "amountPerRung",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          },
+          {
+            "name": "spent",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          }
+        ],
+        "anonymous": false
+      },
+      {
+        "type": "error",
+        "name": "BadList",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "BadShelf",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "Expired",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "NotForNative",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "NotMandatePool",
         "inputs": []
       },
       {
