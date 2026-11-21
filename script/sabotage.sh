@@ -599,5 +599,57 @@ mutate swap-runs-inside-an-action src/Mandate.sol \
 mutate pack-wait-owner-and-side-swapped src/libraries/Waits.sol \
   "Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0)" "Store.Wait(c.owner, !c.zeroForOne, id, uint128(c.amount), 0)" "test/Mandate.waits.t.sol"
 
+# ---- StockGate 11-20 (Robinhood Chain, task 233): the stock price kind and ENTER ----
+G=src/helpers/StockGate.sol
+GP="test/StockGate.price.t.sol"
+GE="test/StockGate.enter.t.sol"
+mutate stockgate-paused-ignored $G $'if (paused != 0) return (false, 0);' $'' "$GP"
+mutate stockgate-no-window $G $'if (apart <= window) return (false, effective);' $'' "$GP"
+mutate stockgate-window-only-before-the-change $G $': block.timestamp - effective;' $': type(uint256).max;' "$GP"
+mutate stockgate-a-feed-older-than-the-change-counts $G \
+  $'if (effective != 0 && effective <= block.timestamp && updatedAt < effective) return (false, 0, 0);' $'' "$GP"
+mutate stockgate-no-jump-guard $G $'if ((a > b ? a - b : b - a) * 10_000 > jumpBps * b) return (false, 0, 0);' $'' "$GP"
+mutate stockgate-a-jump-of-the-limit-is-refused $G $'* 10_000 > jumpBps * b)' $'* 10_000 >= jumpBps * b)' "$GP"
+mutate stockgate-no-gas-precheck $G $'if (gasleft() < TOKEN_READ_GAS * 64 / 63 + 5_000) return (false, 0);' $'' "$GP"
+mutate stockgate-a-coin-counts-before-its-wait $G \
+  $'if (!_active(ka.activeAt) || !_active(kb.activeAt)) return (false, 0, 0, 0, ka, kb);' $'' "$GP"
+mutate stockgate-no-coin-is-a-stock $G $'bool stock = !coin.isAddressZero() && _answers' $'bool stock = false && _answers' "$GP"
+mutate stockgate-a-coin-added-twice $G $'if (address(coins[coin].feed) != address(0)) revert AlreadyAdded();' $'' "$GP"
+mutate stockgate-a-feed-from-the-future-is-added $G \
+  $'updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > 18' $'updatedAt == 0 || feedDecimals > 18' "$GP"
+mutate stockgate-anyone-adds-a-coin $G \
+  $'function addCoin(Currency coin, IChainlinkFeed feed) external onlyOwner {' $'function addCoin(Currency coin, IChainlinkFeed feed) external {' "$GP"
+mutate stockgate-minout-without-the-band $G $'return FullMath.mulDiv(out, 10_000 - bandBps, 10_000);' $'return out;' "$GP"
+mutate stockgate-minout-ignores-the-age $G $'|| block.timestamp - oldest > maxAge) revert NoPrice();' $') revert NoPrice();' "$GP"
+mutate stockgate-anyone-adds-a-route $G \
+  $'function addRoute(Currency tokenIn, PoolKey[] calldata hops) external onlyOwner returns' \
+  $'function addRoute(Currency tokenIn, PoolKey[] calldata hops) external returns' "$GE"
+mutate stockgate-route-through-a-foreign-hook $G \
+  $'if (address(k.hooks) != address(0) && address(k.hooks) != address(hook)) revert BadRoute();' $'' "$GE"
+mutate stockgate-route-through-an-empty-pool $G $'if (sqrtPriceX96 == 0) revert BadRoute();' $'' "$GE"
+mutate stockgate-route-back-to-the-start $G $'if (cur == tokenIn) revert BadRoute();' $'' "$GE"
+mutate stockgate-route-to-an-unpriced-coin $G \
+  $'if (address(coins[tokenIn].feed) == address(0) || address(coins[cur].feed) == address(0)) revert BadRoute();' $'' "$GE"
+mutate stockgate-a-route-is-replaced $G $'if (r.activeAt != 0) revert AlreadyAdded();' $'' "$GE"
+mutate stockgate-a-waiting-route-counts $G $'if (!_active(_routes[id].activeAt)) revert NoRoute();' $'' "$GE"
+mutate stockgate-below-the-feed-accepted $G $'if (got < floor) revert BelowFeed();' $'' "$GE"
+mutate stockgate-a-part-fill-accepted $G $'if (paid != amount) revert PartFilled();' $'' "$GE"
+mutate stockgate-shares-to-the-gate $G \
+  $'door.joinOne(key, payIn0, got, minShares, msg.sender, deadline);' \
+  $'door.joinOne(key, payIn0, got, minShares, address(this), deadline);' "$GE"
+mutate stockgate-keeps-the-rest-of-currency0 $G $'_send(key.currency0, msg.sender, back0);' $'' "$GE"
+mutate stockgate-keeps-the-rest-of-currency1 $G $'_send(key.currency1, msg.sender, back1);' $'' "$GE"
+mutate stockgate-approves-the-door-for-ever $G \
+  $'token.forceApprove(address(door), got);' $'token.forceApprove(address(door), type(uint256).max);' "$GE"
+mutate stockgate-callback-from-anyone $G $'if (msg.sender != address(manager)) revert NotManager();' $'' "$GE"
+mutate stockgate-entered-again-from-inside $G $'if (_entered) revert Busy();' $'' "$GE"
+mutate stockgate-a-short-arrival-accepted $G \
+  $'if (token.balanceOf(address(this)) - before != amount) revert ShortArrival();' $'' "$GE"
+mutate stockgate-native-value-unchecked $G $'if (msg.value != amountIn) revert BadValue();' $'' "$GE"
+mutate stockgate-value-with-a-token-kept $G $'if (msg.value != 0) revert BadValue();' $'' "$GE"
+mutate stockgate-any-pool $G $'if (address(key.hooks) != address(hook)) revert NotMandatePool();' $'' "$GE"
+mutate stockgate-native-pool-let-in $G $'if (key.currency0.isAddressZero()) revert NotForNative();' $'' "$GE"
+mutate stockgate-nothing-in-let-in $G $'if (amountIn == 0) revert NothingIn();' $'' "$GE"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
