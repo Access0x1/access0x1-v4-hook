@@ -14,6 +14,7 @@ import { FLOW, feeParts, pipsToPercent, type FeeParts } from "../fee";
 import { bounds, priceAtTick } from "../math";
 import { priceAge, type PoolView } from "../pool-view";
 import { usePool } from "../use-pool";
+import { LiveLine } from "../components/live-line";
 
 /**
  * The fee for a swap in the NEXT block (a swap in the block the hook last looked in would add that block's earlier move), in one direction
@@ -247,11 +248,12 @@ export function PoolBody({ view }: { view: PoolView }) {
 
 export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index] = useState(0);
-  const { view, status, problem, refresh } = usePool(rec, index);
+  const { view, status, problem, readAt, refresh } = usePool(rec, index);
   return (
     <PageFrame title="Pool" lead="Where the range sits against Chainlink's price, what a swap pays and why, and how old the price is.">
       {status === "sample" && <NotDeployed chainName={rec.chainName} />}
       {status === "reading" && <p role="status">Reading the chain…</p>}
+      <LiveLine view={view} readAt={readAt} />
       {problem && (
         <p role="alert" className="hint" data-kind="error">
           Could not read: {problem}

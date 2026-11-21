@@ -31,6 +31,7 @@ import { SAMPLE_SHARES } from "../sample";
 import { formatAbout, formatUnitsExact, parseUnitsExact, partOfPool, quoteJoin, type JoinQuote } from "../shares";
 import { busyLabel, problemOf, useAccount, useRunner, type Phase } from "../use-account";
 import { usePool } from "../use-pool";
+import { LiveLine } from "../components/live-line";
 import { Switch } from "../../components/kit/switch";
 import { batchOutcome, batchRefused, batchSupport, injected, sendOurBatch, sendOurCall, walletOrError } from "../wallet";
 
@@ -201,7 +202,7 @@ function CoinNote({ currency, symbol }: { currency: Address; symbol: string }) {
 
 export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index, setIndex] = useState(0);
-  const { view, status, problem: readProblem, refresh } = usePool(rec, index);
+  const { view, status, problem: readProblem, readAt, refresh } = usePool(rec, index);
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, busy, run } = useRunner();
   const [held, setHeld] = useState<Holding | null>(null);
@@ -452,6 +453,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
     <PageFrame title="Put money in" lead="Put money into a pool by typing one amount, and see your shares. Leaving is on the exit page, one click away, and needs no price.">
       {status === "sample" && <NotDeployed chainName={rec.chainName} />}
       {status === "reading" && <p role="status">Reading the chain…</p>}
+      <LiveLine view={view} readAt={readAt} />
       {readProblem && (
         <p role="alert" className="hint" data-kind="error">
           Could not read: {readProblem}

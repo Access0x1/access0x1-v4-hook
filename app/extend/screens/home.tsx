@@ -19,6 +19,7 @@ import { priceAge, priceGap, ticksAsPercent, type PoolView } from "../pool-view"
 import { restorePlan } from "../restore";
 import { FLAGS, HOOK_MASK, addressBits, hex4, type FlagName } from "../record";
 import { usePool } from "../use-pool";
+import { LiveLine } from "../components/live-line";
 import { feeOf } from "./pool";
 
 /** The callbacks Uniswap v4 calls on this hook: the low 14 bits of its address (v4 calls a hook for nothing else), or the design's mask while the record has no address. */
@@ -269,7 +270,7 @@ function HowAndLimits() {
 
 export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index] = useState(0);
-  const { view, status, problem } = usePool(rec, index);
+  const { view, status, problem, readAt } = usePool(rec, index);
   return (
     <PageFrame
       hero
@@ -279,6 +280,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
     >
       {status === "sample" && <NotDeployed chainName={rec.chainName} />}
       {status === "reading" && <p role="status">Reading the chain…</p>}
+      <LiveLine view={view} readAt={readAt} />
       {problem && (
         <p role="alert" className="hint" data-kind="error">
           Could not read: {problem}

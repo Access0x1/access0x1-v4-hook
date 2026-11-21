@@ -250,6 +250,176 @@
     "note": "the front page says joining is open when a join will put the price back"
   },
   {
+    "id": "L1",
+    "file": "extend/live.ts",
+    "from": "    if (running) {",
+    "to": "    if (false) {",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "two reads at once: a press while a read runs starts another"
+  },
+  {
+    "id": "L2",
+    "file": "extend/live.ts",
+    "from": "    if (g !== gen) return; // begun before a stop: dropped, and it no longer holds the reader\n",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "an answer to a read begun before a stop is used after it"
+  },
+  {
+    "id": "L3",
+    "file": "extend/live.ts",
+    "from": "      gen++;\n",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "a stop opens no new generation: after a start again, the old answer is used"
+  },
+  {
+    "id": "L4",
+    "file": "extend/live.ts",
+    "from": "    if (!o.visible()) return schedule();\n",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "a hidden tab is read on the clock"
+  },
+  {
+    "id": "L5",
+    "file": "extend/live.ts",
+    "from": "    if (again) {",
+    "to": "    if (false) {",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "a press during a read is lost: no read follows it"
+  },
+  {
+    "id": "L6",
+    "file": "extend/live.ts",
+    "from": "    schedule();\n  };",
+    "to": "  };",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "the clock stops after the first read: the page goes lazy again"
+  },
+  {
+    "id": "L7",
+    "file": "extend/live.ts",
+    "from": "export const LIVE_EVERY_MS = 12_000;",
+    "to": "export const LIVE_EVERY_MS = 120_000;",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "pages read every 2 minutes, not every 12 s"
+  },
+  {
+    "id": "L8",
+    "file": "extend/live.ts",
+    "from": "  if (shownBlock === null) return message;\n",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "a failed first read speaks of an older reading that does not exist"
+  },
+  {
+    "id": "L9",
+    "file": "extend/live.ts",
+    "from": "  const r = Math.floor(s % 60);",
+    "to": "  const r = 0;",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "spans drop their seconds"
+  },
+  {
+    "id": "L10",
+    "file": "extend/live.ts",
+    "from": "the hook takes it up to ${spanWords(a.maxAge)} old",
+    "to": "the hook takes it up to ${spanWords(a.priceAge)} old",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "the live line names the price's age as the pool's limit"
+  },
+  {
+    "id": "L11",
+    "file": "extend/live.ts",
+    "from": "  if (!view || view.sample || readAt === null || now === null) return null;",
+    "to": "  if (!view || readAt === null || now === null) return null;",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "the sample is called live"
+  },
+  {
+    "id": "L12",
+    "file": "extend/live.ts",
+    "from": "sinceSeconds: Math.max(0, Math.round((now - readAt) / 1000))",
+    "to": "sinceSeconds: Math.round((now - readAt) / 1000)",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "a clock a little behind shows a negative age"
+  },
+  {
+    "id": "L13",
+    "file": "extend/use-pool.ts",
+    "from": "    window.addEventListener(\"focus\", wake);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "the window regaining focus does not read at once"
+  },
+  {
+    "id": "L14",
+    "file": "extend/use-pool.ts",
+    "from": "    document.addEventListener(\"visibilitychange\", onVisible);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "the tab coming back does not read at once"
+  },
+  {
+    "id": "L15",
+    "file": "extend/use-pool.ts",
+    "from": "        if (shown.current === null) setStatus(\"failed\");",
+    "to": "        setStatus(\"failed\");",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "one failed re-read hides the reading the page already shows"
+  },
+  {
+    "id": "L16",
+    "file": "extend/use-pool.ts",
+    "from": "      p.stop();\n",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "a page left keeps reading after it is closed"
+  },
+  {
+    "id": "L17",
+    "file": "extend/screens/money.tsx",
+    "from": "<LiveLine view={view} readAt={readAt} />",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "the money page does not say how fresh its numbers are"
+  },
+  {
     "id": "F1",
     "fork": true,
     "file": "extend/restore.ts",
