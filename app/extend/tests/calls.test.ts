@@ -1,10 +1,12 @@
 // OUR CALLS TABLE, enforced: every selector equals its signature and is in the ABI `forge inspect Mandate abi` wrote; anything outside the
 // table, to another target, with value, with hidden bytes, or an approval that is not exact, is refused before a wallet sees it.
 
-import { encodeFunctionData, parseAbi, toFunctionSelector, type Hex } from "viem";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { encodeFunctionData, getAddress, parseAbi, toFunctionSelector, type Address, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { decodeSuffix } from "../../../sdk/attribution";
-import { CALLS, MANDATE_ABI, assertOurCall, buildApprove, buildExit, buildJoin, buildSteer, builderCode, NotOurCall } from "../calls";
+import { CALLS, MANDATE_ABI, SWAP_ROUTER_ABI, assertOurCall, buildApprove, buildExit, buildJoin, buildRestore, buildSteer, builderCode, NotOurCall, type RestoreCall } from "../calls";
 import { fullKey } from "../deployment";
 import { DEPLOYED, NOT_DEPLOYED } from "./helpers";
 
@@ -14,14 +16,31 @@ const ME = "0x00000000000000000000000000000000000000e1" as const;
 
 describe("the table matches the hook", () => {
   it("each selector is the hash of its signature, and each hook call is in the forge-inspected ABI with that signature", () => {
-    expect(CALLS.map((c) => c.name).sort()).toEqual(["approve", "exit", "join", "steer"]);
+    expect(CALLS.map((c) => c.name).sort()).toEqual(["approve", "exit", "join", "steer", "swap"]);
     for (const c of CALLS) {
       expect(toFunctionSelector(`function ${c.signature}`), c.name).toBe(c.selector);
-      if (c.name === "approve") continue;
+      if (c.name === "approve" || c.name === "swap") continue;
       const inAbi = MANDATE_ABI.filter((x) => x.type === "function" && x.name === c.name);
       expect(inAbi.length, c.name).toBe(1);
       expect(toFunctionSelector(inAbi[0] as never), c.name).toBe(c.selector);
     }
+  });
+
+  it("the one swap is v4-core's PoolSwapTest.swap, read from its pinned source: the same arguments in the same order, payable", () => {
+    const swap = CALLS.find((c) => c.name === "swap")!;
+    expect(swap.selector).toBe("0x2229d0b4");
+    expect(swap.target).toBe("swapRouter");
+    expect(toFunctionSelector(SWAP_ROUTER_ABI[0] as never)).toBe(swap.selector);
+    const v4 = join(process.cwd(), "..", "lib", "uniswap-hooks", "lib", "v4-core", "src");
+    const router = readFileSync(join(v4, "test", "PoolSwapTest.sol"), "utf8");
+    const params = readFileSync(join(v4, "types", "PoolOperation.sol"), "utf8");
+    expect(router).toMatch(/function swap\(PoolKey memory key, SwapParams memory params, TestSettings memory testSettings, bytes memory hookData\)\s*external\s*payable/);
+    expect(router).toMatch(/struct TestSettings \{\s*bool takeClaims;\s*bool settleUsingBurn;\s*\}/);
+    expect(params).toMatch(/struct SwapParams \{[^}]*bool zeroForOne;[^}]*int256 amountSpecified;[^}]*uint160 sqrtPriceLimitX96;\s*\}/);
+    // it sends back the ETH a swap did not use, to whoever called it, in the same call
+    expect(router).toMatch(/if \(ethBalance > 0\) CurrencyLibrary\.ADDRESS_ZERO\.transfer\(msg\.sender, ethBalance\);/);
+    expect(SWAP_ROUTER_ABI[0].stateMutability).toBe("payable");
+    expect(SWAP_ROUTER_ABI[0].inputs.map((i) => i.name)).toEqual(["key", "params", "testSettings", "hookData"]);
   });
 
   it("only the exit is marked as needing no price, and the hook's own exit is the LEAVE verb", () => {
@@ -99,5 +118,80 @@ describe("the builder code is optional", () => {
     expect(builderCode(" bc_5f824aso ")).toBe("bc_5f824aso");
     expect(() => builderCode("a,b")).toThrow(/comma/);
     expect(buildExit(DEPLOYED, key, { shares: 1n, min0: 0n, min1: 0n, to: ME, deadline: 1n }, null).suffix).toBeNull();
+  });
+});
+
+// THE ONE SWAP THE PAGE MAY SEND (task 328): to the router in the record, in this pool, exact input of the planned most, its limit
+// Chainlink's price, settled in the coins themselves, no hook data, and the approval for it to that router only, for that coin only.
+describe("the price-restoring swap and its approval", () => {
+  const ROUTER = "0x000000000000000000000000000000000000c0de" as Address;
+  const rec = { ...DEPLOYED, swapRouter: ROUTER };
+  const ethKey = { ...key, currency0: "0x0000000000000000000000000000000000000000" as Address };
+  const usdcIn: RestoreCall = { zeroForOne: false, maxIn: 5_000_000n, limit: 3_244_431_790_938_961_898_597_487n };
+  const ethIn: RestoreCall = { zeroForOne: true, maxIn: 10n ** 15n, limit: 3_244_431_790_938_961_898_597_487n };
+
+  it("accepts the swap it built, both ways, ETH paid with the call only when ETH goes in", () => {
+    const a = buildRestore(rec, key, usdcIn, null);
+    expect(a.to).toBe(getAddress(ROUTER));
+    expect(a.value).toBe(0n);
+    expect(assertOurCall(rec, a, { key, restore: usdcIn }).name).toBe("swap");
+    const b = buildRestore(rec, ethKey, ethIn, null);
+    expect(b.value).toBe(ethIn.maxIn);
+    expect(assertOurCall(rec, b, { key: ethKey, restore: ethIn }).name).toBe("swap");
+    // a token pool that puts token0 in: no value either
+    expect(buildRestore(rec, key, { ...ethIn }, null).value).toBe(0n);
+  });
+
+  it("refuses a record with no router, a swap to anything else, and a swap with no plan", () => {
+    expect(() => buildRestore(DEPLOYED, key, usdcIn, null)).toThrow(NotOurCall);
+    const a = buildRestore(rec, key, usdcIn, null);
+    expect(() => assertOurCall(rec, { ...a, to: "0x000000000000000000000000000000000000bad1" }, { key, restore: usdcIn })).toThrow(/swap router in the record/);
+    expect(() => assertOurCall(rec, a, { key })).toThrow(/put the pool's price back/);
+    expect(() => assertOurCall(rec, a, { restore: usdcIn })).toThrow(/put the pool's price back/);
+  });
+
+  it("refuses another direction, another amount, another limit, another pool", () => {
+    const a = buildRestore(rec, key, usdcIn, null);
+    expect(() => assertOurCall(rec, a, { key, restore: { ...usdcIn, zeroForOne: true } })).toThrow(/planned direction/);
+    expect(() => assertOurCall(rec, a, { key, restore: { ...usdcIn, maxIn: usdcIn.maxIn + 1n } })).toThrow(/planned direction/);
+    expect(() => assertOurCall(rec, a, { key, restore: { ...usdcIn, limit: usdcIn.limit + 1n } })).toThrow(/planned direction/);
+    expect(() => assertOurCall(rec, a, { key: { ...key, fee: 3000 }, restore: usdcIn })).toThrow(/in this pool only/);
+    const elsewhere = { ...key, hooks: "0x0000000000000000000000000000000000000bad" as Address };
+    expect(() => buildRestore(rec, elsewhere, usdcIn, null)).toThrow(NotOurCall);
+  });
+
+  it("refuses claims, hook data, an exact-output swap, and any other value", () => {
+    const keyT = { currency0: key.currency0, currency1: key.currency1, fee: key.fee, tickSpacing: key.tickSpacing, hooks: key.hooks };
+    const raw = (params: object, settings: object, hookData: Hex) =>
+      ({ to: ROUTER, value: 0n, data: encodeFunctionData({ abi: SWAP_ROUTER_ABI, functionName: "swap", args: [keyT, params, settings, hookData] as never }) });
+    const p = { zeroForOne: false, amountSpecified: -usdcIn.maxIn, sqrtPriceLimitX96: usdcIn.limit };
+    const t = { takeClaims: false, settleUsingBurn: false };
+    expect(assertOurCall(rec, raw(p, t, "0x"), { key, restore: usdcIn }).name).toBe("swap");
+    expect(() => assertOurCall(rec, raw(p, { ...t, takeClaims: true }, "0x"), { key, restore: usdcIn })).toThrow(/never in claims/);
+    expect(() => assertOurCall(rec, raw(p, { ...t, settleUsingBurn: true }, "0x"), { key, restore: usdcIn })).toThrow(/never in claims/);
+    expect(() => assertOurCall(rec, raw(p, t, "0x01"), { key, restore: usdcIn })).toThrow(/no data for the hook/);
+    expect(() => assertOurCall(rec, raw({ ...p, amountSpecified: usdcIn.maxIn }, t, "0x"), { key, restore: usdcIn })).toThrow(/exact input/);
+    expect(() => assertOurCall(rec, { ...raw(p, t, "0x"), value: 1n }, { key, restore: usdcIn })).toThrow(/carries exactly its most/);
+    const b = buildRestore(rec, ethKey, ethIn, null);
+    expect(() => assertOurCall(rec, { ...b, value: ethIn.maxIn - 1n }, { key: ethKey, restore: ethIn })).toThrow(/carries exactly its most/);
+    expect(() => assertOurCall(rec, { ...b, value: ethIn.maxIn + 1n }, { key: ethKey, restore: ethIn })).toThrow(/carries exactly its most/);
+  });
+
+  it("the approval for it: to the router in the record, for the coin the swap puts in, for exactly its most", () => {
+    const ok = buildApprove(rec, key.currency1, usdcIn.maxIn, null, "router");
+    expect(assertOurCall(rec, ok, { key, exactApproval: usdcIn.maxIn, spender: "router", restore: usdcIn }).name).toBe("approve");
+    // to the hook instead, with the router's context: refused
+    const toHook = buildApprove(rec, key.currency1, usdcIn.maxIn, null);
+    expect(() => assertOurCall(rec, toHook, { key, exactApproval: usdcIn.maxIn, spender: "router", restore: usdcIn })).toThrow(/swap router in the record as the spender/);
+    // to the router, read as an approval to the hook: refused
+    expect(() => assertOurCall(rec, ok, { key, exactApproval: usdcIn.maxIn })).toThrow(/names the hook as the spender/);
+    // the other coin: refused
+    const other = buildApprove(rec, key.currency0, usdcIn.maxIn, null, "router");
+    expect(() => assertOurCall(rec, other, { key, exactApproval: usdcIn.maxIn, spender: "router", restore: usdcIn })).toThrow(/coin the swap puts in only/);
+    // more than the most: refused; with no swap it is for: refused
+    expect(() => assertOurCall(rec, ok, { key, exactApproval: usdcIn.maxIn - 1n, spender: "router", restore: usdcIn })).toThrow(/exact amount/);
+    expect(() => assertOurCall(rec, ok, { key, exactApproval: usdcIn.maxIn, spender: "router" })).toThrow(/goes with the swap/);
+    // ETH is never approved
+    expect(() => buildApprove(rec, ethKey.currency0, 1n, null, "router")).toThrow(NotOurCall);
   });
 });

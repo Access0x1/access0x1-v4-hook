@@ -40,7 +40,7 @@ e = d.get('ethUsdc') or sys.exit('STOP: $STATE names no ETH/USDC pool')
 d['hook'].lower() == '$HOOK'.lower() or sys.exit('STOP: $STATE names another hook')
 print(e['poolId'], e['tickSpacing'])") || exit 1
 MANAGER=0x00B036B58a818B1BC34d502D3fE730Db729e62AC
-ROUTER=0x9140a78C1A137c7fF1c151EC8231272aF78a99A4 # v4-core's PoolSwapTest on Unichain Sepolia; manager() is MANAGER (checked below)
+ROUTER=0x9140a78c1A137c7fF1c151EC8231272aF78a99A4 # v4-core's PoolSwapTest on Unichain Sepolia; manager() is MANAGER (checked below)
 USDC=0x31d0220469e10c4E71834a79b1f276d740d3768F
 ETH=0x0000000000000000000000000000000000000000
 KEY="($ETH,$USDC,8388608,$SPACING,$HOOK)" # 8388608 = 0x800000, the changing-fee flag; the plan checks the key hashes to POOL

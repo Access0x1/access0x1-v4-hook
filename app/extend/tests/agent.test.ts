@@ -40,7 +40,7 @@ describe("the agent file says what the pages say", () => {
       expect(agent.deployment.contracts).toBeNull();
       expect(JSON.stringify(agent.deployment)).not.toMatch(/0x[0-9a-fA-F]{40}/);
     } else {
-      expect(agent.deployment.contracts).toEqual({ hook: m.hook, poolManager: m.poolManager, lens: m.lens, priceSource: m.priceSource });
+      expect(agent.deployment.contracts).toEqual({ hook: m.hook, poolManager: m.poolManager, lens: m.lens, priceSource: m.priceSource, swapRouter: m.swapRouter });
     }
   });
 });

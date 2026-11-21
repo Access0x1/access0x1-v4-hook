@@ -11,6 +11,8 @@
     "hook": "0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8",
     "lens": null,
     "priceSource": "0xEb058222b2BA213696D1E03CC0B96a7849Db4970",
+    "swapRouter": "0x9140a78c1A137c7fF1c151EC8231272aF78a99A4",
+    "swapRouterNote": "Uniswap v4-core's PoolSwapTest on Unichain Sepolia, not ours and not part of the deployment. Uniswap's own record of deploying it is lib/uniswap-hooks/lib/v4-periphery/broadcast/03_PoolSwapTest.s.sol/1301/run-latest.json (tx 0x469d852bf62324c836c892872c26ec77cd5064ac546378da2b7c3c18f4c5cdb7, its one constructor argument the poolManager above). Read 2026-11-21 at block 68,427,691: manager() is the poolManager, 6,950 bytes of code, keccak of the code 0xe11512d4133feab3acf22ab6fbece6e4500f4a3b1574aad4acf2004d5e6cbc9d. script/nudge.sh uses the same router. The money page sends ONE swap through it, only to put the pool's price back at Chainlink's before a join (extend/restore.ts).",
     "mask": "0x28C8",
     "pools": [
       {

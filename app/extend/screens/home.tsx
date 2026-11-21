@@ -16,6 +16,7 @@ import { pipsToPercent } from "../fee";
 import type { Settings } from "../lens";
 import { priceAtTick } from "../math";
 import { priceAge, priceGap, ticksAsPercent, type PoolView } from "../pool-view";
+import { restorePlan } from "../restore";
 import { FLAGS, HOOK_MASK, addressBits, hex4, type FlagName } from "../record";
 import { usePool } from "../use-pool";
 import { feeOf } from "./pool";
@@ -140,8 +141,9 @@ export function UniswapPanels({ settings, hook }: { settings: Settings | null; h
   );
 }
 
-/** The four numbers a newcomer asks about, each from a reading (the fee is computed from readings, as on the Pool page). */
-export function headline(view: PoolView) {
+/** The four numbers a newcomer asks about, each from a reading (the fee is computed from readings, as on the Pool page). With the record's
+ *  swap router, a pool away from Chainlink's price is still open: a join puts the price back first (extend/restore.ts). */
+export function headline(view: PoolView, router: Address | null = null) {
   const age = priceAge(view);
   const fee = feeOf(view, age.live);
   // a pool that charges the gap to one side only: the two directions pay different fees right now, so both are shown
@@ -162,6 +164,8 @@ export function headline(view: PoolView) {
     join: (() => {
       if (!age.live) return { open: false, hint: "Chainlink's price is too old; leaving never waits" };
       const g = priceGap(view);
+      const r = restorePlan(view, router);
+      if (r.kind === "swap") return { open: true, hint: `the pool is ${ticksAsPercent(r.swap.gap)}% from Chainlink's price; a join puts it back first` };
       if (g.near) return { open: true, hint: "the price is live and the pool is at it" };
       return {
         open: false,
@@ -194,8 +198,8 @@ export function offerOf(view: PoolView | null, chainName: string) {
   };
 }
 
-export function HomeBody({ view }: { view: PoolView }) {
-  const h = headline(view);
+export function HomeBody({ view, router = null }: { view: PoolView; router?: Address | null }) {
+  const h = headline(view, router);
   const where = view.sample ? "sample" : `read at block ${h.block.toString()}`;
   return (
     <>
@@ -280,7 +284,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
           Could not read: {problem}
         </p>
       )}
-      {view && <HomeBody view={view} />}
+      {view && <HomeBody view={view} router={rec.swapRouter} />}
       <UniswapPanels settings={view && !view.sample ? view.settings.value : null} hook={rec.hook} />
       <HowAndLimits />
       <OfferCard offer={offerOf(view, rec.chainName)} />

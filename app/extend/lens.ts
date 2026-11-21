@@ -211,6 +211,27 @@ export async function allowanceOf(token: Address, owner: Address, spender: Addre
   return at(v, "token units", "ERC20.allowance(owner,hook)", block);
 }
 
+/** The one client's eth_simulateV1 (viem simulateCalls). Kept apart from Reader so the tests' plain readers need not carry it. */
+export type Rehearser = Pick<ReturnType<typeof createPublicClient>, "simulateCalls">;
+export const rehearser = (): Rehearser => lensClient() as unknown as Rehearser;
+
+/** How a list of calls would end if one account sent them in order now: every call ok, or the first one the chain would refuse, with what
+ *  it reverted with. Nothing is sent and nothing is signed (eth_simulateV1 on the chain's head). */
+export type Rehearsal = { ok: true; block: bigint | null } | { ok: false; index: number; revert: Hex | null; message: string };
+
+/**
+ * The calls a page is about to hand to a wallet, run first on the chain's head from the person's own address, in the same order and with
+ * the same values (2026-11-21: a join the hook would refuse reached MetaMask, which then could not work out its fee). A wallet is asked only
+ * after this says every call goes through.
+ */
+export async function rehearseCalls(from: Address, calls: readonly { to: Address; data: Hex; value: bigint }[], c: Rehearser = rehearser()): Promise<Rehearsal> {
+  const r = await c.simulateCalls({ account: from, calls: calls.map((x) => ({ to: x.to, data: x.data, value: x.value })) });
+  const i = r.results.findIndex((x) => x.status !== "success");
+  if (i < 0) return { ok: true, block: r.block?.number ?? null };
+  const failed = r.results[i] as { data?: Hex; error?: { message?: string } };
+  return { ok: false, index: i, revert: failed.data && failed.data !== "0x" ? failed.data : null, message: failed.error?.message ?? "" };
+}
+
 /**
  * What an exit would pay, exactly: the hook's own exit run as a read (eth_call) from the holder's account at this block. It needs no price,
  * like the exit itself. The page uses these two numbers as the minimums of the real exit, so the exit pays them or reverts with Slippage.

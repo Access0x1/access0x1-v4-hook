@@ -7,6 +7,7 @@ import { fullKey, readable, type MandateRecord, type PoolKey } from "./deploymen
 import { bookOf, head, lensClient, listsOf, permissionsOf, positionLiquidityOf, referencePrice, settingsOf, slot0Of, supplyOf, tokenOf, type Book, type Reader, type Reading, type RefPrice, type Settings, type Slot0, type Split } from "./lens";
 import { poolIdOf, tickAtSqrt } from "./math";
 import type { Permissions } from "./record";
+import { restorePlan, type Restore } from "./restore";
 import { SAMPLE_BLOCK, SAMPLE_BOOK, SAMPLE_KEY, SAMPLE_LIQUIDITY, SAMPLE_NOW, SAMPLE_POOL_ID, SAMPLE_REF, SAMPLE_SETTINGS, SAMPLE_SLOT0, SAMPLE_SUPPLY, SAMPLE_TOKENS } from "./sample";
 
 export type Token = { symbol: string; decimals: number };
@@ -138,8 +139,10 @@ export const priceOfSqrt = (sqrtPriceX96: bigint, decimals0: number, decimals1: 
   Math.pow(Number(sqrtPriceX96) / 2 ** 96, 2) * Math.pow(10, decimals0 - decimals1);
 
 /** Why the hook would refuse a join right now, in words, or null when it would let one in. The two rules the hook checks before it takes
- *  any money (Price.sol `read`, Money.sol `_near`), from the same readings; the page says this before anyone presses, never after. */
-export function joinBlocker(view: PoolView): string | null {
+ *  any money (Price.sol `read`, Money.sol `_near`), from the same readings; the page says this before anyone presses, never after. With a
+ *  swap router in the record, a pool too far from Chainlink's price does not stop a join: the join puts the price back first, in the same
+ *  confirmation (extend/restore.ts), unless that swap is refused (Chainlink's price outside the hook's range). */
+export function joinBlocker(view: PoolView, router: Address | null = null): string | null {
   const age = priceAge(view);
   if (!age.live) {
     return age.age === null
@@ -147,11 +150,20 @@ export function joinBlocker(view: PoolView): string | null {
       : `Chainlink's price is ${age.age} seconds old and this pool takes new money only while it is under ${age.maxAge} seconds old. A join opens again when Chainlink updates. Leaving is always open.`;
   }
   const g = priceGap(view);
-  if (g.near || g.gap === null || view.refTick === null) return null;
+  if (g.gap === null || view.refTick === null) return null;
+  const r = restorePlan(view, router);
+  if (g.near || r.kind === "swap") return null;
   const t0 = view.token0.value;
   const t1 = view.token1.value;
   const pool = human(priceOfSqrt(view.slot0.value.sqrtPriceX96, t0.decimals, t1.decimals));
   const ref = human(priceOfSqrt(view.ref.value.sqrtPriceX96, t0.decimals, t1.decimals));
+  if (r.kind === "refused" && r.reason === "outside-range") {
+    return (
+      `Joining is paused: the pool prices ${t0.symbol} at ${pool} ${t1.symbol} and Chainlink at ${ref} ${t1.symbol}, ${ticksAsPercent(g.gap)}% apart, and Chainlink's price is ` +
+      `outside the pool's range, so putting the pool back would sell all of one of its coins. This pool takes new money only within ` +
+      `${ticksAsPercent(g.offsetMax)}% of Chainlink's price. It opens again as soon as Chainlink's price comes back inside the range. Leaving is always open.`
+    );
+  }
   return (
     `Joining is paused: the pool prices ${t0.symbol} at ${pool} ${t1.symbol} and Chainlink at ${ref} ${t1.symbol}, ${ticksAsPercent(g.gap)}% apart. ` +
     `This pool takes new money only within ${ticksAsPercent(g.offsetMax)}% of Chainlink's price, so a deposit is never put in at a price that was pushed away. ` +
@@ -167,9 +179,9 @@ export async function joinBlockerNow(
   rec: MandateRecord,
   index: number,
   load: (rec: MandateRecord, index: number) => Promise<PoolView> = loadPoolView,
-): Promise<{ view: PoolView; blocked: string | null }> {
+): Promise<{ view: PoolView; blocked: string | null; restore: Restore }> {
   const view = await load(rec, index);
-  return { view, blocked: view.sample ? null : joinBlocker(view) };
+  return { view, blocked: view.sample ? null : joinBlocker(view, rec.swapRouter), restore: restorePlan(view, rec.swapRouter) };
 }
 
 /** The price is live when it is not from the future and not older than maxAge (src/libraries/Price.sol `read`). */

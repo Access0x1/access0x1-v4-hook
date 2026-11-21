@@ -1,5 +1,5 @@
 {
-  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json, or for approve one of the pool's two tokens with the hook as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0): it carries exactly its ETH maximum, and the hook sends back what the shares did not cost in the same transaction. ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. extend/tests/calls.test.ts checks every selector against the ABI from `forge inspect Mandate abi`.",
+  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json; for swap the record's swapRouter (v4-core's PoolSwapTest), sent only to put the pool's price back at Chainlink's before a join, its price limit Chainlink's price; for approve one of the pool's two tokens with the hook, or for the coin a swap puts in the swapRouter, as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0), which carries exactly its ETH maximum (the hook sends back what the shares did not cost in the same transaction), and a swap that puts ETH in, which carries exactly its most (the router sends back what the swap did not use in the same call). ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. extend/tests/calls.test.ts checks every selector against the ABI from `forge inspect Mandate abi`, and the swap against v4-core's PoolSwapTest source.",
   "calls": [
     {
       "name": "exit",
@@ -34,10 +34,20 @@
       "signature": "approve(address,uint256)",
       "selector": "0x095ea7b3",
       "target": "token0 or token1 of the pool",
-      "spender": "hook",
+      "spender": "hook, or swapRouter for the coin a restoring swap puts in",
       "page": "money",
       "needsPrice": false,
-      "words": "Let the hook take exactly the amount shown of one token, for a JOIN. Never an unlimited amount, and never for ETH (it is sent with the JOIN)."
+      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in. Never an unlimited amount, and never for ETH (it is sent with the call)."
+    },
+    {
+      "name": "swap",
+      "signature": "swap((address,address,uint24,int24,address),(bool,int256,uint160),(bool,bool),bytes)",
+      "selector": "0x2229d0b4",
+      "target": "swapRouter",
+      "page": "money",
+      "needsPrice": true,
+      "words": "PUT THE PRICE BACK: one swap in this pool, exact input, its price limit at Chainlink's own price, so it stops there and takes only what that needs. Sent only in front of a JOIN while the pool is more than half its limit away from Chainlink's price. You get the other coin for what it takes.",
+      "value": "its most (minus amountSpecified) when ETH goes in, else 0"
     }
   ]
 }

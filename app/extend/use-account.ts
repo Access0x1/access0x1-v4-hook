@@ -26,6 +26,12 @@ export async function autoAccount(provider: Eip1193, rec: MandateRecord): Promis
 /** The hook's refusals a wallet may echo back (selector, then the words), from the agent file's error list. */
 const HOOK_REFUSALS: readonly [string, string][] = [
   ["324591dc", "The hook refused it: the pool's price is too far from Chainlink's for new money right now. Nothing was sent."],
+  ["7dd37f70", "The hook refused it: your shares would cost more than the most shown, because the pool moved since it was read. Nothing was sent: press again for a fresh price."],
+  ["c149905d", "The hook refused it: Chainlink's price is not live right now, and new money needs it. Nothing was sent. Leaving is always open."],
+  ["4c25af3e", "The hook refused it: that is more than the pool can take. Nothing was sent: type a smaller amount."],
+  ["3d693ada", "The hook refused it: this pool lets in only the accounts its curator allows. Nothing was sent."],
+  ["bf0ebc1d", "The hook refused it: this pool takes no new money now (its curator is no longer listed). Nothing was sent. Leaving is always open."],
+  ["203d82d8", "The hook refused it: the request's time ran out. Nothing was sent: press again."],
 ];
 
 /** One sentence for anything thrown: a wallet's plain-object error included. A wallet that could not work out the network fee (the

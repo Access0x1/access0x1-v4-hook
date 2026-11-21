@@ -26,6 +26,9 @@ export type MandateRecord = {
   hook: Address | null;
   lens: Address | null;
   priceSource: Address | null;
+  /** v4-core's PoolSwapTest router (not ours): the one swap the money page may send, to put the pool's price back at Chainlink's before a
+   *  join (extend/restore.ts). Null: the page never swaps, and a pool too far from Chainlink's price waits for it. */
+  swapRouter: Address | null;
   mask: string;
   pools: PoolEntry[];
 };
@@ -50,6 +53,7 @@ export function parseRecord(value: unknown): MandateRecord {
     hook: addressOrNull(m.hook, "hook"),
     lens: addressOrNull(m.lens, "lens"),
     priceSource: addressOrNull(m.priceSource, "priceSource"),
+    swapRouter: addressOrNull(m.swapRouter, "swapRouter"),
     mask: String(m.mask ?? "0x28C8"),
     pools: pools.map((p, i) => {
       const e = p as { id?: unknown; label?: unknown; note?: unknown; key?: Record<string, unknown> };

@@ -28,7 +28,14 @@ HELPERS = ["StrategyRegistry", "MandateStats", "StockDoor", "StockGate", "StockL
 # calls that move money in and so must name their limits; exit is the one that never needs a price or a permission
 NATIVE_VALUE_RULE = (
     "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the "
-    "amount you allow for currency0 (join: max0). The hook refunds what it does not use. Every other call sends 0."
+    "amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the "
+    "restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use). "
+    "Every other call sends 0."
+)
+RESTORE_RULE = (
+    "A join is let in only while the pool's tick is within offsetMax of Chainlink's. When the pool is further than half that, the pages "
+    "first send one exact-input swap through the record's swapRouter (Uniswap v4-core's PoolSwapTest) whose sqrtPriceLimitX96 is "
+    "Chainlink's square-root price, so the swap stops there; then the join. Never when Chainlink's price is outside the hook's range."
 )
 
 
@@ -99,7 +106,14 @@ def writes(abi: list, selectors: dict) -> list:
     table = json.loads((ROOT / "app" / "extend" / "calls.json").read_text())["calls"]
     fns = {sig(f): f for f in abi if f["type"] == "function"}
     out = []
+    router = {sig(f): f for f in artifact("PoolSwapTest")["abi"] if f["type"] == "function"}
     for c in table:
+        if c["name"] == "swap":
+            f = router.get(c["signature"])
+            if f is None or c["selector"] != k256(c["signature"])[:10]:
+                sys.exit("STOP: calls.json swap does not match v4-core's PoolSwapTest")
+            out.append({**c, "inputs": params(f["inputs"]), "payable": f["stateMutability"] == "payable"})
+            continue
         if c["name"] == "approve":
             if c["selector"] != k256(c["signature"])[:10]:
                 sys.exit("STOP: calls.json approve selector is wrong")
@@ -116,7 +130,7 @@ def record() -> dict:
     m = json.loads((ROOT / "app" / "deployment.json").read_text())["mandate"]
     if m.get("deployed") is not True:
         return {"status": "not deployed", "chainId": m["chainId"], "chainName": m["chainName"], "mask": m["mask"], "contracts": None, "pools": []}
-    names = ("hook", "poolManager", "lens", "priceSource")
+    names = ("hook", "poolManager", "lens", "priceSource", "swapRouter")
     missing = [n for n in names[:2] if not m.get(n)]
     if missing:
         sys.exit(f"STOP: deployment.json says deployed but has no {', '.join(missing)}")
@@ -150,6 +164,7 @@ def build() -> tuple[str, str]:
             "Exit needs no price, no permission and no one else: exit(key, shares, min0, min1, to, deadline) always works for a holder.",
             "Join and steer refuse while the pool's price is further from Chainlink's than the pool allows; read before you send.",
             "Approve the hook for exactly the amount a join will take, never an unlimited amount.",
+            RESTORE_RULE,
             NATIVE_VALUE_RULE,
             "Every write takes a deadline; use a few minutes, not a far future.",
             "A curator moves the range only inside the bounds fixed when the pool opened; nothing it signs can move members' coins.",

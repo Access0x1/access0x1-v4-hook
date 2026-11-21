@@ -10,7 +10,8 @@
       "hook": "0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8",
       "poolManager": "0x00B036B58a818B1BC34d502D3fE730Db729e62AC",
       "lens": null,
-      "priceSource": "0xEb058222b2BA213696D1E03CC0B96a7849Db4970"
+      "priceSource": "0xEb058222b2BA213696D1E03CC0B96a7849Db4970",
+      "swapRouter": "0x9140a78c1A137c7fF1c151EC8231272aF78a99A4"
     },
     "pools": [
       {
@@ -30,7 +31,8 @@
     "Exit needs no price, no permission and no one else: exit(key, shares, min0, min1, to, deadline) always works for a holder.",
     "Join and steer refuse while the pool's price is further from Chainlink's than the pool allows; read before you send.",
     "Approve the hook for exactly the amount a join will take, never an unlimited amount.",
-    "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the amount you allow for currency0 (join: max0). The hook refunds what it does not use. Every other call sends 0.",
+    "A join is let in only while the pool's tick is within offsetMax of Chainlink's. When the pool is further than half that, the pages first send one exact-input swap through the record's swapRouter (Uniswap v4-core's PoolSwapTest) whose sqrtPriceLimitX96 is Chainlink's square-root price, so the swap stops there; then the join. Never when Chainlink's price is outside the hook's range.",
+    "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use). Every other call sends 0.",
     "Every write takes a deadline; use a few minutes, not a far future.",
     "A curator moves the range only inside the bounds fixed when the pool opened; nothing it signs can move members' coins.",
     "Decode any revert with the errors below; an unknown selector means the call did not reach this hook."
@@ -150,11 +152,40 @@
       "signature": "approve(address,uint256)",
       "selector": "0x095ea7b3",
       "target": "token0 or token1 of the pool",
-      "spender": "hook",
+      "spender": "hook, or swapRouter for the coin a restoring swap puts in",
       "page": "money",
       "needsPrice": false,
-      "words": "Let the hook take exactly the amount shown of one token, for a JOIN. Never an unlimited amount, and never for ETH (it is sent with the JOIN).",
+      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in. Never an unlimited amount, and never for ETH (it is sent with the call).",
       "payable": false
+    },
+    {
+      "name": "swap",
+      "signature": "swap((address,address,uint24,int24,address),(bool,int256,uint160),(bool,bool),bytes)",
+      "selector": "0x2229d0b4",
+      "target": "swapRouter",
+      "page": "money",
+      "needsPrice": true,
+      "words": "PUT THE PRICE BACK: one swap in this pool, exact input, its price limit at Chainlink's own price, so it stops there and takes only what that needs. Sent only in front of a JOIN while the pool is more than half its limit away from Chainlink's price. You get the other coin for what it takes.",
+      "value": "its most (minus amountSpecified) when ETH goes in, else 0",
+      "inputs": [
+        {
+          "name": "key",
+          "type": "(address,address,uint24,int24,address)"
+        },
+        {
+          "name": "params",
+          "type": "(bool,int256,uint160)"
+        },
+        {
+          "name": "testSettings",
+          "type": "(bool,bool)"
+        },
+        {
+          "name": "hookData",
+          "type": "bytes"
+        }
+      ],
+      "payable": true
     }
   ],
   "reads": [

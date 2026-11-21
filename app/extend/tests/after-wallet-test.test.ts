@@ -249,7 +249,7 @@ describe("7. a join the hook would refuse is said before anyone presses (the liv
 
   it("the money page's one button is dead while the hook would refuse, and says why under it", () => {
     const src = readOurs("screens/money.tsx");
-    expect(src).toMatch(/const blocked = view && !view\.sample \? joinBlocker\(view\) : null;/);
+    expect(src).toMatch(/const blocked = view && !view\.sample \? joinBlocker\(view, rec\.swapRouter\) : null;/);
     expect(src).toMatch(/disabled=\{needsWallet \? busy : [^}]*blocked !== null/);
     expect(src).toMatch(/\{blocked && !needsWallet && <p className="hint">\{blocked\}<\/p>\}/);
   });
@@ -300,15 +300,22 @@ describe("8. a join is checked again at the chain's head when it is sent (the fi
     expect((await joinBlockerNow(DEPLOYED, 0, async () => read(-201992, -202065, true))).blocked).toBeNull();
   });
 
-  it("the money page asks the chain again before the wallet is asked for any join, batched or alone, and sends nothing when it refuses", () => {
+  it("the money page asks the chain again before the wallet is asked for anything, batched or alone, and sends nothing when it refuses", () => {
     const src = readOurs("screens/money.tsx");
     const primary = src.slice(src.indexOf("const primary = run("), src.indexOf("const label: Record<"));
-    const check = primary.indexOf("await mayJoin();");
+    // one path for every call (2026-11-21, task 328): the fresh reading, then the calls built from it, then the try against the chain,
+    // and only then the wallet, batched or one call at a time
+    const check = primary.indexOf("const now = await mayJoin();");
     expect(check).toBeGreaterThan(-1);
-    expect(check).toBeLessThan(primary.indexOf("sendOurBatch("));
-    const single = primary.slice(primary.indexOf('else if (step === "join") {'));
-    expect(single.indexOf("await mayJoin();")).toBeGreaterThan(-1);
-    expect(single.indexOf("await mayJoin();")).toBeLessThan(single.indexOf("buildJoin("));
-    expect(src).toMatch(/const mayJoin = async \(\) => \{[\s\S]*?joinBlockerNow\(rec, index\)[\s\S]*?Nothing was sent\.[\s\S]*?\};/);
+    for (const later of ["joinItems(", "rehearseCalls(", "sendOurBatch(", "sendOurCall("]) {
+      expect(primary.indexOf(later), later).toBeGreaterThan(check);
+    }
+    expect(primary.indexOf("rehearseCalls(")).toBeLessThan(primary.indexOf("sendOurBatch("));
+    expect(primary.indexOf("rehearseCalls(")).toBeLessThan(primary.indexOf("sendOurCall("));
+    expect(primary).toContain("planJoin(now.view, side, amount, fresh)");
+    // the pre-flight's verdict stops the send: a refusal throws before the wallet is asked (preflightStop is tested in restore.test.ts)
+    expect(primary).toMatch(/const stop = preflightStop\(tried, steps\);\s*if \(stop\) \{\s*refresh\(\);\s*throw new Error\(stop\);\s*\}/);
+    expect(primary.indexOf("preflightStop(")).toBeLessThan(primary.indexOf("sendOurBatch("));
+    expect(src).toMatch(/const mayJoin = async \(\) => \{[\s\S]*?joinBlockerNow\(rec, index\)[\s\S]*?Nothing was sent\.[\s\S]*?return now;[\s\S]*?\};/);
   });
 });

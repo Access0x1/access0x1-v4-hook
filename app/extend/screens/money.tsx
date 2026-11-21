@@ -7,22 +7,29 @@
 // nothing else. One primary action: the next step that is needed, worked out from the wallet's balances and approvals as read, and while a
 // request is open it says what it waits for and cannot be pressed again. After a join the page reads everything again at one block and says
 // what changed (extend/tests/after-wallet-test.test.ts holds what the live wallet test of 2026-11-21 found).
+//
+// NOTHING FAILS FROM DRIFT (owner, 2026-11-21: "make it so nothing fails"). The hook lets money in only while the pool is near Chainlink's
+// price, and on a test network nobody trades it back when Chainlink moves. When the pool is more than half its limit away, the join first puts
+// the price back with one swap whose price limit is Chainlink's (extend/restore.ts), in the same confirmation when the wallet can batch. On
+// a press the page reads the pool and the wallet again at the chain's head, builds every call from that reading, and tries the whole list
+// against the chain (eth_simulateV1, lens rehearseCalls) before the wallet is asked anything: a list the chain would refuse is never sent.
 
 import { useEffect, useState } from "react";
 import type { Address, Hex } from "viem";
 import { ChoiceGroup } from "../../components/kit/choice";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { ShareBar } from "../../components/kit/share";
-import { buildApprove, buildJoin, builderCode, paysInEth, type Built } from "../calls";
+import { buildApprove, buildJoin, buildRestore, builderCode, paysInEth, type Built, type Context, type RestoreCall } from "../calls";
 import { coinWords } from "../coins";
 import { BuilderCodeNote, EXIT_HREF, NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
 import { PUBLIC_URL } from "../components/site";
-import { mandate, type MandateRecord } from "../deployment";
-import { allowanceOf, balanceOf, head, holdingOf, receiptOf, type Reading } from "../lens";
-import { joinBlocker, joinBlockerNow, joinInputs, priceAge, type PoolView } from "../pool-view";
+import { mandate, type MandateRecord, type PoolKey } from "../deployment";
+import { allowanceOf, balanceOf, head, holdingOf, receiptOf, rehearseCalls, type Reading, type Rehearsal } from "../lens";
+import { joinBlocker, joinBlockerNow, joinInputs, priceAge, ticksAsPercent, type PoolView } from "../pool-view";
+import { feeCeiling, restorePlan, restoredInputs, type RestoreSwap } from "../restore";
 import { SAMPLE_SHARES } from "../sample";
 import { formatAbout, formatUnitsExact, parseUnitsExact, partOfPool, quoteJoin, type JoinQuote } from "../shares";
-import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
+import { busyLabel, problemOf, useAccount, useRunner, type Phase } from "../use-account";
 import { usePool } from "../use-pool";
 import { Switch } from "../../components/kit/switch";
 import { batchOutcome, batchRefused, batchSupport, injected, sendOurBatch, sendOurCall, walletOrError } from "../wallet";
@@ -36,41 +43,115 @@ export function joinedText(view: PoolView): string {
 
 export type JoinPlan = JoinQuote | { problem: string };
 
-/** One typed amount of one coin, checked and turned into a join: the shares it pays for and the two maxima (shares.ts quoteJoin). */
-export function planJoin(view: PoolView, side: 0 | 1, amount: string): JoinPlan {
+/** One typed amount of one coin, checked and turned into a join: the shares it pays for and the two maxima (shares.ts quoteJoin). With a
+ *  swap that puts the price back first, the join is priced as the pool will stand after it (restore.ts restoredInputs). */
+export function planJoin(view: PoolView, side: 0 | 1, amount: string, swap: RestoreSwap | null = null): JoinPlan {
   const coin = side === 0 ? view.token0.value : view.token1.value;
   if (!amount.trim()) return { problem: `Type how much ${coin.symbol} to put in.` };
   const typed = parseUnitsExact(amount, coin.decimals);
   if (typed === null) return { problem: `Type a plain amount of ${coin.symbol}, like 0.01, with at most ${coin.decimals} decimals.` };
-  const q = quoteJoin(joinInputs(view), side, typed);
+  const q = quoteJoin(swap ? restoredInputs(view, swap) : joinInputs(view), side, typed);
   if ("problem" in q) return q;
   if (view.supply.value + q.shares > view.settings.value.capacity) return { problem: "That is more than the pool can take: type a smaller amount." };
   return q;
 }
 
-/** What the wallet holds and has approved, read at one block. An allowance is null for ETH: it is sent with the join, never approved. */
-export type WalletState = { bal0: Reading<bigint>; bal1: Reading<bigint>; allow0: Reading<bigint> | null; allow1: Reading<bigint> | null };
-export type Step = "read" | "short0" | "short1" | "approve0" | "approve1" | "join";
+/** What the wallet holds and has approved, read at one block. An allowance is null for ETH: it is sent with the call, never approved.
+ *  allowR0/allowR1 are the allowances to the record's swap router (null for ETH, or with no router). */
+export type WalletState = {
+  bal0: Reading<bigint>;
+  bal1: Reading<bigint>;
+  allow0: Reading<bigint> | null;
+  allow1: Reading<bigint> | null;
+  allowR0: Reading<bigint> | null;
+  allowR1: Reading<bigint> | null;
+};
+export type BatchStep = "approveR" | "restore" | "approve0" | "approve1" | "join";
+export type Step = "read" | "short0" | "short1" | BatchStep;
+type Held = { bal0: bigint; bal1: bigint; allow0: bigint | null; allow1: bigint | null; allowR0?: bigint | null; allowR1?: bigint | null };
 
-/** The next step: read the wallet; then a coin it holds too little of; then an approval that is short; then the join. */
-export function nextStep(w: { bal0: bigint; bal1: bigint; allow0: bigint | null; allow1: bigint | null } | null, plan: { max0: bigint; max1: bigint }): Step {
-  if (!w) return "read";
-  if (w.bal0 < plan.max0) return "short0";
-  if (w.bal1 < plan.max1) return "short1";
-  if (w.allow0 !== null && w.allow0 < plan.max0) return "approve0";
-  if (w.allow1 !== null && w.allow1 < plan.max1) return "approve1";
-  return "join";
-}
-
-/** Easy sign: the approvals still needed and then the join, to send together as one batch; null when there is nothing to put together
- *  (no approval needed, the wallet holds too little, or it was not read yet). extend/tests/easy-sign.test.ts. */
-export type BatchStep = "approve0" | "approve1" | "join";
-export function batchSteps(w: { bal0: bigint; bal1: bigint; allow0: bigint | null; allow1: bigint | null } | null, plan: { max0: bigint; max1: bigint }): BatchStep[] | null {
-  if (!w || w.bal0 < plan.max0 || w.bal1 < plan.max1) return null;
+/** Every call a join still needs, in order, or the coin the wallet holds too little of. The swap that puts the price back goes first, with its
+ *  own approval to the router when the coin it puts in is a token (null: ETH, sent with the swap; not read: approve), then the approvals to
+ *  the hook, then the join. The wallet must hold the join's most AND the swap's most of the coin the swap puts in (what the swap gives back
+ *  is not counted, so the check never lets through a list that runs short). */
+export function joinSteps(w: Held, plan: { max0: bigint; max1: bigint }, swap: RestoreSwap | null = null): BatchStep[] | "short0" | "short1" {
+  const in0 = swap && swap.zeroForOne ? swap.maxIn : 0n;
+  const in1 = swap && !swap.zeroForOne ? swap.maxIn : 0n;
+  if (w.bal0 < plan.max0 + in0) return "short0";
+  if (w.bal1 < plan.max1 + in1) return "short1";
   const steps: BatchStep[] = [];
+  if (swap) {
+    const allowR = swap.zeroForOne ? w.allowR0 : w.allowR1;
+    if (allowR !== null && (allowR ?? 0n) < swap.maxIn) steps.push("approveR");
+    steps.push("restore");
+  }
   if (w.allow0 !== null && w.allow0 < plan.max0) steps.push("approve0");
   if (w.allow1 !== null && w.allow1 < plan.max1) steps.push("approve1");
-  return steps.length ? [...steps, "join"] : null;
+  steps.push("join");
+  return steps;
+}
+
+/** The next step: read the wallet; then a coin it holds too little of; then the first call still needed. */
+export function nextStep(w: Held | null, plan: { max0: bigint; max1: bigint }, swap: RestoreSwap | null = null): Step {
+  if (!w) return "read";
+  const s = joinSteps(w, plan, swap);
+  return typeof s === "string" ? s : s[0];
+}
+
+/** Easy sign: every call still needed, to send together as one batch; null when there is nothing to put together (the join alone, the
+ *  wallet holds too little, or it was not read yet). extend/tests/easy-sign.test.ts. */
+export function batchSteps(w: Held | null, plan: { max0: bigint; max1: bigint }, swap: RestoreSwap | null = null): BatchStep[] | null {
+  if (!w) return null;
+  const s = joinSteps(w, plan, swap);
+  return typeof s === "string" || s.length < 2 ? null : s;
+}
+
+/** The pre-flight's refusal in words: which call the chain would refuse, and the hook's reason when the revert carries one. */
+export function rehearsalWords(r: Extract<Rehearsal, { ok: false }>, steps: readonly BatchStep[]): string {
+  const what: Record<BatchStep, string> = {
+    approveR: "the approval for the price swap",
+    restore: "the swap that puts the price back",
+    approve0: "the approval",
+    approve1: "the approval",
+    join: "the join",
+  };
+  const step = steps[r.index];
+  const said = r.revert ? problemOf(r.revert) : null;
+  if (said && said.startsWith("The hook refused it")) return said;
+  return `Tried against the chain first, ${step ? what[step] : "a call"} would be refused${r.message ? ` (${r.message.split("\n")[0]})` : ""}. Nothing was sent: press again for a fresh reading.`;
+}
+
+/** What the pre-flight decides before the wallet is asked: null sends, words stop. A node without eth_simulateV1 gives no rehearsal (null)
+ *  and does not stop the send (the wallet's own estimate still runs); a rehearsal the chain refused always stops it. */
+export function preflightStop(tried: Rehearsal | null, steps: readonly BatchStep[]): string | null {
+  return tried && !tried.ok ? rehearsalWords(tried, steps) : null;
+}
+
+/** The calls of a join, in the order joinSteps gave, each with what the call guard checks it against (calls.ts assertOurCall): the router
+ *  approval and the swap carry the restore plan, the approvals their exact amounts, the join its pool. The money page sends these, and the
+ *  fork proof (extend/tests/restore.fork.test.ts) sends the same ones on a copy of the chain. */
+export function joinItems(
+  rec: MandateRecord,
+  key: PoolKey,
+  steps: readonly BatchStep[],
+  p: { shares: bigint; max0: bigint; max1: bigint },
+  fresh: RestoreSwap | null,
+  account: Address,
+  deadline: bigint,
+  code: string | null,
+): { call: Built; ctx: Context }[] {
+  const r: RestoreCall | undefined = fresh ? { zeroForOne: fresh.zeroForOne, maxIn: fresh.maxIn, limit: fresh.limit } : undefined;
+  const join = buildJoin(rec, key, { shares: p.shares, max0: p.max0, max1: p.max1, to: account, deadline }, code);
+  return steps.map((s): { call: Built; ctx: Context } => {
+    if (s === "approveR" && r) {
+      const coin = r.zeroForOne ? key.currency0 : key.currency1;
+      return { call: buildApprove(rec, coin, r.maxIn, code, "router"), ctx: { key, exactApproval: r.maxIn, spender: "router", restore: r } };
+    }
+    if (s === "restore" && r) return { call: buildRestore(rec, key, r, code), ctx: { key, restore: r } };
+    if (s === "approve0") return { call: buildApprove(rec, key.currency0, p.max0, code), ctx: { key, exactApproval: p.max0 } };
+    if (s === "approve1") return { call: buildApprove(rec, key.currency1, p.max1, code), ctx: { key, exactApproval: p.max1 } };
+    return { call: join, ctx: { key } };
+  });
 }
 
 /** A holder's shares and the pool's total, read at one block (lens holdingOf). */
@@ -83,13 +164,23 @@ export function partHeld(h: Holding): string {
   return partOfPool(h.shares.value, h.supply.value).text;
 }
 
+/** What an approval to the swap router left: the swap was allowed its most and took only what put the price back. */
+export function routerLeftoverText(left: bigint, decimals: number, symbol: string): string | null {
+  if (left <= 0n) return null;
+  return `${formatUnitsExact(left, decimals)} ${symbol} of your approval to the swap router was not needed and stays approved to it. Only swaps you send yourself can use it (the router takes coins from the account that calls it). To remove it, set it back to 0 in your wallet.`;
+}
+
 /** What an approval left after a join: the approval was for the most that could be taken, the join took what the shares cost. */
 export function leftoverText(left: bigint, decimals: number, symbol: string): string | null {
   if (left <= 0n) return null;
   return `${formatUnitsExact(left, decimals)} ${symbol} of your approval was not needed and stays approved to the hook until a join uses it. To remove it, set it back to 0 in your wallet.`;
 }
 
-const plain = (w: WalletState | null) => (w ? { bal0: w.bal0.value, bal1: w.bal1.value, allow0: w.allow0?.value ?? null, allow1: w.allow1?.value ?? null } : null);
+const plain = (w: WalletState | null): Held | null =>
+  w
+    ? { bal0: w.bal0.value, bal1: w.bal1.value, allow0: w.allow0?.value ?? null, allow1: w.allow1?.value ?? null, allowR0: w.allowR0?.value ?? null, allowR1: w.allowR1?.value ?? null }
+    : null;
+const NO_METHOD = /-32601|method not found|not supported|does not exist|unknown method/i;
 
 function CoinNote({ currency, symbol }: { currency: Address; symbol: string }) {
   const c = coinWords(currency, symbol);
@@ -118,7 +209,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [side, setSide] = useState<0 | 1>(0);
   const [amount, setAmount] = useState("");
   const [wallet, setWallet] = useState<WalletState | null>(null);
-  const [sent, setSent] = useState<{ hash: Hex; call: Built; together?: boolean; result: "waiting" | "success" | "reverted" | "unknown"; block?: bigint } | null>(null);
+  const [sent, setSent] = useState<{ hash: Hex; call: Built; together?: boolean; restored?: boolean; result: "waiting" | "success" | "reverted" | "unknown"; block?: bigint } | null>(null);
   // Easy sign: what the wallet says it can do on this chain (asked without a prompt), and the person's choice, on by default.
   const [canBatch, setCanBatch] = useState<"ready" | "supported" | null>(null);
   const [together, setTogether] = useState(true);
@@ -136,34 +227,45 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const eth0 = view ? paysInEth(view.key) : false;
   const t0 = view?.token0.value;
   const t1 = view?.token1.value;
-  const plan: JoinPlan = view ? planJoin(view, side, amount) : { problem: "Nothing read yet." };
+  // The swap that puts the price back first, when the pool is more than half its limit from Chainlink's (extend/restore.ts).
+  const restore = view && !view.sample ? restorePlan(view, rec.swapRouter) : null;
+  const swap = restore?.kind === "swap" ? restore.swap : null;
+  const plan: JoinPlan = view ? planJoin(view, side, amount, swap) : { problem: "Nothing read yet." };
   const ok = "shares" in plan ? plan : null;
-  const step: Step | "type" = ok ? nextStep(plain(wallet), ok) : "type";
-  const batchable = canBatch && ok ? batchSteps(plain(wallet), ok) : null;
+  const step: Step | "type" = ok ? nextStep(plain(wallet), ok, swap) : "type";
+  const batchable = canBatch && ok ? batchSteps(plain(wallet), ok, swap) : null;
   const batch = together ? batchable : null;
   const age = view ? priceAge(view) : null;
   // The two rules the hook checks before it takes money (a live price, the pool near it), said before anyone presses (2026-11-21: a join
-  // the hook would have refused reached the wallet, which could not work out its fee).
-  const blocked = view && !view.sample ? joinBlocker(view) : null;
+  // the hook would have refused reached the wallet, which could not work out its fee). A far pool with a swap planned is not blocked.
+  const blocked = view && !view.sample ? joinBlocker(view, rec.swapRouter) : null;
+  const swapIn = swap ? (swap.zeroForOne ? { coin: view?.key.currency0, eth: eth0 } : { coin: view?.key.currency1, eth: false }) : null;
+  const fee = view && swap ? feeCeiling(view) : null;
   const fmt0 = (v: bigint) => `${formatUnitsExact(v, t0?.decimals ?? 18)} ${t0?.symbol ?? ""}`;
   const fmt1 = (v: bigint) => `${formatUnitsExact(v, t1?.decimals ?? 18)} ${t1?.symbol ?? ""}`;
   const about0 = (v: bigint) => `${formatAbout(v, t0?.decimals ?? 18)} ${t0?.symbol ?? ""}`;
   const about1 = (v: bigint) => `${formatAbout(v, t1?.decimals ?? 18)} ${t1?.symbol ?? ""}`;
 
-  /** The wallet's coins and approvals and the holder's shares with the pool's total, all at one block (never older than `atLeast`). */
-  const readAll = async (atLeast = 0n) => {
+  /** The wallet's coins and approvals (to the hook and to the swap router) and the holder's shares with the pool's total, all at one block
+   *  (never older than `atLeast`). */
+  const readAll = async (atLeast = 0n): Promise<WalletState> => {
     if (!account || !view || !rec.hook) throw new Error("Connect a wallet first.");
     const head_ = (await head()).value.number;
     const block = head_ > atLeast ? head_ : atLeast;
-    const [bal0, bal1, allow0, allow1, h] = await Promise.all([
+    const router = rec.swapRouter;
+    const [bal0, bal1, allow0, allow1, allowR0, allowR1, h] = await Promise.all([
       balanceOf(view.key.currency0, account, block),
       balanceOf(view.key.currency1, account, block),
       eth0 ? Promise.resolve(null) : allowanceOf(view.key.currency0, account, rec.hook, block),
       allowanceOf(view.key.currency1, account, rec.hook, block),
+      eth0 || !router ? Promise.resolve(null) : allowanceOf(view.key.currency0, account, router, block),
+      router ? allowanceOf(view.key.currency1, account, router, block) : Promise.resolve(null),
       holdingOf(rec.hook, account, view.poolId, block),
     ]);
-    setWallet({ bal0, bal1, allow0, allow1 });
+    const w = { bal0, bal1, allow0, allow1, allowR0, allowR1 };
+    setWallet(w);
     setHeld(h);
+    return w;
   };
   const reading = run(async () => {
     setPhase("reading");
@@ -195,38 +297,38 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
 
   /** Waits for the network to include what was sent (up to two minutes), says how it ended, then reads everything again at or after
    *  that block. A join that landed also clears the amount and reads the pool again, so no number on the page is from before it. */
-  const follow = async (hash: Hex, call: Built, together = false) => {
+  const follow = async (hash: Hex, call: Built, together = false, restored = false) => {
     setPhase("network");
-    setSent({ hash, call, together, result: "waiting" });
+    setSent({ hash, call, together, restored, result: "waiting" });
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 2000));
       const r = await receiptOf(hash);
       if (r) {
-        setSent({ hash, call, together, result: r.status, block: r.block });
-        if (call.name === "join" && r.status === "success") {
-          setAmount("");
-          refresh();
-        }
+        setSent({ hash, call, together, restored, result: r.status, block: r.block });
+        if (call.name === "join" && r.status === "success") setAmount("");
+        // a join or a swap moved the pool: read it again, so no number on the page is from before
+        if ((call.name === "join" || call.name === "swap") && r.status === "success") refresh();
         await readAll(r.block);
         return;
       }
     }
-    setSent({ hash, call, together, result: "unknown" });
+    setSent({ hash, call, together, restored, result: "unknown" });
   };
 
   /** Waits for the wallet to report the batch's transaction (up to two minutes), then follows that hash on the chain like any other: the
    *  receipt, not the wallet's word, says how it ended. */
-  const followBatch = async (id: string, call: Built) => {
+  const followBatch = async (id: string, call: Built, restored = false) => {
     setPhase("network");
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 2000));
       const o = await batchOutcome(walletOrError(), id);
       if (!o) continue;
-      if (o.hash) return follow(o.hash, call, true);
-      if (!o.ok) throw new Error("Your wallet says the approval and the join did not go through. Nothing was kept: check your wallet's activity.");
-      return readAll();
+      if (o.hash) return follow(o.hash, call, true, restored);
+      if (!o.ok) throw new Error("Your wallet says the calls sent together did not go through. Nothing was kept: check your wallet's activity.");
+      await readAll();
+      return;
     }
-    throw new Error("Your wallet has not reported the approval and the join after two minutes. Check your wallet's activity before sending again.");
+    throw new Error("Your wallet has not reported the calls sent together after two minutes. Check your wallet's activity before sending again.");
   };
 
   /** The two rules read again at the chain's head, just before the wallet is asked for a join: a reading made when the page opened can be
@@ -239,36 +341,66 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         refresh();
         throw new Error(`${now.blocked} Nothing was sent.`);
       }
+      return now;
     } finally {
       setPhase(null);
     }
   };
 
-  const send =(call: Built, from: Address, exact?: bigint) => sendOurCall(walletOrError(), rec, from, call, { key: view?.key, exactApproval: exact });
   const primary = run(async () => {
     if (!account || !view || !ok) throw new Error("Connect a wallet and type an amount first.");
     if (step === "read") {
       setPhase("reading");
       try {
-        return await readAll();
+        await readAll();
+        return;
       } finally {
         setPhase(null);
       }
     }
-    if (batch) {
-      // Easy sign: the approvals still needed and the join, in one confirmation, all or nothing.
-      await mayJoin();
-      const h = await head();
-      const join = buildJoin(rec, view.key, { shares: ok.shares, max0: ok.max0, max1: ok.max1, to: account, deadline: h.value.timestamp + DEADLINE_SECONDS }, code);
-      const items = batch.map((s) =>
-        s === "approve0"
-          ? { call: buildApprove(rec, view.key.currency0, ok.max0, code), ctx: { key: view.key, exactApproval: ok.max0 } }
-          : s === "approve1"
-            ? { call: buildApprove(rec, view.key.currency1, ok.max1, code), ctx: { key: view.key, exactApproval: ok.max1 } }
-            : { call: join, ctx: { key: view.key } },
-      );
-      setPhase("wallet");
-      try {
+    if (step === "short0" || step === "short1") return;
+    // Everything again at the chain's head: the pool (is a join let in, does the price need putting back), then the wallet. Every call is
+    // built from this reading, not from the one the page opened with.
+    const now = await mayJoin();
+    const fresh = now.restore.kind === "swap" ? now.restore.swap : null;
+    if ((fresh === null) !== (swap === null)) refresh(); // the page then shows the plan the wallet is asked for
+    const p = planJoin(now.view, side, amount, fresh);
+    if ("problem" in p) throw new Error(`${p.problem} Nothing was sent.`);
+    setPhase("reading");
+    let w: WalletState;
+    try {
+      w = await readAll();
+    } finally {
+      setPhase(null);
+    }
+    const steps = joinSteps(plain(w)!, p, fresh);
+    if (typeof steps === "string") {
+      const coin = steps === "short0" ? now.view.token0.value.symbol : now.view.token1.value.symbol;
+      throw new Error(`Your wallet holds too little ${coin} for this amount${fresh ? " and the swap that puts the price back" : ""}. Nothing was sent: type a smaller amount.`);
+    }
+    const key = now.view.key;
+    const h = await head();
+    const items = joinItems(rec, key, steps, p, fresh, account, h.value.timestamp + DEADLINE_SECONDS, code);
+    // Tried against the chain first, the whole list from this account in one block (eth_simulateV1): a list the chain would refuse never
+    // reaches the wallet. A node without the method skips the try; the wallet's own estimate still runs.
+    setPhase("reading");
+    try {
+      const tried = await rehearseCalls(account, items.map((i) => i.call)).catch((e: unknown) => {
+        if (NO_METHOD.test(String((e as { message?: unknown })?.message ?? e))) return null;
+        throw e;
+      });
+      const stop = preflightStop(tried, steps);
+      if (stop) {
+        refresh();
+        throw new Error(stop);
+      }
+    } finally {
+      setPhase(null);
+    }
+    setPhase("wallet");
+    try {
+      if (canBatch && together && items.length > 1) {
+        // Easy sign: every call still needed, in one confirmation, all or nothing.
         let id: string;
         try {
           id = await sendOurBatch(walletOrError(), rec, account, items);
@@ -277,25 +409,13 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
           setCanBatch(null);
           throw new Error("Your wallet cannot send these together here. Nothing was sent: press the button again to do them one at a time.");
         }
-        await followBatch(id, join);
-      } finally {
-        setPhase(null);
+        await followBatch(id, items[items.length - 1].call, fresh !== null); // the join is always the last call (joinSteps)
+        return;
       }
-      return;
-    }
-    let call: Built;
-    let exact: bigint | undefined;
-    if (step === "approve0") [call, exact] = [buildApprove(rec, view.key.currency0, ok.max0, code), ok.max0];
-    else if (step === "approve1") [call, exact] = [buildApprove(rec, view.key.currency1, ok.max1, code), ok.max1];
-    else if (step === "join") {
-      await mayJoin();
-      const h = await head();
-      call = buildJoin(rec, view.key, { shares: ok.shares, max0: ok.max0, max1: ok.max1, to: account, deadline: h.value.timestamp + DEADLINE_SECONDS }, code);
-    } else return;
-    setPhase("wallet");
-    try {
-      const hash = await send(call, account, exact);
-      await follow(hash, call);
+      // One at a time: the first call still needed; the next press reads everything again and sends the next.
+      const first = items[0];
+      const hash = await sendOurCall(walletOrError(), rec, account, first.call, first.ctx);
+      await follow(hash, first.call);
     } finally {
       setPhase(null);
     }
@@ -306,6 +426,8 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
     read: "Check my wallet",
     short0: `Not enough ${t0?.symbol ?? "token0"}`,
     short1: `Not enough ${t1?.symbol ?? "token1"}`,
+    approveR: swap ? `Approve ${swap.zeroForOne ? fmt0(swap.maxIn) : fmt1(swap.maxIn)} for the price swap` : "Approve",
+    restore: "Put the price back first",
     approve0: ok ? `Approve ${fmt0(ok.max0)}` : "Approve",
     approve1: ok ? `Approve ${fmt1(ok.max1)}` : "Approve",
     join: "Join",
@@ -318,7 +440,12 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const joined = sent?.call.name === "join" && sent.result === "success";
   const needsWallet = live && !account;
   const leftovers = joined && wallet && t0 && t1
-    ? [wallet.allow0 && leftoverText(wallet.allow0.value, t0.decimals, t0.symbol), wallet.allow1 && leftoverText(wallet.allow1.value, t1.decimals, t1.symbol)].filter((x): x is string => !!x)
+    ? [
+        wallet.allow0 && leftoverText(wallet.allow0.value, t0.decimals, t0.symbol),
+        wallet.allow1 && leftoverText(wallet.allow1.value, t1.decimals, t1.symbol),
+        wallet.allowR0 && routerLeftoverText(wallet.allowR0.value, t0.decimals, t0.symbol),
+        wallet.allowR1 && routerLeftoverText(wallet.allowR1.value, t1.decimals, t1.symbol),
+      ].filter((x): x is string => !!x)
     : [];
 
   return (
@@ -379,7 +506,13 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
           Putting money in needs a live price from Chainlink.{" "}
           {age && (
             <span className="chip" data-state={age.live && !blocked ? "ok" : "bad"}>
-              {!age.live ? "Price too old: a join would be refused" : blocked ? "Joining paused: the pool is away from Chainlink's price" : "Price live"}
+              {!age.live
+                ? "Price too old: a join would be refused"
+                : blocked
+                  ? "Joining paused: the pool is away from Chainlink's price"
+                  : swap
+                    ? "Price live: your join puts the pool back on it first"
+                    : "Price live"}
             </span>
           )}
         </p>
@@ -419,6 +552,15 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
               You get <strong>{formatUnitsExact(ok.shares, 0)} shares</strong>, {after} of the pool. You can leave at any time on the{" "}
               <a href={EXIT_HREF}>exit page</a>.
             </p>
+            {swap && view && t0 && t1 && (
+              <p data-restore="true">
+                The pool is {ticksAsPercent(swap.gap)}% from Chainlink&apos;s price, more than half of the {ticksAsPercent(view.settings.value.offsetMax)}% this
+                pool allows, so your join first puts it back: one swap of at most {swap.zeroForOne ? fmt0(swap.maxIn) : fmt1(swap.maxIn)} through Uniswap v4&apos;s
+                test swap router, with its price limit at Chainlink&apos;s price, so it stops there and takes only what that needs. You get{" "}
+                {swap.zeroForOne ? t1.symbol : t0.symbol} for what it takes, at the pool&apos;s price, less a fee of at most {fee === null ? "the pool's" : `${fee / 10_000}%`}.
+                {swapIn?.eth ? " The ETH it does not use comes back in the same transaction." : ""} Then the join goes in at Chainlink&apos;s price.
+              </p>
+            )}
             {eth0 && <p>Your wallet sends {fmt0(ok.max0)} with the join, and the ETH your shares do not cost comes back to you in the same transaction.</p>}
             {(!eth0 || ok.max1 > 0n) && (
               <p>
@@ -462,13 +604,15 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
           disabled={needsWallet ? busy : !live || !ok || blocked !== null || step === "short0" || step === "short1" || busy}
           aria-busy={busy}
         >
-          {busyLabel(phase) ?? (needsWallet ? "Connect wallet" : batch ? "Approve and join: one confirmation" : label[step])}
+          {busyLabel(phase) ?? (needsWallet ? "Connect wallet" : batch ? (swap ? "Put the price back and join: one confirmation" : "Approve and join: one confirmation") : label[step])}
         </button>
         {blocked && !needsWallet && <p className="hint">{blocked}</p>}
         {batchable && (
           <>
             <Switch checked={together} onChange={setTogether} disabled={busy}>
-              Confirm once: send the approval and the join together. If the join fails, the approval is not kept either.
+              {swap
+                ? "Confirm once: send the price swap, the approvals and the join together. If the join fails, none of them is kept."
+                : "Confirm once: send the approval and the join together. If the join fails, the approval is not kept either."}
             </Switch>
             {together && canBatch === "supported" && (
               <p className="muted">
@@ -488,7 +632,22 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
                 below goes through or none does.
               </p>
             )}
+            <p className="muted">Every call below is first tried against the chain from your account; a list the chain would refuse is never sent to your wallet.</p>
             <ol>
+              {swap && swapIn && !swapIn.eth && (
+                <li>
+                  <code>approve({rec.swapRouter}, {swap.maxIn.toString()})</code> on {swapIn.coin}: the swap router may take at most this, from swaps you send.
+                </li>
+              )}
+              {swap && (
+                <li>
+                  <code>
+                    swap(key, ({String(swap.zeroForOne)}, -{swap.maxIn.toString()}, {swap.limit.toString()}), (false, false), 0x)
+                  </code>
+                  {swapIn?.eth ? ` with ${swap.maxIn.toString()} wei of ETH` : ""} to Uniswap v4&apos;s test swap router {rec.swapRouter}: exact input of at most{" "}
+                  {swap.maxIn.toString()}, stopping at Chainlink&apos;s price ({swap.limit.toString()} as a square-root price).
+                </li>
+              )}
               {!eth0 && (
                 <li>
                   <code>approve({rec.hook}, {ok.max0.toString()})</code> on {view.key.currency0}
@@ -513,7 +672,8 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
 
         {sent && (
           <p role="status">
-            {sent.together ? "Approval and join" : sent.call.name === "join" ? "Join" : "Approval"} <code>{sent.hash}</code>:{" "}
+            {sent.together ? (sent.restored ? "Price swap and join" : "Approval and join") : sent.call.name === "join" ? "Join" : sent.call.name === "swap" ? "Price swap" : "Approval"}{" "}
+            <code>{sent.hash}</code>:{" "}
             {sent.result === "waiting" && "sent, waiting for the network…"}
             {sent.result === "success" && `done in block ${sent.block?.toString()}.`}
             {sent.result === "reverted" && `refused by the chain in block ${sent.block?.toString()}: nothing was taken but the network fee.`}
