@@ -751,7 +751,7 @@ mutate wait-the-expiry-is-ignored $W $'        if (expiry != 0 && block.timestam
 mutate wait-ends-a-second-early $W \
   $'if (expiry != 0 && block.timestamp > expiry) return OVER;' $'if (expiry != 0 && block.timestamp >= expiry) return OVER;' "$WT"
 mutate wait-an-unmet-limit-holds-up-the-line $W \
-  $'if (line.at == line.head && !line.moved) {' $'if (false) {' "$WT"
+  $'if (line.cursor == line.head && !line.moved) {' $'if (false) {' "$WT"
 mutate wait-a-moved-wait-is-lost $W $'                    s.waitQueue[queue][line.end] = number;\n' $'' "$WT"
 mutate wait-a-limit-with-no-end-is-parked $W \
   $'        if (limit != 0 && (expiry == 0 || expiry > block.timestamp + MAX_LIMIT_LIFE)) revert IMandate.BadOrder();\n' $'' "$WT"

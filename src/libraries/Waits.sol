@@ -186,25 +186,25 @@ library Waits {
         Store.Layout storage s = Store.store();
         // end: a wait moved to the back in this swap is not looked at again
         Line memory line = Line(s.waitHead[queue], s.waitTail[queue], 0, false);
-        line.at = line.head;
-        for (; steps != 0 && line.at < line.end && remaining != 0; --steps) {
-            uint256 number = s.waitQueue[queue][line.at];
+        line.cursor = line.head;
+        for (; steps != 0 && line.cursor < line.end && remaining != 0; --steps) {
+            uint256 number = s.waitQueue[queue][line.cursor];
             Store.Wait storage w = s.waits[number];
             uint256 state = _state(w, terms.sqrtRefX96);
             if (state == UNMET) {
-                if (line.at == line.head && !line.moved) {
+                if (line.cursor == line.head && !line.moved) {
                     s.waitQueue[queue][line.end] = number;
                     s.waitTail[queue] = line.end + 1;
                     line.moved = true;
                     ++line.head;
                 }
-                ++line.at;
+                ++line.cursor;
                 continue;
             }
             uint256 x = state == OVER ? 0 : _one(w, terms, remaining, sum);
             if (x == 0) {
-                if (line.at == line.head) ++line.head; // done: the head moves past it
-                ++line.at;
+                if (line.cursor == line.head) ++line.head; // done: the head moves past it
+                ++line.cursor;
             }
             remaining -= x;
         }
@@ -215,7 +215,7 @@ library Waits {
     struct Line {
         uint256 head;
         uint256 end;
-        uint256 at;
+        uint256 cursor;
         bool moved;
     }
 
