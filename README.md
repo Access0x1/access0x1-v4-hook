@@ -61,7 +61,7 @@ bash script/sabotage.sh       # breaks one rule at a time in src/ and requires a
 bash script/analyze.sh        # forge lint, slither, aderyn, sizes, the agent file, the chain record
 ```
 
-On 2026-11-21 `forge test` printed `526 tests passed, 0 failed, 0 skipped` across 50 suites. Every one of the 395 sabotage mutations has been run and was red, and `script/analyze.sh` reported 471 findings, each reviewed with a reason, 0 new and 0 stale. The full record, with the per-suite counts, the sizes and the gas of every path, is in [`docs/PROOF.md`](docs/PROOF.md).
+On 2026-11-21 `forge test` printed `528 tests passed, 0 failed, 0 skipped` across 51 suites. Every one of the 395 sabotage mutations has been run and was red, and `script/analyze.sh` reported 471 findings, each reviewed with a reason, 0 new and 0 stale. The full record, with the per-suite counts, the sizes and the gas of every path, is in [`docs/PROOF.md`](docs/PROOF.md).
 
 ## Known limits
 

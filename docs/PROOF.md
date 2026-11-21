@@ -4,7 +4,7 @@ Every number here was printed by the command next to it on 2026-11-21, with forg
 
 ## Tests
 
-`forge test` printed `Ran 50 test suites in 83.72s (592.59s CPU time): 526 tests passed, 0 failed, 0 skipped (526 total tests)`.
+`forge test` printed `Ran 51 test suites in 77.49s (467.83s CPU time): 528 tests passed, 0 failed, 0 skipped (528 total tests)`.
 
 - `test/Mandate.address.t.sol` is the first test of the hook: the flags read from the address are exactly `0x28C8`, and the constructor refuses any other address.
 - `test/Mandate.audit.t.sol` holds one test per finding of the cold audit of 2026-11-17 (A1 to A5; A6 and A7 are in the signed and native suites), each red on the code the audit read ([`FIXES.md`](../FIXES.md)).
@@ -31,6 +31,7 @@ Every number here was printed by the command next to it on 2026-11-21, with forg
 | `test/Mandate.exit.t.sol` | 24 |
 | `test/Mandate.fee.t.sol` | 6 |
 | `test/Mandate.gas.t.sol` | 1 |
+| `test/Mandate.gasShare.t.sol` | 2 |
 | `test/Mandate.gate.t.sol` | 14 |
 | `test/Mandate.guard.t.sol` | 2 |
 | `test/Mandate.invariant.t.sol` | 1 |
@@ -66,7 +67,7 @@ Every number here was printed by the command next to it on 2026-11-21, with forg
 | `test/StockShelf.t.sol` | 7 |
 | `test/fork/RobinhoodChain.fork.t.sol` | 15 |
 | `test/fork/UnichainSepolia.fork.t.sol` | 2 |
-| **50 suites** | **526** |
+| **51 suites** | **528** |
 
 ## Sabotage
 
@@ -129,6 +130,19 @@ On 2026-11-21 it printed `analysis: 471 findings from aderyn, forge-lint, slithe
 | `exit` | 381,456 |
 
 A re-centre is paid by the swap that triggers it: 460,817 against 218,960 for a first swap of a block that leaves the range alone. It happens at most once per block, and only when the range has left its bounds.
+
+### The hook's own share of a swap
+
+`forge test --match-contract MandateGasShareTest --isolate` writes `snapshots/mandate-share.json` (`test/Mandate.gasShare.t.sol`). It sends the same swap (same direction, same size, same price, the same ticks holding exactly the same liquidity) once through a pool with no hook and once through a Mandate pool. The difference is what the hook's callbacks cost. Uniswap's v4 hook security guide gives `beforeSwap` a target of 50,000 gas and a hard ceiling of 150,000, and `afterSwap` 30,000 and 100,000: together a target of 80,000 and a ceiling of 250,000.
+
+| Swap | No hook | Mandate | The hook's share |
+|---|---|---|---|
+| token0 for token1, the first of its block | 140,723 | 218,956 | 78,233 |
+| token1 for token0, a later swap of the block | 135,399 | 198,424 | 63,025 |
+| filled entirely by a waiting swap (the hook's returned delta) | 123,643 | 232,046 | 108,403 |
+| the first of a block after Chainlink moved the range out of its bounds (a re-centre) | 135,287 | 498,343 | 363,056 |
+
+An ordinary swap is inside the guide's combined target (78,233 and 63,025 against 80,000), and the test fails if any of the first three passes the 250,000 ceiling (sabotaged: with the ceiling set to 60,000 it failed `first swap of a block: inside the guide's ceiling: 78233 >= 60000`). A re-centre is over the ceiling: it removes and adds the hook's whole range inside the swap. It happens at most once per block per pool, only after Chainlink's price moved the range out of its bounds, and the swap that triggers it pays for it. A wallet or router that sizes gas from `eth_estimateGas` sees the real figure.
 
 ## Not checked here
 
