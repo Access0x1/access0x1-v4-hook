@@ -121,3 +121,24 @@ What is and is not verified: the layout was written from the ERC-8021 draft text
 ## Join with one token
 
 `StockDoor.joinOne(key, payIn0, amountIn, minShares, to, deadline)` returns `(shares, back0, back1)`. Approve the door for the one token. The door swaps the part the pool's mix needs through the pool, joins for `to` and sends the rest back to the caller in kind; the shares are `to`'s (name yourself on a direct call). `StockDoor.join(key, shares, max0, max1, to, deadline)` is the same with both tokens. Name `minShares` from a quote you trust (for example a dry call of `joinOne` at the current block, less your tolerance). Refused: a stale price (`NoPrice`), a pool price further than offsetMax from Chainlink, before or after the door's own swap (`PoolPriceOff`), fewer shares than named (`TooFewShares`), an empty pool (`Empty`), a native-ETH pool (`NotForNative`), a token that keeps a fee on transfer (`ShortArrival`).
+
+## Pay with any listed token (Robinhood Chain): StockGate
+
+`StockGate` is one contract with two jobs on a chain whose pools hold tokenized stocks. It is the hook's price source there (a pool opened with `source` = the gate), and it lets a person join a Mandate pool paying any token the gate lists.
+
+**Enter.** `StockGate.enter(key, payIn0, tokenIn, amountIn, minShares, deadline)` returns the shares. Approve the GATE (not the door) for `amountIn` of `tokenIn`; for native ETH, `tokenIn` is `address(0)` and the call carries exactly `amountIn` as value. When `tokenIn` is the pool's coin on the `payIn0` side, it goes straight to `StockDoor.joinOne`. Otherwise it goes through the one route the owner pinned for that pair (up to three v4 pools, each hookless or on the Mandate hook), and every pool on it must take the whole amount (`PartFilled` otherwise). What arrives must be at least `minOut(tokenIn, target, amountIn, maxAge)`: the amount at the two Chainlink USD prices, less the gate's band (`BelowFeed` otherwise), where `maxAge` is the pool's own. Then the door joins with what arrived. The shares go to the caller, and whatever the door did not use comes back to the caller in kind. The gate holds nothing after a call.
+
+```sh
+cast send $TSLA "approve(address,uint256)" $GATE 1000000000000000000
+cast send $GATE "enter((address,address,uint24,int24,address),bool,address,uint256,uint256,uint256)" "$KEY" true $TSLA 1000000000000000000 $MIN_SHARES $DEADLINE
+```
+
+Refused, besides everything the door and the hook refuse: a key whose hook is not Mandate (`NotMandatePool`), a pool of native ETH (`NotForNative`), a zero amount (`NothingIn`), value sent with a token or the wrong value with ETH (`BadValue`), no route or a route still in its wait (`NoRoute`), a price that is missing, guarded or older than the pool's `maxAge` (`NoPrice`), and a token that keeps a fee on transfer (`ShortArrival`).
+
+**Price.** `price(currency0, currency1)` answers the hook's read with `(sqrtPriceX96, the older updatedAt)`, or `(0, 0)` when there is no price. Both coins must be listed and past their wait. A stock token is read for `oraclePaused()` and `effectiveAt()` (ERC-8056) with exactly 40,000 gas each. There is no price while the issuer pauses its oracle, within `window` seconds of a multiplier change, or after a change has applied while the feed's last update is still older than it. A Chainlink answer more than `jumpBps` from the round before is no price either. A stock token's read that reverts counts as clear: only an answer of paused, or a change near or past, stops the price. A call left with too little gas for the reads gets no price, so the gas a caller picks cannot choose the answer. `minOut` reverts `NoPrice` where `price` would answer 0.
+
+**The tables.** `addCoin(coin, feed)` and `addRoute(tokenIn, hops)` are the owner's, add-only, and each entry counts only after the wait fixed at construction (`coins(coin)`, `routeOf(tokenIn, tokenOut)` read them with their `activeAt`). Nothing can be removed or changed, so a pool's price source is never switched under it. A new feed or route is a new entry at another key, or a new gate with a new hook.
+
+**Leaving** never touches the gate: `exit` on the hook pays in kind and needs no price, so a member leaves even if the gate's code were gone (tested by etching it to revert, offline and on a Robinhood Chain fork).
+
+**The deploy circle.** The hook is built naming its source and the gate is built naming the door, which names the hook. The deployer's next addresses break the circle: the hook (CREATE2) takes nonce `n`, the door `n + 1` and the gate `n + 2`, so the gate's address is `computeCreateAddress(deployer, n + 2)` before the hook exists. `test/fork/RobinhoodChain.fork.t.sol` does exactly this and checks the gate landed where the hook looks.
