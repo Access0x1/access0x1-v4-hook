@@ -1029,5 +1029,45 @@ mutate tipjar-callback-outside-donate $TJ \
 mutate tipjar-value-unchecked $TJ \
   $'        if (msg.value != (key.currency0.isAddressZero() ? amount0 : 0)) revert BadValue();\n' '' "$TJT"
 
+# ---- FloorToDollars (plan 08 R5): a floor token to dollars through a Mandate pool, in one unlock ----------
+FD=src/helpers/FloorToDollars.sol
+FDT=test/FloorToDollars.t.sol
+mutate f2d-any-dollar-pool $FD \
+  $'        if (address(dollarPool.hooks) != address(hook)) revert NotMandate();\n' '' "$FDT"
+mutate f2d-token-dollar-pool $FD \
+  $'        if (!dollarPool.currency0.isAddressZero()) revert NotEthPool();\n' '' "$FDT"
+mutate f2d-floor-without-fleth $FD \
+  $'        if (atZero == (floorPool.currency1 == wrapped)) revert NotFloorPool();\n' '' "$FDT"
+mutate f2d-floor-native-side $FD \
+  $'        if ((atZero ? floorPool.currency1 : floorPool.currency0).isAddressZero()) revert NotFloorPool();\n' '' "$FDT"
+mutate f2d-part-fill-allowed $FD \
+  $'        if (SafeCast.toUint256(-int256(paid)) != amountIn) revert PartFilled();\n' '' "$FDT"
+mutate f2d-eth-assumed-one-for-one $FD \
+  'uint256 eth = address(this).balance - before;' 'uint256 eth = flOut;' "$FDT"
+mutate f2d-min-out-unchecked $FD \
+  $'        if (amountOut < minOut) revert Slippage();\n' '' "$FDT"
+mutate f2d-pull-from-recipient $FD \
+  'safeTransferFrom(payer, address(poolManager), amountIn)' 'safeTransferFrom(to, address(poolManager), amountIn)' "$FDT"
+mutate f2d-short-arrival-unchecked $FD \
+  'if (poolManager.settle() != amountIn) revert ShortArrival();' 'poolManager.settle();' "$FDT"
+mutate f2d-callback-anyone $FD \
+  $'        if (msg.sender != address(poolManager)) revert NotManager();\n' '' "$FDT"
+mutate f2d-callback-outside-a-sale $FD \
+  $'        if (!_entered) revert Locked();\n' '' "$FDT"
+mutate f2d-eth-from-anyone $FD \
+  'if (msg.sender != address(flEth) || !_entered) revert NotFlEth();' 'if (!_entered) revert NotFlEth();' "$FDT"
+mutate f2d-eth-outside-a-sale $FD \
+  'if (msg.sender != address(flEth) || !_entered) revert NotFlEth();' 'if (msg.sender != address(flEth)) revert NotFlEth();' "$FDT"
+mutate f2d-deadline-unchecked $FD \
+  $'        if (block.timestamp > deadline) revert Expired();\n' '' "$FDT"
+mutate f2d-no-recipient-allowed $FD \
+  $'        if (to == address(0)) revert NoRecipient();\n' '' "$FDT"
+mutate f2d-dust-sale-allowed $FD \
+  $'        if (eth == 0) revert Nothing();\n' '' "$FDT"
+mutate f2d-quote-reads-the-wrong-word $FD \
+  'amountOut := mload(add(reason, 36))' 'amountOut := mload(add(reason, 68))' "$FDT"
+mutate f2d-constructor-no-code-check $FD \
+  'if (address(hook_).code.length == 0 || address(flEth_).code.length == 0) revert NoCode();' 'if (address(hook_).code.length == 0) revert NoCode();' "$FDT"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
