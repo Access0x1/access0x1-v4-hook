@@ -15,6 +15,7 @@
 #   bash script/unichain-sepolia.sh live pool   SENDS stage 2 (5 transactions): registry, stats, the ETH/USDC pool with every setting on,
 #                                               and the seed; verifies the two new contracts in the same run
 #   bash script/unichain-sepolia.sh read        sends nothing: reads the deployment back from the chain
+#   bash script/unichain-sepolia.sh etherscan   sends nothing: asks Etherscan v2 whether the key works for 1301 (every stage does this)
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-1301.json), shaped like script/mandate-split.example.json.
@@ -34,8 +35,8 @@ NONCE_END=214
 SPLIT_FILE="${SPLIT_FILE:-$HOME/.config/estate/mandate-split-1301.json}"
 USDC=0x31d0220469e10c4E71834a79b1f276d740d3768F
 SCRIPT=script/UnichainSepoliaPool.s.sol:UnichainSepoliaPool
-# forge 1.8.3 sends chain 1301 to the old api-sepolia.uniscan.xyz/api, which answers an HTML error page (its key probe then prints
-# "inconclusive"); Etherscan v2 serves 1301 with the same key (measured 2026-11-20: getabi -> "Contract source code not verified")
+# Where forge verifies: Etherscan's v2 API for chain 1301. It is forge 1.8.3's own default for 1301 (alloy-chains 0.2.38, chains.json,
+# etherscanApiUrl); it is passed explicitly so forge and etherscan_check below ask the same address.
 VERIFIER_URL="https://api.etherscan.io/v2/api?chainid=1301"
 STATE=deployments/1301.mandate.json
 KIT_RECORD=broadcast/UnichainSepoliaPool.s.sol/1301/kit-latest.json
@@ -88,6 +89,26 @@ etherscan_key() {
   [ -f "$f" ] || stop "no Etherscan key file at $f (verification runs in the same command)"
   set -a; . "$f"; set +a
   [ -n "${ETHERSCAN_API_KEY:-}" ] || stop "ETHERSCAN_API_KEY is empty in $f"
+}
+
+# The request forge makes before it broadcasts (getabi of the zero address, with the key). forge sends it once, and on any answer other
+# than "not verified" or "invalid key" (a rate limit, an error page, a dropped connection) it prints "verifier credential check
+# inconclusive, proceeding anyway" without saying what came back. Asked here first, up to three times, with the answer shown. The key
+# goes to curl on its standard input, not on its command line.
+etherscan_check() {
+  local body="" try
+  for try in 1 2 3; do
+    body="$(printf 'url = "%s&module=contract&action=getabi&address=0x0000000000000000000000000000000000000000&apikey=%s"\n' \
+      "$VERIFIER_URL" "$ETHERSCAN_API_KEY" | curl -sS --max-time 10 -K - 2>&1)" || true
+    case "$(echo "$body" | lower)" in
+      *"invalid api key"*|*invalid_api_key*) stop "Etherscan refuses the key in ${ENV_FILE:-$HOME/.config/estate/etherscan.env}";;
+      *"contract source code not verified"*|*"contract not found"*|*"contract was not found"*)
+        echo "ok   Etherscan v2 accepts the key for chain 1301 (try $try of 3)"
+        return 0;;
+    esac
+    sleep 2
+  done
+  stop "Etherscan did not accept the key check 3 times; its last answer: $(echo "$body" | sed "s/$ETHERSCAN_API_KEY/<key>/g" | head -c 300)"
 }
 
 # the split from the private file, checked, as the three variables the script reads (or five stand-ins for a rehearsal)
@@ -231,6 +252,7 @@ case "${1:-}" in
       kit)
         guard "$NONCE_KIT"
         balances "$RPC"
+        etherscan_key; etherscan_check
         envs="$(split_env check)" || exit 1; eval "$envs"
         bash script/analyze.sh || stop "the analysis gate is not clean"
         fork_up
@@ -245,6 +267,7 @@ case "${1:-}" in
       pool)
         guard "$NONCE_POOL"
         balances "$RPC"
+        etherscan_key; etherscan_check
         envs="$(split_env live)" || exit 1; eval "$envs"
         [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
         [ "$(echo "$(state_hook)" | lower)" = "$(echo "$EXPECT_HOOK" | lower)" ] || stop "$STATE does not name the rehearsed hook"
@@ -261,7 +284,7 @@ case "${1:-}" in
   live)
     case "${2:-}" in
       kit)
-        clean; guard "$NONCE_KIT"; etherscan_key
+        clean; guard "$NONCE_KIT"; etherscan_key; etherscan_check
         confirm "stage 1 (libraries, price source, the hook mined for 0x28C8, ETH and USDC on the source)"
         forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast \
           --verify --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 -vv
@@ -269,7 +292,7 @@ case "${1:-}" in
         echo "stage 1 sent. Wait 10 minutes, then: bash script/unichain-sepolia.sh live pool"
         ;;
       pool)
-        clean; guard "$NONCE_POOL"; balances "$RPC"; etherscan_key
+        clean; guard "$NONCE_POOL"; balances "$RPC"; etherscan_key; etherscan_check
         envs="$(split_env live)" || exit 1; eval "$envs"   # a refusal must stop here, not pass as an empty eval
         [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
         hook="$(state_hook)"
@@ -282,6 +305,9 @@ case "${1:-}" in
         ;;
       *) stop "live kit | live pool";;
     esac
+    ;;
+  etherscan)
+    etherscan_key; etherscan_check
     ;;
   read)
     [ -f "$STATE" ] || stop "no $STATE yet"
@@ -300,5 +326,5 @@ case "${1:-}" in
       echo "ok   the ETH/USDC pool is open, curator $curator; deployer shares $(cast call "$hook" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$(cast to-dec "$pid")" --rpc-url "$RPC")"
     fi
     ;;
-  *) echo "usage: bash script/unichain-sepolia.sh check | check pool | live kit | live pool | read" >&2; exit 2;;
+  *) echo "usage: bash script/unichain-sepolia.sh check | check pool | live kit | live pool | read | etherscan" >&2; exit 2;;
 esac
