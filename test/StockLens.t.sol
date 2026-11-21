@@ -210,6 +210,21 @@ contract StockLensTest is Fixture {
         assertTrue(v.changePending);
     }
 
+    /// A token whose reads succeed but answer less than a word (no bytes, or 31) shows as zeros: none of its bytes is
+    /// shown as the pause flag or a change's date.
+    function test_coin_aTokenWhoseReadsAnswerShort_showsZeros() public {
+        MockStock odd = new MockStock("Odd", "ODD");
+        odd.setPaused(true);
+        odd.setEffectiveAt(NOW + 1 days);
+        for (uint8 mode = 4; mode <= 5; ++mode) {
+            odd.setMode(mode);
+            StockLens.CoinView memory v = lens.coin(c(odd));
+            assertFalse(v.oraclePaused);
+            assertEq(v.effectiveAt, 0);
+            assertFalse(v.changePending);
+        }
+    }
+
     function test_position_ofSomeoneWithNoShares_isZero_withTheCoinsStillShown() public view {
         StockLens.Position memory p = lens.position(pkey, stranger);
         assertEq(p.shares, 0);

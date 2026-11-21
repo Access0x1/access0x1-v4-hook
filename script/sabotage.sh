@@ -738,6 +738,8 @@ mutate lens-the-token-pause-read-from-the-oracle-pause $L \
   $'v.tokenPaused = _read(token, IStockReads.paused.selector) != 0;' $'v.tokenPaused = _read(token, IStockReads.oraclePaused.selector) != 0;' "$LT"
 mutate lens-priced-whatever-the-gate-says $L $'p.priced = gatePrice != 0;' $'p.priced = true;' "$LT"
 mutate lens-a-token-read-without-its-gas-cap $L $'done := staticcall(gasCap, token,' $'done := staticcall(gas(), token,' "$LT"
+mutate lens-a-short-answer-shown $L $'if (!done || size < WORD) word = 0;' $'if (!done) word = 0;' "$LT"
+mutate lens-a-failed-read-shown $L $'if (!done || size < WORD) word = 0;' $'if (size < WORD) word = 0;' "$LT"
 mutate lens-the-print-age-of-another-clock $L \
   $'v.printAge = block.timestamp - updatedAt;' $'v.printAge = 0;' "$LT"
 

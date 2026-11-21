@@ -89,6 +89,21 @@ contract StockGatePriceTest is Fixture {
         assertFalse(stockU);
     }
 
+    /// A token whose two reads succeed but answer less than a word (no bytes, or 31) does not answer them: it is
+    /// added as a plain coin, not a stock.
+    function test_addCoin_aTokenWhoseReadsAnswerShort_isNoStock() public {
+        MockFeed f = new MockFeed();
+        f.set(1e8, NOW);
+        for (uint8 mode = 4; mode <= 5; ++mode) {
+            MockStock odd = new MockStock("Odd", "ODD");
+            odd.setMode(mode);
+            vm.prank(safe);
+            gate.addCoin(c(odd), IChainlinkFeed(address(f)), PRINT);
+            (,,, bool stock,,) = gate.coins(c(odd));
+            assertFalse(stock);
+        }
+    }
+
     function test_addCoin_isTheOwnersOnly_addOnly_andRefusesABadFeed() public {
         MockERC20 other = new MockERC20("Other", "OTH", 18);
         MockFeed f = new MockFeed();
@@ -391,6 +406,16 @@ contract StockGatePriceTest is Fixture {
     function test_price_aTokenReadThatReverts_countsAsClear() public {
         tsla.setPaused(true);
         tsla.setMode(1);
+        _sameAsPlain(c(tsla), c(usdg));
+    }
+
+    /// A read that succeeds but answers less than a word (no bytes, or 31) is no answer: it counts as clear, as a
+    /// read that reverts does, and none of its bytes is taken for the paused flag or a change's date.
+    function test_price_aTokenReadThatAnswersShort_countsAsClear() public {
+        tsla.setPaused(true);
+        tsla.setMode(4);
+        _sameAsPlain(c(tsla), c(usdg));
+        tsla.setMode(5);
         _sameAsPlain(c(tsla), c(usdg));
     }
 

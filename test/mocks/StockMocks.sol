@@ -95,6 +95,19 @@ contract MockStock is MockERC20 {
     }
 
     function _misbehave() private view {
+        if (mode == 4) {
+            // the call succeeds and answers no bytes at all
+            assembly ("memory-safe") {
+                return(0, 0)
+            }
+        }
+        if (mode == 5) {
+            // the call succeeds and answers 31 bytes, each 0x01: one byte short of a word
+            assembly ("memory-safe") {
+                mstore(0, 0x0101010101010101010101010101010101010101010101010101010101010101)
+                return(0, 31)
+            }
+        }
         if (mode == 1) revert("broken");
         if (mode == 3 && gasleft() < need) revert("short");
         if (mode == 2) {
