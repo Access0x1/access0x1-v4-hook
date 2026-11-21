@@ -3,7 +3,7 @@
   "payout": null,
   "displayName": null,
   "mandate": {
-    "about": "The Mandate hook's record for these pages, live on Unichain Sepolia since 2026-11-21 (stage 1 nonces 201-208, the ETH/USDC pool at 209-213). Every address was read back from the chain before it was written here, and equals deployments/1301.mandate.json at the repository root. A page still claims a live number only after its own read of the chain returned.",
+    "about": "The Mandate hook's record for these pages, live on Unichain Sepolia since 2026-11-21 (stage 1 nonces 201-208; the ETH/USDC pool with the wide range at 214-216). Every address was read back from the chain before it was written here, and equals deployments/1301.mandate.json at the repository root. A page still claims a live number only after its own read of the chain returned.",
     "chainId": 1301,
     "chainName": "Unichain Sepolia",
     "deployed": true,
@@ -14,14 +14,14 @@
     "mask": "0x28C8",
     "pools": [
       {
-        "id": "0x82c5b15645b1fd683408d2d14b3c48ce14b05de69fefc380d6b6a1861726e4a9",
+        "id": "0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150",
         "label": "ETH / USDC, changing fee",
         "note": "Native ETH and Circle's test USDC on Unichain Sepolia: anyone can get both for free (the links are beside each coin). Test coins, no value.",
         "key": {
           "currency0": "0x0000000000000000000000000000000000000000",
           "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
           "fee": 8388608,
-          "tickSpacing": 10
+          "tickSpacing": 20
         }
       }
     ]
