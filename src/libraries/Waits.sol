@@ -77,7 +77,7 @@ library Waits {
             manager.mint(address(this), parked.toId(), c.amount);
             uint256 number = ++s.waitCount;
             s.waits[number] = Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry);
-            bytes32 queue = keccak256(abi.encode(id, c.zeroForOne));
+            bytes32 queue = _line(id, c.zeroForOne, c.limit != 0);
             s.waitQueue[queue][s.waitTail[queue]++] = number;
             emit IMandate.Waiting(id, number, c.owner, c.zeroForOne, c.amount);
             if (c.limit != 0 || c.expiry != 0) emit IMandate.WaitTerms(id, number, c.limit, c.expiry);
@@ -157,18 +157,37 @@ library Waits {
         uint256 fee;
     }
 
-    /// @dev Walks the line of waits the other way, oldest first, in at most MAX_MATCHES steps. A wait that is empty,
-    ///      taken back, past its expiry or dust too small to fill is done: the line's head moves past it. A wait whose
-    ///      limit Chainlink's price does not meet now is passed over and keeps its place, with one exception: when it
-    ///      stands at the head of the line it is moved to the back (at most one move per swap), so waits with limits
-    ///      that are never met cannot hold up the waits behind them for longer than a few swaps.
+    /// @dev The line a wait stands in, per pool and direction. Plain waits (no limit) and waits with a limit never
+    ///      share a line: a plain wait is never behind a wait whose limit may not be met.
+    function _line(PoolId id, bool zeroForOne, bool limited) private pure returns (bytes32) {
+        return limited ? keccak256(abi.encode(id, zeroForOne, true)) : keccak256(abi.encode(id, zeroForOne));
+    }
+
+    /// @dev Fills from the waits the other way in at most MAX_MATCHES steps in all: the plain line first, oldest first,
+    ///      then the line of waits with a limit with whatever steps are left. So no number of waits with limits can
+    ///      delay a plain wait by a single swap. Only waits that chose a limit can be slowed, by the plain line taking
+    ///      the steps and by other limited waits ahead of them (see `_walk`).
     function _fill(PoolId id, Terms memory terms, uint256 remaining) private returns (Sum memory sum) {
+        uint256 steps = MAX_MATCHES;
+        (remaining, steps) = _walk(_line(id, !terms.zeroForOne, false), terms, remaining, steps, sum);
+        if (remaining != 0 && steps != 0) _walk(_line(id, !terms.zeroForOne, true), terms, remaining, steps, sum);
+    }
+
+    /// @dev Walks one line, oldest first, for at most `steps` steps. A wait that is empty, taken back, past its expiry
+    ///      or dust too small to fill is done: the line's head moves past it. In the limited line, a wait whose limit
+    ///      Chainlink's price does not meet now is passed over and keeps its place, except at the head of the line,
+    ///      where it is moved to the back (at most one move per swap). The bound, stated: with N unmet waits ahead of
+    ///      it, a limited wait whose limit IS met waits about N swaps that reach this line before it is looked at.
+    /// @return what is left of the swap's input, and of the steps
+    function _walk(bytes32 queue, Terms memory terms, uint256 remaining, uint256 steps, Sum memory sum)
+        private
+        returns (uint256, uint256)
+    {
         Store.Layout storage s = Store.store();
-        bytes32 queue = keccak256(abi.encode(id, !terms.zeroForOne));
         // end: a wait moved to the back in this swap is not looked at again
         Line memory line = Line(s.waitHead[queue], s.waitTail[queue], 0, false);
         line.at = line.head;
-        for (uint256 i = 0; i < MAX_MATCHES && line.at < line.end && remaining != 0; ++i) {
+        for (; steps != 0 && line.at < line.end && remaining != 0; --steps) {
             uint256 number = s.waitQueue[queue][line.at];
             Store.Wait storage w = s.waits[number];
             uint256 state = _state(w, terms.sqrtRefX96);
@@ -190,6 +209,7 @@ library Waits {
             remaining -= x;
         }
         s.waitHead[queue] = line.head;
+        return (remaining, steps);
     }
 
     struct Line {

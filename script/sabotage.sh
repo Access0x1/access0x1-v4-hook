@@ -761,6 +761,16 @@ mutate wait-the-terms-are-not-kept $W \
   $'Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry)' \
   $'Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, 0, 0)' "$WT"
 mutate wait-dust-that-gives-nothing-stays-at-the-head $W $'        if (gross == 0) return 0;\n' $'' "$WT"
+mutate wait-limited-waits-stand-in-the-plain-line $W \
+  $'return limited ? keccak256(abi.encode(id, zeroForOne, true)) : keccak256(abi.encode(id, zeroForOne));' \
+  $'return keccak256(abi.encode(id, zeroForOne));' "$WT"
+mutate wait-the-limited-line-is-never-walked $W $'if (remaining != 0 && steps != 0) _walk(' $'if (false) _walk(' "$WT"
+mutate wait-the-limited-line-gets-steps-of-its-own $W \
+  $'if (remaining != 0 && steps != 0) _walk(_line(id, !terms.zeroForOne, true), terms, remaining, steps, sum);' \
+  $'if (remaining != 0) _walk(_line(id, !terms.zeroForOne, true), terms, remaining, MAX_MATCHES, sum);' "$WT"
+mutate wait-the-limited-line-is-walked-first $W \
+  $'(remaining, steps) = _walk(_line(id, !terms.zeroForOne, false), terms, remaining, steps, sum);\n        if (remaining != 0 && steps != 0) _walk(_line(id, !terms.zeroForOne, true), terms, remaining, steps, sum);' \
+  $'(remaining, steps) = _walk(_line(id, !terms.zeroForOne, true), terms, remaining, steps, sum);\n        if (remaining != 0 && steps != 0) _walk(_line(id, !terms.zeroForOne, false), terms, remaining, steps, sum);' "$WT"
 O=src/libraries/Orders.sol
 OT="test/Mandate.orders.t.sol"
 mutate order-placed-for-is-the-payers $O \

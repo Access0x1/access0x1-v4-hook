@@ -274,6 +274,56 @@ contract MandateWaitsTest is Fixture {
         assertEq(dustLeft1, 1);
     }
 
+    /// Inside the line of limited waits, the bound: five waits whose limit is not met stand ahead of alice's limited
+    /// wait, whose limit IS met. One swap looks at four waits, so without a rule the five would hold her up for ever. The
+    /// wait at the head whose limit is not met goes to the back, one per swap: she is filled within a few swaps.
+    function test_aLimitedWaitWhoseLimitIsMet_isReachedWithinAFewSwaps_behindOnesWhoseLimitIsNot() public {
+        vm.startPrank(bob);
+        for (uint256 i; i < 5; ++i) {
+            hook.park(key, false, 1e14, TickMath.getSqrtPriceAtTick(-50), uint40(block.timestamp + 1 days));
+        }
+        vm.stopPrank();
+        vm.prank(alice);
+        uint256 hers = hook.park(key, false, 1e15, PRICE_ONE, uint40(block.timestamp + 1 days));
+        uint256 swaps;
+        (uint160 priceBefore,) = _poolPrice();
+        for (; swaps < 6; ++swaps) {
+            _swap(swapper, true, 1e14);
+            (uint160 p,) = _poolPrice();
+            if (p == priceBefore) break; // this swap was filled from a wait
+            _swap(swapper, false, 1e14); // trade the pool back
+            (priceBefore,) = _poolPrice();
+        }
+        assertLt(swaps, 6, "a limited wait whose limit is met was never reached");
+        assertGt(swaps, 0, "the five were not ahead of her: this is not the case the test is about");
+        (uint256 got0,) = _back(alice, hers);
+        assertEq(got0, 1e14);
+    }
+
+    /// One swap takes four steps in all, over both lines: the plain line first. Four plain waits that were taken back
+    /// use the four steps of the first swap, so a limited wait is not looked at by it; the second swap fills from it.
+    function test_oneSwap_takesFourStepsInAll_thePlainLineFirst() public {
+        vm.startPrank(bob);
+        for (uint256 i; i < 4; ++i) {
+            uint256 n = hook.park(key, false, 1e14, 0, 0);
+            hook.takeBack(key, n);
+        }
+        vm.stopPrank();
+        vm.prank(alice);
+        uint256 hers = hook.park(key, false, 1e15, PRICE_ONE, uint40(block.timestamp + 1 days));
+        (uint160 priceBefore,) = _poolPrice();
+        _swap(swapper, true, 1e14);
+        (uint160 priceAfter,) = _poolPrice();
+        assertLt(priceAfter, priceBefore, "a swap took more than four steps");
+        _swap(swapper, false, 1e14);
+        (priceBefore,) = _poolPrice();
+        _swap(swapper, true, 1e14);
+        (priceAfter,) = _poolPrice();
+        assertEq(priceAfter, priceBefore, "the second swap was not filled from the limited wait");
+        (uint256 got0,) = _back(alice, hers);
+        assertEq(got0, 1e14);
+    }
+
     function test_park_refusesTermsThatCannotHold() public {
         vm.startPrank(bob);
         vm.expectRevert(IMandate.BadOrder.selector); // already over
@@ -288,10 +338,28 @@ contract MandateWaitsTest is Fixture {
         vm.stopPrank();
     }
 
-    /// Five waits whose limit is not met stand at the front of the line, and alice's plain wait behind them. One swap
-    /// looks at four waits, so the five could hold alice up for ever. They cannot: a wait at the head whose limit is not
-    /// met goes to the back, one per swap. Alice is filled within a few swaps; none of the five lost anything by being
-    /// moved; and when Chainlink's price meets their limit they are filled like any other wait.
+    /// Review 2026-11-20. Eight waits of one unit each, with limits that are never met, are parked BEFORE alice's plain
+    /// wait. They must not delay her at all: the very first swap the other way is filled from her wait. (Waits with a
+    /// limit stand in a line of their own; a plain wait is never behind one.)
+    function test_aPlainWait_isFilledByTheFirstSwap_whateverLimitedWaitsWereParkedBeforeIt() public {
+        vm.startPrank(bob);
+        for (uint256 i; i < 8; ++i) {
+            hook.park(key, false, 1, TickMath.MIN_SQRT_PRICE + 1, uint40(block.timestamp + 30 days));
+        }
+        vm.stopPrank();
+        vm.prank(alice);
+        uint256 hers = hook.park(key, false, 1e15, 0, 0);
+        (uint160 priceBefore,) = _poolPrice();
+        _swap(swapper, true, 4e14);
+        (uint160 priceAfter,) = _poolPrice();
+        assertEq(priceAfter, priceBefore, "the first swap was not filled from the plain wait");
+        (uint256 got0,) = _back(alice, hers);
+        assertEq(got0, 4e14, "limited waits parked earlier held up a plain wait");
+    }
+
+    /// Five waits whose limit is not met, and alice's plain wait parked after them. Alice is in the plain line and is
+    /// filled at once; none of the five loses anything by waiting or by being moved within their own line; and when
+    /// Chainlink's price meets their limit they are filled like any other wait.
     function test_waitsWhoseLimitIsNotMet_neverHoldUpTheLine_andLoseNothingByWaiting() public {
         uint160 below = TickMath.getSqrtPriceAtTick(-50); // a ceiling under today's price: not met at one for one
         uint256[5] memory numbers;
