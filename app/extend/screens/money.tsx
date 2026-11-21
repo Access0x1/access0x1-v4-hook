@@ -19,7 +19,7 @@ import { BuilderCodeNote, EXIT_HREF, NotDeployed, PageFrame, Source, WalletLine 
 import { PUBLIC_URL } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { allowanceOf, balanceOf, head, holdingOf, receiptOf, type Reading } from "../lens";
-import { joinInputs, priceAge, type PoolView } from "../pool-view";
+import { joinBlocker, joinInputs, priceAge, type PoolView } from "../pool-view";
 import { SAMPLE_SHARES } from "../sample";
 import { formatAbout, formatUnitsExact, parseUnitsExact, partOfPool, quoteJoin, type JoinQuote } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
@@ -142,6 +142,9 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const batchable = canBatch && ok ? batchSteps(plain(wallet), ok) : null;
   const batch = together ? batchable : null;
   const age = view ? priceAge(view) : null;
+  // The two rules the hook checks before it takes money (a live price, the pool near it), said before anyone presses (2026-11-21: a join
+  // the hook would have refused reached the wallet, which could not work out its fee).
+  const blocked = view && !view.sample ? joinBlocker(view) : null;
   const fmt0 = (v: bigint) => `${formatUnitsExact(v, t0?.decimals ?? 18)} ${t0?.symbol ?? ""}`;
   const fmt1 = (v: bigint) => `${formatUnitsExact(v, t1?.decimals ?? 18)} ${t1?.symbol ?? ""}`;
   const about0 = (v: bigint) => `${formatAbout(v, t0?.decimals ?? 18)} ${t0?.symbol ?? ""}`;
@@ -358,8 +361,8 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         <p>
           Putting money in needs a live price from Chainlink.{" "}
           {age && (
-            <span className="chip" data-state={age.live ? "ok" : "bad"}>
-              {age.live ? "Price live" : "Price too old: a join would be refused"}
+            <span className="chip" data-state={age.live && !blocked ? "ok" : "bad"}>
+              {!age.live ? "Price too old: a join would be refused" : blocked ? "Joining paused: the pool is away from Chainlink's price" : "Price live"}
             </span>
           )}
         </p>
@@ -439,11 +442,12 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
           type="button"
           data-primary="true"
           onClick={needsWallet ? connect : primary}
-          disabled={needsWallet ? busy : !live || !ok || step === "short0" || step === "short1" || busy}
+          disabled={needsWallet ? busy : !live || !ok || blocked !== null || step === "short0" || step === "short1" || busy}
           aria-busy={busy}
         >
           {busyLabel(phase) ?? (needsWallet ? "Connect wallet" : batch ? "Approve and join: one confirmation" : label[step])}
         </button>
+        {blocked && !needsWallet && <p className="hint">{blocked}</p>}
         {batchable && (
           <>
             <Switch checked={together} onChange={setTogether} disabled={busy}>

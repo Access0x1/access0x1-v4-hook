@@ -8,6 +8,12 @@
 // And on an iPhone simulator in Safari (no wallet), the same day:
 //   6. With an amount typed, the money page's one button was a pale, dead "Check my wallet" that said nothing; the only Connect was a screen
 //      above. The exit page's Exit was dead with no reason given. A browser with no wallet was told to "add one", which a phone cannot.
+// And the first live easy-sign try, the same day:
+//   7. The approval and the join went to MetaMask as one batch and came back "RPC 0x515 Custom eth_sendRawTransaction: gas limit too
+//      high". Nothing was sent (nonce 4 latest and pending). Cause, read from the chain: the hook's own guard. The pool's tick was -202204,
+//      Chainlink's -202074 (1,655.24 vs 1,676.94 USDC per ETH), 130 ticks apart where this pool lets new money in only within 60
+//      (Money.sol _near, PoolPriceOff 0x324591dc). The join could not be simulated, so the wallet had no fee to put on it. The page now
+//      says so before anyone presses, and turns the raw wallet text into words.
 
 import { getAddress } from "viem";
 import { describe, expect, it } from "vitest";
@@ -16,8 +22,9 @@ import { autoAccount, busyLabel, problemOf } from "../use-account";
 import { MoneyPage, leftoverText, partHeld } from "../screens/money";
 import { ExitPage, exitAmountsText, exitBlocker, shareOfHolding, sharesForPercent } from "../screens/exit";
 import { NO_WALLET } from "../wallet";
+import { joinBlocker, priceGap, sampleView, ticksAsPercent, type PoolView } from "../pool-view";
 import type { Reading } from "../lens";
-import { DEPLOYED, NOT_DEPLOYED, draw } from "./helpers";
+import { DEPLOYED, NOT_DEPLOYED, draw, readOurs } from "./helpers";
 
 const ME = "0x00000000000000000000000000000000000000e1";
 const at = <T,>(value: T, block: bigint): Reading<T> => ({ value, unit: "shares", call: "test", block });
@@ -167,5 +174,74 @@ describe("5. the exit page speaks in coins and parts", () => {
     expect(amounts.length).toBeGreaterThan(0);
     expect(amounts).not.toMatch(/Token0|Token1|smallest units/);
     expect(html).not.toMatch(/Token0|Token1/);
+  });
+});
+
+describe("7. a join the hook would refuse is said before anyone presses (the live easy-sign try of 2026-11-21)", () => {
+  // The pool as read live at block 68415453: slot0 tick -202204, Chainlink's square-root price 3244431790938961898597487 (tick -202074),
+  // offsetMax 60, ETH (18 decimals) / USDC (6).
+  const live = (tick: number, refSqrt: bigint, refTick: number, updatedAgo = 100n): PoolView => {
+    const v = sampleView();
+    const now = 1795267922n;
+    return {
+      ...v,
+      sample: false,
+      now: { ...v.now, value: now },
+      settings: { ...v.settings, value: { ...v.settings.value, offsetMax: 60, maxAge: 90000 } },
+      slot0: { ...v.slot0, value: { ...v.slot0.value, tick, sqrtPriceX96: 3223368363438787732612495n } },
+      ref: { ...v.ref, value: { sqrtPriceX96: refSqrt, updatedAt: now - updatedAgo } },
+      refTick,
+      token0: { ...v.token0, value: { symbol: "ETH", decimals: 18 } },
+      token1: { ...v.token1, value: { symbol: "USDC", decimals: 6 } },
+    };
+  };
+  const REF = 3244431790938961898597487n;
+
+  it("the live pool: 130 ticks from Chainlink where 60 is the limit, so joining is paused, with both prices and the limit in words", () => {
+    const v = live(-202204, REF, -202074);
+    expect(priceGap(v)).toEqual({ gap: -130, offsetMax: 60, near: false });
+    const why = joinBlocker(v);
+    expect(why).toContain("Joining is paused");
+    expect(why).toContain("1,655.24 USDC");
+    expect(why).toContain("1,676.94 USDC");
+    expect(why).toContain("1.31% apart");
+    expect(why).toContain("within 0.60%");
+    expect(why).toContain("Leaving is always open");
+  });
+
+  it("the edge is the hook's: 60 ticks either way lets a join in, 61 does not", () => {
+    expect(joinBlocker(live(-202134, REF, -202074))).toBeNull();
+    expect(joinBlocker(live(-202014, REF, -202074))).toBeNull();
+    expect(priceGap(live(-202135, REF, -202074)).near).toBe(false);
+    expect(priceGap(live(-202013, REF, -202074)).near).toBe(false);
+  });
+
+  it("an old or missing Chainlink price pauses joining too, and says which", () => {
+    expect(joinBlocker(live(-202074, REF, -202074, 90001n))).toMatch(/90001 seconds old.*under 90000 seconds/);
+    expect(joinBlocker(live(-202074, 0n, -202074))).toMatch(/cannot be read/);
+    expect(priceGap({ ...live(-202074, REF, -202074), refTick: null }).near).toBe(false);
+  });
+
+  it("the money page's one button is dead while the hook would refuse, and says why under it", () => {
+    const src = readOurs("screens/money.tsx");
+    expect(src).toMatch(/const blocked = view && !view\.sample \? joinBlocker\(view\) : null;/);
+    expect(src).toMatch(/disabled=\{needsWallet \? busy : [^}]*blocked !== null/);
+    expect(src).toMatch(/\{blocked && !needsWallet && <p className="hint">\{blocked\}<\/p>\}/);
+  });
+
+  it("a tick distance reads as a price difference", () => {
+    expect(ticksAsPercent(60)).toBe("0.60");
+    expect(ticksAsPercent(-130)).toBe("1.31");
+    expect(ticksAsPercent(0)).toBe("0.00");
+  });
+
+  it("the wallet's raw refusal is said in words, and the hook's own refusal by name when the wallet passes it on", () => {
+    expect(problemOf({ code: -32603, message: "RPC 0x515 Custom eth_sendRawTransaction: gas limit too high" })).toBe(
+      "Your wallet could not work out the network fee, which means the network would refuse this as it stands. Nothing was sent.",
+    );
+    expect(problemOf({ code: 3, message: "execution reverted", data: "0x324591dc" })).toMatch(/too far from Chainlink's/);
+    expect(problemOf(new Error("execution reverted: 0x324591dc"))).toMatch(/too far from Chainlink's/);
+    // A person's own no is still a no, whatever else the message says.
+    expect(problemOf({ code: 4001, message: "User denied transaction signature. gas limit too high" })).toBe("You declined it in your wallet. Nothing was sent.");
   });
 });

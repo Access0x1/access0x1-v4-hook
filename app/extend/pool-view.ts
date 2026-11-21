@@ -118,6 +118,47 @@ export const joinInputs = (view: PoolView) => ({
   idle1: view.book.value.idle1,
 });
 
+/** How far the pool's tick is from Chainlink's, and whether a join is let in: src/libraries/Money.sol `_near` (|spot - ref| <= offsetMax),
+ *  the same two ticks from the same block. No reference price is never near. */
+export function priceGap(view: PoolView): { gap: number | null; offsetMax: number; near: boolean } {
+  const offsetMax = view.settings.value.offsetMax;
+  if (view.refTick === null) return { gap: null, offsetMax, near: false };
+  const gap = view.slot0.value.tick - view.refTick;
+  return { gap, offsetMax, near: Math.abs(gap) <= offsetMax };
+}
+
+/** A tick distance as a price difference in per cent, two decimals (each tick is 0.01%, compounded). */
+export const ticksAsPercent = (ticks: number): string => ((Math.pow(1.0001, Math.abs(ticks)) - 1) * 100).toFixed(2);
+
+const human = (n: number): string => n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 2 : 6 });
+
+/** A human price from a Q64.96 square-root price: token1 per token0, decimals applied. For reading only (a tick is rounded down to a whole
+ *  tick, so it would show the pool's 1,655.24 as 1,655.13). */
+export const priceOfSqrt = (sqrtPriceX96: bigint, decimals0: number, decimals1: number): number =>
+  Math.pow(Number(sqrtPriceX96) / 2 ** 96, 2) * Math.pow(10, decimals0 - decimals1);
+
+/** Why the hook would refuse a join right now, in words, or null when it would let one in. The two rules the hook checks before it takes
+ *  any money (Price.sol `read`, Money.sol `_near`), from the same readings; the page says this before anyone presses, never after. */
+export function joinBlocker(view: PoolView): string | null {
+  const age = priceAge(view);
+  if (!age.live) {
+    return age.age === null
+      ? "Chainlink's price cannot be read right now, so the hook takes no new money. Leaving is always open."
+      : `Chainlink's price is ${age.age} seconds old and this pool takes new money only while it is under ${age.maxAge} seconds old. A join opens again when Chainlink updates. Leaving is always open.`;
+  }
+  const g = priceGap(view);
+  if (g.near || g.gap === null || view.refTick === null) return null;
+  const t0 = view.token0.value;
+  const t1 = view.token1.value;
+  const pool = human(priceOfSqrt(view.slot0.value.sqrtPriceX96, t0.decimals, t1.decimals));
+  const ref = human(priceOfSqrt(view.ref.value.sqrtPriceX96, t0.decimals, t1.decimals));
+  return (
+    `Joining is paused: the pool prices ${t0.symbol} at ${pool} ${t1.symbol} and Chainlink at ${ref} ${t1.symbol}, ${ticksAsPercent(g.gap)}% apart. ` +
+    `This pool takes new money only within ${ticksAsPercent(g.offsetMax)}% of Chainlink's price, so a deposit is never put in at a price that was pushed away. ` +
+    `It opens again when a swap brings the pool's price back. Leaving is always open.`
+  );
+}
+
 /** The price is live when it is not from the future and not older than maxAge (src/libraries/Price.sol `read`). */
 export function priceAge(view: PoolView): { age: bigint | null; maxAge: number; live: boolean } {
   const updated = view.ref.value.updatedAt;

@@ -23,8 +23,28 @@ export async function autoAccount(provider: Eip1193, rec: MandateRecord): Promis
   return getAddress(accounts[0]);
 }
 
-/** One sentence for anything thrown: a wallet's plain-object error included. */
-export const problemOf = (e: unknown): string => describeError(e);
+/** The hook's refusals a wallet may echo back (selector, then the words), from the agent file's error list. */
+const HOOK_REFUSALS: readonly [string, string][] = [
+  ["324591dc", "The hook refused it: the pool's price is too far from Chainlink's for new money right now. Nothing was sent."],
+];
+
+/** One sentence for anything thrown: a wallet's plain-object error included. A wallet that could not work out the network fee (the
+ *  network said the gas limit is too high, or the call would revert) sent nothing: the live easy-sign try of 2026-11-21 showed MetaMask's
+ *  raw "RPC 0x515 Custom eth_sendRawTransaction: gas limit too high" when the hook would have refused the join. */
+export const problemOf = (e: unknown): string => {
+  const raw = (() => {
+    try {
+      return typeof e === "string" ? e : `${(e as { message?: unknown } | null)?.message ?? ""} ${JSON.stringify(e) ?? ""}`;
+    } catch {
+      return String(e);
+    }
+  })();
+  for (const [selector, words] of HOOK_REFUSALS) if (raw.toLowerCase().includes(selector)) return words;
+  if (/gas limit too high|exceeds block gas limit|gas required exceeds|cannot estimate gas/i.test(raw) && !/user (rejected|denied)/i.test(raw)) {
+    return "Your wallet could not work out the network fee, which means the network would refuse this as it stands. Nothing was sent.";
+  }
+  return describeError(e);
+};
 
 /** What the one button says while a request is open. */
 export type Phase = "reading" | "wallet" | "network" | null;
