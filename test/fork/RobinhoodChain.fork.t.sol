@@ -3,6 +3,9 @@ pragma solidity 0.8.38;
 
 import {Test, console} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -20,6 +23,7 @@ import {StockDoor} from "../../src/helpers/StockDoor.sol";
 import {StockGate, IChainlinkFeed} from "../../src/helpers/StockGate.sol";
 import {StockLens, IStockReads} from "../../src/helpers/StockLens.sol";
 import {StockShelf} from "../../src/helpers/StockShelf.sol";
+import {AgentFloat} from "../../src/helpers/AgentFloat.sol";
 
 interface IFeedProxy {
     function aggregator() external view returns (address);
@@ -214,9 +218,12 @@ contract RobinhoodChainForkTest is Test {
         return hook.balanceOf(who, uint256(PoolId.unwrap(mkey.toId())));
     }
 
-    /// G-RH1: the real tokens answer the two stock reads and the dollar does not; the price StockGate gives the hook is
-    /// within 1% of the live hookless NVDA/USDG pool, a market the gate never reads.
-    function test_fork_theRealTokensAndFeeds_priceNVDAlikeTheMarket() public view {
+    /// G-RH1: the real tokens answer the two stock reads and the dollar does not, and the price StockGate gives the hook
+    /// is the live feeds' price, worked out here from the feeds' and the tokens' own decimals (read from them, not from
+    /// the gate). The live hookless NVDA/USDG pool, a market the gate never reads, is printed beside it, not asserted:
+    /// it is thin and drifts from Chainlink when the market is shut (inside 1% at block 119,565,986; NVDA 1.26% cheaper
+    /// there at 119,593,279, a Friday night).
+    function test_fork_theRealTokensAndFeeds_priceNVDAatTheFeeds() public view {
         if (!onFork) return;
         (,,, bool nvdaStock,,) = gate.coins(Currency.wrap(NVDA));
         (,,, bool tslaStock,,) = gate.coins(Currency.wrap(TSLA));
@@ -226,13 +233,17 @@ contract RobinhoodChainForkTest is Test {
         PoolKey memory nvdaPool = PoolKey(Currency.wrap(USDG), Currency.wrap(NVDA), 3000, 60, IHooks(address(0)));
         assertEq(PoolId.unwrap(nvdaPool.toId()), NVDA_USDG_POOL, "not the live NVDA/USDG pool");
         (uint160 ours,) = gate.price(Currency.wrap(USDG), Currency.wrap(NVDA));
-        (uint160 market,,,) = StateLibrary.getSlot0(MANAGER, nvdaPool.toId());
         assertGt(ours, 0, "no price");
-        // 1% in price is about 0.5% in its square root
+        // raw NVDA per raw USDG = (USDG's dollars / NVDA's dollars) x 10^(NVDA feed + token decimals) / 10^(USDG's)
+        uint256 num = _usd(USDG_USD) * 10 ** (uint256(IChainlinkFeed(NVDA_USD).decimals()) + IERC20Metadata(NVDA).decimals());
+        uint256 den = _usd(NVDA_USD) * 10 ** (uint256(IChainlinkFeed(USDG_USD).decimals()) + IERC20Metadata(USDG).decimals());
+        assertEq(ours, uint160(Math.sqrt(FullMath.mulDiv(num, 2 ** 192, den))), "not the live feeds' price");
+        (uint160 market,,,) = StateLibrary.getSlot0(MANAGER, nvdaPool.toId());
         uint256 apart = ours > market ? ours - market : market - ours;
-        assertLt(apart * 1000, uint256(market) * 5, "more than 1% from the live pool");
         console.log("StockGate sqrtPriceX96", ours);
         console.log("live pool sqrtPriceX96", market);
+        // a gap in a square root is about half the gap in the price
+        console.log("the live pool apart from the feeds, basis points of price:", apart * 20_000 / market);
     }
 
     /// G-RH5: the price read of a pool of TWO stock tokens (four token reads, two feeds and their rounds before), with
@@ -694,5 +705,99 @@ contract RobinhoodChainForkTest is Test {
         console.log("at Robinhood Chain block", forkBlock);
         assertGt(top, 0);
         assertLt(topValue, poolValue, "a one-token join larger than the whole pool passed");
+    }
+
+    /// The agent float on the real chain (task 317): an agent pays an API in USDG, buys TSLA for its owner at Chainlink's
+    /// price, puts dollars in the Mandate USDG/NVDA pool for the owner and takes them out again. Every coin and share
+    /// lands in the owner's wallet; the float contract and the agent hold nothing after any step.
+    function test_fork_anAgentFloat_paysBuysTSLA_joinsAndLeavesTheNVDAPool_holdingNothing() public {
+        if (!onFork) return;
+        // the routes a float needs beyond setUp's TSLA -> USDG: USDG -> TSLA for a buy, NVDA -> USDG for a leave's coin part
+        PoolKey[] memory hops = new PoolKey[](1);
+        hops[0] = route;
+        gate.addRoute(Currency.wrap(USDG), hops);
+        hops[0] = PoolKey(Currency.wrap(USDG), Currency.wrap(NVDA), 3000, 60, IHooks(address(0)));
+        require(PoolId.unwrap(hops[0].toId()) == NVDA_USDG_POOL, "not the live NVDA/USDG pool");
+        gate.addRoute(Currency.wrap(NVDA), hops);
+
+        AgentFloat float_ = new AgentFloat(gate);
+        address holder = makeAddr("holder");
+        address bot = makeAddr("bot");
+        address api = makeAddr("api");
+        uint256 sid = uint256(PoolId.unwrap(mkey.toId()));
+        _give(USDG, holder, 5_000e6);
+        vm.startPrank(holder);
+        IERC20(USDG).approve(address(float_), type(uint256).max);
+        IERC20(TSLA).approve(address(float_), type(uint256).max);
+        IERC20(NVDA).approve(address(float_), type(uint256).max);
+        hook.approve(address(float_), sid, type(uint256).max);
+        uint256 id = float_.open(
+            AgentFloat.Terms({
+                agent: bot,
+                cash: Currency.wrap(USDG),
+                expiry: uint40(block.timestamp + 7 days),
+                period: 1 days,
+                spendCap: 100e6,
+                burstWindow: 60,
+                burstCap: 10e6,
+                tradeCap: 2_000e6,
+                buffer: 1_000e6,
+                slipBps: 200, // the gate's own band: the live pools' fee and depth are not ours to tighten here
+                anyPayee: false
+            })
+        );
+        float_.setPayee(id, api, true);
+        float_.setCoin(id, Currency.wrap(TSLA), true);
+        float_.setCoin(id, Currency.wrap(NVDA), true);
+        vm.stopPrank();
+        uint256 deadline = block.timestamp + 1 hours;
+
+        // pay: 5 USDG to the API, straight from the holder's wallet
+        vm.prank(bot);
+        float_.pay(id, api, 5e6, keccak256("request 1"));
+        assertEq(IERC20(USDG).balanceOf(api), 5e6, "the API was not paid");
+        _floatHoldsNothing(float_, bot, sid);
+
+        // buy: 500 USDG of TSLA through the live hookless TSLA/USDG pool, the TSLA to the holder
+        vm.prank(bot);
+        uint256 tsla = float_.buy(id, Currency.wrap(TSLA), 500e6, 0, deadline);
+        uint256 tslaWorth = tsla * _usd(TSLA_USD) / 1e20; // USD, 6 decimals
+        console.log("500 USDG bought TSLA:", tsla);
+        console.log("its Chainlink worth: ", tslaWorth);
+        assertEq(IERC20(TSLA).balanceOf(holder), tsla, "the TSLA is not the holder's");
+        assertGe(tslaWorth, 500e6 * 97 / 100, "bought under Chainlink less the band and the fee");
+        assertLe(tslaWorth, 500e6 * 101 / 100);
+        _floatHoldsNothing(float_, bot, sid);
+
+        // join: 200 USDG into the Mandate USDG/NVDA pool through the door, the shares to the holder
+        vm.prank(bot);
+        uint256 shares = float_.joinPool(id, mkey, 200e6, 1, deadline);
+        assertGt(shares, 0);
+        assertEq(hook.balanceOf(holder, sid), shares, "the shares are not the holder's");
+        _floatHoldsNothing(float_, bot, sid);
+
+        // leave: all of them back to USDG; the NVDA part is sold through the live NVDA/USDG pool at the floor
+        uint256 usdgBefore = IERC20(USDG).balanceOf(holder);
+        vm.prank(bot);
+        uint256 cash = float_.leavePool(id, mkey, shares, 190e6, deadline);
+        console.log("200 USDG joined, then left as USDG:", cash);
+        assertEq(IERC20(USDG).balanceOf(holder) - usdgBefore, cash, "the dollars are not the holder's");
+        assertEq(hook.balanceOf(holder, sid), 0);
+        assertGe(cash * _usd(USDG_USD) / 1e8, 200e6 * 97 / 100, "lost more than the band, the fees and the rounding");
+        _floatHoldsNothing(float_, bot, sid);
+
+        (uint256 spendLeft, uint256 tradeLeft,) = float_.left(id);
+        assertEq(spendLeft, 95e6);
+        console.log("trade cap left, USDG:", tradeLeft);
+        console.log("at Robinhood Chain block", forkBlock);
+    }
+
+    function _floatHoldsNothing(AgentFloat float_, address bot, uint256 sid) internal view {
+        address[2] memory who = [address(float_), bot];
+        for (uint256 i; i < 2; ++i) {
+            address w = who[i];
+            assertEq(IERC20(USDG).balanceOf(w) + IERC20(TSLA).balanceOf(w) + IERC20(NVDA).balanceOf(w), 0, "holds a coin");
+            assertEq(hook.balanceOf(w, sid), 0, "holds a share");
+        }
     }
 }
