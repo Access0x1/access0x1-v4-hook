@@ -4,7 +4,7 @@ forge build --sizes leaves out libraries that are linked into others, so this re
 """
 import json, pathlib, re, sys
 
-DEPLOYED = ["Mandate", "Curation", "Waits", "Opening", "Orders", "Swapping", "Money", "ChainlinkSource", "StockDoor", "StockGate",
+DEPLOYED = ["Mandate", "Curation", "Waits", "Opening", "Orders", "Swapping", "Money", "ChainlinkSource", "StockDoor", "StockGate", "StockLens",
             "MandateStats", "StrategyRegistry", "PriceRelay", "PriceMirrorSender", "PriceMirrorReceiver"]
 out = pathlib.Path(sys.argv[1])
 worst = 0

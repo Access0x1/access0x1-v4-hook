@@ -18,6 +18,7 @@ import {ISources} from "../../src/interfaces/IReferencePrice.sol";
 import {Store} from "../../src/libraries/Store.sol";
 import {StockDoor} from "../../src/helpers/StockDoor.sol";
 import {StockGate, IChainlinkFeed} from "../../src/helpers/StockGate.sol";
+import {StockLens, IStockReads} from "../../src/helpers/StockLens.sol";
 
 interface IFeedProxy {
     function aggregator() external view returns (address);
@@ -525,6 +526,40 @@ contract RobinhoodChainForkTest is Test {
         vm.prank(carol);
         vm.expectRevert(StockGate.BelowFeed.selector);
         gate.swap(Currency.wrap(TSLA), Currency.wrap(USDG), 1e18, 0, carol, block.timestamp);
+    }
+
+    /// Build 6d on the real tokens: the lens shows each stock's multiplier and its last change exactly as the token
+    /// answers them, neither pause set, the feed's answer, and a member's NVDA in underlying shares.
+    function test_fork_theLens_showsTheRealMultipliers_andAPositionInUnderlyingShares() public {
+        if (!onFork) return;
+        StockLens lens = new StockLens(gate);
+        address[2] memory stocks = [NVDA, TSLA];
+        for (uint256 i; i < 2; ++i) {
+            StockLens.CoinView memory v = lens.coin(Currency.wrap(stocks[i]));
+            assertTrue(v.listed && v.stock);
+            assertEq(v.multiplier, IStockReads(stocks[i]).uiMultiplier());
+            assertEq(v.newMultiplier, IStockReads(stocks[i]).newUIMultiplier());
+            assertEq(v.effectiveAt, IStockReads(stocks[i]).effectiveAt());
+            assertGe(v.multiplier, 1e18);
+            assertFalse(v.oraclePaused);
+            assertFalse(v.tokenPaused);
+            assertFalse(v.changePending);
+            assertEq(v.maxPrint, PRINT);
+            assertLe(v.printAge, PRINT);
+            console.log("multiplier (18 decimals):", v.multiplier);
+            console.log("last change applied at:  ", v.effectiveAt);
+            console.log("feed answer (8 decimals):", v.usd);
+        }
+        StockLens.Position memory p = lens.position(mkey, alice); // USDG is currency0, NVDA currency1
+        assertTrue(p.priced);
+        assertEq(p.underlying0, 0);
+        assertEq(p.underlying1, p.amount1 * p.coin1.multiplier / 1e18);
+        console.log("alice's NVDA in the pool (18 decimals):", p.amount1);
+        console.log("the same in underlying shares:         ", p.underlying1);
+        vm.prank(alice);
+        (uint256 out0, uint256 out1) = hook.exit(mkey, p.shares, 0, 0, alice, block.timestamp);
+        assertEq(out0, p.amount0);
+        assertEq(out1, p.amount1);
     }
 
     // ---- item 7: the one-call ceilings, measured (not arithmetic) ----

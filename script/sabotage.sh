@@ -721,5 +721,22 @@ mutate stockgate-swap-nothing-in-let-in $G \
   $'        if (amountIn == 0) revert NothingIn();\n        _take(tokenIn, amountIn);\n        amountOut' \
   $'        _take(tokenIn, amountIn);\n        amountOut' "$GE"
 
+# ---- StockLens 11-20 (build 6d): what a holder is shown ----
+L=src/helpers/StockLens.sol
+LT="test/StockLens.t.sol"
+mutate lens-the-stock-shown-without-its-multiplier $L \
+  $'p.underlying0 = FullMath.mulDiv(p.amount0, p.coin0.multiplier, ONE);\n        if (p.coin1.stock) p.underlying1 = FullMath.mulDiv(p.amount1, p.coin1.multiplier, ONE);' \
+  $'p.underlying0 = p.amount0;\n        if (p.coin1.stock) p.underlying1 = p.amount1;' "$LT"
+mutate lens-a-position-shown-as-the-whole-pool $L \
+  $'uint128 slice = uint128(FullMath.mulDiv(range, p.shares, p.supply));' $'uint128 slice = range;' "$LT"
+mutate lens-a-change-that-applied-shows-as-pending $L \
+  $'v.changePending = v.effectiveAt > block.timestamp;' $'v.changePending = v.effectiveAt >= block.timestamp;' "$LT"
+mutate lens-the-token-pause-read-from-the-oracle-pause $L \
+  $'v.tokenPaused = _read(token, IStockReads.paused.selector) != 0;' $'v.tokenPaused = _read(token, IStockReads.oraclePaused.selector) != 0;' "$LT"
+mutate lens-priced-whatever-the-gate-says $L $'p.priced = gatePrice != 0;' $'p.priced = true;' "$LT"
+mutate lens-a-token-read-without-its-gas-cap $L $'token.staticcall{gas: READ_GAS}(' $'token.staticcall(' "$LT"
+mutate lens-the-print-age-of-another-clock $L \
+  $'v.printAge = block.timestamp - updatedAt;' $'v.printAge = 0;' "$LT"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

@@ -111,6 +111,14 @@ contract MockStock is MockERC20 {
 /// does). The price reads keep answering.
 contract PausingStock is MockStock {
     bool public paused;
+    /// ERC-8056: underlying shares per token now, and from the last scheduled change on (18 decimals).
+    uint256 public uiMultiplier = 1e18;
+    uint256 public newUIMultiplier = 1e18;
+
+    function setMultipliers(uint256 now_, uint256 next_) external {
+        uiMultiplier = now_;
+        newUIMultiplier = next_;
+    }
 
     constructor(string memory name_, string memory symbol_) MockStock(name_, symbol_) {}
 
