@@ -106,3 +106,25 @@ contract MockStock is MockERC20 {
         }
     }
 }
+
+/// A stock token whose issuer can pause it: while paused, every transfer reverts (what a pausable token's `pause()`
+/// does). The price reads keep answering.
+contract PausingStock is MockStock {
+    bool public paused;
+
+    constructor(string memory name_, string memory symbol_) MockStock(name_, symbol_) {}
+
+    function setTransfersPaused(bool paused_) external {
+        paused = paused_;
+    }
+
+    function transfer(address to, uint256 amount) public override returns (bool) {
+        require(!paused, "token paused");
+        return super.transfer(to, amount);
+    }
+
+    function transferFrom(address from, address to, uint256 amount) public override returns (bool) {
+        require(!paused, "token paused");
+        return super.transferFrom(from, to, amount);
+    }
+}

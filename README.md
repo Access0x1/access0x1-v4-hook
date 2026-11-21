@@ -4,7 +4,7 @@
 
 Hookathon project HK-UHI11-1185. One Uniswap v4 hook for curated pools, written fresh from the start of the Hookathon, from a written pseudocode plan, which is kept in the author's course notes and not in this repository.
 
-A curator opens a pool and steers its range. Providers put money in and hold shares. Chainlink is the only price the hook trusts. The hook has no owner, no pause and no upgrade, and nothing can stop a provider from leaving.
+A curator opens a pool and steers its range. Providers put money in and hold shares. Chainlink is the only price the hook trusts. The hook has no owner, no pause and no upgrade, and nothing in it can stop a provider from leaving (a token that its own issuer pauses can: see "Tokenized stocks on Robinhood Chain").
 
 The hook contract is thin: it answers the PoolManager and routes every rule to a library. Its address bits are `0x28C8`: `beforeInitialize`, `beforeAddLiquidity`, `beforeSwap`, `afterSwap`, `beforeSwapReturnDelta`. There is no remove-liquidity bit.
 
@@ -378,7 +378,7 @@ Four questions, each answered by a code path, and what is not met said plainly.
 | | Guarantee | Enforced by | Not met |
 |---|---|---|---|
 | **C** control | No admin, pause or upgrade in the hook | `src/Mandate.sol` has no owner, no setter and no proxy; the libraries are linked at compile time; a pool's settings are written once in `Opening.open` and no function writes them again | The price source has an owner. It can only ADD a coin's feed (`ChainlinkSource.addCoin`, add-only, public wait), but a coin it never adds can never have a pool. A pool that names a `StrategyRegistry` gives that registry's owner one power: removing the curator, after 48 hours in public, makes the pool close-only. It cannot touch money or stop an exit |
-| **C** | An exit is always open | The address has no remove-liquidity bit (`test/Mandate.address.t.sol`); `Money._exit` reads the price only to decide whether to TRY SETTLE UP, and that try cannot stop it; invariants `noExitOfTheSequenceEverFailed` and `everyHolderCanLeave_withAnyPrice` | A token that can freeze the hook's or the PoolManager's address can freeze that leg of an exit |
+| **C** | An exit is always open | The address has no remove-liquidity bit (`test/Mandate.address.t.sol`); `Money._exit` reads the price only to decide whether to TRY SETTLE UP, and that try cannot stop it; invariants `noExitOfTheSequenceEverFailed` and `everyHolderCanLeave_withAnyPrice` | A token that can freeze the hook's or the PoolManager's address, or that its issuer pauses, blocks every exit that would pay any of that token, the other token with it, until it is lifted (`test/Stock.paused.t.sol`) |
 | **C** | The curator cannot censor or take | The curator can only `open` and sign ranges, and every range must pass `Compass.inside` against bounds fixed at `open`; no curator function touches shares, exits or swaps; the fee is capped (`FeeBook.MAX_FEE_BPS`), vested and clawed back | A curator can stop steering; the pool then sits where it is and providers leave or `switchPool` |
 | **C** | No keeper, server or script of ours is needed | The rule runs inside `beforeSwap`; `settle`, `steer` (with a signature) and `PriceRelay.poke` are callable by anyone; `exit` is one call to the hook from any wallet or block explorer | JOIN, SETTLE UP and range moves need a live Chainlink price: they stop while a feed is stale. The CRE workflow that would feed a relay is not deployed |
 | **O** open | Builds and tests from this repository | `install-deps.sh` pins the libraries by commit; `forge test` needs no key, no `.env` and no network | MIT (`LICENSE`, and `SPDX-License-Identifier: MIT` in every Solidity file the repository owns). CI runs on every push |
@@ -454,6 +454,8 @@ On the real chain. `test/fork/RobinhoodChain.fork.t.sol` deploys the hook, the d
 `script/robinhood-create-gas.sh` asks Robinhood Chain's own node what creating the gate costs (its gas includes the L1 data). It answered 3,802,918 gas at block 119,491,468, with a stand-in door passed as a state override; without the stand-in the creation reverts, which the script checks first.
 
 What a holder should know, plainly. The position is a mix of the stock token and the dollar token, not the stock alone. As the stock's price rises the range sells stock for dollars; as it falls the range buys more stock. Against simply holding, that is a loss when the price moves, and the swap fees may or may not make up for it. A standing order is a guard only once Chainlink's price is live again: a gap at the open is filled at the price then. Nothing here is a promise of earnings.
+
+What an issuer's pause does. A token whose issuer can pause it is the one exception, and it is the token's, not the hook's: an exit pays both tokens in one call, so while such a token is paused an exit that would pay any of it reverts whole, the other token with it. Nothing is lost, the shares can still be transferred, an exit that pays none of the paused token goes through, and the exit pays in full once the pause is lifted (`test/Stock.paused.t.sol`). Robinhood Chain's stock tokens have a `paused()` switch.
 
 ## Use it from your app
 

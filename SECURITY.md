@@ -25,7 +25,7 @@ In-house only: no outside audit has looked at this code. Nothing is deployed. Re
 
 ## Tokens
 
-Supported: plain ERC-20s. Refused: a token that keeps a fee on transfer (`ShortPayment`, `ShortArrival`). Not supported: rebasing tokens, and native ETH pools (`NativeNotSupported`). A token that calls back meets the lock. A token that can freeze the hook's or the PoolManager's address can freeze that leg of an exit: a stated limit.
+Supported: plain ERC-20s. Refused: a token that keeps a fee on transfer (`ShortPayment`, `ShortArrival`). Not supported: rebasing tokens, and native ETH pools (`NativeNotSupported`). A token that calls back meets the lock. A token that can freeze the hook's or the PoolManager's address, or that its issuer can pause, blocks every exit that would pay any of that token while it lasts, the other token with it (an exit pays both in one call; `test/Stock.paused.t.sol` shows it): a stated limit.
 
 ## Known limits and open findings
 

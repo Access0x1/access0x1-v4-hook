@@ -63,10 +63,12 @@ Through the helper, which pulls the tokens, joins and returns the rest (approve 
 cast send $DOOR "join((address,address,uint24,int24,address),uint256,uint256,uint256,uint256)" "$KEY" $SHARES $MAX0 $MAX1 $DEADLINE
 ```
 
-**LEAVE** (always open; no price needed):
+**LEAVE** (no price needed, and nothing in the hook can refuse it; a token paused by its own issuer blocks it while the pause lasts, see below):
 ```sh
 cast send $HOOK "exit((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)" "$KEY" $SHARES 0 0 $ME $DEADLINE
 ```
+One limit, stated: A token whose issuer can pause it is the one exception, and it is the token's, not the hook's: an exit pays both tokens in one call, so while such a token is paused an exit that would pay any of it reverts whole, the other token with it. Nothing is lost, the shares can still be transferred, an exit that pays none of the paused token goes through, and the exit pays in full once the pause is lifted (`test/Stock.paused.t.sol`). Robinhood Chain's stock tokens have a `paused()` switch.
+
 The stock helper `StockDoor` has no exit: shares joined through it are the holder's, and the holder leaves with `exit` on the hook itself (an exit through a helper would move the holder's shares, which cancels their standing orders).
 
 **SWITCH** (same pair, both pools on this hook): `switchPool(fromKey, toKey, sharesOut, sharesIn, min0, min1, deadline)`. `min0`/`min1` bind what leaving the first pool must give, as `exit` does. It reverts `Slippage` when the exit gives less than that or does not cover the join.
