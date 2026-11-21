@@ -5,8 +5,9 @@
 # sent 2026-11-20 at the deployer's nonces 183-200) was built before the hook's changes of that night; it stays on chain, immutable,
 # and is named in uhi11 from-scratch/README.md, "What is what". Nothing here talks to it.
 #
-#   bash script/unichain-sepolia.sh check       sends nothing: committed tree, chain, nonce, balances, the split file, the analysis gate,
-#                                               then both stages on a local fork of the live chain, every address checked
+#   bash script/unichain-sepolia.sh check       sends nothing: committed tree, chain, nonce, balances, the analysis gate, both stages on a
+#                                               local fork of the live chain (every address checked), the live node's gas for stage 1
+#   bash script/unichain-sepolia.sh check pool  sends nothing, after stage 1: stage 2 on a fork with the real split file, the node's gas
 #   bash script/unichain-sepolia.sh live kit    SENDS stage 1 (8 transactions): four linked libraries, the price source, the hook at an
 #                                               address mined for 0x28C8, native ETH and Circle's USDC added to the source; verifies
 #                                               every new contract on Uniscan in the same run
@@ -160,6 +161,62 @@ print("wrote", state_path)
 PY2
 }
 
+# a local fork of the live chain at its head; a rehearsal never writes into the live records
+fork_up() {
+  local port=8547
+  anvil --fork-url "$RPC" --port "$port" --auto-impersonate --silent & apid=$!
+  trap 'kill $apid 2>/dev/null || true' EXIT
+  for _ in $(seq 1 40); do cast chain-id --rpc-url "http://127.0.0.1:$port" >/dev/null 2>&1 && break; sleep 0.5; done
+  local_rpc="http://127.0.0.1:$port"
+  case "$(cast rpc web3_clientVersion --rpc-url "$local_rpc")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
+  export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=.forge/cache/local
+}
+
+stage1_on_fork() {
+  forge script "$SCRIPT" --sig 'kit()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
+    > .forge/stage1.out || { cat .forge/stage1.out; stop "stage 1 failed on the fork"; }
+  grep -E "SOURCE|HOOK" .forge/stage1.out
+  for want in "SOURCE $EXPECT_SOURCE" "HOOK $EXPECT_HOOK"; do
+    grep -qi "$want" .forge/stage1.out || stop "the fork did not give $want"
+  done
+  rm -f .forge/stage1.out
+  [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_POOL" ] || stop "the fork's nonce after stage 1 is not $NONCE_POOL"
+}
+
+stage2_on_fork() {
+  HOOK=$EXPECT_HOOK forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
+    > .forge/stage2.out || { cat .forge/stage2.out; stop "stage 2 failed on the fork"; }
+  grep -A1 -E "POOL_ID|REGISTRY|STATS|PAID" .forge/stage2.out
+  for want in "$EXPECT_POOL" "REGISTRY $EXPECT_REGISTRY" "STATS $EXPECT_STATS"; do
+    grep -qi "$want" .forge/stage2.out || stop "the fork did not give $want"
+  done
+  rm -f .forge/stage2.out
+  [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_END" ] || stop "the fork's nonce after stage 2 is not $NONCE_END"
+}
+
+# the LIVE node's gas estimate for every contract the fork's record creates, against the limit forge will send (forge sizes the limit
+# from its own EVM; a chain that prices creation higher mines the send out of gas: Sepolia, 2026-10-06). Stops if node x 1.2 > limit.
+node_gas() {
+  python3 - "broadcast/local/UnichainSepoliaPool.s.sol/1301/$1-latest.json" "$RPC" "$DEPLOYER" <<'PY2'
+import json, subprocess, sys
+path, rpc, sender = sys.argv[1:4]
+bad = 0
+for t in json.load(open(path))["transactions"]:
+    if t["transactionType"] == "CALL":
+        continue
+    tx = t["transaction"]; limit = int(tx["gas"], 16)
+    where = ["--create", tx["input"]] if tx.get("to") is None else [tx["to"], tx["input"]]
+    p = subprocess.run(["cast", "estimate", "--from", sender, "--rpc-url", rpc, *where], capture_output=True, text=True)
+    if p.returncode != 0:
+        print(f"STOP the live node refused {t.get('contractName')} (nonce {int(tx['nonce'], 16)}): {p.stderr.strip()[:160]}"); bad = 1; continue
+    node = int(p.stdout.strip())
+    fits = node * 12 // 10 <= limit
+    bad |= not fits
+    print(f"{'ok  ' if fits else 'STOP'} node gas {node:>9,} for {t.get('contractName')} (nonce {int(tx['nonce'], 16)}), forge sends a limit of {limit:,}")
+sys.exit(bad)
+PY2
+}
+
 state_hook() { python3 -c "import json;print(json.load(open('$STATE'))['hook'])"; }
 
 balances() {
@@ -169,37 +226,37 @@ balances() {
 case "${1:-}" in
   check)
     clean
-    guard "$NONCE_KIT"
-    balances "$RPC"
-    envs="$(split_env check)" || exit 1; eval "$envs"
-    bash script/analyze.sh || stop "the analysis gate is not clean"
     forge build >/dev/null
-    port=8547
-    anvil --fork-url "$RPC" --port "$port" --auto-impersonate --silent & apid=$!
-    trap 'kill $apid 2>/dev/null || true' EXIT
-    for _ in $(seq 1 40); do cast chain-id --rpc-url "http://127.0.0.1:$port" >/dev/null 2>&1 && break; sleep 0.5; done
-    local_rpc="http://127.0.0.1:$port"
-    case "$(cast rpc web3_clientVersion --rpc-url "$local_rpc")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
-    export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=.forge/cache/local   # a rehearsal never writes into the live records
-    forge script "$SCRIPT" --sig 'kit()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
-      > .forge/stage1.out || { cat .forge/stage1.out; stop "stage 1 failed on the fork"; }
-    grep -E "SOURCE|HOOK" .forge/stage1.out
-    for want in "SOURCE $EXPECT_SOURCE" "HOOK $EXPECT_HOOK"; do
-      grep -qi "$want" .forge/stage1.out || stop "the fork did not give $want"
-    done
-    [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_POOL" ] || stop "the fork's nonce after stage 1 is not $NONCE_POOL"
-    cast rpc evm_increaseTime 601 --rpc-url "$local_rpc" >/dev/null; cast rpc evm_mine --rpc-url "$local_rpc" >/dev/null
-    HOOK=$EXPECT_HOOK forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
-      > .forge/stage2.out || { cat .forge/stage2.out; stop "stage 2 failed on the fork"; }
-    grep -A1 -E "POOL_ID|REGISTRY|STATS|PAID" .forge/stage2.out
-    for want in "$EXPECT_POOL" "REGISTRY $EXPECT_REGISTRY" "STATS $EXPECT_STATS"; do
-      grep -qi "$want" .forge/stage2.out || stop "the fork did not give $want"
-    done
-    rm -f .forge/stage1.out .forge/stage2.out
-    [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_END" ] || stop "the fork's nonce after stage 2 is not $NONCE_END"
-    balances "$local_rpc"
-    rm -rf broadcast/local/UnichainSepoliaPool.s.sol .forge/cache/local
-    echo "check done: both stages pass on a fork; the live stages send 8 then 5 transactions"
+    case "${2:-kit}" in
+      kit)
+        guard "$NONCE_KIT"
+        balances "$RPC"
+        envs="$(split_env check)" || exit 1; eval "$envs"
+        bash script/analyze.sh || stop "the analysis gate is not clean"
+        fork_up
+        stage1_on_fork
+        node_gas kit
+        cast rpc evm_increaseTime 601 --rpc-url "$local_rpc" >/dev/null; cast rpc evm_mine --rpc-url "$local_rpc" >/dev/null
+        stage2_on_fork
+        balances "$local_rpc"
+        rm -rf broadcast/local/UnichainSepoliaPool.s.sol .forge/cache/local
+        echo "check done: both stages pass on a fork; the node accepts stage 1's creations; the live stages send 8 then 5 transactions"
+        ;;
+      pool)
+        guard "$NONCE_POOL"
+        balances "$RPC"
+        envs="$(split_env live)" || exit 1; eval "$envs"
+        [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
+        [ "$(echo "$(state_hook)" | lower)" = "$(echo "$EXPECT_HOOK" | lower)" ] || stop "$STATE does not name the rehearsed hook"
+        fork_up
+        stage2_on_fork
+        node_gas ethUsdc
+        balances "$local_rpc"
+        rm -rf broadcast/local/UnichainSepoliaPool.s.sol .forge/cache/local
+        echo "check pool done: stage 2 passes on a fork of the live chain with the real split; the node accepts its creations"
+        ;;
+      *) stop "check | check pool";;
+    esac
     ;;
   live)
     case "${2:-}" in
@@ -243,5 +300,5 @@ case "${1:-}" in
       echo "ok   the ETH/USDC pool is open, curator $curator; deployer shares $(cast call "$hook" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$(cast to-dec "$pid")" --rpc-url "$RPC")"
     fi
     ;;
-  *) echo "usage: bash script/unichain-sepolia.sh check | live kit | live pool | read" >&2; exit 2;;
+  *) echo "usage: bash script/unichain-sepolia.sh check | check pool | live kit | live pool | read" >&2; exit 2;;
 esac
