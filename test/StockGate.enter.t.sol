@@ -89,10 +89,10 @@ contract StockGateEnterTest is Fixture {
         fUsdg = _feed(1e8);
         fEth = _feed(3000e8);
         vm.startPrank(safe);
-        gate.addCoin(c(nvda), IChainlinkFeed(address(fNvda)));
-        gate.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
-        gate.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
-        gate.addCoin(ETH, IChainlinkFeed(address(fEth)));
+        gate.addCoin(c(nvda), IChainlinkFeed(address(fNvda)), 4 hours);
+        gate.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), 4 hours);
+        gate.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)), 0);
+        gate.addCoin(ETH, IChainlinkFeed(address(fEth)), 0);
         vm.stopPrank();
 
         // the Mandate pool, priced by StockGate, seeded deep by alice
@@ -306,8 +306,8 @@ contract StockGateEnterTest is Fixture {
             ? PoolKey(c(tsla), c(usdg), 500, 10, IHooks(address(0)))
             : PoolKey(c(usdg), c(tsla), 500, 10, IHooks(address(0)));
         vm.startPrank(safe);
-        thin.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
-        thin.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        thin.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), 4 hours);
+        thin.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)), 0);
         vm.stopPrank();
         (uint160 sqrtPriceX96,) = thin.price(k.currency0, k.currency1);
         manager.initialize(k, sqrtPriceX96);
@@ -416,6 +416,64 @@ contract StockGateEnterTest is Fixture {
         (uint256 nvdaOut, uint256 usdgOut) = _exitAll(carol);
         assertGt(nvdaOut + usdgOut, 0);
         assertEq(_shareOf(carol), 0);
+    }
+
+    // ---- a closed market (finding 5b) ----
+
+    /// A Mandate pool on a feed with a one-day heartbeat has to allow a price older than a day (here two days), so
+    /// by the pool's own rule Friday's last print would stay live through the weekend. The stock's print limit (four
+    /// hours here) stops it: inside the limit a buyer's swap is filled from a waiting sale at Chainlink's price; past
+    /// it the wait is left alone, a join is refused, and swaps and exits carry on.
+    function test_aClosedMarket_stopsWaitsAndJoinsOnTheLastPrint_thoughThePoolWouldStillAllowIt() public {
+        PoolKey memory wkey = PoolKey(mkey.currency0, mkey.currency1, 500, SPACING, IHooks(address(hook)));
+        Store.Settings memory s = _settings();
+        s.source = address(gate);
+        s.maxAge = 2 days;
+        _openPool(wkey, s, 1200);
+        vm.prank(alice);
+        hook.join(wkey, 1e20, type(uint256).max, type(uint256).max, alice, block.timestamp);
+
+        address dave = makeAddr("dave");
+        nvda.mint(dave, 10e18);
+        vm.startPrank(dave);
+        nvda.approve(address(hook), 10e18);
+        uint256 number = hook.park(wkey, !usdgIs0, 10e18); // sells NVDA to buyers, at Chainlink's price
+        vm.stopPrank();
+        _mintAll(dumper, address(router));
+        SwapParams memory buy = SwapParams({
+            zeroForOne: usdgIs0,
+            amountSpecified: -int256(180e6), // 180 USDG buys one NVDA at $180
+            sqrtPriceLimitX96: usdgIs0 ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
+        });
+        PoolSwapTest.TestSettings memory plain = PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false});
+
+        vm.warp(NOW + 3 hours); // the last print is three hours old: inside the limit
+        uint160 before = _priceOf(wkey);
+        vm.prank(dumper);
+        router.swap(wkey, buy, plain, "");
+        assertEq(_priceOf(wkey), before, "inside the limit the wait did not fill the swap");
+
+        vm.warp(NOW + 5 hours); // past the limit; the pool itself would allow this price for two days
+        (uint160 p,) = gate.price(wkey.currency0, wkey.currency1);
+        assertEq(p, 0);
+        vm.prank(dumper);
+        router.swap(wkey, buy, plain, "");
+        assertTrue(_priceOf(wkey) != before, "past the limit the swap did not trade in the pool");
+        vm.prank(alice);
+        vm.expectRevert(IMandate.NoPrice.selector);
+        hook.join(wkey, 1e18, type(uint256).max, type(uint256).max, alice, block.timestamp);
+
+        // the wait was filled once, by the first swap only: 180 USDG in, one NVDA out of the ten
+        uint256 usdgBefore = usdg.balanceOf(dave);
+        vm.prank(dave);
+        hook.takeBack(wkey, number);
+        assertEq(usdg.balanceOf(dave) - usdgBefore, 180e6, "the wait was filled on the old print");
+        assertGe(nvda.balanceOf(dave), 9e18);
+        assertLt(nvda.balanceOf(dave), 9e18 + 1e12);
+        // and leaving is open
+        uint256 shares = hook.balanceOf(alice, uint256(PoolId.unwrap(wkey.toId())));
+        vm.prank(alice);
+        hook.exit(wkey, shares, 0, 0, alice, block.timestamp);
     }
 
     // ---- the route table ----
@@ -590,8 +648,8 @@ contract StockGateEnterTest is Fixture {
         PoolKey[] memory hops = new PoolKey[](1);
         hops[0] = rkey;
         vm.startPrank(safe);
-        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
-        g.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), 4 hours);
+        g.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)), 0);
         g.addRoute(c(tsla), hops);
         hops[0] = second;
         g.replaceRoute(c(tsla), hops);
@@ -617,8 +675,8 @@ contract StockGateEnterTest is Fixture {
         PoolKey[] memory hops = new PoolKey[](1);
         hops[0] = rkey;
         vm.startPrank(safe);
-        slow.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
-        slow.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        slow.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), 4 hours);
+        slow.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)), 0);
         slow.addRoute(c(tsla), hops);
         vm.stopPrank();
         vm.startPrank(carol);

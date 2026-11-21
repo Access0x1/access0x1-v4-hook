@@ -618,7 +618,8 @@ mutate stockgate-a-coin-added-twice $G $'if (address(coins[coin].feed) != addres
 mutate stockgate-a-feed-from-the-future-is-added $G \
   $'updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > 18' $'updatedAt == 0 || feedDecimals > 18' "$GP"
 mutate stockgate-anyone-adds-a-coin $G \
-  $'function addCoin(Currency coin, IChainlinkFeed feed) external onlyOwner {' $'function addCoin(Currency coin, IChainlinkFeed feed) external {' "$GP"
+  $'function addCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external onlyOwner {' \
+  $'function addCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external {' "$GP"
 mutate stockgate-minout-without-the-band $G $'return FullMath.mulDiv(out, 10_000 - bandBps, 10_000);' $'return out;' "$GP"
 mutate stockgate-minout-ignores-the-age $G $'|| block.timestamp - oldest > maxAge) revert NoPrice();' $') revert NoPrice();' "$GP"
 mutate stockgate-anyone-adds-a-route $G \
@@ -653,14 +654,15 @@ mutate stockgate-nothing-in-let-in $G $'if (amountIn == 0) revert NothingIn();' 
 
 # ---- StockGate 11-20 (finding 5a): a feed or a route is replaced only through the wait ----
 mutate stockgate-a-feed-replaced-at-once $G \
-  $'Coin memory k = _checked(coin, feed, block.timestamp + replaceWait());' $'Coin memory k = _checked(coin, feed, block.timestamp);' "$GP"
+  $'Coin memory k = _checked(coin, feed, maxPrint, block.timestamp + replaceWait());' \
+  $'Coin memory k = _checked(coin, feed, maxPrint, block.timestamp);' "$GP"
 mutate stockgate-a-queued-feed-applied-early $G $'if (block.timestamp < k.activeAt) revert TooEarly();' $'' "$GP"
 mutate stockgate-a-queued-feed-prices-unapplied $G $'queuedCoins[coin] = k;' $'coins[coin] = k;' "$GP"
 mutate stockgate-the-replacement-wait-has-no-floor $G \
   $'return wait < MIN_REPLACE_WAIT ? MIN_REPLACE_WAIT : wait;' $'return wait;' "$GP"
 mutate stockgate-anyone-queues-a-feed $G \
-  $'function replaceCoin(Currency coin, IChainlinkFeed feed) external onlyOwner {' \
-  $'function replaceCoin(Currency coin, IChainlinkFeed feed) external {' "$GP"
+  $'function replaceCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external onlyOwner {' \
+  $'function replaceCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external {' "$GP"
 mutate stockgate-an-unlisted-coin-is-queued $G $'if (address(coins[coin].feed) == address(0)) revert NotAdded();' $'' "$GP"
 mutate stockgate-an-applied-feed-stays-queued $G $'        delete queuedCoins[coin];\n' $'' "$GP"
 mutate stockgate-a-route-replaced-at-once $G \
@@ -675,6 +677,22 @@ mutate stockgate-an-unadded-route-is-queued $G $'if (_routes[id].activeAt == 0) 
 mutate stockgate-an-applied-route-keeps-the-old-pools $G \
   $'        delete r.hops;\n        uint256 n = q.hops.length;' $'        uint256 n = q.hops.length;' "$GE"
 mutate stockgate-an-applied-route-stays-queued $G $'        delete _queuedRoutes[id];\n' $'' "$GE"
+
+# ---- StockGate 11-20 (finding 5b): a closed market's last print stops pricing ----
+mutate stockgate-an-old-print-is-served $G \
+  $'if (maxPrint != 0 && block.timestamp - updatedAt > maxPrint) return (false, 0, 0);' $'' "$GP"
+mutate stockgate-an-old-print-is-served-to-the-hook $G \
+  $'if (maxPrint != 0 && block.timestamp - updatedAt > maxPrint) return (false, 0, 0);' $'' "$GE"
+mutate stockgate-a-print-at-the-limit-is-refused $G \
+  $'block.timestamp - updatedAt > maxPrint) return' $'block.timestamp - updatedAt >= maxPrint) return' "$GP"
+mutate stockgate-a-stock-without-a-print-limit $G \
+  $'if (stock ? (maxPrint == 0 || maxPrint > MAX_STOCK_PRINT)' $'if (stock ? (maxPrint > MAX_STOCK_PRINT)' "$GP"
+mutate stockgate-a-print-limit-above-the-bound $G \
+  $'if (stock ? (maxPrint == 0 || maxPrint > MAX_STOCK_PRINT)' $'if (stock ? (maxPrint == 0)' "$GP"
+mutate stockgate-the-first-coins-limit-on-the-second $G \
+  $'(ok, usdB, atB) = _feed(kb.feed, effB, kb.maxPrint);' $'(ok, usdB, atB) = _feed(kb.feed, effB, ka.maxPrint);' "$GP"
+mutate stockgate-the-second-coins-limit-on-the-first $G \
+  $'(ok, usdA, atA) = _feed(ka.feed, effA, ka.maxPrint);' $'(ok, usdA, atA) = _feed(ka.feed, effA, kb.maxPrint);' "$GP"
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

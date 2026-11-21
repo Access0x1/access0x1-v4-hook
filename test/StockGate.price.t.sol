@@ -28,6 +28,8 @@ contract StockGatePriceTest is Fixture {
     uint256 constant WINDOW = 3600;
     uint256 constant JUMP = 2500;
     uint256 constant BAND = 200;
+    /// A stock's print limit in these tests: four hours.
+    uint256 constant PRINT = 4 hours;
 
     function setUp() public override {
         super.setUp();
@@ -55,9 +57,14 @@ contract StockGatePriceTest is Fixture {
 
     function _add(Currency coin, MockFeed feed) internal {
         vm.startPrank(safe);
-        gate.addCoin(coin, IChainlinkFeed(address(feed)));
+        gate.addCoin(coin, IChainlinkFeed(address(feed)), _limit(coin));
         plain.addCoin(coin, IAggregator(address(feed)));
         vm.stopPrank();
+    }
+
+    /// The print limit a coin is added with: PRINT for the stocks, none for the dollar.
+    function _limit(Currency coin) internal view returns (uint256) {
+        return Currency.unwrap(coin) == address(usdg) ? 0 : PRINT;
     }
 
     function _priced(Currency a, Currency b) internal view returns (bool) {
@@ -76,8 +83,8 @@ contract StockGatePriceTest is Fixture {
     // ---- the tables ----
 
     function test_addCoin_marksATokenThatAnswersBothReadsAsAStock_andNoOtherCoin() public view {
-        (,,, bool stockT,) = gate.coins(c(tsla));
-        (,,, bool stockU,) = gate.coins(c(usdg));
+        (,,, bool stockT,,) = gate.coins(c(tsla));
+        (,,, bool stockU,,) = gate.coins(c(usdg));
         assertTrue(stockT);
         assertFalse(stockU);
     }
@@ -87,35 +94,35 @@ contract StockGatePriceTest is Fixture {
         MockFeed f = new MockFeed();
         f.set(1e8, NOW);
         vm.expectRevert(StockGate.NotOwner.selector);
-        gate.addCoin(c(other), IChainlinkFeed(address(f)));
+        gate.addCoin(c(other), IChainlinkFeed(address(f)), 0);
 
         vm.startPrank(safe);
         vm.expectRevert(StockGate.AlreadyAdded.selector);
-        gate.addCoin(c(tsla), IChainlinkFeed(address(f)));
+        gate.addCoin(c(tsla), IChainlinkFeed(address(f)), PRINT);
 
         MockFeed zero = new MockFeed();
         zero.set(0, NOW);
         vm.expectRevert(StockGate.BadFeed.selector);
-        gate.addCoin(c(other), IChainlinkFeed(address(zero)));
+        gate.addCoin(c(other), IChainlinkFeed(address(zero)), 0);
 
         MockFeed future = new MockFeed();
         future.set(1e8, NOW + 1);
         vm.expectRevert(StockGate.BadFeed.selector);
-        gate.addCoin(c(other), IChainlinkFeed(address(future)));
+        gate.addCoin(c(other), IChainlinkFeed(address(future)), 0);
 
         MockFeed wide = new MockFeed();
         wide.set(1e8, NOW);
         wide.setDecimals(19);
         vm.expectRevert(StockGate.BadFeed.selector);
-        gate.addCoin(c(other), IChainlinkFeed(address(wide)));
+        gate.addCoin(c(other), IChainlinkFeed(address(wide)), 0);
         vm.stopPrank();
     }
 
     function test_aCoin_countsOnlyAfterThePublicWait() public {
         StockGate slow = new StockGate(safe, 1 days, new StockDoor(hook), WINDOW, JUMP, BAND);
         vm.startPrank(safe);
-        slow.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
-        slow.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        slow.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), PRINT);
+        slow.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)), 0);
         vm.stopPrank();
         (uint160 p,) = slow.price(c(tsla), c(usdg));
         assertEq(p, 0);
@@ -143,17 +150,22 @@ contract StockGatePriceTest is Fixture {
     function test_replaceCoin_theFeedInPlaceServes_untilTheWaitHasPassedAndSomeoneApplies() public {
         (MockFeed f, ChainlinkSource plain2) = _other(800e8);
         vm.prank(safe);
-        gate.replaceCoin(c(tsla), IChainlinkFeed(address(f)));
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(f)), PRINT);
         _sameAsPlain(c(tsla), c(usdg)); // still the feed in place
         vm.expectRevert(StockGate.TooEarly.selector);
         gate.applyCoin(c(tsla));
         vm.warp(NOW + 1 days - 1);
         vm.expectRevert(StockGate.TooEarly.selector);
         gate.applyCoin(c(tsla));
+        fTsla.set(400e8, block.timestamp); // both feeds keep printing
+        f.set(800e8, block.timestamp);
         (uint160 before,) = gate.price(c(tsla), c(usdg));
         (uint160 old,) = plain.price(c(tsla), c(usdg));
+        assertGt(old, 0);
         assertEq(before, old, "the queued feed priced before it was applied");
         vm.warp(NOW + 1 days);
+        fTsla.set(400e8, block.timestamp);
+        f.set(800e8, block.timestamp);
         (before,) = gate.price(c(tsla), c(usdg));
         assertEq(before, old, "the queued feed priced without being applied");
         vm.prank(stranger);
@@ -162,7 +174,7 @@ contract StockGatePriceTest is Fixture {
         (uint160 q,) = plain2.price(c(tsla), c(usdg));
         assertEq(p, q);
         assertGt(p, old);
-        (IChainlinkFeed queued,,,,) = gate.queuedCoins(c(tsla));
+        (IChainlinkFeed queued,,,,,) = gate.queuedCoins(c(tsla));
         assertEq(address(queued), address(0));
         vm.expectRevert(StockGate.NothingQueued.selector);
         gate.applyCoin(c(tsla));
@@ -171,15 +183,15 @@ contract StockGatePriceTest is Fixture {
     function test_replaceCoin_isTheOwnersOnly_ofAListedCoinOnly_andChecksTheFeed() public {
         (MockFeed f,) = _other(800e8);
         vm.expectRevert(StockGate.NotOwner.selector);
-        gate.replaceCoin(c(tsla), IChainlinkFeed(address(f)));
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(f)), PRINT);
         vm.startPrank(safe);
         MockERC20 other = new MockERC20("Other", "OTH", 18);
         vm.expectRevert(StockGate.NotAdded.selector);
-        gate.replaceCoin(c(other), IChainlinkFeed(address(f)));
+        gate.replaceCoin(c(other), IChainlinkFeed(address(f)), 0);
         MockFeed zero = new MockFeed();
         zero.set(0, NOW);
         vm.expectRevert(StockGate.BadFeed.selector);
-        gate.replaceCoin(c(tsla), IChainlinkFeed(address(zero)));
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(zero)), PRINT);
         vm.stopPrank();
         vm.expectRevert(StockGate.NothingQueued.selector);
         gate.applyCoin(c(tsla));
@@ -190,14 +202,15 @@ contract StockGatePriceTest is Fixture {
         (MockFeed f,) = _other(800e8);
         (MockFeed g, ChainlinkSource plain3) = _other(200e8);
         vm.prank(safe);
-        gate.replaceCoin(c(tsla), IChainlinkFeed(address(f)));
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(f)), PRINT);
         vm.warp(NOW + 1 days - 1);
         vm.prank(safe);
-        gate.replaceCoin(c(tsla), IChainlinkFeed(address(g)));
+        gate.replaceCoin(c(tsla), IChainlinkFeed(address(g)), PRINT);
         vm.warp(NOW + 1 days);
         vm.expectRevert(StockGate.TooEarly.selector);
         gate.applyCoin(c(tsla));
         vm.warp(NOW + 2 days - 1);
+        g.set(200e8, block.timestamp);
         gate.applyCoin(c(tsla));
         (uint160 p,) = gate.price(c(tsla), c(usdg));
         (uint160 q,) = plain3.price(c(tsla), c(usdg));
@@ -213,22 +226,24 @@ contract StockGatePriceTest is Fixture {
         assertEq(g.replaceWait(), need);
         passed = bound(passed, 0, need - 1);
         vm.startPrank(safe);
-        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
-        g.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), PRINT);
+        g.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)), 0);
         vm.stopPrank();
         vm.warp(NOW + wait_);
+        fTsla.set(400e8, block.timestamp);
         (uint160 old,) = g.price(c(tsla), c(usdg));
         assertGt(old, 0);
         (MockFeed f,) = _other(800e8);
         f.set(800e8, NOW + wait_);
         vm.prank(safe);
-        g.replaceCoin(c(tsla), IChainlinkFeed(address(f)));
+        g.replaceCoin(c(tsla), IChainlinkFeed(address(f)), PRINT);
         vm.warp(NOW + wait_ + passed);
         vm.expectRevert(StockGate.TooEarly.selector);
         g.applyCoin(c(tsla));
         vm.prank(safe);
         vm.expectRevert(StockGate.TooEarly.selector);
         g.applyCoin(c(tsla));
+        fTsla.set(400e8, block.timestamp);
         (uint160 p,) = g.price(c(tsla), c(usdg));
         assertEq(p, old, "a queued feed priced before its wait");
     }
@@ -331,6 +346,57 @@ contract StockGatePriceTest is Fixture {
         _sameAsPlain(c(tsla), c(usdg));
     }
 
+    // ---- the print limit: a closed market's last print stops pricing ----
+
+    /// The stock's last print ages past its limit: no price, in either order of the pair, however old a price the
+    /// pool would allow. The dollar has no limit of the gate's own, so its old print alone stops nothing.
+    function test_price_aStockPrintOlderThanItsLimit_isNoPrice_andADollarsOldPrintIsNot() public {
+        vm.warp(NOW + PRINT);
+        _sameAsPlain(c(tsla), c(usdg)); // exactly at the limit still prices
+        _sameAsPlain(c(usdg), c(tsla));
+        vm.warp(NOW + PRINT + 1);
+        assertFalse(_priced(c(tsla), c(usdg)));
+        assertFalse(_priced(c(usdg), c(tsla)));
+        assertFalse(_priced(c(tsla), c(nvda)));
+        fTsla.set(400e8, block.timestamp); // the market opens: the stock prints again, the dollar's print is still old
+        _sameAsPlain(c(tsla), c(usdg));
+        _sameAsPlain(c(usdg), c(tsla));
+        assertFalse(_priced(c(tsla), c(nvda)), "the other stock's old print priced");
+        assertFalse(_priced(c(nvda), c(tsla)), "the other stock's old print priced");
+    }
+
+    function testFuzz_price_aStockPrintIsServedOnlyWithinItsLimit(uint256 limit, uint256 age) public {
+        limit = bound(limit, 1, 12 hours);
+        age = bound(age, 0, 3 days);
+        StockGate g = new StockGate(safe, 0, new StockDoor(hook), WINDOW, JUMP, BAND);
+        vm.startPrank(safe);
+        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), limit);
+        g.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)), 0);
+        vm.stopPrank();
+        vm.warp(NOW + age);
+        (uint160 p,) = g.price(c(tsla), c(usdg));
+        assertEq(p != 0, age <= limit);
+    }
+
+    /// A stock must name a print limit, and one of at most twelve hours; a dollar may have none.
+    function test_addCoin_aStockMustNameAPrintLimitWithinTheBound() public {
+        StockGate g = new StockGate(safe, 0, new StockDoor(hook), WINDOW, JUMP, BAND);
+        vm.startPrank(safe);
+        vm.expectRevert(StockGate.BadSetting.selector);
+        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), 0);
+        vm.expectRevert(StockGate.BadSetting.selector);
+        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), 12 hours + 1);
+        g.addCoin(c(tsla), IChainlinkFeed(address(fTsla)), 12 hours);
+        g.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)), 0);
+        vm.expectRevert(StockGate.BadSetting.selector);
+        g.replaceCoin(c(tsla), IChainlinkFeed(address(fTsla)), 0);
+        vm.expectRevert(StockGate.BadSetting.selector);
+        g.replaceCoin(c(tsla), IChainlinkFeed(address(fTsla)), 12 hours + 1);
+        vm.stopPrank();
+        (,,,,, uint32 maxPrint) = g.coins(c(tsla));
+        assertEq(maxPrint, 12 hours);
+    }
+
     function test_price_zeroOrFutureAnswers_areNoPrice() public {
         fTsla.set(0, NOW);
         assertFalse(_priced(c(tsla), c(usdg)));
@@ -367,8 +433,8 @@ contract StockGatePriceTest is Fixture {
         StockGate g = new StockGate(safe, 0, new StockDoor(hook), WINDOW, JUMP, BAND);
         MockStock odd = new MockStock("Odd", "ODD");
         vm.startPrank(safe);
-        g.addCoin(c(odd), IChainlinkFeed(address(new CheapFeed(400e8, NOW))));
-        g.addCoin(c(usdg), IChainlinkFeed(address(new CheapFeed(1e8, NOW))));
+        g.addCoin(c(odd), IChainlinkFeed(address(new CheapFeed(400e8, NOW))), PRINT);
+        g.addCoin(c(usdg), IChainlinkFeed(address(new CheapFeed(1e8, NOW))), 0);
         vm.stopPrank();
         (uint160 open,) = g.price(c(odd), c(usdg));
         assertGt(open, 0, "priced before the pause");

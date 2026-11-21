@@ -45,6 +45,7 @@ contract RobinhoodChainForkTest is Test {
     address constant STOCK_IMPL = 0xb35490d6f9163DE4F80d88dc75c3516eb64C5aE2;
     bytes32 constant TSLA_USDG_POOL = 0x8517f8071ae5b831b738052f12125e8e3d6c158b78728aa44ce3b25e5104d32e;
     bytes32 constant NVDA_USDG_POOL = 0x3bb34a44f1b2b5f32c034c38a53065a521a47b199700fa9bd19d60985ff24bf1;
+    uint256 constant PRINT = 4 hours; // a stock's print limit
     uint256 constant HOOK_PRICE_GAS = 150_000; // Price.READ_GAS: what the hook gives a price read
 
     Mandate hook;
@@ -77,9 +78,9 @@ contract RobinhoodChainForkTest is Test {
         gate = new StockGate(address(this), 0, door, 3600, 2500, 200);
         require(address(gate) == predicted, "StockGate is not where the hook looks");
 
-        gate.addCoin(Currency.wrap(NVDA), IChainlinkFeed(NVDA_USD));
-        gate.addCoin(Currency.wrap(TSLA), IChainlinkFeed(TSLA_USD));
-        gate.addCoin(Currency.wrap(USDG), IChainlinkFeed(USDG_USD));
+        gate.addCoin(Currency.wrap(NVDA), IChainlinkFeed(NVDA_USD), PRINT);
+        gate.addCoin(Currency.wrap(TSLA), IChainlinkFeed(TSLA_USD), PRINT);
+        gate.addCoin(Currency.wrap(USDG), IChainlinkFeed(USDG_USD), 0);
         route = PoolKey(Currency.wrap(TSLA), Currency.wrap(USDG), 3000, 60, IHooks(address(0)));
         require(PoolId.unwrap(route.toId()) == TSLA_USDG_POOL, "not the live TSLA/USDG pool");
         PoolKey[] memory hops = new PoolKey[](1);
@@ -144,9 +145,9 @@ contract RobinhoodChainForkTest is Test {
     /// within 1% of the live hookless NVDA/USDG pool, a market the gate never reads.
     function test_fork_theRealTokensAndFeeds_priceNVDAlikeTheMarket() public view {
         if (!onFork) return;
-        (,,, bool nvdaStock,) = gate.coins(Currency.wrap(NVDA));
-        (,,, bool tslaStock,) = gate.coins(Currency.wrap(TSLA));
-        (,,, bool usdgStock,) = gate.coins(Currency.wrap(USDG));
+        (,,, bool nvdaStock,,) = gate.coins(Currency.wrap(NVDA));
+        (,,, bool tslaStock,,) = gate.coins(Currency.wrap(TSLA));
+        (,,, bool usdgStock,,) = gate.coins(Currency.wrap(USDG));
         assertTrue(nvdaStock && tslaStock, "a stock token not marked");
         assertFalse(usdgStock, "the dollar marked a stock");
         PoolKey memory nvdaPool = PoolKey(Currency.wrap(USDG), Currency.wrap(NVDA), 3000, 60, IHooks(address(0)));

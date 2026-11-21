@@ -56,7 +56,8 @@ interface IStockToken {
 ///      then. The hook's sources list is fixed when the hook is deployed and this contract IS that list, so a table
 ///      fixed at deploy would freeze the stock list, every feed and every route for ever (plan 02 section 13, rule (e)).
 ///      Prices answer "no price" (a zero) instead of reverting wherever they can; the hook also treats a revert as no
-///      price, and its caller checks the age (the OLDER of the two feeds) against the pool's maxAge.
+///      price, and its caller checks the age (the OLDER of the two feeds) against the pool's maxAge. A stock coin also
+///      has a print limit of its own, far under a day: a closed market's last print stops pricing within hours.
 contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     using SafeERC20 for IERC20;
 
@@ -65,7 +66,8 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         uint8 feedDecimals;
         uint8 tokenDecimals;
         bool stock; // answers oraclePaused() and effectiveAt(): read at every price
-        uint64 activeAt; // added + wait
+        uint40 activeAt; // added + wait
+        uint32 maxPrint; // no price from a feed answer older than this many seconds (0: no limit of the gate's own)
     }
 
     struct Route {
@@ -80,6 +82,8 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     uint256 public constant MAX_WINDOW = 1 days;
     /// @notice A replacement of a feed or a route never counts sooner than this after it is queued, whatever `wait` is.
     uint256 public constant MIN_REPLACE_WAIT = 1 days;
+    /// @notice The longest a stock coin's print limit may be: half the feeds' one-day heartbeat.
+    uint256 public constant MAX_STOCK_PRINT = 12 hours;
 
     /// @notice The only account that may add a coin or a route, or queue a replacement of one. It can do nothing else.
     address public immutable owner;
@@ -103,9 +107,9 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
 
     bool private transient _entered;
 
-    event CoinAdded(Currency indexed coin, address feed, bool stock, uint256 activeAt);
+    event CoinAdded(Currency indexed coin, address feed, bool stock, uint256 maxPrint, uint256 activeAt);
     event RouteAdded(bytes32 indexed routeId, Currency indexed tokenIn, Currency indexed tokenOut, uint256 hops, uint256 activeAt);
-    event CoinQueued(Currency indexed coin, address feed, bool stock, uint256 activeAt);
+    event CoinQueued(Currency indexed coin, address feed, bool stock, uint256 maxPrint, uint256 activeAt);
     event CoinReplaced(Currency indexed coin, address feed);
     event RouteQueued(bytes32 indexed routeId, Currency indexed tokenIn, Currency indexed tokenOut, uint256 hops, uint256 activeAt);
     event RouteReplaced(bytes32 indexed routeId);
@@ -169,21 +173,26 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
 
     /// @notice ADD COIN: the feed must answer right now with a positive price and sane decimals. A token that answers
     ///         both stock reads now is marked a stock and read at every price; native ETH and dollar tokens are not.
-    function addCoin(Currency coin, IChainlinkFeed feed) external onlyOwner {
+    /// @param maxPrint the coin's print limit in seconds: an answer older than this gives no price, whatever age the
+    ///        pool allows. A STOCK must name one, at most MAX_STOCK_PRINT: its feed stops printing when its market
+    ///        closes, and the pool's maxAge has to be longer than the feed's one-day heartbeat, so without this limit
+    ///        Friday's last print would price joins, waiting swaps and standing orders through the weekend. Any other
+    ///        coin may pass 0 (no limit of the gate's own).
+    function addCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external onlyOwner {
         if (address(coins[coin].feed) != address(0)) revert AlreadyAdded();
-        Coin memory k = _checked(coin, feed, block.timestamp + wait);
+        Coin memory k = _checked(coin, feed, maxPrint, block.timestamp + wait);
         coins[coin] = k;
-        emit CoinAdded(coin, address(feed), k.stock, k.activeAt);
+        emit CoinAdded(coin, address(feed), k.stock, maxPrint, k.activeAt);
     }
 
     /// @notice QUEUE A REPLACEMENT of a listed coin's feed, checked like a new coin. Nothing changes now: the coin keeps
-    ///         its feed until the replacement wait has passed AND someone calls `applyCoin`. Queuing again replaces what
+    ///         its feed and its print limit until the replacement wait has passed AND someone calls `applyCoin`. Queuing again replaces what
     ///         was queued and starts the wait again.
-    function replaceCoin(Currency coin, IChainlinkFeed feed) external onlyOwner {
+    function replaceCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external onlyOwner {
         if (address(coins[coin].feed) == address(0)) revert NotAdded();
-        Coin memory k = _checked(coin, feed, block.timestamp + replaceWait());
+        Coin memory k = _checked(coin, feed, maxPrint, block.timestamp + replaceWait());
         queuedCoins[coin] = k;
-        emit CoinQueued(coin, address(feed), k.stock, k.activeAt);
+        emit CoinQueued(coin, address(feed), k.stock, maxPrint, k.activeAt);
     }
 
     /// @notice Anyone: move a coin's queued replacement in, once its wait has passed.
@@ -201,7 +210,11 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         return wait < MIN_REPLACE_WAIT ? MIN_REPLACE_WAIT : wait;
     }
 
-    function _checked(Currency coin, IChainlinkFeed feed, uint256 activeAt) private view returns (Coin memory) {
+    function _checked(Currency coin, IChainlinkFeed feed, uint256 maxPrint, uint256 activeAt)
+        private
+        view
+        returns (Coin memory)
+    {
         uint8 feedDecimals = feed.decimals();
         uint8 tokenDecimals = coin.isAddressZero() ? 18 : IERC20Decimals(Currency.unwrap(coin)).decimals();
         (uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
@@ -211,7 +224,8 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         ) revert BadFeed();
         bool stock = !coin.isAddressZero() && _answers(coin, IStockToken.oraclePaused.selector)
             && _answers(coin, IStockToken.effectiveAt.selector);
-        return Coin(feed, feedDecimals, tokenDecimals, stock, uint64(activeAt));
+        if (stock ? (maxPrint == 0 || maxPrint > MAX_STOCK_PRINT) : maxPrint > type(uint32).max) revert BadSetting();
+        return Coin(feed, feedDecimals, tokenDecimals, stock, uint40(activeAt), uint32(maxPrint));
     }
 
     /// @notice ADD ROUTE: one to three v4 pools from `tokenIn` to the last pool's other coin. Checked now: every pool
@@ -346,14 +360,14 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         if (!clearB) return (false, 0, 0, 0, ka, kb);
         uint256 atA;
         uint256 atB;
-        (ok, usdA, atA) = _feed(ka.feed, effA);
+        (ok, usdA, atA) = _feed(ka.feed, effA, ka.maxPrint);
         if (!ok) return (false, 0, 0, 0, ka, kb);
-        (ok, usdB, atB) = _feed(kb.feed, effB);
+        (ok, usdB, atB) = _feed(kb.feed, effB, kb.maxPrint);
         if (!ok) return (false, 0, 0, 0, ka, kb);
         oldest = atA < atB ? atA : atB;
     }
 
-    function _active(uint64 activeAt) private view returns (bool) {
+    function _active(uint256 activeAt) private view returns (bool) {
         return activeAt != 0 && block.timestamp >= activeAt;
     }
 
@@ -392,12 +406,14 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         return done && data.length >= 32;
     }
 
-    /// @dev The feed's answer, or not ok: an unanswered round, a non-positive answer, a time from the future, a last
-    ///      update older than a multiplier change that has applied (the answer still carries the old multiplier), or a
-    ///      move of more than `jumpBps` from the round before (a round before that does not answer is no comparison).
-    function _feed(IChainlinkFeed feed, uint256 effective) private view returns (bool, uint256, uint256) {
+    /// @dev The feed's answer, or not ok: an unanswered round, a non-positive answer, a time from the future, an
+    ///      answer older than the coin's print limit (a closed market), a last update older than a multiplier change
+    ///      that has applied (the answer still carries the old multiplier), or a move of more than `jumpBps` from the
+    ///      round before (a round before that does not answer is no comparison).
+    function _feed(IChainlinkFeed feed, uint256 effective, uint256 maxPrint) private view returns (bool, uint256, uint256) {
         (uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
         if (roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) return (false, 0, 0);
+        if (maxPrint != 0 && block.timestamp - updatedAt > maxPrint) return (false, 0, 0);
         if (effective != 0 && effective <= block.timestamp && updatedAt < effective) return (false, 0, 0);
         try feed.getRoundData(roundId - 1) returns (uint80, int256 before, uint256, uint256 beforeAt, uint80) {
             if (before > 0 && beforeAt != 0) {
