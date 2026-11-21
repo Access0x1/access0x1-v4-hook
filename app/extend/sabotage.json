@@ -1,0 +1,274 @@
+[
+  {
+    "id": "R1",
+    "file": "extend/restore.ts",
+    "from": "export const restoreFrom = (offsetMax: number): number => Math.floor(offsetMax / 2);",
+    "to": "export const restoreFrom = (offsetMax: number): number => offsetMax;",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "a join puts the price back from HALF the limit, so a Chainlink update during the confirmation still leaves the pool inside it"
+  },
+  {
+    "id": "R2",
+    "file": "extend/restore.ts",
+    "from": "return { kind: \"swap\", swap: { zeroForOne, need, maxIn, feeMost, limit: target, gap } };",
+    "to": "return { kind: \"swap\", swap: { zeroForOne, need, maxIn, feeMost, limit: sqrt, gap } };",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "the swap's price limit is Chainlink's own square-root price, so it stops there"
+  },
+  {
+    "id": "R3",
+    "file": "extend/restore.ts",
+    "from": "if (sqrt < target) {",
+    "to": "if (sqrt > target) {",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "a cheap token0 means token1 goes in (the price rises to Chainlink's), a dear token0 means token0 goes in"
+  },
+  {
+    "id": "R4",
+    "file": "extend/restore.ts",
+    "from": "const maxIn = divUp(need * 2n * MILLION, MILLION - BigInt(fee)) + ROOM;",
+    "to": "const maxIn = divUp(need * MILLION, MILLION - BigInt(fee)) + ROOM;",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "the swap may take twice the need grossed up by the fee cap (waiting orders may fill part of it without moving the price)"
+  },
+  {
+    "id": "R5",
+    "file": "extend/restore.ts",
+    "from": "const feeMost = divUp(maxIn * BigInt(fee), MILLION);",
+    "to": "const feeMost = (maxIn * BigInt(fee)) / MILLION;",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "the most fee the swap can pay is rounded up"
+  },
+  {
+    "id": "R6",
+    "file": "extend/restore.ts",
+    "from": "if (target < sl || target > su) return far ? { kind: \"refused\", reason: \"outside-range\" } : NONE;",
+    "to": "",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "a swap to a Chainlink price outside the range is refused: it would leave the pool with one coin and no liquidity"
+  },
+  {
+    "id": "R7",
+    "file": "extend/restore.ts",
+    "from": "if (!far && !inside({ widthMin: s.widthMin, widthMax: s.widthMax, offsetMax: s.offsetMax }, lower, upper, view.refTick, view.key.tickSpacing)) return NONE;",
+    "to": "",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "a near pool whose range is off-centre is not swapped: the swap would re-centre the range before the join"
+  },
+  {
+    "id": "R8",
+    "file": "extend/restore.ts",
+    "from": "if (ref.sqrtPriceX96 === 0n || ref.updatedAt > view.now.value || view.now.value - ref.updatedAt > BigInt(s.maxAge)) return NONE;",
+    "to": "if (ref.sqrtPriceX96 === 0n) return NONE;",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "no swap on a stale or future Chainlink price: it cannot open joins"
+  },
+  {
+    "id": "R9",
+    "file": "extend/restore.ts",
+    "from": "idle0: b.idle0 + (swap.zeroForOne ? swap.feeMost : 0n),",
+    "to": "idle0: b.idle0,",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "the join is priced with the swap's most fee in idle (the fee becomes the pool's)"
+  },
+  {
+    "id": "R10",
+    "file": "extend/restore.ts",
+    "from": "if (!router || fee === null || fee >= 1_000_000) return far ? { kind: \"refused\", reason: \"cannot-swap\" } : NONE;",
+    "to": "if (fee === null || fee >= 1_000_000) return far ? { kind: \"refused\", reason: \"cannot-swap\" } : NONE;",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "no router in the record, no swap"
+  },
+  {
+    "id": "C1",
+    "file": "extend/calls.ts",
+    "from": "if (p.zeroForOne !== r.zeroForOne || p.amountSpecified !== -r.maxIn || p.sqrtPriceLimitX96 !== r.limit) {",
+    "to": "if (p.zeroForOne !== r.zeroForOne || p.amountSpecified !== -r.maxIn) {",
+    "tests": [
+      "extend/tests/calls.test.ts"
+    ],
+    "note": "the call guard refuses a swap whose price limit is not the plan's (Chainlink's)"
+  },
+  {
+    "id": "C2",
+    "file": "extend/calls.ts",
+    "from": "if (p.zeroForOne !== r.zeroForOne || p.amountSpecified !== -r.maxIn || p.sqrtPriceLimitX96 !== r.limit) {",
+    "to": "if (p.zeroForOne !== r.zeroForOne || p.sqrtPriceLimitX96 !== r.limit) {",
+    "tests": [
+      "extend/tests/calls.test.ts"
+    ],
+    "note": "the call guard refuses a swap of another amount (exact input of the plan's most)"
+  },
+  {
+    "id": "C3",
+    "file": "extend/calls.ts",
+    "from": "if (hookData !== \"0x\") throw new NotOurCall(\"A swap carries no data for the hook.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/calls.test.ts"
+    ],
+    "note": "the call guard refuses a swap that carries data for the hook"
+  },
+  {
+    "id": "C4",
+    "file": "extend/calls.ts",
+    "from": "if (t.takeClaims || t.settleUsingBurn) throw new NotOurCall(\"A swap settles in the coins themselves, never in claims.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/calls.test.ts"
+    ],
+    "note": "the call guard refuses a swap that settles in claims"
+  },
+  {
+    "id": "C5",
+    "file": "extend/calls.ts",
+    "from": "if (value !== (r.zeroForOne && paysInEth(key) ? r.maxIn : 0n)) throw new NotOurCall(\"A swap that puts ETH in carries exactly its most; any other swap carries none.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/calls.test.ts"
+    ],
+    "note": "the call guard refuses a swap with any ETH but exactly its most (ETH in) or none"
+  },
+  {
+    "id": "C6",
+    "file": "extend/calls.ts",
+    "from": "if (to !== routerOf(rec)) throw new NotOurCall(\"A swap goes to the swap router in the record, nothing else.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/calls.test.ts"
+    ],
+    "note": "the call guard refuses a swap sent anywhere but the record's router"
+  },
+  {
+    "id": "C7",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(args[0] as string) !== routerOf(rec)) throw new NotOurCall(\"This approval names the swap router in the record as the spender, nothing else.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/calls.test.ts"
+    ],
+    "note": "an approval for the swap names the record's router as the spender, nothing else"
+  },
+  {
+    "id": "C8",
+    "file": "extend/calls.ts",
+    "from": "if (to !== getAddress(r.zeroForOne ? key.currency0 : key.currency1)) throw new NotOurCall(\"An approval to the swap router is for the coin the swap puts in only.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/calls.test.ts"
+    ],
+    "note": "an approval to the router is for the coin the swap puts in only"
+  },
+  {
+    "id": "M1",
+    "file": "extend/screens/money.tsx",
+    "from": "  if (w.bal0 < plan.max0 + in0) return \"short0\";",
+    "to": "  if (w.bal0 < plan.max0) return \"short0\";",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "the wallet must hold the join's most plus the swap's most of the coin the swap puts in"
+  },
+  {
+    "id": "M2",
+    "file": "extend/screens/money.tsx",
+    "from": "    if (allowR !== null && (allowR ?? 0n) < swap.maxIn) steps.push(\"approveR\");\n    steps.push(\"restore\");",
+    "to": "    steps.push(\"restore\");\n    if (allowR !== null && (allowR ?? 0n) < swap.maxIn) steps.push(\"approveR\");",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "the router approval comes before the swap, the swap before the join's approvals and the join"
+  },
+  {
+    "id": "M3",
+    "file": "extend/screens/money.tsx",
+    "from": "  const blocked = view && !view.sample ? joinBlocker(view, rec.swapRouter) : null;",
+    "to": "  const blocked = view && !view.sample ? joinBlocker(view) : null;",
+    "tests": [
+      "extend/tests/after-wallet-test.test.ts"
+    ],
+    "note": "the money page asks whether joins are blocked knowing the router, so a far pool with a planned swap is not shown as paused"
+  },
+  {
+    "id": "M4",
+    "file": "extend/screens/money.tsx",
+    "from": "  return tried && !tried.ok ? rehearsalWords(tried, steps) : null;",
+    "to": "  return null;",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "a list the chain refuses in the pre-flight is never sent to the wallet (the verdict)"
+  },
+  {
+    "id": "M5",
+    "file": "extend/screens/money.tsx",
+    "from": "      if (stop) {\n        refresh();\n        throw new Error(stop);\n      }",
+    "to": "      if (stop) {\n        refresh();\n      }",
+    "tests": [
+      "extend/tests/after-wallet-test.test.ts"
+    ],
+    "note": "the money page throws on the pre-flight's refusal, before the wallet is asked"
+  },
+  {
+    "id": "P1",
+    "file": "extend/pool-view.ts",
+    "from": "  if (g.near || r.kind === \"swap\") return null;",
+    "to": "  if (g.near) return null;",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "a far pool with a planned swap is open: the join puts the price back first"
+  },
+  {
+    "id": "H1",
+    "file": "extend/screens/home.tsx",
+    "from": "      if (r.kind === \"swap\") return { open: true, hint: `the pool is ${ticksAsPercent(r.swap.gap)}% from Chainlink's price; a join puts it back first` };",
+    "to": "",
+    "tests": [
+      "extend/tests/restore.test.ts"
+    ],
+    "note": "the front page says joining is open when a join will put the price back"
+  },
+  {
+    "id": "F1",
+    "fork": true,
+    "file": "extend/restore.ts",
+    "from": "const maxIn = divUp(need * 2n * MILLION, MILLION - BigInt(fee)) + ROOM;",
+    "to": "const maxIn = divUp((need / 4n) * MILLION, MILLION - BigInt(fee)) + ROOM;",
+    "tests": [
+      "extend/tests/restore.fork.test.ts"
+    ],
+    "note": "on the chain: a swap allowed too little stops short of Chainlink's price, and the join after it is refused"
+  },
+  {
+    "id": "F2",
+    "fork": true,
+    "file": "extend/restore.ts",
+    "from": "    sqrtPriceX96: swap.limit,",
+    "to": "    sqrtPriceX96: view.slot0.value.sqrtPriceX96,",
+    "tests": [
+      "extend/tests/restore.fork.test.ts"
+    ],
+    "note": "on the chain: a join priced on the pool before the swap, not after it, does not go through as quoted"
+  }
+]
