@@ -1,9 +1,11 @@
 "use client";
 
-// THE FRONT PAGE: what Mandate does in one sentence, four live numbers read from the chain, one thing to do, how it works in three steps,
-// what it does not protect against, and a way to send it to someone. Plain words first; the Pool page carries the detail and the sources.
+// THE FRONT PAGE: a Uniswap v4 pool first (owner, 2026-11-21), four live numbers read from the chain, one thing to do, what Mandate adds to a
+// v4 pool (each line tied to the callback or verb that does it), that it is still Uniswap, how it works in three steps, what it does not
+// protect against, and a way to send it to someone. Plain words first; the Pool page carries the detail and the sources.
 
 import { useState } from "react";
+import type { Address } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { Stat, StatGrid } from "../../components/kit/stat";
 import { EXIT_HREF, NotDeployed, PageFrame } from "../components/frame";
@@ -11,10 +13,132 @@ import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { pipsToPercent } from "../fee";
+import type { Settings } from "../lens";
 import { priceAtTick } from "../math";
 import { priceAge, priceGap, ticksAsPercent, type PoolView } from "../pool-view";
+import { FLAGS, HOOK_MASK, addressBits, hex4, type FlagName } from "../record";
 import { usePool } from "../use-pool";
 import { feeOf } from "./pool";
+
+/** The callbacks Uniswap v4 calls on this hook: the low 14 bits of its address (v4 calls a hook for nothing else), or the design's mask while the record has no address. */
+export function uniswapCalls(hook: Address | null): { bits: string; names: FlagName[]; fromAddress: boolean } {
+  const bits = hook ? addressBits(hook) : HOOK_MASK;
+  return { bits: hex4(bits), names: FLAGS.filter(([, bit]) => (bits & bit) !== 0).map(([name]) => name), fromAddress: hook !== null };
+}
+
+export type Add = { title: string; here: string; plain: string; by: { kind: "callback"; name: FlagName } | { kind: "verb"; name: string } };
+
+/**
+ * What Mandate adds to a Uniswap v4 pool, each line with what a plain v4 pool does instead and the callback or verb that does it (README,
+ * "What happens inside each hook function"). `s` is the pool's settings when they were read: its own numbers then, the rule's words before.
+ */
+export function uniswapAdds(s: Settings | null): Add[] {
+  const near = s ? `${s.offsetMax} ticks` : "the number of ticks the pool fixed when it opened (offsetMax)";
+  const cap = s ? `${s.feeCapBps / 100}%` : "a part fixed when the pool opened (at most 20%)";
+  const vest = s ? `${Number((s.vestPeriod / 86_400).toFixed(2))} days` : "days";
+  return [
+    {
+      title: "The range follows the price.",
+      here: "When the range has drifted out of the bounds around Chainlink's price, the first swap of a block centres it on Chainlink's price again, at the same width. No one has to send anything.",
+      plain: "A plain v4 position stays where it was placed and earns nothing once the price leaves it, until its owner sends a transaction to move it.",
+      by: { kind: "callback", name: "beforeSwap" },
+    },
+    {
+      title: "The fee follows the market.",
+      here: "In a changing-fee pool each swap pays min(cap, base + gap × gapSlope + move × moveSlope), the cap at most 1%: more while the pool is away from Chainlink's price or Chainlink has just moved. It is set through v4's fee override.",
+      plain: "A plain v4 pool charges every swap the one fee it was created with.",
+      by: { kind: "callback", name: "beforeSwap" },
+    },
+    {
+      title: "Swaps meet waiting swaps first.",
+      here: "An exact-input swap is first filled from coins waiting to swap the other way, at Chainlink's price, for half the fee, which goes to the pool's members. Only the rest runs through the pool.",
+      plain: "In a plain v4 pool every swap runs through the pool's liquidity.",
+      by: { kind: "callback", name: "beforeSwapReturnDelta" },
+    },
+    {
+      title: "Limit orders fill inside the pool.",
+      here: "An order one tick-spacing wide, placed on the far side of the price, is filled when a swap carries the price across it (at most 32 tick-spacings per swap).",
+      plain: "A plain v4 pool has no orders: a position the price crossed stays open until its owner closes it.",
+      by: { kind: "callback", name: "afterSwap" },
+    },
+    {
+      title: "It opens at Chainlink's price.",
+      here: "A pool on this hook starts only through open, which reads Chainlink and starts the pool at its price. Every other start is refused.",
+      plain: "Anyone may start a plain v4 pool at any price they choose.",
+      by: { kind: "callback", name: "beforeInitialize" },
+    },
+    {
+      title: "Outside money follows the pool's rules.",
+      here: "An open pool takes liquidity from outside as any v4 pool does. A gated or close-only pool refuses it, so money enters only through join, where the gate is asked.",
+      plain: "Anyone may add liquidity to a plain v4 pool.",
+      by: { kind: "callback", name: "beforeAddLiquidity" },
+    },
+    {
+      title: "No one joins at a pushed price.",
+      here: `Money goes in only while Chainlink's price is fresh and the pool is within ${near} of it, so no one puts money in at a price someone pushed.`,
+      plain: "A plain v4 pool takes liquidity at whatever price it shows.",
+      by: { kind: "verb", name: "join" },
+    },
+    {
+      title: "One range, shares for everyone.",
+      here: "Everyone holds shares of the same range, its collected fees included, and shares move like a token (transfer, approve).",
+      plain: "In a plain v4 pool each provider places and looks after a position of their own.",
+      by: { kind: "verb", name: "transfer" },
+    },
+    {
+      title: "Leaving never waits.",
+      here: "Exit needs only your shares: no price, no permission and no one else. The hook's address has no remove-liquidity bit, and the hook has no owner, no pause and no upgrade.",
+      plain: "In a plain v4 pool the owner removes a position, and a hook with a remove-liquidity callback can refuse it.",
+      by: { kind: "verb", name: "exit" },
+    },
+    {
+      title: "A curator, inside fixed limits.",
+      here: `A curator may move the range only inside bounds fixed when the pool opened, and is paid at most ${cap} of the gain above the pool's best mark, in shares, released over ${vest}. What is not yet released is burned if the value of a share falls.`,
+      plain: "A plain v4 pool has no curator: each provider moves their own position.",
+      by: { kind: "verb", name: "steer" },
+    },
+  ];
+}
+
+/** What Mandate adds, and that it is still Uniswap: drawn before anything is read, with the pool's own numbers once it is. */
+export function UniswapPanels({ settings, hook }: { settings: Settings | null; hook: Address | null }) {
+  const calls = uniswapCalls(hook);
+  const adds = uniswapAdds(settings);
+  return (
+    <>
+      <div className="panel stack">
+        <h2>What Mandate adds to a Uniswap v4 pool</h2>
+        <p className="muted">{adds.length} things a plain v4 pool does not do. Open one to see how, and what a plain pool does instead.</p>
+        {/* one line each on a phone, the detail behind it (a wall of ten paragraphs ran about 6,000 px at 360 px wide, duo-check 2026-11-21) */}
+        <div className="stack">
+          {adds.map((a) => (
+            <details key={a.title}>
+              <summary>{a.title}</summary>
+              <p>{a.here}</p>
+              <p className="muted">{a.plain}</p>
+              <p className="muted">
+                Done by <code>{a.by.name}</code>, {a.by.kind === "callback" ? "which Uniswap v4 calls on the hook" : "which anyone calls on the hook"}.
+              </p>
+            </details>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel stack">
+        <h2>Still Uniswap</h2>
+        <p>
+          Every swap goes through Uniswap v4&apos;s PoolManager, from any router, like any v4 swap. The coins sit in the PoolManager as the hook&apos;s
+          positions and claims; the hook keeps the record of whose shares are whose.
+        </p>
+        <p>
+          Uniswap calls a hook only for the bits its address carries.{" "}
+          {calls.fromAddress ? "This hook's address ends in" : "No hook address is in the record yet; the design fixes"} <code>{calls.bits}</code>:{" "}
+          {calls.names.join(", ")}, and nothing else.
+        </p>
+      </div>
+    </>
+  );
+}
 
 /** The four numbers a newcomer asks about, each from a reading (the fee is computed from readings, as on the Pool page). */
 export function headline(view: PoolView) {
@@ -96,7 +220,13 @@ export function HomeBody({ view }: { view: PoolView }) {
           Every number here is read from the chain or worked out from what was read, and marked Sample when it is not.
         </p>
       </div>
+    </>
+  );
+}
 
+function HowAndLimits() {
+  return (
+    <>
       <div className="panel stack">
         <h2>How it works</h2>
         <ol className="steps-plain">
@@ -107,8 +237,8 @@ export function HomeBody({ view }: { view: PoolView }) {
           </li>
           <li>
             <div>
-              <strong>The pool keeps them working.</strong> Its range follows Chainlink&apos;s price, so your coins stay where swaps happen. Every swap pays a fee, and
-              your shares hold your part of it.
+              <strong>Uniswap swaps run through them.</strong> The range follows Chainlink&apos;s price, so your coins stay where swaps happen. Every swap pays a fee,
+              and your shares hold your part of it.
             </div>
           </li>
           <li>
@@ -123,7 +253,7 @@ export function HomeBody({ view }: { view: PoolView }) {
         <h2>What it does not do</h2>
         <ul className="plain-list">
           <li>It does not hold the coins&apos; prices still. What you take out is worth what the two coins are worth then.</li>
-          <li>It does not let a curator take your coins. A curator can only move the range inside limits the pool fixed at the start, and is paid only a share of the gain above the pool's best mark so far, in pool shares, released over days.</li>
+          <li>It does not let a curator take your coins. A curator moves the range, never the coins, and only inside the limits above.</li>
           <li>
             It does not need you to trust this page. The contracts are public; the <a href={at("/curators/")}>curators page</a> shows each pool's curator, its fixed limits and its last move.
           </li>
@@ -139,9 +269,9 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
   return (
     <PageFrame
       hero
-      kicker="A Uniswap v4 pool · priced by Chainlink"
-      title="Your coins, working where the swaps are."
-      lead="Put two coins into one Uniswap pool. Swappers pay a fee, your share of the pool collects it, and you can take your money out at any time."
+      kicker="A Uniswap v4 hook · priced by Chainlink"
+      title="A Uniswap pool that keeps your coins where the swaps are."
+      lead="Mandate is a hook Uniswap v4 calls on every swap of its pools. Put two coins in, hold shares, collect your part of every swap's fee, and take your money out at any time."
     >
       {status === "sample" && <NotDeployed chainName={rec.chainName} />}
       {status === "reading" && <p role="status">Reading the chain…</p>}
@@ -151,6 +281,8 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
         </p>
       )}
       {view && <HomeBody view={view} />}
+      <UniswapPanels settings={view && !view.sample ? view.settings.value : null} hook={rec.hook} />
+      <HowAndLimits />
       <OfferCard offer={offerOf(view, rec.chainName)} />
       <p className="muted">
         Leaving? <a href={EXIT_HREF}>Withdraw my money</a> is always one press away, at the top of every page.
