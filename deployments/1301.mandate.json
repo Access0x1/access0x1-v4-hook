@@ -1,0 +1,95 @@
+{
+  "chainId": 1301,
+  "deployer": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+  "source": "0xa9C3AaA0bca5f894bD5099Ef0308E28881C21186",
+  "hook": "0xAd281312445679356e73C34De46e36Bf77f628c8",
+  "tETH": "0xC65975cbF84CF63541F9A512dB88dE6D03b3e2b1",
+  "tUSDC": "0xd3363D7417921a8dc96C1f5a89405a0C87a3DDAE",
+  "libraries": [
+    "src/libraries/Curation.sol:Curation:0x2D1d0C39Cbb0cCCb08E66E869a84Be1338424F27",
+    "src/libraries/Money.sol:Money:0x1CfDfF85d8637210258283C364a06dEe11A12cb8",
+    "src/libraries/Opening.sol:Opening:0xe0a7ca57c90D541d35E6AcC0Da68e1E9602A35C8",
+    "src/libraries/Orders.sol:Orders:0x391E877f9614F09ddE4cb263D100173AbeE2525f",
+    "src/libraries/Swapping.sol:Swapping:0x716Fe6382F8769a1E85F4c59799A1cb07A8bE4a9",
+    "src/libraries/Waits.sol:Waits:0x662b23C46C31b954D1833bFdF662c754015D1548"
+  ],
+  "kitTransactions": [
+    {
+      "hash": "0x2ad23c2c7cf93ef673e8dca874a68a6239555b04f09cbffecdcc41fe2b8e8e62",
+      "contract": "Curation",
+      "address": "0x2d1d0c39cbb0cccb08e66e869a84be1338424f27"
+    },
+    {
+      "hash": "0xfc52d62a63cf950f42442dc648091b16a193175152fcd97587b34c678631d422",
+      "contract": "Waits",
+      "address": "0x662b23c46c31b954d1833bfdf662c754015d1548"
+    },
+    {
+      "hash": "0x6518da218fdd1d0804006016a2e3a207ef00e0f734e9b47b283ac09f8e3cb740",
+      "contract": "Opening",
+      "address": "0xe0a7ca57c90d541d35e6acc0da68e1e9602a35c8"
+    },
+    {
+      "hash": "0x19e0e4d1126d7ce4fc6f896664561797013acc814b84d48a6a79204c96ba937b",
+      "contract": "Orders",
+      "address": "0x391e877f9614f09dde4cb263d100173abee2525f"
+    },
+    {
+      "hash": "0x95ed433bd0652225a9edf1774b2f78377a7dd8b6696d2df5850ac12069b82f6c",
+      "contract": "Swapping",
+      "address": "0x716fe6382f8769a1e85f4c59799a1cb07a8be4a9"
+    },
+    {
+      "hash": "0x646d3709144d1c24f044acb3f1058153de6a03ddc852cebe5c2fe1dfd9e2a094",
+      "contract": "Money",
+      "address": "0x1cfdff85d8637210258283c364a06dee11a12cb8"
+    },
+    {
+      "hash": "0xa6fdd144f7901b2547d1a59c036b532747aee1f1ebd6b42a7e9476fd72544b8e",
+      "contract": "ChainlinkSource",
+      "address": "0xa9c3aaa0bca5f894bd5099ef0308e28881c21186"
+    },
+    {
+      "hash": "0xff0db04a0e56452bfa668f07426f42109668a427d60db6ce64d9dbdf37a622e6",
+      "contract": "Mandate",
+      "address": "0xad281312445679356e73c34de46e36bf77f628c8"
+    },
+    {
+      "hash": "0xb55a317486f8bbf399f7d558dfb54a9032e77de156ba6ca9db87d0cf4a58021d",
+      "contract": "MockERC20",
+      "address": "0xc65975cbf84cf63541f9a512db88de6d03b3e2b1"
+    },
+    {
+      "hash": "0xa82b16c7c541361b7dcaa4ed5898c1a80b96fba0eb808057eac9c7e2ea3c7442",
+      "contract": "MockERC20",
+      "address": "0xd3363d7417921a8dc96c1f5a89405a0c87a3ddae"
+    },
+    {
+      "hash": "0xb3e5d3e4873ca96a41363d565a53b16a8395018d4a244b360e631a44ba66b071",
+      "contract": "MockERC20",
+      "address": "0xc65975cbf84cf63541f9a512db88de6d03b3e2b1"
+    },
+    {
+      "hash": "0xb31ad736be84b2ff80e7ca7a0977042cea834a428486455b8bec848d046855ac",
+      "contract": "MockERC20",
+      "address": "0xd3363d7417921a8dc96c1f5a89405a0c87a3ddae"
+    },
+    {
+      "hash": "0x085c5d5b19b7343ae8524a2f1e3030a5dd755554cd287b14c9c443ae3a29b8c1",
+      "contract": "ChainlinkSource",
+      "address": "0xa9c3aaa0bca5f894bd5099ef0308e28881c21186"
+    },
+    {
+      "hash": "0x8c74ebacc8272a59e5f977b743c2a65cafd952750279ff063531af2d421ef1ec",
+      "contract": "ChainlinkSource",
+      "address": "0xa9c3aaa0bca5f894bd5099ef0308e28881c21186"
+    }
+  ],
+  "poolId": "0x7de7d247fb38e9b873d6cdf784ecda99fd09355c62bd64635330df24bff2fdaa",
+  "poolTransactions": [
+    "0x6f0acad92e218a53c6810749d87a8c805cb6ef10a28646f1354f5b228816abd0",
+    "0xd7909f421706ec488d49989399bab682add6e96ce3add1b54bdae40a3873ea0f",
+    "0x0dc972fc06b57cc7f8779ab9fddd459b3f7d17ce5425ad94fa31d2ced2ef12dd",
+    "0xd61e328484ca8f86b75482c8c805a6f8e1d70b2c1ca192e22168f1d16c3dbba1"
+  ]
+}
