@@ -36,12 +36,35 @@ contract MockFeed {
     }
 }
 
+/// A feed that answers from constants: the cheapest a feed can be, so a test can leave a call almost no work after a
+/// stock token's read (the guard against a caller's gas choosing the answer must not depend on feeds being costly).
+contract CheapFeed {
+    uint8 public constant decimals = 8;
+    int256 public immutable answer;
+    uint256 public immutable time;
+
+    constructor(int256 answer_, uint256 time_) {
+        answer = answer_;
+        time = time_;
+    }
+
+    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
+        return (2, answer, time, time, 2);
+    }
+
+    function getRoundData(uint80 id) external view returns (uint80, int256, uint256, uint256, uint80) {
+        return (id, answer, time, time, id);
+    }
+}
+
 /// A Robinhood Chain stock token stand-in: an ERC-20 with the two ERC-8056 reads StockGate makes. Its reads can be
-/// made to revert (mode 1) or to burn all the gas they are given (mode 2).
+/// made to revert (mode 1), to burn all the gas they are given (mode 2), or to revert cheaply when given less than
+/// `need` gas (mode 3: a read whose outcome depends on the gas the caller chose; the issuer can upgrade the real code).
 contract MockStock is MockERC20 {
     bool private _paused;
-    uint256 private _effectiveAt;
     uint8 public mode;
+    uint64 public need; // one slot with the two above, so a read costs one cold load
+    uint256 private _effectiveAt;
 
     constructor(string memory name_, string memory symbol_) MockERC20(name_, symbol_, 18) {}
 
@@ -57,6 +80,10 @@ contract MockStock is MockERC20 {
         mode = mode_;
     }
 
+    function setNeed(uint64 need_) external {
+        need = need_;
+    }
+
     function oraclePaused() external view returns (bool) {
         _misbehave();
         return _paused;
@@ -69,6 +96,7 @@ contract MockStock is MockERC20 {
 
     function _misbehave() private view {
         if (mode == 1) revert("broken");
+        if (mode == 3 && gasleft() < need) revert("short");
         if (mode == 2) {
             uint256 x;
             // runs out of gas: the loop never ends while there is gas left

@@ -16,7 +16,6 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IReferencePrice, ISources} from "../interfaces/IReferencePrice.sol";
-import {IMandate} from "../interfaces/IMandate.sol";
 import {Mandate} from "../Mandate.sol";
 import {StockDoor} from "./StockDoor.sol";
 
@@ -240,8 +239,8 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         return FullMath.mulDiv(out, 10_000 - bandBps, 10_000);
     }
 
-    /// @dev Both coins' USD answers and the older time, or not ok. The stock tokens are read BEFORE the feeds, so a call
-    ///      given too little gas cannot make a token read fail and still finish with a price (see `_clear`).
+    /// @dev Both coins' USD answers and the older time, or not ok: both coins counting, both clear of their stock guards,
+    ///      then both feeds.
     function _pair(Currency a, Currency b)
         private
         view
@@ -324,10 +323,10 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     /// @notice Join `key`'s Mandate pool paying `amountIn` of `tokenIn` (native ETH: address 0, sent as value). The token
     ///         goes through the pinned route to the pool's currency0 (`payIn0`) or currency1, StockDoor joins with what
     ///         arrives, the shares go to the caller, and everything left comes back to the caller in kind.
-    /// @dev Refused: an expired deadline, a pool that is not the Mandate hook's, a native-ETH pool (the door takes two
+    /// @dev Refused: a pool that is not the Mandate hook's, a native-ETH pool (the door takes two
     ///      ERC-20 tokens), no route or one still waiting (`NoRoute`), a stale or guarded price (`NoPrice`), a route that
     ///      delivers less than the Chainlink price less the band (`BelowFeed`), and everything the door and the hook
-    ///      refuse (fewer shares than `minShares`, a pool price too far from Chainlink's, ...).
+    ///      refuse (an expired deadline, fewer shares than `minShares`, a pool price too far from Chainlink's, ...).
     /// @return shares the shares the caller now holds from this call
     function enter(PoolKey calldata key, bool payIn0, Currency tokenIn, uint256 amountIn, uint256 minShares, uint256 deadline)
         external
@@ -335,7 +334,6 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         once
         returns (uint256 shares)
     {
-        if (block.timestamp > deadline) revert IMandate.Expired();
         if (address(key.hooks) != address(hook)) revert NotMandatePool();
         if (key.currency0.isAddressZero()) revert NotForNative();
         if (amountIn == 0) revert NothingIn();
@@ -353,7 +351,8 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         emit Entered(msg.sender, key.toId(), tokenIn, amountIn, shares);
     }
 
-    /// @dev The pinned route, under the Chainlink minimum; what the first pool did not take goes back to the caller.
+    /// @dev The pinned route, under the Chainlink minimum. Every pool takes the whole amount (`PartFilled` otherwise),
+    ///      so nothing paid in is left over.
     function _route(PoolKey calldata key, Currency tokenIn, Currency target, uint256 amountIn)
         private
         returns (uint256 got)
@@ -361,14 +360,12 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         bytes32 id = routeId(tokenIn, target);
         if (!_active(_routes[id].activeAt)) revert NoRoute();
         uint256 floor = minOut(tokenIn, target, amountIn, hook.settingsOf(key.toId()).maxAge);
-        uint256 used;
-        (used, got) = abi.decode(manager.unlock(abi.encode(id, tokenIn, amountIn)), (uint256, uint256));
+        got = abi.decode(manager.unlock(abi.encode(id, tokenIn, amountIn)), (uint256));
         if (got < floor) revert BelowFeed();
-        if (used < amountIn) _send(tokenIn, msg.sender, amountIn - used);
     }
 
-    /// @dev The door's one-sided join with what arrived: the shares to the caller, the rest back to the caller, and no
-    ///      approval left open.
+    /// @dev The door's one-sided join with what arrived: the shares to the caller and the rest back to the caller. The
+    ///      door pulls exactly `got`, so the approval is spent in full.
     function _join(PoolKey calldata key, bool payIn0, Currency target, uint256 got, uint256 minShares, uint256 deadline)
         private
         returns (uint256 shares)
@@ -378,20 +375,18 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         uint256 back0;
         uint256 back1;
         (shares, back0, back1) = door.joinOne(key, payIn0, got, minShares, msg.sender, deadline);
-        token.forceApprove(address(door), 0);
         _send(key.currency0, msg.sender, back0);
         _send(key.currency1, msg.sender, back1);
     }
 
-    /// @notice The PoolManager's call back for ENTER's route: exact input through every pinned pool in order, the first
-    ///         pool paid and the last one taken here; nothing in between is left owed.
+    /// @notice The PoolManager's call back for ENTER's route: exact input through every pinned pool in order, each one
+    ///         taking the whole amount, the first pool paid and the last one taken here; nothing in between is left owed.
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         if (msg.sender != address(manager)) revert NotManager();
         (bytes32 id, Currency tokenIn, uint256 amountIn) = abi.decode(data, (bytes32, Currency, uint256));
         PoolKey[] storage hops = _routes[id].hops;
         Currency cur = tokenIn;
         uint256 amount = amountIn;
-        uint256 used;
         uint256 n = hops.length;
         for (uint256 i; i < n; ++i) {
             PoolKey memory k = hops[i];
@@ -407,22 +402,21 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
             );
             uint256 paid = uint256(uint128(-(zeroForOne ? delta.amount0() : delta.amount1())));
             uint256 out = uint256(uint128(zeroForOne ? delta.amount1() : delta.amount0()));
-            // only the first pool may take less than it was offered (the rest goes back); a later one must take it all
-            if (i == 0) used = paid;
-            else if (paid != amount) revert PartFilled();
+            // a pool that cannot take it all (it ran out of liquidity before the price limit) ends the entry
+            if (paid != amount) revert PartFilled();
             cur = zeroForOne ? k.currency1 : k.currency0;
             amount = out;
         }
         if (tokenIn.isAddressZero()) {
             manager.sync(CurrencyLibrary.ADDRESS_ZERO);
-            manager.settle{value: used}();
+            manager.settle{value: amountIn}();
         } else {
             manager.sync(tokenIn);
-            IERC20(Currency.unwrap(tokenIn)).safeTransfer(address(manager), used);
+            IERC20(Currency.unwrap(tokenIn)).safeTransfer(address(manager), amountIn);
             manager.settle();
         }
         if (amount != 0) manager.take(cur, address(this), amount);
-        return abi.encode(used, amount);
+        return abi.encode(amount);
     }
 
     function _pull(IERC20 token, uint256 amount) private {

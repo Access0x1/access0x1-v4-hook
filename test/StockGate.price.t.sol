@@ -7,7 +7,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {StockDoor} from "../src/helpers/StockDoor.sol";
 import {StockGate, IChainlinkFeed} from "../src/helpers/StockGate.sol";
 import {ChainlinkSource, IAggregator} from "../src/price/ChainlinkSource.sol";
-import {MockFeed, MockStock} from "./mocks/StockMocks.sol";
+import {MockFeed, MockStock, CheapFeed} from "./mocks/StockMocks.sol";
 
 /// THE STOCK PRICE KIND (plan 08 part P), from the outside: the same price as ChainlinkSource whenever nothing guards it,
 /// and NO PRICE for each guard: a paused oracle, a multiplier change near (before or after), a feed older than a change
@@ -66,11 +66,11 @@ contract StockGatePriceTest is Fixture {
     }
 
     function _sameAsPlain(Currency a, Currency b) internal view {
-        (uint160 p, uint256 at) = gate.price(a, b);
+        (uint160 p, uint256 atP) = gate.price(a, b);
         (uint160 q, uint256 bt) = plain.price(a, b);
         assertGt(p, 0);
         assertEq(p, q);
-        assertEq(at, bt);
+        assertEq(atP, bt);
     }
 
     // ---- the tables ----
@@ -161,10 +161,10 @@ contract StockGatePriceTest is Fixture {
         // a move this large is a jump: compare without the guard by writing each value twice
         fTsla.set(a, NOW);
         fUsdg.set(b, NOW);
-        (uint160 p, uint256 at) = gate.price(c(tsla), c(usdg));
+        (uint160 p, uint256 atP) = gate.price(c(tsla), c(usdg));
         (uint160 q, uint256 bt) = plain.price(c(tsla), c(usdg));
         assertEq(p, q);
-        assertEq(at, bt);
+        assertEq(atP, bt);
     }
 
     function test_price_whileTheOracleIsPaused_isNoPrice() public {
@@ -231,7 +231,7 @@ contract StockGatePriceTest is Fixture {
         assertFalse(_priced(c(tsla), c(usdg)));
     }
 
-    function test_price_ofAnUnknownCoin_isNoPrice() public {
+    function test_price_ofAnUnknownCoin_isNoPrice() public view {
         assertFalse(_priced(Currency.wrap(address(0xBEEF)), c(usdg)));
     }
 
@@ -252,6 +252,34 @@ contract StockGatePriceTest is Fixture {
 
     /// A stock whose read burns every bit of gas it is given is a read that failed: it counts as clear, the price
     /// still answers, and the read cannot eat the hook's whole budget (it is capped).
+    /// A paused stock whose read reverts (cheaply, handing the gas back) when it is given less than it needs, priced
+    /// with the cheapest feeds there can be, so almost nothing is left to do after the read: a caller who picks the gas
+    /// so that the read gets too little must still get no price. StockGate makes a read only when it can give the full
+    /// TOKEN_READ_GAS, so the token always sees the same budget whatever gas the caller chose.
+    function test_price_aReadThatNeedsMoreGasThanTheCallerLeft_neverPricesAPausedStock() public {
+        StockGate g = new StockGate(safe, 0, new StockDoor(hook), WINDOW, JUMP, BAND);
+        MockStock odd = new MockStock("Odd", "ODD");
+        vm.startPrank(safe);
+        g.addCoin(c(odd), IChainlinkFeed(address(new CheapFeed(400e8, NOW))));
+        g.addCoin(c(usdg), IChainlinkFeed(address(new CheapFeed(1e8, NOW))));
+        vm.stopPrank();
+        (uint160 open,) = g.price(c(odd), c(usdg));
+        assertGt(open, 0, "priced before the pause");
+        odd.setPaused(true);
+        odd.setMode(3);
+        odd.setNeed(36_000); // under TOKEN_READ_GAS: with the full budget the read answers "paused"
+        for (uint256 gas = 20_000; gas <= 120_000; gas += 50) {
+            (bool ok, bytes memory out) = address(g).staticcall{gas: gas}(abi.encodeCall(g.price, (c(odd), c(usdg))));
+            if (ok) {
+                (uint160 p,) = abi.decode(out, (uint160, uint256));
+                assertEq(p, 0, "the caller's gas chose the answer");
+            }
+        }
+        // and with plenty of gas the read answers, so the guard holds the price back
+        (uint160 held,) = g.price(c(odd), c(usdg));
+        assertEq(held, 0);
+    }
+
     function test_price_aGreedyTokenRead_isCapped_andTheHooksBudgetIsEnough() public {
         tsla.setMode(2);
         uint256 before = gasleft();

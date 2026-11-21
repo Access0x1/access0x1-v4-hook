@@ -37,6 +37,15 @@ contract ReenteringToken is MockERC20("Reenter", "RE", 18) {
     }
 }
 
+/// A token that keeps 1% of every transfer it is asked to make.
+contract FeeToken is MockERC20("Fee", "FEE", 18) {
+    function transferFrom(address from, address to, uint256 amount) public override returns (bool) {
+        uint256 fee = amount / 100;
+        _burn(from, fee);
+        return super.transferFrom(from, to, amount - fee);
+    }
+}
+
 /// ENTER, from the outside (task 233): a person pays with a stock, a dollar or native ETH and gets shares of a Mandate
 /// stock pool in one call. Must never happen: StockGate or the door keeps a token, the shares go to anyone but the
 /// person, a route outside the table is taken, an entry passes on a stale or guarded price or below the Chainlink
@@ -288,6 +297,36 @@ contract StockGateEnterTest is Fixture {
         gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
     }
 
+    /// The route's pool holds only a thin band of liquidity: it cannot take the whole amount, and the entry ends there
+    /// instead of keeping part of the person's payment or paying back less than they sent.
+    function test_enter_throughAPoolThatCannotTakeItAll_isRefused() public {
+        StockGate thin = new StockGate(safe, 0, door, 3600, 2500, 200);
+        PoolKey memory k = address(tsla) < address(usdg)
+            ? PoolKey(c(tsla), c(usdg), 500, 10, IHooks(address(0)))
+            : PoolKey(c(usdg), c(tsla), 500, 10, IHooks(address(0)));
+        vm.startPrank(safe);
+        thin.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
+        thin.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        vm.stopPrank();
+        (uint160 sqrtPriceX96,) = thin.price(k.currency0, k.currency1);
+        manager.initialize(k, sqrtPriceX96);
+        int24 lower = (TickMath.getTickAtSqrtPrice(sqrtPriceX96) / 10) * 10 - 20;
+        liq.modifyLiquidity(
+            k, ModifyLiquidityParams({tickLower: lower, tickUpper: lower + 40, liquidityDelta: 1e12, salt: 0}), ""
+        );
+        PoolKey[] memory hops = new PoolKey[](1);
+        hops[0] = k;
+        vm.prank(safe);
+        thin.addRoute(c(tsla), hops);
+        uint256 before = tsla.balanceOf(carol);
+        vm.startPrank(carol);
+        tsla.approve(address(thin), type(uint256).max);
+        vm.expectRevert(StockGate.PartFilled.selector);
+        thin.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        vm.stopPrank();
+        assertEq(tsla.balanceOf(carol), before);
+    }
+
     function test_enter_onAStaleFeed_isRefused() public {
         vm.warp(NOW + 3601);
         vm.prank(carol);
@@ -320,6 +359,9 @@ contract StockGateEnterTest is Fixture {
         PoolKey memory native = PoolKey(ETH, c(usdg), FEE, SPACING, IHooks(address(hook)));
         vm.expectRevert(StockGate.NotForNative.selector);
         gate.enter(native, false, c(usdg), 400e6, 1, block.timestamp);
+        // native ETH paid into the native side: refused with the same plain error, not a failed token call
+        vm.expectRevert(StockGate.NotForNative.selector);
+        gate.enter{value: 1 ether}(native, true, ETH, 1 ether, 1, block.timestamp);
 
         vm.expectRevert(StockGate.NothingIn.selector);
         gate.enter(mkey, usdgIs0, c(tsla), 0, 1, block.timestamp);
@@ -331,6 +373,17 @@ contract StockGateEnterTest is Fixture {
 
         vm.expectRevert(StockDoor.TooFewShares.selector);
         gate.enter(mkey, usdgIs0, c(tsla), 1e18, type(uint256).max, block.timestamp);
+        vm.stopPrank();
+    }
+
+    /// A token that arrives short (it keeps a part of every transfer) is refused before anything is routed.
+    function test_enter_withATokenThatArrivesShort_isRefused() public {
+        FeeToken fee = new FeeToken();
+        fee.mint(carol, 1e18);
+        vm.startPrank(carol);
+        fee.approve(address(gate), 1e18);
+        vm.expectRevert(StockGate.ShortArrival.selector);
+        gate.enter(mkey, usdgIs0, Currency.wrap(address(fee)), 1e18, 1, block.timestamp);
         vm.stopPrank();
     }
 
