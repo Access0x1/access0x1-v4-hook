@@ -52,7 +52,7 @@ cast send $HOOK "open((address,address,uint24,int24,address),(address,uint16,uin
   "$KEY" "($CURATOR,2000,2592000,3600,$SOURCE,600,6000,120,1000000000000000000000000000000,0,0,0,0,0,0,0x0000000000000000000000000000000000000000,0,0,0x0000000000000000000000000000000000000000,0,0,0x0000000000000000000000000000000000000000,0x0000000000000000000000000000000000000000,0,0x0000000000000000000000000000000000000000000000000000000000000000,0x0000000000000000000000000000000000000000)" 1200
 ```
 **A gate** (fixed at OPEN): `gate` 1 with a non-zero `gateRoot` and no verifier is a LIST; `gate` 2 with a `gateVerifier` that has code and no root is a VERIFIER; `gate` 0 needs both empty; anything else is refused `BadGate`. A LIST leaf is `keccak256(bytes.concat(keccak256(abi.encode(account))))` and pairs are hashed sorted (OpenZeppelin `MerkleProof`); a proof with a zero element is refused `BadProof`, so pad an odd level by repeating a node, never with zero. Anyone sends the proof once: `cast send $HOOK "admit((address,address,uint24,int24,address),address,bytes32[])" "$KEY" $ACCOUNT "[$NODE1,$NODE2]"`, read back with `admittedOf(bytes32,address)`. A VERIFIER is asked `allowed(address)` on every JOIN with 30,000 gas, and only the exact word 1 is a yes. The gate asks about the holder `to`, not the payer. A gated pool refuses liquidity added from outside the hook (`OutsideLiquidity`); leaving, orders, waits and share transfers are never gated.
-`script/NftxPair.s.sol` is the same call as a script, with every value from the environment.
+`script/UnichainSepoliaPool.s.sol` opens a pool the same way as a script, rehearsed on a fork first.
 
 **JOIN** (approve the hook for both tokens first; the first deposit must be more than 1,000 shares):
 ```sh
