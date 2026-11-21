@@ -6,12 +6,16 @@
 #                                         local fork of the live chain (every address checked), the live node's gas for stage 1
 #   bash script/robinhood.sh check pools  sends nothing: stage 1 (or the live kit, once sent), a day passed, stage 2 with the real
 #                                         split file, and a swap each way through each new pool, all on a local fork
-#   bash script/robinhood.sh live kit     SENDS stage 1 (16 transactions): six linked libraries, the Safe, the hook at an address
+#   bash script/robinhood.sh live kit     SENDS stage 1 (17 transactions): six linked libraries, the Safe, the hook at an address
 #                                         mined for 0x28C8, the door, the gate, the stats helper, then through the Safe the three
-#                                         coins with their Chainlink feeds and the two routes; verifies every contract on Sourcify
+#                                         coins with their Chainlink feeds and the two routes, then the pot (src/helpers/HumanRebate.sol,
+#                                         owned by the Safe: verified humans are paid back a tenth of the lowest fee from it);
+#                                         verifies every contract on Sourcify
 #                                         and on Blockscout (the explorer the Uniswap hooklist reads on 4663; HOOKLIST.md)
 #   (wait a day: a coin the gate lists counts a day after it is added; send stage 2 on a weekday while the stock feeds print)
-#   bash script/robinhood.sh live pools   SENDS stage 2 (8 transactions): each pool opened, its two coins approved, its seed
+#   bash script/robinhood.sh live pools   SENDS stage 2 (10 transactions): each pool opened with the pot last on both of its lists
+#                                         (script/utils/PotLists.sol), its two coins approved, its seed; then through the Safe the
+#                                         pot's terms for each pool (a tenth of the lowest fee, 5 dollars of each coin a caller a day)
 #   bash script/robinhood.sh read         sends nothing: reads the deployment back from the chain
 #   bash script/robinhood.sh sourcify     sends nothing: asks Sourcify whether every contract is verified
 #   bash script/robinhood.sh explorer     sends no transaction: verifies on Blockscout any contract of stage 1 not verified there
@@ -31,9 +35,9 @@ RPC="${RPC_URL:-https://rpc.mainnet.chain.robinhood.com}"
 ACCOUNT="${ACCOUNT:-default}"
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
 NONCE_KIT=0        # the deployer has sent nothing on 4663: every address below follows from these nonces
-NONCE_KIT_END=16
-NONCE_POOLS=16
-NONCE_END=24
+NONCE_KIT_END=17
+NONCE_POOLS=17
+NONCE_END=27
 SPLIT_FILE="${SPLIT_FILE:-$HOME/.config/estate/mandate-split-4663.json}"
 SCRIPT=script/RobinhoodChain.s.sol:RobinhoodChain
 STATE=deployments/4663.mandate.json
@@ -49,12 +53,14 @@ FEEDS="0x379EC4f7C378F34a1B47E4F3cbeBCbAC3E8E9F15 0x4A1166a659A55625345e9515b32a
 # addresses (salt 0, the 0x4e59...956C factory: nonces 0-5), the Safe is the proxy factory's CREATE2 of the salt in the script
 # (nonce 6), the hook a call to the CREATE2 deployer (nonce 7) at an address mined for 0x28C8 that names the gate, the door a plain
 # create at nonce 8, the gate at nonce 9 (the address the hook names), the stats helper at 10, then five calls through the Safe
-# (11-15). A send from any other nonce or tree lands elsewhere: the read and the pools stage stop.
+# (11-15), then the pot a plain create at 16 (cast compute-address of the deployer at nonce 16, 2026-11-21; the fork confirms it).
+# A send from any other nonce or tree lands elsewhere: the read and the pools stage stop.
 EXPECT_SAFE=0x303dD8247D4F33E57564714e410cEdF66af65c12
 EXPECT_HOOK=0xcAAE3A0d8528626FB5DAE0281C90ba23678bE8c8
 EXPECT_DOOR=0x4e099b81a9A46A99378Ac70cAd195Bf8E25F0c82
 EXPECT_GATE=0x1001dc04da8706D53b24389c3348Ca512A5bA6b7
 EXPECT_STATS=0xBe1a9c1E8194928215045Cf186283d41470ABDcd
+EXPECT_POT=0x59257F3dd227a3861aB117B13A6027280490BE50
 # the most the live stage 1 may cost: the fork used 0.0007 ETH at the chain's 0.02 gwei; a send needs the limits forge reserves
 CEILING_ETH=0.004
 # a rehearsal's seeds, when SEED_* are not set: about 100 USDG a side of each pool
@@ -68,10 +74,10 @@ add() { python3 -c "import sys;print(sum(int(x) for x in sys.argv[1:]))" "$@"; }
 # forge builds the files on disk, not the commit: a send from a half-edited tree deploys code no commit holds
 clean() {
   local dirty
-  dirty="$(git status --porcelain -- src script/RobinhoodChain.s.sol script/robinhood.sh foundry.toml foundry.lock lib remappings.txt)"
+  dirty="$(git status --porcelain -- src script/RobinhoodChain.s.sol script/utils script/robinhood.sh foundry.toml foundry.lock lib remappings.txt)"
   [ -z "$dirty" ] || stop "uncommitted changes in what gets deployed:
 $dirty"
-  echo "ok   src, the deploy script and foundry.toml are committed ($(git rev-parse --short HEAD))"
+  echo "ok   src, the deploy script, its helpers and foundry.toml are committed ($(git rev-parse --short HEAD))"
 }
 
 guard() {
@@ -163,17 +169,18 @@ holdings() {
 
 # stage 1's public record into deployments/4663.mandate.json
 write_kit() {
-  python3 - "$KIT_RECORD" "$STATE" "$EXPECT_HOOK" "$EXPECT_SAFE" "$EXPECT_DOOR" "$EXPECT_GATE" "$EXPECT_STATS" <<'PY2'
+  python3 - "$KIT_RECORD" "$STATE" "$EXPECT_HOOK" "$EXPECT_SAFE" "$EXPECT_DOOR" "$EXPECT_GATE" "$EXPECT_STATS" "$EXPECT_POT" <<'PY2'
 import json, sys
 rec_path, state_path, *expect = sys.argv[1:]
 rec = json.load(open(rec_path))
 r = rec["returns"]
-got = [r["hook"]["value"], r["safe"]["value"], r["door"]["value"], r["gate"]["value"], r["stats"]["value"]]
-for name, g, e in zip(("hook", "safe", "door", "gate", "stats"), got, expect):
+got = [r["hook"]["value"], r["safe"]["value"], r["door"]["value"], r["gate"]["value"], r["stats"]["value"], r["pot"]["value"]]
+for name, g, e in zip(("hook", "safe", "door", "gate", "stats", "pot"), got, expect):
     if g.lower() != e.lower():
         sys.exit(f"STOP: stage 1's record names the {name} {g}, the rehearsal predicted {e}; nothing written")
 state = {"chainId": 4663, "deployer": rec["transactions"][0]["transaction"]["from"], "commit": rec.get("commit"),
-         "hook": got[0], "safe": got[1], "door": got[2], "gate": got[3], "stats": got[4], "libraries": rec.get("libraries", []),
+         "hook": got[0], "safe": got[1], "door": got[2], "gate": got[3], "stats": got[4], "pot": got[5],
+         "libraries": rec.get("libraries", []),
          "kitTransactions": [{"hash": t["hash"], "contract": t.get("contractName"), "address": t.get("contractAddress"),
                               "function": t.get("function")} for t in rec["transactions"]]}
 json.dump(state, open(state_path, "w"), indent=2)
@@ -218,13 +225,13 @@ fork_up() {
 kit_on_fork() {
   forge script "$SCRIPT" --sig 'kit()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > .forge/rh-kit.out 2>&1 || { cat .forge/rh-kit.out; stop "stage 1 failed on the fork"; }
-  grep -E "^ *(SAFE|HOOK|DOOR|GATE|STATS) " .forge/rh-kit.out
-  for want in "SAFE $EXPECT_SAFE" "HOOK $EXPECT_HOOK" "DOOR $EXPECT_DOOR" "GATE $EXPECT_GATE" "STATS $EXPECT_STATS"; do
+  grep -E "^ *(SAFE|HOOK|DOOR|GATE|STATS|POT) " .forge/rh-kit.out
+  for want in "SAFE $EXPECT_SAFE" "HOOK $EXPECT_HOOK" "DOOR $EXPECT_DOOR" "GATE $EXPECT_GATE" "STATS $EXPECT_STATS" "POT $EXPECT_POT"; do
     grep -qi "$want" .forge/rh-kit.out || stop "the fork did not give $want"
   done
   rm -f .forge/rh-kit.out
   [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_KIT_END" ] || stop "the fork's nonce after stage 1 is not $NONCE_KIT_END"
-  echo "ok   stage 1 on the fork: 16 transactions, every address where the rehearsal put it"
+  echo "ok   stage 1 on the fork: 17 transactions, every address where the rehearsal put it"
 }
 
 # The gas each stage-1 transaction may use, against the limit actually sent. The limit is read from the node by the transaction's hash:
@@ -308,9 +315,10 @@ fund_on_fork() {
 }
 
 pools_on_fork() {
-  HOOK="$1" forge script "$SCRIPT" --sig 'pools()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
-    > .forge/rh-pools.out 2>&1 || { cat .forge/rh-pools.out; stop "stage 2 failed on the fork"; }
+  HOOK="$1" POT="$EXPECT_POT" forge script "$SCRIPT" --sig 'pools()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked \
+    --broadcast --slow -vv > .forge/rh-pools.out 2>&1 || { cat .forge/rh-pools.out; stop "stage 2 failed on the fork"; }
   grep -A1 -E "NVDA_POOL|TSLA_POOL|SHARES" .forge/rh-pools.out
+  grep -E "POT_CAP" .forge/rh-pools.out
   [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_END" ] || stop "the fork's nonce after stage 2 is not $NONCE_END"
   used_gas pools
   HOOK="$1" forge script "$SCRIPT" --sig 'swaps()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
@@ -335,6 +343,12 @@ read_back() {
   same "$(cast call "$gate" 'owner()(address)' --rpc-url "$rpc")" "$safe" || stop "the gate's owner is not the Safe"
   same "$(cast call "$EXPECT_STATS" 'hook()(address)' --rpc-url "$rpc")" "$hook" || stop "the stats helper's hook"
   echo "ok   the hook (bits 0x28C8, Robinhood Chain's PoolManager) names the gate; the gate, the door and the stats helper name the hook"
+  local pot="$EXPECT_POT"
+  [ "$(cast codesize "$pot" --rpc-url "$rpc")" -gt 0 ] || stop "no code at the pot"
+  same "$(cast call "$pot" 'hook()(address)' --rpc-url "$rpc")" "$hook" || stop "the pot's hook"
+  same "$(cast call "$pot" 'safe()(address)' --rpc-url "$rpc")" "$safe" || stop "the pot's owner is not the Safe"
+  same "$(cast call "$pot" 'poolManager()(address)' --rpc-url "$rpc")" "$MANAGER" || stop "the pot's PoolManager"
+  echo "ok   the pot $pot names the hook, the Safe and the PoolManager; its human check: $(cast call "$pot" 'human()(address)' --rpc-url "$rpc") (0x0 until the Safe sets it once)"
   echo "ok   the gate's owner is the Safe $safe: owners $(cast call "$safe" 'getOwners()(address[])' --rpc-url "$rpc"), threshold $(cast call "$safe" 'getThreshold()(uint256)' --rpc-url "$rpc")"
   for coin in "NVDA $NVDA" "TSLA $TSLA" "USDG $USDG"; do
     set -- $coin
@@ -345,6 +359,7 @@ read_back() {
       pid="$(python3 -c "import json;print(json.load(open('$STATE'))['pools']['$p']['poolId'])")"
       curator="$(cast call "$hook" 'settingsOf(bytes32)((address,uint16,uint32,uint32,address,int24,int24,int24,uint128,uint24,uint24,uint24,uint24,uint8,uint8,address,uint40,uint40,address,uint8,uint16,address,address,uint8,bytes32,address))' "$pid" --rpc-url "$rpc" | cut -c2-43)"
       same "$curator" "$DEPLOYER" || stop "the $p pool's curator is $curator"
+      echo "ok   pool $p: the pot's terms (rate bps, cap0, cap1) $(cast call "$pot" 'termsOf(bytes32)(uint16,uint112,uint112)' "$pid" --rpc-url "$rpc" | tr '\n' ' ')"
       echo "ok   pool $p $pid open, curator $curator; deployer shares $(cast call "$hook" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$(cast to-dec "$pid")" --rpc-url "$rpc")"
     done
   fi
@@ -352,7 +367,7 @@ read_back() {
 
 sourcify() {
   local a status bad=0
-  for a in $EXPECT_HOOK $EXPECT_DOOR $EXPECT_GATE $EXPECT_STATS $(python3 -c "import json;[print(l.split(':')[-1]) for l in json.load(open('$STATE')).get('libraries',[])]" 2>/dev/null); do
+  for a in $EXPECT_HOOK $EXPECT_DOOR $EXPECT_GATE $EXPECT_STATS $EXPECT_POT $(python3 -c "import json;[print(l.split(':')[-1]) for l in json.load(open('$STATE')).get('libraries',[])]" 2>/dev/null); do
     status="$(curl -sS --max-time 15 "https://sourcify.dev/server/v2/contract/4663/$a" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('match') or d.get('error') or d.get('message') or 'unknown')" 2>/dev/null || echo unreachable)"
     case "$status" in exact_match|match) echo "ok   Sourcify $a: $status";; *) echo "MISS Sourcify $a: $status"; bad=1;; esac
   done
@@ -379,7 +394,7 @@ case "${1:-}" in
           || { cat .forge/rh-explorer.out; stop "the Blockscout files for stage 1 could not be built from the fork's record"; }
         echo "ok   Blockscout's files for every stage-1 contract build from the fork's record (constructor arguments = the bytes sent)"
         rm -rf .forge/rh-explorer.out .forge/verify-json/4663
-        echo "check done: stage 1 passes on a fork; the live stage sends 16 transactions from nonce 0"
+        echo "check done: stage 1 passes on a fork; the live stage sends 17 transactions from nonce 0"
         ;;
       pools)
         envs="$(split_env check)" || exit 1; eval "$envs"
@@ -396,7 +411,7 @@ case "${1:-}" in
         fund_on_fork
         holdings "$local_rpc"
         pools_on_fork "$EXPECT_HOOK"
-        echo "check pools done: stage 2 and a swap each way through each pool pass on a fork; the live stage sends 8 transactions from nonce 16"
+        echo "check pools done: stage 2 and a swap each way through each pool pass on a fork; the live stage sends 10 transactions from nonce 17"
         ;;
       *) stop "check | check pools";;
     esac
@@ -405,7 +420,7 @@ case "${1:-}" in
     case "${2:-}" in
       kit)
         clean; guard "$NONCE_KIT"; ceiling live
-        confirm "stage 1 (libraries, the Safe, the hook mined for 0x28C8, the door, the gate, the stats helper, the gate's coins and routes)"
+        confirm "stage 1 (libraries, the Safe, the hook mined for 0x28C8, the door, the gate, the stats helper, the gate's coins and routes, the pot)"
         forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow \
           --verify --verifier sourcify --chain 4663 -vv
         write_kit
@@ -422,8 +437,8 @@ case "${1:-}" in
         holdings "$RPC"
         [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
         same "$(state_get hook)" "$EXPECT_HOOK" || stop "$STATE names the hook $(state_get hook), not the rehearsed $EXPECT_HOOK"
-        confirm "stage 2 (the USDG/NVDA and TSLA/USDG pools with every switch on, their approvals and their seeds)"
-        HOOK="$EXPECT_HOOK" forge script "$SCRIPT" --sig 'pools()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" \
+        confirm "stage 2 (the USDG/NVDA and TSLA/USDG pools with every switch on and the pot on both lists, their approvals, their seeds, the pot's terms)"
+        HOOK="$EXPECT_HOOK" POT="$EXPECT_POT" forge script "$SCRIPT" --sig 'pools()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" \
           --broadcast --slow --chain 4663 -vv
         write_pools
         bash "$self" read

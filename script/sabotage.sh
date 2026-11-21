@@ -962,5 +962,28 @@ mutate human-source-takes-all-gas $HC \
 mutate human-no-source-allowed $HC \
   $'        if (addressBook_ == address(0) && badges_ == address(0)) revert NoSource();\n' '' "$HCT"
 
+# The kits' lists (G-R3): the pot last at exactly 1,000 of 10,000 on both lists, every owner at 9/10 of its file weight,
+# read back after the pool opens; the pot's daily cap is 5 dollars' worth of each coin from a fresh feed.
+PL=script/utils/PotLists.sol
+PLT=test/PotLists.t.sol
+mutate pot-weight-1001 $PL \
+  '        bps[owners.length] = POT_BPS;' '        bps[owners.length] = POT_BPS + 1;' "$PLT"
+mutate pot-owners-at-full-weight $PL \
+  '            bps[i] = uint16(fileBps[i] * 9 / 10);' '            bps[i] = uint16(fileBps[i]);' "$PLT"
+mutate pot-weights-in-any-unit $PL \
+  ' && fileBps[i] % 10 == 0, "a weight' ', "a weight' "$PLT"
+mutate pot-eight-owners $PL \
+  'owners.length <= MAX_OWNERS, "1 to 7' 'owners.length <= MAX_OWNERS + 1, "1 to 7' "$PLT"
+mutate pot-check-skips-the-weight $PL \
+  $'        require(got.bps[owners.length] == 1000, "the pot is not at 1,000 of 10,000");\n' '' "$PLT"
+mutate pot-check-skips-the-owners $PL \
+  $'            require(uint256(got.bps[i]) * 10 == fileBps[i] * 9, "an owner is not at 9/10 of its file weight");\n' '' "$PLT"
+mutate pot-check-skips-the-names $PL \
+  $'            require(got.to[i] == owners[i], "an owner wallet moved");\n' '' "$PLT"
+mutate pot-cap-any-age $PL \
+  'answer > 0 && updatedAt + maxAge >= block.timestamp' 'answer > 0' "$PLT"
+mutate pot-cap-native-six-decimals $PL \
+  'coin == address(0) ? 18 :' 'coin == address(0) ? 6 :' "$PLT"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

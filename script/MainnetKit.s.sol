@@ -21,7 +21,9 @@ import {Store} from "../src/libraries/Store.sol";
 import {ISources} from "../src/interfaces/IReferencePrice.sol";
 import {ChainlinkSource, IAggregator} from "../src/price/ChainlinkSource.sol";
 import {MandateStats} from "../src/helpers/MandateStats.sol";
+import {HumanRebate} from "../src/helpers/HumanRebate.sol";
 import {SafeOwner} from "./utils/SafeOwner.sol";
+import {PotLists} from "./utils/PotLists.sol";
 
 /// Mandate on Ethereum (1), Base (8453), Unichain (130) and Arc (5042), the main networks: one kit for the four (plan 08 part Q).
 ///
@@ -29,8 +31,10 @@ import {SafeOwner} from "./utils/SafeOwner.sol";
 /// script/utils/SafeOwner.sol (one address on every chain) owns it from its first block. A coin the source lists counts only after
 /// WAIT (one day), so the deployment takes two stages:
 ///   kit()    the linked libraries, the Safe, the source, the hook at an address mined for 0x28C8 that names the source, the stats
-///            helper (URC-3), then through the Safe the pool's two coins with their Chainlink feeds (12 transactions)
-///   pool()   a day later: the chain's pool, every switch on, seeded with at most the amounts the owner sets
+///            helper (URC-3), through the Safe the pool's two coins with their Chainlink feeds, and last the pot (HumanRebate,
+///            plan 08 part R), which must exist before the pool opens because a pool's lists are fixed then (13 transactions)
+///   pool()   a day later: the chain's pool, every switch on, the pot at 1,000 of 10,000 on both lists, seeded with at most the
+///            amounts the owner sets; then through the Safe the pot's terms for the pool
 ///   swaps()  ON A FORK ONLY (script/mainnet.sh check pool): a small swap each way through the new pool
 /// The pools: native ETH / Circle's USDC on Ethereum, Base and Unichain; Circle's USDC / EURC on Arc.
 /// Run only through script/mainnet.sh. Nothing in this file holds a key or an address of the split.
@@ -157,9 +161,9 @@ contract MainnetKit is SafeOwner {
 
     // ================================================================ stage 1: the kit
 
-    /// When the wrapper sets EXPECT_SOURCE, EXPECT_HOOK and EXPECT_STATS (the live stage), the run stops before anything is sent
-    /// unless each lands where the rehearsal put it: the deployer's nonce moved, or the tree is not the rehearsed one.
-    function kit() external returns (address safe, ChainlinkSource source, Mandate hook, MandateStats stats) {
+    /// When the wrapper sets EXPECT_SOURCE, EXPECT_HOOK, EXPECT_STATS and EXPECT_POT (the live stage), the run stops before anything
+    /// is sent unless each lands where the rehearsal put it: the deployer's nonce moved, or the tree is not the rehearsed one.
+    function kit() external returns (address safe, ChainlinkSource source, Mandate hook, MandateStats stats, HumanRebate pot) {
         Net memory n = net();
         _checkChain(n);
         vm.startBroadcast();
@@ -178,14 +182,26 @@ contract MainnetKit is SafeOwner {
         _expect("EXPECT_STATS", address(stats));
         _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin0), n.feed0)));
         _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin1), n.feed1)));
+        pot = new HumanRebate(hook, safe);
+        _expect("EXPECT_POT", address(pot));
         vm.stopBroadcast();
         _readKit(n, safe, source, hook, stats);
+        _checkPot(pot, hook, safe);
         console2.log("CHAIN", n.name);
         console2.log("SAFE", safe);
         console2.log("SOURCE", address(source));
         console2.log("HOOK", address(hook));
         console2.log("STATS", address(stats));
+        console2.log("POT", address(pot));
         console2.logBytes32(salt);
+    }
+
+    /// Read back: the pot swaps through this hook only, the Safe is its one setter, and no human check is named yet (the Safe
+    /// names one once, when the chain's human badge contract exists; until then nobody is paid back).
+    function _checkPot(HumanRebate pot, Mandate hook, address safe) internal view {
+        require(address(pot).code.length != 0, "no code at the pot");
+        require(address(pot.hook()) == address(hook) && pot.safe() == safe, "the pot's hook and Safe");
+        require(address(pot.poolManager()) == address(hook.poolManager()), "the pot's PoolManager");
     }
 
     function _expect(string memory name, address got) internal view {
@@ -234,19 +250,11 @@ contract MainnetKit is SafeOwner {
         // no registry: nothing can make the pool close-only; no window, router, plug-in or gate
     }
 
-    /// @notice The split, from the environment the wrapper fills from a private file (never from this repository).
+    /// @notice The lists: the split from the environment the wrapper fills from a private file (never from this repository),
+    ///         each owner wallet at 9/10 of its file weight, then the pot (POT) at 1,000 of 10,000, the same on both lists.
     function lists() public view returns (Store.Lists memory l, uint16 shareBps) {
-        address[] memory to = vm.envAddress("SPLIT_TO", ",");
-        uint256[] memory raw = vm.envUint("SPLIT_BPS", ",");
-        require(to.length != 0 && to.length <= 8 && to.length == raw.length, "SPLIT_TO and SPLIT_BPS");
-        uint16[] memory bps = new uint16[](raw.length);
-        uint256 sum;
-        for (uint256 i; i < raw.length; ++i) {
-            require(raw[i] != 0 && raw[i] <= 10_000, "a share of 1 to 10,000 basis points");
-            bps[i] = uint16(raw[i]);
-            sum += raw[i];
-        }
-        require(sum == 10_000, "the split must sum to 10,000 basis points");
+        (address[] memory to, uint16[] memory bps) =
+            PotLists.build(vm.envAddress("SPLIT_TO", ","), vm.envUint("SPLIT_BPS", ","), vm.envAddress("POT"));
         uint256 share = vm.envUint("SHARE_BPS");
         require(share != 0 && share <= 3000, "SHARE_BPS: 1 to 3,000");
         l = Store.Lists(to, bps, to, bps);
@@ -264,6 +272,8 @@ contract MainnetKit is SafeOwner {
         PoolKey memory k = key(address(hook));
         (uint160 sqrtP,) = ChainlinkSource(source).price(k.currency0, k.currency1);
         require(sqrtP != 0, "no price: the coins' wait has not passed, a feed is stale, or the sequencer is down");
+        HumanRebate pot = HumanRebate(payable(vm.envAddress("POT")));
+        _checkPot(pot, hook, ChainlinkSource(source).owner());
         (Store.Lists memory l, uint16 shareBps) = lists();
         uint256 max0 = vm.envUint("SEED0");
         uint256 max1 = vm.envUint("SEED1");
@@ -274,10 +284,27 @@ contract MainnetKit is SafeOwner {
         uint256 shares = _seed(hook, k, n.coin0 == address(0), max0, max1);
         vm.stopBroadcast();
         require(hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id))) == shares - LOCKED_SHARES, "shares readback");
-        _checkPool(hook, id, source, shareBps, l);
+        _checkPool(hook, id, source, shareBps, address(pot));
+        _potTerms(n, k, pot, ChainlinkSource(source).owner());
         console2.log("SHARES", shares);
         console2.log("POOL_ID");
         console2.logBytes32(PoolId.unwrap(id));
+    }
+
+    /// Through the Safe, the pot's terms for the pool: a tenth of the pool's lowest fee (the most the pot allows), and at most
+    /// 5 dollars' worth of each coin paid back to one caller a day, in each coin's own units at its Chainlink feed's last answer.
+    function _potTerms(Net memory n, PoolKey memory k, HumanRebate pot, address safe) internal {
+        uint16 rate = uint16(pot.MAX_RATE_BPS());
+        uint112 cap0 = PotLists.dailyCap(n.coin0, address(n.feed0), MAX_AGE);
+        uint112 cap1 = PotLists.dailyCap(n.coin1, address(n.feed1), MAX_AGE);
+        vm.startBroadcast();
+        _viaSafe(safe, address(pot), abi.encodeCall(HumanRebate.setTerms, (k, rate, cap0, cap1)));
+        vm.stopBroadcast();
+        (uint16 gotRate, uint112 got0, uint112 got1) = pot.termsOf(k.toId());
+        require(gotRate == rate && got0 == cap0 && got1 == cap1, "the pot's terms");
+        _checkSafe(safe, 3);
+        console2.log("POT_CAP0", cap0);
+        console2.log("POT_CAP1", cap1);
     }
 
     /// The shares the two most-amounts buy at the pool's price over its range, less 1% for the hook's rounding up.
@@ -292,7 +319,7 @@ contract MainnetKit is SafeOwner {
         hook.join{value: native ? max0 : 0}(k, shares, max0, max1, msg.sender, block.timestamp + 1 hours);
     }
 
-    function _checkPool(Mandate hook, PoolId id, address source, uint16 shareBps, Store.Lists memory l) internal view {
+    function _checkPool(Mandate hook, PoolId id, address source, uint16 shareBps, address pot) internal view {
         Store.Settings memory got = hook.settingsOf(id);
         require(
             got.source == source && got.curator == msg.sender && got.feeBase == FEE_BASE && got.feeCap == 10_000
@@ -300,7 +327,11 @@ contract MainnetKit is SafeOwner {
                 && got.maxAge == MAX_AGE && got.registry == address(0),
             "settings readback"
         );
-        require(hook.splitOf(id).to.length == l.splitTo.length && hook.shareOf(id).to.length == l.shareTo.length, "lists");
+        // both lists from the hook against the private file: every owner at 9/10 of its weight, the pot last at 1,000
+        address[] memory owners = vm.envAddress("SPLIT_TO", ",");
+        uint256[] memory fileBps = vm.envUint("SPLIT_BPS", ",");
+        PotLists.check(hook.splitOf(id), owners, fileBps, pot);
+        PotLists.check(hook.shareOf(id), owners, fileBps, pot);
         Store.Book memory b = hook.bookOf(id);
         require(b.upper - b.lower == WIDTH, "range readback");
     }

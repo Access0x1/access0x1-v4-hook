@@ -22,7 +22,9 @@ import {ISources} from "../src/interfaces/IReferencePrice.sol";
 import {StockDoor} from "../src/helpers/StockDoor.sol";
 import {StockGate, IChainlinkFeed} from "../src/helpers/StockGate.sol";
 import {MandateStats} from "../src/helpers/MandateStats.sol";
+import {HumanRebate} from "../src/helpers/HumanRebate.sol";
 import {SafeOwner} from "./utils/SafeOwner.sol";
+import {PotLists} from "./utils/PotLists.sol";
 
 interface IBeacon {
     function implementation() external view returns (address);
@@ -36,9 +38,11 @@ interface IBeacon {
 ///   kit()    the linked libraries, the Safe, the hook at an address mined for 0x28C8 that names the gate before the gate
 ///            exists (the deployer's next nonces break the circle: the hook takes nonce n, the door n + 1, the gate n + 2),
 ///            the door, the gate, the stats helper (URC-3), then through the Safe: NVDA, TSLA and USDG with their Chainlink
-///            feeds, and the two pinned routes to USDG (the live hookless pools)
+///            feeds, and the two pinned routes to USDG (the live hookless pools), and last the pot (HumanRebate, plan 08
+///            part R), which must exist before the pools open because a pool's lists are fixed then (17 transactions)
 ///   pools()  a day later, on a weekday while the stock feeds print: the NVDA/USDG and TSLA/USDG pools, every switch on,
-///            each seeded with at most the amounts the owner sets
+///            the pot at 1,000 of 10,000 on both lists of each, each seeded with at most the amounts the owner sets; then
+///            through the Safe the pot's terms for each pool
 ///   swaps()  ON A FORK ONLY (script/robinhood.sh check pools): a small swap each way through each new pool, so the gate
 ///            pricing a pool with the changing fee and every switch on is proven before anything is sent
 /// Run only through script/robinhood.sh. Nothing in this file holds a key or an address of the split.
@@ -100,20 +104,34 @@ contract RobinhoodChain is SafeOwner {
 
     // ================================================================ stage 1: the kit
 
-    function kit() external returns (Mandate hook, StockDoor door, StockGate gate, MandateStats stats, address safe) {
+    function kit()
+        external
+        returns (Mandate hook, StockDoor door, StockGate gate, MandateStats stats, address safe, HumanRebate pot)
+    {
         _checkChain();
         vm.startBroadcast();
         safe = _safe();
         (hook, door, gate) = _circle(safe);
         stats = new MandateStats(hook);
         _tables(safe, gate);
+        pot = new HumanRebate(hook, safe);
         vm.stopBroadcast();
         _readKit(hook, door, gate, stats, safe);
+        _checkPot(pot, hook, safe);
         console2.log("SAFE", safe);
         console2.log("HOOK", address(hook));
         console2.log("DOOR", address(door));
         console2.log("GATE", address(gate));
         console2.log("STATS", address(stats));
+        console2.log("POT", address(pot));
+    }
+
+    /// Read back: the pot swaps through this hook only, the Safe is its one setter, and no human check is named yet (the Safe
+    /// names one once, when the chain's human badge contract exists; until then nobody is paid back).
+    function _checkPot(HumanRebate pot, Mandate hook, address safe) internal view {
+        require(address(pot).code.length != 0, "no code at the pot");
+        require(address(pot.hook()) == address(hook) && pot.safe() == safe, "the pot's hook and Safe");
+        require(address(pot.poolManager()) == address(MANAGER), "the pot's PoolManager");
     }
 
     /// The circle: the hook names the gate, the gate names the door, the door names the hook. The hook takes the
@@ -207,19 +225,11 @@ contract RobinhoodChain is SafeOwner {
         return PoolKey(Currency.wrap(TSLA), Currency.wrap(USDG), LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(hook));
     }
 
-    /// @notice The split, from the environment the wrapper fills from a private file (never from this repository).
+    /// @notice The lists: the split from the environment the wrapper fills from a private file (never from this repository),
+    ///         each owner wallet at 9/10 of its file weight, then the pot (POT) at 1,000 of 10,000, the same on both lists.
     function lists() public view returns (Store.Lists memory l, uint16 shareBps) {
-        address[] memory to = vm.envAddress("SPLIT_TO", ",");
-        uint256[] memory raw = vm.envUint("SPLIT_BPS", ",");
-        require(to.length != 0 && to.length <= 8 && to.length == raw.length, "SPLIT_TO and SPLIT_BPS");
-        uint16[] memory bps = new uint16[](raw.length);
-        uint256 sum;
-        for (uint256 i; i < raw.length; ++i) {
-            require(raw[i] != 0 && raw[i] <= 10_000, "a share of 1 to 10,000 basis points");
-            bps[i] = uint16(raw[i]);
-            sum += raw[i];
-        }
-        require(sum == 10_000, "the split must sum to 10,000 basis points");
+        (address[] memory to, uint16[] memory bps) =
+            PotLists.build(vm.envAddress("SPLIT_TO", ","), vm.envUint("SPLIT_BPS", ","), vm.envAddress("POT"));
         uint256 share = vm.envUint("SHARE_BPS");
         require(share != 0 && share <= 3000, "SHARE_BPS: 1 to 3,000");
         l = Store.Lists(to, bps, to, bps);
@@ -232,17 +242,46 @@ contract RobinhoodChain is SafeOwner {
         _checkChain();
         Mandate hook = Mandate(vm.envAddress("HOOK"));
         address gate = _pricedGate(hook);
+        HumanRebate pot = HumanRebate(payable(vm.envAddress("POT")));
+        address safe = StockGate(gate).owner();
+        _checkPot(pot, hook, safe);
         (Store.Lists memory l, uint16 shareBps) = lists();
         vm.startBroadcast();
         nvdaId = _pool(hook, nvdaKey(address(hook)), gate, l, shareBps, vm.envUint("SEED_NVDA_USDG"), vm.envUint("SEED_NVDA"));
         tslaId = _pool(hook, tslaKey(address(hook)), gate, l, shareBps, vm.envUint("SEED_TSLA"), vm.envUint("SEED_TSLA_USDG"));
         vm.stopBroadcast();
-        _checkPool(hook, nvdaId, gate, shareBps, l);
-        _checkPool(hook, tslaId, gate, shareBps, l);
+        _checkPool(hook, nvdaId, gate, shareBps, address(pot));
+        _checkPool(hook, tslaId, gate, shareBps, address(pot));
+        _potTerms(pot, safe, nvdaKey(address(hook)));
+        _potTerms(pot, safe, tslaKey(address(hook)));
+        _checkSafe(safe, 7);
         console2.log("NVDA_POOL");
         console2.logBytes32(PoolId.unwrap(nvdaId));
         console2.log("TSLA_POOL");
         console2.logBytes32(PoolId.unwrap(tslaId));
+    }
+
+    /// 5 dollars' worth of one of the pools' coins, from the feed the gate lists it with.
+    function _dailyCap(Currency coin) internal view returns (uint112) {
+        address c = Currency.unwrap(coin);
+        address feed = c == NVDA ? NVDA_USD : c == TSLA ? TSLA_USD : c == USDG ? USDG_USD : address(0);
+        require(feed != address(0), "a coin the kit has no feed for");
+        return PotLists.dailyCap(c, feed, 90_000);
+    }
+
+    /// Through the Safe, the pot's terms for one pool: a tenth of the pool's lowest fee (the most the pot allows), and at most
+    /// 5 dollars' worth of each coin paid back to one caller a day, in each coin's own units at its Chainlink feed's last answer.
+    function _potTerms(HumanRebate pot, address safe, PoolKey memory k) internal {
+        uint16 rate = uint16(pot.MAX_RATE_BPS());
+        uint112 cap0 = _dailyCap(k.currency0);
+        uint112 cap1 = _dailyCap(k.currency1);
+        vm.startBroadcast();
+        _viaSafe(safe, address(pot), abi.encodeCall(HumanRebate.setTerms, (k, rate, cap0, cap1)));
+        vm.stopBroadcast();
+        (uint16 gotRate, uint112 got0, uint112 got1) = pot.termsOf(k.toId());
+        require(gotRate == rate && got0 == cap0 && got1 == cap1, "the pot's terms");
+        console2.log("POT_CAP0", cap0);
+        console2.log("POT_CAP1", cap1);
     }
 
     /// The hook's gate, which must name it and price both pools now.
@@ -287,7 +326,7 @@ contract RobinhoodChain is SafeOwner {
         hook.join(k, shares, max0, max1, msg.sender, block.timestamp + 1 hours);
     }
 
-    function _checkPool(Mandate hook, PoolId id, address gate, uint16 shareBps, Store.Lists memory l) internal view {
+    function _checkPool(Mandate hook, PoolId id, address gate, uint16 shareBps, address pot) internal view {
         Store.Settings memory got = hook.settingsOf(id);
         require(
             got.source == gate && got.curator == msg.sender && got.feeBase == 3000 && got.feeCap == 10_000
@@ -295,7 +334,11 @@ contract RobinhoodChain is SafeOwner {
                 && got.maxAge == 90_000 && got.registry == address(0),
             "settings readback"
         );
-        require(hook.splitOf(id).to.length == l.splitTo.length && hook.shareOf(id).to.length == l.shareTo.length, "lists");
+        // both lists from the hook against the private file: every owner at 9/10 of its weight, the pot last at 1,000
+        address[] memory owners = vm.envAddress("SPLIT_TO", ",");
+        uint256[] memory fileBps = vm.envUint("SPLIT_BPS", ",");
+        PotLists.check(hook.splitOf(id), owners, fileBps, pot);
+        PotLists.check(hook.shareOf(id), owners, fileBps, pot);
         Store.Book memory b = hook.bookOf(id);
         require(b.upper - b.lower == WIDTH, "range readback");
     }
