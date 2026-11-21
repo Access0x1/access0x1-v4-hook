@@ -1,0 +1,438 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.38;
+
+import {Fixture} from "./utils/Fixture.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {PoolModifyLiquidityTest} from "@uniswap/v4-core/src/test/PoolModifyLiquidityTest.sol";
+import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
+import {IMandate} from "../src/interfaces/IMandate.sol";
+import {Store} from "../src/libraries/Store.sol";
+import {StockDoor} from "../src/helpers/StockDoor.sol";
+import {StockGate, IChainlinkFeed} from "../src/helpers/StockGate.sol";
+import {MockFeed, MockStock} from "./mocks/StockMocks.sol";
+
+/// A token that calls back into StockGate while it is being paid in.
+contract ReenteringToken is MockERC20("Reenter", "RE", 18) {
+    StockGate public gate;
+    PoolKey public key;
+
+    function aim(StockGate gate_, PoolKey memory key_) external {
+        gate = gate_;
+        key = key_;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) public override returns (bool) {
+        if (address(gate) != address(0)) {
+            PoolKey memory k = key;
+            gate.enter(k, true, Currency.wrap(address(this)), 1, 0, block.timestamp);
+        }
+        return super.transferFrom(from, to, amount);
+    }
+}
+
+/// ENTER, from the outside (task 233): a person pays with a stock, a dollar or native ETH and gets shares of a Mandate
+/// stock pool in one call. Must never happen: StockGate or the door keeps a token, the shares go to anyone but the
+/// person, a route outside the table is taken, an entry passes on a stale or guarded price or below the Chainlink
+/// minimum, an exit depends on StockGate.
+contract StockGateEnterTest is Fixture {
+    StockGate gate;
+    StockDoor door;
+    PoolModifyLiquidityTest liq;
+    address safe = makeAddr("safe");
+    address carol = makeAddr("carol");
+    address dumper = makeAddr("dumper");
+
+    MockStock nvda;
+    MockStock tsla;
+    MockERC20 usdg;
+    MockFeed fNvda;
+    MockFeed fTsla;
+    MockFeed fUsdg;
+    MockFeed fEth;
+    Currency constant ETH = Currency.wrap(address(0));
+
+    PoolKey mkey; // the Mandate NVDA/USDG pool
+    PoolId mid;
+    PoolKey rkey; // hookless TSLA/USDG, the route's pool
+    PoolKey ekey; // hookless ETH/USDG
+    bool usdgIs0;
+
+    function setUp() public override {
+        super.setUp();
+        door = new StockDoor(hook);
+        gate = new StockGate(safe, 0, door, 3600, 2500, 200);
+        sources.approve(address(gate));
+        liq = new PoolModifyLiquidityTest(manager);
+
+        nvda = new MockStock("NVIDIA", "NVDA");
+        tsla = new MockStock("Tesla", "TSLA");
+        usdg = new MockERC20("Global Dollar", "USDG", 6);
+        fNvda = _feed(180e8);
+        fTsla = _feed(400e8);
+        fUsdg = _feed(1e8);
+        fEth = _feed(3000e8);
+        vm.startPrank(safe);
+        gate.addCoin(c(nvda), IChainlinkFeed(address(fNvda)));
+        gate.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
+        gate.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        gate.addCoin(ETH, IChainlinkFeed(address(fEth)));
+        vm.stopPrank();
+
+        // the Mandate pool, priced by StockGate, seeded deep by alice
+        usdgIs0 = address(usdg) < address(nvda);
+        mkey = usdgIs0
+            ? PoolKey(c(usdg), c(nvda), FEE, SPACING, IHooks(address(hook)))
+            : PoolKey(c(nvda), c(usdg), FEE, SPACING, IHooks(address(hook)));
+        mid = mkey.toId();
+        Store.Settings memory s = _settings();
+        s.source = address(gate);
+        _openPool(mkey, s, 1200);
+        _mintAll(alice, address(hook));
+        vm.prank(alice);
+        hook.join(mkey, 1e20, type(uint256).max, type(uint256).max, alice, block.timestamp);
+
+        // the route's pools, hookless, at the Chainlink price, deep
+        _mintAll(address(this), address(liq));
+        rkey = address(tsla) < address(usdg)
+            ? PoolKey(c(tsla), c(usdg), FEE, SPACING, IHooks(address(0)))
+            : PoolKey(c(usdg), c(tsla), FEE, SPACING, IHooks(address(0)));
+        _seed(rkey, 1e22, 0);
+        ekey = PoolKey(ETH, c(usdg), FEE, SPACING, IHooks(address(0)));
+        vm.deal(address(this), 1e26);
+        _seed(ekey, 1e20, 1e25);
+        PoolKey[] memory hops = new PoolKey[](1);
+        hops[0] = rkey;
+        vm.prank(safe);
+        gate.addRoute(c(tsla), hops);
+        hops[0] = ekey;
+        vm.prank(safe);
+        gate.addRoute(ETH, hops);
+
+        // the person
+        tsla.mint(carol, 1e21);
+        usdg.mint(carol, 1e12);
+        vm.deal(carol, 100 ether);
+        vm.startPrank(carol);
+        tsla.approve(address(gate), type(uint256).max);
+        usdg.approve(address(gate), type(uint256).max);
+        vm.stopPrank();
+    }
+
+    /// The liquidity router hands back the native value a seed did not use.
+    receive() external payable {}
+
+    function c(MockERC20 t) internal pure returns (Currency) {
+        return Currency.wrap(address(t));
+    }
+
+    function _feed(int256 answer) internal returns (MockFeed f) {
+        f = new MockFeed();
+        f.set(answer, NOW);
+    }
+
+    function _mintAll(address who, address spender) internal {
+        nvda.mint(who, 1e36);
+        tsla.mint(who, 1e36);
+        usdg.mint(who, 1e36);
+        vm.startPrank(who);
+        nvda.approve(spender, type(uint256).max);
+        tsla.approve(spender, type(uint256).max);
+        usdg.approve(spender, type(uint256).max);
+        vm.stopPrank();
+    }
+
+    function _seed(PoolKey memory k, int256 liquidity, uint256 value) internal {
+        (uint160 sqrtPriceX96,) = gate.price(k.currency0, k.currency1);
+        manager.initialize(k, sqrtPriceX96);
+        liq.modifyLiquidity{value: value}(
+            k,
+            ModifyLiquidityParams({
+                tickLower: TickMath.minUsableTick(SPACING),
+                tickUpper: TickMath.maxUsableTick(SPACING),
+                liquidityDelta: liquidity,
+                salt: bytes32(0)
+            }),
+            ""
+        );
+    }
+
+    function _shareOf(address who) internal view returns (uint256) {
+        return hook.balanceOf(who, uint256(PoolId.unwrap(mid)));
+    }
+
+    /// Nothing stays with StockGate or the door: no token, no native value, no shares, no approval left open.
+    function _nothingStays() internal view {
+        address[2] memory helpers = [address(gate), address(door)];
+        for (uint256 i; i < 2; ++i) {
+            address h = helpers[i];
+            assertEq(nvda.balanceOf(h) + tsla.balanceOf(h) + usdg.balanceOf(h), 0, "a token stayed");
+            assertEq(h.balance, 0, "native value stayed");
+            assertEq(_shareOf(h), 0, "shares stayed");
+        }
+        assertEq(usdg.allowance(address(gate), address(door)) + nvda.allowance(address(gate), address(door)), 0);
+    }
+
+    /// What `who` holds, in dollars at the feed prices (6 decimals).
+    function _dollars(uint256 nvdaAmount, uint256 usdgAmount) internal pure returns (uint256) {
+        return nvdaAmount * 180 / 1e12 + usdgAmount;
+    }
+
+    function _exitAll(address who) internal returns (uint256 nvdaOut, uint256 usdgOut) {
+        uint256 shares = _shareOf(who);
+        vm.prank(who);
+        (uint256 out0, uint256 out1) = hook.exit(mkey, shares, 0, 0, who, block.timestamp);
+        (usdgOut, nvdaOut) = usdgIs0 ? (out0, out1) : (out1, out0);
+    }
+
+    // ---- what one call does ----
+
+    function test_enter_withAnotherStock_givesThePersonShares_andNothingStays() public {
+        uint256 tslaBefore = tsla.balanceOf(carol);
+        vm.prank(carol);
+        uint256 shares = gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        assertGt(shares, 0);
+        assertEq(_shareOf(carol), shares);
+        assertEq(tslaBefore - tsla.balanceOf(carol), 1e18);
+        _nothingStays();
+        // what came back plus what leaving pays is worth the $400 paid, less the band, the fees and the rounding
+        uint256 nvdaBack = nvda.balanceOf(carol);
+        uint256 usdgBack = usdg.balanceOf(carol) - 1e12;
+        (uint256 nvdaOut, uint256 usdgOut) = _exitAll(carol);
+        uint256 worth = _dollars(nvdaBack + nvdaOut, usdgBack + usdgOut);
+        assertGe(worth, 400e6 * 97 / 100);
+        assertLe(worth, 400e6);
+    }
+
+    function test_enter_withThePoolsOwnDollar_needsNoRoute() public {
+        vm.prank(carol);
+        uint256 shares = gate.enter(mkey, usdgIs0, c(usdg), 400e6, 1, block.timestamp);
+        assertEq(_shareOf(carol), shares);
+        assertGt(shares, 0);
+        _nothingStays();
+    }
+
+    function test_enter_withNativeETH_throughItsPinnedPool() public {
+        uint256 ethBefore = carol.balance;
+        vm.prank(carol);
+        uint256 shares = gate.enter{value: 0.1 ether}(mkey, usdgIs0, ETH, 0.1 ether, 1, block.timestamp);
+        assertEq(_shareOf(carol), shares);
+        assertGt(shares, 0);
+        assertEq(ethBefore - carol.balance, 0.1 ether);
+        _nothingStays();
+    }
+
+    /// Two pools, the second one the Mandate pool itself: TSLA to USDG to NVDA, then the join on the NVDA side.
+    function test_enter_throughTwoPools_oneOfThemTheMandatePool() public {
+        PoolKey[] memory hops = new PoolKey[](2);
+        hops[0] = rkey;
+        hops[1] = mkey;
+        vm.prank(safe);
+        // a second route from TSLA, to NVDA this time
+        gate.addRoute(c(tsla), hops);
+        vm.prank(carol);
+        uint256 shares = gate.enter(mkey, !usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        assertEq(_shareOf(carol), shares);
+        assertGt(shares, 0);
+        _nothingStays();
+    }
+
+    function testFuzz_enter_anyAmount_sharesToThePerson_nothingStays(uint256 amount) public {
+        amount = bound(amount, 1e16, 2e19); // $4 to $8,000 of TSLA
+        vm.prank(carol);
+        uint256 shares = gate.enter(mkey, usdgIs0, c(tsla), amount, 1, block.timestamp);
+        assertGt(shares, 0);
+        assertEq(_shareOf(carol), shares);
+        _nothingStays();
+    }
+
+    // ---- what it refuses ----
+
+    function test_enter_withATokenWithoutARoute_isRefused() public {
+        // ETH has a route to USDG only; asking for the NVDA side has none
+        vm.prank(carol);
+        vm.expectRevert(StockGate.NoRoute.selector);
+        gate.enter{value: 0.1 ether}(mkey, !usdgIs0, ETH, 0.1 ether, 1, block.timestamp);
+        MockERC20 stranger_ = new MockERC20("Unlisted", "UNL", 18);
+        stranger_.mint(carol, 1e18);
+        vm.startPrank(carol);
+        stranger_.approve(address(gate), 1e18);
+        vm.expectRevert(StockGate.NoRoute.selector);
+        gate.enter(mkey, usdgIs0, c(stranger_), 1e18, 1, block.timestamp);
+        vm.stopPrank();
+    }
+
+    /// Someone dumped TSLA into the route's pool: what one TSLA buys there is now far under the Chainlink price.
+    function test_enter_whenTheRoutePoolWasPushed_isRefusedBelowTheFeed() public {
+        _mintAll(dumper, address(router));
+        bool tslaIs0 = rkey.currency0 == c(tsla);
+        vm.prank(dumper);
+        router.swap(
+            rkey,
+            SwapParams({
+                zeroForOne: tslaIs0,
+                amountSpecified: -int256(2e26),
+                sqrtPriceLimitX96: tslaIs0 ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
+            }),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
+        vm.prank(carol);
+        vm.expectRevert(StockGate.BelowFeed.selector);
+        gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+    }
+
+    function test_enter_onAStaleFeed_isRefused() public {
+        vm.warp(NOW + 3601);
+        vm.prank(carol);
+        vm.expectRevert(StockGate.NoPrice.selector);
+        gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+    }
+
+    function test_enter_whileAStocksOracleIsPaused_isRefused() public {
+        tsla.setPaused(true);
+        vm.prank(carol);
+        vm.expectRevert(StockGate.NoPrice.selector);
+        gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        tsla.setPaused(false);
+        // the pool's own stock paused: StockGate gives the hook no price, so the hook refuses the join
+        nvda.setPaused(true);
+        vm.prank(carol);
+        vm.expectRevert(IMandate.NoPrice.selector);
+        gate.enter(mkey, usdgIs0, c(usdg), 400e6, 1, block.timestamp);
+    }
+
+    function test_enter_refusesTheWrongCall() public {
+        vm.startPrank(carol);
+        vm.expectRevert(IMandate.Expired.selector);
+        gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp - 1);
+
+        PoolKey memory hookless = rkey;
+        vm.expectRevert(StockGate.NotMandatePool.selector);
+        gate.enter(hookless, true, c(tsla), 1e18, 1, block.timestamp);
+
+        PoolKey memory native = PoolKey(ETH, c(usdg), FEE, SPACING, IHooks(address(hook)));
+        vm.expectRevert(StockGate.NotForNative.selector);
+        gate.enter(native, false, c(usdg), 400e6, 1, block.timestamp);
+
+        vm.expectRevert(StockGate.NothingIn.selector);
+        gate.enter(mkey, usdgIs0, c(tsla), 0, 1, block.timestamp);
+
+        vm.expectRevert(StockGate.BadValue.selector);
+        gate.enter{value: 1}(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        vm.expectRevert(StockGate.BadValue.selector);
+        gate.enter{value: 0.1 ether}(mkey, usdgIs0, ETH, 0.2 ether, 1, block.timestamp);
+
+        vm.expectRevert(StockDoor.TooFewShares.selector);
+        gate.enter(mkey, usdgIs0, c(tsla), 1e18, type(uint256).max, block.timestamp);
+        vm.stopPrank();
+    }
+
+    function test_enter_cannotBeEnteredAgainFromInside() public {
+        ReenteringToken re = new ReenteringToken();
+        re.aim(gate, mkey);
+        re.mint(carol, 1e18);
+        vm.startPrank(carol);
+        re.approve(address(gate), 1e18);
+        vm.expectRevert(StockGate.Busy.selector);
+        gate.enter(mkey, usdgIs0, Currency.wrap(address(re)), 1e18, 1, block.timestamp);
+        vm.stopPrank();
+    }
+
+    function test_unlockCallback_fromAStranger_isRefused() public {
+        bytes memory data = abi.encode(gate.routeId(c(tsla), c(usdg)), c(tsla), uint256(1e18));
+        vm.prank(stranger);
+        vm.expectRevert(StockGate.NotManager.selector);
+        gate.unlockCallback(data);
+    }
+
+    /// The exit never needs StockGate: with its code gone, a member still leaves through the hook and is paid.
+    function test_exit_worksWithStockGateGone() public {
+        vm.prank(carol);
+        gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        vm.etch(address(gate), hex"60006000fd"); // every call reverts
+        vm.etch(address(door), hex"60006000fd");
+        vm.warp(NOW + 30 days); // and every feed is stale
+        (uint256 nvdaOut, uint256 usdgOut) = _exitAll(carol);
+        assertGt(nvdaOut + usdgOut, 0);
+        assertEq(_shareOf(carol), 0);
+    }
+
+    // ---- the route table ----
+
+    function test_addRoute_checksEveryPoolWhenItIsAdded() public {
+        PoolKey[] memory hops = new PoolKey[](1);
+        hops[0] = rkey;
+        vm.expectRevert(StockGate.NotOwner.selector);
+        gate.addRoute(c(usdg), hops);
+
+        vm.startPrank(safe);
+        vm.expectRevert(StockGate.BadRoute.selector); // no pools
+        gate.addRoute(c(usdg), new PoolKey[](0));
+
+        PoolKey[] memory four = new PoolKey[](4);
+        (four[0], four[1], four[2], four[3]) = (rkey, rkey, rkey, rkey);
+        vm.expectRevert(StockGate.BadRoute.selector); // more than three
+        gate.addRoute(c(tsla), four);
+
+        hops[0] = ekey;
+        vm.expectRevert(StockGate.BadRoute.selector); // the pool does not hold the coin paid in
+        gate.addRoute(c(tsla), hops);
+
+        hops[0] = PoolKey(c(tsla), c(usdg), 500, 10, IHooks(address(0)));
+        if (address(usdg) < address(tsla)) hops[0] = PoolKey(c(usdg), c(tsla), 500, 10, IHooks(address(0)));
+        vm.expectRevert(StockGate.BadRoute.selector); // not initialized
+        gate.addRoute(c(tsla), hops);
+
+        // an initialized pool with another hook (a flagless hook address is valid with a dynamic fee)
+        PoolKey memory foreign = PoolKey(rkey.currency0, rkey.currency1, LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(address(0xBEEF << 14)));
+        manager.initialize(foreign, TickMath.getSqrtPriceAtTick(0));
+        hops[0] = foreign;
+        vm.expectRevert(StockGate.BadRoute.selector);
+        gate.addRoute(c(tsla), hops);
+
+        MockERC20 unlisted = new MockERC20("Unlisted", "UNL", 18);
+        PoolKey memory toUnlisted = address(unlisted) < address(usdg)
+            ? PoolKey(c(unlisted), c(usdg), FEE, SPACING, IHooks(address(0)))
+            : PoolKey(c(usdg), c(unlisted), FEE, SPACING, IHooks(address(0)));
+        manager.initialize(toUnlisted, TickMath.getSqrtPriceAtTick(0));
+        hops[0] = toUnlisted;
+        vm.expectRevert(StockGate.BadRoute.selector); // an end with no Chainlink price
+        gate.addRoute(c(usdg), hops);
+
+        PoolKey[] memory roundTrip = new PoolKey[](2);
+        (roundTrip[0], roundTrip[1]) = (rkey, rkey);
+        vm.expectRevert(StockGate.BadRoute.selector); // ends where it began
+        gate.addRoute(c(tsla), roundTrip);
+
+        hops[0] = rkey;
+        vm.expectRevert(StockGate.AlreadyAdded.selector); // a pair has one route, for ever
+        gate.addRoute(c(tsla), hops);
+        vm.stopPrank();
+    }
+
+    function test_aRoute_countsOnlyAfterThePublicWait() public {
+        StockGate slow = new StockGate(safe, 1 days, door, 3600, 2500, 200);
+        PoolKey[] memory hops = new PoolKey[](1);
+        hops[0] = rkey;
+        vm.startPrank(safe);
+        slow.addCoin(c(tsla), IChainlinkFeed(address(fTsla)));
+        slow.addCoin(c(usdg), IChainlinkFeed(address(fUsdg)));
+        slow.addRoute(c(tsla), hops);
+        vm.stopPrank();
+        vm.startPrank(carol);
+        tsla.approve(address(slow), type(uint256).max);
+        vm.expectRevert(StockGate.NoRoute.selector);
+        slow.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        vm.stopPrank();
+        (uint64 activeAt, PoolKey[] memory pinned) = slow.routeOf(c(tsla), c(usdg));
+        assertEq(activeAt, NOW + 1 days);
+        assertEq(pinned.length, 1);
+    }
+}
