@@ -227,8 +227,8 @@ describe("the pages read on their own", () => {
     expect(src).toContain('if (shown.current === null) setStatus("failed");');
   });
 
-  it("the front page, the money page and the pool page show the live line", () => {
-    for (const page of ["screens/home.tsx", "screens/money.tsx", "screens/pool.tsx"]) {
+  it("every page that reads the pool shows the live line", () => {
+    for (const page of ["screens/home.tsx", "screens/money.tsx", "screens/pool.tsx", "screens/curators.tsx", "screens/sign.tsx"]) {
       expect(read(page), page).toContain("<LiveLine view={view} readAt={readAt} />");
     }
   });

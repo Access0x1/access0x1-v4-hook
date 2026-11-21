@@ -14,6 +14,7 @@ import { mandate, type MandateRecord } from "../deployment";
 import { pipsToPercent } from "../fee";
 import { bounds, inside } from "../math";
 import { useAccount, useRunner } from "../use-account";
+import { LiveLine } from "../components/live-line";
 import { usePool } from "../use-pool";
 import { sendOurCall, walletOrError } from "../wallet";
 import { formatUnitsExact } from "../shares";
@@ -47,7 +48,7 @@ export function checkSteer(
 }
 
 export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
-  const { view, status, problem: readProblem } = usePool(rec, 0);
+  const { view, status, problem: readProblem, readAt } = usePool(rec, 0);
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, run } = useRunner();
   const [form, setForm] = useState({ lower: "", upper: "", deadline: "", sender: "", signature: "" });
@@ -77,6 +78,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
   return (
     <PageFrame title="Curators" lead="Who curates a pool, what they agreed to when it opened, and how its range moves: by the rule, or by a range the curator signed.">
       {status === "sample" && <NotDeployed chainName={rec.chainName} />}
+      <LiveLine view={view} readAt={readAt} />
       {readProblem && (
         <p role="alert" className="hint" data-kind="error">
           Could not read: {readProblem}

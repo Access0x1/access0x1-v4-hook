@@ -420,6 +420,26 @@
     "note": "the money page does not say how fresh its numbers are"
   },
   {
+    "id": "L18",
+    "file": "extend/screens/curators.tsx",
+    "from": "<LiveLine view={view} readAt={readAt} />",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "the curators page does not say how fresh its numbers are"
+  },
+  {
+    "id": "L19",
+    "file": "extend/screens/sign.tsx",
+    "from": "<LiveLine view={view} readAt={readAt} />",
+    "to": "",
+    "tests": [
+      "extend/tests/live.test.ts"
+    ],
+    "note": "the sign page does not say how fresh its numbers are"
+  },
+  {
     "id": "F1",
     "fork": true,
     "file": "extend/restore.ts",

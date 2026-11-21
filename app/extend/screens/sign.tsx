@@ -13,13 +13,14 @@ import { mandate, type MandateRecord } from "../deployment";
 import { inside } from "../math";
 import { rangeDigest, signRange, typedDataJson, type RangeMessage } from "../sign";
 import { useAccount, useRunner } from "../use-account";
+import { LiveLine } from "../components/live-line";
 import { usePool } from "../use-pool";
 import { walletOrError } from "../wallet";
 
 const SAMPLE_HOOK = "0x00000000000000000000000000000000000028C8";
 
 export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
-  const { view, status, problem: readProblem } = usePool(rec, 0);
+  const { view, status, problem: readProblem, readAt } = usePool(rec, 0);
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, run } = useRunner();
   const [lower, setLower] = useState(view?.sample ? "-540" : "");
@@ -47,6 +48,7 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
   return (
     <PageFrame title="Sign" lead="The curator signs a range for a pool here, and sees exactly what is signed before the wallet asks. Signing sends nothing.">
       {status === "sample" && <NotDeployed chainName={rec.chainName} />}
+      <LiveLine view={view} readAt={readAt} />
       {readProblem && (
         <p role="alert" className="hint" data-kind="error">
           Could not read: {readProblem}
