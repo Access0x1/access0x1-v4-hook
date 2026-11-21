@@ -6,7 +6,7 @@ byte for byte, and is covered by its tree hash (check A2).
 
 | # | Check | Where | Command |
 |---|---|---|---|
-| A2 | The template's 269 files are byte for byte the GitHat `immutable` template (fleet commit `f445642b`, tree hash `9432e5c4…774d`); one changed byte is named | `extend/tests/template.test.ts` | `npx vitest run extend/tests/template.test.ts` and `node scripts/verify.mjs` (prints the tree hash; says DRAFT because the template is not released) |
+| A2 | The template's 269 files are byte for byte the GitHat `immutable` template (fleet commit `96766d14`, tree hash `a9a542cd…d1a`); one changed byte is named | `extend/tests/template.test.ts` | `npx vitest run extend/tests/template.test.ts` and `node scripts/verify.mjs` (prints the tree hash; says DRAFT because the template is not released) |
 | E1 | The exit page: says "This page sends nothing until you press Exit", one h1, one primary action (Exit), disabled until the exact amounts were read; not deployed shows the Sample tag; a deployed record with no read claims nothing | `extend/tests/exit.test.ts` | `npx vitest run extend/tests/exit.test.ts` |
 | E2 | The exit has no gate and reads no price: it imports only price-free reads from the lens, and those reads touch no price source (proven to fail on a planted `referencePrice` import) | `extend/tests/gates.test.ts` | `npx vitest run extend/tests/gates.test.ts` |
 | E3 | The exit works from a static export: no API route, every page prerendered as static HTML | `extend/next.config.ts` | `npx next build extend --webpack` (writes `extend/out/`; `--webpack` because Turbopack refuses a `node_modules` symlinked from outside the repository) |
