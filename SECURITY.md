@@ -22,6 +22,7 @@ In-house only: no outside audit has looked at this code. Nothing is deployed. Re
 | A pool's curator | open the pool, sign ranges inside the pool's bounds, earn the capped, vested fee | touch shares, exits, swaps, the bounds, the fee cap, the price source |
 | The price source's owner | add a coin's Chainlink feed, after a public wait | change or remove a feed, move money, touch a pool |
 | Anyone | join, swap, settle, send a signed range, place orders, park, poke a relay | |
+| A float's agent (`AgentFloat`, Robinhood Chain) | pay the owner's named payees, buy and sell the owner's allowed coins, join and leave the owner's allowed pools, each within the owner's caps (a period cap and a short burst window for payments), slip, buffer and expiry | hold any coin or share, pay itself, raise a cap, add a payee or coin, act after `close` or expiry |
 
 ## Tokens
 

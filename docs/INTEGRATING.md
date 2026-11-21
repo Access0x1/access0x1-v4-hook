@@ -152,3 +152,28 @@ Refused, besides everything the door and the hook refuse: a key whose hook is no
 **Leaving** never touches the gate: `exit` on the hook pays in kind and needs no price, so a member leaves even if the gate's code were gone (tested by etching it to revert, offline and on a Robinhood Chain fork).
 
 **The deploy circle.** The hook is built naming its source and the gate is built naming the door, which names the hook. The deployer's next addresses break the circle: the hook (CREATE2) takes nonce `n`, the door `n + 1` and the gate `n + 2`, so the gate's address is `computeCreateAddress(deployer, n + 2)` before the hook exists. `test/fork/RobinhoodChain.fork.t.sol` does exactly this and checks the gate landed where the hook looks.
+
+## Let an agent pay and park dollars (Robinhood Chain): AgentFloat
+
+`AgentFloat` gives an agent (a key an app runs) bounded power over its owner's dollars and stocks. Everything stays in the owner's wallet: the owner approves the float contract for the dollar token, each allowed coin and each pool's share id, and the agent's calls move coins and shares only from the owner to a payee, or from the owner back to the owner. The float contract and the agent hold nothing after any call. It is built on one StockGate (`new AgentFloat(gate)`), so its prices and routes are the gate's.
+
+**Open.** The owner calls `open(Terms)`: `agent`, `cash` (the dollar token, never native ETH), `expiry`, `period` (seconds), `spendCap` (the most `pay` sends in one period), `burstWindow` and `burstCap` (the most `pay` sends in one short window, for example $10 a minute, so an agent stuck in a loop cannot send the period's cap in seconds; the window is at most the period and the cap at most the spend cap; windows are fixed from `open`, so across the edge of two at most twice the burst cap goes out in one window's length), `tradeCap` (the most dollars `buy`, `sell`, `joinPool` and `leavePool` move in one period), `buffer` (the dollars `buy` and `joinPool` must leave in the owner's wallet), `slipBps` (the most a trade, a join or a leave may stand off Chainlink, at most 1,000) and `anyPayee`. The terms never change; to change them, `close(id)` and open again. `setPayee(id, payee, allowed)` and `setCoin(id, coin, allowed)` are the owner's lists. Refused: the agent as payee or as the owner, the dollar token as a coin, an expiry in the past, a zero period, a slip over 1,000 (`BadTerms`, `NotPayee`, `NotCoin`).
+
+```sh
+cast send $USDG "approve(address,uint256)" $FLOAT $AMOUNT          # and each allowed coin
+cast send $HOOK "approve(address,uint256,uint256)" $FLOAT $SHARE_ID $SHARES   # for leave
+cast send $FLOAT "open((address,address,uint40,uint32,uint104,uint32,uint104,uint104,uint128,uint16,bool))" "($AGENT,$USDG,$EXPIRY,86400,$SPEND,60,$BURST,$TRADE,$BUFFER,100,false)"
+```
+
+**The agent's calls** (only the agent, only before expiry, only while open; one at a time, `Busy` inside another):
+- `pay(id, to, amount, ref)` sends dollars from the owner to a payee and logs the caller's `ref` (for example the hash of the request it pays for) in `Paid`.
+- `buy(id, coin, cashIn, minOut, deadline)` sells the owner's dollars for an allowed coin through the gate's pinned route; the coin goes to the owner.
+- `sell(id, coin, amountIn, minCash, deadline)` sells the owner's coin for dollars the same way.
+- `joinPool(id, key, cashIn, minShares, deadline)` puts the owner's dollars into a Mandate pool of dollars and an allowed coin through `StockDoor.joinOne`; the shares and anything not used go to the owner.
+- `leavePool(id, key, shares, minCash, deadline)` takes the owner's shares, exits, sells the coin part through the gate, and sends every dollar to the owner.
+
+Each trade takes at least the larger of the caller's minimum and Chainlink's price less the owner's slip (StockGate's own band still applies: `BelowFeed`, then `TooLittle`). `joinPool` and `leavePool` run only while the pool's price is within the owner's slip of the gate's (`Away`) and the gate's price is younger than the pool's `maxAge` (`NoPrice`). `buy` and `joinPool` never take the owner's dollars under the buffer (`UnderBuffer`). The caps count per period from `open` (`OverSpend`, `OverTrade`, and `OverBurst` for the short window); `left(id)` shows what is left and when the period ends, `burstLeft(id)` the same for the short window.
+
+**The float rule.** `plan(id)` returns `(cashNow, raise, spare)`: the dollars the agent can use now (the lower of the owner's balance and allowance), how many to bring back when under one buffer (up to one and a half), and how many it may put away when over two buffers (down to one and a half). Between one and two buffers it does nothing, so a float does not go in and out on every payment.
+
+**What the owner keeps.** The owner's own `exit` never depends on the float: the shares are the owner's, in the owner's wallet. Moving shares (as `leavePool` does) ends the owner's standing orders on the hook (`standingEpoch`), so a wallet kept for a float should not also hold standing orders. `close(id)` ends the agent's power at once; so does revoking any approval.
