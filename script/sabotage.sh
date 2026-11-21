@@ -895,5 +895,17 @@ mutate float-open-takes-a-zero-burst-window $AF $' || t.burstWindow == 0 || t.bu
 mutate float-open-takes-a-burst-longer-than-the-period $AF $' || t.burstWindow == 0 || t.burstWindow > t.period' $' || t.burstWindow == 0' "$AT"
 mutate float-open-takes-a-burst-over-the-spend-cap $AF $'                || t.burstCap == 0 || t.burstCap > t.spendCap' $'                || t.burstCap == 0' "$AT"
 
+# ---- Quote equals execution (task 330, 2026-11-21): a router quotes with V4Quoter, then swaps ----------------------
+# A hook that can tell the quoter from a router gives one a different deal. V4Quoter's code is 6,952 bytes and the
+# test router's 7,922 (forge inspect <name> deployedBytecode), so a length test of 7,500 is such a hook.
+SW=src/libraries/Swapping.sol
+QT=test/Mandate.quoter.t.sol
+mutate quote-skips-the-waits $SW \
+  $'        try Waits.matchSwap(manager, key, sender, params, fee)' \
+  $'        if (sender.code.length > 7500) try Waits.matchSwap(manager, key, sender, params, fee)' "$QT"
+mutate quote-at-a-higher-fee $SW \
+  $'        (fee, feeOverride) = _fee(manager, key, params.zeroForOne);\n' \
+  $'        (fee, feeOverride) = _fee(manager, key, params.zeroForOne);\n        if (sender.code.length < 7500 && feeOverride != 0) feeOverride += 100;\n' "$QT"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
