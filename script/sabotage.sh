@@ -254,6 +254,13 @@ mutate wait-anyone-takes-back src/libraries/Waits.sol \
   "if (w.owner != c.owner || PoolId.unwrap(w.pool) != PoolId.unwrap(id)) revert IMandate.NoOrder();" "" "test/Mandate.waits.t.sol"
 mutate wait-matched-without-a-price src/libraries/Waits.sol \
   "if (sqrtRefX96 == 0) return (0, 0);" "if (sqrtRefX96 == 0) sqrtRefX96 = 2 ** 96;" "test/Mandate.waits.t.sol"
+# 06 row 20 (2026-11-21): no match around the PoolManager's protocol fee
+mutate wait-matched-around-the-protocol-fee src/libraries/Waits.sol \
+  "if (directionFee != 0) return (0, 0);" "" "test/Mandate.waits.t.sol"
+mutate wait-reads-the-other-directions-protocol-fee src/libraries/Waits.sol \
+  "uint16 directionFee = params.zeroForOne" "uint16 directionFee = !params.zeroForOne" "test/Mandate.waits.t.sol"
+mutate wait-told-there-is-no-protocol-fee src/libraries/Swapping.sol \
+  "Waits.matchSwap(manager, key, sender, params, fee, protocolFee)" "Waits.matchSwap(manager, key, sender, params, fee, 0)" "test/Mandate.waits.t.sol"
 mutate relay-any-caller-reports src/price/PriceRelay.sol \
   "if (msg.sender != forwarder) revert NotForwarder();" "" "test/PriceRelay.t.sol"
 mutate relay-time-may-go-back src/price/PriceRelay.sol \
@@ -901,11 +908,11 @@ mutate float-open-takes-a-burst-over-the-spend-cap $AF $'                || t.bu
 SW=src/libraries/Swapping.sol
 QT=test/Mandate.quoter.t.sol
 mutate quote-skips-the-waits $SW \
-  $'        try Waits.matchSwap(manager, key, sender, params, fee)' \
-  $'        if (sender.code.length > 7500) try Waits.matchSwap(manager, key, sender, params, fee)' "$QT"
+  $'        try Waits.matchSwap(manager, key, sender, params, fee, protocolFee)' \
+  $'        if (sender.code.length > 7500) try Waits.matchSwap(manager, key, sender, params, fee, protocolFee)' "$QT"
 mutate quote-at-a-higher-fee $SW \
-  $'        (fee, feeOverride) = _fee(manager, key, params.zeroForOne);\n' \
-  $'        (fee, feeOverride) = _fee(manager, key, params.zeroForOne);\n        if (sender.code.length < 7500 && feeOverride != 0) feeOverride += 100;\n' "$QT"
+  $'        (fee, feeOverride, protocolFee) = _fee(manager, key, params.zeroForOne);\n' \
+  $'        (fee, feeOverride, protocolFee) = _fee(manager, key, params.zeroForOne);\n        if (sender.code.length < 7500 && feeOverride != 0) feeOverride += 100;\n' "$QT"
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

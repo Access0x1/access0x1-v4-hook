@@ -9,6 +9,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
 import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
+import {ProtocolFeeLibrary} from "@uniswap/v4-core/src/libraries/ProtocolFeeLibrary.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {Store} from "./Store.sol";
 import {Pay} from "./Pay.sol";
@@ -23,6 +24,10 @@ import {Price} from "./Price.sol";
 ///      The swapper pays half the swap's fee on the matched part, in the token they receive, and that fee
 ///      goes to the providers (idle). Every rounding is against the swapper. Waiting money is a bucket of
 ///      its own (09 pattern 3): it is never part of a pool's shares.
+///      A match never trades in the pool, so the PoolManager's protocol fee would not be taken on it, and no hook can
+///      credit that fee itself. So while the pool's protocol fee for the swap's direction is not zero, nothing is
+///      matched and the whole swap trades in the pool, paying it (06 row 20, 2026-11-21). The waits are paused, never
+///      lost: TAKE BACK works throughout, and matching resumes once the fee is zero again.
 library Waits {
     using PoolIdLibrary for PoolKey;
 
@@ -98,14 +103,25 @@ library Waits {
 
     /// @notice Called in beforeSwap (in a try): fill an exact-input swap from waits the other way.
     /// @param fee the fee this swap pays the pool, in pips; the matched part pays half of it
+    /// @param protocolFee the pool's protocol fee as the PoolManager's slot0 holds it before this swap (12 bits per
+    ///        direction), from the read Swapping already makes for the tick
     /// @return taken how much of the swap's input the waits took (the swap goes on for the rest)
     /// @return given how much of the output token the swapper is given for it
-    function matchSwap(IPoolManager manager, PoolKey calldata key, address sender, SwapParams calldata params, uint24 fee)
-        external
-        returns (uint128 taken, uint128 given)
-    {
+    function matchSwap(
+        IPoolManager manager,
+        PoolKey calldata key,
+        address sender,
+        SwapParams calldata params,
+        uint24 fee,
+        uint24 protocolFee
+    ) external returns (uint128 taken, uint128 given) {
         if (params.amountSpecified >= 0) return (0, 0); // exact input only
         PoolId id = key.toId();
+        // no match around the protocol fee: while this direction pays one, the whole swap trades in the pool
+        uint16 directionFee = params.zeroForOne
+            ? ProtocolFeeLibrary.getZeroForOneFee(protocolFee)
+            : ProtocolFeeLibrary.getOneForZeroFee(protocolFee);
+        if (directionFee != 0) return (0, 0);
         uint160 sqrtRefX96 = _livePrice(key, id);
         if (sqrtRefX96 == 0) return (0, 0);
         Sum memory sum = _fill(id, Terms(sqrtRefX96, params.zeroForOne, fee), uint256(-params.amountSpecified));

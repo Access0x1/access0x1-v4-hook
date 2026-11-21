@@ -1347,7 +1347,7 @@
   "tool": "slither",
   "rule": "reentrancy-events",
   "file": "src/libraries/Swapping.sol",
-  "code": "(fee, feeOverride) = _fee(manager, key, params.zeroForOne);",
+  "code": "(fee, feeOverride, protocolFee) = _fee(manager, key, params.zeroForOne);",
   "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
  },
  {
@@ -1438,8 +1438,8 @@
   "tool": "slither",
   "rule": "unused-return",
   "file": "src/libraries/Swapping.sol",
-  "code": "(, int24 tickBefore,,) = StateLibrary.getSlot0(manager, id);",
-  "reason": "only the named fields of slot0 are needed here"
+  "code": "(, tickBefore, protocolFee,) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here (the tick for afterSwap, the protocol fee for the waits)"
  },
  {
   "tool": "slither",

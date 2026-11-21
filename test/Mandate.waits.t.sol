@@ -7,6 +7,7 @@ import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {Vm} from "forge-std/Vm.sol";
 
 /// Waiting swaps: the one path where the hook returns a delta. Fill, partial fill, take back, another
 /// pool's swap, and rounding that never favours the swapper.
@@ -398,5 +399,94 @@ contract MandateWaitsTest is Fixture {
             filled += g0;
         }
         assertEq(filled, 25e13, "the moved waits were not filled once their limit was met");
+    }
+
+    // ---- The PoolManager's protocol fee (06 row 20, decided 2026-11-21) ----
+
+    /// The PoolManager's fee controller sets a pool's protocol fee: 12 bits per direction, in pips (selling token0 in
+    /// the low 12 bits, selling token1 in the high 12), at most 1,000 (0.1%) each. The test deployed the PoolManager,
+    /// so it owns it and can name itself the controller.
+    function _protocolFee(uint24 sellingToken0Pips, uint24 sellingToken1Pips) internal {
+        manager.setProtocolFeeController(address(this));
+        manager.setProtocolFee(key, (sellingToken1Pips << 12) | sellingToken0Pips);
+    }
+
+    function _sawAMatch() internal view returns (bool) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == address(hook) && logs[i].topics[0] == IMandate.HookSwap.selector) return true;
+        }
+        return false;
+    }
+
+    /// A match never trades in the pool, and no hook can credit the PoolManager's protocol fees. So while the fee for
+    /// the swap's direction is on, nothing is matched: the whole swap trades in the pool and pays it, exactly as the
+    /// same swap would with nobody waiting, and the wait is taken back whole.
+    function test_wait_isNotMatched_whileTheProtocolFeeForTheSwapsDirectionIsOn_theWholeSwapPaysIt() public {
+        _protocolFee(1000, 0);
+        uint256 snap = vm.snapshotState();
+        BalanceDelta alone = _swap(swapper, true, 4e14); // nobody waiting
+        uint256 feeAlone = manager.protocolFeesAccrued(key.currency0);
+        assertEq(feeAlone, 4e11, "control: the fee is on, 0.1% of the whole input");
+        vm.revertToState(snap);
+
+        uint256 b1 = token1.balanceOf(bob);
+        vm.prank(bob);
+        uint256 number = hook.park(key, false, 1e15, 0, 0);
+        vm.recordLogs();
+        BalanceDelta d = _swap(swapper, true, 4e14);
+        assertFalse(_sawAMatch(), "nothing was matched");
+        assertEq(BalanceDelta.unwrap(d), BalanceDelta.unwrap(alone), "the swap is the swap with nobody waiting");
+        assertEq(manager.protocolFeesAccrued(key.currency0), feeAlone, "the whole input paid the protocol fee");
+        vm.prank(bob);
+        hook.takeBack(key, number);
+        assertEq(token1.balanceOf(bob), b1, "the wait is taken back whole");
+    }
+
+    /// The fee is per direction: with a fee only on swaps selling token1, a swap selling token0 is matched as before.
+    function test_wait_isStillMatched_whenOnlyTheOtherDirectionPaysAProtocolFee() public {
+        _protocolFee(0, 1000);
+        vm.prank(bob);
+        hook.park(key, false, 1e15, 0, 0);
+        (uint160 before,) = _poolPrice();
+        vm.recordLogs();
+        BalanceDelta d = _swap(swapper, true, 4e14);
+        assertTrue(_sawAMatch(), "matched");
+        assertEq(uint256(uint128(d.amount1())), 4e14 - 6e11, "filled from the wait for half the fee, as with no fee");
+        (uint160 afterSwap,) = _poolPrice();
+        assertEq(afterSwap, before, "the pool was not touched");
+        assertEq(manager.protocolFeesAccrued(key.currency0), 0);
+    }
+
+    /// Waits are paused while the fee is on, never lost: once it is off again, the next swap is matched.
+    function test_wait_isMatchedAgain_onceTheProtocolFeeIsOff() public {
+        vm.prank(bob);
+        hook.park(key, false, 1e15, 0, 0);
+        _protocolFee(1000, 0);
+        vm.recordLogs();
+        _swap(swapper, true, 4e14);
+        assertFalse(_sawAMatch(), "paused while the fee is on");
+        manager.setProtocolFee(key, 0);
+        (uint160 before,) = _poolPrice();
+        vm.recordLogs();
+        BalanceDelta d = _swap(swapper, true, 4e14);
+        assertTrue(_sawAMatch(), "matched again");
+        assertEq(uint256(uint128(d.amount1())), 4e14 - 6e11);
+        (uint160 afterSwap,) = _poolPrice();
+        assertEq(afterSwap, before);
+    }
+
+    /// Any protocol fee, either direction: a match happens only when the swap's own direction pays none.
+    function testFuzz_wait_isMatchedOnlyWhenTheSwapsDirectionPaysNoProtocolFee(uint24 fee0, uint24 fee1, bool zeroForOne)
+        public
+    {
+        fee0 = uint24(bound(fee0, 0, 1000));
+        fee1 = uint24(bound(fee1, 0, 1000));
+        _protocolFee(fee0, fee1);
+        vm.prank(bob);
+        hook.park(key, !zeroForOne, 1e15, 0, 0);
+        vm.recordLogs();
+        _swap(swapper, zeroForOne, 4e14);
+        assertEq(_sawAMatch(), (zeroForOne ? fee0 : fee1) == 0);
     }
 }
