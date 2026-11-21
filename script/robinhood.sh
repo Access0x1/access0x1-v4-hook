@@ -9,10 +9,12 @@
 #   bash script/robinhood.sh live kit     SENDS stage 1 (16 transactions): six linked libraries, the Safe, the hook at an address
 #                                         mined for 0x28C8, the door, the gate, the stats helper, then through the Safe the three
 #                                         coins with their Chainlink feeds and the two routes; verifies every contract on Sourcify
+#                                         and on Blockscout (the explorer the Uniswap hooklist reads on 4663; HOOKLIST.md)
 #   (wait a day: a coin the gate lists counts a day after it is added; send stage 2 on a weekday while the stock feeds print)
 #   bash script/robinhood.sh live pools   SENDS stage 2 (8 transactions): each pool opened, its two coins approved, its seed
 #   bash script/robinhood.sh read         sends nothing: reads the deployment back from the chain
 #   bash script/robinhood.sh sourcify     sends nothing: asks Sourcify whether every contract is verified
+#   bash script/robinhood.sh explorer     sends no transaction: verifies on Blockscout any contract of stage 1 not verified there
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-4663.json), shaped like script/mandate-split.example.json.
@@ -373,6 +375,10 @@ case "${1:-}" in
         node_gas kit
         used_gas kit | tail -1
         read_back "$local_rpc"
+        python3 script/utils/explorer_verify.py json "$LOCAL_DIR/kit-latest.json" 4663 > .forge/rh-explorer.out 2>&1 \
+          || { cat .forge/rh-explorer.out; stop "the Blockscout files for stage 1 could not be built from the fork's record"; }
+        echo "ok   Blockscout's files for every stage-1 contract build from the fork's record (constructor arguments = the bytes sent)"
+        rm -rf .forge/rh-explorer.out .forge/verify-json/4663
         echo "check done: stage 1 passes on a fork; the live stage sends 16 transactions from nonce 0"
         ;;
       pools)
@@ -405,6 +411,8 @@ case "${1:-}" in
         write_kit
         bash "$self" read
         sourcify || echo "NOTE a contract is not on Sourcify yet: run bash script/robinhood.sh sourcify again in a minute"
+        python3 script/utils/explorer_verify.py verify "$KIT_RECORD" 4663 \
+          || echo "NOTE not every contract is on Blockscout yet: bash script/robinhood.sh explorer (the hooklist reads Blockscout only)"
         echo "stage 1 sent. After a day, on a weekday while the stock feeds print: bash script/robinhood.sh check pools, then live pools"
         ;;
       pools)
@@ -432,5 +440,10 @@ case "${1:-}" in
     [ -f "$STATE" ] || stop "no $STATE yet"
     sourcify
     ;;
-  *) echo "usage: bash script/robinhood.sh check | check pools | live kit | live pools | read | sourcify" >&2; exit 2;;
+  explorer)
+    [ -f "$KIT_RECORD" ] || stop "no $KIT_RECORD: stage 1 has not been sent"
+    forge build >/dev/null
+    python3 script/utils/explorer_verify.py verify "$KIT_RECORD" 4663
+    ;;
+  *) echo "usage: bash script/robinhood.sh check | check pools | live kit | live pools | read | sourcify | explorer" >&2; exit 2;;
 esac

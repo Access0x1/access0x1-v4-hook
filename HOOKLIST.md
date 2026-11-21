@@ -12,7 +12,7 @@ Nothing here has been filed. Both filings are made by the deployer, after a depl
 | Chain | the main network of the deployment (the deployments so far are on test networks, `docs/ON-CHAIN.md`) |
 | Hook address | printed by `script/Deploy.s.sol`; its low 14 bits are `0x28C8` |
 | Name | Mandate |
-| Description | Curated liquidity. Providers hold ERC-6909-shaped shares of one range that the hook owns; the hook has no owner, pause or upgrade. A pool can start only through the hook's `open`, at the price of a Chainlink-backed source on the hook's approved list. On the first swap of a block the range is re-centred on Chainlink's tick when it has left the pool's fixed bounds, or the curator moves it by a signed range (EIP-712, used once). A changing-fee pool charges `min(cap, base + gap x gapSlope + move x moveSlope)` per swap, cap at most 1%. The curator earns at most 20% of the gain above a high-water mark, vested, and clawed back if the gain goes. One-tick limit orders are filled in `afterSwap`. Tokens parked to wait are matched against exact-input swaps the other way at Chainlink's price. Withdrawal has no callback and needs no price. |
+| Description | Owns one liquidity range per pool and issues shares to its providers. A pool opens only through the hook, at a Chainlink price. On the first swap of a block the range re-centres on Chainlink's tick once it leaves its bounds, or moves by the curator's signed range. A changing-fee pool sets each swap's fee, at most 1%. The curator earns a capped fee on gains above a high-water mark. Limit orders fill in afterSwap; parked tokens fill exact-input swaps the other way at Chainlink's price. |
 | Deployer | the account that sends the deployment |
 | Audit URL | none |
 
@@ -24,15 +24,59 @@ Nothing here has been filed. Both filings are made by the deployer, after a depl
 | `dynamicFee` | per pool | A changing-fee pool must bring a curve at `open` (`Opening._check`, `BadCurve`); `Swapping.beforeSwap` returns the fee with v4's override flag, capped by `FeeCurve.MAX_SWAP_FEE` = 10,000 pips. A fixed-fee pool gets override 0 |
 | `upgradeable` | false | No proxy, no owner, no setter. The libraries (Opening, Money, Curation, Swapping, Orders, Waits) are linked at compile time and run by DELEGATECALL |
 | `requiresCustomSwapData` | false | No swap needs hook data. The one callback that reads it is the optional receipt in `afterSwap`: data that is missing writes nothing, and bad, refused or repeated data leaves `ReceiptRefused`; the swap goes through either way |
-| `vanillaSwap` | false | `beforeSwap` may re-centre the hook's own range (in a try; a failure is logged as `RecentreSkipped`) and may override the fee; `afterSwap` fills limit orders the swap crossed (in a try; `FillSkipped`). Neither can refuse a swap |
-| `swapAccess` | none | Anyone may swap, and no callback can refuse a swap. Outside liquidity is refused only in a gated or close-only pool (`OutsideLiquidity` in `beforeAddLiquidity`) |
+| `vanillaSwap` | false | `beforeSwap` may re-centre the hook's own range (in a try; a failure is logged as `RecentreSkipped`) and may override the fee; `afterSwap` fills limit orders the swap crossed (in a try; `FillSkipped`). Neither refuses an ordinary swap |
+| `swapAccess` | none | Anyone may swap, through any router, with no hook data. `beforeSwap` refuses one kind of swap: one sent while a hook action is under way (`Locked()`, read from transient slot 0), which only a pool token calling back into the PoolManager from inside the hook's own transfer can send (`test/Mandate.guard.t.sol`). No list, time window or owner decides who swaps. Outside liquidity is refused only in a gated or close-only pool (`OutsideLiquidity` in `beforeAddLiquidity`) |
 | Returns delta | non-zero only for a match | `Waits.matchSwap` fills an exact-input swap from tokens parked the other way, at Chainlink's price, less half the fee (to the providers), and emits `HookSwap`; `Swapping.beforeSwap` returns that delta, else zero. Nothing is matched while the pool's protocol fee for the swap's direction is on, so the whole swap pays it. A failure is logged (`MatchSkipped`) and the pool fills the swap |
 | Remove-liquidity callbacks | none | The address has no before/after remove bit and no afterAddLiquidity bit |
 | Who can open a pool | the curator named in the settings, through `open` only | `beforeInitialize` always reverts `NotThroughOpen`; v4 skips it for the hook's own `initialize` |
 | Admin powers | none in the hook | The price source (`ChainlinkSource`) has an owner that can only ADD a coin's feed, after a public wait; it cannot change or remove one. A pool that names a `StrategyRegistry` gives that registry's owner one power: removing the curator, after 48 hours in public, makes the pool close-only (no new money; exits, swaps and settling go on) |
 
+## How the hooklist reads the source
+
+The hooklist's own workflow (`analyze-hook.yml`) runs when the issue is labelled `submission`: it decodes the flags from the address, fetches the source, has Claude classify it against `.claude/prompts/classify-hook.md` (reading only the code, told to ignore comments), and opens a pull request; `review-hook.yml` then has Claude check that pull request against the source fetched again. The source comes only from the explorer the hooklist names for the chain (`chains.json`):
+
+| Chain | Explorer the hooklist reads |
+|---|---|
+| Ethereum (1), Unichain (130), Base (8453), Arc (5042) | Etherscan (V2 API, `chainid=`) |
+| Robinhood Chain (4663) | Blockscout (`robinhoodchain.blockscout.com/api`) |
+
+A hook whose source is not verified on that explorer gets the `unverified` label and is not analysed. A Sourcify match alone is not read. So every main-network deployment of Mandate is verified on that chain's Etherscan or Blockscout as well as on Sourcify, in the same run as the deployment.
+
+The submitter's name and description are suggestions: the classifier keeps only what the code shows, and drops claims of audits, safety or governance that the source does not carry. The description above says only what the code does.
+
+## Before filing: the hooklist's own steps, run here
+
+`python3 script/hooklist-check.py <chain> <hook>` runs the hooklist's deterministic steps at its commit `3017a83` (2026-11-16): the address and chain checks of `prefilter.py`, the flags of `compute_flags.py`, the source from the one explorer `fetch_source.py` reads, the words its classifier searches for (in the code, with comments and strings removed, since the classifier is told to ignore them), `getHookPermissions()` against the address, and the name and description against the classifier's rules (at most 100 and 500 characters, no claim the source does not show). The issue is filed only when it prints `0 failed`.
+
+Run against the live test deployment on Unichain Sepolia (not a hooklist chain; the same Etherscan API), it printed `hooklist-check: 10 ok, 0 failed`: the flags `0x28c8`, the source verified as `Mandate` (75 files, v0.8.38, 1,000,000 runs, cancun), no proxy, none of `delegatecall`, `ERC1967`, `_implementation`, `upgradeTo` or `selfdestruct` in the code, the fee override in `Swapping.sol`, and `getHookPermissions()` equal to the address. Sabotaged twice: the price source's address failed 4 checks, and a description of 542 characters failed 1.
+
+`python3 script/utils/explorer_verify.py status <broadcast record> <chain id>` asks the explorer about every contract a deploy created. On the Unichain Sepolia kit it printed `explorer: 8 of 8 verified`, each with the constructor arguments Etherscan holds equal to the ones the deploy sent. `script/mainnet.sh` and `script/robinhood.sh` run its `verify` right after Sourcify in the same command as the deployment, and their `check` builds every Etherscan or Blockscout file from the fork's record first. On Base, Etherscan refused verification on the free plan (measured 2026-10-25); there it writes each contract's standard JSON input and constructor arguments into `.forge/verify-json/8453/` for Basescan's own Verify and Publish page, which needs no paid plan.
+
+## Against Uniswap's v4 hook security guide
+
+Uniswap's `v4-security-foundations` guide (uniswap-hooks 1.6.1) has a 13-point checklist and a gas budget per callback. Each answer below names where it is shown.
+
+| # | Check | Mandate |
+|---|---|---|
+| 1 | Every callback checks the PoolManager | Extends v4-periphery `BaseHook`: every callback is `onlyPoolManager`; `test/Mandate.stranger.t.sol` calls each one as a stranger |
+| 2 | Router allowlisting if needed | Not needed: no swap is gated. The optional receipt reads the payer from the router the pool names, through `msgSender()`, and only from that router |
+| 3 | No unbounded loops | Limit-order fills stop at `Orders.MAX_STEPS` = 32 ticks; wait matches at `Waits.MAX_MATCHES` = 4 |
+| 4 | Reentrancy guarded | One transient lock across every hook action; a swap, join, exit or transfer that re-enters is refused with `Locked()` (`test/Mandate.guard.t.sol`) |
+| 5 | Deltas sum to zero | Seven invariants (`test/Mandate.invariant.t.sol`: shares add up to the supply, the hook holds exactly the unreleased fee, every holder can leave at any price, and more); Uniswap's `V4Quoter` quotes every swap path to the unit (`test/Mandate.quoter.t.sol`) |
+| 6 | Fee-on-transfer tokens | `Pay.pull` measures what the PoolManager received; a short arrival reverts `ShortPayment` |
+| 7 | No hard-coded addresses | The PoolManager and the price-source list are constructor arguments; per-chain addresses live in the deploy scripts |
+| 8 | Slippage respected | `join` takes `max0`, `max1` and a deadline; `exit` takes `min0`, `min1` and a deadline |
+| 9 | No sensitive data on chain | Addresses, amounts and ticks only |
+| 10 | Upgrades secured | None to secure: no proxy, owner or setter |
+| 11 | `beforeSwapReturnDelta` justified | Non-zero only when tokens parked the other way fill an exact-input swap at Chainlink's price; zero otherwise |
+| 12 | Fuzz tested | 10,000 runs per fuzz test (`foundry.toml`) |
+| 13 | Invariant tested | 64 runs of depth 64 |
+
+**Gas.** The guide's budget is a target of 50,000 and a ceiling of 150,000 for `beforeSwap`, and 30,000 and 100,000 for `afterSwap`: together 80,000 and 250,000. `forge test --match-contract MandateGasShareTest --isolate` sends the same swap through a pool with no hook and through a Mandate pool holding the same liquidity on the same ticks. The hook's share: 78,233 for the first swap of a block, 63,025 for a later one, 108,403 for a swap filled by a waiting swap, and 363,056 for the swap that re-centres the range after Chainlink moved it out of its bounds (at most once per block per pool; it is over the ceiling, and the swap that triggers it pays for it). The table is in `docs/PROOF.md`.
+
 ## Not true yet, so not claimed
 
 - No deployment on a main network, so there is no address to file. The routing form needs a pool with liquidity on the chain it routes.
+- No source verified on a main network's Etherscan or Blockscout yet, because nothing is deployed on one.
 - The hook on Unichain Sepolia was deployed before the protocol-fee rule for waiting swaps (`docs/ON-CHAIN.md`). A main-network deployment is built from code that has it.
 - The in-house proof is in `docs/PROOF.md`: the test counts, the sabotage mutations, static analysis, the sizes and the gas.

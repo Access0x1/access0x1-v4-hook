@@ -9,12 +9,16 @@
 #                                               real split file, and a swap each way through the new pool, all on a local fork
 #   bash script/mainnet.sh <chain> live kit     SENDS stage 1 (12 transactions): six linked libraries, the Safe, the source, the
 #                                               hook mined for 0x28C8, the stats helper, then through the Safe the pool's two coins
-#                                               with their Chainlink feeds; verifies every contract on Sourcify
+#                                               with their Chainlink feeds; verifies every contract on Sourcify and on the chain's
+#                                               Etherscan (the explorer the Uniswap hooklist reads; HOOKLIST.md)
 #   (wait a day: a coin the source lists counts a day after it is added)
 #   bash script/mainnet.sh <chain> live pool    SENDS stage 2 (3 transactions with ETH, 4 on Arc): the pool opened, its coins
 #                                               approved, its seed
 #   bash script/mainnet.sh <chain> read         sends nothing: reads the deployment back from the chain
 #   bash script/mainnet.sh <chain> sourcify     sends nothing: asks Sourcify whether every contract is verified
+#   bash script/mainnet.sh <chain> explorer     sends no transaction: verifies on Etherscan any contract of stage 1 not verified
+#                                               there yet (or, where the key's plan does not cover the chain, writes the files for
+#                                               Etherscan's own Verify and Publish page into .forge/verify-json/<id>/)
 # <chain> is ethereum, base, unichain or arc.
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
@@ -44,7 +48,7 @@ case "$CHAIN" in
   arc)      ID=5042; DEFAULT_RPC=https://rpc.mainnet.arc.io; COIN=USDC; OP=0
             MANAGER=0x8366a39CC670B4001A1121B8F6A443A643e40951; C0=0x3600000000000000000000000000000000000000; C1=0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1
             REHEARSAL_SEEDS="SEED0=50000000 SEED1=50000000";;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc check | check pool | live kit | live pool | read | sourcify" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc check | check pool | live kit | live pool | read | sourcify | explorer" >&2; exit 2;;
 esac
 
 RPC="${RPC_URL:-$DEFAULT_RPC}"
@@ -413,6 +417,10 @@ case "${1:-}" in
         [ -n "$gas" ] || stop "no gas total from the fork"
         ceiling "$gas" check
         read_back "$local_rpc" "$fork_safe" "$fork_source" "$fork_hook" "$fork_stats"
+        python3 script/utils/explorer_verify.py json "$LOCAL_DIR/kit-latest.json" "$ID" > .forge/mn-explorer.out 2>&1 \
+          || { cat .forge/mn-explorer.out; stop "the Etherscan files for stage 1 could not be built from the fork's record"; }
+        echo "ok   Etherscan's files for every stage-1 contract build from the fork's record (constructor arguments = the bytes sent)"
+        rm -rf .forge/mn-explorer.out ".forge/verify-json/$ID"
         write_pin "$gas"
         echo "check done: stage 1 passes on a fork of $CHAIN from nonce $n. Commit $PIN; the live kit sends $kit_txs transactions from nonce $n"
         ;;
@@ -449,6 +457,7 @@ case "${1:-}" in
         [ "$n" = "$(jget "$PIN" nonceKit)" ] || stop "deployer nonce is $n, the rehearsal ran at $(jget "$PIN" nonceKit): run check again (every address moves)"
         echo "ok   chain $ID ($CHAIN), deployer nonce $n, as rehearsed"
         ceiling "$(jget "$PIN" kitGas)" live
+        [ -f "${ENV_FILE:-$HOME/.config/estate/etherscan.env}" ] || stop "no Etherscan key file: verification on Etherscan runs in this command"
         confirm "stage 1 (libraries, the Safe, the source, the hook mined for 0x28C8, the stats helper, the source's two coins)"
         EXPECT_SOURCE="$(jget "$PIN" source)" EXPECT_HOOK="$(jget "$PIN" hook)" EXPECT_STATS="$(jget "$PIN" stats)" \
           forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow \
@@ -456,6 +465,8 @@ case "${1:-}" in
         write_kit
         bash "$self" "$CHAIN" read
         sourcify || echo "NOTE a contract is not on Sourcify yet: run bash script/mainnet.sh $CHAIN sourcify again in a minute"
+        python3 script/utils/explorer_verify.py verify "$KIT_RECORD" "$ID" \
+          || echo "NOTE not every contract is on Etherscan yet: bash script/mainnet.sh $CHAIN explorer (the hooklist reads Etherscan only)"
         echo "stage 1 sent. After a day: bash script/mainnet.sh $CHAIN check pool, then live pool"
         ;;
       pool)
@@ -482,5 +493,10 @@ case "${1:-}" in
     [ -f "$STATE" ] || stop "no $STATE yet"
     sourcify
     ;;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc check | check pool | live kit | live pool | read | sourcify" >&2; exit 2;;
+  explorer)
+    [ -f "$KIT_RECORD" ] || stop "no $KIT_RECORD: stage 1 has not been sent"
+    forge build >/dev/null
+    python3 script/utils/explorer_verify.py verify "$KIT_RECORD" "$ID"
+    ;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc check | check pool | live kit | live pool | read | sourcify | explorer" >&2; exit 2;;
 esac
