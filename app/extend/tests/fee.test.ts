@@ -14,7 +14,15 @@ function plainFee(i: FeeInput): number {
   const dist = (a: number, b: number) => (a > b ? a - b : b - a);
   let move = (i.sameBlock ? i.moveTicks : 0) + dist(i.refTick, i.lastRefTick);
   if (move > 16777215) move = 16777215;
-  const fee = i.feeBase + dist(i.poolTick, i.refTick) * i.gapSlope + move * i.moveSlope;
+  // FeeCurve.gap: flow 0 every swap; else the swap pays the gap only when it is on the pool's side (away when the tick moves off ref)
+  const flow = i.flow ?? 0;
+  const zeroForOne = i.zeroForOne ?? true;
+  let gap = i.poolTick === i.refTick ? 0 : dist(i.poolTick, i.refTick);
+  if (flow !== 0) {
+    const away = i.poolTick > i.refTick ? !zeroForOne : zeroForOne;
+    if ((flow === 1) !== away) gap = 0;
+  }
+  const fee = i.feeBase + gap * i.gapSlope + move * i.moveSlope;
   return fee > i.feeCap ? i.feeCap : fee;
 }
 
@@ -33,6 +41,22 @@ describe("the fee: the page equals a plain reimplementation", () => {
     expect(src).toContain("uint256 fee = uint256(base) + gapTicks * gapSlope + moveTicks * moveSlope;");
     expect(src).toContain("return fee > cap ? cap : uint24(fee);");
     expect(src).toContain("uint24 internal constant MAX_SWAP_FEE = 10_000;");
+    expect(src).toContain("bool away = (spot > ref) != zeroForOne;");
+    expect(src).toContain("return (flow == AWAY) == away ? d : 0;");
+  });
+
+  it("flow: above Chainlink's price a swap that raises the tick moves away; flow 1 charges it the gap, flow 2 the other side", () => {
+    const base: FeeInput = { feeBase: 500, feeCap: 10_000, gapSlope: 10, moveSlope: 20, keyFee: 8388608, live: true, poolTick: 160, refTick: 120, lastRefTick: 120, moveTicks: 0, sameBlock: false };
+    expect(feeParts({ ...base, flow: 1, zeroForOne: false })).toMatchObject({ gapTicks: 40, fee: 900 }); // away
+    expect(feeParts({ ...base, flow: 1, zeroForOne: true })).toMatchObject({ gapTicks: 0, fee: 500 }); // back toward
+    expect(feeParts({ ...base, flow: 2, zeroForOne: true })).toMatchObject({ gapTicks: 40, fee: 900 });
+    expect(feeParts({ ...base, flow: 2, zeroForOne: false })).toMatchObject({ gapTicks: 0, fee: 500 });
+    // below Chainlink's price the sides swap
+    expect(feeParts({ ...base, poolTick: 80, flow: 1, zeroForOne: true })).toMatchObject({ gapTicks: 40 });
+    expect(feeParts({ ...base, poolTick: 80, flow: 1, zeroForOne: false })).toMatchObject({ gapTicks: 0 });
+    // no flow or flow 0: every swap pays it
+    expect(feeParts(base).gapTicks).toBe(40);
+    expect(feeParts({ ...base, flow: 0, zeroForOne: false }).gapTicks).toBe(40);
   });
 
   it("fixed, stale and capped cases", () => {
@@ -61,6 +85,8 @@ describe("the fee: the page equals a plain reimplementation", () => {
         lastRefTick: r(200_000) - 100_000,
         moveTicks: r(1000),
         sameBlock: r(2) === 0,
+        flow: r(3),
+        zeroForOne: r(2) === 0,
       };
       const p = feeParts(i);
       expect(p.fee, JSON.stringify(i)).toBe(plainFee(i));

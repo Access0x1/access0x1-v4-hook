@@ -1,6 +1,6 @@
-// THE MANDATE RECORD these pages read: deployment.json, key "mandate". Nothing is deployed yet, so the record says deployed false and every
-// address is null; a page then shows the not-deployed state and sample numbers marked Sample. A page claims a live number only after a read
-// of the chain ran (extend/lens.ts), never because the record says deployed.
+// THE MANDATE RECORD these pages read: deployment.json, key "mandate": the hook, its price source and its pools on Unichain Sepolia, each
+// address read back from the chain before it was written there. A copy whose record says deployed false shows the not-deployed state and
+// sample numbers marked Sample. A page claims a live number only after a read of the chain ran (extend/lens.ts), never because the record says deployed.
 
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import raw from "../deployment.json";
@@ -16,7 +16,8 @@ export const NETWORK = {
 } as const;
 
 export type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
-export type PoolEntry = { id: Hex; label: string; key: Omit<PoolKey, "hooks"> };
+/** One pool of the record. `note` is shown with it wherever it can be picked (for a pool of demo coins, who holds them). */
+export type PoolEntry = { id: Hex; label: string; note: string | null; key: Omit<PoolKey, "hooks"> };
 export type MandateRecord = {
   chainId: number;
   chainName: string;
@@ -51,11 +52,12 @@ export function parseRecord(value: unknown): MandateRecord {
     priceSource: addressOrNull(m.priceSource, "priceSource"),
     mask: String(m.mask ?? "0x28C8"),
     pools: pools.map((p, i) => {
-      const e = p as { id?: unknown; label?: unknown; key?: Record<string, unknown> };
+      const e = p as { id?: unknown; label?: unknown; note?: unknown; key?: Record<string, unknown> };
       if (typeof e.id !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(e.id) || !e.key) throw new Error(`deployment.json mandate.pools[${i}] needs an id and a key`);
       return {
         id: e.id as Hex,
         label: String(e.label ?? `Pool ${i + 1}`),
+        note: typeof e.note === "string" && e.note.trim() ? e.note.trim() : null,
         key: {
           currency0: addressOrNull(e.key.currency0, `pools[${i}].key.currency0`) as Address,
           currency1: addressOrNull(e.key.currency1, `pools[${i}].key.currency1`) as Address,

@@ -1,5 +1,5 @@
 {
-  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json, or for approve one of the pool's two tokens with the hook as the spender and the exact amount shown. No call carries native value. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. extend/tests/calls.test.ts checks every selector against the ABI from `forge inspect Mandate abi`.",
+  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json, or for approve one of the pool's two tokens with the hook as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0): it carries exactly its ETH maximum, and the hook sends back what the shares did not cost in the same transaction. ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. extend/tests/calls.test.ts checks every selector against the ABI from `forge inspect Mandate abi`.",
   "calls": [
     {
       "name": "exit",
@@ -17,7 +17,8 @@
       "target": "hook",
       "page": "money",
       "needsPrice": true,
-      "words": "JOIN: pay at most the two amounts shown for the shares asked; the hook takes what the shares cost. Refused while the pool's price is further from Chainlink's than the pool allows."
+      "words": "JOIN: pay at most the two amounts shown for the shares asked; the hook takes what the shares cost. With ETH the wallet sends the ETH maximum and the hook sends back what was not used, in the same transaction. Refused while the pool's price is further from Chainlink's than the pool allows.",
+      "value": "the ETH maximum (max0) when currency0 is the network's own coin, else 0"
     },
     {
       "name": "steer",
@@ -36,7 +37,7 @@
       "spender": "hook",
       "page": "money",
       "needsPrice": false,
-      "words": "Let the hook take exactly the amount shown of one token, for a JOIN. Never an unlimited amount."
+      "words": "Let the hook take exactly the amount shown of one token, for a JOIN. Never an unlimited amount, and never for ETH (it is sent with the JOIN)."
     }
   ]
 }

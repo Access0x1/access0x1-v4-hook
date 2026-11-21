@@ -5,7 +5,7 @@
 // The network: Unichain Sepolia (chain 1301), read through the two public addresses in deployment.ts NETWORK, the second when the first
 // fails. MANDATE_RPC_URL (set at build time) replaces both, for a local fork. Every read of one page is pinned to one block number, so the numbers on a page belong together.
 
-import { createPublicClient, encodeAbiParameters, fallback, http, keccak256, parseAbi, type Address, type Hex } from "viem";
+import { createPublicClient, encodeAbiParameters, encodePacked, fallback, http, keccak256, parseAbi, type Address, type Hex } from "viem";
 import { unichainSepolia } from "viem/chains";
 import { ERC20_ABI, MANDATE_ABI } from "./calls";
 import { NETWORK, type PoolKey } from "./deployment";
@@ -13,7 +13,7 @@ import type { Permissions } from "./record";
 
 export type Reading<T> = { value: T; unit: string; call: string; block: bigint };
 
-export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getBlock" | "getBlockNumber" | "simulateContract">;
+export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getBlock" | "getBlockNumber" | "simulateContract" | "getBalance" | "getTransactionReceipt">;
 
 let client: Reader | null = null;
 /** The one client. Made once, on first use. */
@@ -44,6 +44,24 @@ export type Settings = {
   feeCap: number;
   gapSlope: number;
   moveSlope: number;
+  /** Which swaps pay the gap (FeeCurve): 0 every swap, 1 a swap moving the pool away from Chainlink's price, 2 a swap moving it back. */
+  flow: number;
+  /** Receipts for swaps (0 off, 1 any swapper, 2 named payees, 3 within a window). */
+  receipts: number;
+  payeeRegistry: Address;
+  windowStart: number;
+  windowEnd: number;
+  router: Address;
+  /** 1: a holder's standing exit order may be filled by anyone (Standing). */
+  standing: number;
+  /** The part of every swap fee paid to the share list, in basis points (at most 3,000). */
+  shareBps: number;
+  /** The curator registry; a curator it no longer lists makes the pool close-only. */
+  registry: Address;
+  plugin: Address;
+  gate: number;
+  gateRoot: Hex;
+  gateVerifier: Address;
 };
 export type Marks = { hwm: bigint; clawBase: bigint; clawTop: bigint; unvested: bigint; vestLast: bigint; vestEnd: bigint };
 export type Book = {
@@ -121,12 +139,65 @@ export async function referencePrice(source: Address, key: PoolKey, block: bigin
   return at({ sqrtPriceX96, updatedAt }, "Q64.96 square-root price, unix seconds", "source.price(currency0,currency1)", block);
 }
 
+/** The chain's own coin is currency address(0) in v4: it has no contract, so its name is not read but fixed (NETWORK.nativeCurrency). */
+export const NATIVE: Address = "0x0000000000000000000000000000000000000000";
+export const isNative = (currency: Address): boolean => currency.toLowerCase() === NATIVE;
+
 export async function tokenOf(token: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<{ symbol: string; decimals: number }>> {
+  if (isNative(token)) return at({ symbol: NETWORK.nativeCurrency.symbol, decimals: NETWORK.nativeCurrency.decimals }, "symbol, decimals", "the network's own coin (no contract)", block);
   const [symbol, decimals] = await Promise.all([
     c.readContract({ address: token, abi: ERC20_ABI, functionName: "symbol", blockNumber: block }) as Promise<string>,
     c.readContract({ address: token, abi: ERC20_ABI, functionName: "decimals", blockNumber: block }) as Promise<number>,
   ]);
   return at({ symbol, decimals: Number(decimals) }, "symbol, decimals", "ERC20.symbol(), ERC20.decimals()", block);
+}
+
+/** What an account holds of a pool's coin: the chain's own coin by eth_getBalance, a token by its balanceOf. */
+export async function balanceOf(currency: Address, owner: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<bigint>> {
+  if (isNative(currency)) return at(await c.getBalance({ address: owner, blockNumber: block }), "wei", "eth_getBalance(account)", block);
+  const v = (await c.readContract({ address: currency, abi: ERC20_ABI, functionName: "balanceOf", args: [owner], blockNumber: block })) as bigint;
+  return at(v, "token units", "ERC20.balanceOf(account)", block);
+}
+
+/** The PoolManager's key for a position: keccak256(abi.encodePacked(owner, tickLower, tickUpper, salt)), salt 0 for the hook's range. */
+export const positionKeyOf = (owner: Address, lower: number, upper: number): Hex =>
+  keccak256(encodePacked(["address", "int24", "int24", "bytes32"], [owner, lower, upper, `0x${"00".repeat(32)}`]));
+
+/** v4 StateLibrary.getPositionLiquidity: positions sit at pools[id] + 6, keyed by the position key; liquidity is the low 128 bits. */
+export const positionSlotOf = (poolId: Hex, positionKey: Hex): Hex =>
+  keccak256(encodePacked(["bytes32", "uint256"], [positionKey, BigInt(slot0SlotOf(poolId)) + 6n]));
+
+export async function positionLiquidityOf(poolManager: Address, poolId: Hex, owner: Address, lower: number, upper: number, block: bigint, c: Reader = lensClient()): Promise<Reading<bigint>> {
+  const word = (await c.readContract({ address: poolManager, abi: POOL_MANAGER_ABI, functionName: "extsload", args: [positionSlotOf(poolId, positionKeyOf(owner, lower, upper))], blockNumber: block })) as Hex;
+  return at(BigInt(word) & ((1n << 128n) - 1n), "liquidity", "PoolManager.extsload(pools[id].positions[hook range])", block);
+}
+
+export type Split = { to: readonly Address[]; bps: readonly number[] };
+
+/** The two lists fixed at OPEN: who shares the curator's fee (splitOf) and who is paid a part of every swap fee (shareOf). */
+export async function listsOf(hook: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<Reading<{ split: Split; share: Split }>> {
+  const [split, share] = await Promise.all([
+    c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "splitOf", args: [poolId], blockNumber: block }) as Promise<Split>,
+    c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "shareOf", args: [poolId], blockNumber: block }) as Promise<Split>,
+  ]);
+  return at({ split, share }, "addresses, basis points", "Mandate.splitOf(bytes32), Mandate.shareOf(bytes32)", block);
+}
+
+/** What the hook holds for one recipient of the lists, waiting to be claimed. */
+export async function owedOf(hook: Address, poolId: Hex, recipient: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<{ amount0: bigint; amount1: bigint }>> {
+  const [amount0, amount1] = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "owedOf", args: [poolId, recipient], blockNumber: block })) as [bigint, bigint];
+  return at({ amount0, amount1 }, "token units (smallest)", "Mandate.owedOf(bytes32,address)", block);
+}
+
+/** A sent transaction's result: null while the network has not included it yet; else its status (1 done, 0 refused) and block. */
+export async function receiptOf(hash: Hex, c: Reader = lensClient()): Promise<{ status: "success" | "reverted"; block: bigint } | null> {
+  try {
+    const r = await c.getTransactionReceipt({ hash });
+    return { status: r.status, block: r.blockNumber };
+  } catch (e) {
+    if ((e as { name?: string })?.name === "TransactionReceiptNotFoundError") return null;
+    throw e;
+  }
 }
 
 export async function allowanceOf(token: Address, owner: Address, spender: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<bigint>> {

@@ -30,6 +30,19 @@ export const SAMPLE_SETTINGS: Settings = {
   feeCap: 10_000,
   gapSlope: 2,
   moveSlope: 5,
+  flow: 0,
+  receipts: 0,
+  payeeRegistry: "0x0000000000000000000000000000000000000000",
+  windowStart: 0,
+  windowEnd: 0,
+  router: "0x0000000000000000000000000000000000000000",
+  standing: 0,
+  shareBps: 0,
+  registry: "0x0000000000000000000000000000000000000000",
+  plugin: "0x0000000000000000000000000000000000000000",
+  gate: 0,
+  gateRoot: "0x0000000000000000000000000000000000000000000000000000000000000000",
+  gateVerifier: "0x0000000000000000000000000000000000000000",
 };
 
 export const SAMPLE_BOOK: Book = {
@@ -52,4 +65,5 @@ export const SAMPLE_REF: RefPrice = { sqrtPriceX96: sqrtAtTick(120), updatedAt: 
 export const SAMPLE_REF_TICK = 120;
 export const SAMPLE_SHARES = 25_000_000_000_000_000_000n;
 export const SAMPLE_SUPPLY = 1_000_000_000_000_000_000_000n;
+export const SAMPLE_LIQUIDITY = 900_000_000_000_000_000_000n;
 export const SAMPLE_EXIT = { out0: 1_031_250_000_000_000_000n, out1: 1_049_500_000_000_000_000n };
