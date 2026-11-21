@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# THE SITE BUILD (access0x1.com/hook): the static export of app/extend, served under the folder /hook of another site, checked before it
+# is copied anywhere.
+#
+#   bash script/build-site.sh                    build app/extend/out under /hook and check it
+#   bash script/build-site.sh <fleet repo>       also copy it to <fleet repo>/apps/access-com/public/hook/ (rsync --delete), then check the copy
+#   bash script/build-site.sh --check <dir>      only check an export already on disk
+#
+# The folder is read from NEXT_BASE_PATH (app/extend/next.config.ts). On 2026-11-21 a build given another variable's name wrote pages
+# whose scripts were asked for at the site's root (/_next/...), where the site has none: every page stayed on "Reading the chain" and
+# nothing on it worked. The check refuses such an export: every page must load its scripts and styles from /hook/_next/, none from the
+# root, and every file a page asks for must be in the export.
+#
+# BUILDER_CODE and MANDATE_RPC_URL are passed through when set (public values, written into the pages); the build says which it used.
+# One heavy job at a time on this Mac: it refuses to start while next build, forge, anvil or vitest is running.
+set -euo pipefail
+
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$self_dir/.." && pwd)"
+FOLDER="/hook"
+
+check() {
+  python3 - "$1" "$FOLDER" <<'EOF'
+import os, re, sys
+out, folder = sys.argv[1], sys.argv[2]
+pages = [os.path.join(d, f) for d, _, fs in os.walk(out) for f in fs if f.endswith(".html")]
+if not pages:
+    sys.exit(f"STOP: no pages in {out}")
+asked = re.compile(r'(?:src|href)="(/[^"]*)"')
+problems, loads = [], 0
+for p in sorted(pages):
+    for url in asked.findall(open(p, encoding="utf-8").read()):
+        path = url.split("?")[0].split("#")[0]
+        if path.startswith("/_next/"):
+            problems.append(f"{os.path.relpath(p, out)} asks for {path} at the site's root, not under {folder}")
+        elif path.startswith(folder + "/_next/"):
+            loads += 1
+            if not os.path.isfile(os.path.join(out, path[len(folder) + 1:])):
+                problems.append(f"{os.path.relpath(p, out)} asks for {path}, which the export does not hold")
+if loads == 0:
+    problems.append(f"no page loads anything from {folder}/_next/")
+if problems:
+    print("\n".join(problems[:20]), file=sys.stderr)
+    sys.exit(f"STOP: {len(problems)} problem(s) in {out}: this export would not work at access0x1.com{folder}/")
+print(f"site check PASS: {len(pages)} pages, {loads} script and style addresses, all under {folder}/_next/ and all in the export ({out})")
+EOF
+}
+
+if [ "${1:-}" = "--check" ]; then
+  check "${2:?usage: build-site.sh --check <dir>}"
+  exit 0
+fi
+
+if pgrep -f "next build|forge (test|build|script)|anvil|vitest" >/dev/null 2>&1; then
+  echo "STOP: a heavy job is already running (one at a time):" >&2
+  pgrep -fl "next build|forge (test|build|script)|anvil|vitest" >&2 || true
+  exit 1
+fi
+
+base="${NEXT_BASE_PATH:-$FOLDER}"
+echo "building app/extend under ${base}; builder code: ${BUILDER_CODE:-(none)}; RPC: ${MANDATE_RPC_URL:-(the public list in the record)}"
+cd "$repo/app"
+NEXT_BASE_PATH="$base" nice npx next build extend --webpack
+check "$repo/app/extend/out"
+
+if [ -n "${1:-}" ]; then
+  dest="$1/apps/access-com/public/hook"
+  [ -d "$dest" ] || { echo "STOP: $dest is not a folder (give the fleet repository's path)" >&2; exit 1; }
+  rsync -a --delete "$repo/app/extend/out/" "$dest/"
+  check "$dest"
+  echo "copied to $dest"
+fi
