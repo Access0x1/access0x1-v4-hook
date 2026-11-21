@@ -8,7 +8,7 @@ import {IMandate} from "../src/interfaces/IMandate.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {FeeBook} from "../src/libraries/FeeBook.sol";
 
-/// SETTLE UP: clawback, vest, fee, with real swaps earning the gain (02 section 4).
+/// SETTLE UP: clawback, vest, fee, with real swaps earning the gain.
 contract MandateSettleTest is Fixture {
     using PoolIdLibrary for PoolKey;
 
@@ -134,7 +134,7 @@ contract MandateSettleTest is Fixture {
         assertGt(minted, 0);
     }
 
-    /// 02 section 4: "all of it is burned at or below the bottom, none at or above the top, in proportion between".
+    /// The rule: "all of it is burned at or below the bottom, none at or above the top, in proportion between".
     function test_settle_whenPartOfTheGainGoesAway_burnsInProportion() public {
         (uint256 minted, uint256 top) = _earnAndSettle();
         source.set(NEAR, block.timestamp);

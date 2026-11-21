@@ -9,7 +9,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {StockDoor} from "../src/helpers/StockDoor.sol";
 
-/// The findings of the cold audit of 2026-11-17 (plan 02 section F2), each written from the outside as
+/// The findings of the cold audit of 2026-11-17 (FIXES.md), each written from the outside as
 /// "this must never happen", red on the code the audit read and green after its fix.
 contract MandateAuditTest is Fixture {
     address swapper = makeAddr("swapper");

@@ -10,7 +10,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
 import {StockDoor} from "../src/helpers/StockDoor.sol";
 
-/// The one-sided join (plan 02 section F3), from the outside: a holder of ONE token gets shares for it, the rest
+/// The one-sided join, from the outside: a holder of ONE token gets shares for it, the rest
 /// comes back small, nothing stays in the door, and the two guards (minShares, and the hook's own price rule) hold.
 contract StockDoorOneSidedTest is Fixture {
     StockDoor door;

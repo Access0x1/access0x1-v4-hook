@@ -1,4 +1,4 @@
-// THE PRICE PUT BACK, ON A COPY OF THE CHAIN (task 328, owner 2026-11-21: "make it so nothing fails"). On an anvil fork of Unichain Sepolia
+// THE PRICE PUT BACK, ON A COPY OF THE CHAIN (2026-11-21). On an anvil fork of Unichain Sepolia
 // the live pool is pushed off Chainlink's price, both ways, as other people's swaps left it on 11-21; then the money page's own code reads
 // it (joinBlockerNow), plans the swap (restorePlan), prices the join (planJoin), orders and builds the calls (joinSteps, joinItems), checks
 // each one (assertOurCall), tries the list against the chain (rehearseCalls, preflightStop), and the calls are sent together in ONE block,

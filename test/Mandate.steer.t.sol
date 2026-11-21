@@ -10,7 +10,7 @@ import {Store} from "../src/libraries/Store.sol";
 import {Compass} from "../src/libraries/Compass.sol";
 
 /// STEER A, the rule: from the first swap of a block the range follows Chainlink, inside the bounds,
-/// and a swap is never refused because of it (02 section 4).
+/// and a swap is never refused because of it.
 contract MandateSteerRuleTest is Fixture {
     using PoolIdLibrary for PoolKey;
 

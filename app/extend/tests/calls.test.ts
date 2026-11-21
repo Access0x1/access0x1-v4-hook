@@ -121,7 +121,7 @@ describe("the builder code is optional", () => {
   });
 });
 
-// THE ONE SWAP THE PAGE MAY SEND (task 328): to the router in the record, in this pool, exact input of the planned most, its limit
+// THE ONE SWAP THE PAGE MAY SEND: to the router in the record, in this pool, exact input of the planned most, its limit
 // Chainlink's price, settled in the coins themselves, no hook data, and the approval for it to that router only, for that coin only.
 describe("the price-restoring swap and its approval", () => {
   const ROUTER = "0x000000000000000000000000000000000000c0de" as Address;

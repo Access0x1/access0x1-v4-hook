@@ -303,7 +303,7 @@ describe("8. a join is checked again at the chain's head when it is sent (the fi
   it("the money page asks the chain again before the wallet is asked for anything, batched or alone, and sends nothing when it refuses", () => {
     const src = readOurs("screens/money.tsx");
     const primary = src.slice(src.indexOf("const primary = run("), src.indexOf("const label: Record<"));
-    // one path for every call (2026-11-21, task 328): the fresh reading, then the calls built from it, then the try against the chain,
+    // one path for every call (2026-11-21): the fresh reading, then the calls built from it, then the try against the chain,
     // and only then the wallet, batched or one call at a time
     const check = primary.indexOf("const now = await mayJoin();");
     expect(check).toBeGreaterThan(-1);

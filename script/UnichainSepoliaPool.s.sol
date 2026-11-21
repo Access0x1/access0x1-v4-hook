@@ -25,7 +25,7 @@ import {MandateStats} from "../src/helpers/MandateStats.sol";
 ///   ethUsdc()  the public test pool, ETH / USDC, every setting the hook has turned on, seeded; it names the registry and the stats
 ///              helper sent with the first ETH/USDC pool (nonces 209 and 210), which serve every pool of this hook
 /// The first deployment of 2026-11-20 (hook 0xAd28...68c8, a pool of two demo coins) was built before the hook's changes of that night;
-/// this script replaces it with a new address. What is on chain from it is named in uhi11 from-scratch/README.md, "What is what".
+/// this script replaces it with a new address. What is on chain from it is named in docs/ON-CHAIN.md.
 /// Run only through script/unichain-sepolia.sh (check, live, read). Nothing in this file holds a key or an address of the split.
 contract UnichainSepoliaPool is Script {
     IPoolManager internal constant MANAGER = IPoolManager(0x00B036B58a818B1BC34d502D3fE730Db729e62AC); // Uniswap v4, Unichain Sepolia
@@ -34,11 +34,11 @@ contract UnichainSepoliaPool is Script {
     IAggregator internal constant USDC_USD = IAggregator(0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC); // "USDC / USD", 8 decimals
     uint160 internal constant MASK = 0x28C8;
     uint256 internal constant SOURCE_WAIT = 600; // testnet: 10 minutes before an added coin counts
-    uint24 internal constant FEE = 500; // 0.05%, the hook's fee tier (decision 11-05)
+    uint24 internal constant FEE = 500; // 0.05%, the hook's fee tier (chosen 2026-11-05)
     int24 internal constant SPACING = 20; // a new key (spacing 10 is the first ETH/USDC pool's): the widths below are multiples of it
     // the opening range: 2,000 ticks, about 10% each side of Chainlink's price, so Chainlink's price stays inside the range while the pool
     // drifts on a test network with nobody trading it back (script/nudge.sh moves it back only from inside; the first pool's range of 400
-    // ticks was left behind on 2026-11-21, the-hook.md T35)
+    // ticks was left behind on 2026-11-21, docs/ON-CHAIN.md)
     int24 internal constant WIDTH = 2000;
     uint256 internal constant LOCKED_SHARES = 1000; // the first join leaves these with the pool for ever
 

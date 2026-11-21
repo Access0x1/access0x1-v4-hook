@@ -97,7 +97,7 @@ contract StockDoor is IUnlockCallback {
         if (hook.totalSupply(shareId) == 0) revert Empty();
 
         _pull(IERC20(Currency.unwrap(payIn0 ? key.currency0 : key.currency1)), amountIn);
-        // 1 swap the part the pool's mix needs in the other token (plan 02 F3, step 2)
+        // 1 swap the part the pool's mix needs in the other token
         (uint256 held0, uint256 held1) = _swapPart(key, id, payIn0, amountIn);
         // 2 count what the swap earned and the curator's fee before pricing the shares
         hook.settle(key);
@@ -190,7 +190,7 @@ contract StockDoor is IUnlockCallback {
         uint256 total1;
     }
 
-    /// @dev The part to swap so that what is left matches the pool's mix AFTER the swap (plan 02 F3, step 2). The swap
+    /// @dev The part to swap so that what is left matches the pool's mix AFTER the swap. The swap
     ///      moves the price, and a narrow range's mix moves with it, so the part is found by halving: 20 steps over
     ///      [0, amountIn], each priced with the pool's active liquidity and the LP fee in slot0 (no tick crossed, and a
     ///      fee the hook sets per swap is not seen: what that misses comes back to the caller with the rest).

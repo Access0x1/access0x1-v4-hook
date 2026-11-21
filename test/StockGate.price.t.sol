@@ -9,7 +9,7 @@ import {StockGate, IChainlinkFeed} from "../src/helpers/StockGate.sol";
 import {ChainlinkSource, IAggregator} from "../src/price/ChainlinkSource.sol";
 import {MockFeed, MockStock, CheapFeed} from "./mocks/StockMocks.sol";
 
-/// THE STOCK PRICE KIND (plan 08 part P), from the outside: the same price as ChainlinkSource whenever nothing guards it,
+/// THE STOCK PRICE KIND, from the outside: the same price as ChainlinkSource whenever nothing guards it,
 /// and NO PRICE for each guard: a paused oracle, a multiplier change near (before or after), a feed older than a change
 /// that applied, and a jump from the round before. A token read that reverts counts as clear; a starved call never
 /// answers with a price that a guard would have held back.

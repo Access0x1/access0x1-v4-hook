@@ -16,7 +16,7 @@ import {Compass} from "../src/libraries/Compass.sol";
 import {FeeBook} from "../src/libraries/FeeBook.sol";
 import {SettablePrice, RevertingPrice} from "./mocks/PriceSources.sol";
 
-/// OPEN: its NEEDS refuse, its DOES happen, its NEVER holds (02 section 4).
+/// OPEN: its NEEDS refuse, its DOES happen, its NEVER holds.
 contract MandateOpenTest is Fixture {
     using PoolIdLibrary for PoolKey;
 
@@ -141,7 +141,7 @@ contract MandateOpenTest is Fixture {
         _refuse(_settings(), 1201, IMandate.OutOfBounds.selector);
     }
 
-    /// 08 part B: a pool may not name a price source of its own (a fake price would pay its curator).
+    /// A pool may not name a price source of its own (a fake price would pay its curator).
     function test_open_aSourceOffTheApprovedList_reverts() public {
         SettablePrice fake = new SettablePrice();
         fake.set(PRICE_ONE, NOW);
@@ -188,7 +188,7 @@ contract MandateOpenTest is Fixture {
 
     // ---- NEVER ----
 
-    /// 09 pattern 2: a pool can exist on this hook only if OPEN created it.
+    /// A pool can exist on this hook only if OPEN created it.
     function test_initialize_straightOnThePoolManager_reverts() public {
         vm.expectRevert(
             abi.encodeWithSelector(

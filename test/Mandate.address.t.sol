@@ -67,7 +67,7 @@ contract MandateAddressTest is Test {
         );
     }
 
-    /// The exit guarantee is in the address: no callback can ever run around a removal of liquidity.
+    /// The exit rule is in the address: no callback can ever run around a removal of liquidity.
     function test_noRemoveLiquidityBitAndNoAfterAddBit() public pure {
         assertEq(MASK & Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG, 0);
         assertEq(MASK & Hooks.AFTER_REMOVE_LIQUIDITY_FLAG, 0);
@@ -78,7 +78,7 @@ contract MandateAddressTest is Test {
     /// A wrong mask fails: every one of the 14 bits is flipped once and the constructor must refuse.
     /// Each bit is mined and deployed in calls of their own (`this.place`, `this.build`): mining 14 salts in one frame runs the
     /// test out of memory (and, metered, out of gas), and a `new` straight after `vm.expectRevert` must be an external call to be checked every time
-    /// (forge 1.8.3 with dynamic test linking checked only the first of the 14; toolkit knowledge/foundry/foundry.md).
+    /// (forge 1.8.3 with dynamic test linking checked only the first of the 14).
     function test_aWrongMask_isRefusedForEachOfThe14Bits() public {
         vm.pauseGasMetering(); // 14 salt minings are set-up, not what is measured: metered, they pass the test's gas limit
         uint256 refused;

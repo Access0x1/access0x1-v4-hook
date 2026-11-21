@@ -1,7 +1,7 @@
 // EASY SIGN (owner, 2026-11-21): the approval and the join go to the wallet together, as ONE all-or-nothing batch (EIP-5792
 // wallet_sendCalls, atomicRequired), so a person confirms once; if the join fails, the approval is not kept either. Only when the wallet
 // says it can (wallet_getCapabilities: atomic "ready" or "supported" on this chain); otherwise, and whenever the person chooses, one at a
-// time as before. The owner's MetaMask said {"0x515":{"atomic":{"status":"ready"}}} for 0x19E5 the same day. Every call in a batch passes
+// time as before. The owner's MetaMask said {"0x515":{"atomic":{"status":"ready"}}} for the owner's wallet the same day. Every call in a batch passes
 // the same check a single call does, before the wallet is asked anything.
 
 import { describe, expect, it } from "vitest";

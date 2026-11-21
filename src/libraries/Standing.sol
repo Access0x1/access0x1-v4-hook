@@ -17,7 +17,7 @@ library Standing {
 
     /// @notice Withdraw when Chainlink's price is at or below the trigger (a stop-loss).
     uint8 internal constant EXIT_BELOW = 1;
-    /// @notice Withdraw when Chainlink's price is at or above the trigger (a take-profit).
+    /// @notice Withdraw when Chainlink's price is at or above the trigger (an exit on a rise).
     uint8 internal constant EXIT_ABOVE = 2;
     /// @notice The most a keeper can be paid: 20 basis points (0.2%) of each token the order withdraws.
     uint16 internal constant MAX_TIP_BPS = 20;

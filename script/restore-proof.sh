@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# THE PRICE PUT BACK, PROVEN ON A FORK (task 328). Starts anvil on a fork of Unichain Sepolia at its head, runs
+# THE PRICE PUT BACK, PROVEN ON A FORK. Starts anvil on a fork of Unichain Sepolia at its head, runs
 # app/extend/tests/restore.fork.test.ts against it (the live pool pushed off Chainlink's price both ways, then the money page's own
 # swap, approvals and join sent together in one block), and stops the fork. It sends nothing to any real chain and signs nothing:
 # the accounts are anvil's impersonated test addresses, funded on the fork only.

@@ -1,5 +1,5 @@
 // ON A PHONE NOTHING RUNS OFF THE PAGE: our screens draw their lists and tables with the template's own narrow-screen classes.
-// Measured on access0x1.com/hook at 360 px wide, 2026-11-19 (toolkit tools/duo-check.mjs): /curators ran 41 px past the right edge (a bare
+// Measured on access0x1.com/hook at 360 px wide, 2026-11-19 (a 360 px browser check): /curators ran 41 px past the right edge (a bare
 // <dl> whose value had no place to break) and /pool 3 px (the fee table, outside a scroll box). The template's `facts` list turns into one
 // column on a narrow screen and breaks a long value inside it; its `table-scroll` box lets a wide table scroll inside the panel. So:
 //   - every <dl> in extend/ carries className "facts";

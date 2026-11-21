@@ -1,4 +1,4 @@
-// THE TEMPLATE IS UNCHANGED (A2 in from-scratch/13 part D): every file of app/ outside extend/ and deployment.json hashes, with the
+// THE TEMPLATE IS UNCHANGED (check A2 of extend/PROVE.md): every file of app/ outside extend/ and deployment.json hashes, with the
 // template's own lib/tree-hash.mjs, to the tree hash of the GitHat `immutable` template at fleet commit 96766d1464b4366bd101a09a1391104357daf113.
 // If this fails, a template file was edited or a stray file was added next to them (Next.js 16.4 writes an AGENTS.md here when it runs:
 // move it out, never commit it).

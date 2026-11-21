@@ -401,7 +401,7 @@ contract MandateWaitsTest is Fixture {
         assertEq(filled, 25e13, "the moved waits were not filled once their limit was met");
     }
 
-    // ---- The PoolManager's protocol fee (06 row 20, decided 2026-11-21) ----
+    // ---- The PoolManager's protocol fee (decided 2026-11-21, FIXES.md) ----
 
     /// The PoolManager's fee controller sets a pool's protocol fee: 12 bits per direction, in pips (selling token0 in
     /// the low 12 bits, selling token1 in the high 12), at most 1,000 (0.1%) each. The test deployed the PoolManager,

@@ -21,12 +21,17 @@ byte for byte, and is covered by its tree hash (check A2).
 | S1 | The EIP-712 range mirrors `src/libraries/Intents.sol`: both type strings are read from the source; the page's digest equals the contract's computation at 201 messages (proven to fail on a planted `int32`) | `extend/tests/sign.test.ts` | `npx vitest run extend/tests/sign.test.ts` |
 | R1 | The hook's low 14 address bits, `getHookPermissions()` and the design's 0x28C8 agree; the declared flags are parsed from `src/Mandate.sol`; each of the 14 bits flipped is caught | `extend/tests/record.test.ts` | `npx vitest run extend/tests/record.test.ts` |
 | T1 | `extend/theme.css` is custom properties only, no colour value, every `var()` defined by the template | `extend/tests/theme.test.ts` | `npx vitest run extend/tests/theme.test.ts` |
-| N1 | On a 360 px phone no screen runs off the page: every `<dl>` is the template's `facts` list and every `<table>` sits in a `table-scroll` box (measured 2026-11-19: /curators was 41 px over, /pool 3 px); the not-deployed notice is whole sentences with no chip inside; undoing any of the three turns the test red | `extend/tests/narrow-screen.test.ts` | `npx vitest run extend/tests/narrow-screen.test.ts`, then the toolkit's `tools/duo-check.mjs` on the six live pages |
+| N1 | On a 360 px phone no screen runs off the page: every `<dl>` is the template's `facts` list and every `<table>` sits in a `table-scroll` box (measured 2026-11-19: /curators was 41 px over, /pool 3 px); the not-deployed notice is whole sentences with no chip inside; undoing any of the three turns the test red | `extend/tests/narrow-screen.test.ts` | `npx vitest run extend/tests/narrow-screen.test.ts`, then a 360 px browser check of the six live pages |
 | ALL | Types, and every test of the template and of ours | | `npx tsc --noEmit` then `npx vitest run` |
 
-## Not proven here
+## Not proven here, and what was proven by hand
 
-- No page was opened in a browser and no wallet was driven: the render tests read the markup the server renders, before any effect runs.
-- Nothing is deployed, so no number on any page was read from a chain, and the fork checks of from-scratch/13 (A3, A4: real numbers from our record, an exit on a fork with no server running) are not done.
-- The fee and the tick math are compared with transcriptions and with TickMath's constants, not with golden vectors written by a Foundry test or with a fork call at random points (part B asks for both).
-- The hook has no lens contract and no view that returns a swap's fee; the pages compute it and say so.
+- The render tests read the markup the server renders, before any effect runs; no browser runs in the test suite. By hand, on Unichain
+  Sepolia, the live pages at access0x1.com/hook were driven with a real wallet: a join (`d969b98`), a join in one confirmation (`dc630e3`)
+  and an exit that paid exactly the minimums it read (`3dd4a23`).
+- The cost of a join is pinned to the live pool's first join, taken from its receipt (`extend/tests/quote.test.ts`); the swap that puts
+  Chainlink's price back before a join runs on a fork of Unichain Sepolia (`extend/tests/restore.fork.test.ts`, started by
+  `script/restore-proof.sh`; skipped without `MANDATE_FORK_RPC`). An exit on a fork with no server running is not done.
+- The fee and the tick math are compared with transcriptions and with TickMath's constants, not with golden vectors written by a Foundry
+  test or with a fork call at random points.
+- The hook has no view that returns a swap's fee; the pages compute it and say so.

@@ -24,7 +24,7 @@ contract FeeBookTest is Test {
         assertEq(m.unvested, 0);
     }
 
-    /// 02 section 6: 2,000 shares, cap 20%, ratio 1.00 -> 1.05 mints about 19.05 shares.
+    /// Worked example: 2,000 shares, cap 20%, ratio 1.00 -> 1.05 mints about 19.05 shares.
     function test_fee_theStoryOf02Section6() public pure {
         (FeeBook.Marks memory m, uint256 minted) = _afterOneFee();
         assertEq(minted, 19047619047619047619); // floor(2000e18 * 0.2 * 0.05 / 1.05)
@@ -59,7 +59,7 @@ contract FeeBookTest is Test {
         assertEq(m.vestEnd, 0);
     }
 
-    /// 02 section 6: the ratio falls from 1.05 to 1.02 and 60% of the unreleased fee is burned.
+    /// Worked example: the ratio falls from 1.05 to 1.02 and 60% of the unreleased fee is burned.
     function test_clawback_theStoryOf02Section6() public pure {
         (FeeBook.Marks memory m, uint256 minted) = _afterOneFee();
         (uint256 burned, uint256 released,) = FeeBook.settle(m, 1.02e18, SUPPLY + minted, CAP, T0, VEST);

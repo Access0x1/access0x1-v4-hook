@@ -5,7 +5,7 @@
 //   digest   keccak256("\x19\x01" || domainSeparator || hashStruct(message))
 //
 // The nonce is the pool's book.nonce at the time of signing; a signed range is used once. `sender` is who may send it: the zero address
-// lets anyone send it, any other address only that one (plan 02 F2 A6: nobody can lift a signed range out of the mempool and send it first). extend/tests/sign.test.ts reads both type strings
+// lets anyone send it, any other address only that one (audit A6: nobody can lift a signed range out of the mempool and send it first). extend/tests/sign.test.ts reads both type strings
 // from Intents.sol and checks that these types give the same type hashes and the same digest.
 
 import { hashTypedData, type Address, type Hex } from "viem";

@@ -254,7 +254,7 @@ mutate wait-anyone-takes-back src/libraries/Waits.sol \
   "if (w.owner != c.owner || PoolId.unwrap(w.pool) != PoolId.unwrap(id)) revert IMandate.NoOrder();" "" "test/Mandate.waits.t.sol"
 mutate wait-matched-without-a-price src/libraries/Waits.sol \
   "if (sqrtRefX96 == 0) return (0, 0);" "if (sqrtRefX96 == 0) sqrtRefX96 = 2 ** 96;" "test/Mandate.waits.t.sol"
-# 06 row 20 (2026-11-21): no match around the PoolManager's protocol fee
+# 2026-11-21 (FIXES.md): no match around the PoolManager's protocol fee
 mutate wait-matched-around-the-protocol-fee src/libraries/Waits.sol \
   "if (directionFee != 0) return (0, 0);" "" "test/Mandate.waits.t.sol"
 mutate wait-reads-the-other-directions-protocol-fee src/libraries/Waits.sol \
@@ -572,7 +572,7 @@ mutate audit-a6-sender-not-signed src/libraries/Curation.sol \
 mutate audit-a7-tokens-leave-before-the-book src/libraries/Money.sol \
   $'        (out0, out1) = _pay(manager, c, id, book, supply);\n' $'        (out0, out1) = _pay(manager, c, id, book, supply);\n        if (!c.held && out0 != 0) manager.take(c.key.currency0, c.to, out0);\n        if (!c.held && out1 != 0) manager.take(c.key.currency1, c.to, out1);\n        c.held = true;\n' "test/Mandate.native.t.sol"
 
-# ---- plan 02 F3: the one-sided join (StockDoor.joinOne) ----
+# ---- the one-sided join (StockDoor.joinOne) ----
 mutate onesided-no-settle-before-pricing src/helpers/StockDoor.sol \
   $'        hook.settle(key);\n' $'' "test/StockDoor.one.t.sol"
 mutate onesided-split-ignores-its-own-move src/helpers/StockDoor.sol \
@@ -606,7 +606,7 @@ mutate swap-runs-inside-an-action src/Mandate.sol \
 mutate pack-wait-owner-and-side-swapped src/libraries/Waits.sol \
   "Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry)" "Store.Wait(c.owner, !c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry)" "test/Mandate.waits.t.sol"
 
-# ---- StockGate 11-20 (Robinhood Chain, task 233): the stock price kind and ENTER ----
+# ---- StockGate 11-20 (Robinhood Chain): the stock price kind and ENTER ----
 G=src/helpers/StockGate.sol
 GP="test/StockGate.price.t.sol"
 GE="test/StockGate.enter.t.sol"
@@ -816,7 +816,7 @@ mutate shelf-after-the-deadline $SH $'        if (block.timestamp > deadline) re
 mutate shelf-take-all-pays-the-caller $SH \
   $'hook.takeFor(key, ticks[i], zeroForOne, epochs[i], owner);' $'hook.takeFor(key, ticks[i], zeroForOne, epochs[i], msg.sender);' "$ST"
 
-# ---- AgentFloat 11-20 (task 317): an agent's money, kept by its owner, moved only inside the owner's limits ----
+# ---- AgentFloat 11-20: an agent's money, kept by its owner, moved only inside the owner's limits ----
 AF=src/helpers/AgentFloat.sol
 AT="test/AgentFloat.t.sol"
 mutate float-pays-any-payee $AF \
@@ -902,7 +902,7 @@ mutate float-open-takes-a-zero-burst-window $AF $' || t.burstWindow == 0 || t.bu
 mutate float-open-takes-a-burst-longer-than-the-period $AF $' || t.burstWindow == 0 || t.burstWindow > t.period' $' || t.burstWindow == 0' "$AT"
 mutate float-open-takes-a-burst-over-the-spend-cap $AF $'                || t.burstCap == 0 || t.burstCap > t.spendCap' $'                || t.burstCap == 0' "$AT"
 
-# ---- Quote equals execution (task 330, 2026-11-21): a router quotes with V4Quoter, then swaps ----------------------
+# ---- Quote equals execution (2026-11-21): a router quotes with V4Quoter, then swaps ----------------------
 # A hook that can tell the quoter from a router gives one a different deal. V4Quoter's code is 6,952 bytes and the
 # test router's 7,922 (forge inspect <name> deployedBytecode), so a length test of 7,500 is such a hook.
 SW=src/libraries/Swapping.sol

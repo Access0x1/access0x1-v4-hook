@@ -202,7 +202,7 @@ contract Handler is Test {
     }
 }
 
-/// The accounting promises as stateful invariants (09 pattern 3; 02 section 9), over random sequences.
+/// The accounting promises as stateful invariants, over random sequences.
 contract MandateInvariantTest is Fixture {
     Handler handler;
     uint256 shareId;
@@ -234,7 +234,7 @@ contract MandateInvariantTest is Fixture {
         assertEq(hook.balanceOf(address(hook), shareId), hook.bookOf(id).marks.unvested);
     }
 
-    /// 09 pattern 3c and D9: the books never claim more than the hook really has at the PoolManager.
+    /// The books never claim more than the hook really has at the PoolManager.
     function invariant_theIdleBookIsCoveredByTheHooksClaims() public view {
         Store.Book memory b = hook.bookOf(id);
         assertGe(manager.balanceOf(address(hook), key.currency0.toId()), b.idle0);

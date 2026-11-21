@@ -10,7 +10,7 @@ import {IMandate} from "../src/interfaces/IMandate.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {FeeBook} from "../src/libraries/FeeBook.sol";
 
-/// JOIN: its NEEDS refuse, its DOES happen, its NEVER holds (02 section 4).
+/// JOIN: its NEEDS refuse, its DOES happen, its NEVER holds.
 contract MandateJoinTest is Fixture {
     using PoolIdLibrary for PoolKey;
 

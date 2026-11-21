@@ -106,7 +106,7 @@ contract RobinhoodChainForkTest is Test {
             }
         }
 
-        // The circle (plan 02 section 13): the hook is built naming its sources list, which is StockGate; StockGate is
+        // The circle: the hook is built naming its sources list, which is StockGate; StockGate is
         // built naming the door, which is built naming the hook. The deployer's next CREATE addresses break it: the hook
         // (CREATE2) takes nonce n, the door n + 1 and StockGate n + 2, so StockGate's address is known before the hook.
         uint256 n = vm.getNonce(address(this));
@@ -707,7 +707,7 @@ contract RobinhoodChainForkTest is Test {
         assertLt(topValue, poolValue, "a one-token join larger than the whole pool passed");
     }
 
-    /// The agent float on the real chain (task 317): an agent pays an API in USDG, buys TSLA for its owner at Chainlink's
+    /// The agent float on the real chain: an agent pays an API in USDG, buys TSLA for its owner at Chainlink's
     /// price, puts dollars in the Mandate USDG/NVDA pool for the owner and takes them out again. Every coin and share
     /// lands in the owner's wallet; the float contract and the agent hold nothing after any step.
     function test_fork_anAgentFloat_paysBuysTSLA_joinsAndLeavesTheNVDAPool_holdingNothing() public {

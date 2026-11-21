@@ -63,7 +63,7 @@ contract FeeToken is MockERC20("Fee", "FEE", 18) {
     }
 }
 
-/// ENTER, from the outside (task 233): a person pays with a stock, a dollar or native ETH and gets shares of a Mandate
+/// ENTER, from the outside: a person pays with a stock, a dollar or native ETH and gets shares of a Mandate
 /// stock pool in one call. Must never happen: StockGate or the door keeps a token, the shares go to anyone but the
 /// person, a route outside the table is taken, an entry passes on a stale or guarded price or below the Chainlink
 /// minimum, an exit depends on StockGate.

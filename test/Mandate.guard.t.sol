@@ -83,7 +83,7 @@ contract SwappingToken is MockERC20("Swapping", "SW", 18) {
     }
 }
 
-/// One action of the hook at a time (09 pattern 7 and D5): a token that calls back in the middle of a JOIN
+/// One action of the hook at a time: a token that calls back in the middle of a JOIN
 /// can neither move shares, nor read a half-written value, nor start another action.
 contract MandateGuardTest is Fixture {
     function test_aTokenThatCallsBackDuringAJoin_isLockedOutOfTransfersValueViewsAndVerbs() public {

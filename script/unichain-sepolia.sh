@@ -3,7 +3,7 @@
 #
 # This deploys the hook as it is on main, at a new address. The first deployment (hook 0xAd28...68c8 and a pool of two demo coins,
 # sent 2026-11-20 at the deployer's nonces 183-200) was built before the hook's changes of that night; it stays on chain, immutable,
-# and is named in uhi11 from-scratch/README.md, "What is what". Nothing here talks to it.
+# and is named in docs/ON-CHAIN.md. Nothing here talks to it.
 #
 #   bash script/unichain-sepolia.sh check       sends nothing: committed tree, chain, nonce, balances, the analysis gate, both stages on a
 #                                               local fork of the live chain (every address checked), the live node's gas for stage 1
@@ -34,7 +34,7 @@ DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
 NONCE_KIT=201      # stage 1 used 201..208 on 11-21 (183..200 went to the first deployment, 11-20); its check now refuses at the nonce
 NONCE_KIT_END=209
 NONCE_POOL=214     # stage 2 uses 214..216: the pool with the wide range. 209..213 opened the first ETH/USDC pool, whose range of 400 ticks
-NONCE_END=217      # Chainlink's price left on 11-21 (the-hook.md T35); it stays on chain, named in uhi11 from-scratch/README.md
+NONCE_END=217      # Chainlink's price left on 11-21; it stays on chain, named in docs/ON-CHAIN.md
 SPLIT_FILE="${SPLIT_FILE:-$HOME/.config/estate/mandate-split-1301.json}"
 USDC=0x31d0220469e10c4E71834a79b1f276d740d3768F
 SCRIPT=script/UnichainSepoliaPool.s.sol:UnichainSepoliaPool
@@ -174,7 +174,7 @@ PY2
 }
 
 # the public test pool's addresses into deployments/1301.mandate.json (never the split's addresses: those are on chain only); it
-# replaces the first ETH/USDC pool's entry, which stays in git history and in uhi11 from-scratch/README.md, "What is what"
+# replaces the first ETH/USDC pool's entry, which stays in git history and in docs/ON-CHAIN.md
 write_live() {
   python3 - "$LIVE_RECORD" "$STATE" <<'PY2'
 import json, sys

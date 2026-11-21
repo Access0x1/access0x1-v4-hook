@@ -10,7 +10,7 @@ import {FeeBook} from "../src/libraries/FeeBook.sol";
 import {Curation} from "../src/libraries/Curation.sol";
 import {FlakyPrice} from "./mocks/PriceSources.sol";
 
-/// The exit (LEAVE): it pays the slice in kind, and nothing can block it (02 section 4).
+/// The exit (LEAVE): it pays the slice in kind, and nothing can block it.
 contract MandateExitTest is Fixture {
     using PoolIdLibrary for PoolKey;
 
@@ -220,14 +220,14 @@ contract MandateExitTest is Fixture {
 
     // ---- NEVER: leak ----
 
-    /// 09 pattern 3b: a round trip in one transaction cannot create value from accounting alone.
+    /// A round trip in one transaction cannot create value from accounting alone.
     function testFuzz_joinThenExit_neverProfits(uint256 shares, uint256 swapIn, bool direction) public {
         shares = bound(shares, 1, 1e27);
         swapIn = bound(swapIn, 0, 2e16);
         if (swapIn != 0) _swap(swapper, direction, swapIn);
         (, int24 spot) = _poolPrice();
         if (spot > 120 || spot < -120) {
-            // pushed beyond offsetMax from Chainlink's tick 0: JOIN is refused (plan 02 F2 A3), so no round trip exists
+            // pushed beyond offsetMax from Chainlink's tick 0: JOIN is refused (audit A3), so no round trip exists
             vm.prank(bob);
             vm.expectRevert(IMandate.PoolPriceOff.selector);
             hook.join(key, shares, type(uint256).max, type(uint256).max, bob, block.timestamp);
@@ -289,7 +289,7 @@ contract MandateExitTest is Fixture {
         assertLe(small1, big1);
     }
 
-    /// 09 part H, D7: a deposit, a swap and a withdrawal in one block are allowed (exits are never blocked)
+    /// A deposit, a swap and a withdrawal in one block are allowed (exits are never blocked)
     /// and earn exactly the pro-rata slice: no more than a provider who was there all along gets per share.
     function test_sameBlock_joinSwapExit_earnsNoMoreThanItsProRataSlice() public {
         address jit = makeAddr("jit");

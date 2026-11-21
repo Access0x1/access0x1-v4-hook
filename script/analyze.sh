@@ -10,6 +10,7 @@ nice forge build --skip test --skip script > /dev/null
 python3 script/sizes.py .forge/out > /dev/null || { python3 script/sizes.py .forge/out; echo "STOP: a contract is over 24,576 bytes" >&2; exit 1; }
 # the app's ABI copy and the agent file are the build's, not a hand copy (a stale copy decodes wrong silently)
 python3 script/agent-file.py --check || { echo "STOP: the app's ABI or agent file is stale: python3 script/agent-file.py" >&2; exit 1; }
+python3 script/on-chain-check.py --self-test > /dev/null && python3 script/on-chain-check.py > /dev/null || { python3 script/on-chain-check.py; echo "STOP: docs/ON-CHAIN.md does not name the chain record" >&2; exit 1; }
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 nice forge lint src --json > "$out/forge.json" 2> "$out/forge.err" || { cat "$out/forge.err" >&2; exit 1; }
 # slither exits non-zero whenever it finds anything; its JSON is checked below instead

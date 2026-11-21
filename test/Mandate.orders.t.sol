@@ -53,7 +53,7 @@ contract MandateOrdersTest is Fixture {
         vm.prank(bob);
         vm.expectRevert(IMandate.NoOrder.selector); // once
         hook.take(key, 120, true, 0);
-        // no claim left behind but the fee counter's rounding (plan 02 F2 A2): at most 1 wei per payout, in the pool's favour
+        // no claim left behind but the fee counter's rounding (audit A2): at most 1 wei per payout, in the pool's favour
         uint256 left1 = manager.balanceOf(address(hook), key.currency1.toId());
         assertGe(left1, hook.bookOf(id).idle1);
         assertLe(left1, hook.bookOf(id).idle1 + 1);
