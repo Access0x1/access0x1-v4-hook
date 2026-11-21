@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { getAddress, isAddress, zeroAddress, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
-import { NotDeployed, PageFrame } from "../components/frame";
+import { NotDeployed, PageFrame, WalletLine } from "../components/frame";
 import { at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { inside } from "../math";
@@ -97,10 +97,13 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
 
       <div className="panel stack">
         <h2>Sign</h2>
-        <p>{account ? <>Connected: <code>{account}</code>{isCurator ? " (the pool's curator)" : " (not the pool's curator: the hook accepts only the curator's signature)"}</> : "No wallet connected."}</p>
-        <button type="button" onClick={connect} disabled={!live}>
-          Connect wallet
-        </button>
+        <WalletLine
+          account={account}
+          chainName={rec.chainName}
+          live={live}
+          connect={connect}
+          note={isCurator ? " (the pool's curator)" : " (not the pool's curator: the hook accepts only the curator's signature)"}
+        />
         <button type="button" data-primary="true" onClick={sign} disabled={!live || !account || !message || !fits}>
           Sign in my wallet
         </button>

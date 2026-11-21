@@ -109,6 +109,12 @@ export async function supplyOf(hook: Address, poolId: Hex, block: bigint, c: Rea
   return at(v, "shares", "Mandate.totalSupply(uint256)", block);
 }
 
+/** A holder's shares and the pool's total, read at ONE block: a part of the pool is only true of two numbers read together. */
+export async function holdingOf(hook: Address, holder: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<{ shares: Reading<bigint>; supply: Reading<bigint> }> {
+  const [shares, supply] = await Promise.all([sharesOf(hook, holder, poolId, block, c), supplyOf(hook, poolId, block, c)]);
+  return { shares, supply };
+}
+
 export async function permissionsOf(hook: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<Permissions>> {
   const v = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "getHookPermissions", blockNumber: block })) as Permissions;
   return at(v, "14 callback flags", "Mandate.getHookPermissions()", block);
@@ -220,5 +226,5 @@ export async function previewExit(
 ): Promise<Reading<{ out0: bigint; out1: bigint }>> {
   const r = await c.simulateContract({ address: hook, abi: MANDATE_ABI, functionName: "exit", args: [key, shares, 0n, 0n, holder, deadline], account: holder, blockNumber: block });
   const [out0, out1] = r.result as [bigint, bigint];
-  return at({ out0, out1 }, "token units (smallest)", "Mandate.exit(...) as eth_call from the holder", block);
+  return at({ out0, out1 }, "both coins (shown in whole coins)", "Mandate.exit(...) as eth_call from the holder", block);
 }

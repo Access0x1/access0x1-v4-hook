@@ -48,7 +48,8 @@ describe("who may send or sign", () => {
 
 describe("the exit has no gate and reads no price", () => {
   // The reads the exit page may use: none of them asks a price source or the pool's settings (where the price source is named).
-  const PRICE_FREE = new Set(["head", "sharesOf", "supplyOf", "previewExit", "Reading"]);
+  // tokenOf reads a coin's symbol and decimals; receiptOf reads how a sent exit ended; holdingOf is sharesOf and supplyOf at one block.
+  const PRICE_FREE = new Set(["head", "sharesOf", "supplyOf", "holdingOf", "tokenOf", "receiptOf", "previewExit", "Reading"]);
   const PRICE_OR_GATE = /referencePrice|settingsOf|SOURCE_ABI|[.\s]price\s*\(|isApproved|\bgate\w*\s*\(|\bverify\w*\s*\(|allowlist|isHuman|worldId/i;
   const lensImports = (src: string): string[] =>
     [...src.matchAll(/import\s*{([^}]*)}\s*from\s*"\.\.\/lens"/g)].flatMap((m) => (m[1] as string).split(",").map((s) => s.replace(/\btype\b/, "").trim()).filter(Boolean));
@@ -69,7 +70,7 @@ describe("the exit has no gate and reads no price", () => {
 
   it("and the reads it uses, in lens.ts, touch no price either", () => {
     const lens = text("lens.ts");
-    for (const name of ["head", "sharesOf", "supplyOf", "previewExit"]) {
+    for (const name of ["head", "sharesOf", "supplyOf", "holdingOf", "tokenOf", "receiptOf", "previewExit"]) {
       const start = lens.indexOf(`export async function ${name}(`);
       expect(start, name).toBeGreaterThan(-1);
       const end = lens.indexOf("\nexport ", start + 1);

@@ -9,7 +9,7 @@ import { useState } from "react";
 import { getAddress, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { buildSteer, builderCode, type Built } from "../calls";
-import { BuilderCodeNote, NotDeployed, PageFrame, Source } from "../components/frame";
+import { BuilderCodeNote, NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
 import { mandate, type MandateRecord } from "../deployment";
 import { pipsToPercent } from "../fee";
 import { bounds, inside } from "../math";
@@ -153,10 +153,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
               The curator signs a range on the <a href={at("/sign/")}>Sign page</a>, for anyone to send or for one named sender; the hook checks the sender, the signature, the nonce, the deadline, one move per block,
               a live price and the bounds, and uses it once.
             </p>
-            <p>{account ? <>Connected: <code>{account}</code></> : "No wallet connected."}</p>
-            <button type="button" onClick={connect} disabled={!live}>
-              Connect wallet
-            </button>
+            <WalletLine account={account} chainName={rec.chainName} live={live} connect={connect} />
             {field("lower", "Lower tick")}
             {field("upper", "Upper tick")}
             {field("deadline", "Deadline (unix seconds)")}

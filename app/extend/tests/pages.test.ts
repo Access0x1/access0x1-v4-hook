@@ -23,7 +23,7 @@ describe("the money page", () => {
   it("renders the sample, labelled, with its one primary action disabled", () => {
     const html = draw(MoneyPage, { rec: NOT_DEPLOYED });
     common(html);
-    expect(html).toContain("A JOIN needs a live price.");
+    expect(html).toContain("Putting money in needs a live price from Chainlink.");
     expect(html).toContain("2.5%"); // 25e18 of 1,000e18 shares
   });
 

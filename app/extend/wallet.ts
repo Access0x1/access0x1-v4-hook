@@ -9,9 +9,13 @@ import { NETWORK, type MandateRecord } from "./deployment";
 
 export { injected, type Eip1193 };
 
+/** A phone's browser holds no wallet: a wallet app opens pages in its own browser, and that one does. */
+export const NO_WALLET =
+  "No wallet in this browser. On a computer, add a wallet that works in the browser; on a phone, open this page in your wallet app's own browser. Then try again.";
+
 export function walletOrError(): Eip1193 {
   const found = injected();
-  if (!found) throw new Error("No wallet in this browser. Add one (any wallet that works in the browser) and try again.");
+  if (!found) throw new Error(NO_WALLET);
   return found;
 }
 

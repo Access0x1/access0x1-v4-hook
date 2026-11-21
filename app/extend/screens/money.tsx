@@ -4,7 +4,9 @@
 // you get. The other coin's amount and the shares are worked out from the pool's own readings the way the hook prices a join (shares.ts
 // quoteJoin, checked against a live join's receipt in extend/tests/quote.test.ts). ETH goes with the JOIN itself and the hook sends back, in
 // the same transaction, what the shares did not cost; a token needs one approval first, for exactly the maximum shown, to the hook and
-// nothing else. One primary action: the next step that is needed, worked out from the wallet's balances and approvals as read.
+// nothing else. One primary action: the next step that is needed, worked out from the wallet's balances and approvals as read, and while a
+// request is open it says what it waits for and cannot be pressed again. After a join the page reads everything again at one block and says
+// what changed (extend/tests/after-wallet-test.test.ts holds what the live wallet test of 2026-11-21 found).
 
 import { useEffect, useState } from "react";
 import type { Address, Hex } from "viem";
@@ -13,14 +15,14 @@ import { SampleTag } from "../../components/kit/sample-tag";
 import { ShareBar } from "../../components/kit/share";
 import { buildApprove, buildJoin, builderCode, paysInEth, type Built } from "../calls";
 import { coinWords } from "../coins";
-import { BuilderCodeNote, EXIT_HREF, NotDeployed, PageFrame, Source } from "../components/frame";
+import { BuilderCodeNote, EXIT_HREF, NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
 import { PUBLIC_URL } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
-import { allowanceOf, balanceOf, head, receiptOf, sharesOf, type Reading } from "../lens";
+import { allowanceOf, balanceOf, head, holdingOf, receiptOf, type Reading } from "../lens";
 import { joinInputs, priceAge, type PoolView } from "../pool-view";
 import { SAMPLE_SHARES } from "../sample";
 import { formatAbout, formatUnitsExact, parseUnitsExact, partOfPool, quoteJoin, type JoinQuote } from "../shares";
-import { useAccount, useRunner } from "../use-account";
+import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { usePool } from "../use-pool";
 import { sendOurCall, walletOrError } from "../wallet";
 
@@ -59,6 +61,22 @@ export function nextStep(w: { bal0: bigint; bal1: bigint; allow0: bigint | null;
   return "join";
 }
 
+/** A holder's shares and the pool's total, read at one block (lens holdingOf). */
+export type Holding = { shares: Reading<bigint>; supply: Reading<bigint> };
+
+/** Your part of the pool, from two readings of ONE block. The pool view's total is read when the page opens: after a join it is the total
+ *  before your shares, and the live test showed 41.8746% for a true 29.5152%. */
+export function partHeld(h: Holding): string {
+  if (h.shares.block !== h.supply.block) throw new Error("Your shares and the pool's total were read at different blocks.");
+  return partOfPool(h.shares.value, h.supply.value).text;
+}
+
+/** What an approval left after a join: the approval was for the most that could be taken, the join took what the shares cost. */
+export function leftoverText(left: bigint, decimals: number, symbol: string): string | null {
+  if (left <= 0n) return null;
+  return `${formatUnitsExact(left, decimals)} ${symbol} of your approval was not needed and stays approved to the hook until a join uses it. To remove it, set it back to 0 in your wallet.`;
+}
+
 const plain = (w: WalletState | null) => (w ? { bal0: w.bal0.value, bal1: w.bal1.value, allow0: w.allow0?.value ?? null, allow1: w.allow1?.value ?? null } : null);
 
 function CoinNote({ currency, symbol }: { currency: Address; symbol: string }) {
@@ -80,10 +98,11 @@ function CoinNote({ currency, symbol }: { currency: Address; symbol: string }) {
 
 export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index, setIndex] = useState(0);
-  const { view, status, problem: readProblem } = usePool(rec, index);
+  const { view, status, problem: readProblem, refresh } = usePool(rec, index);
   const { account, connect, problem: connectProblem } = useAccount(rec);
-  const { problem, run } = useRunner();
-  const [mine, setMine] = useState<Reading<bigint> | null>(null);
+  const { problem, busy, run } = useRunner();
+  const [held, setHeld] = useState<Holding | null>(null);
+  const [phase, setPhase] = useState<Phase>(null);
   const [side, setSide] = useState<0 | 1>(0);
   const [amount, setAmount] = useState("");
   const [wallet, setWallet] = useState<WalletState | null>(null);
@@ -96,7 +115,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   useEffect(() => {
     setWallet(null);
     setSent(null);
-    setMine(null);
+    setHeld(null);
   }, [index]);
 
   const eth0 = view ? paysInEth(view.key) : false;
@@ -104,44 +123,59 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const t1 = view?.token1.value;
   const plan: JoinPlan = view ? planJoin(view, side, amount) : { problem: "Nothing read yet." };
   const ok = "shares" in plan ? plan : null;
-  const step: Step = ok ? nextStep(plain(wallet), ok) : "read";
+  const step: Step | "type" = ok ? nextStep(plain(wallet), ok) : "type";
   const age = view ? priceAge(view) : null;
   const fmt0 = (v: bigint) => `${formatUnitsExact(v, t0?.decimals ?? 18)} ${t0?.symbol ?? ""}`;
   const fmt1 = (v: bigint) => `${formatUnitsExact(v, t1?.decimals ?? 18)} ${t1?.symbol ?? ""}`;
   const about0 = (v: bigint) => `${formatAbout(v, t0?.decimals ?? 18)} ${t0?.symbol ?? ""}`;
   const about1 = (v: bigint) => `${formatAbout(v, t1?.decimals ?? 18)} ${t1?.symbol ?? ""}`;
 
-  const readMine = run(async () => {
+  /** The wallet's coins and approvals and the holder's shares with the pool's total, all at one block (never older than `atLeast`). */
+  const readAll = async (atLeast = 0n) => {
     if (!account || !view || !rec.hook) throw new Error("Connect a wallet first.");
-    const h = await head();
-    setMine(await sharesOf(rec.hook, account, view.poolId, h.value.number));
-  });
-
-  const readWallet = async () => {
-    if (!account || !view || !rec.hook) throw new Error("Connect a wallet first.");
-    const block = (await head()).value.number;
-    const [bal0, bal1, allow0, allow1] = await Promise.all([
+    const head_ = (await head()).value.number;
+    const block = head_ > atLeast ? head_ : atLeast;
+    const [bal0, bal1, allow0, allow1, h] = await Promise.all([
       balanceOf(view.key.currency0, account, block),
       balanceOf(view.key.currency1, account, block),
       eth0 ? Promise.resolve(null) : allowanceOf(view.key.currency0, account, rec.hook, block),
       allowanceOf(view.key.currency1, account, rec.hook, block),
+      holdingOf(rec.hook, account, view.poolId, block),
     ]);
     setWallet({ bal0, bal1, allow0, allow1 });
+    setHeld(h);
   };
+  const reading = run(async () => {
+    setPhase("reading");
+    try {
+      await readAll();
+    } finally {
+      setPhase(null);
+    }
+  });
 
-  /** Waits for the network to include what was sent (up to two minutes), says how it ended, then reads the wallet again. */
+  // A connected wallet (found on load, or just connected) is read at once: no button stands between a person and their own numbers.
+  const livePool = view && !view.sample ? view.poolId : null;
+  useEffect(() => {
+    if (account && livePool) reading();
+    // Only the account and the pool start a read: `reading` is a new function every render, and the runner starts nothing while one is open.
+  }, [account, livePool]);
+
+  /** Waits for the network to include what was sent (up to two minutes), says how it ended, then reads everything again at or after
+   *  that block. A join that landed also clears the amount and reads the pool again, so no number on the page is from before it. */
   const follow = async (hash: Hex, call: Built) => {
+    setPhase("network");
     setSent({ hash, call, result: "waiting" });
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 2000));
       const r = await receiptOf(hash);
       if (r) {
         setSent({ hash, call, result: r.status, block: r.block });
-        await readWallet();
-        if (call.name === "join") {
-          const h = await head();
-          if (rec.hook && account && view) setMine(await sharesOf(rec.hook, account, view.poolId, h.value.number));
+        if (call.name === "join" && r.status === "success") {
+          setAmount("");
+          refresh();
         }
+        await readAll(r.block);
         return;
       }
     }
@@ -151,7 +185,14 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const send = (call: Built, from: Address, exact?: bigint) => sendOurCall(walletOrError(), rec, from, call, { key: view?.key, exactApproval: exact });
   const primary = run(async () => {
     if (!account || !view || !ok) throw new Error("Connect a wallet and type an amount first.");
-    if (step === "read") return readWallet();
+    if (step === "read") {
+      setPhase("reading");
+      try {
+        return await readAll();
+      } finally {
+        setPhase(null);
+      }
+    }
     let call: Built;
     let exact: bigint | undefined;
     if (step === "approve0") [call, exact] = [buildApprove(rec, view.key.currency0, ok.max0, code), ok.max0];
@@ -160,11 +201,17 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
       const h = await head();
       call = buildJoin(rec, view.key, { shares: ok.shares, max0: ok.max0, max1: ok.max1, to: account, deadline: h.value.timestamp + DEADLINE_SECONDS }, code);
     } else return;
-    const hash = await send(call, account, exact);
-    await follow(hash, call);
+    setPhase("wallet");
+    try {
+      const hash = await send(call, account, exact);
+      await follow(hash, call);
+    } finally {
+      setPhase(null);
+    }
   });
 
-  const label: Record<Step, string> = {
+  const label: Record<Step | "type", string> = {
+    type: "Join",
     read: "Check my wallet",
     short0: `Not enough ${t0?.symbol ?? "token0"}`,
     short1: `Not enough ${t1?.symbol ?? "token1"}`,
@@ -172,11 +219,19 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
     approve1: ok ? `Approve ${fmt1(ok.max1)}` : "Approve",
     join: "Join",
   };
-  const shown = view?.sample ? SAMPLE_SHARES : (mine?.value ?? null);
+  const sample = view?.sample ?? false;
+  const shown = sample ? SAMPLE_SHARES : (held?.shares.value ?? null);
+  const total = sample ? (view?.supply.value ?? null) : (held?.supply.value ?? view?.supply.value ?? null);
+  const part = sample && view ? partOfPool(SAMPLE_SHARES, view.supply.value).text : held ? partHeld(held) : null;
   const after = ok && view ? partOfPool(ok.shares, view.supply.value + ok.shares).text : null;
+  const joined = sent?.call.name === "join" && sent.result === "success";
+  const needsWallet = live && !account;
+  const leftovers = joined && wallet && t0 && t1
+    ? [wallet.allow0 && leftoverText(wallet.allow0.value, t0.decimals, t0.symbol), wallet.allow1 && leftoverText(wallet.allow1.value, t1.decimals, t1.symbol)].filter((x): x is string => !!x)
+    : [];
 
   return (
-    <PageFrame title="Money" lead="Put money into a pool by typing one amount, and see your shares. Leaving is on the exit page, one click away, and needs no price.">
+    <PageFrame title="Put money in" lead="Put money into a pool by typing one amount, and see your shares. Leaving is on the exit page, one click away, and needs no price.">
       {status === "sample" && <NotDeployed chainName={rec.chainName} />}
       {status === "reading" && <p role="status">Reading the chain…</p>}
       {readProblem && (
@@ -209,29 +264,28 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
       <div className="panel stack">
         <h2>Your shares</h2>
         {view?.sample && <SampleTag />}
-        <p>{account ? <>Connected: <code>{account}</code></> : "No wallet connected."}</p>
-        <button type="button" onClick={connect} disabled={!live}>
-          Connect wallet
-        </button>
+        <WalletLine account={account} chainName={rec.chainName} live={live} connect={connect} />
         <dl className="facts">
           <dt>Shares you hold</dt>
           <dd className="num">{shown === null ? "not read yet" : formatUnitsExact(shown, 0)}</dd>
           <dt>All shares of the pool</dt>
-          <dd className="num">{view ? formatUnitsExact(view.supply.value, 0) : "not read yet"}</dd>
+          <dd className="num">{total === null ? "not read yet" : formatUnitsExact(total, 0)}</dd>
           <dt>Your part of the pool</dt>
-          <dd className="num">{shown !== null && view ? partOfPool(shown, view.supply.value).text : "not read yet"}</dd>
+          <dd className="num">{part ?? "not read yet"}</dd>
         </dl>
-        {mine ? <Source r={mine} /> : view && <Source r={view.supply} sample={view.sample} />}
-        <button type="button" onClick={readMine} disabled={!live || !account}>
-          Read my shares
-        </button>
+        {held ? <Source r={held.shares} /> : view && <Source r={view.supply} sample={view.sample} />}
+        {account && (
+          <button type="button" onClick={reading} disabled={!live || busy}>
+            Read again
+          </button>
+        )}
       </div>
 
       <div className="panel stack">
         <h2>Join</h2>
         {view?.sample && <SampleTag />}
         <p>
-          A JOIN needs a live price.{" "}
+          Putting money in needs a live price from Chainlink.{" "}
           {age && (
             <span className="chip" data-state={age.live ? "ok" : "bad"}>
               {age.live ? "Price live" : "Price too old: a join would be refused"}
@@ -309,9 +363,15 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
           </p>
         )}
 
-        <BuilderCodeNote code={code} />
-        <button type="button" data-primary="true" onClick={primary} disabled={!live || !account || !ok || step === "short0" || step === "short1" || sent?.result === "waiting"}>
-          {label[step]}
+        {/* With no wallet the next step is connecting it, so the one button does that (on a phone the other Connect is a screen above). */}
+        <button
+          type="button"
+          data-primary="true"
+          onClick={needsWallet ? connect : primary}
+          disabled={needsWallet ? busy : !live || !ok || step === "short0" || step === "short1" || busy}
+          aria-busy={busy}
+        >
+          {busyLabel(phase) ?? (needsWallet ? "Connect wallet" : label[step])}
         </button>
 
         {ok && view && (
@@ -336,6 +396,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
                 wallet if you want it gone.
               </li>
             </ol>
+            <BuilderCodeNote code={code} />
           </details>
         )}
 
@@ -348,7 +409,23 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
             {sent.result === "unknown" && "not seen yet after two minutes: check it in your wallet before sending again."}
           </p>
         )}
-        {sent?.call.name === "join" && sent.result === "success" && view && !view.sample && (
+        {joined && held && view && !view.sample && (
+          <div className="stack" role="status">
+            <h2>Done: you are in the pool</h2>
+            <p>
+              You hold <strong>{formatUnitsExact(held.shares.value, 0)} shares</strong>, {partHeld(held)} of the pool, read at block {held.shares.block.toString()}.
+            </p>
+            {leftovers.map((t) => (
+              <p key={t} className="muted">
+                {t}
+              </p>
+            ))}
+            <p>
+              To take money out, at any time: the <a href={EXIT_HREF}>exit page</a>.
+            </p>
+          </div>
+        )}
+        {joined && view && !view.sample && (
           <div className="stack">
             <h2>Tell someone</h2>
             <ShareBar text={joinedText(view)} link={PUBLIC_URL} subject="Mandate" label="Share that you joined" />

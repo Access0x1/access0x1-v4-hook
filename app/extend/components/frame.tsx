@@ -51,6 +51,25 @@ export function Source({ r, sample }: { r?: Pick<Reading<unknown>, "unit" | "cal
   );
 }
 
+/** The wallet, said once: connected (and to which network) with no button, or not connected with the one button that connects it. */
+export function WalletLine({ account, chainName, live, connect, note }: { account: string | null; chainName: string; live: boolean; connect(): void; note?: ReactNode }) {
+  if (account)
+    return (
+      <p>
+        Connected: <code>{account}</code> on {chainName}
+        {note}
+      </p>
+    );
+  return (
+    <>
+      <p>No wallet connected.</p>
+      <button type="button" onClick={connect} disabled={!live}>
+        Connect wallet
+      </button>
+    </>
+  );
+}
+
 export function BuilderCodeNote({ code }: { code: string | null }) {
   return (
     <p className="muted">
