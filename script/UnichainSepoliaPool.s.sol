@@ -22,7 +22,8 @@ import {MandateStats} from "../src/helpers/MandateStats.sol";
 /// The price source makes an added coin wait SOURCE_WAIT seconds before it counts, so the deployment takes two stages:
 ///   kit()      the linked libraries, the price source (owned by the deployer), the hook at an address mined for 0x28C8, and the
 ///              pool's two coins on the source: native ETH and Circle's testnet USDC, with the real Chainlink feeds
-///   ethUsdc()  after the wait: the public test pool, ETH / USDC, every setting the hook has turned on, seeded
+///   ethUsdc()  the public test pool, ETH / USDC, every setting the hook has turned on, seeded; it names the registry and the stats
+///              helper sent with the first ETH/USDC pool (nonces 209 and 210), which serve every pool of this hook
 /// The first deployment of 2026-11-20 (hook 0xAd28...68c8, a pool of two demo coins) was built before the hook's changes of that night;
 /// this script replaces it with a new address. What is on chain from it is named in uhi11 from-scratch/README.md, "What is what".
 /// Run only through script/unichain-sepolia.sh (check, live, read). Nothing in this file holds a key or an address of the split.
@@ -34,8 +35,11 @@ contract UnichainSepoliaPool is Script {
     uint160 internal constant MASK = 0x28C8;
     uint256 internal constant SOURCE_WAIT = 600; // testnet: 10 minutes before an added coin counts
     uint24 internal constant FEE = 500; // 0.05%, the hook's fee tier (decision 11-05)
-    int24 internal constant SPACING = 10;
-    int24 internal constant WIDTH = 400; // the opening range: 400 ticks, about 4% around the feeds' price
+    int24 internal constant SPACING = 20; // a new key (spacing 10 is the first ETH/USDC pool's): the widths below are multiples of it
+    // the opening range: 2,000 ticks, about 10% each side of Chainlink's price, so Chainlink's price stays inside the range while the pool
+    // drifts on a test network with nobody trading it back (script/nudge.sh moves it back only from inside; the first pool's range of 400
+    // ticks was left behind on 2026-11-21, the-hook.md T35)
+    int24 internal constant WIDTH = 2000;
     uint256 internal constant LOCKED_SHARES = 1000; // the first join leaves these with the pool for ever
 
     function settings(address curator, address source) public pure returns (Store.Settings memory s) {
@@ -81,7 +85,8 @@ contract UnichainSepoliaPool is Script {
     // ---- the public test pool: native ETH and Circle's testnet USDC, every setting on ----
 
     address internal constant USDC = 0x31d0220469e10c4E71834a79b1f276d740d3768F; // Circle's USDC on Unichain Sepolia, 6 decimals
-    uint256 internal constant LIVE_SHARES = 1e13; // the seed: a first deposit gets one share per unit of liquidity
+    uint256 internal constant LIVE_SHARES = 2e12; // the seed: a first deposit gets one share per unit of liquidity (about 0.0024 ETH
+    // and 4 USDC over 2,000 ticks)
     uint256 internal constant LIVE_MAX0 = 0.004 ether; // the most ETH the seed may spend; the hook sends the rest back
     uint256 internal constant LIVE_MAX1 = 6e6; // the most USDC the seed may spend (6 USDC)
 
@@ -134,24 +139,24 @@ contract UnichainSepoliaPool is Script {
     function ethUsdc() external returns (PoolId id, StrategyRegistry registry, MandateStats stats) {
         require(block.chainid == 1301, "Unichain Sepolia only");
         Mandate hook = Mandate(vm.envAddress("HOOK"));
+        registry = StrategyRegistry(vm.envAddress("REGISTRY"));
+        stats = MandateStats(vm.envAddress("STATS"));
+        require(registry.listed(msg.sender) && registry.owner() == msg.sender, "the registry must list and be owned by the curator");
+        require(stats.hook() == address(hook), "the stats helper must read this hook");
         address source = address(hook.sources());
         (uint160 sqrtP,) = ChainlinkSource(source).price(Currency.wrap(address(0)), Currency.wrap(USDC));
         require(sqrtP != 0, "no price yet: the coins' wait has not passed, or a feed is stale");
         (Store.Lists memory lists, uint16 shareBps) = liveLists();
         PoolKey memory k = liveKey(address(hook));
-        address[] memory first = new address[](1);
-        first[0] = msg.sender;
 
         vm.startBroadcast();
-        registry = new StrategyRegistry(msg.sender, first);
-        stats = new MandateStats(hook);
         id = hook.openWith(k, liveSettings(msg.sender, source, address(registry), shareBps), WIDTH, lists);
         IERC20(USDC).approve(address(hook), LIVE_MAX1);
         (uint256 paid0, uint256 paid1) =
             hook.join{value: LIVE_MAX0}(k, LIVE_SHARES, LIVE_MAX0, LIVE_MAX1, msg.sender, block.timestamp + 1 hours);
         vm.stopBroadcast();
 
-        // read back: the shares, every switch, both lists, the helpers
+        // read back: the shares, the range, every switch, both lists
         require(
             hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id))) == LIVE_SHARES - LOCKED_SHARES, "shares readback"
         );
@@ -163,8 +168,8 @@ contract UnichainSepoliaPool is Script {
         );
         require(hook.splitOf(id).to.length == lists.splitTo.length, "split readback");
         require(hook.shareOf(id).to.length == lists.shareTo.length, "share list readback");
-        require(registry.listed(msg.sender) && registry.owner() == msg.sender, "registry readback");
-        require(stats.hook() == address(hook), "stats readback");
+        Store.Book memory b = hook.bookOf(id);
+        require(b.upper - b.lower == WIDTH, "range readback");
         console2.log("POOL_ID");
         console2.logBytes32(PoolId.unwrap(id));
         console2.log("REGISTRY", address(registry));

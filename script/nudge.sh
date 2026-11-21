@@ -3,8 +3,8 @@
 #
 # Why: a join is let in only while the pool's tick is within offsetMax ticks of Chainlink's (src/libraries/Money.sol `_near`, refusal
 # PoolPriceOff 0x324591dc), so a deposit is never put in at a price that was pushed away. On a test network nobody trades the price back,
-# so the pool stays where its last swap left it while Chainlink moves: on 2026-11-21 (block 68,416,330) it was 258 ticks away (limit 60)
-# and a join could not even be estimated. The money page says so before anyone presses (app/extend/pool-view.ts joinBlocker).
+# so the pool stays where its last swap left it while Chainlink moves: on 2026-11-21 (block 68,416,330) the first ETH/USDC pool was 258
+# ticks away (limit 60) and a join could not even be estimated. The money page says so before anyone presses (app/extend/pool-view.ts joinBlocker).
 #
 # What it sends, from the keystore account ACCOUNT (default "default", 0xA121...8D73), each one mined before the next is sent:
 #   1. the coin going in approved to v4's PoolSwapTest router for at most the plan's maximum (only when USDC goes in)
@@ -32,12 +32,18 @@ RPC="${RPC_URL:-https://sepolia.unichain.org}"
 ACCOUNT="${ACCOUNT:-default}"
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
 HOOK=0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8
-POOL=0x82c5b15645b1fd683408d2d14b3c48ce14b05de69fefc380d6b6a1861726e4a9
+STATE=deployments/1301.mandate.json # the pool is the one the deployment record names (script/unichain-sepolia.sh writes it)
+read -r POOL SPACING < <(python3 -c "
+import json, sys
+d = json.load(open('$STATE'))
+e = d.get('ethUsdc') or sys.exit('STOP: $STATE names no ETH/USDC pool')
+d['hook'].lower() == '$HOOK'.lower() or sys.exit('STOP: $STATE names another hook')
+print(e['poolId'], e['tickSpacing'])") || exit 1
 MANAGER=0x00B036B58a818B1BC34d502D3fE730Db729e62AC
 ROUTER=0x9140a78C1A137c7fF1c151EC8231272aF78a99A4 # v4-core's PoolSwapTest on Unichain Sepolia; manager() is MANAGER (checked below)
 USDC=0x31d0220469e10c4E71834a79b1f276d740d3768F
 ETH=0x0000000000000000000000000000000000000000
-KEY="($ETH,$USDC,8388608,10,$HOOK)" # 8388608 = 0x800000, the changing-fee flag; spacing 10
+KEY="($ETH,$USDC,8388608,$SPACING,$HOOK)" # 8388608 = 0x800000, the changing-fee flag; the plan checks the key hashes to POOL
 POKE=1000000000000                  # step 3: 0.000001 ETH
 SWAP_SIG='swap((address,address,uint24,int24,address),(bool,int256,uint160),(bool,bool),bytes)'
 PLAN=.forge/nudge-plan.json

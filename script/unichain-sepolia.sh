@@ -7,13 +7,15 @@
 #
 #   bash script/unichain-sepolia.sh check       sends nothing: committed tree, chain, nonce, balances, the analysis gate, both stages on a
 #                                               local fork of the live chain (every address checked), the live node's gas for stage 1
-#   bash script/unichain-sepolia.sh check pool  sends nothing, after stage 1: stage 2 on a fork with the real split file, the node's gas
+#   bash script/unichain-sepolia.sh check pool  sends nothing: stage 2 on a fork of the live chain at its head with the real split file,
+#                                               then the live node's gas for opening the pool
 #   bash script/unichain-sepolia.sh live kit    SENDS stage 1 (8 transactions): four linked libraries, the price source, the hook at an
 #                                               address mined for 0x28C8, native ETH and Circle's USDC added to the source; verifies
 #                                               every new contract on Uniscan in the same run
 #   (wait 10 minutes: the price source's public wait before an added coin counts)
-#   bash script/unichain-sepolia.sh live pool   SENDS stage 2 (5 transactions): registry, stats, the ETH/USDC pool with every setting on,
-#                                               and the seed; verifies the two new contracts in the same run
+#   bash script/unichain-sepolia.sh live pool   SENDS stage 2 (3 transactions): opens the ETH/USDC pool with every setting on (it
+#                                               names the registry and the stats helper already on chain), approves the seed's USDC,
+#                                               and seeds it; it creates no contract, so there is nothing to verify
 #   bash script/unichain-sepolia.sh read        sends nothing: reads the deployment back from the chain
 #   bash script/unichain-sepolia.sh etherscan   sends nothing: asks Etherscan v2 whether the key works for 1301 (every stage does this)
 #
@@ -29,9 +31,10 @@ cd "$(dirname "$self")/.."
 RPC="${RPC_URL:-https://sepolia.unichain.org}"
 ACCOUNT="${ACCOUNT:-default}"
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
-NONCE_KIT=201   # stage 1 uses 201..208 (183..200 went to the first deployment, 11-20)
-NONCE_POOL=209  # stage 2 uses 209..213
-NONCE_END=214
+NONCE_KIT=201      # stage 1 used 201..208 on 11-21 (183..200 went to the first deployment, 11-20); its check now refuses at the nonce
+NONCE_KIT_END=209
+NONCE_POOL=214     # stage 2 uses 214..216: the pool with the wide range. 209..213 opened the first ETH/USDC pool, whose range of 400 ticks
+NONCE_END=217      # Chainlink's price left on 11-21 (the-hook.md T35); it stays on chain, named in uhi11 from-scratch/README.md
 SPLIT_FILE="${SPLIT_FILE:-$HOME/.config/estate/mandate-split-1301.json}"
 USDC=0x31d0220469e10c4E71834a79b1f276d740d3768F
 SCRIPT=script/UnichainSepoliaPool.s.sol:UnichainSepoliaPool
@@ -49,9 +52,11 @@ LIVE_RECORD=broadcast/UnichainSepoliaPool.s.sol/1301/ethUsdc-latest.json  # hold
 # A send from any other nonce or tree lands elsewhere: the read and the pool stage stop.
 EXPECT_SOURCE=0xEb058222b2BA213696D1E03CC0B96a7849Db4970
 EXPECT_HOOK=0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8
-# the pool id is its key's hash (it names the hook); the two helpers are the deployer's nonces 209 and 210. The seed took
-# 2337767491584065 wei and 4224499 USDC units on the fork.
-EXPECT_POOL=0x82c5b15645b1fd683408d2d14b3c48ce14b05de69fefc380d6b6a1861726e4a9
+# the pool id is its key's hash (native ETH, USDC, the changing-fee flag, spacing 20, the hook):
+#   cast keccak $(cast abi-encode 'f(address,address,uint24,int24,address)' 0x0 <USDC> 8388608 20 <hook>)
+# (with spacing 10 the same line gives the first ETH/USDC pool's id, 0x82c5...e4a9). The registry and the stats helper are the ones
+# the deployer's nonces 209 and 210 created; the pool stage names them and creates nothing.
+EXPECT_POOL=0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150
 EXPECT_REGISTRY=0xbDfE238CDf0c5497Af008ba9CeC5dE8a1034f236
 EXPECT_STATS=0x3140fC44ab369853D633e39e10698Dc14AA5628F
 
@@ -166,7 +171,8 @@ print("wrote", state_path)
 PY2
 }
 
-# the public test pool's addresses into deployments/1301.mandate.json (never the split's addresses: those are on chain only)
+# the public test pool's addresses into deployments/1301.mandate.json (never the split's addresses: those are on chain only); it
+# replaces the first ETH/USDC pool's entry, which stays in git history and in uhi11 from-scratch/README.md, "What is what"
 write_live() {
   python3 - "$LIVE_RECORD" "$STATE" <<'PY2'
 import json, sys
@@ -176,7 +182,7 @@ r = rec["returns"]
 state = json.load(open(state_path))
 state["ethUsdc"] = {"poolId": r["id"]["value"], "registry": r["registry"]["value"], "stats": r["stats"]["value"],
                     "currency0": "0x0000000000000000000000000000000000000000", "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
-                    "fee": "0x800000", "tickSpacing": 10, "transactions": [t["hash"] for t in rec["transactions"]]}
+                    "fee": "0x800000", "tickSpacing": 20, "transactions": [t["hash"] for t in rec["transactions"]]}
 json.dump(state, open(state_path, "w"), indent=2)
 print("wrote", state_path)
 PY2
@@ -201,11 +207,12 @@ stage1_on_fork() {
     grep -qi "$want" .forge/stage1.out || stop "the fork did not give $want"
   done
   rm -f .forge/stage1.out
-  [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_POOL" ] || stop "the fork's nonce after stage 1 is not $NONCE_POOL"
+  [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_KIT_END" ] || stop "the fork's nonce after stage 1 is not $NONCE_KIT_END"
 }
 
 stage2_on_fork() {
-  HOOK=$EXPECT_HOOK forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
+  HOOK=$EXPECT_HOOK REGISTRY=$EXPECT_REGISTRY STATS=$EXPECT_STATS \
+    forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
     > .forge/stage2.out || { cat .forge/stage2.out; stop "stage 2 failed on the fork"; }
   grep -A1 -E "POOL_ID|REGISTRY|STATS|PAID" .forge/stage2.out
   for want in "$EXPECT_POOL" "REGISTRY $EXPECT_REGISTRY" "STATS $EXPECT_STATS"; do
@@ -215,25 +222,31 @@ stage2_on_fork() {
   [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_END" ] || stop "the fork's nonce after stage 2 is not $NONCE_END"
 }
 
-# the LIVE node's gas estimate for every contract the fork's record creates, against the limit forge will send (forge sizes the limit
-# from its own EVM; a chain that prices creation higher mines the send out of gas: Sepolia, 2026-10-06). Stops if node x 1.2 > limit.
+# the LIVE node's gas estimate for every contract the fork's record creates, and for its first call (a call after it needs the state the
+# earlier ones leave, which only the fork has), against the limit forge will send (forge sizes the limit from its own EVM; a chain that
+# prices creation higher mines the send out of gas: Sepolia, 2026-10-06). Stops if node x 1.2 > limit.
 node_gas() {
   python3 - "broadcast/local/UnichainSepoliaPool.s.sol/1301/$1-latest.json" "$RPC" "$DEPLOYER" <<'PY2'
 import json, subprocess, sys
 path, rpc, sender = sys.argv[1:4]
 bad = 0
+calls = 0
 for t in json.load(open(path))["transactions"]:
     if t["transactionType"] == "CALL":
-        continue
+        calls += 1
+        if calls > 1:
+            continue
     tx = t["transaction"]; limit = int(tx["gas"], 16)
     where = ["--create", tx["input"]] if tx.get("to") is None else [tx["to"], tx["input"]]
-    p = subprocess.run(["cast", "estimate", "--from", sender, "--rpc-url", rpc, *where], capture_output=True, text=True)
+    value = ["--value", str(int(tx.get("value") or "0x0", 16))]
+    p = subprocess.run(["cast", "estimate", "--from", sender, "--rpc-url", rpc, *value, *where], capture_output=True, text=True)
     if p.returncode != 0:
-        print(f"STOP the live node refused {t.get('contractName')} (nonce {int(tx['nonce'], 16)}): {p.stderr.strip()[:160]}"); bad = 1; continue
+        print(f"STOP the live node refused {t.get('function') or t.get('contractName')} (nonce {int(tx['nonce'], 16)}): {p.stderr.strip()[:160]}"); bad = 1; continue
     node = int(p.stdout.strip())
     fits = node * 12 // 10 <= limit
     bad |= not fits
-    print(f"{'ok  ' if fits else 'STOP'} node gas {node:>9,} for {t.get('contractName')} (nonce {int(tx['nonce'], 16)}), forge sends a limit of {limit:,}")
+    what = t.get("function") or t.get("contractName")
+    print(f"{'ok  ' if fits else 'STOP'} node gas {node:>9,} for {what} (nonce {int(tx['nonce'], 16)}), forge sends a limit of {limit:,}")
 sys.exit(bad)
 PY2
 }
@@ -241,7 +254,7 @@ PY2
 state_hook() { python3 -c "import json;print(json.load(open('$STATE'))['hook'])"; }
 
 balances() {
-  echo "ok   deployer holds $(cast balance --ether "$DEPLOYER" --rpc-url "$1") ETH and $(cast call "$USDC" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$1") USDC units (6 decimals); the seed may take 0.004 ETH and 6 USDC"
+  echo "ok   deployer holds $(cast balance --ether "$DEPLOYER" --rpc-url "$1") ETH and $(cast call "$USDC" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$1") USDC units (6 decimals); the seed may take 0.004 ETH and 6 USDC (it takes about 0.0024 ETH and 4 USDC; the rest stays)"
 }
 
 case "${1:-}" in
@@ -258,16 +271,12 @@ case "${1:-}" in
         fork_up
         stage1_on_fork
         node_gas kit
-        cast rpc evm_increaseTime 601 --rpc-url "$local_rpc" >/dev/null; cast rpc evm_mine --rpc-url "$local_rpc" >/dev/null
-        stage2_on_fork
-        balances "$local_rpc"
         rm -rf broadcast/local/UnichainSepoliaPool.s.sol .forge/cache/local
-        echo "check done: both stages pass on a fork; the node accepts stage 1's creations; the live stages send 8 then 5 transactions"
+        echo "check done: stage 1 passes on a fork; the node accepts its creations; the live stage sends 8 transactions"
         ;;
       pool)
         guard "$NONCE_POOL"
         balances "$RPC"
-        etherscan_key; etherscan_check
         envs="$(split_env live)" || exit 1; eval "$envs"
         [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
         [ "$(echo "$(state_hook)" | lower)" = "$(echo "$EXPECT_HOOK" | lower)" ] || stop "$STATE does not name the rehearsed hook"
@@ -276,7 +285,7 @@ case "${1:-}" in
         node_gas ethUsdc
         balances "$local_rpc"
         rm -rf broadcast/local/UnichainSepoliaPool.s.sol .forge/cache/local
-        echo "check pool done: stage 2 passes on a fork of the live chain with the real split; the node accepts its creations"
+        echo "check pool done: stage 2 passes on a fork of the live chain with the real split; the node accepts its first call"
         ;;
       *) stop "check | check pool";;
     esac
@@ -292,14 +301,14 @@ case "${1:-}" in
         echo "stage 1 sent. Wait 10 minutes, then: bash script/unichain-sepolia.sh live pool"
         ;;
       pool)
-        clean; guard "$NONCE_POOL"; balances "$RPC"; etherscan_key; etherscan_check
+        clean; guard "$NONCE_POOL"; balances "$RPC"
         envs="$(split_env live)" || exit 1; eval "$envs"   # a refusal must stop here, not pass as an empty eval
         [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
         hook="$(state_hook)"
         [ "$(echo "$hook" | lower)" = "$(echo "$EXPECT_HOOK" | lower)" ] || stop "$STATE names the hook $hook, not the rehearsed $EXPECT_HOOK"
-        confirm "stage 2 (registry, stats, the ETH/USDC pool with every setting on, and its seed)"
-        HOOK="$hook" forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast \
-          --verify --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 -vv
+        confirm "stage 2 (the ETH/USDC pool with the wide range and every setting on, its USDC approval, and its seed)"
+        HOOK="$hook" REGISTRY="$EXPECT_REGISTRY" STATS="$EXPECT_STATS" \
+          forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --chain 1301 -vv
         write_live
         bash "$self" read
         ;;
