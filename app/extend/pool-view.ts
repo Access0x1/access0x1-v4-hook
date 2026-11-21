@@ -159,6 +159,19 @@ export function joinBlocker(view: PoolView): string | null {
   );
 }
 
+/** Why the hook would refuse a join at the chain's head, read again when a person presses: the page's own reading can be minutes old, and
+ *  Chainlink moves while the pool stands still. 2026-11-21 on access0x1.com/hook: read at block 68424596 the pool was 22 ticks from Chainlink
+ *  (limit 60); Chainlink's ETH price moved before block 68424700 (73 apart), and a join made from the first reading reached MetaMask, which
+ *  could not work out its fee. The sample never blocks: nothing is sent from it. */
+export async function joinBlockerNow(
+  rec: MandateRecord,
+  index: number,
+  load: (rec: MandateRecord, index: number) => Promise<PoolView> = loadPoolView,
+): Promise<{ view: PoolView; blocked: string | null }> {
+  const view = await load(rec, index);
+  return { view, blocked: view.sample ? null : joinBlocker(view) };
+}
+
 /** The price is live when it is not from the future and not older than maxAge (src/libraries/Price.sol `read`). */
 export function priceAge(view: PoolView): { age: bigint | null; maxAge: number; live: boolean } {
   const updated = view.ref.value.updatedAt;

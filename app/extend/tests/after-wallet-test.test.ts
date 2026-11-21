@@ -14,6 +14,11 @@
 //      Chainlink's -202074 (1,655.24 vs 1,676.94 USDC per ETH), 130 ticks apart where this pool lets new money in only within 60
 //      (Money.sol _near, PoolPriceOff 0x324591dc). The join could not be simulated, so the wallet had no fee to put on it. The page now
 //      says so before anyone presses, and turns the raw wallet text into words.
+// And the first join tried on the live site, access0x1.com/hook/money, the same day:
+//   8. The page read the pool at block 68424596: tick -201992, Chainlink's -202014, 22 apart (limit 60), so joining was open. Chainlink's ETH
+//      price moved before block 68424700 (its tick -202065, 73 apart) while the page kept its first reading, and the button sent the
+//      approval and the join to MetaMask, which could not work out the fee: the hook would have refused. Nothing was sent (nonce 7 latest
+//      and pending). The page now reads the two rules again at the chain's head at the moment of sending, and sends nothing when they refuse.
 
 import { getAddress } from "viem";
 import { describe, expect, it } from "vitest";
@@ -23,7 +28,7 @@ import { MoneyPage, leftoverText, partHeld } from "../screens/money";
 import { ExitPage, exitAmountsText, exitBlocker, shareOfHolding, sharesForPercent } from "../screens/exit";
 import { HomeBody } from "../screens/home";
 import { NO_WALLET } from "../wallet";
-import { joinBlocker, priceGap, sampleView, ticksAsPercent, type PoolView } from "../pool-view";
+import { joinBlocker, joinBlockerNow, priceGap, sampleView, ticksAsPercent, type PoolView } from "../pool-view";
 import type { Reading } from "../lens";
 import { DEPLOYED, NOT_DEPLOYED, draw, readOurs } from "./helpers";
 
@@ -263,5 +268,47 @@ describe("7. a join the hook would refuse is said before anyone presses (the liv
     expect(problemOf(new Error("execution reverted: 0x324591dc"))).toMatch(/too far from Chainlink's/);
     // A person's own no is still a no, whatever else the message says.
     expect(problemOf({ code: 4001, message: "User denied transaction signature. gas limit too high" })).toBe("You declined it in your wallet. Nothing was sent.");
+  });
+});
+
+describe("8. a join is checked again at the chain's head when it is sent (the first join on access0x1.com/hook, 2026-11-21)", () => {
+  // The two readings of that day, at blocks 68424596 and 68424700: the pool at tick -201992 both times, Chainlink at -202014, then -202065.
+  const REF = 3244431790938961898597487n;
+  const read = (tick: number, refTick: number, sample = false): PoolView => {
+    const v = sampleView();
+    const now = 1795276976n;
+    return {
+      ...v,
+      sample,
+      now: { ...v.now, value: now },
+      settings: { ...v.settings, value: { ...v.settings.value, offsetMax: 60, maxAge: 172800 } },
+      slot0: { ...v.slot0, value: { ...v.slot0.value, tick } },
+      ref: { ...v.ref, value: { sqrtPriceX96: REF, updatedAt: now - 7606n } },
+      refTick,
+      token0: { ...v.token0, value: { symbol: "ETH", decimals: 18 } },
+      token1: { ...v.token1, value: { symbol: "USDC", decimals: 6 } },
+    };
+  };
+
+  it("a fresh reading 73 ticks apart refuses, 22 apart lets the join through, and the sample never blocks", async () => {
+    const at596 = await joinBlockerNow(DEPLOYED, 0, async () => read(-201992, -202014));
+    expect(at596.blocked).toBeNull();
+    const at700 = await joinBlockerNow(DEPLOYED, 0, async () => read(-201992, -202065));
+    expect(at700.view.refTick).toBe(-202065);
+    expect(at700.blocked).toContain("Joining is paused");
+    expect(at700.blocked).toContain("Leaving is always open");
+    expect((await joinBlockerNow(DEPLOYED, 0, async () => read(-201992, -202065, true))).blocked).toBeNull();
+  });
+
+  it("the money page asks the chain again before the wallet is asked for any join, batched or alone, and sends nothing when it refuses", () => {
+    const src = readOurs("screens/money.tsx");
+    const primary = src.slice(src.indexOf("const primary = run("), src.indexOf("const label: Record<"));
+    const check = primary.indexOf("await mayJoin();");
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(primary.indexOf("sendOurBatch("));
+    const single = primary.slice(primary.indexOf('else if (step === "join") {'));
+    expect(single.indexOf("await mayJoin();")).toBeGreaterThan(-1);
+    expect(single.indexOf("await mayJoin();")).toBeLessThan(single.indexOf("buildJoin("));
+    expect(src).toMatch(/const mayJoin = async \(\) => \{[\s\S]*?joinBlockerNow\(rec, index\)[\s\S]*?Nothing was sent\.[\s\S]*?\};/);
   });
 });

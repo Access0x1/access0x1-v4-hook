@@ -19,7 +19,7 @@ import { BuilderCodeNote, EXIT_HREF, NotDeployed, PageFrame, Source, WalletLine 
 import { PUBLIC_URL } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { allowanceOf, balanceOf, head, holdingOf, receiptOf, type Reading } from "../lens";
-import { joinBlocker, joinInputs, priceAge, type PoolView } from "../pool-view";
+import { joinBlocker, joinBlockerNow, joinInputs, priceAge, type PoolView } from "../pool-view";
 import { SAMPLE_SHARES } from "../sample";
 import { formatAbout, formatUnitsExact, parseUnitsExact, partOfPool, quoteJoin, type JoinQuote } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
@@ -229,6 +229,21 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
     throw new Error("Your wallet has not reported the approval and the join after two minutes. Check your wallet's activity before sending again.");
   };
 
+  /** The two rules read again at the chain's head, just before the wallet is asked for a join: a reading made when the page opened can be
+   *  minutes old (extend/tests/after-wallet-test.test.ts, part 8). When they refuse, the page shows the fresh reading and sends nothing. */
+  const mayJoin = async () => {
+    setPhase("reading");
+    try {
+      const now = await joinBlockerNow(rec, index);
+      if (now.blocked) {
+        refresh();
+        throw new Error(`${now.blocked} Nothing was sent.`);
+      }
+    } finally {
+      setPhase(null);
+    }
+  };
+
   const send =(call: Built, from: Address, exact?: bigint) => sendOurCall(walletOrError(), rec, from, call, { key: view?.key, exactApproval: exact });
   const primary = run(async () => {
     if (!account || !view || !ok) throw new Error("Connect a wallet and type an amount first.");
@@ -242,6 +257,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
     }
     if (batch) {
       // Easy sign: the approvals still needed and the join, in one confirmation, all or nothing.
+      await mayJoin();
       const h = await head();
       const join = buildJoin(rec, view.key, { shares: ok.shares, max0: ok.max0, max1: ok.max1, to: account, deadline: h.value.timestamp + DEADLINE_SECONDS }, code);
       const items = batch.map((s) =>
@@ -272,6 +288,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
     if (step === "approve0") [call, exact] = [buildApprove(rec, view.key.currency0, ok.max0, code), ok.max0];
     else if (step === "approve1") [call, exact] = [buildApprove(rec, view.key.currency1, ok.max1, code), ok.max1];
     else if (step === "join") {
+      await mayJoin();
       const h = await head();
       call = buildJoin(rec, view.key, { shares: ok.shares, max0: ok.max0, max1: ok.max1, to: account, deadline: h.value.timestamp + DEADLINE_SECONDS }, code);
     } else return;
