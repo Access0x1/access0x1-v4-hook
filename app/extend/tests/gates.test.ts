@@ -33,6 +33,8 @@ describe("one read client", () => {
 describe("who may send or sign", () => {
   it("only extend/wallet.ts asks a wallet to send, and only extend/sign.ts asks for a signature", () => {
     expect(holding(/eth_sendTransaction|eth_sendRawTransaction|\bsendTransaction\b|\bwriteContract\b/)).toEqual(["wallet.ts"]);
+    // Easy sign (EIP-5792): asking for a batch is sending too, so it lives in the same one file and passes the same check per call.
+    expect(holding(/wallet_sendCalls|\bsendCalls\b/)).toEqual(["wallet.ts"]);
     expect(holding(/eth_signTypedData|\bsignTypedData\b/)).toEqual(["sign.ts"]);
     expect(holding(/personal_sign|\beth_sign\b|\bsignMessage\b|signTransaction|signAuthorization/)).toEqual([]);
   });

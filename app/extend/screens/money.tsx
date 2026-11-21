@@ -24,7 +24,8 @@ import { SAMPLE_SHARES } from "../sample";
 import { formatAbout, formatUnitsExact, parseUnitsExact, partOfPool, quoteJoin, type JoinQuote } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { usePool } from "../use-pool";
-import { sendOurCall, walletOrError } from "../wallet";
+import { Switch } from "../../components/kit/switch";
+import { batchOutcome, batchRefused, batchSupport, injected, sendOurBatch, sendOurCall, walletOrError } from "../wallet";
 
 const DEADLINE_SECONDS = 1200n;
 
@@ -59,6 +60,17 @@ export function nextStep(w: { bal0: bigint; bal1: bigint; allow0: bigint | null;
   if (w.allow0 !== null && w.allow0 < plan.max0) return "approve0";
   if (w.allow1 !== null && w.allow1 < plan.max1) return "approve1";
   return "join";
+}
+
+/** Easy sign: the approvals still needed and then the join, to send together as one batch; null when there is nothing to put together
+ *  (no approval needed, the wallet holds too little, or it was not read yet). extend/tests/easy-sign.test.ts. */
+export type BatchStep = "approve0" | "approve1" | "join";
+export function batchSteps(w: { bal0: bigint; bal1: bigint; allow0: bigint | null; allow1: bigint | null } | null, plan: { max0: bigint; max1: bigint }): BatchStep[] | null {
+  if (!w || w.bal0 < plan.max0 || w.bal1 < plan.max1) return null;
+  const steps: BatchStep[] = [];
+  if (w.allow0 !== null && w.allow0 < plan.max0) steps.push("approve0");
+  if (w.allow1 !== null && w.allow1 < plan.max1) steps.push("approve1");
+  return steps.length ? [...steps, "join"] : null;
 }
 
 /** A holder's shares and the pool's total, read at one block (lens holdingOf). */
@@ -106,7 +118,10 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [side, setSide] = useState<0 | 1>(0);
   const [amount, setAmount] = useState("");
   const [wallet, setWallet] = useState<WalletState | null>(null);
-  const [sent, setSent] = useState<{ hash: Hex; call: Built; result: "waiting" | "success" | "reverted" | "unknown"; block?: bigint } | null>(null);
+  const [sent, setSent] = useState<{ hash: Hex; call: Built; together?: boolean; result: "waiting" | "success" | "reverted" | "unknown"; block?: bigint } | null>(null);
+  // Easy sign: what the wallet says it can do on this chain (asked without a prompt), and the person's choice, on by default.
+  const [canBatch, setCanBatch] = useState<"ready" | "supported" | null>(null);
+  const [together, setTogether] = useState(true);
   const code = builderCode();
   const live = status !== "sample";
   const entry = rec.pools[index] ?? null;
@@ -124,6 +139,8 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const plan: JoinPlan = view ? planJoin(view, side, amount) : { problem: "Nothing read yet." };
   const ok = "shares" in plan ? plan : null;
   const step: Step | "type" = ok ? nextStep(plain(wallet), ok) : "type";
+  const batchable = canBatch && ok ? batchSteps(plain(wallet), ok) : null;
+  const batch = together ? batchable : null;
   const age = view ? priceAge(view) : null;
   const fmt0 = (v: bigint) => `${formatUnitsExact(v, t0?.decimals ?? 18)} ${t0?.symbol ?? ""}`;
   const fmt1 = (v: bigint) => `${formatUnitsExact(v, t1?.decimals ?? 18)} ${t1?.symbol ?? ""}`;
@@ -161,16 +178,28 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
     // Only the account and the pool start a read: `reading` is a new function every render, and the runner starts nothing while one is open.
   }, [account, livePool]);
 
+  // Easy sign: ask the wallet (no prompt) whether it sends several calls on this chain as one all-or-nothing batch.
+  useEffect(() => {
+    setCanBatch(null);
+    const w = injected();
+    if (!account || !w) return;
+    let gone = false;
+    void batchSupport(w, account, rec.chainId).then((s) => !gone && setCanBatch(s));
+    return () => {
+      gone = true;
+    };
+  }, [account, rec.chainId]);
+
   /** Waits for the network to include what was sent (up to two minutes), says how it ended, then reads everything again at or after
    *  that block. A join that landed also clears the amount and reads the pool again, so no number on the page is from before it. */
-  const follow = async (hash: Hex, call: Built) => {
+  const follow = async (hash: Hex, call: Built, together = false) => {
     setPhase("network");
-    setSent({ hash, call, result: "waiting" });
+    setSent({ hash, call, together, result: "waiting" });
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 2000));
       const r = await receiptOf(hash);
       if (r) {
-        setSent({ hash, call, result: r.status, block: r.block });
+        setSent({ hash, call, together, result: r.status, block: r.block });
         if (call.name === "join" && r.status === "success") {
           setAmount("");
           refresh();
@@ -179,10 +208,25 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         return;
       }
     }
-    setSent({ hash, call, result: "unknown" });
+    setSent({ hash, call, together, result: "unknown" });
   };
 
-  const send = (call: Built, from: Address, exact?: bigint) => sendOurCall(walletOrError(), rec, from, call, { key: view?.key, exactApproval: exact });
+  /** Waits for the wallet to report the batch's transaction (up to two minutes), then follows that hash on the chain like any other: the
+   *  receipt, not the wallet's word, says how it ended. */
+  const followBatch = async (id: string, call: Built) => {
+    setPhase("network");
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const o = await batchOutcome(walletOrError(), id);
+      if (!o) continue;
+      if (o.hash) return follow(o.hash, call, true);
+      if (!o.ok) throw new Error("Your wallet says the approval and the join did not go through. Nothing was kept: check your wallet's activity.");
+      return readAll();
+    }
+    throw new Error("Your wallet has not reported the approval and the join after two minutes. Check your wallet's activity before sending again.");
+  };
+
+  const send =(call: Built, from: Address, exact?: bigint) => sendOurCall(walletOrError(), rec, from, call, { key: view?.key, exactApproval: exact });
   const primary = run(async () => {
     if (!account || !view || !ok) throw new Error("Connect a wallet and type an amount first.");
     if (step === "read") {
@@ -192,6 +236,33 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
       } finally {
         setPhase(null);
       }
+    }
+    if (batch) {
+      // Easy sign: the approvals still needed and the join, in one confirmation, all or nothing.
+      const h = await head();
+      const join = buildJoin(rec, view.key, { shares: ok.shares, max0: ok.max0, max1: ok.max1, to: account, deadline: h.value.timestamp + DEADLINE_SECONDS }, code);
+      const items = batch.map((s) =>
+        s === "approve0"
+          ? { call: buildApprove(rec, view.key.currency0, ok.max0, code), ctx: { key: view.key, exactApproval: ok.max0 } }
+          : s === "approve1"
+            ? { call: buildApprove(rec, view.key.currency1, ok.max1, code), ctx: { key: view.key, exactApproval: ok.max1 } }
+            : { call: join, ctx: { key: view.key } },
+      );
+      setPhase("wallet");
+      try {
+        let id: string;
+        try {
+          id = await sendOurBatch(walletOrError(), rec, account, items);
+        } catch (e) {
+          if (!batchRefused(e)) throw e;
+          setCanBatch(null);
+          throw new Error("Your wallet cannot send these together here. Nothing was sent: press the button again to do them one at a time.");
+        }
+        await followBatch(id, join);
+      } finally {
+        setPhase(null);
+      }
+      return;
     }
     let call: Built;
     let exact: bigint | undefined;
@@ -371,12 +442,31 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
           disabled={needsWallet ? busy : !live || !ok || step === "short0" || step === "short1" || busy}
           aria-busy={busy}
         >
-          {busyLabel(phase) ?? (needsWallet ? "Connect wallet" : label[step])}
+          {busyLabel(phase) ?? (needsWallet ? "Connect wallet" : batch ? "Approve and join: one confirmation" : label[step])}
         </button>
+        {batchable && (
+          <>
+            <Switch checked={together} onChange={setTogether} disabled={busy}>
+              Confirm once: send the approval and the join together. If the join fails, the approval is not kept either.
+            </Switch>
+            {together && canBatch === "supported" && (
+              <p className="muted">
+                Your wallet may first ask to use its smart account for this (the wallet&apos;s own feature). Saying no there sends nothing; turn this off to
+                confirm them one at a time.
+              </p>
+            )}
+          </>
+        )}
 
         {ok && view && (
           <details>
             <summary>Exactly what is sent</summary>
+            {batch && (
+              <p>
+                Sent together as one all-or-nothing request (EIP-5792): your wallet shows them once, and either every call
+                below goes through or none does.
+              </p>
+            )}
             <ol>
               {!eth0 && (
                 <li>
@@ -402,7 +492,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
 
         {sent && (
           <p role="status">
-            {sent.call.name === "join" ? "Join" : "Approval"} <code>{sent.hash}</code>:{" "}
+            {sent.together ? "Approval and join" : sent.call.name === "join" ? "Join" : "Approval"} <code>{sent.hash}</code>:{" "}
             {sent.result === "waiting" && "sent, waiting for the network…"}
             {sent.result === "success" && `done in block ${sent.block?.toString()}.`}
             {sent.result === "reverted" && `refused by the chain in block ${sent.block?.toString()}: nothing was taken but the network fee.`}

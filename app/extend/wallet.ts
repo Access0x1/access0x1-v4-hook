@@ -59,6 +59,73 @@ export async function connectTo(provider: Eip1193, rec: MandateRecord): Promise<
   return getAddress(accounts[0]);
 }
 
+// EASY SIGN (EIP-5792): several of our calls go to the wallet as ONE all-or-nothing batch, so a person confirms once, and if any call
+// fails none is kept (an approval never stays behind a failed join). Asked only when the wallet says it can on this chain; extend/tests/
+// easy-sign.test.ts holds the rules.
+
+/** Can the wallet send several calls on this chain as one all-or-nothing batch? "ready": it can now. "supported": it can after it asks the
+ *  person once to use its smart account (the wallet's own feature). Asks nothing and never throws: a wallet that cannot say, cannot. */
+export async function batchSupport(provider: Eip1193, from: Address, chainId: number): Promise<"ready" | "supported" | null> {
+  try {
+    const caps = (await provider.request({ method: "wallet_getCapabilities", params: [from, [toHex(chainId)]] })) as Record<
+      string,
+      { atomic?: { status?: string } } | undefined
+    > | null;
+    const status = caps?.[toHex(chainId)]?.atomic?.status;
+    return status === "ready" || status === "supported" ? status : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The wallet cannot batch here (EIP-1193 4200, method not found, or EIP-5792's 57xx: capability, chain, size, upgrade declined, no
+ *  atomicity). Nothing was sent; the page goes back to one call at a time. A person's own "no" (4001) is not this: it stops. */
+export function batchRefused(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "number" && (code === 4200 || code === -32601 || (code >= 5700 && code <= 5799));
+}
+
+/** Sends our calls as one all-or-nothing batch. Every call passes the same check one call does, and the network is checked again, before
+ *  the wallet is asked to send anything. Returns the wallet's batch id. */
+export async function sendOurBatch(provider: Eip1193, rec: MandateRecord, from: Address, items: readonly { call: Built; ctx?: Context }[]): Promise<string> {
+  if (items.length < 2) throw new Error("A batch is two calls or more: one call is sent on its own.");
+  for (const { call, ctx } of items) assertOurCall(rec, call, ctx);
+  const current = await chainOf(provider);
+  if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${rec.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
+  const sent = await provider.request({
+    method: "wallet_sendCalls",
+    params: [
+      {
+        version: "2.0.0",
+        from,
+        chainId: toHex(rec.chainId),
+        atomicRequired: true,
+        calls: items.map(({ call }) => ({ to: call.to, data: call.data, value: toHex(call.value) })),
+      },
+    ],
+  });
+  const id = typeof sent === "string" ? sent : (sent as { id?: unknown } | null)?.id;
+  if (typeof id !== "string" || !id) throw new Error("The wallet gave no batch id. Check your wallet's activity before trying again.");
+  return id;
+}
+
+/** How a batch ended, as the wallet says; null while it is pending. The hash is the last receipt's, which the page then reads from the
+ *  chain itself: the wallet's word is not the number shown. */
+export async function batchOutcome(provider: Eip1193, id: string): Promise<{ ok: boolean; hash: Hex | null } | null> {
+  const s = (await provider.request({ method: "wallet_getCallsStatus", params: [id] }).catch(() => null)) as {
+    status?: number | string;
+    receipts?: { transactionHash?: string; status?: string }[];
+  } | null;
+  const code = s?.status;
+  const confirmed = code === 200 || code === "CONFIRMED";
+  const failed = (typeof code === "number" && code >= 400) || code === "FAILED";
+  if (!confirmed && !failed) return null;
+  const receipts = s?.receipts ?? [];
+  const last = receipts.at(-1)?.transactionHash;
+  const hash = typeof last === "string" && /^0x[0-9a-fA-F]{64}$/.test(last) ? (last as Hex) : null;
+  return { ok: confirmed && !receipts.some((r) => r.status === "0x0"), hash };
+}
+
 /** Sends one of our calls. It is checked against extend/calls.json and the network first; anything else never reaches the wallet. The value
  *  is the one the check passed: 0, or a JOIN's ETH maximum. */
 export async function sendOurCall(provider: Eip1193, rec: MandateRecord, from: Address, call: Built, ctx: Context = {}): Promise<Hex> {
