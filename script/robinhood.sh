@@ -258,6 +258,21 @@ sys.exit(bad)
 PY2
 }
 
+# the gas each transaction of a fork stage used, read from the fork's receipts (what a live stage pays at the chain's gas price)
+used_gas() {
+  python3 - "$LOCAL_DIR/$1-latest.json" "$local_rpc" <<'PY2'
+import json, subprocess, sys
+path, fork = sys.argv[1:3]
+total = 0
+for t in json.load(open(path))["transactions"]:
+    p = subprocess.run(["cast", "rpc", "eth_getTransactionReceipt", t["hash"], "--rpc-url", fork], capture_output=True, text=True)
+    used = int(json.loads(p.stdout)["gasUsed"], 16)
+    total += used
+    print(f"ok   {(t.get('function') or t.get('contractName') or '')[:40]:40} used {used:>9,} gas")
+print(f"ok   stage total {total:,} gas")
+PY2
+}
+
 # a day later on the fork, and every feed with a fresh answer: when the stock market is shut the real feeds stop printing, so the
 # rehearsal puts script/utils/FreshFeed.sol's code at each feed's address holding that feed's own last answer (FORK ONLY, said aloud)
 fresh_feeds() {
@@ -274,7 +289,7 @@ fresh_feeds() {
     cast rpc anvil_setStorageAt "$feed" 0x0 "$(cast to-uint256 "$answer")" --rpc-url "$local_rpc" >/dev/null
     cast rpc anvil_setStorageAt "$feed" 0x1 "$(cast to-uint256 "$dec")" --rpc-url "$local_rpc" >/dev/null
     cast rpc anvil_setStorageAt "$feed" 0x2 "$(cast to-uint256 "$round")" --rpc-url "$local_rpc" >/dev/null
-    echo "NOTE feed $feed last printed $((now - updated)) s before the fork's clock (market shut): the FORK ONLY answers its last real answer $answer now"
+    echo "NOTE feed $feed last printed $((now - updated)) s before the fork's clock (a day ahead, past the 12-hour limit): the FORK ONLY answers its last real answer $answer now"
   done
 }
 
@@ -295,6 +310,7 @@ pools_on_fork() {
     > .forge/rh-pools.out 2>&1 || { cat .forge/rh-pools.out; stop "stage 2 failed on the fork"; }
   grep -A1 -E "NVDA_POOL|TSLA_POOL|SHARES" .forge/rh-pools.out
   [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_END" ] || stop "the fork's nonce after stage 2 is not $NONCE_END"
+  used_gas pools
   HOOK="$1" forge script "$SCRIPT" --sig 'swaps()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > .forge/rh-swaps.out 2>&1 || { cat .forge/rh-swaps.out; stop "a swap through a new pool failed on the fork"; }
   grep -q "SWAPS 4" .forge/rh-swaps.out || stop "the swaps did not all run"
@@ -355,6 +371,7 @@ case "${1:-}" in
         fork_up
         kit_on_fork
         node_gas kit
+        used_gas kit | tail -1
         read_back "$local_rpc"
         echo "check done: stage 1 passes on a fork; the live stage sends 16 transactions from nonce 0"
         ;;
