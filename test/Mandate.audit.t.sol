@@ -153,7 +153,7 @@ contract MandateAuditTest is Fixture {
         vm.startPrank(bob);
         token0.approve(address(door), type(uint256).max);
         token1.approve(address(door), type(uint256).max);
-        door.join(key, 1e18, 1e20, 1e20, block.timestamp);
+        door.join(key, 1e18, 1e20, 1e20, bob, block.timestamp);
         uint64 epoch = hook.orderEpochOf(bob);
         hook.exit(key, 4e17, 0, 0, bob, block.timestamp); // a partial exit by his own hand
         vm.stopPrank();

@@ -44,14 +44,14 @@ contract StockDoorTest is Fixture {
             uint256 b0 = token0.balanceOf(bob);
             uint256 b1 = token1.balanceOf(bob);
             vm.prank(bob);
-            (uint256 paid0, uint256 paid1) = door.join(key, sizes[i], 1e20, 1e20, block.timestamp);
+            (uint256 paid0, uint256 paid1) = door.join(key, sizes[i], 1e20, 1e20, bob, block.timestamp);
             assertEq(b0 - token0.balanceOf(bob), paid0); // the rest of the 1e20 came back
             assertEq(b1 - token1.balanceOf(bob), paid1);
             assertEq(_shares(bob), sizes[i]); // the shares are the user's, not the door's
             vm.warp(block.timestamp + 3601); // the market closes: the price is stale
             vm.prank(bob);
             vm.expectRevert(IMandate.NoPrice.selector);
-            door.join(key, sizes[i], 1e20, 1e20, block.timestamp);
+            door.join(key, sizes[i], 1e20, 1e20, bob, block.timestamp);
             vm.prank(bob);
             (uint256 out0, uint256 out1) = hook.exit(key, sizes[i], 0, 0, bob, block.timestamp); // leaving still works, through the hook
             assertLe(out0, paid0);
@@ -72,7 +72,21 @@ contract StockDoorTest is Fixture {
         vm.startPrank(bob);
         stock.approve(address(door), type(uint256).max);
         vm.expectRevert(StockDoor.ShortArrival.selector);
-        door.join(k, 1e18, 1e20, 1e20, block.timestamp);
+        door.join(k, 1e18, 1e20, 1e20, bob, block.timestamp);
         vm.stopPrank();
+    }
+
+    /// The shares go to the named owner; the rest comes back to the caller.
+    function test_join_toAnotherOwner_givesThemTheShares_andTheCallerTheRest() public {
+        address person = makeAddr("person");
+        uint256 b0 = token0.balanceOf(bob);
+        uint256 b1 = token1.balanceOf(bob);
+        vm.prank(bob);
+        (uint256 paid0, uint256 paid1) = door.join(key, 1e18, 1e20, 1e20, person, block.timestamp);
+        assertEq(_shares(person), 1e18);
+        assertEq(_shares(bob), 0);
+        assertEq(b0 - token0.balanceOf(bob), paid0);
+        assertEq(b1 - token1.balanceOf(bob), paid1);
+        assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);
     }
 }

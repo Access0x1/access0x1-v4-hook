@@ -581,7 +581,11 @@ mutate onesided-native-let-in src/helpers/StockDoor.sol \
 mutate onesided-empty-pool-let-in src/helpers/StockDoor.sol \
   $'if (hook.totalSupply(shareId) == 0) revert Empty();' $'' "test/StockDoor.one.t.sol"
 mutate onesided-shares-to-the-door src/helpers/StockDoor.sol \
-  $'hook.join(key, shares, held0, held1, msg.sender, deadline);' $'hook.join(key, shares, held0, held1, address(this), deadline);' "test/StockDoor.one.t.sol"
+  $'hook.join(key, shares, held0, held1, to, deadline);' $'hook.join(key, shares, held0, held1, address(this), deadline);' "test/StockDoor.one.t.sol"
+mutate onesided-shares-to-the-caller-not-the-owner src/helpers/StockDoor.sol \
+  $'hook.join(key, shares, held0, held1, to, deadline);' $'hook.join(key, shares, held0, held1, msg.sender, deadline);' "test/StockDoor.one.t.sol"
+mutate door-join-shares-to-the-caller-not-the-owner src/helpers/StockDoor.sol \
+  $'hook.join(key, shares, max0, max1, to, deadline);' $'hook.join(key, shares, max0, max1, msg.sender, deadline);' "test/StockDoor.t.sol"
 mutate onesided-keeps-the-rest src/helpers/StockDoor.sol \
   $'        _back(token0, back0);\n        _back(token1, back1);\n    }\n\n    /// @notice The PoolManager' $'        _back(token0, 0);\n        _back(token1, back1);\n    }\n\n    /// @notice The PoolManager' "test/StockDoor.one.t.sol"
 mutate onesided-approval-left-open src/helpers/StockDoor.sol \

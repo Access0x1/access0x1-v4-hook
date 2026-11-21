@@ -58,10 +58,11 @@ contract StockDoor is IUnlockCallback {
     }
 
     /// @notice Join `key`'s pool for `shares`, paying at most `max0` and `max1` (currency0 and currency1 of the
-    ///         pool; one of them is the stock token). What is not needed comes straight back.
+    ///         pool; one of them is the stock token). The shares go to `to`; what is not needed comes straight back
+    ///         to the caller. `to` is the caller on a direct call, and the person on a call routed by a helper.
     /// @return paid0 what the shares cost in currency0
     /// @return paid1 what the shares cost in currency1
-    function join(PoolKey calldata key, uint256 shares, uint256 max0, uint256 max1, uint256 deadline)
+    function join(PoolKey calldata key, uint256 shares, uint256 max0, uint256 max1, address to, uint256 deadline)
         external
         returns (uint256 paid0, uint256 paid1)
     {
@@ -71,7 +72,7 @@ contract StockDoor is IUnlockCallback {
         _pull(token1, max1);
         _allow(token0, max0);
         _allow(token1, max1);
-        (paid0, paid1) = hook.join(key, shares, max0, max1, msg.sender, deadline);
+        (paid0, paid1) = hook.join(key, shares, max0, max1, to, deadline);
         _back(token0, max0 - paid0);
         _back(token1, max1 - paid1);
     }
@@ -81,10 +82,11 @@ contract StockDoor is IUnlockCallback {
     ///         joins with what it then holds, and sends back what the join did not use, in kind.
     /// @dev Two guards bound a price pushed against the caller: `minShares`, and the hook's own rule that refuses a
     ///      JOIN when the pool's price is further than offsetMax from Chainlink's (F2 A3).
-    /// @return shares the shares the caller now holds from this join
+    ///      The shares go to `to`, the rest back to the caller (a helper that routes a person's payment here forwards it).
+    /// @return shares the shares `to` now holds from this join
     /// @return back0 currency0 sent back
     /// @return back1 currency1 sent back
-    function joinOne(PoolKey calldata key, bool payIn0, uint256 amountIn, uint256 minShares, uint256 deadline)
+    function joinOne(PoolKey calldata key, bool payIn0, uint256 amountIn, uint256 minShares, address to, uint256 deadline)
         external
         returns (uint256 shares, uint256 back0, uint256 back1)
     {
@@ -102,7 +104,7 @@ contract StockDoor is IUnlockCallback {
         // 3 the shares the two balances buy at the pool's price now
         shares = _sharesFor(id, shareId, held0, held1);
         if (shares == 0 || shares < minShares) revert TooFewShares();
-        (back0, back1) = _joinWith(key, shares, held0, held1, deadline);
+        (back0, back1) = _joinWith(key, shares, held0, held1, to, deadline);
     }
 
     function _swapPart(PoolKey calldata key, PoolId id, bool payIn0, uint256 amountIn)
@@ -136,7 +138,7 @@ contract StockDoor is IUnlockCallback {
         return held > pad ? held - pad : 0;
     }
 
-    function _joinWith(PoolKey calldata key, uint256 shares, uint256 held0, uint256 held1, uint256 deadline)
+    function _joinWith(PoolKey calldata key, uint256 shares, uint256 held0, uint256 held1, address to, uint256 deadline)
         private
         returns (uint256 back0, uint256 back1)
     {
@@ -144,7 +146,7 @@ contract StockDoor is IUnlockCallback {
         IERC20 token1 = IERC20(Currency.unwrap(key.currency1));
         _allow(token0, held0);
         _allow(token1, held1);
-        (uint256 paid0, uint256 paid1) = hook.join(key, shares, held0, held1, msg.sender, deadline);
+        (uint256 paid0, uint256 paid1) = hook.join(key, shares, held0, held1, to, deadline);
         back0 = held0 - paid0;
         back1 = held1 - paid1;
         _back(token0, back0);

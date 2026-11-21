@@ -329,7 +329,7 @@ contract MandateStrangerTest is Fixture {
         vm.expectRevert(StockDoor.NotManager.selector);
         door.unlockCallback(abi.encode(key, true, uint256(1e17)));
         vm.expectRevert(); // the stranger never approved the door: nothing of anyone's can be pulled
-        door.joinOne(key, true, 1e17, 1, block.timestamp);
+        door.joinOne(key, true, 1e17, 1, stranger, block.timestamp);
         vm.stopPrank();
         _same(before, _snap());
         assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);

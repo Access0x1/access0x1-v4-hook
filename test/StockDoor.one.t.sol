@@ -60,7 +60,7 @@ contract StockDoorOneSidedTest is Fixture {
         uint256 b1 = token1.balanceOf(bob);
         uint256 sharesBefore = _shares(bob);
         vm.prank(bob);
-        (s.shares, s.back0, s.back1) = door.joinOne(key, payIn0, amount, 1, block.timestamp);
+        (s.shares, s.back0, s.back1) = door.joinOne(key, payIn0, amount, 1, bob, block.timestamp);
         assertGt(s.shares, 0);
         assertEq(_shares(bob) - sharesBefore, s.shares); // the shares are the caller's
         // only the one token was paid; the other only ever came back
@@ -101,9 +101,9 @@ contract StockDoorOneSidedTest is Fixture {
     function test_joinOne_refusesFewerSharesThanNamed_andAfterTheDeadline() public {
         vm.startPrank(bob);
         vm.expectRevert(StockDoor.TooFewShares.selector);
-        door.joinOne(key, true, 1e17, 1e30, block.timestamp);
+        door.joinOne(key, true, 1e17, 1e30, bob, block.timestamp);
         vm.expectRevert(IMandate.Expired.selector);
-        door.joinOne(key, true, 1e17, 1, block.timestamp - 1);
+        door.joinOne(key, true, 1e17, 1, bob, block.timestamp - 1);
         vm.stopPrank();
     }
 
@@ -112,14 +112,14 @@ contract StockDoorOneSidedTest is Fixture {
         _swapTo(300); // Chainlink says tick 0; offsetMax is 120
         vm.prank(bob);
         vm.expectRevert(IMandate.PoolPriceOff.selector);
-        door.joinOne(key, true, 1e17, 1, block.timestamp);
+        door.joinOne(key, true, 1e17, 1, bob, block.timestamp);
     }
 
     /// A join so large that its own swap pushes the price past offsetMax is refused too: the rule working.
     function test_joinOne_largeEnoughToPushThePriceItself_isRefused() public {
         vm.prank(bob);
         vm.expectRevert(IMandate.PoolPriceOff.selector);
-        door.joinOne(key, true, 1e19, 1, block.timestamp);
+        door.joinOne(key, true, 1e19, 1, bob, block.timestamp);
     }
 
     function test_joinOne_refusesAnEmptyPool_andNativeETH() public {
@@ -127,13 +127,13 @@ contract StockDoorOneSidedTest is Fixture {
         _openPool(other, _settings(), 1200);
         vm.prank(bob);
         vm.expectRevert(StockDoor.Empty.selector);
-        door.joinOne(other, true, 1e17, 1, block.timestamp);
+        door.joinOne(other, true, 1e17, 1, bob, block.timestamp);
 
         PoolKey memory native =
             PoolKey(Currency.wrap(address(0)), Currency.wrap(address(token1)), FEE, SPACING, IHooks(address(hook)));
         vm.prank(bob);
         vm.expectRevert(StockDoor.NotForNative.selector);
-        door.joinOne(native, true, 1e17, 1, block.timestamp);
+        door.joinOne(native, true, 1e17, 1, bob, block.timestamp);
     }
 
     /// Only the PoolManager may call the door back: a stranger cannot make it swap or pay.
@@ -143,11 +143,36 @@ contract StockDoorOneSidedTest is Fixture {
         door.unlockCallback(abi.encode(key, true, uint256(1e17)));
     }
 
+    /// A helper that routes someone's payment names the person: the shares are the person's, the rest comes back to
+    /// the caller (who forwards it), and nothing at all lands with the caller as shares.
+    function test_joinOne_sharesGoToTheNamedOwner_theRestBackToTheCaller() public {
+        address person = makeAddr("person");
+        uint256 b0 = token0.balanceOf(bob);
+        uint256 b1 = token1.balanceOf(bob);
+        uint256 bobShares = _shares(bob);
+        vm.prank(bob);
+        (uint256 shares, uint256 back0, uint256 back1) = door.joinOne(key, true, 1e17, 1, person, block.timestamp);
+        assertGt(shares, 0);
+        assertEq(_shares(person), shares);
+        assertEq(_shares(bob), bobShares);
+        assertEq(b0 - token0.balanceOf(bob), 1e17 - back0);
+        assertEq(token1.balanceOf(bob) - b1, back1);
+        assertEq(token0.balanceOf(person) + token1.balanceOf(person), 0);
+        assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);
+    }
+
+    /// No owner is no join: the hook's own rule, reached through the door.
+    function test_joinOne_toNobody_isRefused() public {
+        vm.prank(bob);
+        vm.expectRevert(IMandate.BadRecipient.selector);
+        door.joinOne(key, true, 1e17, 1, address(0), block.timestamp);
+    }
+
     function test_joinOne_withAStalePrice_isRefused() public {
         vm.warp(block.timestamp + 3601);
         vm.prank(bob);
         vm.expectRevert(IMandate.NoPrice.selector);
-        door.joinOne(key, true, 1e17, 1, block.timestamp);
+        door.joinOne(key, true, 1e17, 1, bob, block.timestamp);
     }
 
     /// Any amount, either token, the pool's price anywhere inside offsetMax: shares out, the rest small, the door empty,
