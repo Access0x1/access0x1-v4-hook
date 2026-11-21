@@ -1,30 +1,30 @@
 // WHAT A JOIN COSTS, worked out the way the PoolManager charges it (v4-core SqrtPriceMath and Pool.modifyLiquidity) and the hook prices a
-// later join (src/libraries/Money.sol `_more`). The pinned case is the live first join of the tETH/tUSDC pool on Unichain Sepolia: its
-// readings were taken at block 68367856 and the amounts are what that join's receipt says the hook took.
+// later join (src/libraries/Money.sol `_more`). The pinned case is the live first join of the ETH/USDC pool on Unichain Sepolia: its
+// readings were taken at block 68410251 and the amounts are what that join's receipt (its Joined event) says the hook took.
 
 import { describe, expect, it } from "vitest";
 import { positionKeyOf, positionSlotOf, slot0SlotOf } from "../lens";
 import { amount0Delta, amount1Delta, amountsForLiquidity, sqrtAtTick } from "../math";
 import { formatAbout, joinCost, quoteJoin } from "../shares";
 
-// Unichain Sepolia, block 68367856, pool 0x7de7...fdaa (tETH/tUSDC): slot0, the hook's range, its position's liquidity, its share supply.
-const LIVE = { sqrtPriceX96: 3187119409759078057385653n, tick: -202430, lower: -202630, upper: -202230, liquidity: 10n ** 15n, supply: 10n ** 15n };
+// Unichain Sepolia, block 68410251, pool 0x82c5...e4a9 (ETH/USDC): slot0, the hook's range (its PoolOpened event), its position's liquidity, its share supply.
+const LIVE = { sqrtPriceX96: 3223368363438787732612495n, tick: -202204, lower: -202410, upper: -202010, liquidity: 10n ** 13n, supply: 10n ** 13n };
 // The first join (one share per unit of liquidity, Money._first): what the hook took, rounded up by the PoolManager.
-const FIRST_JOIN_PAID: [bigint, bigint] = [246737980016339283n, 401216589n];
+const FIRST_JOIN_PAID: [bigint, bigint] = [2364196797539964n, 4182618n];
 
 const Q96 = 1n << 96n;
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
 
 describe("the position the hook's range is", () => {
   // From `cast keccak $(cast abi-encode "f(bytes32,uint256)" <id> 6)` and `cast keccak $(cast concat-hex <key> <stateSlot + 6>)`; the
-  // PoolManager's extsload of that slot at block 68367856 returned 0x...038d7ea4c68000 = 1e15, the liquidity above.
-  const HOOK = "0xAd281312445679356e73C34De46e36Bf77f628c8";
-  const POOL = "0x7de7d247fb38e9b873d6cdf784ecda99fd09355c62bd64635330df24bff2fdaa";
+  // PoolManager's storage at that slot at block 68410251 read 0x...09184e72a000 = 1e13, the liquidity above.
+  const HOOK = "0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8";
+  const POOL = "0x82c5b15645b1fd683408d2d14b3c48ce14b05de69fefc380d6b6a1861726e4a9";
   it("has the key and the storage slot v4 gives it", () => {
-    expect(slot0SlotOf(POOL)).toBe("0x2df8ca4886b5acb83c4805f80963a41af69747f2dfd9e9ae371e507eda7e33fc");
+    expect(slot0SlotOf(POOL)).toBe("0xc5b93441962e1302b216e069ca851c9b92b504e3b937a9aaf2ac4f417fbad36c");
     const key = positionKeyOf(HOOK, LIVE.lower, LIVE.upper);
-    expect(key).toBe("0xe0ada573a186fc7f4494aa397037c8c1f2fc893bac3a74c7adb7321e8c98db45");
-    expect(positionSlotOf(POOL, key)).toBe("0x2df17151b9d6763a83abf2a392f96d972151a92dd1dfcc51e72720e374c08f6d");
+    expect(key).toBe("0xbd5f3fe3d8e1e4e46f661346a9de8ff220966d4ef7db387492a7c31cace73289");
+    expect(positionSlotOf(POOL, key)).toBe("0x5edd249e734e78acd87be9588073943a56d9365c60fa293c6a373bfe426f6fbc");
     expect(positionKeyOf(HOOK, LIVE.lower, LIVE.upper + 10)).not.toBe(key);
   });
 });
@@ -66,11 +66,11 @@ describe("a later join", () => {
   const pool = { ...LIVE, idle0: 0n, idle1: 0n };
 
   it("costs its slice of the range's liquidity, priced by the PoolManager, plus its slice of idle, each rounded up (Money._more)", () => {
-    const [c0, c1] = joinCost(pool, 10n ** 13n);
-    expect([c0, c1]).toEqual(amountsForLiquidity(LIVE.sqrtPriceX96, LIVE.tick, LIVE.lower, LIVE.upper, 10n ** 13n));
-    const withIdle = joinCost({ ...pool, idle0: 7n, idle1: 1_000_001n }, 10n ** 13n);
-    expect(withIdle[0]).toBe(c0 + 1n); // 7 x 1e13 / 1e15 rounds up to 1
-    expect(withIdle[1]).toBe(c1 + 10_001n); // 1,000,001 x 1e13 / 1e15 = 10,000.01, up to 10,001
+    const [c0, c1] = joinCost(pool, 10n ** 11n);
+    expect([c0, c1]).toEqual(amountsForLiquidity(LIVE.sqrtPriceX96, LIVE.tick, LIVE.lower, LIVE.upper, 10n ** 11n));
+    const withIdle = joinCost({ ...pool, idle0: 7n, idle1: 1_000_001n }, 10n ** 11n);
+    expect(withIdle[0]).toBe(c0 + 1n); // 7 x 1e11 / 1e13 rounds up to 1
+    expect(withIdle[1]).toBe(c1 + 10_001n); // 1,000,001 x 1e11 / 1e13 = 10,000.01, up to 10,001
   });
 
   it("from one typed amount: the most shares that amount pays for with 1% to spare, and the other coin's maximum 2% above its cost", () => {

@@ -8,7 +8,7 @@ import { ShareBar } from "../../components/kit/share";
 import { at } from "./site";
 
 export type Offer = {
-  /** "tETH/tUSDC" */
+  /** "ETH/USDC" */
   pair: string;
   /** The fee a swap pays now, as a percent ("0.05%"), or null when there is no reading. */
   fee: string | null;

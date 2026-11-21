@@ -40,10 +40,11 @@ describe("the exit page while nothing is deployed", () => {
     expect(mandate.poolManager).toBe("0x00B036B58a818B1BC34d502D3fE730Db729e62AC");
     expect(mandate.lens).toBeNull();
     expect(BigInt(mandate.hook as string) & 0x3fffn).toBe(0x28c8n);
-    const pool = mandate.pools.find((p) => p.id === chain.poolId);
+    const pool = mandate.pools.find((p) => p.id === chain.ethUsdc.poolId);
     expect(pool).toBeDefined();
-    expect([pool!.key.currency0, pool!.key.currency1]).toEqual([chain.tETH, chain.tUSDC]);
-    expect(poolIdOf(fullKey(mandate, pool!.key))).toBe(chain.poolId);
+    expect([pool!.key.currency0, pool!.key.currency1]).toEqual([chain.ethUsdc.currency0, chain.ethUsdc.currency1]);
+    expect(pool!.key.fee).toBe(Number(chain.ethUsdc.fee));
+    expect(poolIdOf(fullKey(mandate, pool!.key))).toBe(chain.ethUsdc.poolId);
   });
 });
 

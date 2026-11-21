@@ -7,20 +7,20 @@
     "chainName": "Unichain Sepolia",
     "mask": "0x28C8",
     "contracts": {
-      "hook": "0xAd281312445679356e73C34De46e36Bf77f628c8",
+      "hook": "0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8",
       "poolManager": "0x00B036B58a818B1BC34d502D3fE730Db729e62AC",
       "lens": null,
-      "priceSource": "0xa9C3AaA0bca5f894bD5099Ef0308E28881C21186"
+      "priceSource": "0xEb058222b2BA213696D1E03CC0B96a7849Db4970"
     },
     "pools": [
       {
-        "id": "0x7de7d247fb38e9b873d6cdf784ecda99fd09355c62bd64635330df24bff2fdaa",
-        "label": "tETH / tUSDC, 0.05%",
-        "note": "Demo coins (tETH and tUSDC) that our deployer made for the first pool: nobody else holds them, so this pool is kept for leaving. A pool of ETH and Circle's test USDC, which anyone can get for free, is next.",
+        "id": "0x82c5b15645b1fd683408d2d14b3c48ce14b05de69fefc380d6b6a1861726e4a9",
+        "label": "ETH / USDC, changing fee",
+        "note": "Native ETH and Circle's test USDC on Unichain Sepolia: anyone can get both for free (the links are beside each coin). Test coins, no value.",
         "key": {
-          "currency0": "0xC65975cbF84CF63541F9A512dB88dE6D03b3e2b1",
-          "currency1": "0xd3363D7417921a8dc96C1f5a89405a0C87a3DDAE",
-          "fee": 500,
+          "currency0": "0x0000000000000000000000000000000000000000",
+          "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+          "fee": 8388608,
           "tickSpacing": 10
         }
       }
