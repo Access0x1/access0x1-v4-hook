@@ -809,5 +809,91 @@ mutate shelf-after-the-deadline $SH $'        if (block.timestamp > deadline) re
 mutate shelf-take-all-pays-the-caller $SH \
   $'hook.takeFor(key, ticks[i], zeroForOne, epochs[i], owner);' $'hook.takeFor(key, ticks[i], zeroForOne, epochs[i], msg.sender);' "$ST"
 
+# ---- AgentFloat 11-20 (task 317): an agent's money, kept by its owner, moved only inside the owner's limits ----
+AF=src/helpers/AgentFloat.sol
+AT="test/AgentFloat.t.sol"
+mutate float-pays-any-payee $AF \
+  $'if (to == address(0) || to == f.terms.agent || (!f.terms.anyPayee && !payeeOf[id][to])) revert NotPayee();' \
+  $'if (to == address(0) || to == f.terms.agent) revert NotPayee();' "$AT"
+mutate float-pays-the-agent $AF \
+  $'if (to == address(0) || to == f.terms.agent || (!f.terms.anyPayee && !payeeOf[id][to])) revert NotPayee();' \
+  $'if (to == address(0) || (!f.terms.anyPayee && !payeeOf[id][to])) revert NotPayee();' "$AT"
+mutate float-no-spend-cap $AF $'        if (spent > f.terms.spendCap) revert OverSpend();\n' $'' "$AT"
+mutate float-no-trade-cap $AF $'        if (traded > f.terms.tradeCap) revert OverTrade();\n' $'' "$AT"
+mutate float-periods-never-start-again $AF \
+  $'if (u.window != w) u = Used({window: w, spent: 0, traded: 0});' $'if (u.window != w) u.window = w;' "$AT"
+mutate float-anyone-is-the-agent $AF \
+  $'if (f.owner == address(0) || msg.sender != f.terms.agent) revert NotAgent();' $'if (f.owner == address(0)) revert NotAgent();' "$AT"
+mutate float-close-ignored $AF \
+  $'if (f.closed || block.timestamp > f.terms.expiry) revert Over();' $'if (block.timestamp > f.terms.expiry) revert Over();' "$AT"
+mutate float-expiry-ignored $AF \
+  $'if (f.closed || block.timestamp > f.terms.expiry) revert Over();' $'if (f.closed) revert Over();' "$AT"
+mutate float-anyone-sets $AF \
+  $'if (_floats[id].owner != msg.sender || msg.sender == address(0)) revert NotOwner();' $'if (msg.sender == address(0)) revert NotOwner();' "$AT"
+mutate float-the-owner-as-its-own-agent $AF \
+  $'t.agent == address(0) || t.agent == msg.sender || t.cash.isAddressZero()' $'t.agent == address(0) || t.cash.isAddressZero()' "$AT"
+mutate float-any-slip $AF $'|| t.period == 0 || t.slipBps > MAX_SLIP_BPS' $'|| t.period == 0' "$AT"
+mutate float-buy-any-coin $AF \
+  $'        if (!coinOf[id][coin]) revert NotCoin();\n        Currency cash = f.terms.cash;\n        uint256 got = _pull(cash, f.owner, cashIn);' \
+  $'        Currency cash = f.terms.cash;\n        uint256 got = _pull(cash, f.owner, cashIn);' "$AT"
+mutate float-buy-spends-the-buffer $AF \
+  $'        uint256 got = _pull(cash, f.owner, cashIn);\n        _keepBuffer(f);\n' $'        uint256 got = _pull(cash, f.owner, cashIn);\n' "$AT"
+mutate float-buy-under-the-owners-slip $AF \
+  $'amountOut = gate.swap(cash, coin, got, floor > minOut ? floor : minOut, f.owner, deadline);' \
+  $'amountOut = gate.swap(cash, coin, got, minOut, f.owner, deadline);' "$AT"
+mutate float-buy-for-the-agent $AF \
+  $'amountOut = gate.swap(cash, coin, got, floor > minOut ? floor : minOut, f.owner, deadline);' \
+  $'amountOut = gate.swap(cash, coin, got, floor > minOut ? floor : minOut, msg.sender, deadline);' "$AT"
+mutate float-sell-under-the-owners-slip $AF \
+  $'cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, f.owner, deadline);' \
+  $'cashOut = gate.swap(coin, cash, got, minCash, f.owner, deadline);' "$AT"
+mutate float-sell-for-the-agent $AF \
+  $'cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, f.owner, deadline);' \
+  $'cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, msg.sender, deadline);' "$AT"
+mutate float-the-slip-never-tighter-than-the-band $AF $'        if (slipBps >= band) return gateFloor;\n' $'        return gateFloor;\n' "$AT"
+mutate float-join-off-chainlink $AF \
+  $'        bool cashIs0 = _cashPool(id, key, cash);\n        _near(key, f.terms.slipBps);\n        uint256 got = _pull(cash, f.owner, cashIn);' \
+  $'        bool cashIs0 = _cashPool(id, key, cash);\n        uint256 got = _pull(cash, f.owner, cashIn);' "$AT"
+mutate float-join-shares-for-the-agent $AF \
+  $'door.joinOne(key, cashIs0, got, minShares, f.owner, deadline);' $'door.joinOne(key, cashIs0, got, minShares, msg.sender, deadline);' "$AT"
+mutate float-join-keeps-what-comes-back $AF \
+  $'        _send(key.currency0, f.owner, back0);\n        _send(key.currency1, f.owner, back1);\n' $'' "$AT"
+mutate float-join-spends-the-buffer $AF \
+  $'        _send(key.currency1, f.owner, back1);\n        _keepBuffer(f);\n' $'        _send(key.currency1, f.owner, back1);\n' "$AT"
+mutate float-join-a-coin-not-allowed $AF \
+  $'        if (!coinOf[id][cashIs0 ? key.currency1 : key.currency0]) revert NotCoin();\n' $'' "$AT"
+mutate float-join-any-pool $AF $'        if (address(key.hooks) != address(hook)) revert NotCashPool();\n' $'' "$AT"
+mutate float-leave-off-chainlink $AF \
+  $'        _near(key, f.terms.slipBps);\n        if (shares == 0) revert NothingIn();' $'        if (shares == 0) revert NothingIn();' "$AT"
+mutate float-leave-sells-under-the-owners-floor $AF \
+  $'gate.swap(coin, cash, coinPart, _floor(f.terms.slipBps, coin, cash, coinPart), address(this), deadline);' \
+  $'gate.swap(coin, cash, coinPart, 0, address(this), deadline);' "$AT"
+mutate float-leave-no-minimum $AF $'        if (cashOut < minCash) revert TooLittle();\n' $'' "$AT"
+mutate float-leave-pays-the-agent $AF $'cashToken.safeTransfer(f.owner, cashOut);' $'cashToken.safeTransfer(msg.sender, cashOut);' "$AT"
+mutate float-near-one-side-only $AF \
+  $'if (ratio * BPS > WAD * (BPS + slipBps) || ratio * BPS < WAD * (BPS - slipBps)) revert Away();' \
+  $'if (ratio * BPS > WAD * (BPS + slipBps)) revert Away();' "$AT"
+mutate float-near-other-side-only $AF \
+  $'if (ratio * BPS > WAD * (BPS + slipBps) || ratio * BPS < WAD * (BPS - slipBps)) revert Away();' \
+  $'if (ratio * BPS < WAD * (BPS - slipBps)) revert Away();' "$AT"
+mutate float-near-any-age $AF \
+  $'if (chain == 0 || block.timestamp - oldest > hook.settingsOf(key.toId()).maxAge) revert NoPrice();' \
+  $'if (chain == 0) revert NoPrice();' "$AT"
+mutate float-a-short-arrival-accepted $AF \
+  $'        if (token.balanceOf(address(this)) - before != amount) revert ShortArrival();\n' $'' "$AT"
+mutate float-a-call-inside-a-call $AF $'        if (_busy) revert Busy();\n' $'' "$AT"
+mutate float-plan-target-is-the-buffer $AF $'uint256 target = buffer + buffer / 2;' $'uint256 target = buffer;' "$AT"
+# the burst window (outside review 11-20): a loop is stopped within one short window
+mutate float-pay-skips-the-burst $AF $'        _countBurst(id, f, amount);\n' $'' "$AT"
+mutate float-no-burst-cap $AF $'        if (spent > f.terms.burstCap) revert OverBurst();\n' $'' "$AT"
+mutate float-bursts-never-start-again $AF \
+  $'uint256 spent = (b.window == w ? uint256(b.spent) : 0) + spend;' $'uint256 spent = uint256(b.spent) + spend;' "$AT"
+mutate float-burst-window-counted-by-the-period $AF \
+  $'uint40 w = uint40((block.timestamp - f.start) / f.terms.burstWindow);' \
+  $'uint40 w = uint40((block.timestamp - f.start) / f.terms.period);' "$AT"
+mutate float-open-takes-a-zero-burst-window $AF $' || t.burstWindow == 0 || t.burstWindow > t.period' $' || t.burstWindow > t.period' "$AT"
+mutate float-open-takes-a-burst-longer-than-the-period $AF $' || t.burstWindow == 0 || t.burstWindow > t.period' $' || t.burstWindow == 0' "$AT"
+mutate float-open-takes-a-burst-over-the-spend-cap $AF $'                || t.burstCap == 0 || t.burstCap > t.spendCap' $'                || t.burstCap == 0' "$AT"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
