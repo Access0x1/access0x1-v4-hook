@@ -1,0 +1,11 @@
+{
+  "about": "The shape of the private split file the Unichain Sepolia wrapper reads (SPLIT_FILE, default ~/.config/estate/mandate-split-1301.json). Copy it there and fill it; never commit the filled copy. The same wallets receive the curator's fee split and the swap-fee share. bps are basis points of each: they must sum to 10,000. shareBps is the part of the swap fees that goes to the list (1 to 3,000, at most 30%). Every setting is fixed for ever when the pool opens.",
+  "shareBps": 1000,
+  "wallets": [
+    {"role": "what this wallet's money is for", "to": "0x...", "bps": 2000},
+    {"role": "", "to": "0x...", "bps": 2000},
+    {"role": "", "to": "0x...", "bps": 2000},
+    {"role": "", "to": "0x...", "bps": 2000},
+    {"role": "", "to": "0x...", "bps": 2000}
+  ]
+}

@@ -1,3 +1,6 @@
 .forge/
 out/
 cache/
+
+# stage 3 of the Unichain Sepolia deploy: its record carries the split wallets, which stay on chain and out of this repository
+broadcast/UnichainSepoliaPool.s.sol/1301/ethUsdc-latest.json

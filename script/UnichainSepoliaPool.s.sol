@@ -9,18 +9,24 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {ISources} from "../src/interfaces/IReferencePrice.sol";
 import {ChainlinkSource, IAggregator} from "../src/price/ChainlinkSource.sol";
+import {StrategyRegistry} from "../src/helpers/StrategyRegistry.sol";
+import {MandateStats} from "../src/helpers/MandateStats.sol";
 
-/// The Mandate hook and one pool on Unichain Sepolia (chain 1301), so the pages at access0x1.com/hook read a real pool.
-/// Two stages, because the price source makes an added coin wait SOURCE_WAIT seconds before it counts:
-///   kit()   the price source (owned by the deployer), the hook at an address mined for 0x28C8, two test tokens (anyone may
-///           mint them: they are testnet tokens with no value), and both coins added with the REAL Chainlink feeds
-///   pool()  after the wait: open the pool at the feeds' price and seed it
-/// Run only through script/unichain-sepolia.sh (check, rehearse, live). Nothing in this file holds a key.
+/// The Mandate hook and its pools on Unichain Sepolia (chain 1301), so the pages at access0x1.com/hook read real pools.
+/// The price source makes an added coin wait SOURCE_WAIT seconds before it counts, so each new pair takes two stages:
+///   kit()      SENT 2026-11-20 (nonces 183-196): the price source (owned by the deployer), the hook at an address mined for
+///              0x28C8, two demo tokens tETH/tUSDC and their coins. Their pool (nonces 197-200) stays open for leaving only:
+///              nobody but the deployer holds those tokens, so it is not the public test pool.
+///   coins()    the public test pool's coins on the same source: native ETH and Circle's testnet USDC, with the real feeds
+///   ethUsdc()  after the wait: the public test pool, ETH / USDC, every setting the hook has turned on, seeded
+/// Run only through script/unichain-sepolia.sh (check, live, read). Nothing in this file holds a key or an address of the split.
 contract UnichainSepoliaPool is Script {
     using PoolIdLibrary for PoolKey;
 
@@ -58,7 +64,10 @@ contract UnichainSepoliaPool is Script {
 
     function kit() external returns (Mandate hook, ChainlinkSource source, MockERC20 eth, MockERC20 usdc) {
         require(block.chainid == 1301, "Unichain Sepolia only");
-        require(address(MANAGER).code.length != 0 && CREATE2_DEPLOYER.code.length != 0, "PoolManager or CREATE2 deployer missing");
+        require(
+            address(MANAGER).code.length != 0 && CREATE2_DEPLOYER.code.length != 0,
+            "PoolManager or CREATE2 deployer missing"
+        );
         vm.startBroadcast();
         source = new ChainlinkSource(msg.sender, SOURCE_WAIT, IAggregator(address(0)));
         bytes memory args = abi.encode(MANAGER, ISources(address(source)));
@@ -85,30 +94,110 @@ contract UnichainSepoliaPool is Script {
         console2.log("TUSDC", address(usdc));
     }
 
-    function pool() external returns (PoolId id) {
+    // ---- the public test pool: native ETH and Circle's testnet USDC, every setting on ----
+
+    address internal constant USDC = 0x31d0220469e10c4E71834a79b1f276d740d3768F; // Circle's USDC on Unichain Sepolia, 6 decimals
+    uint256 internal constant LIVE_SHARES = 1e13; // the seed: a first deposit gets one share per unit of liquidity
+    uint256 internal constant LIVE_MAX0 = 0.004 ether; // the most ETH the seed may spend; the hook sends the rest back
+    uint256 internal constant LIVE_MAX1 = 6e6; // the most USDC the seed may spend (6 USDC)
+
+    /// @notice The changing-fee curve and every switch the hook has, on the first pool's bounds, age and capacity.
+    function liveSettings(address curator, address source, address registry, uint16 shareBps)
+        public
+        pure
+        returns (Store.Settings memory s)
+    {
+        s = settings(curator, source);
+        s.vestPeriod = 1 days; // the hook's minimum, so a curator's fee is seen within a day
+        s.feeBase = 500; // 0.05% when the pool's price sits on Chainlink's
+        s.feeCap = 10_000; // never above 1%
+        s.gapSlope = 10; // + 0.001% per tick the swap leaves between the pool's price and Chainlink's
+        s.moveSlope = 20; // + 0.002% per tick Chainlink moved in the block
+        s.flow = 1; // the gap term is paid only by swaps that move the price AWAY from Chainlink's
+        s.receipts = 1; // any payee, through any router
+        s.standing = 1; // signed standing exits
+        s.shareBps = shareBps; // this part of the swap fees goes to the share list, pulled with claimShare
+        s.registry = registry; // the curator must stay listed, or the pool becomes close-only
+    }
+
+    function liveKey(address hook) public pure returns (PoolKey memory) {
+        return
+            PoolKey(
+                Currency.wrap(address(0)), Currency.wrap(USDC), LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(hook)
+            );
+    }
+
+    /// @notice The split, read from the environment the wrapper fills from a private file (never from this repository):
+    ///         SPLIT_TO and SPLIT_BPS (comma lists, the same wallets for the curator's fee and the swap-fee share), SHARE_BPS.
+    function liveLists() public view returns (Store.Lists memory l, uint16 shareBps) {
+        address[] memory to = vm.envAddress("SPLIT_TO", ",");
+        uint256[] memory raw = vm.envUint("SPLIT_BPS", ",");
+        require(to.length != 0 && to.length <= 8 && to.length == raw.length, "SPLIT_TO and SPLIT_BPS");
+        uint16[] memory bps = new uint16[](raw.length);
+        uint256 sum;
+        for (uint256 i; i < raw.length; ++i) {
+            require(raw[i] != 0 && raw[i] <= 10_000, "a share of 1 to 10,000 basis points");
+            bps[i] = uint16(raw[i]);
+            sum += raw[i];
+        }
+        require(sum == 10_000, "the split must sum to 10,000 basis points");
+        uint256 share = vm.envUint("SHARE_BPS");
+        require(share != 0 && share <= 3000, "SHARE_BPS: 1 to 3,000");
+        l = Store.Lists(to, bps, to, bps);
+        shareBps = uint16(share);
+    }
+
+    function coins() external {
         require(block.chainid == 1301, "Unichain Sepolia only");
         Mandate hook = Mandate(vm.envAddress("HOOK"));
-        address a = vm.envAddress("TETH");
-        address b = vm.envAddress("TUSDC");
-        (address t0, address t1) = a < b ? (a, b) : (b, a);
+        ChainlinkSource source = ChainlinkSource(address(hook.sources()));
+        require(source.owner() == msg.sender, "the deployer does not own the price source");
+        require(USDC.code.length != 0 && IERC20(USDC).decimals() == 6, "USDC is not Circle's 6-decimal coin here");
+        vm.startBroadcast();
+        source.addCoin(Currency.wrap(address(0)), ETH_USD);
+        source.addCoin(Currency.wrap(USDC), USDC_USD);
+        vm.stopBroadcast();
+        console2.log("COINS ETH and USDC added to", address(source));
+    }
+
+    function ethUsdc() external returns (PoolId id, StrategyRegistry registry, MandateStats stats) {
+        require(block.chainid == 1301, "Unichain Sepolia only");
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
         address source = address(hook.sources());
-        (uint160 sqrtP,) = ChainlinkSource(source).price(Currency.wrap(t0), Currency.wrap(t1));
+        (uint160 sqrtP,) = ChainlinkSource(source).price(Currency.wrap(address(0)), Currency.wrap(USDC));
         require(sqrtP != 0, "no price yet: the coins' wait has not passed, or a feed is stale");
-        PoolKey memory k = key(address(hook), t0, t1);
-        Store.Settings memory s = settings(msg.sender, source);
+        (Store.Lists memory lists, uint16 shareBps) = liveLists();
+        PoolKey memory k = liveKey(address(hook));
+        address[] memory first = new address[](1);
+        first[0] = msg.sender;
 
         vm.startBroadcast();
-        id = hook.open(k, s, WIDTH);
-        MockERC20(t0).approve(address(hook), type(uint256).max);
-        MockERC20(t1).approve(address(hook), type(uint256).max);
-        (uint256 paid0, uint256 paid1) = hook.join(k, SHARES, type(uint256).max, type(uint256).max, msg.sender, block.timestamp + 1 hours);
+        registry = new StrategyRegistry(msg.sender, first);
+        stats = new MandateStats(hook);
+        id = hook.openWith(k, liveSettings(msg.sender, source, address(registry), shareBps), WIDTH, lists);
+        IERC20(USDC).approve(address(hook), LIVE_MAX1);
+        (uint256 paid0, uint256 paid1) =
+            hook.join{value: LIVE_MAX0}(k, LIVE_SHARES, LIVE_MAX0, LIVE_MAX1, msg.sender, block.timestamp + 1 hours);
         vm.stopBroadcast();
 
-        require(hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id))) == SHARES - LOCKED_SHARES, "shares readback");
+        // read back: the shares, every switch, both lists, the helpers
+        require(
+            hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id))) == LIVE_SHARES - LOCKED_SHARES, "shares readback"
+        );
+        Store.Settings memory got = hook.settingsOf(id);
+        require(
+            got.registry == address(registry) && got.shareBps == shareBps && got.flow == 1 && got.receipts == 1
+                && got.standing == 1 && got.feeCap == 10_000 && got.vestPeriod == 1 days,
+            "settings readback"
+        );
+        require(hook.splitOf(id).to.length == lists.splitTo.length, "split readback");
+        require(hook.shareOf(id).to.length == lists.shareTo.length, "share list readback");
+        require(registry.listed(msg.sender) && registry.owner() == msg.sender, "registry readback");
+        require(stats.hook() == address(hook), "stats readback");
         console2.log("POOL_ID");
         console2.logBytes32(PoolId.unwrap(id));
-        console2.log("CURRENCY0", t0);
-        console2.log("CURRENCY1", t1);
+        console2.log("REGISTRY", address(registry));
+        console2.log("STATS", address(stats));
         console2.log("PAID0", paid0);
         console2.log("PAID1", paid1);
     }
