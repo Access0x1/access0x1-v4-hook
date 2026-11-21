@@ -155,7 +155,7 @@ export function joinBlocker(view: PoolView): string | null {
   return (
     `Joining is paused: the pool prices ${t0.symbol} at ${pool} ${t1.symbol} and Chainlink at ${ref} ${t1.symbol}, ${ticksAsPercent(g.gap)}% apart. ` +
     `This pool takes new money only within ${ticksAsPercent(g.offsetMax)}% of Chainlink's price, so a deposit is never put in at a price that was pushed away. ` +
-    `It opens again when a swap brings the pool's price back. Leaving is always open.`
+    `It opens again as soon as the two prices are that close again. Leaving is always open.`
   );
 }
 

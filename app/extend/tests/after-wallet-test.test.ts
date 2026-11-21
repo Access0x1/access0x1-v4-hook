@@ -207,6 +207,9 @@ describe("7. a join the hook would refuse is said before anyone presses (the liv
     expect(why).toContain("1.31% apart");
     expect(why).toContain("within 0.60%");
     expect(why).toContain("Leaving is always open");
+    // it does not promise that a swap fixes it: a swap past the hook's range leaves the pool one-sided (script/nudge.sh, 2026-11-21)
+    expect(why).toContain("as soon as the two prices are that close again");
+    expect(why).not.toContain("swap");
   });
 
   it("the edge is the hook's: 60 ticks either way lets a join in, 61 does not", () => {
