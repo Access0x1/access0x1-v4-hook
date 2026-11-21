@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / ".forge" / "out"
 ABI_FILE = ROOT / "app" / "extend" / "mandate.abi.json"
 AGENT_FILE = ROOT / "app" / "extend" / "public" / "mandate.agent.json"
-HELPERS = ["StrategyRegistry", "MandateStats", "StockDoor", "StockGate", "StockLens", "StockShelf", "ChainlinkSource"]
+HELPERS = ["StrategyRegistry", "MandateStats", "StockDoor", "StockGate", "StockLens", "StockShelf", "AgentFloat", "ChainlinkSource"]
 # calls that move money in and so must name their limits; exit is the one that never needs a price or a permission
 NATIVE_VALUE_RULE = (
     "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the "
