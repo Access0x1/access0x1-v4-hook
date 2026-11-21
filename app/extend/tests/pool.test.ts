@@ -5,9 +5,9 @@ import { encodeAbiParameters, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { RangeBand, scaleOf, type BandProps } from "../components/range-band";
 import { parseRecord } from "../deployment";
-import type { Reader } from "../lens";
+import { slot0SlotOf, type Reader } from "../lens";
 import { bounds, poolIdOf, sqrtAtTick } from "../math";
-import { PoolBody, PoolPage, feeOf, feeSentence } from "../screens/pool";
+import { PoolBody, PoolPage, bpsToPercent, feeOf, feeSentence } from "../screens/pool";
 import { loadPoolView, priceAge, sampleView } from "../pool-view";
 import { FLAGS } from "../record";
 import { SAMPLE_SETTINGS } from "../sample";
@@ -78,10 +78,14 @@ describe("the loader reads one pool at one block through the client it is given"
     const c: Reader = {
       getBlock: (async () => ({ number: 777n, timestamp: 5_000n })) as never,
       getBlockNumber: (async () => 777n) as never,
+      getBalance: (async () => 0n) as never,
+      getTransactionReceipt: (async () => {
+        throw new Error("not used");
+      }) as never,
       simulateContract: (async () => {
         throw new Error("not used");
       }) as never,
-      readContract: (async (a: { functionName: string; blockNumber?: bigint }) => {
+      readContract: (async (a: { functionName: string; blockNumber?: bigint; args?: readonly unknown[] }) => {
         blocks.push(a.blockNumber ?? -1n);
         switch (a.functionName) {
           case "settingsOf":
@@ -89,7 +93,8 @@ describe("the loader reads one pool at one block through the client it is given"
           case "bookOf":
             return { lower: -480, upper: 720, lookedBlock: 770n, movedBlock: 700n, nonce: 1n, lastRefTick: 100, moveTicks: 0, idle0: 0n, idle1: 0n, hold0: 0n, hold1: 0n, marks: { hwm: 0n, clawBase: 0n, clawTop: 0n, unvested: 0n, vestLast: 0n, vestEnd: 0n } };
           case "extsload":
-            return slot0Word as Hex;
+            // slot0 at its slot; any other slot is the range's position: liquidity 4,321 in the low 128 bits, junk above them
+            return (a.args?.[0] === slot0SlotOf(id) ? slot0Word : `0x${"ff".repeat(16)}${(4321).toString(16).padStart(32, "0")}`) as Hex;
           case "totalSupply":
             return 5000n;
           case "symbol":
@@ -98,6 +103,10 @@ describe("the loader reads one pool at one block through the client it is given"
             return 6;
           case "price":
             return [sqrtAtTick(120), 4_500n];
+          case "splitOf":
+            return { to: ["0x00000000000000000000000000000000000000a1"], bps: [10_000] };
+          case "shareOf":
+            return { to: [], bps: [] };
           case "getHookPermissions":
             return Object.fromEntries(FLAGS.map(([name, bit]) => [name, (0x28c8 & bit) !== 0]));
           default:
@@ -112,7 +121,9 @@ describe("the loader reads one pool at one block through the client it is given"
     const { c, blocks } = fakeChain();
     const v = await loadPoolView(rec, 0, c);
     expect(new Set(blocks)).toEqual(new Set([777n]));
-    for (const r of [v.settings, v.book, v.slot0, v.ref, v.supply, v.token0, v.token1, v.now]) expect(r.block).toBe(777n);
+    for (const r of [v.settings, v.book, v.slot0, v.ref, v.supply, v.liquidity, v.lists, v.token0, v.token1, v.now]) expect(r.block).toBe(777n);
+    expect(v.lists.value.split.bps).toEqual([10_000]);
+    expect(v.liquidity.value).toBe(4321n);
     expect(v.refTick).toBe(120);
     expect(v.slot0.value.tick).toBe(160);
     expect(priceAge(v)).toEqual({ age: 500n, maxAge: 3600, live: true });
@@ -120,10 +131,19 @@ describe("the loader reads one pool at one block through the client it is given"
     const html = draw(PoolBody, { view: v });
     expect(html).toContain("block 777");
     expect(html).not.toContain("Sample data");
+    // who is paid: the split read from the hook, with its percent
+    expect(html).toContain("Who is paid");
+    expect(html).toContain("0x00000000000000000000000000000000000000a1</code>: 100%");
     expect(v.permissions?.block).toBe(777n);
   });
 
   it("a record whose pool id is not the hash of its key is refused, not shown", async () => {
     await expect(loadPoolView(DEPLOYED, 0, fakeChain().c)).rejects.toThrow(/not the hash of its key/);
+  });
+});
+
+describe("basis points in words", () => {
+  it("are exact percents", () => {
+    expect([2000, 125, 10_000, 1, 0].map(bpsToPercent)).toEqual(["20%", "1.25%", "100%", "0.01%", "0%"]);
   });
 });

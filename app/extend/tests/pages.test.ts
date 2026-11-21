@@ -27,22 +27,39 @@ describe("the money page", () => {
     expect(html).toContain("2.5%"); // 25e18 of 1,000e18 shares
   });
 
-  it("a join is planned in exact units, and refused when it cannot pass", () => {
+  it("one typed amount becomes a join: the shares it pays for and both maxima, in exact units; refused when it cannot pass", () => {
     const v = sampleView();
-    expect(planJoin(v, "1000", "1.5", "0.000000000000000001")).toEqual({ shares: 1000n, max0: 1_500_000_000_000_000_000n, max1: 1n });
-    expect(planJoin(v, "0", "1", "1")).toHaveProperty("problem");
-    expect(planJoin(v, "10", "1.0000000000000000001", "1")).toHaveProperty("problem");
-    expect(planJoin(v, "10", "-1", "1")).toHaveProperty("problem");
-    expect(planJoin({ ...v, supply: { ...v.supply, value: 0n } }, "1000", "1", "1")).toEqual({ problem: "The first deposit must be more than the 1,000 shares it locks for ever." });
-    expect(planJoin(v, (10n ** 31n).toString(), "1", "1")).toEqual({ problem: "That is more than the pool's capacity." });
+    const q = planJoin(v, 0, "1.5");
+    if ("problem" in q) throw new Error(q.problem);
+    expect(q.max0).toBe(1_500_000_000_000_000_000n);
+    expect(q.cost0 * 100n).toBeLessThanOrEqual(q.max0 * 99n);
+    expect(q.max1).toBe((q.cost1 * 102n) / 100n + 1n);
+    expect(q.shares).toBeGreaterThan(0n);
+    const by1 = planJoin(v, 1, "2");
+    if ("problem" in by1) throw new Error(by1.problem);
+    expect(by1.max1).toBe(2_000_000_000_000_000_000n);
+    expect(planJoin(v, 0, "")).toEqual({ problem: "Type how much SAMPLE-A to put in." });
+    expect(planJoin(v, 0, "0")).toHaveProperty("problem");
+    expect(planJoin(v, 0, "1.0000000000000000001")).toHaveProperty("problem");
+    expect(planJoin(v, 0, "-1")).toHaveProperty("problem");
+    expect(planJoin({ ...v, supply: { ...v.supply, value: 0n } }, 0, "1")).toEqual({ problem: "This pool has no shares yet: its curator makes the first deposit." });
+    expect(planJoin({ ...v, settings: { ...v.settings, value: { ...v.settings.value, capacity: v.supply.value + 1n } } }, 0, "1")).toEqual({
+      problem: "That is more than the pool can take: type a smaller amount.",
+    });
   });
 
-  it("the next step is the first approval that is short, then the join; nothing before the allowances are read", () => {
+  it("the next step: read the wallet, then a coin it holds too little of, then a short approval (never for ETH), then the join", () => {
     const plan = { max0: 10n, max1: 20n };
-    expect(nextStep(null, null, plan)).toBe("read");
-    expect(nextStep(9n, 20n, plan)).toBe("approve0");
-    expect(nextStep(10n, 19n, plan)).toBe("approve1");
-    expect(nextStep(10n, 20n, plan)).toBe("join");
+    const full = { bal0: 10n, bal1: 20n, allow0: 10n, allow1: 20n };
+    expect(nextStep(null, plan)).toBe("read");
+    expect(nextStep({ ...full, bal0: 9n }, plan)).toBe("short0");
+    expect(nextStep({ ...full, bal1: 19n }, plan)).toBe("short1");
+    expect(nextStep({ ...full, allow0: 9n }, plan)).toBe("approve0");
+    expect(nextStep({ ...full, allow1: 19n }, plan)).toBe("approve1");
+    expect(nextStep(full, plan)).toBe("join");
+    // ETH: no allowance at all, so no approval step for it
+    expect(nextStep({ ...full, allow0: null }, plan)).toBe("join");
+    expect(nextStep({ ...full, allow0: null, allow1: 0n }, plan)).toBe("approve1");
   });
 });
 

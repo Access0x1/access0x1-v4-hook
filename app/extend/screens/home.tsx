@@ -20,13 +20,19 @@ import { feeOf } from "./pool";
 export function headline(view: PoolView) {
   const age = priceAge(view);
   const fee = feeOf(view, age.live);
+  // a pool that charges the gap to one side only: the two directions pay different fees right now, so both are shown
+  const low = Math.min(feeOf(view, age.live, true).fee, feeOf(view, age.live, false).fee);
   const t0 = view.token0.value;
   const t1 = view.token1.value;
   return {
     pair: `${t0.symbol}/${t1.symbol}`,
     price: view.refTick === null ? null : priceAtTick(view.refTick, t0.decimals, t1.decimals).toPrecision(6),
     unit: `${t1.symbol} per ${t0.symbol}`,
-    fee: pipsToPercent(fee.fee),
+    fee: low === fee.fee ? pipsToPercent(fee.fee) : `${pipsToPercent(low)} to ${pipsToPercent(fee.fee)}`,
+    feeNote:
+      low === fee.fee
+        ? "goes to the pool's members"
+        : `the higher fee for a swap that moves the price ${view.settings.value.flow === 1 ? "further from" : "back toward"} Chainlink's; goes to the pool's members`,
     live: age.live,
     inRange: view.slot0.value.tick >= view.book.value.lower && view.slot0.value.tick < view.book.value.upper,
     block: view.slot0.block,
@@ -65,7 +71,7 @@ export function HomeBody({ view }: { view: PoolView }) {
         <div className="home-stats">
           <StatGrid label={`The ${h.pair} pool right now`}>
             <Stat label="Chainlink's price" value={h.price ?? "no price"} state={h.price ? "ok" : "bad"} hint={h.unit} source={where} />
-            <Stat label="A swap pays" value={h.fee} hint="goes to the pool's members" source={where} />
+            <Stat label="A swap pays" value={h.fee} hint={h.feeNote} source={where} />
             <Stat label="The price is" value={h.live ? "Live" : "Too old"} state={h.live ? "ok" : "bad"} hint={h.live ? "joins are open" : "joins wait; exits never do"} />
             <Stat label="The pool's money is" value={h.inRange ? "Working" : "Waiting"} state={h.inRange ? "ok" : "unknown"} hint={h.inRange ? "in range, earning fees" : "out of range until the next move"} />
           </StatGrid>

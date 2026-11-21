@@ -6,6 +6,9 @@
 //   tickAtSqrt      v4-core TickMath.getTickAtSqrtPrice: the largest tick whose square-root price is at most the given one
 //   usable, inside  src/libraries/Compass.sol: the range a curator may choose around Chainlink's tick
 //   bounds          the outermost ticks a range can reach: the centre at most offsetMax from Chainlink's tick, the width at most widthMax
+//   amount0Delta    v4-core SqrtPriceMath.getAmount0Delta (unsigned): token0 for a liquidity between two square-root prices
+//   amount1Delta    v4-core SqrtPriceMath.getAmount1Delta (unsigned): token1 for the same
+//   amountsForLiquidity  v4-core Pool.modifyLiquidity's three branches on the pool's tick: what adding liquidity to a range costs
 
 import { encodeAbiParameters, keccak256, type Hex } from "viem";
 import type { PoolKey } from "./deployment";
@@ -15,6 +18,7 @@ export const MAX_TICK = 887272;
 export const MIN_SQRT_PRICE = 4295128739n;
 export const MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970342n;
 const Q32 = 1n << 32n;
+const Q96 = 1n << 96n;
 const U256_MAX = (1n << 256n) - 1n;
 
 export function poolIdOf(key: PoolKey): Hex {
@@ -106,4 +110,34 @@ export const distance = (a: number, b: number): number => Math.abs(a - b);
 /** A human price for a tick: token1 per token0, decimals applied. For reading only; every rule above uses the tick itself. */
 export function priceAtTick(tick: number, decimals0: number, decimals1: number): number {
   return Math.pow(1.0001, tick) * Math.pow(10, decimals0 - decimals1);
+}
+
+/** a / b rounded up, as v4's UnsafeMath.divRoundingUp (b > 0). */
+const divUp = (a: bigint, b: bigint): bigint => a / b + (a % b === 0n ? 0n : 1n);
+
+/** SqrtPriceMath.getAmount0Delta: liquidity x (sqrtB - sqrtA) / sqrtB / sqrtA, scaled by 2^96, in token0's smallest units. */
+export function amount0Delta(sqrtA: bigint, sqrtB: bigint, liquidity: bigint, roundUp: boolean): bigint {
+  if (sqrtA > sqrtB) [sqrtA, sqrtB] = [sqrtB, sqrtA];
+  if (sqrtA <= 0n) throw new Error("square-root price is zero");
+  const n1 = liquidity << 96n;
+  const n2 = sqrtB - sqrtA;
+  return roundUp ? divUp(divUp(n1 * n2, sqrtB), sqrtA) : (n1 * n2) / sqrtB / sqrtA;
+}
+
+/** SqrtPriceMath.getAmount1Delta: liquidity x (sqrtB - sqrtA) / 2^96, in token1's smallest units. */
+export function amount1Delta(sqrtA: bigint, sqrtB: bigint, liquidity: bigint, roundUp: boolean): bigint {
+  if (sqrtA > sqrtB) [sqrtA, sqrtB] = [sqrtB, sqrtA];
+  return roundUp ? divUp(liquidity * (sqrtB - sqrtA), Q96) : (liquidity * (sqrtB - sqrtA)) / Q96;
+}
+
+/**
+ * Pool.modifyLiquidity for an added liquidity: below the range only token0, inside it both (from the pool's price to each edge), above it
+ * only token1. The branch is on the pool's TICK, as in v4, not on the square-root price. Adding rounds up: that is what the PoolManager charges.
+ */
+export function amountsForLiquidity(sqrtPriceX96: bigint, tick: number, lower: number, upper: number, liquidity: bigint, roundUp = true): [bigint, bigint] {
+  const a = sqrtAtTick(lower);
+  const b = sqrtAtTick(upper);
+  if (tick < lower) return [amount0Delta(a, b, liquidity, roundUp), 0n];
+  if (tick < upper) return [amount0Delta(sqrtPriceX96, b, liquidity, roundUp), amount1Delta(a, sqrtPriceX96, liquidity, roundUp)];
+  return [0n, amount1Delta(a, b, liquidity, roundUp)];
 }

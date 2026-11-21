@@ -10,13 +10,21 @@ import { HookCheck } from "../components/hook-check";
 import { RangeBand } from "../components/range-band";
 import { NotDeployed, PageFrame, Source } from "../components/frame";
 import { mandate, type MandateRecord } from "../deployment";
-import { feeParts, pipsToPercent, type FeeParts } from "../fee";
+import { FLOW, feeParts, pipsToPercent, type FeeParts } from "../fee";
 import { bounds, priceAtTick } from "../math";
 import { priceAge, type PoolView } from "../pool-view";
 import { usePool } from "../use-pool";
 
-/** The fee for a swap in the NEXT block (a swap in the block the hook last looked in would add that block's earlier move). */
-export function feeOf(view: PoolView, live: boolean): FeeParts {
+/**
+ * The fee for a swap in the NEXT block (a swap in the block the hook last looked in would add that block's earlier move), in one direction
+ * (zeroForOne true sells token0). With no direction given, the dearer of the two: the most a swap pays right now.
+ */
+export function feeOf(view: PoolView, live: boolean, zeroForOne?: boolean): FeeParts {
+  if (zeroForOne === undefined) {
+    const a = feeOf(view, live, true);
+    const b = feeOf(view, live, false);
+    return b.fee > a.fee ? b : a;
+  }
   const s = view.settings.value;
   return feeParts({
     feeBase: s.feeBase,
@@ -30,7 +38,21 @@ export function feeOf(view: PoolView, live: boolean): FeeParts {
     lastRefTick: view.book.value.lastRefTick,
     moveTicks: view.book.value.moveTicks,
     sameBlock: false,
+    flow: s.flow,
+    zeroForOne,
   });
+}
+
+/** For a pool that charges the gap to one side only (flow 1 or 2): what each direction pays right now, in words. Null when every swap pays the same. */
+export function directionSentence(view: PoolView, live: boolean): string | null {
+  const flow = view.settings.value.flow;
+  if (flow === FLOW.BOTH || view.settings.value.feeCap === 0) return null;
+  const t0 = view.token0.value.symbol;
+  const t1 = view.token1.value.symbol;
+  const sell0 = feeOf(view, live, true);
+  const sell1 = feeOf(view, live, false);
+  const side = flow === FLOW.AWAY ? "moves its price further from Chainlink's" : "moves its price back toward Chainlink's";
+  return `This pool charges the gap part only to a swap that ${side}. Right now selling ${t0} for ${t1} pays ${pipsToPercent(sell0.fee)}, and selling ${t1} for ${t0} pays ${pipsToPercent(sell1.fee)}. The table shows the dearer one.`;
 }
 
 export function feeSentence(f: FeeParts): string {
@@ -41,6 +63,57 @@ export function feeSentence(f: FeeParts): string {
     `A swap in the next block pays ${pipsToPercent(f.fee)}: ${pipsToPercent(f.base)} base, ${pipsToPercent(f.gapPart)} because the pool is ${f.gapTicks} ticks from ` +
     `Chainlink's price, and ${pipsToPercent(f.movePart)} because Chainlink's price moved ${f.moveTicks} ticks since the hook last looked.${capped} ` +
     `The most it can ever be is ${pipsToPercent(f.cap)}.`
+  );
+}
+
+/** Basis points as a percent, exact: 2000 is "20%", 125 is "1.25%". */
+export const bpsToPercent = (bps: number): string => {
+  const whole = Math.floor(bps / 100);
+  const rest = String(bps % 100).padStart(2, "0").replace(/0+$/, "");
+  return rest ? `${whole}.${rest}%` : `${whole}%`;
+};
+
+/** Who is paid from the pool besides its members, as the hook stores it: fixed at OPEN, the same for the pool's whole life. */
+export function PaidPanel({ view }: { view: PoolView }) {
+  const { split, share } = view.lists.value;
+  const shareBps = view.settings.value.shareBps;
+  const rows = (l: { to: readonly string[]; bps: readonly number[] }) => (
+    <ul>
+      {l.to.map((to, i) => (
+        <li key={`${to}-${i}`} className="num">
+          <code>{to}</code>: {bpsToPercent(l.bps[i] ?? 0)}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <div className="panel stack">
+      <h2>Who is paid</h2>
+      {view.sample && <SampleTag />}
+      {split.to.length === 0 && share.to.length === 0 ? (
+        <p>Only the pool's members (by their shares) and its curator (a part of the gain, settings.feeCapBps). No other list was set when the pool opened.</p>
+      ) : (
+        <>
+          {split.to.length > 0 && (
+            <>
+              <p>The curator's fee is paid in shares of the pool as it vests, and split this way:</p>
+              {rows(split)}
+            </>
+          )}
+          {share.to.length > 0 && (
+            <>
+              <p>
+                {bpsToPercent(shareBps)} of every swap fee goes to this list, in both coins, held for each until they claim it (claimShare); the rest goes to the
+                pool's members:
+              </p>
+              {rows(share)}
+            </>
+          )}
+          <p className="muted">These lists can never change: the hook has no way to edit them.</p>
+        </>
+      )}
+      {view.sample ? <Source sample /> : <Source r={view.lists} />}
+    </div>
   );
 }
 
@@ -113,6 +186,7 @@ export function PoolBody({ view }: { view: PoolView }) {
         <h2>The swap fee</h2>
         {view.sample && <SampleTag />}
         <p>{feeSentence(fee)}</p>
+        {directionSentence(view, age.live) && <p>{directionSentence(view, age.live)}</p>}
         <div className="table-scroll">
           <table>
             <caption className="sr-only">The swap fee, part by part, in pips (1 pip is 0.0001%)</caption>
@@ -165,6 +239,8 @@ export function PoolBody({ view }: { view: PoolView }) {
         <p>Nothing a swapper sends can lower this fee: the hook never reads hook data to set it.</p>
         {src(view.settings, view.book, view.slot0)}
       </div>
+
+      <PaidPanel view={view} />
     </>
   );
 }

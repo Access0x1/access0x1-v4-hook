@@ -16,6 +16,7 @@
       {
         "id": "0x7de7d247fb38e9b873d6cdf784ecda99fd09355c62bd64635330df24bff2fdaa",
         "label": "tETH / tUSDC, 0.05%",
+        "note": "Demo coins (tETH and tUSDC) that our deployer made for the first pool: nobody else holds them, so this pool is kept for leaving. A pool of ETH and Circle's test USDC, which anyone can get for free, is next.",
         "key": {
           "currency0": "0xC65975cbF84CF63541F9A512dB88dE6D03b3e2b1",
           "currency1": "0xd3363D7417921a8dc96C1f5a89405a0C87a3DDAE",
@@ -78,7 +79,8 @@
       "target": "hook",
       "page": "money",
       "needsPrice": true,
-      "words": "JOIN: pay at most the two amounts shown for the shares asked; the hook takes what the shares cost. Refused while the pool's price is further from Chainlink's than the pool allows.",
+      "words": "JOIN: pay at most the two amounts shown for the shares asked; the hook takes what the shares cost. With ETH the wallet sends the ETH maximum and the hook sends back what was not used, in the same transaction. Refused while the pool's price is further from Chainlink's than the pool allows.",
+      "value": "the ETH maximum (max0) when currency0 is the network's own coin, else 0",
       "inputs": [
         {
           "name": "key",
@@ -151,7 +153,7 @@
       "spender": "hook",
       "page": "money",
       "needsPrice": false,
-      "words": "Let the hook take exactly the amount shown of one token, for a JOIN. Never an unlimited amount.",
+      "words": "Let the hook take exactly the amount shown of one token, for a JOIN. Never an unlimited amount, and never for ETH (it is sent with the JOIN).",
       "payable": false
     }
   ],
