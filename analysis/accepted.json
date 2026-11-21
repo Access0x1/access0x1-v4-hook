@@ -17,22 +17,8 @@
   "tool": "aderyn",
   "rule": "eth-send-unchecked-address",
   "file": "src/Mandate.sol",
-  "code": "function park(PoolKey calldata key, bool zeroForOne, uint128 amountIn)",
-  "reason": "the refunds modifier returns ETH only to msg.sender, never to an argument address"
- },
- {
-  "tool": "aderyn",
-  "rule": "eth-send-unchecked-address",
-  "file": "src/Mandate.sol",
   "code": "function place(PoolKey calldata key, int24 tick, bool zeroForOne, uint128 liquidity)",
   "reason": "the refunds modifier returns ETH only to msg.sender, never to an argument address"
- },
- {
-  "tool": "forge-lint",
-  "rule": "reentrancy-balance",
-  "file": "src/Mandate.sol",
-  "code": "Orders.place(poolManager, key, tick, zeroForOne, liquidity);",
-  "reason": "the refunds modifier runs inside guarded; since 11-20 a swap is also refused while the lock is held (test_aTokenThatSwapsInItsOwnPoolDuringAJoin_isRefused), so no call can move the balance between its two reads"
  },
  {
   "tool": "aderyn",
@@ -945,41 +931,6 @@
   "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
  },
  {
-  "tool": "aderyn",
-  "rule": "unchecked-return",
-  "file": "src/libraries/Orders.sol",
-  "code": "manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
-  "tool": "aderyn",
-  "rule": "unchecked-return",
-  "file": "src/libraries/Orders.sol",
-  "code": "manager.unlock(abi.encode(PLACE, abi.encode(Call(key, msg.sender, tick, zeroForOne, liquidity))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
-  "tool": "aderyn",
-  "rule": "unchecked-return",
-  "file": "src/libraries/Orders.sol",
-  "code": "manager.unlock(abi.encode(TAKE, abi.encode(Call(key, msg.sender, tick, zeroForOne, epoch))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
-  "tool": "forge-lint",
-  "rule": "unsafe-typecast",
-  "file": "src/libraries/Orders.sol",
-  "code": "Pay.pull(manager, c.key.currency0, c.owner, uint256(uint128(-owed.amount0())));",
-  "reason": "v4 sign rule: placing an order adds liquidity, so what is owed is <= 0 and its negation fits uint128"
- },
- {
-  "tool": "forge-lint",
-  "rule": "unsafe-typecast",
-  "file": "src/libraries/Orders.sol",
-  "code": "Pay.pull(manager, c.key.currency1, c.owner, uint256(uint128(-owed.amount1())));",
-  "reason": "v4 sign rule: placing an order adds liquidity, so what is owed is <= 0 and its negation fits uint128"
- },
- {
   "tool": "forge-lint",
   "rule": "unsafe-typecast",
   "file": "src/libraries/Orders.sol",
@@ -1043,27 +994,6 @@
   "reason": "v4 sign rule: fee deltas are never negative"
  },
  {
-  "tool": "forge-lint",
-  "rule": "unused-return",
-  "file": "src/libraries/Orders.sol",
-  "code": "manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
-  "tool": "forge-lint",
-  "rule": "unused-return",
-  "file": "src/libraries/Orders.sol",
-  "code": "manager.unlock(abi.encode(PLACE, abi.encode(Call(key, msg.sender, tick, zeroForOne, liquidity))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
-  "tool": "forge-lint",
-  "rule": "unused-return",
-  "file": "src/libraries/Orders.sol",
-  "code": "manager.unlock(abi.encode(TAKE, abi.encode(Call(key, msg.sender, tick, zeroForOne, epoch))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
   "tool": "slither",
   "rule": "unused-return",
   "file": "src/libraries/Orders.sol",
@@ -1076,27 +1006,6 @@
   "file": "src/libraries/Orders.sol",
   "code": "(, int24 tickAfter,,) = StateLibrary.getSlot0(manager, id);",
   "reason": "only the named fields of slot0 are needed here"
- },
- {
-  "tool": "slither",
-  "rule": "unused-return",
-  "file": "src/libraries/Orders.sol",
-  "code": "manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
-  "tool": "slither",
-  "rule": "unused-return",
-  "file": "src/libraries/Orders.sol",
-  "code": "manager.unlock(abi.encode(PLACE, abi.encode(Call(key, msg.sender, tick, zeroForOne, liquidity))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
-  "tool": "slither",
-  "rule": "unused-return",
-  "file": "src/libraries/Orders.sol",
-  "code": "manager.unlock(abi.encode(TAKE, abi.encode(Call(key, msg.sender, tick, zeroForOne, epoch))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
  },
  {
   "tool": "slither",
@@ -1597,13 +1506,6 @@
  },
  {
   "tool": "aderyn",
-  "rule": "unchecked-return",
-  "file": "src/libraries/Waits.sol",
-  "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
-  "tool": "aderyn",
   "rule": "unsafe-casting",
   "file": "src/libraries/Waits.sol",
   "code": "sum.taken += uint128(x);",
@@ -1622,13 +1524,6 @@
   "file": "src/libraries/Waits.sol",
   "code": "Sum memory sum = _fill(id, Terms(sqrtRefX96, params.zeroForOne, fee), uint256(-params.amountSpecified));",
   "reason": "only after `amountSpecified >= 0` returned: negative, and negating int256.min would revert (checked) inside the swap's try, skipping the match"
- },
- {
-  "tool": "forge-lint",
-  "rule": "unsafe-typecast",
-  "file": "src/libraries/Waits.sol",
-  "code": "s.waits[number] = Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0);",
-  "reason": "for PARK c.amount is the verb's uint128 amountIn, widened only to share the Call struct"
  },
  {
   "tool": "forge-lint",
@@ -1659,25 +1554,11 @@
   "reason": "gross is converted from x <= room, the value of w.left: never more than w.left, a uint128"
  },
  {
-  "tool": "forge-lint",
-  "rule": "unused-return",
-  "file": "src/libraries/Waits.sol",
-  "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
- },
- {
   "tool": "slither",
   "rule": "unused-return",
   "file": "src/libraries/Waits.sol",
   "code": "(, sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);",
   "reason": "a stale price returns 0, which the next line treats as no price"
- },
- {
-  "tool": "slither",
-  "rule": "unused-return",
-  "file": "src/libraries/Waits.sol",
-  "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number))));",
-  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
  },
  {
   "tool": "forge-lint",
@@ -2063,5 +1944,985 @@
   "file": "src/price/PriceRelay.sol",
   "code": "(uint80 roundId, int256 answer,, uint256 timestamp,) = sourceFeed.latestRoundData();",
   "reason": "only round, answer and updatedAt are read; startedAt is unused and answeredInRound is deprecated"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "eth-send-unchecked-address",
+  "file": "src/Mandate.sol",
+  "code": "function park(PoolKey calldata key, bool zeroForOne, uint128 amountIn, uint160 limit, uint40 expiry)",
+  "reason": "the refunds modifier returns ETH only to msg.sender, never to an argument address (placeFor's owner and park's terms are not paid ETH)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "eth-send-unchecked-address",
+  "file": "src/Mandate.sol",
+  "code": "function placeFor(PoolKey calldata key, int24 tick, bool zeroForOne, uint128 liquidity, address owner)",
+  "reason": "the refunds modifier returns ETH only to msg.sender, never to an argument address (placeFor's owner and park's terms are not paid ETH)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-balance",
+  "file": "src/Mandate.sol",
+  "code": "Orders.place(poolManager, key, tick, zeroForOne, liquidity, msg.sender);",
+  "reason": "the refunds modifier runs inside guarded; since 11-20 a swap is also refused while the lock is held (test_aTokenThatSwapsInItsOwnPoolDuringAJoin_isRefused), so no call can move the balance between its two reads"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-balance",
+  "file": "src/Mandate.sol",
+  "code": "Orders.place(poolManager, key, tick, zeroForOne, liquidity, owner);",
+  "reason": "the refunds modifier runs inside guarded; since 11-20 a swap is also refused while the lock is held (test_aTokenThatSwapsInItsOwnPoolDuringAJoin_isRefused), so no call can move the balance between its two reads"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "centralization-risk",
+  "file": "src/helpers/StockGate.sol",
+  "code": "function addCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external onlyOwner {",
+  "reason": "the owner only adds to the tables: a listed coin or route is never overwritten, a replacement waits replaceWait() (never less than one day) in public before anyone may apply it, and every route pool must be hookless or the Mandate hook; the owner can move no one's money"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "centralization-risk",
+  "file": "src/helpers/StockGate.sol",
+  "code": "function addRoute(Currency tokenIn, PoolKey[] calldata hops) external onlyOwner returns (bytes32 id) {",
+  "reason": "the owner only adds to the tables: a listed coin or route is never overwritten, a replacement waits replaceWait() (never less than one day) in public before anyone may apply it, and every route pool must be hookless or the Mandate hook; the owner can move no one's money"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "centralization-risk",
+  "file": "src/helpers/StockGate.sol",
+  "code": "function replaceCoin(Currency coin, IChainlinkFeed feed, uint256 maxPrint) external onlyOwner {",
+  "reason": "the owner only adds to the tables: a listed coin or route is never overwritten, a replacement waits replaceWait() (never less than one day) in public before anyone may apply it, and every route pool must be hookless or the Mandate hook; the owner can move no one's money"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "centralization-risk",
+  "file": "src/helpers/StockGate.sol",
+  "code": "function replaceRoute(Currency tokenIn, PoolKey[] calldata hops) external onlyOwner returns (bytes32 id) {",
+  "reason": "the owner only adds to the tables: a listed coin or route is never overwritten, a replacement waits replaceWait() (never less than one day) in public before anyone may apply it, and every route pool must be hookless or the Mandate hook; the owner can move no one's money"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "contract-locks-ether",
+  "file": "src/helpers/StockGate.sol",
+  "code": "contract StockGate is IReferencePrice, ISources, IUnlockCallback {",
+  "reason": "the gate has no receive: native ETH comes in only as ENTER's or SWAP's value, exactly amountIn (BadValue otherwise), and is settled to the PoolManager in the same call; no ETH is ever taken back to the gate (native out and native pools are refused)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "costly-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "for (uint256 i; i < n; ++i) {",
+  "reason": "applyRoute copies at most MAX_HOPS (3) pool keys from the queued route; storage arrays of structs cannot be assigned whole"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/StockGate.sol",
+  "code": "uint256 private constant BPS = 10_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/StockGate.sol",
+  "code": "uint256 public constant SWAP_MAX_AGE = 90_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/StockGate.sol",
+  "code": "uint256 public constant TOKEN_READ_GAS = 40_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/StockGate.sol",
+  "code": "hook = door_.hook();",
+  "reason": "the constructor reads the hook and the PoolManager from the door it is given, so the three can never disagree; nothing can call back into a contract that is being built"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "for (uint256 i; i < n; ++i) {",
+  "reason": "a route with any bad pool is refused as a whole (BadRoute), as intended: no half-checked route is listed"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/StockGate.sol",
+  "code": "manager.settle();",
+  "reason": "settle's return is what it credited; the PoolManager itself refuses an unsettled delta at the end of the unlock (CurrencyNotSettled), and _pull already refused a token that delivers less than sent"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-casting",
+  "file": "src/helpers/StockGate.sol",
+  "code": "r.activeAt = uint64(activeAt);",
+  "reason": "activeAt is now plus a wait of at most uint32 max seconds (checked in the constructor) or one day, far inside uint64"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-casting",
+  "file": "src/helpers/StockGate.sol",
+  "code": "return Coin(feed, feedDecimals, tokenDecimals, stock, uint40(activeAt), uint32(maxPrint));",
+  "reason": "activeAt is now plus a wait of at most uint32 max seconds (checked in the constructor) or one day, far inside uint40; maxPrint is checked on the line above (at most MAX_STOCK_PRINT for a stock, at most uint32 max otherwise)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (!ok || maxAge == 0 || block.timestamp - oldest > maxAge) revert NoPrice();",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (apart <= window) return (false, effective);",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (block.timestamp < k.activeAt) revert TooEarly();",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (block.timestamp < q.activeAt) revert TooEarly();",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (effective != 0 && effective <= block.timestamp && updatedAt < effective) return (false, 0, 0);",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (maxPrint != 0 && block.timestamp - updatedAt > maxPrint) return (false, 0, 0);",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) return (false, 0, 0);",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "return activeAt != 0 && block.timestamp >= activeAt;",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > MAX_FEED_DECIMALS",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "uint256 apart = effective > block.timestamp ? effective - block.timestamp : block.timestamp - effective;",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (!_active(ka.activeAt) || !_active(kb.activeAt)) return (false, 0, 0, 0, ka, kb);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (!clearA) return (false, 0, 0, 0, ka, kb);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (!clearB) return (false, 0, 0, 0, ka, kb);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (!ok) return (false, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (!ok) return (false, 0, 0, 0, ka, kb);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (!stock) return (true, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if ((a > b ? a - b : b - a) * BPS > jumpBps * b) return (false, 0, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (apart <= window) return (false, effective);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (effective != 0 && effective <= block.timestamp && updatedAt < effective) return (false, 0, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (gasleft() < TOKEN_READ_GAS * 64 / 63 + CALL_COST) return (false, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (maxPrint != 0 && block.timestamp - updatedAt > maxPrint) return (false, 0, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (paused != 0) return (false, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) return (false, 0, 0);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "return (true, a, updatedAt);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "return (true, effective);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/StockGate.sol",
+  "code": "return (true, word);",
+  "reason": "returning a literal (false, 0) or (true, x) pair is the function's answer shape (live or not)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "BalanceDelta delta = manager.swap(",
+  "reason": "a route has at most MAX_HOPS (3) pools, each swapped through the PoolManager inside the gate's own unlock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "try feed.getRoundData(roundId - i) returns (uint80, int256 before, uint256, uint256 beforeAt, uint80) {",
+  "reason": "the jump guard reads at most JUMP_ROUNDS (2) earlier rounds of the coin's own listed feed, each in try/catch: a round that does not answer is no comparison, and the loop is inside the hook's fixed read gas"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (token.balanceOf(address(this)) - before != amount) revert ShortArrival();",
+  "reason": "deliberate: a token that delivers less than sent (fee on transfer) is refused (ShortArrival)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "emit CoinAdded(coin, address(feed), k.stock, maxPrint, k.activeAt);",
+  "reason": "addCoin and replaceCoin are owner-only and the calls before the event are reads (decimals, latestRoundData, the token's two stock reads under a gas cap); the event records what was listed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "emit CoinQueued(coin, address(feed), k.stock, maxPrint, k.activeAt);",
+  "reason": "addCoin and replaceCoin are owner-only and the calls before the event are reads (decimals, latestRoundData, the token's two stock reads under a gas cap); the event records what was listed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "emit Entered(msg.sender, key.toId(), tokenIn, amountIn, shares);",
+  "reason": "ENTER and SWAP run under the gate's own transient `once` lock (Busy on any re-entry, sabotaged); the calls go to the PoolManager, the door and the pool's own tokens, and the gate keeps no balance or storage between calls that they could change; the event only records the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "emit RouteAdded(id, tokenIn, tokenOut, hops.length, r.activeAt);",
+  "reason": "addRoute and replaceRoute are owner-only and the calls before the event are reads of the PoolManager's state (extsload); the event records what was listed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "emit RouteQueued(id, tokenIn, tokenOut, hops.length, q.activeAt);",
+  "reason": "addRoute and replaceRoute are owner-only and the calls before the event are reads of the PoolManager's state (extsload); the event records what was listed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "emit Swapped(msg.sender, tokenIn, tokenOut, amountIn, amountOut, to);",
+  "reason": "ENTER and SWAP run under the gate's own transient `once` lock (Busy on any re-entry, sabotaged); the calls go to the PoolManager, the door and the pool's own tokens, and the gate keeps no balance or storage between calls that they could change; the event only records the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockGate.sol",
+  "code": "(shares, back0, back1) = door.joinOne(key, payIn0, got, minShares, msg.sender, deadline);",
+  "reason": "under the gate's transient `once` lock; the gate writes no storage after these calls (it holds nothing between calls), so a re-entry finds nothing to change"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockGate.sol",
+  "code": "got = abi.decode(manager.unlock(abi.encode(id, tokenIn, amountIn)), (uint256));",
+  "reason": "under the gate's transient `once` lock; the gate writes no storage after these calls (it holds nothing between calls), so a re-entry finds nothing to change"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "else revert BadRoute();",
+  "reason": "a route with any bad pool is refused as a whole (BadRoute), as intended: no half-checked route is listed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (address(k.hooks) != address(0) && address(k.hooks) != address(hook)) revert BadRoute();",
+  "reason": "a route with any bad pool is refused as a whole (BadRoute), as intended: no half-checked route is listed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (paid != amount) revert PartFilled();",
+  "reason": "a pool that cannot take the whole amount ends the whole entry or swap (PartFilled), so nothing paid in is left over"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (sqrtPriceX96 == 0) revert BadRoute();",
+  "reason": "a route with any bad pool is refused as a whole (BadRoute), as intended: no half-checked route is listed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockGate.sol",
+  "code": "r.activeAt = uint64(activeAt);",
+  "reason": "activeAt is now plus a wait of at most uint32 max seconds (checked in the constructor) or one day, far inside uint64"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockGate.sol",
+  "code": "return (uint160(Math.sqrt(FullMath.mulDiv(numerator, Q192, denominator))), oldest);",
+  "reason": "numerator/denominator < MAX_RATIO (2^63) is required above, so price x 2^192 < 2^255 and its square root < 2^128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockGate.sol",
+  "code": "return Coin(feed, feedDecimals, tokenDecimals, stock, uint40(activeAt), uint32(maxPrint));",
+  "reason": "activeAt is now plus a wait of at most uint32 max seconds (checked in the constructor) or one day, far inside uint40; maxPrint is checked on the line above (at most MAX_STOCK_PRINT for a stock, at most uint32 max otherwise)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockGate.sol",
+  "code": "uint256 a = uint256(answer);",
+  "reason": "answer > 0 is checked on the line above"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockGate.sol",
+  "code": "uint256 b = uint256(before);",
+  "reason": "before > 0 is checked on the line above"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockGate.sol",
+  "code": "uint256 out = uint256(uint128(zeroForOne ? delta.amount1() : delta.amount0()));",
+  "reason": "v4 sign rule: an exact-input swap's output delta is >= 0 (a route takes only hookless pools and the Mandate hook); a wrong value cannot be taken from the PoolManager and fails the Chainlink floor"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockGate.sol",
+  "code": "uint256 paid = uint256(uint128(-(zeroForOne ? delta.amount0() : delta.amount1())));",
+  "reason": "v4 sign rule: an exact-input swap's input delta is negative, so its negation is >= 0; a pool answering otherwise fails paid != amount (PartFilled) and reverts"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/StockGate.sol",
+  "code": "(uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();",
+  "reason": "only the round, the answer and its time are checked; startedAt and answeredInRound play no part"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/StockGate.sol",
+  "code": "manager.settle();",
+  "reason": "settle's return is what it credited (exactly the value for native ETH); the PoolManager itself refuses an unsettled delta at the end of the unlock (CurrencyNotSettled), and _pull already refused a token that delivers less than sent"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/StockGate.sol",
+  "code": "manager.settle{value: amountIn}();",
+  "reason": "settle's return is what it credited (exactly the value for native ETH); the PoolManager itself refuses an unsettled delta at the end of the unlock (CurrencyNotSettled), and _pull already refused a token that delivers less than sent"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/helpers/StockGate.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "a bounded staticcall return read: the token's answer is copied into two words of scratch space only, so a huge answer costs the gate no memory (the hook's Price.read does the same); no Solidity form bounds the copy"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "BalanceDelta delta = manager.swap(",
+  "reason": "a route has at most MAX_HOPS (3) pools, each swapped through the PoolManager inside the gate's own unlock"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/StockGate.sol",
+  "code": "try feed.getRoundData(roundId - i) returns (uint80, int256 before, uint256, uint256 beforeAt, uint80) {",
+  "reason": "the jump guard reads at most JUMP_ROUNDS (2) earlier rounds of the coin's own listed feed, each in try/catch: a round that does not answer is no comparison, and the loop is inside the hook's fixed read gas"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (k.activeAt == 0) revert NothingQueued();",
+  "reason": "a zero check (nothing queued, an unanswered round, no update time), not a balance equality"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) return (false, 0, 0);",
+  "reason": "a zero check (nothing queued, an unanswered round, no update time), not a balance equality"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "amountOut = _route(tokenIn, tokenOut, amountIn, SWAP_MAX_AGE);",
+  "reason": "ENTER and SWAP run under the gate's own transient `once` lock (Busy on any re-entry, sabotaged); the calls go to the PoolManager, the door and the pool's own tokens, and the gate keeps no balance or storage between calls that they could change; the event only records the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "shares = _join(key, payIn0, target, got, minShares, deadline);",
+  "reason": "ENTER and SWAP run under the gate's own transient `once` lock (Busy on any re-entry, sabotaged); the calls go to the PoolManager, the door and the pool's own tokens, and the gate keeps no balance or storage between calls that they could change; the event only records the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (!_active(ka.activeAt) || !_active(kb.activeAt)) return (false, 0, 0, 0, ka, kb);",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (!ok || maxAge == 0 || block.timestamp - oldest > maxAge) revert NoPrice();",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (apart <= window) return (false, effective);",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (block.timestamp < q.activeAt) revert TooEarly();",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (got < floor) revert BelowFeed();",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (k.activeAt == 0) revert NothingQueued();",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (numerator / denominator >= MAX_RATIO) return (0, 0);",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "if (roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) return (false, 0, 0);",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "return activeAt != 0 && block.timestamp >= activeAt;",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockGate.sol",
+  "code": "roundId == 0 || answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || feedDecimals > MAX_FEED_DECIMALS",
+  "reason": "table waits (at least MIN_REPLACE_WAIT, one day, for a replacement), deadlines, feed ages, print limits and the multiplier window are seconds to days: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "uninitialized-state",
+  "file": "src/helpers/StockGate.sol",
+  "code": "mapping(bytes32 => Route) private _routes;",
+  "reason": "written through storage pointers (addRoute's `Route storage r = _routes[id]` into _write, and applyRoute), which slither does not follow"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockGate.sol",
+  "code": "(uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(manager, k.toId());",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockGate.sol",
+  "code": "(uint80 roundId, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();",
+  "reason": "only the round, the answer and its time are checked; startedAt and answeredInRound play no part"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockGate.sol",
+  "code": "manager.settle();",
+  "reason": "settle's return is what it credited (exactly the value for native ETH); the PoolManager itself refuses an unsettled delta at the end of the unlock (CurrencyNotSettled), and _pull already refused a token that delivers less than sent"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockGate.sol",
+  "code": "manager.settle{value: amountIn}();",
+  "reason": "settle's return is what it credited (exactly the value for native ETH); the PoolManager itself refuses an unsettled delta at the end of the unlock (CurrencyNotSettled), and _pull already refused a token that delivers less than sent"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockGate.sol",
+  "code": "try feed.getRoundData(roundId - i) returns (uint80, int256 before, uint256, uint256 beforeAt, uint80) {",
+  "reason": "only the earlier round's answer and time are compared"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/StockLens.sol",
+  "code": "uint256 public constant READ_GAS = 40_000;",
+  "reason": "a named constant (basis points, gas caps, pips) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/StockLens.sol",
+  "code": "hook = gate_.hook();",
+  "reason": "the constructor reads the hook and the PoolManager from the gate it is given, so they can never disagree; the lens is read-only after construction"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockLens.sol",
+  "code": "if (updatedAt != 0 && updatedAt <= block.timestamp) v.printAge = block.timestamp - updatedAt;",
+  "reason": "a view that reports a print's age and whether a multiplier change is pending: it decides nothing on chain"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockLens.sol",
+  "code": "v.changePending = v.effectiveAt > block.timestamp;",
+  "reason": "a view that reports a print's age and whether a multiplier change is pending: it decides nothing on chain"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockLens.sol",
+  "code": "if (answer > 0) v.usd = uint256(answer);",
+  "reason": "answer > 0 is checked on the same line"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLens.sol",
+  "code": "(IChainlinkFeed feed, uint8 feedDecimals,, bool stock,, uint32 maxPrint) = gate.coins(c);",
+  "reason": "only the fields the view shows are read"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLens.sol",
+  "code": "(uint160 gatePrice,) = gate.price(key.currency0, key.currency1);",
+  "reason": "only whether the gate has a price now is shown, not its time"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/helpers/StockLens.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "a bounded staticcall return read: the token's answer is copied into scratch space only, so a huge answer costs the lens no memory; no Solidity form bounds the copy"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLens.sol",
+  "code": "if (p.shares == 0 || p.supply == 0) return p;",
+  "reason": "a zero check (no shares, no supply), not a balance equality"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLens.sol",
+  "code": "if (p.shares == 0 || p.supply == 0) return p;",
+  "reason": "a view that reports a print's age and whether a multiplier change is pending: it decides nothing on chain (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLens.sol",
+  "code": "if (updatedAt != 0 && updatedAt <= block.timestamp) v.printAge = block.timestamp - updatedAt;",
+  "reason": "a view that reports a print's age and whether a multiplier change is pending: it decides nothing on chain (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLens.sol",
+  "code": "(IChainlinkFeed feed, uint8 feedDecimals,, bool stock,, uint32 maxPrint) = gate.coins(c);",
+  "reason": "only the fields the view shows are read"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLens.sol",
+  "code": "(uint160 gatePrice,) = gate.price(key.currency0, key.currency1);",
+  "reason": "only whether the gate has a price now is shown, not its time"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLens.sol",
+  "code": "(uint160 sqrtP,,,) = StateLibrary.getSlot0(manager, id);",
+  "reason": "only the named fields of slot0 are needed here"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLens.sol",
+  "code": "try feed.latestRoundData() returns (uint80, int256 answer, uint256, uint256 updatedAt, uint80) {",
+  "reason": "only the answer and its time are shown"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "for (uint256 i; i < rungs; ++i) {",
+  "reason": "a rung the hook refuses fails the whole shelf, as intended: no half-placed ladder"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "a deadline: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "hook.placeFor(key, tick, zeroForOne, _liquidity(tick, key.tickSpacing, zeroForOne, amountPerRung), msg.sender);",
+  "reason": "at most MAX_RUNGS (32) orders in one shelve, each a call to the Mandate hook (guarded) that the caller pays for"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "hook.takeFor(key, ticks[i], zeroForOne, epochs[i], owner);",
+  "reason": "the caller's own list: each call asks the Mandate hook (guarded) to pay an owner what is theirs, and the caller pays the gas"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "if (token.balanceOf(address(this)) - before != total) revert ShortArrival();",
+  "reason": "deliberate: a token that delivers less than sent (fee on transfer) is refused (ShortArrival)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "emit Shelved(msg.sender, key.toId(), zeroForOne, firstTick, rungs, amountPerRung, spent);",
+  "reason": "the shelf keeps no storage; the calls go to the Mandate hook (guarded, one lock for the whole hook) and the pool's own token, and the event only records the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "hook.placeFor(key, tick, zeroForOne, _liquidity(tick, key.tickSpacing, zeroForOne, amountPerRung), msg.sender);",
+  "reason": "at most MAX_RUNGS (32) orders in one shelve, each a call to the Mandate hook (guarded) that the caller pays for"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "hook.takeFor(key, ticks[i], zeroForOne, epochs[i], owner);",
+  "reason": "the caller's own list: each call asks the Mandate hook (guarded) to pay an owner what is theirs, and the caller pays the gas"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "_place(key, zeroForOne, firstTick, rungs, amountPerRung);",
+  "reason": "the shelf keeps no storage; the calls go to the Mandate hook (guarded, one lock for the whole hook) and the pool's own token, and the event only records the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockShelf.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "a deadline: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0, address(0)))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(PLACE, abi.encode(Call(key, owner, tick, zeroForOne, liquidity, msg.sender))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(TAKE, abi.encode(Call(key, owner, tick, zeroForOne, epoch, address(0)))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "Pay.pull(manager, c.key.currency0, c.payer, uint256(uint128(-owed.amount0())));",
+  "reason": "v4 sign rule: placing an order adds liquidity, so what is owed is <= 0 and its negation fits uint128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Orders.sol",
+  "code": "Pay.pull(manager, c.key.currency1, c.payer, uint256(uint128(-owed.amount1())));",
+  "reason": "v4 sign rule: placing an order adds liquidity, so what is owed is <= 0 and its negation fits uint128"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0, address(0)))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(PLACE, abi.encode(Call(key, owner, tick, zeroForOne, liquidity, msg.sender))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(TAKE, abi.encode(Call(key, owner, tick, zeroForOne, epoch, address(0)))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(CANCEL, abi.encode(Call(key, msg.sender, tick, zeroForOne, 0, address(0)))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(PLACE, abi.encode(Call(key, owner, tick, zeroForOne, liquidity, msg.sender))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Orders.sol",
+  "code": "manager.unlock(abi.encode(TAKE, abi.encode(Call(key, owner, tick, zeroForOne, epoch, address(0)))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/libraries/Waits.sol",
+  "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number, 0, 0))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/libraries/Waits.sol",
+  "code": "if (expiry != 0 && block.timestamp > expiry) return OVER;",
+  "reason": "a wait's expiry and the 30-day life of a limited wait: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/libraries/Waits.sol",
+  "code": "if (expiry != 0 && expiry < block.timestamp) revert IMandate.BadOrder();",
+  "reason": "a wait's expiry and the 30-day life of a limited wait: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/libraries/Waits.sol",
+  "code": "if (limit != 0 && (expiry == 0 || expiry > block.timestamp + MAX_LIMIT_LIFE)) revert IMandate.BadOrder();",
+  "reason": "a wait's expiry and the 30-day life of a limited wait: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/libraries/Waits.sol",
+  "code": "if (c.limit != 0 || c.expiry != 0) emit IMandate.WaitTerms(id, number, c.limit, c.expiry);",
+  "reason": "the call goes to the trusted Uniswap v4 PoolManager (an immutable set at deploy) inside its unlock or a token transfer; every state-changing hook verb is `guarded` (one transient lock for the whole hook) and, since 11-20, a swap is refused while that lock is held, so nothing can re-enter between this call and the event; the event order is cosmetic"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/libraries/Waits.sol",
+  "code": "s.waits[number] = Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry);",
+  "reason": "for PARK c.amount is the verb's uint128 amountIn, widened only to share the Call struct"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/libraries/Waits.sol",
+  "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number, 0, 0))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/libraries/Waits.sol",
+  "code": "if (expiry != 0 && block.timestamp > expiry) return OVER;",
+  "reason": "a wait's expiry and the 30-day life of a limited wait: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/libraries/Waits.sol",
+  "code": "if (expiry != 0 && expiry < block.timestamp) revert IMandate.BadOrder();",
+  "reason": "a wait's expiry and the 30-day life of a limited wait: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/libraries/Waits.sol",
+  "code": "manager.unlock(abi.encode(TAKE_BACK, abi.encode(Call(key, msg.sender, false, number, 0, 0))));",
+  "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
  }
 ]
