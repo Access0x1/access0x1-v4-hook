@@ -37,6 +37,11 @@ STATE=deployments/1301.mandate.json
 LIVE_RECORD=broadcast/UnichainSepoliaPool.s.sol/1301/ethUsdc-latest.json  # holds the split's addresses: never committed
 # What stage 1 put on chain (rehearsed from nonce 183, sent 11-20). A hook anywhere else stops the read.
 EXPECT_HOOK=0xAd281312445679356e73C34De46e36Bf77f628c8
+# What the stage 3 rehearsal predicted from nonce 201 (commit 1fe3cf7): the pool id is its key's hash, the two helpers are the deployer's
+# nonces 203 and 204. The seed took 2467379800163393 wei and 4012166 USDC units there.
+EXPECT_POOL=0xbe4a839ed0225a0286860a8c5f77809b7d712c03552210299a634bdbc5b99309
+EXPECT_REGISTRY=0x2d867DfFA066ceF5614DB92A9138bDda3bE97AFe
+EXPECT_STATS=0xDfb6c6c671CA29461d5602d852D7C12922bA4e8C
 
 stop() { echo "STOP: $*" >&2; exit 1; }
 lower() { tr '[:upper:]' '[:lower:]'; }
@@ -148,7 +153,12 @@ case "${1:-}" in
     HOOK=$EXPECT_HOOK forge script "$SCRIPT" --sig 'coins()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv | grep COINS
     cast rpc evm_increaseTime 601 --rpc-url "$local_rpc" >/dev/null; cast rpc evm_mine --rpc-url "$local_rpc" >/dev/null
     HOOK=$EXPECT_HOOK forge script "$SCRIPT" --sig 'ethUsdc()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
-      | grep -A1 -E "POOL_ID|REGISTRY|STATS|PAID"
+      > .forge/stage3.out || { cat .forge/stage3.out; stop "stage 3b failed on the fork"; }
+    grep -A1 -E "POOL_ID|REGISTRY|STATS|PAID" .forge/stage3.out
+    for want in "$EXPECT_POOL" "REGISTRY $EXPECT_REGISTRY" "STATS $EXPECT_STATS"; do
+      grep -qi "$want" .forge/stage3.out || stop "the fork did not give $want"
+    done
+    rm -f .forge/stage3.out
     [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_END" ] || stop "the fork's nonce after stage 3 is not $NONCE_END"
     balances "$local_rpc"
     rm -rf broadcast/local/UnichainSepoliaPool.s.sol .forge/cache/local
@@ -187,6 +197,7 @@ case "${1:-}" in
     if [ -n "$pid" ]; then
       curator="$(cast call "$hook" 'settingsOf(bytes32)((address,uint16,uint32,uint32,address,int24,int24,int24,uint128,uint24,uint24,uint24,uint24,uint8,uint8,address,uint40,uint40,address,uint8,uint16,address,address,uint8,bytes32,address))' "$pid" --rpc-url "$RPC" | cut -c2-43)"
       [ "$(echo "$curator" | lower)" = "$(echo "$DEPLOYER" | lower)" ] || stop "the ETH/USDC pool's curator is $curator"
+      [ "$(echo "$pid" | lower)" = "$(echo "$EXPECT_POOL" | lower)" ] || echo "NOTE: the pool id is not the rehearsed $EXPECT_POOL"
       echo "ok   the ETH/USDC pool is open, curator $curator; deployer shares $(cast call "$hook" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$(cast to-dec "$pid")" --rpc-url "$RPC")"
     fi
     ;;
