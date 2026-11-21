@@ -55,7 +55,9 @@ EXPECT_HOOK=0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8
 # the pool id is its key's hash (native ETH, USDC, the changing-fee flag, spacing 20, the hook):
 #   cast keccak $(cast abi-encode 'f(address,address,uint24,int24,address)' 0x0 <USDC> 8388608 20 <hook>)
 # (with spacing 10 the same line gives the first ETH/USDC pool's id, 0x82c5...e4a9). The registry and the stats helper are the ones
-# the deployer's nonces 209 and 210 created; the pool stage names them and creates nothing.
+# the deployer's nonces 209 and 210 created; the pool stage names them and creates nothing. On a fork at the deployer's nonce 214
+# (2026-11-21, Chainlink at 1,690.74) the seed took 2351447814999798 wei and 4045420 USDC units, and the live node estimated 616,209
+# gas for the open against forge's limit of 883,760.
 EXPECT_POOL=0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150
 EXPECT_REGISTRY=0xbDfE238CDf0c5497Af008ba9CeC5dE8a1034f236
 EXPECT_STATS=0x3140fC44ab369853D633e39e10698Dc14AA5628F
