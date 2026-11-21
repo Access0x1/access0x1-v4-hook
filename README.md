@@ -71,6 +71,19 @@ On 2026-11-21 `forge test` printed `526 tests passed, 0 failed, 0 skipped` acros
 - **Two contracts are close to the size limit.** `Money` is 368 bytes under 24,576 and the hook is 617 bytes under it.
 - **Arrakis is not tested.** No module address could be verified, so nothing here claims compatibility.
 
+## Integrations
+
+Only what runs today is listed.
+
+| Partner | What the hook uses | Where it runs |
+|---|---|---|
+| Uniswap v4 | The `PoolManager`, the hook interface through `v4-periphery`'s `BaseHook`, ERC-6909 claims for money held in the pool, and v4's fee override. Uniswap's `V4Quoter` quotes every swap path (`test/Mandate.quoter.t.sol`). The hook emits URC-2 `HookSwap` when waiting swaps fill part of a swap, and `MandateStats` answers URC-3 `IHookStats` | Unichain Sepolia, live |
+| Chainlink Data Feeds | The only price the hook trusts: one feed per coin, read through `latestRoundData` by `ChainlinkSource`. The live pool reads ETH / USD (`0xd9c93081210dFc33326B2af4C2c11848095E6a9a`) and USDC / USD (`0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC`) | Unichain Sepolia, live |
+
+Built but not live:
+- `ChainlinkSource` checks a chain's sequencer-uptime feed where Chainlink publishes one. Unichain Sepolia has none, so the live source holds the zero address there.
+- `PriceRelay` and `PriceMirror` carry a price by Chainlink CCIP or CRE. They are tested against mocks only (`test/PriceRelay.t.sol`, `test/PriceMirror.t.sol`).
+
 ## Read more
 
 | | |
@@ -94,6 +107,14 @@ MIT, `LICENSE`: copyright 2026 Access0x1. It is the licence used by Uniswap's ow
 
 ## Borrowed code
 
+Everything in `src/` is written for this hook. These are the outside files it builds on, each pinned by commit in `install-deps.sh`:
+
 | What | Where | Licence | Pinned |
 |---|---|---|---|
+| Uniswap `v4-core`: the PoolManager's types, libraries and interfaces | imported throughout `src/` | MIT (the hook does not import the BUSL-1.1 `Position.sol`; see Licence) | `d153b048868a60c2403a3ef5b2301bb247884d46`, as the submodule of OpenZeppelin `uniswap-hooks` |
+| Uniswap `v4-periphery`: `BaseHook` and `LiquidityAmounts` | `src/Mandate.sol` and the libraries | MIT | `7ebd04b161745b75ed0c24ba2df3bc7c25f65606`, the same way |
+| OpenZeppelin `uniswap-hooks`, used only for the two submodules above | no file of it is imported | MIT | `bd5287c4a9f5c22c2393f7587a9b357662916115` |
+| OpenZeppelin Contracts: `IERC20`, `SafeERC20`, `MerkleProof`, `SignatureChecker`, `Math`, `SafeCast` | `src/` | MIT | `cab19933c33c2ad1d4c7a84864a3601dddfd16f3` |
+| Chainlink CCIP interfaces (`IAny2EVMMessageReceiver`, `IRouterClient`, `Client`) and CRE's `IReceiver` | `src/price/` | MIT | `chainlink-ccip` `f560834e0bb4ca24428d637b0f98e76f26443008`, `chainlink-evm` `e640e1c12078eef3838b151ac8af7abc707824a6` |
+| `forge-std` (tests and scripts) and hookmate's `V4PoolManagerDeployer`, which deploys Uniswap's own PoolManager bytecode inside tests | `test/`, `script/`, not deployed | MIT (the PoolManager bytecode is Uniswap's, under its own licence) | `f3dae6e6ee381f25eb6a246f7da9b85c91a68219`, `ef3e9845e0b2bc9cd5810644d7d337b00c47bc75` |
 | GitHat's `immutable` template (the kit's pages, parts, calls table, record check and tree hash) | `app/`, every file outside `app/extend/` and `app/deployment.json`, byte for byte | MIT (`app/LICENSE`) | fleet commit `96766d1464b4366bd101a09a1391104357daf113`, tree hash `a9a542cdb25ff2a0abd2aa88935fa8f540397a7a6e1ef5e98963aaea788b9d1a` (269 files, `node app/scripts/verify.mjs`); the template is an unreleased draft, so no release is pinned yet |
