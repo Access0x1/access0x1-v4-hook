@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ExitPage, castLine } from "../screens/exit";
 import { DEPLOYED, NOT_DEPLOYED, draw, readOurs, stripComments } from "./helpers";
-import { mandate } from "../deployment";
+import { fullKey, mandate } from "../deployment";
+import { poolIdOf } from "../math";
 
 describe("the exit page while nothing is deployed", () => {
   const html = draw(ExitPage, { rec: NOT_DEPLOYED });
@@ -30,10 +31,19 @@ describe("the exit page while nothing is deployed", () => {
     expect(html).toContain("No price is read for this");
   });
 
-  it("the record in this copy is the not-deployed one", () => {
-    expect(mandate.deployed).toBe(false);
-    expect([mandate.hook, mandate.poolManager, mandate.lens, mandate.priceSource]).toEqual([null, null, null, null]);
+  it("the record in this copy is the chain's read-back (deployments/1301.mandate.json), and its pool id is its key's", () => {
+    const chain = JSON.parse(readFileSync(join(process.cwd(), "..", "deployments", "1301.mandate.json"), "utf8"));
+    expect(mandate.deployed).toBe(true);
     expect(mandate.chainId).toBe(1301);
+    expect(mandate.hook).toBe(chain.hook);
+    expect(mandate.priceSource).toBe(chain.source);
+    expect(mandate.poolManager).toBe("0x00B036B58a818B1BC34d502D3fE730Db729e62AC");
+    expect(mandate.lens).toBeNull();
+    expect(BigInt(mandate.hook as string) & 0x3fffn).toBe(0x28c8n);
+    const pool = mandate.pools.find((p) => p.id === chain.poolId);
+    expect(pool).toBeDefined();
+    expect([pool!.key.currency0, pool!.key.currency1]).toEqual([chain.tETH, chain.tUSDC]);
+    expect(poolIdOf(fullKey(mandate, pool!.key))).toBe(chain.poolId);
   });
 });
 
