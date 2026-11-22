@@ -178,6 +178,7 @@ fork_up() {
   local_rpc="http://127.0.0.1:$port"
   case "$(cast rpc web3_clientVersion --rpc-url "$local_rpc")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
   on_chain "$local_rpc"
+  fork_block="$(cast block-number --rpc-url "$local_rpc")" # the pot's credits are read from here on (gate G-R3)
   export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=.forge/cache/local
   # the fork gives the deployer gas (on the fork only: the live stage refuses without the deployer's own)
   cast rpc anvil_setBalance "$DEPLOYER" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
@@ -362,8 +363,17 @@ PY2
   HOOK="$1" forge script "$SCRIPT" --sig 'swaps()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > "$out" 2>&1 || { cat "$out"; stop "a swap through the new pool failed on the fork"; }
   grep -q "SWAPS 2" "$out" || stop "the swaps did not both run"
+  # gate G-R3 (plan 08 part R2): SETTLE UP credits the share list from the swaps' fees; the pot's COLLECT must move exactly what
+  # the hook logged for it, and the node must show nothing more owed to it
+  FROM_BLOCK="$fork_block" HOOK="$1" forge script "$SCRIPT" --sig 'collectShare()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked \
+    --broadcast --slow -vv > "$out" 2>&1 || { cat "$out"; stop "the pot's COLLECT did not move exactly what the hook credited it (gate G-R3)"; }
+  grep -E "POT_CREDIT_LOGS|POT_COLLECTED" "$out"
+  local pid owed
+  pid="$(grep -A1 POOL_ID "$out" | tail -1 | tr -d ' ')"
+  owed="$(cast call "$1" 'owedOf(bytes32,address)(uint256,uint256)' "$pid" "$POT" --rpc-url "$local_rpc" | awk '{print $1}' | tr '\n' ' ')"
+  [ "$owed" = "0 0 " ] || stop "after COLLECT the fork's hook still owes the pot $owed"
   rm -f "$out"
-  echo "ok   stage 2 on the fork: the pool open with every switch on and seeded, and a swap each way through it"
+  echo "ok   stage 2 on the fork: the pool open with every switch on and seeded, a swap each way through it, and the pot collected exactly its credited share (gate G-R3)"
 }
 
 read_back() {

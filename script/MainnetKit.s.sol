@@ -129,11 +129,17 @@ contract MainnetKit is SafeOwner {
 
     function key(address hook) public view returns (PoolKey memory) {
         Net memory n = net();
-        return PoolKey(Currency.wrap(n.coin0), Currency.wrap(n.coin1), LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(hook));
+        return
+            PoolKey(
+                Currency.wrap(n.coin0), Currency.wrap(n.coin1), LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(hook)
+            );
     }
 
     function _checkChain(Net memory n) internal view {
-        require(address(n.manager).code.length != 0 && CREATE2_DEPLOYER.code.length != 0, "PoolManager or CREATE2 deployer missing");
+        require(
+            address(n.manager).code.length != 0 && CREATE2_DEPLOYER.code.length != 0,
+            "PoolManager or CREATE2 deployer missing"
+        );
         _checkSafeCode();
         require(n.coin0 < n.coin1, "the coins are not sorted");
         if (n.coin0 != address(0)) require(IERC20(n.coin0).decimals() == 6, "coin0 is not a 6-decimal coin");
@@ -163,7 +169,10 @@ contract MainnetKit is SafeOwner {
 
     /// When the wrapper sets EXPECT_SOURCE, EXPECT_HOOK, EXPECT_STATS and EXPECT_POT (the live stage), the run stops before anything
     /// is sent unless each lands where the rehearsal put it: the deployer's nonce moved, or the tree is not the rehearsed one.
-    function kit() external returns (address safe, ChainlinkSource source, Mandate hook, MandateStats stats, HumanRebate pot) {
+    function kit()
+        external
+        returns (address safe, ChainlinkSource source, Mandate hook, MandateStats stats, HumanRebate pot)
+    {
         Net memory n = net();
         _checkChain(n);
         vm.startBroadcast();
@@ -210,12 +219,16 @@ contract MainnetKit is SafeOwner {
     }
 
     /// Read back: the address carries the permissions; the hook names the source; the Safe owns the source; the coins.
-    function _readKit(Net memory n, address safe, ChainlinkSource source, Mandate hook, MandateStats stats) internal view {
+    function _readKit(Net memory n, address safe, ChainlinkSource source, Mandate hook, MandateStats stats)
+        internal
+        view
+    {
         require(uint160(address(hook)) & Hooks.ALL_HOOK_MASK == MASK, "address bits are not 0x28C8");
         require(address(hook.poolManager()) == address(n.manager), "wrong PoolManager");
         require(address(hook.sources()) == address(source), "the hook does not name the source");
         require(
-            source.owner() == safe && source.wait() == WAIT && address(source.sequencer()) == address(n.sequencer), "the source"
+            source.owner() == safe && source.wait() == WAIT && address(source.sequencer()) == address(n.sequencer),
+            "the source"
         );
         _checkSafe(safe, 2);
         (IAggregator f0,,, uint64 at0) = source.feeds(Currency.wrap(n.coin0));
@@ -229,7 +242,11 @@ contract MainnetKit is SafeOwner {
 
     /// @notice Every switch on, as on Robinhood Chain, with this pool's own numbers: a 0.05% base, a price age that outlasts the
     ///         USDC / USD feeds' one-day heartbeat, and range limits that are multiples of spacing 10.
-    function poolSettings(address curator, address source, uint16 shareBps) public pure returns (Store.Settings memory s) {
+    function poolSettings(address curator, address source, uint16 shareBps)
+        public
+        pure
+        returns (Store.Settings memory s)
+    {
         s.curator = curator;
         s.feeCapBps = 2000; // the curator's share of fees, at most 20%
         s.vestPeriod = 1 days; // the hook's minimum
@@ -308,7 +325,10 @@ contract MainnetKit is SafeOwner {
     }
 
     /// The shares the two most-amounts buy at the pool's price over its range, less 1% for the hook's rounding up.
-    function _seed(Mandate hook, PoolKey memory k, bool native, uint256 max0, uint256 max1) internal returns (uint256 shares) {
+    function _seed(Mandate hook, PoolKey memory k, bool native, uint256 max0, uint256 max1)
+        internal
+        returns (uint256 shares)
+    {
         Store.Book memory b = hook.bookOf(k.toId());
         (uint160 sqrtP,,,) = StateLibrary.getSlot0(IPoolManager(address(hook.poolManager())), k.toId());
         uint128 liq = LiquidityAmounts.getLiquidityForAmounts(
@@ -354,6 +374,28 @@ contract MainnetKit is SafeOwner {
         _swap(router, k, false, 2e6, 0);
         vm.stopBroadcast();
         console2.log("SWAPS 2");
+    }
+
+    /// @notice ON A FORK ONLY, after swaps(): gate G-R3 (plan 08 part R2). SETTLE UP (anyone) collects the swaps' fees, which
+    ///         credits each name on the share list its part; then the pot's COLLECT (anyone) must move exactly every part the
+    ///         hook ever logged for the pot in this pool (ShareCredited, read from the fork's first block FROM_BLOCK) into the
+    ///         pot's ledger for the pool, and leave nothing owed. Prints amounts only, never a list name.
+    function collectShare() external {
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
+        HumanRebate pot = HumanRebate(payable(vm.envAddress("POT")));
+        PoolKey memory k = key(address(hook));
+        PotLists.Before memory b = PotLists.before(hook, pot, k, vm.envUint("FROM_BLOCK"));
+        vm.recordLogs();
+        vm.startBroadcast();
+        hook.settle(k);
+        (uint256 got0, uint256 got1) = pot.collect(k);
+        vm.stopBroadcast();
+        (uint256 credited0, uint256 credited1, uint256 logs) = PotLists.afterCollect(b, hook, pot, k, got0, got1);
+        console2.log("POT_CREDIT_LOGS", logs);
+        console2.log("POT_COLLECTED0", credited0);
+        console2.log("POT_COLLECTED1", credited1);
+        console2.log("POOL_ID");
+        console2.logBytes32(PoolId.unwrap(k.toId()));
     }
 
     function _swap(PoolSwapTest router, PoolKey memory k, bool zeroForOne, uint256 amountIn, uint256 value) internal {
