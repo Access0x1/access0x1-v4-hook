@@ -17,6 +17,7 @@
 # One heavy job at a time on this Mac: each forge run here waits for the shared lock /tmp/claude-502/heavy.lock.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+mkdir -p .forge
 
 RPC="${RPC_URL:-https://sepolia.unichain.org}"
 ACCOUNT="${ACCOUNT:-default}"
