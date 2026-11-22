@@ -192,6 +192,7 @@ fund_stranger() {
 # the deployer's coins against the seed (refused below them on the live chain)
 holdings() {
   local rpc="$1" have
+  [ "${EMPTY:-0}" = 1 ] && { echo "ok   no seed: the pool opens empty and the deployer needs gas only"; return 0; }
   if same "$C0" 0x0000000000000000000000000000000000000000; then
     have="$(cast balance "$DEPLOYER" --rpc-url "$rpc")"
   else
@@ -378,7 +379,8 @@ fund_on_fork() {
   fi
   cast send "$C1" 'transfer(address,uint256)' "$DEPLOYER" "$(add "$SEED1" 10000000)" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
     || stop "the fork could not move coin1 from the PoolManager"
-  echo "note the fork moves the seed, and a little for the swaps, from the PoolManager to the deployer (fork only)"
+  if [ "${EMPTY:-0}" = 1 ]; then echo "note the fork moves a little of each coin for the swaps from the PoolManager to the deployer (fork only)"
+  else echo "note the fork moves the seed, and a little for the swaps, from the PoolManager to the deployer (fork only)"; fi
 }
 
 pool_on_fork() {
