@@ -6,17 +6,36 @@
 //
 // M4a: the record check, live on the real kit and broken twice; HUMAN: the terms the page shows are the pot's, and the page's read of the
 // swap (previewPotSwap) equals what the page's own swap call then pays, out and rebate, exactly.
+// M4b: DRAW: a whole day as the draw page runs it, every button's decision held to whether the jar takes the call, and every number the
+// page shows held to what the jar then pays.
 //
 // Skipped unless MANDATE_RPC_URL (the fork) and MANDATE_FORK_FACTS (the facts file) are both set. Nothing here signs: every account is
 // impersonated by anvil on the fork only. The Safe is impersonated ONCE, on the fork only, to name a human check that says yes to everyone
 // (a stand-in, never a real check), so a rebate is paid; the fork is put back after each test.
 
 import { readFileSync } from "node:fs";
-import { createPublicClient, createTestClient, decodeEventLog, decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, http, keccak256, parseUnits, type Address, type Hex } from "viem";
-import { describe, expect, it, vi } from "vitest";
-import { PARTR_ABI } from "../calls";
+import {
+  createPublicClient,
+  createTestClient,
+  decodeEventLog,
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionData,
+  getAddress,
+  http,
+  keccak256,
+  parseAbi,
+  parseAbiItem,
+  parseUnits,
+  toHex,
+  type Address,
+  type Hex,
+} from "viem";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { buildClaimPrize, buildClose, buildEnter, buildExpire, buildTip, PARTR_ABI, type Built, type Context } from "../calls";
 import type { MandateRecord, PoolKey } from "../deployment";
-import { balanceOf, potTermsOf, previewPotSwap, type PartRReader, type Reader } from "../lens";
+import { balanceOf, drawOf, potTermsOf, previewPotSwap, type PartRReader, type Reader } from "../lens";
+import { ANSWER_WAIT_SECONDS, canClose, canExpire, claimable, enterBlocker, jarSentence, stateWords, tipApproval } from "../screens/draw";
 import { capLeft, DEADLINE_SECONDS, minOutOf, potSentence, potSwapCall, termsText } from "../screens/human";
 import { runCheck, type PartRState } from "../use-partr";
 import { sendOurCall, type Eip1193 } from "../wallet";
@@ -41,18 +60,44 @@ type Facts = {
   safe: Address;
   coin0: Address;
   coin1: Address;
+  /** the fork's first own block: everything the kit did is at or after it */
+  fromBlock: number;
 };
 
 const ZERO: Address = "0x0000000000000000000000000000000000000000";
-/** The kit's pools (script/MainnetKit.s.sol): a changing fee (v4's DYNAMIC_FEE_FLAG) and a tick spacing of 10. */
-const DYNAMIC_FEE = 0x800000;
-const SPACING = 10;
-/** Runtime code that answers every call with the 32-byte word 1: isHuman says yes to everyone. A stand-in, on the fork only. */
+/** Runtime code that answers every call with the 32-byte word 1: isHuman says yes to everyone. A stand-in, on the fork only: the real check
+ *  needs World's own answer, which a fork cannot make. */
 const YES_TO_EVERYONE: Hex = "0x600160005260206000f3";
+/** Test actors: plain addresses nobody uses, each checked below to hold no code on the forked chain before it is used. */
 const STAND_IN: Address = getAddress("0x00000000000000000000000000000000000a11ce");
 const SWAPPER: Address = getAddress("0x00000000000000000000000000000000000b0b03");
-/** The kit's chains that are OP-stack rollups (Base, Unichain, Ink): their fork charges an L1 data fee beside gas. */
-const OP_STACK = new Set([8453, 130, 57073]);
+const ENTRANTS: readonly [Address, Address] = [getAddress("0x00000000000000000000000000000000000e0e00"), getAddress("0x00000000000000000000000000000000000e0e01")];
+const TIPPER: Address = getAddress("0x00000000000000000000000000000000000d1b00");
+const SUBSCRIBER: Address = getAddress("0x00000000000000000000000000000000000d1b01");
+/** An input, not a kit value: 0.001 of the native coin, for a tip and for the swap that buys the tipper's dollars. */
+const SMALL = 10n ** 15n;
+/** TipJar.today() is block time / 1 days: a UTC day, in seconds. */
+const DAY = 86_400n;
+/** The VRF v2.5 coordinator's subscription calls a Safe makes (lib/chainlink-evm SubscriptionAPI.sol). The request reads no balance
+ *  (VRFCoordinatorV2_5.requestRandomWords), so this fork makes the subscription and leaves it unfunded: funding pays for Chainlink's real
+ *  answer, which a fork cannot make. */
+const VRF_ABI = parseAbi([
+  "function createSubscription() returns (uint256 subId)",
+  "function addConsumer(uint256 subId, address consumer)",
+  "function pendingRequestExists(uint256 subId) view returns (bool)",
+  "event SubscriptionCreated(uint256 indexed subId, address owner)",
+]);
+/** The OP-stack's L1FeeVault predeploy (the same address on every OP-stack chain, by the protocol). An OP-stack chain charges an L1 data
+ *  fee beside gas and pays it into this vault; anvil 1.8.3 charges it on a Base fork and names it nowhere in the receipt. So the fee a
+ *  transaction paid is what the vault received in its block, when the block holds that one transaction. Measured 2026-11-21 on a Base
+ *  fork: charged 7,132,277,687 and 17,782,811,931 wei, the vault received 7,132,277,687 and 17,782,811,931 wei; the GasPriceOracle's
+ *  getL1Fee of the same transactions said 787,213,400 wei more each time, so it is not the measure. Where the vault holds no code, the
+ *  chain charges no such fee. */
+const L1_FEE_VAULT: Address = getAddress("0x420000000000000000000000000000000000001a");
+/** The PoolManager's own record of every pool it opens (v4-core IPoolManager.Initialize). */
+const INITIALIZE = parseAbiItem(
+  "event Initialize(bytes32 indexed id, address indexed currency0, address indexed currency1, uint24 fee, int24 tickSpacing, address hooks, uint160 sqrtPriceX96, int24 tick)",
+);
 
 const poolIdOf = (k: PoolKey): Hex =>
   keccak256(
@@ -66,17 +111,28 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
   // the body is collected even when skipped: the clients need some URL, and none is ever called without a fork
   const facts: Facts = ON ? JSON.parse(readFileSync(FACTS as string, "utf8")) : ({} as Facts);
   const transport = http(RPC ?? "http://127.0.0.1:1", { timeout: 60_000 });
-  const pub = createPublicClient({ transport });
+  // no cache: each test puts the fork back (evm_revert), so a block number remembered from inside the last copy is above the head
+  const pub = createPublicClient({ transport, cacheTime: 0 });
   const test = createTestClient({ mode: "anvil", transport });
   const reader = pub as unknown as Reader;
   const partRReader = pub as unknown as PartRReader;
   /** A wallet as the page sees one: anvil answers eth_chainId and eth_sendTransaction for any impersonated account. */
   const wallet: Eip1193 = { request: (a) => pub.request(a as never) as Promise<unknown> };
 
-  const key: PoolKey = ON
-    ? { currency0: getAddress(facts.coin0), currency1: getAddress(facts.coin1), fee: DYNAMIC_FEE, tickSpacing: SPACING, hooks: getAddress(facts.hook) }
-    : ({} as PoolKey);
-  const poolId = ON ? poolIdOf(key) : ("0x" as Hex);
+  // the kit's pool, as the PoolManager recorded it when the kit opened it on the fork: nothing of the key is typed here
+  let key: PoolKey;
+  let poolId: Hex;
+  beforeAll(async () => {
+    const logs = await pub.getLogs({ address: getAddress(facts.poolManager), event: INITIALIZE, fromBlock: BigInt(facts.fromBlock), toBlock: "latest" });
+    const ours = logs.filter((l) => getAddress(l.args.hooks as Address) === getAddress(facts.hook));
+    expect(ours.length, "the kit opened exactly one pool of its hook on the fork").toBe(1);
+    const a = ours[0].args;
+    key = { currency0: getAddress(a.currency0 as Address), currency1: getAddress(a.currency1 as Address), fee: Number(a.fee), tickSpacing: Number(a.tickSpacing), hooks: getAddress(facts.hook) };
+    expect([key.currency0, key.currency1], "the pool's coins are the kit's").toEqual([getAddress(facts.coin0), getAddress(facts.coin1)]);
+    poolId = poolIdOf(key);
+    expect(poolId, "the pool id the pages compute is the PoolManager's").toBe(a.id);
+    for (const who of [STAND_IN, SWAPPER, ...ENTRANTS, TIPPER, SUBSCRIBER]) expect(await pub.getCode({ address: who }), `${who} holds code on this chain`).toBeUndefined();
+  });
 
   /** The record a page would carry for this network, built here because the app's parser takes the live test network's record only (M5
    *  adds one record per network). Every address is the kit's own, from the facts file. */
@@ -100,6 +156,14 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
   });
 
   const headBlock = async () => pub.getBlockNumber();
+  /** The L1 data fee the chain charged a transaction beside its gas: what the chain's L1FeeVault received in the transaction's block,
+   *  which holds that one transaction alone (checked); none where the chain has no such vault. */
+  async function l1FeeOf(hash: Hex, block: bigint): Promise<bigint> {
+    if (!(await pub.getCode({ address: L1_FEE_VAULT, blockNumber: block }))) return 0n;
+    const b = await pub.getBlock({ blockNumber: block });
+    expect(b.transactions, "the block holds this one transaction, so the vault's gain is its fee").toEqual([hash]);
+    return (await pub.getBalance({ address: L1_FEE_VAULT, blockNumber: block })) - (await pub.getBalance({ address: L1_FEE_VAULT, blockNumber: block - 1n }));
+  }
   const check = (rec: MandateRecord): Promise<PartRState> => runCheck(rec, headBlock, partRReader);
   const wrongRows = (s: PartRState) => s.check.rows.filter((r) => !r.ok);
   /** The jar's own answer: a coordinator means the daily draw runs on this network. */
@@ -116,19 +180,52 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
     }
   }
 
+  /** A transaction from `from`, which anvil impersonates (fork only), paying its gas from the account's own ETH. */
+  async function sendAs(from: Address, to: Address, data: Hex, o: { value?: bigint; gas?: bigint } = {}) {
+    const tx: Record<string, string> = { from, to, data, value: toHex(o.value ?? 0n) };
+    if (o.gas !== undefined) tx.gas = toHex(o.gas);
+    const hash = (await test.request({ method: "eth_sendTransaction", params: [tx] } as never)) as Hex;
+    return { hash, receipt: await pub.waitForTransactionReceipt({ hash }) };
+  }
+  /** FORK ONLY, said aloud: the Safe, impersonated, sends one of its own calls. */
+  async function asSafe(to: Address, data: Hex, what: string) {
+    const safe = getAddress(facts.safe);
+    await test.impersonateAccount({ address: safe });
+    await test.setBalance({ address: safe, value: 10n ** 18n });
+    const { receipt } = await sendAs(safe, to, data);
+    expect(receipt.status, `the Safe's ${what} on the fork`).toBe("success");
+  }
+  /** The page's own way: the call the page built, checked by the page's own check, sent through the page's wallet code. */
+  async function pageSends(from: Address, rec: MandateRecord, call: Built, ctx: Context) {
+    const hash = await sendOurCall(wallet, rec, from, call, ctx);
+    const receipt = await pub.waitForTransactionReceipt({ hash });
+    expect(receipt.status, `the page's ${call.name}`).toBe("success");
+    return { hash, receipt };
+  }
+  /** The chain refuses a transaction: the node will not take it, or it is mined and reverts. */
+  async function refusedAs(from: Address, to: Address, data: Hex, o: { value?: bigint; gas?: bigint }): Promise<boolean> {
+    try {
+      return (await sendAs(from, to, data, o)).receipt.status === "reverted";
+    } catch {
+      return true;
+    }
+  }
+  /** What the jar emitted in a receipt, decoded with its own ABI. */
+  const eventsOf = (receipt: { logs: readonly { address: Address; data: Hex; topics: readonly Hex[] }[] }, at: Address, abi: (typeof PARTR_ABI)["TipJar"]) =>
+    receipt.logs
+      .filter((l) => getAddress(l.address) === at)
+      .map((l) => decodeEventLog({ abi, data: l.data, topics: l.topics as [Hex, ...Hex[]] }) as unknown as { eventName: string; args: Record<string, unknown> });
+  const timeOf = async (blockNumber: bigint) => (await pub.getBlock({ blockNumber })).timestamp;
+  /** FORK ONLY: the yes-to-everyone stand-in, put at an address that held no code (checked above). */
+  const putStandIn = () => test.setCode({ address: STAND_IN, bytecode: YES_TO_EVERYONE });
+
   /** FORK ONLY, said aloud: the Safe (impersonated) names the yes-to-everyone stand-in as the pot's human check. */
   async function safeNamesStandIn() {
     const pot = getAddress(facts.pot);
     const before = (await pub.readContract({ address: pot, abi: PARTR_ABI.HumanRebate, functionName: "human" })) as Address;
     expect(before, "the kit names no human check before the owner's World action").toBe(ZERO);
-    await test.setCode({ address: STAND_IN, bytecode: YES_TO_EVERYONE });
-    await test.impersonateAccount({ address: getAddress(facts.safe) });
-    await test.setBalance({ address: getAddress(facts.safe), value: 10n ** 18n });
-    const hash = await test.request({
-      method: "eth_sendTransaction",
-      params: [{ from: getAddress(facts.safe), to: pot, data: encodeFunctionData({ abi: PARTR_ABI.HumanRebate, functionName: "setHuman", args: [STAND_IN] }) }],
-    } as never);
-    expect((await pub.waitForTransactionReceipt({ hash: hash as Hex })).status, "the Safe's setHuman on the fork").toBe("success");
+    await putStandIn();
+    await asSafe(pot, encodeFunctionData({ abi: PARTR_ABI.HumanRebate, functionName: "setHuman", args: [STAND_IN] }), "setHuman on the pot");
     const after = (await pub.readContract({ address: pot, abi: PARTR_ABI.HumanRebate, functionName: "human" })) as Address;
     expect(getAddress(after)).toBe(STAND_IN);
   }
@@ -258,21 +355,236 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
         expect(usd1 - usd0).toBe(preview.out);
         // the pot paid exactly the rebate, in the native coin: nothing else left it
         expect(potEth0 - (await pub.getBalance({ address: pot, blockNumber: receipt.blockNumber }))).toBe(preview.rebate);
-        // the swapper: amountIn out, the rebate back, and the network fee. Gas at its price is in the receipt. On an OP-stack chain
-        // (Base, Unichain, Ink) the fork also charges the L1 data fee and its receipt does not name it (anvil 1.8.3, measured
-        // 2026-11-21 on a Base fork: a plain 200-byte transfer paid 175,746,262,478 wei against 174,000,000,000 of gas at its
-        // price). So that part is exact on the other chains and bounded here: more than nothing, under a hundred-thousandth of a coin.
-        const unnamed = eth0 - amountIn + preview.rebate - receipt.gasUsed * receipt.effectiveGasPrice - eth1;
-        if (OP_STACK.has(facts.chainId)) {
-          expect(unnamed > 0n && unnamed < 10n ** 13n, `the L1 data fee ${unnamed}`).toBe(true);
-        } else {
-          expect(unnamed).toBe(0n);
-        }
+        // the swapper, to the wei: amountIn out, the rebate back, gas at its price (the receipt's), and on an OP-stack chain the L1 data
+        // fee, which the receipt does not name (anvil 1.8.3) and the chain's own GasPriceOracle prices exactly
+        const fee = receipt.gasUsed * receipt.effectiveGasPrice + (await l1FeeOf(hash, receipt.blockNumber));
+        expect(eth1, "the swapper's ETH after").toBe(eth0 - amountIn + preview.rebate - fee);
 
         // the page's next read shows today's rebate as used
         const after = (await potTermsOf(pot, key, poolId, SWAPPER, receipt.blockNumber, reader)).value;
         expect(after.used0).toBe(preview.rebate);
         expect(after.held0).toBe(t.held0 - preview.rebate);
+      });
+    });
+  });
+
+  describe("M4b: DRAW", () => {
+    it("where the record's draw is not the jar's, the page shows nothing of the draw and builds no draw call", async () => {
+      const draw = await drawOnChain();
+      const rec = recordOf({ draw: false });
+      const builds: [string, () => Built][] = [
+        ["enter", () => buildEnter(rec, null)],
+        ["close", () => buildClose(rec, null)],
+        ["expire", () => buildExpire(rec, 0n, null)],
+        ["tip", () => buildTip(rec, { coin: ZERO, amount: SMALL }, null)],
+        ["claim", () => buildClaimPrize(rec, { day: 0n, coin: ZERO, to: TIPPER }, null)],
+      ];
+      for (const [name, build] of builds) expect(build, `a ${name} on a record with no draw`).toThrow();
+      const s = await check(rec);
+      expect(s.problem).toBeNull();
+      if (draw) {
+        // this jar draws: a record saying it does not fails on that one row, and the page says the contracts do not match
+        expect(wrongRows(s).map((r) => r.name)).toEqual(["tipJar.coordinator() matches draw"]);
+        expect(jarSentence(s, rec)).toEqual({ live: false, tone: "warn", words: "These contracts do not match this network's record, so none of them is shown and nothing can be sent to them." });
+      } else {
+        // this jar has no draw: the record is right, and the page says the draw does not run here
+        expect(wrongRows(s), s.check.says).toEqual([]);
+        const words = jarSentence(s, rec);
+        expect(words.live).toBe(false);
+        expect(words.words.startsWith(`The daily draw does not run on ${rec.chainName}`), words.words).toBe(true);
+      }
+    });
+
+    it("a whole day as the page runs it: ENTER free, tips, CLOSE only when the jar takes it, EXPIRE, the coordinator's answer, the winner's CLAIM", async (ctx) => {
+      if (!(await drawOnChain())) return ctx.skip(); // this fork's jar has no draw: the test above holds the page to that
+      await onCopy(async () => {
+        const jar = getAddress(facts.tipJar);
+        const readJar = <T,>(functionName: string, args: readonly unknown[] = [], blockNumber?: bigint) =>
+          pub.readContract({ address: jar, abi: PARTR_ABI.TipJar, functionName, args, blockNumber }) as Promise<T>;
+        const drawAt = async (who: Address | null, block: bigint) => (await drawOf(jar, who, block, 7, reader)).value;
+        // the page's own constant is the jar's
+        expect(ANSWER_WAIT_SECONDS, "the page's answer wait").toBe(await readJar<bigint>("ANSWER_WAIT"));
+        for (const who of [...ENTRANTS, TIPPER, SUBSCRIBER]) await test.setBalance({ address: who, value: 10n ** 18n });
+
+        // 1. as the kit leaves the jar: no human check named, no subscription. The page refuses ENTER, and so does the chain.
+        const plain = recordOf({ draw: true });
+        let block = await headBlock();
+        let v = await drawAt(ENTRANTS[0], block);
+        expect(v.subId, "the kit leaves the subscription to the Safe").toBe(0n);
+        expect(v.human, "no human check named: nobody is a verified human yet").toBe(false);
+        expect(enterBlocker({ busy: false, account: ENTRANTS[0], human: v.human, entered: v.entered })?.startsWith("Only a verified human")).toBe(true);
+        await expect(pub.call({ account: ENTRANTS[0], to: jar, data: buildEnter(plain, null).data })).rejects.toThrow();
+
+        // 2. FORK ONLY: the Safe names the yes-to-everyone stand-in as the jar's human check
+        await putStandIn();
+        await asSafe(jar, encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "setHuman", args: [STAND_IN] }), "setHuman on the jar");
+        const rec = recordOf({ draw: true, humanCheck: STAND_IN });
+        const s = await check(rec);
+        expect(wrongRows(s), s.check.says).toEqual([]);
+        expect(jarSentence(s, rec).live).toBe(true);
+        const ctxR: Context = { partR: s.check };
+
+        // 3. ENTER: the page's call carries no value. The same call with 1 wei is refused by the page's own check before any wallet, and
+        //    by the chain when sent around the page (enter is not payable).
+        const enter = buildEnter(rec, null);
+        expect(enter.value).toBe(0n);
+        await expect(sendOurCall(wallet, rec, ENTRANTS[1], { ...enter, value: 1n }, ctxR)).rejects.toThrow(/carries no value/);
+        const gas = await pub.estimateGas({ account: ENTRANTS[1], to: jar, data: enter.data });
+        expect(await refusedAs(ENTRANTS[1], jar, enter.data, { value: 1n, gas }), "the chain took ENTER with 1 wei").toBe(true);
+        block = await headBlock();
+        const day = (await drawAt(null, block)).today;
+        expect(await readJar<boolean>("entered", [day, ENTRANTS[1]], block), "a refused ENTER entered nobody").toBe(false);
+        for (const [n, who] of ENTRANTS.entries()) {
+          const { receipt } = await pageSends(who, rec, buildEnter(rec, null), ctxR);
+          const ev = eventsOf(receipt, jar, PARTR_ABI.TipJar).find((e) => e.eventName === "Entered");
+          expect(ev?.args, `${who} entered`).toEqual({ day, who, n: BigInt(n) });
+        }
+        block = await headBlock();
+        v = await drawAt(ENTRANTS[0], block);
+        expect([v.entered, v.days[0].day, v.days[0].entries]).toEqual([true, day, ENTRANTS.length]);
+        expect(enterBlocker({ busy: false, account: ENTRANTS[0], human: v.human, entered: v.entered })?.startsWith("You are in today's draw")).toBe(true);
+        await expect(pub.call({ account: ENTRANTS[0], to: jar, data: enter.data }), "a second entry the same day").rejects.toThrow();
+
+        // 4. TIPS: ETH as the page sends it; and dollars the tipper bought from the kit's pool through the page's own swap
+        const usd = v.coins.find((c) => c !== ZERO) as Address;
+        expect(v.coins, "the prize coins are the network's own coin and the pool's dollar").toEqual([ZERO, key.currency1]);
+        const jarEth0 = (await balanceOf(ZERO, jar, block, reader)).value;
+        const jarUsd0 = (await balanceOf(usd, jar, block, reader)).value;
+        const tipEth = buildTip(rec, { coin: ZERO, amount: SMALL }, null);
+        expect(tipEth.value, "an ETH tip carries exactly its amount").toBe(SMALL);
+        const t1 = await pageSends(TIPPER, rec, tipEth, ctxR);
+        expect(eventsOf(t1.receipt, jar, PARTR_ABI.TipJar).find((e) => e.eventName === "Tipped")?.args.amount).toBe(SMALL);
+
+        block = await headBlock();
+        const deadline = (await timeOf(block)) + DEADLINE_SECONDS;
+        const quote = (await previewPotSwap(getAddress(facts.pot), key, true, SMALL, TIPPER, deadline, block, reader)).value;
+        const usdBefore = (await balanceOf(usd, TIPPER, block, reader)).value;
+        const bought = await pageSends(TIPPER, rec, potSwapCall(rec, key, { zeroForOne: true, amountIn: SMALL, out: quote.out, deadline }, null), ctxR);
+        const got = (await balanceOf(usd, TIPPER, bought.receipt.blockNumber, reader)).value - usdBefore;
+        expect(got, "the tipper got what the page's read said").toBe(quote.out);
+        const approval = tipApproval(rec, usd, got, null);
+        await pageSends(TIPPER, rec, approval.call, { partR: s.check, spender: "tipJar", forCall: approval.forCall });
+        const t2 = await pageSends(TIPPER, rec, approval.forCall, ctxR);
+        expect(eventsOf(t2.receipt, jar, PARTR_ABI.TipJar).find((e) => e.eventName === "Tipped")?.args.amount).toBe(got);
+
+        block = t2.receipt.blockNumber;
+        v = await drawAt(TIPPER, block);
+        expect(v.open, "the next prize, coin by coin").toEqual([SMALL, got]);
+        expect((await balanceOf(ZERO, jar, block, reader)).value - jarEth0).toBe(SMALL);
+        expect((await balanceOf(usd, jar, block, reader)).value - jarUsd0).toBe(got);
+
+        // 5. CLOSE: not while the day runs, and not without a subscription. canClose says no exactly when the jar would refuse.
+        const close = buildClose(rec, null);
+        expect(canClose(v), "the day is not over").toBe(false);
+        await expect(pub.call({ account: TIPPER, to: jar, data: close.data })).rejects.toThrow();
+        await test.setNextBlockTimestamp({ timestamp: (day + 1n) * DAY });
+        await test.mine({ blocks: 1 });
+        block = await headBlock();
+        v = await drawAt(TIPPER, block);
+        expect([v.today, v.next.any, v.next.day, v.subId]).toEqual([day + 1n, true, day, 0n]);
+        expect(canClose(v), "the day is over, but no subscription").toBe(false);
+        await expect(pub.call({ account: TIPPER, to: jar, data: close.data })).rejects.toThrow();
+
+        // FORK ONLY: a subscription made the way the Safe will make it: created by an account, the jar its consumer, named by the Safe
+        const vrf = getAddress(await readJar<Address>("coordinator"));
+        const made = await sendAs(SUBSCRIBER, vrf, encodeFunctionData({ abi: VRF_ABI, functionName: "createSubscription" }));
+        const createdLog = made.receipt.logs
+          .filter((l) => getAddress(l.address) === vrf)
+          .map((l) => {
+            try {
+              return decodeEventLog({ abi: VRF_ABI, data: l.data, topics: l.topics });
+            } catch {
+              return null;
+            }
+          })
+          .find((e) => e?.eventName === "SubscriptionCreated");
+        const subId = (createdLog?.args as { subId: bigint }).subId;
+        expect((await sendAs(SUBSCRIBER, vrf, encodeFunctionData({ abi: VRF_ABI, functionName: "addConsumer", args: [subId, jar] }))).receipt.status).toBe("success");
+        await asSafe(jar, encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "setSubscription", args: [subId, true] }), "setSubscription on the jar");
+        block = await headBlock();
+        v = await drawAt(TIPPER, block);
+        expect(v.subId).toBe(subId);
+        expect(canClose(v), "the day is over and there is a subscription").toBe(true);
+
+        const closed = await pageSends(TIPPER, rec, close, ctxR);
+        const asked = eventsOf(closed.receipt, jar, PARTR_ABI.TipJar).find((e) => e.eventName === "Asked")?.args as { day: bigint; requestId: bigint; entries: bigint };
+        expect([asked.day, asked.entries]).toEqual([day, BigInt(ENTRANTS.length)]);
+        expect(await pub.readContract({ address: vrf, abi: VRF_ABI, functionName: "pendingRequestExists", args: [subId] }), "the coordinator holds the request").toBe(true);
+        block = closed.receipt.blockNumber;
+        v = await drawAt(TIPPER, block);
+        let d = v.days.find((x) => x.day === day);
+        expect(d?.state).toBe("Asked");
+        expect(d?.requestId).toBe(asked.requestId);
+        expect(d?.prizes.map((p) => [p.coin, p.amount])).toEqual([
+          [ZERO, SMALL],
+          [usd, got],
+        ]);
+        expect(v.open, "every tip became the prize").toEqual([0n, 0n]);
+        expect(canClose(v), "nothing left to close").toBe(false);
+        expect(stateWords(d!, v.today, TIPPER)).toBe("closed, waiting for Chainlink VRF's answer");
+        expect(canExpire(d!, await timeOf(block)), "just asked").toBe(false);
+        await expect(pub.call({ account: TIPPER, to: jar, data: buildExpire(rec, day, null).data })).rejects.toThrow();
+
+        // 6. EXPIRE, on a copy: no answer within the wait, and the prize goes back to the next draw
+        await onCopy(async () => {
+          await test.setNextBlockTimestamp({ timestamp: d!.askedAt + ANSWER_WAIT_SECONDS });
+          await test.mine({ blocks: 1 });
+          const b = await headBlock();
+          const w = await drawAt(TIPPER, b);
+          const dd = w.days.find((x) => x.day === day)!;
+          expect(canExpire(dd, await timeOf(b)), "the wait is over").toBe(true);
+          const ex = await pageSends(TIPPER, rec, buildExpire(rec, day, null), ctxR);
+          const lapsed = eventsOf(ex.receipt, jar, PARTR_ABI.TipJar).find((e) => e.eventName === "Lapsed")?.args;
+          expect(lapsed).toEqual({ day, why: Number(await readJar<number>("NO_ANSWER")) });
+          const after = await drawAt(TIPPER, ex.receipt.blockNumber);
+          expect(after.days.find((x) => x.day === day)?.state).toBe("Lapsed");
+          expect(after.open, "the prize is the next draw's again").toEqual([SMALL, got]);
+        });
+
+        // 7. THE ANSWER, from the real coordinator's address (FORK ONLY). A fork cannot make Chainlink's proof (it needs the oracle's
+        //    secret key), so the call the coordinator makes after checking it is made from its address; test/fork/Draw.fork.t.sol does
+        //    the same and also proves the 100,000 gas the coordinator forwards.
+        const word = BigInt(keccak256(toHex("mandate-pages-fork-word")));
+        await test.setBalance({ address: vrf, value: (await pub.getBalance({ address: vrf })) + 10n ** 18n });
+        const answered = await sendAs(vrf, jar, encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "rawFulfillRandomWords", args: [asked.requestId, [word]] }));
+        expect(answered.receipt.status).toBe("success");
+        block = answered.receipt.blockNumber;
+        const entrant = getAddress(await readJar<Address>("entrantOf", [day, word % BigInt(ENTRANTS.length)], block));
+        v = await drawAt(entrant, block);
+        d = v.days.find((x) => x.day === day);
+        expect(d?.state).toBe("Won");
+        expect(d?.winner, "the winner is the entrant at word mod entries").toBe(entrant);
+        expect(ENTRANTS).toContain(entrant);
+        const winner = entrant;
+        const loser = ENTRANTS.find((x) => x !== winner) as Address;
+        expect(stateWords(d!, v.today, winner)).toBe("won by you");
+        expect(stateWords(d!, v.today, loser)).toBe(`won by ${winner}`);
+        expect(claimable(d!, loser), "nothing for the other entrant").toEqual([]);
+        const prizes = claimable(d!, winner);
+        expect(prizes.map((p) => [p.coin, p.amount])).toEqual([
+          [ZERO, SMALL],
+          [usd, got],
+        ]);
+
+        // 8. CLAIM: the winner takes each prize to their own wallet, exactly what the page showed, once
+        for (const p of prizes) {
+          const who0 = (await balanceOf(p.coin, winner, block, reader)).value;
+          const jar0 = (await balanceOf(p.coin, jar, block, reader)).value;
+          const call = buildClaimPrize(rec, { day, coin: p.coin, to: winner }, null);
+          const { hash, receipt } = await pageSends(winner, rec, call, ctxR);
+          const ev = eventsOf(receipt, jar, PARTR_ABI.TipJar).find((e) => e.eventName === "Claimed")?.args;
+          expect(ev).toEqual({ day, coin: p.coin, to: winner, amount: p.amount });
+          block = receipt.blockNumber;
+          const who1 = (await balanceOf(p.coin, winner, block, reader)).value;
+          expect(jar0 - (await balanceOf(p.coin, jar, block, reader)).value, "the jar paid exactly the prize").toBe(p.amount);
+          const fee = p.coin === ZERO ? receipt.gasUsed * receipt.effectiveGasPrice + (await l1FeeOf(hash, block)) : 0n;
+          expect(who1, "the winner's balance, to the smallest unit").toBe(who0 + p.amount - fee);
+        }
+        v = await drawAt(winner, block);
+        d = v.days.find((x) => x.day === day);
+        expect(d?.prizes.every((p) => p.claimed)).toBe(true);
+        expect(claimable(d!, winner), "nothing left to claim").toEqual([]);
+        await expect(pub.call({ account: winner, to: jar, data: buildClaimPrize(rec, { day, coin: ZERO, to: winner }, null).data })).rejects.toThrow();
       });
     });
   });
