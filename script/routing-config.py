@@ -7,7 +7,7 @@ Run: python3 script/routing-config.py            (reads through `gh api`; sends 
 For each chain the config lists (1, 130, 4663, 8453) it prints the config commit it read, the two switches
 (adhoc_hook_quotes_enabled, unknown_hook_admission_enabled), how many pools `hooks` names (by pool key, with customQuote)
 and how many hook addresses `adhoc_hooks` names (and how many of those bypass the depth gate), then whether the hook
-address this repository will deploy on that chain (deployments/<id>.rehearsal.json; script/robinhood.sh EXPECT_HOOK on 4663)
+address this repository will deploy on that chain (deployments/<id>.rehearsal.json, on 4663 too since robinhood.sh writes its pin)
 appears in either list.
 
 PASS (G-RH3): the config was read today and the two switches are printed; the allowlist request then names the list that
@@ -34,9 +34,6 @@ def our_hook(chain):
     pin = os.path.join(ROOT, "deployments", f"{chain}.rehearsal.json")
     if os.path.exists(pin):
         return json.load(open(pin)).get("hook")
-    if chain == 4663:
-        m = re.search(r"^EXPECT_HOOK=(0x[0-9a-fA-F]{40})", open(os.path.join(HERE, "robinhood.sh")).read(), re.M)
-        return m.group(1) if m else None
     return None
 
 

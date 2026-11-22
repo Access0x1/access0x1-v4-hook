@@ -39,11 +39,11 @@ interface IBeacon {
 /// the gate. Every coin and route the gate lists counts only after WAIT (one day), so the deployment takes two stages:
 ///   kit()    the linked libraries, the Safe, the hook at an address mined for 0x28C8 that names the gate before the gate
 ///            exists (the deployer's next nonces break the circle: the hook takes nonce n, the door n + 1, the gate n + 2),
-///            the door, the gate, the stats helper (URC-3), then through the Safe: NVDA, TSLA and USDG with their Chainlink
-///            feeds, and the two pinned routes to USDG (the live hookless pools), the pot (HumanRebate, plan 08 part R),
+///            the door, the gate, the stats helper (URC-3), then through the Safe: NVDA, TSLA, USDG, native ETH and WETH with
+///            their Chainlink feeds, and the four pinned routes to USDG (the live hookless pools), the pot (HumanRebate, plan 08 part R),
 ///            which must exist before the pools open because a pool's lists are fixed then, and last the tip jar (TipJar,
 ///            part R3: DONATE only, since Chainlink's VRF v2.5 does not list Robinhood Chain), so DONATE works from the pools'
-///            first block (18 transactions)
+///            first block (22 transactions; script/robinhood.sh check pins what they produce)
 ///   pools()  a day later, on a weekday while the stock feeds print: the NVDA/USDG and TSLA/USDG pools, every switch on,
 ///            the pot at 1,000 of 10,000 on both lists of each, each seeded with at most the amounts the owner sets; then
 ///            through the Safe the pot's terms for each pool
@@ -62,6 +62,17 @@ contract RobinhoodChain is SafeOwner {
     address internal constant NVDA_USD = 0x379EC4f7C378F34a1B47E4F3cbeBCbAC3E8E9F15;
     address internal constant TSLA_USD = 0x4A1166a659A55625345e9515b32adECea5547C38;
     address internal constant USDG_USD = 0x61B7e5650328764B076A108EFF5fa7282a1B9aD2;
+    // Native ETH and WETH on 4663 (owner, 2026-11-22: "some tokens will also be on robinhood anyway like eth they just have the usdg
+    // instead"): a holder of either joins or swaps on the chain itself. Chainlink's reference-data directory for 4663 lists one ETH
+    // feed, "ETH / USD" shared SVR (eth-usd-shared-svr, for use by any protocol: plan 08 part Q's rule), 8 decimals, 86,400 s
+    // heartbeat; read live 2026-11-22 at block 120,849,748: description "ETH / USD", answer 171739977421. WETH from the chain's own
+    // token list (hookathon/robinhood-hub/scripts/rh_rpc.py), priced on the same feed (one WETH is one ETH).
+    address internal constant WETH = 0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73;
+    address internal constant ETH_USD = 0x78F3556b67E17Df817D51Ef5a990cDaF09E8d3A9;
+    // the deepest live hookless pool of each against USDG, read 2026-11-22 (StateView.getLiquidity at the four standard tiers):
+    // native ETH/USDG 0.05% (liquidity 41,705,340,083,101,651), WETH/USDG 0.30% (389,195,347,014,331)
+    bytes32 internal constant ETH_USDG_POOL = 0x387bf619da4d3fb62bb276482693dba1b9b3520f573cabdfe033384a24125982;
+    bytes32 internal constant WETH_USDG_POOL = 0x77c25b9386d47de62e0155c393696e9f43f7e6d036c6ca52f66735ccbb8808a7;
     address internal constant STOCK_BEACON = 0xe10b6f6B275de231345c20D14Ab812db62151b00;
     address internal constant STOCK_IMPL = 0xb35490d6f9163DE4F80d88dc75c3516eb64C5aE2;
     bytes32 internal constant BEACON_SLOT = 0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50;
@@ -101,6 +112,17 @@ contract RobinhoodChain is SafeOwner {
         );
         require(PoolId.unwrap(nvdaRoute().toId()) == NVDA_USDG_POOL, "not the live NVDA/USDG pool");
         require(PoolId.unwrap(tslaRoute().toId()) == TSLA_USDG_POOL, "not the live TSLA/USDG pool");
+        require(PoolId.unwrap(ethRoute().toId()) == ETH_USDG_POOL, "not the live ETH/USDG pool");
+        require(PoolId.unwrap(wethRoute().toId()) == WETH_USDG_POOL, "not the live WETH/USDG pool");
+        require(IERC20(WETH).decimals() == 18, "WETH's decimals");
+    }
+
+    function ethRoute() public pure returns (PoolKey memory) {
+        return PoolKey(Currency.wrap(address(0)), Currency.wrap(USDG), 500, 10, IHooks(address(0)));
+    }
+
+    function wethRoute() public pure returns (PoolKey memory) {
+        return PoolKey(Currency.wrap(USDG), Currency.wrap(WETH), 3000, SPACING, IHooks(address(0)));
     }
 
     function nvdaRoute() public pure returns (PoolKey memory) {
@@ -187,7 +209,8 @@ contract RobinhoodChain is SafeOwner {
         console2.logBytes32(salt);
     }
 
-    /// The gate's tables, through the Safe (its owner): three coins, then the two pinned routes to USDG.
+    /// The gate's tables, through the Safe (its owner): five coins (NVDA, TSLA, USDG, native ETH, WETH), then the four pinned routes
+    /// to USDG.
     function _tables(address safe, StockGate gate) internal {
         _viaSafe(
             safe,
@@ -207,6 +230,12 @@ contract RobinhoodChain is SafeOwner {
         _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addRoute, (Currency.wrap(TSLA), hops)));
         hops[0] = nvdaRoute();
         _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addRoute, (Currency.wrap(NVDA), hops)));
+        _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addCoin, (Currency.wrap(address(0)), IChainlinkFeed(ETH_USD), 0)));
+        _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addCoin, (Currency.wrap(WETH), IChainlinkFeed(ETH_USD), 0)));
+        hops[0] = ethRoute();
+        _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addRoute, (Currency.wrap(address(0)), hops)));
+        hops[0] = wethRoute();
+        _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addRoute, (Currency.wrap(WETH), hops)));
     }
 
     /// Read back: the address carries the permissions; the circle closed; the Safe is the deployer alone; the tables.
@@ -216,13 +245,17 @@ contract RobinhoodChain is SafeOwner {
         require(address(hook.sources()) == address(gate), "the hook does not name the gate");
         require(address(door.hook()) == address(hook) && address(gate.hook()) == address(hook), "the circle");
         require(address(gate.door()) == address(door) && gate.owner() == safe && gate.wait() == WAIT, "the gate");
-        _checkSafe(safe, 5);
+        _checkSafe(safe, 9); // five coins and four routes
         _checkCoin(gate, NVDA, NVDA_USD, true, PRINT);
         _checkCoin(gate, TSLA, TSLA_USD, true, PRINT);
         _checkCoin(gate, USDG, USDG_USD, false, 0);
+        _checkCoin(gate, address(0), ETH_USD, false, 0);
+        _checkCoin(gate, WETH, ETH_USD, false, 0);
         (, PoolKey[] memory r1) = gate.routeOf(Currency.wrap(TSLA), Currency.wrap(USDG));
         (, PoolKey[] memory r2) = gate.routeOf(Currency.wrap(NVDA), Currency.wrap(USDG));
-        require(r1.length == 1 && r2.length == 1, "the routes");
+        (, PoolKey[] memory r3) = gate.routeOf(Currency.wrap(address(0)), Currency.wrap(USDG));
+        (, PoolKey[] memory r4) = gate.routeOf(Currency.wrap(WETH), Currency.wrap(USDG));
+        require(r1.length == 1 && r2.length == 1 && r3.length == 1 && r4.length == 1, "the routes");
         require(stats.hook() == address(hook), "the stats helper");
     }
 
