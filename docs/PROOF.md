@@ -1,10 +1,10 @@
 # The proof, with the commands
 
-Every number here was printed by the command next to it on 2026-11-21, with forge 1.8.3 and solc 0.8.38 (`cancun`, `via_ir = false`, optimizer runs 1,000,000, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of depth 64; `foundry.toml`).
+Every number here was printed by the command next to it on 2026-11-22 at hook commit `f3cc7aa` (unless a line says otherwise), with forge 1.8.3 and solc 0.8.38 (`cancun`, `via_ir = false`, optimizer runs 1,000,000, `bytecode_hash = "none"`, 10,000 fuzz runs, invariants 64 runs of depth 64; `foundry.toml`).
 
 ## Tests
 
-`forge test` printed `Ran 51 test suites in 77.49s (467.83s CPU time): 528 tests passed, 0 failed, 0 skipped (528 total tests)`.
+`forge test` printed `Ran 68 test suites in 205.16s (1155.63s CPU time): 664 tests passed, 0 failed, 0 skipped (664 total tests)`.
 
 - `test/Mandate.address.t.sol` is the first test of the hook: the flags read from the address are exactly `0x28C8`, and the constructor refuses any other address.
 - `test/Mandate.audit.t.sol` holds one test per finding of the cold audit of 2026-11-17 (A1 to A5; A6 and A7 are in the signed and native suites), each red on the code the audit read ([`FIXES.md`](../FIXES.md)).
@@ -12,24 +12,30 @@ Every number here was printed by the command next to it on 2026-11-21, with forg
 - `test/Mandate.quoter.t.sol` checks that Uniswap's own `V4Quoter` quotes every swap path to the unit of what the swap then pays: plain, exact output, a re-centre, a match with waiting swaps, a changing fee, a limit order fill, and a fuzz test over all of them.
 - `test/Mandate.invariant.t.sol` runs random sequences of joins, exits, swaps, rounds of trading, settling up, Chainlink moves, arbitrage into the next block, a silent (stale) feed, share transfers and gifts, and checks after each call seven invariants: the holders' shares add up to the supply, the hook holds exactly the unreleased fee, the idle book is covered by the hook's claims, the hook holds no tokens but gifts, no exit of the sequence failed, the marks stay ordered, and every holder can leave at any price.
 - The parts with focused tests and sabotage mutations but no fuzz test of their own: the signed range, the limit orders, the guard, `StockDoor`'s two-token join, `ChainlinkSource`, `PriceRelay` and the donation test. Every other part has at least one fuzz test.
-- The two fork suites talk to a chain only when `UNICHAIN_SEPOLIA_RPC` or `ROBINHOOD_RPC` is set. Without it each of their tests returns at once and counts as passed, which is what the run above did. Run with the variable set, the Robinhood Chain suite passed 15 of 15 at block 119,593,279 on 2026-11-20; see [`ROBINHOOD.md`](ROBINHOOD.md).
+- The six fork suites in `test/fork/` talk to a chain only when their variables are set: Arrakis, Draw and FloorToDollars need `ETHEREUM_RPC` and `BASE_RPC`; HumanCheck needs `WORLD_RPC` and `BASE_RPC`; RobinhoodChain needs `ROBINHOOD_RPC`; UnichainSepolia needs `UNICHAIN_SEPOLIA_RPC`. Without them each of their tests returns at once and counts as passed, which is what the run above did. Run with the variable set, the Robinhood Chain suite passed 15 of 15 at block 119,593,279 on 2026-11-20 (see [`ROBINHOOD.md`](ROBINHOOD.md)), and the Arrakis suite 2 of 2 on Ethereum and Base forks on 2026-11-21 (below).
 
 | Suite | Tests |
 |---|---|
-| `test/AgentFloat.t.sol` | 33 |
+| `test/AgentFloat.t.sol` | 40 |
 | `test/Attribution.t.sol` | 1 |
+| `test/ChainlinkSource.edges.t.sol` | 6 |
 | `test/ChainlinkSource.t.sol` | 4 |
 | `test/Compass.t.sol` | 14 |
 | `test/CuratorRecipe.t.sol` | 3 |
 | `test/FeeBook.t.sol` | 19 |
 | `test/FeeCurve.t.sol` | 3 |
 | `test/FeeSplit.t.sol` | 7 |
+| `test/FloorToDollars.t.sol` | 21 |
+| `test/HumanCheck.t.sol` | 9 |
+| `test/HumanRebate.edges.t.sol` | 6 |
+| `test/HumanRebate.t.sol` | 19 |
 | `test/Ledger.t.sol` | 14 |
 | `test/Mandate.address.t.sol` | 6 |
 | `test/Mandate.audit.t.sol` | 8 |
 | `test/Mandate.donate.t.sol` | 4 |
+| `test/Mandate.edges.t.sol` | 6 |
 | `test/Mandate.exit.t.sol` | 24 |
-| `test/Mandate.fee.t.sol` | 6 |
+| `test/Mandate.fee.t.sol` | 7 |
 | `test/Mandate.gas.t.sol` | 1 |
 | `test/Mandate.gasShare.t.sol` | 2 |
 | `test/Mandate.gate.t.sol` | 14 |
@@ -38,13 +44,13 @@ Every number here was printed by the command next to it on 2026-11-21, with forg
 | `test/Mandate.join.t.sol` | 19 |
 | `test/Mandate.native.t.sol` | 11 |
 | `test/Mandate.open.t.sol` | 22 |
-| `test/Mandate.orders.t.sol` | 5 |
+| `test/Mandate.orders.t.sol` | 6 |
 | `test/Mandate.plugins.t.sol` | 11 |
 | `test/Mandate.quoter.t.sol` | 8 |
-| `test/Mandate.receipts.t.sol` | 13 |
-| `test/Mandate.registry.t.sol` | 7 |
+| `test/Mandate.receipts.t.sol` | 15 |
+| `test/Mandate.registry.t.sol` | 8 |
 | `test/Mandate.settle.t.sol` | 17 |
-| `test/Mandate.share.t.sol` | 7 |
+| `test/Mandate.share.t.sol` | 8 |
 | `test/Mandate.signed.t.sol` | 3 |
 | `test/Mandate.split.t.sol` | 8 |
 | `test/Mandate.standing.t.sol` | 20 |
@@ -54,38 +60,52 @@ Every number here was printed by the command next to it on 2026-11-21, with forg
 | `test/Mandate.waits.t.sol` | 19 |
 | `test/MandateStats.t.sol` | 6 |
 | `test/PoolMath.t.sol` | 12 |
+| `test/PotLists.t.sol` | 9 |
 | `test/Price.t.sol` | 10 |
 | `test/PriceMirror.t.sol` | 8 |
+| `test/PriceRelay.edges.t.sol` | 3 |
 | `test/PriceRelay.t.sol` | 3 |
 | `test/Range.key.t.sol` | 2 |
 | `test/Stock.paused.t.sol` | 4 |
-| `test/StockDoor.one.t.sol` | 11 |
+| `test/StockDoor.one.t.sol` | 12 |
 | `test/StockDoor.t.sol` | 3 |
 | `test/StockGate.enter.t.sol` | 31 |
-| `test/StockGate.price.t.sol` | 34 |
-| `test/StockLens.t.sol` | 9 |
+| `test/StockGate.price.t.sol` | 36 |
+| `test/StockLens.t.sol` | 10 |
 | `test/StockShelf.t.sol` | 7 |
+| `test/TipJar.edges.t.sol` | 8 |
+| `test/TipJar.t.sol` | 24 |
+| `test/fork/Arrakis.fork.t.sol` | 2 |
+| `test/fork/Draw.fork.t.sol` | 2 |
+| `test/fork/FloorToDollars.fork.t.sol` | 2 |
+| `test/fork/HumanCheck.fork.t.sol` | 2 |
 | `test/fork/RobinhoodChain.fork.t.sol` | 15 |
 | `test/fork/UnichainSepolia.fork.t.sol` | 2 |
-| **51 suites** | **528** |
+| **68 suites** | **664** |
+
+The 68 suites are in 65 files; a file with more than one test contract is counted once here, with all its tests.
+
+## Coverage
+
+`bash script/coverage.sh` runs `forge coverage --report lcov` over every test but the fork suites and sums the files under `src/`. On the report of commit `34c3ca2` (2026-11-22; `src/` and `test/` have not changed since) it printed `coverage of src/: lines 2,309 of 2,310, branches 566 of 572, functions 336 of 336`. The one line no test runs is a refusal that cannot be reached; `bash script/coverage.sh --sum <file>` sums a saved report again.
 
 ## Sabotage
 
 `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test; a mutation that only breaks the compile does not count. It runs each mutation with 256 fuzz runs and 32 invariant runs.
 
-- `ANCHORS_ONLY=1 bash script/sabotage.sh` counts the mutations without running a test: `sabotage: 395 red, 0 not caught or not applied`.
-- Every one of the 395 has been run and was red, though not all in one run: 347 in one run on 2026-11-20 (346 red; the survivor, a token read that answers less than a word, got two tests and is red), then the 41 AgentFloat mutations (`bash script/sabotage.sh float-`), the 2 lens mutations, the 3 protocol-fee mutations (`protocol-fee`) and the 2 quoter mutations (`quote-`), each set red.
+- `ANCHORS_ONLY=1 bash script/sabotage.sh` counts the mutations without running a test: `sabotage: 526 red, 0 not caught or not applied` (2026-11-22).
+- Every one of the 526 has been run and was red, though not all in one run and not all in this checkout: 372 have their red run in `.forge/sabotage/` here (the latest, the 66 `edge-` mutations of the lines coverage found unrun, at `34c3ca2`); the other 154 (`stockgate-`, `float-`, `wait-`, `shelf-`, `lens-`, `order-`, `onesided-`, `door-`) are among the 395 of 2026-11-21, each run red then (347 in one run on 2026-11-20, then the 41 `float-`, 2 lens, 3 `protocol-fee` and 2 `quote-` mutations, each set red), and their logs are not in this checkout. `bash script/sabotage.sh <prefix>` runs a set again.
 - `bash script/sabotage.sh <prefix>` runs only the mutations whose names start with the prefix.
 
 ## Static analysis
 
 `bash script/analyze.sh` runs `forge lint`, slither and aderyn and compares every finding with `analysis/accepted.json`, where each accepted finding carries the reason it is not a defect. A new finding or an accepted one that no longer appears stops it. The same script checks the contract sizes, that the agent file `app/extend/public/mandate.agent.json` matches the build, and that [`ON-CHAIN.md`](ON-CHAIN.md) names every address of the chain record.
 
-On 2026-11-21 it printed `analysis: 471 findings from aderyn, forge-lint, slither; 471 reviewed with a reason, 0 new, 0 stale`.
+On 2026-11-21 it printed `analysis: 609 findings from aderyn, forge-lint, slither; 609 reviewed with a reason, 0 new, 0 stale`; `script/mainnet.sh` runs it again before every rehearsal and it passed at `f3cc7aa` on 2026-11-22.
 
 ## Sizes
 
-`python3 script/sizes.py .forge/out`, bytes of runtime code (the limit is 24,576):
+`python3 script/sizes.py .forge/out`, bytes of runtime code (the limit is 24,576), 2026-11-22:
 
 | Contract | Runtime bytes | Under the limit by |
 |---|---|---|
@@ -107,6 +127,10 @@ On 2026-11-21 it printed `analysis: 471 findings from aderyn, forge-lint, slithe
 | `PriceRelay` | 3,364 | 21,212 |
 | `PriceMirrorSender` | 2,946 | 21,630 |
 | `PriceMirrorReceiver` | 1,675 | 22,901 |
+| `HumanCheck` (helper, part R) | 1,096 | 23,480 |
+| `HumanRebate` (helper, part R) | 15,592 | 8,984 |
+| `TipJar` (helper, part R) | 12,826 | 11,750 |
+| `FloorToDollars` (helper, part R) | 7,050 | 17,526 |
 
 `Money` and the hook are the two closest to the limit.
 
