@@ -25,6 +25,9 @@
 #                                               record's (the pot at 1,000 of 10,000 on both lists), the Safe's setHuman and setTerms;
 #                                               verifies every new contract on Uniscan in the same run; then writes the record and the
 #                                               pages' record from what the chain answers
+#   bash script/unichain-sepolia.sh verify pot  sends nothing: verifies on Uniscan every contract the pot stage created and proves each
+#                                               (live kit and live pot end by this same step; run it alone only to finish a gap)
+#   bash script/unichain-sepolia.sh selftest    sends nothing: no live broadcast carries forge's --verify, each ends in verify_stage
 #   bash script/unichain-sepolia.sh read        sends nothing: reads the deployment back from the chain
 #   bash script/unichain-sepolia.sh etherscan   sends nothing: asks Etherscan v2 whether the key works for 1301 (every stage does this)
 #
@@ -332,23 +335,111 @@ print(f"ok   rehearsed at nonce {nonce}, commit {commit[:7]}: pot {r['rebate']['
 PY2
 }
 
-# every contract the pot stage created, read back as verified on Uniscan (Etherscan v2 for 1301): the pot, its human check, the test
-# badges, and the Safe (a canonical Safe proxy, which the explorer matches to its verified twin). One unverified stops the run.
-verified() {
-  local a body try ok
-  for a in "$@"; do
-    ok=""
-    for try in 1 2 3 4 5 6; do
-      body="$(printf 'url = "%s&module=contract&action=getsourcecode&address=%s&apikey=%s"\n' "$VERIFIER_URL" "$a" "$ETHERSCAN_API_KEY" \
-        | curl -sS --max-time 15 -K - 2>/dev/null)" || true
-      if python3 -c "import json,sys;r=json.loads(sys.argv[1])['result'][0];sys.exit(0 if (r.get('SourceCode') or r.get('Implementation')) else 1)" "$body" 2>/dev/null; then
-        ok=1; break
-      fi
-      sleep 10
-    done
-    [ -n "$ok" ] || stop "$a is not verified on Uniscan after a minute: run  bash script/unichain-sepolia.sh verified  again later, nothing needs resending"
-    echo "ok   verified on Uniscan: $a"
+# VERIFY: forge script broadcasts WITHOUT --verify, because forge's --verify first sends one credential request of its own and, on any
+# answer but "valid" or "invalid" (a rate limit right after etherscan_check), prints "verifier credential check inconclusive, proceeding
+# anyway" (owner, 11-22: "this should not be an issue"). Verification then runs here, in the same command, over every contract the
+# stage's broadcast record says was created: ours by forge verify-contract (constructor arguments read from the creation transaction,
+# libraries from the record), the Safe (made by Safe's factory, not by us) by the explorer's match to Safe's own verified proxy. Then
+# every address is PROVEN verified by the explorer's getsourcecode, and the line "verified N of N" closes it. Any gap exits non-zero
+# with the one command that finishes it, which sends nothing: bash script/unichain-sepolia.sh verify <stage>.
+
+stage_record() {
+  case "$1" in
+    kit) echo "$KIT_RECORD";;
+    pot) echo "$POT_RECORD";;
+    *) stop "verify kit | verify pot (stage 2, the pool, creates no contract)";;
+  esac
+}
+
+# one line per created contract: "OURS <address> <path:Name> [--libraries path:Name:address ...]" or "EXTERNAL <address> <name>"
+verify_plan() {
+  local out
+  out="$(forge config --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["out"])')"  # foundry.toml's out, not a guess
+  python3 - "$1" "$out" <<'PY2'
+import glob, json, sys
+rec = json.load(open(sys.argv[1])); out = sys.argv[2]
+libs = [f"--libraries {l}" for l in rec.get("libraries", [])]
+def target(name):
+    found = set()
+    for f in glob.glob(f"{out}/*/{name}.json"):
+        ct = json.load(open(f)).get("metadata", {}).get("settings", {}).get("compilationTarget", {})
+        found |= {f"{k}:{v}" for k, v in ct.items() if v == name and not k.startswith("test/")}
+    if len(found) != 1: sys.exit(f"STOP: {name}: {len(found)} build artifacts outside test/ ({sorted(found)}); run forge build")
+    return found.pop()
+seen = set()
+for t in rec["transactions"]:
+    if t.get("transactionType") in ("CREATE", "CREATE2") and t.get("contractAddress") and t.get("contractName"):
+        a = t["contractAddress"]
+        if a.lower() in seen: continue
+        seen.add(a.lower())
+        print(" ".join(["OURS", a, target(t["contractName"]), *libs]))
+    for x in t.get("additionalContracts") or []:
+        a = x.get("address")
+        if a and a.lower() not in seen:
+            seen.add(a.lower())
+            print("EXTERNAL", a, x.get("contractName") or "made by a factory")
+if not seen: sys.exit("STOP: the record names no created contract")
+PY2
+}
+
+# the explorer's own answer: source present (or a proxy whose implementation it names). Shows why when it is not.
+explorer_has_source() {
+  local a="$1" body try why=""
+  for try in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    body="$(printf 'url = "%s&module=contract&action=getsourcecode&address=%s&apikey=%s"\n' "$VERIFIER_URL" "$a" "$ETHERSCAN_API_KEY" \
+      | curl -sS --max-time 15 -K - 2>&1)" || true
+    why="$(python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+except Exception:
+    print("not JSON: " + sys.argv[1][:120]); sys.exit(0)
+r = d.get("result")
+if isinstance(r, list) and r and (r[0].get("SourceCode") or r[0].get("Implementation")):
+    print("OK"); sys.exit(0)
+print(r if isinstance(r, str) else "no source yet")
+' "$body")"
+    [ "$why" = OK ] && return 0
+    echo "     $a: $why (try $try of 12, again in 10 s)" >&2
+    sleep 10
   done
+  return 1
+}
+
+# DRY=1: build each contract's verification payload (standard JSON) offline and print the command, submitting nothing (the fork's
+# addresses mean nothing to the explorer); the proof is then exercised on a contract already verified.
+verify_stage() {
+  local stage="$1" rec plan line kind addr what args n=0 ok=0 failed=""
+  rec="$(stage_record "$stage")"
+  [ -f "$rec" ] || stop "no broadcast record $rec"
+  plan="$(verify_plan "$rec")" || exit 1
+  while IFS= read -r line; do
+    kind="${line%% *}"; line="${line#* }"; addr="${line%% *}"; what="${line#* }"
+    n=$((n + 1))
+    if [ "$kind" = OURS ]; then
+      # shellcheck disable=SC2086 # the path and each --libraries pair are separate words on purpose
+      args=($what)
+      if [ -n "${DRY:-}" ]; then
+        forge verify-contract "$addr" "${args[@]}" --chain 1301 --show-standard-json-input > .forge/verify-payload.json \
+          || stop "could not build the verification payload of ${args[0]}"
+        echo "ok   payload built for ${args[0]} ($(wc -c < .forge/verify-payload.json | tr -d ' ') bytes): forge verify-contract $addr ${args[*]} --verifier etherscan --guess-constructor-args --watch"
+        rm -f .forge/verify-payload.json
+        continue
+      fi
+      echo "     verifying ${args[0]} at $addr"
+      forge verify-contract "$addr" "${args[@]}" --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 \
+        --guess-constructor-args --rpc-url "$RPC" --watch --retries 10 --delay 6 > .forge/verify.out 2>&1 \
+        || { sed -E "s/${ETHERSCAN_API_KEY:-nokey}/<key>/g" .forge/verify.out | tail -4 >&2; }
+    else
+      [ -n "${DRY:-}" ] && { echo "ok   $addr ($what) is made by Safe's factory: the explorer matches it to Safe's verified proxy, checked after the send"; continue; }
+    fi
+    [ "$kind" = OURS ] && what="${what%% *}"   # the source path alone; the library links were passed above
+    if explorer_has_source "$addr"; then ok=$((ok + 1)); echo "ok   verified on Uniscan: $addr ($what)"; else failed="$failed $addr"; fi
+  done <<< "$plan"
+  rm -f .forge/verify.out
+  [ -n "${DRY:-}" ] && { echo "ok   $n contracts would be verified for stage $stage"; return 0; }
+  echo "verified $ok of $n"
+  [ "$ok" = "$n" ] || stop "not verified:$failed. Nothing needs resending; finish it with:  bash script/unichain-sepolia.sh verify $stage"
 }
 
 pot_addresses() { python3 -c "import json;p=json.load(open('$STATE'))['pot'];print(p['address'],p['humanCheck'],p['badges'],p['safe'])"; }
@@ -456,7 +547,9 @@ case "${1:-}" in
         cp "$STATE" .forge/state.copy.json; cp "$APP_RECORD" .forge/app.copy.json
         write_pot broadcast/local/UnichainSepoliaPot.s.sol/1301/pot-latest.json .forge/state.copy.json .forge/app.copy.json "$local_rpc"
         rm -f .forge/state.copy.json .forge/app.copy.json
-        etherscan_key; etherscan_check; verified "$EXPECT_HOOK"   # the read-back the live run ends by, on a contract already verified
+        etherscan_key; etherscan_check
+        POT_RECORD=broadcast/local/UnichainSepoliaPot.s.sol/1301/pot-latest.json DRY=1 verify_stage pot
+        explorer_has_source "$EXPECT_HOOK" && echo "ok   the proof step reads a verified contract as verified: $EXPECT_HOOK"
         rehearse_on_fork "$(rehearsed pot)"
         rm -rf broadcast/local/UnichainSepoliaPot.s.sol .forge/cache/local .forge/pot.out .forge/rehearse.out
         echo "check pot done: $(rehearsed transactions) transactions pass on a fork at nonce $nonce with the real split, and the rehearsal holds"
@@ -469,9 +562,9 @@ case "${1:-}" in
       kit)
         clean; guard "$NONCE_KIT"; etherscan_key; etherscan_check
         confirm "stage 1 (libraries, price source, the hook mined for 0x28C8, ETH and USDC on the source)"
-        forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast \
-          --verify --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 -vv
+        forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --chain 1301 -vv
         write_kit
+        verify_stage kit
         echo "stage 1 sent. Wait 10 minutes, then: bash script/unichain-sepolia.sh live pool"
         ;;
       pool)
@@ -497,10 +590,9 @@ case "${1:-}" in
         envs="$(pot_env)"; eval "$envs"
         etherscan_key; etherscan_check
         confirm "the pot stage ($(rehearsed transactions) transactions: the Safe, TestBadges, HumanCheck, HumanRebate, the new ETH/USDC pool with the pot on its lists, the Safe's setHuman and setTerms)"
-        forge script "$POT_SCRIPT" --sig 'pot()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast \
-          --verify --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 -vv
+        forge script "$POT_SCRIPT" --sig 'pot()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --chain 1301 -vv
         write_pot
-        verified $(pot_addresses)
+        verify_stage pot
         bash "$self" read
         ;;
       *) stop "live kit | live pool | live pot";;
@@ -509,8 +601,26 @@ case "${1:-}" in
   etherscan)
     etherscan_key; etherscan_check
     ;;
-  verified)
-    etherscan_key; etherscan_check; verified $(pot_addresses)
+  verify)
+    etherscan_key; etherscan_check; verify_stage "${2:-}"
+    ;;
+  selftest)
+    # every live broadcast leaves out forge's --verify and is followed by verify_stage; a copy with --verify put back must fail this
+    python3 - "${2:-$self}" <<'PY2'
+import re, sys
+text = open(sys.argv[1]).read()
+bad = []
+for m in re.finditer(r"forge script [^\n]*(?:\\\n[^\n]*)*", text):
+    cmd = m.group(0)
+    if "--broadcast" in cmd and '"$RPC"' in cmd:
+        if re.search(r"--verify(\s|$)", cmd): bad.append("a live broadcast still carries --verify: " + cmd.splitlines()[0][:80])
+        after = text[m.end():].splitlines()[1:4]  # the three lines straight after the broadcast
+        if "ethUsdc()" not in cmd and not any(re.fullmatch(r"\s*verify_stage (kit|pot)", l) for l in after):
+            bad.append("no verify_stage right after: " + cmd.splitlines()[0][:80])
+if "explorer_has_source" not in text or "verified $ok of $n" not in text: bad.append("the proof step is missing")
+if bad: sys.exit("SELFTEST FAILED: " + "; ".join(bad))
+print("selftest ok: live broadcasts carry no --verify; each creating stage ends in verify_stage and its explorer proof")
+PY2
     ;;
   read)
     [ -f "$STATE" ] || stop "no $STATE yet"
@@ -537,5 +647,5 @@ case "${1:-}" in
       echo "ok   the pot holds (wei, USDC units): $(cast call "$pot" 'potOf(bytes32)(uint128,uint128)' "$pid" --rpc-url "$RPC" | awk '{print $1}' | paste -sd, -)"
     fi
     ;;
-  *) echo "usage: bash script/unichain-sepolia.sh check | check pool | check pot | live kit | live pool | live pot | read | etherscan | verified" >&2; exit 2;;
+  *) echo "usage: bash script/unichain-sepolia.sh check | check pool | check pot | live kit | live pool | live pot | read | etherscan | verify kit|pot | selftest" >&2; exit 2;;
 esac
