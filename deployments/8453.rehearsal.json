@@ -13,5 +13,6 @@
   "pot": "0xbA671d1009d8A1eC346f46F2213c8B82Ad103E8c",
   "tipJar": "0x68299ea50c0B476cc9945bA5c75CAbb5c0D6AEa2",
   "floor": "0xeD73f6E31a03b53516eea9c11B88A2635AF1ae4b",
-  "kitGas": 35700476
+  "kitGas": 35700476,
+  "poolGas": 1217796
 }
