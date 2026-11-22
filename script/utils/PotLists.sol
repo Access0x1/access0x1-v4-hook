@@ -101,7 +101,9 @@ library PotLists {
     // ---------------------------------------------------------------- gate G-R3, on a fork only
 
     /// @notice What the hook owed the pot for one pool and what the pot held for it, before SETTLE UP and COLLECT, and the
-    ///         share-list parts the hook logged for the pot since `fromBlock` (the fork's first block).
+    ///         share-list parts the hook logged for the pot from `fromBlock` (the fork's first own block) to `toBlock` (its
+    ///         latest). Both are the chain's own block numbers, as its node counts them: on an Arbitrum chain (Robinhood
+    ///         Chain) the EVM's `block.number` is Ethereum's block, so the caller passes the node's number there.
     struct Before {
         uint256 owed0;
         uint256 owed1;
@@ -114,7 +116,7 @@ library PotLists {
 
     /// @notice Read before the step, and refuse a credit the logs do not account for: what the hook owes the pot must be the
     ///         sum of every ShareCredited part it logged for the pot in this pool.
-    function before(Mandate hook, HumanRebate pot, PoolKey memory k, uint256 fromBlock)
+    function before(Mandate hook, HumanRebate pot, PoolKey memory k, uint256 fromBlock, uint256 toBlock)
         internal
         view
         returns (Before memory b)
@@ -126,7 +128,7 @@ library PotLists {
         topics[0] = IMandate.ShareCredited.selector;
         topics[1] = PoolId.unwrap(id);
         topics[2] = bytes32(uint256(uint160(address(pot))));
-        Vm.EthGetLogs[] memory logs = vm.eth_getLogs(fromBlock, block.number, address(hook), topics);
+        Vm.EthGetLogs[] memory logs = vm.eth_getLogs(fromBlock, toBlock, address(hook), topics);
         for (uint256 i; i < logs.length; ++i) {
             (uint256 a0, uint256 a1) = abi.decode(logs[i].data, (uint256, uint256));
             b.past0 += a0;

@@ -328,7 +328,8 @@ pools_on_fork() {
   grep -q "SWAPS 4" .forge/rh-swaps.out || stop "the swaps did not all run"
   # gate G-R3 (plan 08 part R2): on each pool SETTLE UP credits the share list from the swaps' fees; the pot's COLLECT must move
   # exactly what the hook logged for it, and the node must show nothing more owed to it
-  FROM_BLOCK="$fork_block" HOOK="$1" POT="$EXPECT_POT" forge script "$SCRIPT" --sig 'collectShare()' --rpc-url "$local_rpc" \
+  # TO_BLOCK from the node: on this Arbitrum chain the EVM's block.number is Ethereum's block (invalid range, 2026-11-21)
+  FROM_BLOCK="$fork_block" TO_BLOCK="$(cast block-number --rpc-url "$local_rpc")" HOOK="$1" POT="$EXPECT_POT" forge script "$SCRIPT" --sig 'collectShare()' --rpc-url "$local_rpc" \
     --sender "$DEPLOYER" --unlocked --broadcast --slow -vv > .forge/rh-collect.out 2>&1 \
     || { cat .forge/rh-collect.out; stop "gate G-R3 failed on the fork: the output above says which check"; }
   grep -E "_POT_CREDIT_LOGS|_POT_COLLECTED" .forge/rh-collect.out

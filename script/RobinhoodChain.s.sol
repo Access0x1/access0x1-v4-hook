@@ -389,7 +389,8 @@ contract RobinhoodChain is SafeOwner {
     /// @notice ROBINHOOD CHAIN FORK ONLY, after swaps(): gate G-R3 (plan 08 part R2) on both pools. For each, SETTLE UP
     ///         (anyone) collects the swaps' fees, which credits each name on the share list its part; then the pot's COLLECT
     ///         (anyone) must move exactly every part the hook ever logged for the pot in that pool (ShareCredited, read from the
-    ///         fork's first own block FROM_BLOCK) into the pot's ledger for the pool, and leave nothing owed. Prints amounts only.
+    ///         fork's first own block FROM_BLOCK to TO_BLOCK, both the node's own numbers: the EVM's block.number here is
+    ///         Ethereum's) into the pot's ledger for the pool, and leave nothing owed. Prints amounts only.
     function collectShare() external {
         require(block.chainid == 4663, "Robinhood Chain fork only");
         Mandate hook = Mandate(vm.envAddress("HOOK"));
@@ -399,7 +400,7 @@ contract RobinhoodChain is SafeOwner {
     }
 
     function _collectShare(Mandate hook, HumanRebate pot, PoolKey memory k, string memory name) internal {
-        PotLists.Before memory b = PotLists.before(hook, pot, k, vm.envUint("FROM_BLOCK"));
+        PotLists.Before memory b = PotLists.before(hook, pot, k, vm.envUint("FROM_BLOCK"), vm.envUint("TO_BLOCK"));
         vm.recordLogs();
         vm.startBroadcast();
         hook.settle(k);

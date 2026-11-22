@@ -384,7 +384,7 @@ contract MainnetKit is SafeOwner {
         Mandate hook = Mandate(vm.envAddress("HOOK"));
         HumanRebate pot = HumanRebate(payable(vm.envAddress("POT")));
         PoolKey memory k = key(address(hook));
-        PotLists.Before memory b = PotLists.before(hook, pot, k, vm.envUint("FROM_BLOCK"));
+        PotLists.Before memory b = PotLists.before(hook, pot, k, vm.envUint("FROM_BLOCK"), block.number); // the EVM's number is the chain's own here
         vm.recordLogs();
         vm.startBroadcast();
         hook.settle(k);
