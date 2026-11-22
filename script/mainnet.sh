@@ -16,9 +16,11 @@
 #                                               the chain's Etherscan, Blockscout on Ink (the explorers the Uniswap hooklist reads;
 #                                               HOOKLIST.md)
 #   (wait a day: a coin the source lists counts a day after it is added)
-#   bash script/mainnet.sh <chain> live pool    SENDS stage 2 (4 transactions with ETH, 5 on Arc): the pool opened with the pot at
-#                                               1,000 of 10,000 on both lists, its coins approved, its seed, then through the Safe
-#                                               the pot's terms (a tenth of the lowest fee, 5 dollars' worth of each coin a day)
+#   bash script/mainnet.sh <chain> live pool    SENDS stage 2 (2 transactions): the pool opened EMPTY with the pot at 1,000 of
+#                                               10,000 on both lists, then through the Safe the pot's terms (a tenth of the lowest
+#                                               fee, 5 dollars' worth of each coin a day). Anyone fills it through JOIN. With
+#                                               SEED0 and SEED1 set, also the coins' approvals and a seed from the deployer (4
+#                                               transactions with ETH, 5 on Arc)
 #   bash script/mainnet.sh <chain> read         sends nothing: reads the deployment back from the chain
 #   bash script/mainnet.sh <chain> sourcify     sends nothing: asks Sourcify whether every contract is verified
 #   bash script/mainnet.sh <chain> explorer     sends no transaction: verifies on Etherscan (Blockscout on Ink) any contract of
@@ -29,8 +31,8 @@
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-<id>.json), shaped like script/mandate-split.example.json.
-# The seed is the most the pool's seed may take, in raw units: SEED0 of coin0 (ETH in wei; USDC on Arc, 6 decimals) and SEED1 of
-# coin1 (USDC, or EURC on Arc, 6 decimals). The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73).
+# No seed by default: the pool opens empty (the deployer buys nothing). SEED0 and SEED1, set together, are the most a seed from the
+# deployer may take, in raw units: SEED0 of coin0 (ETH in wei; USDC on Arc, 6 decimals) and SEED1 of coin1 (USDC, or EURC on Arc). The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73).
 # The live kit refuses unless the deployer's nonce, latest AND pending, is the one deployments/<id>.rehearsal.json was rehearsed at
 # (every address follows from it), and the run itself stops before sending if the source, the hook, the stats helper, the pot, the
 # tip jar or the floor helper would land anywhere else. Each live stage needs a terminal, the typed word SEND, then the keystore password.
@@ -153,14 +155,38 @@ print(f"echo 'ok   split: {len(w)} wallets from {path}, {share} bps of the swap 
 PY2
 }
 
-# the seed: set by the owner for the live stage (refused if missing), the rehearsal's own otherwise
+# the seed: none by default, and the pool opens EMPTY (owner, 2026-11-22: the deployer buys nothing; anyone fills the pool through the
+# public JOIN). SEED0 and SEED1 set together give it a seed from the deployer's own coins. On a fork, an empty pool is then joined by a
+# stand-in provider with the rehearsal's amounts (JOIN0, JOIN1), so the swaps and gate G-R3 still run.
 seeds() {
-  if [ -z "${SEED0:-}" ] || [ -z "${SEED1:-}" ]; then
-    [ "${1:-}" = live ] && stop "set the seed first: SEED0 (coin0 raw units) and SEED1 (coin1 raw units)"
-    export $REHEARSAL_SEEDS
-    echo "note the rehearsal seeds the pool with its own amounts ($REHEARSAL_SEEDS)"
-  fi
+  if [ -z "${SEED0:-}" ] && [ -z "${SEED1:-}" ]; then SEED0=0 SEED1=0; fi
+  { [ -n "${SEED0:-}" ] && [ -n "${SEED1:-}" ]; } || stop "set both SEED0 and SEED1, or neither (the pool then opens empty)"
   export SEED0 SEED1
+  if [ "$SEED0" = 0 ] && [ "$SEED1" = 0 ]; then
+    EMPTY=1
+    echo "ok   the pool opens EMPTY: no seed, the deployer buys nothing; anyone fills it through JOIN"
+    if [ "${1:-}" != live ]; then
+      eval "$(echo "$REHEARSAL_SEEDS" | sed 's/SEED/JOIN/g')"; export JOIN0 JOIN1
+      echo "note on the fork a stand-in provider ($STRANGER, no part in the kit) then joins with JOIN0=$JOIN0 JOIN1=$JOIN1"
+    fi
+  else
+    { [ "$SEED0" != 0 ] && [ "$SEED1" != 0 ]; } || stop "SEED0 and SEED1: both set, or both 0"
+    EMPTY=0
+    echo "ok   the pool opens with a seed of at most $SEED0 of coin0 and $SEED1 of coin1"
+  fi
+}
+
+# the fork's stand-in for any provider: an address no key of ours controls (keccak of a label), impersonated on the fork only
+STRANGER="0x$(cast keccak 'mandate.any-provider' | cut -c27-66)"
+fund_stranger() {
+  cast rpc anvil_setBalance "$STRANGER" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
+  if ! same "$C0" 0x0000000000000000000000000000000000000000; then
+    cast send "$C0" 'transfer(address,uint256)' "$STRANGER" "$JOIN0" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
+      || stop "the fork could not move coin0 to the stand-in provider"
+  fi
+  cast send "$C1" 'transfer(address,uint256)' "$STRANGER" "$JOIN1" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
+    || stop "the fork could not move coin1 to the stand-in provider"
+  echo "note the fork gives the stand-in provider its coins from the PoolManager (fork only)"
 }
 
 # the deployer's coins against the seed (refused below them on the live chain)
@@ -372,6 +398,14 @@ json.dump(pin, open(path, "w"), indent=2)
 open(path, "a").write("\n")
 print(f"ok   wrote poolGas {gas:,} into {path}")
 PY2
+  if [ "$EMPTY" = 1 ]; then
+    grep -q OPENED_EMPTY .forge/mn-pool.out || stop "the pool did not open empty"
+    fund_stranger
+    HOOK="$1" forge script "$SCRIPT" --sig 'joinAny()' --rpc-url "$local_rpc" --sender "$STRANGER" --unlocked --broadcast --slow -vv \
+      > "$out" 2>&1 || { cat "$out"; stop "the stand-in provider could not join the empty pool on the fork"; }
+    grep -A1 JOINED "$out"
+    echo "ok   an address with no part in the kit joined the empty pool through the public JOIN"
+  fi
   HOOK="$1" forge script "$SCRIPT" --sig 'swaps()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > "$out" 2>&1 || { cat "$out"; stop "a swap through the new pool failed on the fork"; }
   grep -q "SWAPS 2" "$out" || stop "the swaps did not both run"
@@ -385,7 +419,7 @@ PY2
   owed="$(cast call "$1" 'owedOf(bytes32,address)(uint256,uint256)' "$pid" "$POT" --rpc-url "$local_rpc" | awk '{print $1}' | tr '\n' ' ')"
   [ "$owed" = "0 0 " ] || stop "after COLLECT the fork's hook still owes the pot $owed"
   rm -f "$out"
-  echo "ok   stage 2 on the fork: the pool open with every switch on and seeded, a swap each way through it, and the pot collected exactly its credited share (gate G-R3)"
+  echo "ok   stage 2 on the fork: the pool open with every switch on and filled (by a stand-in provider when opened empty), a swap each way through it, and the pot collected exactly its credited share (gate G-R3)"
 }
 
 # plan 13 M4: the pages' own reads on this fork, held to the contracts' answers at the same block
@@ -543,7 +577,11 @@ case "${1:-}" in
         envs="$(split_env live)" || exit 1; eval "$envs"   # a refusal must stop here, not pass as an empty eval
         seeds live
         holdings "$RPC"
-        confirm "stage 2 (the pool with every switch on and the pot on both lists, its approvals, its seed, the pot's terms)"
+        if [ "$EMPTY" = 1 ]; then
+          confirm "stage 2 (the pool opened EMPTY with every switch on and the pot on both lists, then the pot's terms; no seed)"
+        else
+          confirm "stage 2 (the pool with every switch on and the pot on both lists, its approvals, its seed, the pot's terms)"
+        fi
         HOOK="$(jget "$STATE" hook)" POT="$(jget "$STATE" pot)" forge script "$SCRIPT" --sig 'pool()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" \
           --broadcast --slow --chain "$ID" -vv
         write_pool

@@ -6,9 +6,10 @@
 #
 # For each chain: the gas coin both stages may cost (the pin's kitGas + poolGas at twice the live gas price, plus mainnet.sh's
 # 0.0003 ETH L1 data fee allowance per stage on the OP chains), plus the pool's seed of coin0, against the deployer's balance; and
-# the seed of coin1 against its coin1 balance. The chain table, the deployer and the default seeds are read from script/mainnet.sh
-# itself (one source); SEED0 / SEED1 override the seeds, as they do there. Prints one line per need: ok, or SHORT with the exact
-# amount to send. Exits 1 when anything is short.
+# the seed of coin1 against its coin1 balance. The chain table and the deployer are read from script/mainnet.sh itself (one
+# source). The seed is 0 by default, as in mainnet.sh: the pool opens empty and anyone fills it through the public JOIN, so the
+# deployer needs gas only (owner, 2026-11-22). SEED0 / SEED1 add a seed, as they do there. Prints one line per need: ok, or SHORT
+# with the exact amount to send. Exits 1 when anything is short.
 set -euo pipefail
 self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$self_dir/.."
@@ -24,7 +25,9 @@ for m in re.finditer(r"^\s*(\w+)\)\s+ID=(\d+);\s+DEFAULT_RPC=(\S+);\s+COIN=(\w+)
     name, cid, rpc, coin, op, body, s0, s1 = m.groups()
     c0 = re.search(r"C0=(0x[0-9a-fA-F]{40})", body).group(1)
     c1 = re.search(r"C1=(0x[0-9a-fA-F]{40})", body).group(1)
-    rows[name] = dict(id=int(cid), rpc=rpc, coin=coin, op=int(op), c0=c0, c1=c1, seed0=int(os.environ.get("SEED0", s0)), seed1=int(os.environ.get("SEED1", s1)))
+    rows[name] = dict(id=int(cid), rpc=rpc, coin=coin, op=int(op), c0=c0, c1=c1, seed0=int(os.environ.get("SEED0", "0")), seed1=int(os.environ.get("SEED1", "0")))
+if (os.environ.get("SEED0", "0") == "0") != (os.environ.get("SEED1", "0") == "0"):
+    sys.exit("STOP: SEED0 and SEED1: both set, or both 0 (the default) to open the pool empty")
 if len(rows) != 5:
     sys.exit(f"STOP: read {len(rows)} chains from script/mainnet.sh, expected 5 (its table changed: fix this reader)")
 

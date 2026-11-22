@@ -418,8 +418,10 @@ contract MainnetKit is SafeOwner {
         shareBps = uint16(share);
     }
 
-    /// @notice The seed: SEED0 and SEED1, the most it may take of coin0 and coin1 in raw units (ETH in wei; USDC and EURC 6
-    ///         decimals). The hook sends back what the range does not use (native ETH by a call).
+    /// @notice OPEN, and the seed only if one is set: SEED0 and SEED1, the most it may take of coin0 and coin1 in raw units (ETH in
+    ///         wei; USDC and EURC 6 decimals); the hook sends back what the range does not use (native ETH by a call). Both unset or
+    ///         both 0: the pool opens EMPTY and anyone fills it through the public JOIN (owner, 2026-11-22: the deployer buys
+    ///         nothing; Mandate is an open hook). One set and the other 0 is refused.
     function pool() external returns (PoolId id) {
         Net memory n = net();
         _checkChain(n);
@@ -432,20 +434,35 @@ contract MainnetKit is SafeOwner {
         HumanRebate pot = HumanRebate(payable(vm.envAddress("POT")));
         _checkPot(pot, hook, ChainlinkSource(source).owner());
         (Store.Lists memory l, uint16 shareBps) = lists();
-        uint256 max0 = vm.envUint("SEED0");
-        uint256 max1 = vm.envUint("SEED1");
-        vm.startBroadcast();
-        id = hook.openWith(k, poolSettings(msg.sender, source, shareBps), WIDTH, l);
-        if (n.coin0 != address(0)) IERC20(n.coin0).approve(address(hook), max0);
-        IERC20(n.coin1).approve(address(hook), max1);
-        uint256 shares = _seed(hook, k, n.coin0 == address(0), max0, max1);
-        vm.stopBroadcast();
-        require(hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id))) == shares - LOCKED_SHARES, "shares readback");
+        uint256 shares;
+        (id, shares) = _openAndSeed(n, hook, k, poolSettings(msg.sender, source, shareBps), l);
         _checkPool(hook, id, source, shareBps, address(pot));
         _potTerms(n, k, pot, ChainlinkSource(source).owner());
         console2.log("SHARES", shares);
         console2.log("POOL_ID");
         console2.logBytes32(PoolId.unwrap(id));
+    }
+
+    /// OPEN, then the seed if SEED0 and SEED1 are both set; both 0 or unset opens the pool empty. The shares read back.
+    function _openAndSeed(Net memory n, Mandate hook, PoolKey memory k, Store.Settings memory s, Store.Lists memory l)
+        internal
+        returns (PoolId id, uint256 shares)
+    {
+        uint256 max0 = vm.envOr("SEED0", uint256(0));
+        uint256 max1 = vm.envOr("SEED1", uint256(0));
+        bool empty = max0 == 0 && max1 == 0;
+        require(empty || (max0 != 0 && max1 != 0), "SEED0 and SEED1: both set, or both 0 to open the pool empty");
+        vm.startBroadcast();
+        id = hook.openWith(k, s, WIDTH, l);
+        if (!empty) {
+            if (n.coin0 != address(0)) IERC20(n.coin0).approve(address(hook), max0);
+            IERC20(n.coin1).approve(address(hook), max1);
+            shares = _seed(hook, k, n.coin0 == address(0), max0, max1);
+        }
+        vm.stopBroadcast();
+        uint256 held = hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id)));
+        require(held == (empty ? 0 : shares - LOCKED_SHARES), "shares readback");
+        if (empty) console2.log("OPENED_EMPTY");
     }
 
     /// Through the Safe, the pot's terms for the pool: a tenth of the pool's lowest fee (the most the pot allows), and at most
@@ -497,6 +514,26 @@ contract MainnetKit is SafeOwner {
     }
 
     // ================================================================ fork only: the pool trades
+
+    /// @notice ON A FORK ONLY, after pool() opened the pool empty: an address with no part in the kit (the wrapper's stand-in for
+    ///         any provider) joins with at most JOIN0 of coin0 and JOIN1 of coin1, through the same public JOIN anyone calls. Its
+    ///         shares are its own, less the LOCKED_SHARES the first join of every pool locks for ever.
+    function joinAny() external {
+        Net memory n = net();
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
+        PoolKey memory k = key(address(hook));
+        uint256 max0 = vm.envUint("JOIN0");
+        uint256 max1 = vm.envUint("JOIN1");
+        uint256 id = uint256(PoolId.unwrap(k.toId()));
+        require(hook.balanceOf(msg.sender, id) == 0, "the provider already holds shares");
+        vm.startBroadcast();
+        if (n.coin0 != address(0)) IERC20(n.coin0).approve(address(hook), max0);
+        IERC20(n.coin1).approve(address(hook), max1);
+        uint256 shares = _seed(hook, k, n.coin0 == address(0), max0, max1);
+        vm.stopBroadcast();
+        require(hook.balanceOf(msg.sender, id) == shares - LOCKED_SHARES, "the provider's shares");
+        console2.log("JOINED", shares);
+    }
 
     /// @notice ON A FORK ONLY, after pool(): a small swap each way through the pool. Never run against the live chain
     ///         (script/mainnet.sh calls it only on its local fork, and it deploys a test router).
