@@ -20,7 +20,7 @@ import { partRSentence, usePartR, type PartRState } from "../use-partr";
 import { sendOurCall, walletOrError } from "../wallet";
 import { NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
 
-const DEADLINE_SECONDS = 1200n;
+export const DEADLINE_SECONDS = 1200n;
 /** The minimum is what the read showed less this many thousandths: 5 is half a percent. */
 export const SLIPPAGE_PER_MILLE = 5n;
 

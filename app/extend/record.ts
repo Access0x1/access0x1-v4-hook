@@ -73,7 +73,8 @@ export type PartRRead = {
   code: Partial<Record<PartRName, boolean>>;
   pot: { hook: Address; poolManager: Address; safe: Address; human: Address } | null;
   tipJar: { hook: Address; poolManager: Address; safe: Address; human: Address; coordinator: Address } | null;
-  floorToDollars: { hook: Address; poolManager: Address } | null;
+  /** flEth is the floor sale's own wrapped ETH (flEth()), read at the same block: the side of a floor pool that is not the floor token. */
+  floorToDollars: { hook: Address; poolManager: Address; flEth: Address } | null;
   humanCheck: { badges: Address } | null;
 };
 export type PartRRow = { name: string; ok: boolean; says: string };

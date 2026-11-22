@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { mandate, PART_R, type MandateRecord } from "../deployment";
 import { partROf, type PartRReader } from "../lens";
 import { checkPartR, ZERO_ADDRESS } from "../record";
-import { BADGES, FLOOR, HOOK, HUMAN, JAR, OTHER, partRRecord, PM, POT, SAFE, VRF } from "./partr-fixture";
+import { BADGES, FLETH, FLOOR, HOOK, HUMAN, JAR, OTHER, partRRecord, PM, POT, SAFE, VRF } from "./partr-fixture";
 
 type Views = Record<string, Address> | "revert";
 type World = Map<string, { code: boolean; views: Views }>;
@@ -19,7 +19,7 @@ function goodWorld(): World {
     [BADGES.toLowerCase(), { code: true, views: {} }],
     [POT.toLowerCase(), { code: true, views: { hook: HOOK, poolManager: PM, safe: SAFE, human: HUMAN } }],
     [JAR.toLowerCase(), { code: true, views: { hook: HOOK, poolManager: PM, safe: SAFE, human: ZERO_ADDRESS, coordinator: VRF } }],
-    [FLOOR.toLowerCase(), { code: true, views: { hook: HOOK, poolManager: PM } }],
+    [FLOOR.toLowerCase(), { code: true, views: { hook: HOOK, poolManager: PM, flEth: FLETH } }],
   ]);
 }
 
@@ -85,6 +85,8 @@ describe("part R in the record", () => {
     expect(c.live).toBe(true);
     expect(c.named).toEqual(["humanCheck", "badges", "pot", "tipJar", "floorToDollars"]);
     expect(c.rows.length).toBe(16);
+    // the floor sale's flEth() is read with its other views, at the same block: the floor pools are offered by it
+    expect(read.value.floorToDollars).toEqual({ hook: HOOK, poolManager: PM, flEth: FLETH });
   });
 
   it("no read is never live", () => {

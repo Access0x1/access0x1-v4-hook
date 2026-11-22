@@ -18,6 +18,8 @@ export const NETWORK = {
 export type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
 /** One pool of the record. `note` is shown with it wherever it can be picked (for a pool of demo coins, who holds them). */
 export type PoolEntry = { id: Hex; label: string; note: string | null; key: Omit<PoolKey, "hooks"> };
+/** One collection floor pool the floor sale may sell from: NFTX's own v4 pool (its hook, not ours), the floor token against flETH. */
+export type FloorPool = { label: string; key: PoolKey };
 export type MandateRecord = {
   chainId: number;
   chainName: string;
@@ -39,6 +41,8 @@ export type MandateRecord = {
   /** `draw` is true only where the jar was deployed with a VRF coordinator (the daily draw); false: tips and donations only. */
   tipJar: { address: Address; draw: boolean } | null;
   floorToDollars: Address | null;
+  /** The floor pools the floor sale offers, read from NFTX's hook at stage 2; none before. Named only beside floorToDollars. */
+  floorPools: FloorPool[];
 };
 
 /** The record's part R names, in the order the record checks read them. */
@@ -58,6 +62,33 @@ const addressOrNull = (value: unknown, name: string): Address | null => {
   if (value === null || value === undefined) return null;
   if (typeof value !== "string" || !isAddress(value)) throw new Error(`deployment.json mandate.${name} is not an address`);
   return getAddress(value);
+};
+
+/** A floor pool: a label and the full v4 key, every field present and whole. */
+const floorPoolOf = (value: unknown, i: number): FloorPool => {
+  const e = value as { label?: unknown; key?: Record<string, unknown> };
+  const k = e?.key;
+  const at = `floorPools[${i}]`;
+  if (typeof e?.label !== "string" || !e.label.trim() || !k) throw new Error(`deployment.json mandate.${at} needs a label and a key`);
+  const whole = (v: unknown, name: string): number => {
+    if (typeof v !== "number" || !Number.isInteger(v)) throw new Error(`deployment.json mandate.${at}.key.${name} is not a whole number`);
+    return v;
+  };
+  const named = (v: unknown, name: string): Address => {
+    const a = addressOrNull(v, `${at}.key.${name}`);
+    if (!a) throw new Error(`deployment.json mandate.${at}.key.${name} is missing`);
+    return a;
+  };
+  return {
+    label: e.label.trim(),
+    key: {
+      currency0: named(k.currency0, "currency0"),
+      currency1: named(k.currency1, "currency1"),
+      fee: whole(k.fee, "fee"),
+      tickSpacing: whole(k.tickSpacing, "tickSpacing"),
+      hooks: named(k.hooks, "hooks"),
+    },
+  };
 };
 
 /** Reads and checks the record. A wrong shape is an error, never a guess. */
@@ -96,9 +127,12 @@ export function parseRecord(value: unknown): MandateRecord {
     pot: addressOrNull(m.pot, "pot"),
     tipJar: jarOrNull(m.tipJar),
     floorToDollars: addressOrNull(m.floorToDollars, "floorToDollars"),
+    floorPools: (Array.isArray(m.floorPools) ? m.floorPools : []).map(floorPoolOf),
   };
   // A part R contract only means something beside a hook: a record naming one without a hook is a wrong shape, not a page to draw.
   if (!rec.hook && PART_R.some((n) => rec[n] !== null)) throw new Error("deployment.json names a part R contract but no hook");
+  // Floor pools are what the floor sale sells from: listed without the floor sale, they mean nothing.
+  if (rec.floorPools.length > 0 && !rec.floorToDollars) throw new Error("deployment.json lists floor pools but no floorToDollars");
   return rec;
 }
 

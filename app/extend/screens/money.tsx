@@ -22,6 +22,7 @@ import { ShareBar } from "../../components/kit/share";
 import { buildApprove, buildJoin, buildRestore, builderCode, paysInEth, type Built, type Context, type RestoreCall } from "../calls";
 import { coinWords } from "../coins";
 import { BuilderCodeNote, EXIT_HREF, NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
+import { FloorSalePanel } from "../components/floor-sale-panel";
 import { PUBLIC_URL } from "../components/site";
 import { mandate, type MandateRecord, type PoolKey } from "../deployment";
 import { allowanceOf, balanceOf, head, holdingOf, receiptOf, rehearseCalls, type Reading, type Rehearsal } from "../lens";
@@ -710,6 +711,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
           </p>
         )}
       </div>
+      <FloorSalePanel rec={rec} />
     </PageFrame>
   );
 }

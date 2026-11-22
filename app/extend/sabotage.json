@@ -1171,5 +1171,225 @@
       "extend/tests/donate.test.ts"
     ],
     "note": "a donation of nothing offered"
+  },
+  {
+    "id": "S60",
+    "file": "extend/deployment.ts",
+    "from": "if (rec.floorPools.length > 0 && !rec.floorToDollars) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "floor pools listed with no floor sale accepted"
+  },
+  {
+    "id": "S61",
+    "file": "extend/deployment.ts",
+    "from": "if (typeof e?.label !== \"string\" || !e.label.trim() || !k) throw",
+    "to": "if (!k) throw",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor pool with no label accepted"
+  },
+  {
+    "id": "S62",
+    "file": "extend/deployment.ts",
+    "from": "if (typeof v !== \"number\" || !Number.isInteger(v)) throw",
+    "to": "if (typeof v !== \"number\") throw",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor pool fee that is not whole accepted"
+  },
+  {
+    "id": "S63",
+    "file": "extend/deployment.ts",
+    "from": "floorPools: (Array.isArray(m.floorPools) ? m.floorPools : []).map(floorPoolOf),",
+    "to": "floorPools: [],",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the record's floor pools dropped"
+  },
+  {
+    "id": "S64",
+    "file": "extend/lens.ts",
+    "from": "[\"hook\", \"poolManager\", \"flEth\"]",
+    "to": "[\"hook\", \"poolManager\"]",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "the floor sale's flEth() not read in the record check"
+  },
+  {
+    "id": "S65",
+    "file": "extend/lens.ts",
+    "from": "args: [floorPool, dollarPool, amountIn],",
+    "to": "args: [dollarPool, floorPool, amountIn],",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the quote asked of the pools the wrong way round"
+  },
+  {
+    "id": "S66",
+    "file": "extend/lens.ts",
+    "from": "const [amountOut, eth] = (r as { result: [bigint, bigint] }).result;",
+    "to": "const [eth, amountOut] = (r as { result: [bigint, bigint] }).result;",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the quote's two numbers swapped"
+  },
+  {
+    "id": "S67",
+    "file": "extend/lens.ts",
+    "from": "    blockNumber: block,\n  } as never);\n  const [amountOut, eth]",
+    "to": "    blockNumber: block - 1n,\n  } as never);\n  const [amountOut, eth]",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the quote read at another block than the one it says"
+  },
+  {
+    "id": "S68",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (at0 === at1) return [];",
+    "to": "if (false) return [];",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor pool with flETH on both sides or neither offered"
+  },
+  {
+    "id": "S69",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "return isNative(floorToken) ? [] : [",
+    "to": "return false ? [] : [",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor pool against native ETH offered"
+  },
+  {
+    "id": "S70",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (!flEth || same(flEth, ZERO_ADDRESS)) return [];",
+    "to": "if (!flEth) return [];",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a zero flETH offers pools"
+  },
+  {
+    "id": "S71",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": ".filter((p) => paysInEth(p.key));",
+    "to": ".filter(() => true);",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the dollars offered from a token pool"
+  },
+  {
+    "id": "S72",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (rec.floorToDollars === null) return {",
+    "to": "if (false) return {",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a record with no floor sale not said"
+  },
+  {
+    "id": "S73",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (floorOffers(rec, s.read?.floorToDollars?.flEth).length === 0)",
+    "to": "if (false)",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "live with no floor pool to offer"
+  },
+  {
+    "id": "S74",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (dollarPoolsOf(rec).length === 0) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "live with no ETH pool for the dollars"
+  },
+  {
+    "id": "S75",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "minOut: minOutOf(q.out)",
+    "to": "minOut: q.out",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the sale sent with the quote itself as its minimum"
+  },
+  {
+    "id": "S76",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "to, deadline: q.deadline }",
+    "to": "to, deadline: 0n }",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the sale sent without the quote's deadline"
+  },
+  {
+    "id": "S77",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "buildApprove(rec, floor.floorToken, amountIn, code, \"floorToDollars\")",
+    "to": "buildApprove(rec, floor.floorToken, amountIn + 1n, code, \"floorToDollars\")",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the approval more than the sale takes"
+  },
+  {
+    "id": "S78",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (s.typed > s.balance) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a sale of more than the wallet holds offered"
+  },
+  {
+    "id": "S79",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (s.needsApproval) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "Sell offered before the approval"
+  },
+  {
+    "id": "S80",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (!s.quoted) return \"Reading the quote…\";",
+    "to": "if (false) return \"Reading the quote…\";",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "Sell offered with no current quote"
+  },
+  {
+    "id": "S81",
+    "file": "extend/screens/money.tsx",
+    "from": "      <FloorSalePanel rec={rec} />\n",
+    "to": "",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the floor sale left off the money page"
   }
 ]

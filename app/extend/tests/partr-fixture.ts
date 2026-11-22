@@ -17,6 +17,7 @@ export const POT = a(0x907);
 export const JAR = a(0x1a2);
 export const FLOOR = a(0xf100);
 export const VRF = a(0x5f2);
+export const FLETH = a(0xf1e7);
 export const OTHER = a(0xbad);
 
 /** A record on 1301 that names every part of part R, with `extra` laid over it. */
@@ -46,7 +47,7 @@ export const goodRead = (rec: MandateRecord): PartRRead => ({
   code: { humanCheck: true, badges: true, pot: true, tipJar: true, floorToDollars: true },
   pot: { hook: HOOK, poolManager: PM, safe: SAFE, human: HUMAN },
   tipJar: { hook: HOOK, poolManager: PM, safe: SAFE, human: ZERO_ADDRESS, coordinator: rec.tipJar?.draw ? VRF : ZERO_ADDRESS },
-  floorToDollars: { hook: HOOK, poolManager: PM },
+  floorToDollars: { hook: HOOK, poolManager: PM, flEth: FLETH },
   humanCheck: { badges: BADGES },
 });
 

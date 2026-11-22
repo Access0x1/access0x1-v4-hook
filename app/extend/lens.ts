@@ -301,7 +301,7 @@ export async function partROf(rec: MandateRecord, block: bigint, c: PartRReader 
   const [pot, tipJar, floorToDollars, humanCheck] = await Promise.all([
     views<PartRRead["pot"]>("pot", PARTR_ABI.HumanRebate, ["hook", "poolManager", "safe", "human"]),
     views<PartRRead["tipJar"]>("tipJar", PARTR_ABI.TipJar, ["hook", "poolManager", "safe", "human", "coordinator"]),
-    views<PartRRead["floorToDollars"]>("floorToDollars", PARTR_ABI.FloorToDollars, ["hook", "poolManager"]),
+    views<PartRRead["floorToDollars"]>("floorToDollars", PARTR_ABI.FloorToDollars, ["hook", "poolManager", "flEth"]),
     views<PartRRead["humanCheck"]>("humanCheck", PARTR_ABI.HumanCheck, ["badges"]),
   ]);
   return at(
@@ -437,4 +437,27 @@ export async function drawOf(jar: Address, account: Address | null, block: bigin
     "TipJar.today(), subId(), coins(), nextToClose(), open(coin), dayOf(day), prizeOf(day,coin), claimed(day,coin), isHuman(account), entered(day,account)",
     block,
   );
+}
+
+// ---- part R on the pages (plan 13 M3c): the floor sale ----
+
+/** What FloorToDollars.sell would pay now for `amountIn` of the floor token, and the ETH between the two pools: its own quote(), which
+ *  runs the same two swaps and the unwrap and undoes them, so the number is the execution's. Not a view: it is sent as eth_call. */
+export async function floorQuoteOf(
+  helper: Address,
+  floorPool: PoolKey,
+  dollarPool: PoolKey,
+  amountIn: bigint,
+  block: bigint,
+  c: Reader = lensClient(),
+): Promise<Reading<{ amountOut: bigint; eth: bigint }>> {
+  const r = await c.simulateContract({
+    address: helper,
+    abi: PARTR_ABI.FloorToDollars,
+    functionName: "quote",
+    args: [floorPool, dollarPool, amountIn],
+    blockNumber: block,
+  } as never);
+  const [amountOut, eth] = (r as { result: [bigint, bigint] }).result;
+  return at({ amountOut, eth }, "token units (smallest)", "FloorToDollars.quote(floorPool, dollarPool, amountIn) as eth_call", block);
 }
