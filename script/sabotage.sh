@@ -1069,5 +1069,126 @@ mutate f2d-quote-reads-the-wrong-word $FD \
 mutate f2d-constructor-no-code-check $FD \
   'if (address(hook_).code.length == 0 || address(flEth_).code.length == 0) revert NoCode();' 'if (address(hook_).code.length == 0) revert NoCode();' "$FDT"
 
+# ---- Edges: the lines coverage found unrun, each test broken once (2026-11-22) -------------------
+ED=test/Mandate.edges.t.sol
+mutate edge-mandate-reentry-unguarded src/Mandate.sol \
+  $'    modifier guarded() {\n        assembly ("memory-safe") {\n            if tload(0) {' $'    modifier guarded() {\n        assembly ("memory-safe") {\n            if 0 {' "$ED"
+mutate edge-waits-unknown-pool src/libraries/Waits.sol \
+  'if (s.settings[id].curator == address(0)) revert IMandate.UnknownPool();' '' "$ED"
+mutate edge-waits-empty-wait src/libraries/Waits.sol \
+  'if (c.amount == 0) revert IMandate.BadOrder();' '' "$ED"
+mutate edge-orders-unknown-pool src/libraries/Orders.sol \
+  'if (s.settings[id].curator == address(0)) revert IMandate.UnknownPool();' '' "$ED"
+mutate edge-standing-unknown-pool src/libraries/Standing.sol \
+  'if (set.curator == address(0)) revert IMandate.UnknownPool();' '' "$ED"
+mutate edge-steer-unknown-pool src/libraries/Curation.sol \
+  $'        if (set.curator == address(0)) revert IMandate.UnknownPool();\n        if (block.timestamp > c.deadline)' $'        if (block.timestamp > c.deadline)' "$ED"
+mutate edge-switch-late src/libraries/Money.sol \
+  $'    ) external returns (uint256 back0, uint256 back1) {\n        if (block.timestamp > deadline) revert IMandate.Expired();\n' $'    ) external returns (uint256 back0, uint256 back1) {\n' "$ED"
+mutate edge-switch-between-pairs src/libraries/Money.sol \
+  'if (!(from.currency0 == to.currency0) || !(from.currency1 == to.currency1)) revert IMandate.NotSamePair();' '' "$ED"
+mutate edge-rule-moves-a-signed-range-again src/libraries/Swapping.sol \
+  'if (book.movedBlock == block.number) return true;' '' "$ED"
+mutate edge-rule-tick-edge-unchecked src/libraries/Curation.sol \
+  $'        if (!Compass.inside(bounds, lower, upper, refTick, key.tickSpacing)) revert IMandate.OutOfBounds();\n        _move(manager, key, id, book, lower, upper);' $'        _move(manager, key, id, book, lower, upper);' "$ED"
+mutate edge-move-wraps src/libraries/Swapping.sol \
+  'if (move > type(uint24).max) move = type(uint24).max;' '' "test/Mandate.fee.t.sol"
+mutate edge-fill-not-caught src/libraries/Swapping.sol \
+  $'        try Orders.fill(manager, key, tickBefore) {}\n        catch (bytes memory why) {\n            emit IMandate.FillSkipped(id, bytes4(why));\n        }' '        Orders.fill(manager, key, tickBefore);' "test/Mandate.orders.t.sol"
+mutate edge-share-credits-zero src/libraries/Range.sol \
+  'if (part0 == 0 && part1 == 0) continue;' '' "test/Mandate.share.t.sol"
+mutate edge-receipt-wide-word src/libraries/Receipts.sol \
+  'if iszero(shr(160, word)) { out := word }' '{ out := word }' "test/Mandate.receipts.t.sol"
+mutate edge-receipt-long-answer src/libraries/Receipts.sol \
+  'if and(ok, eq(returndatasize(), 0x20)) {' 'if and(ok, iszero(lt(returndatasize(), 0x20))) {' "test/Mandate.receipts.t.sol"
+mutate edge-registry-cancel-nothing src/helpers/StrategyRegistry.sol \
+  'if (readyAt[change] == 0) revert NotProposed();' '' "test/Mandate.registry.t.sol"
+
+HE=test/HumanRebate.edges.t.sol
+HRS=src/helpers/HumanRebate.sol
+mutate edge-rebate-reentry $HRS 'if (_entered) revert Locked();' '' "$HE"
+mutate edge-rebate-other-hook-swap $HRS \
+  $'        returns (uint256 amountOut, uint256 rebate)\n    {\n        if (address(key.hooks) != address(hook)) revert NotMandate();' $'        returns (uint256 amountOut, uint256 rebate)\n    {' "$HE"
+mutate edge-rebate-other-hook-collect $HRS \
+  $'external once returns (uint256 amount0, uint256 amount1) {\n        if (address(key.hooks) != address(hook)) revert NotMandate();' 'external once returns (uint256 amount0, uint256 amount1) {' "$HE"
+mutate edge-rebate-other-hook-cashout $HRS \
+  $'        onlySafe\n        once\n        returns (uint256 amount0, uint256 amount1)\n    {\n        if (address(key.hooks) != address(hook)) revert NotMandate();' $'        onlySafe\n        once\n        returns (uint256 amount0, uint256 amount1)\n    {' "$HE"
+mutate edge-rebate-other-hook-terms $HRS \
+  $'uint112 cap1) external onlySafe {\n        if (address(key.hooks) != address(hook)) revert NotMandate();' 'uint112 cap1) external onlySafe {' "$HE"
+mutate edge-rebate-other-hook-retire $HRS \
+  $'external onlySafe once returns (uint256 amount0, uint256 amount1) {\n        if (address(key.hooks) != address(hook)) revert NotMandate();' 'external onlySafe once returns (uint256 amount0, uint256 amount1) {' "$HE"
+mutate edge-rebate-refused-keeps-use $HRS '        _used[caller][id] = before;' '' "$HE"
+mutate edge-rebate-part-filled $HRS 'if (paid != amountIn) revert PartFilled();' '' "$HE"
+mutate edge-rebate-short-arrival $HRS 'if (poolManager.settle() != amount) revert ShortArrival();' 'poolManager.settle();' "$HE"
+
+PE=test/PriceRelay.edges.t.sol
+mutate edge-relay-no-feed src/price/PriceRelay.sol \
+  'if (address(sourceFeed) == address(0)) revert NoSourceFeed();' '' "$PE"
+mutate edge-relay-round-zero src/price/PriceRelay.sol 'if (roundId == 0) revert BadPrice();' '' "$PE"
+mutate edge-mirror-sender-zero src/price/PriceMirror.sol \
+  'if (address(router_) == address(0) || address(feed_) == address(0) || receiver_ == address(0)) {' 'if (false) {' "$PE"
+mutate edge-mirror-receiver-zero src/price/PriceMirror.sol \
+  'if (router_ == address(0) || sourceSender_ == address(0) || address(relay_) == address(0)) revert ZeroAddress();' '' "$PE"
+
+CE=test/ChainlinkSource.edges.t.sol
+CSS=src/price/ChainlinkSource.sol
+mutate edge-source-add-round-zero $CSS 'roundId == 0 || answer <= 0 || updatedAt == 0' 'answer <= 0 || updatedAt == 0' "$CE"
+mutate edge-source-add-future $CSS '|| updatedAt > block.timestamp || feedDecimals > 18' '|| feedDecimals > 18' "$CE"
+mutate edge-source-add-feed-decimals $CSS '|| feedDecimals > 18' '' "$CE"
+mutate edge-source-add-token-decimals $CSS $'\n                || tokenDecimals > 36' '' "$CE"
+mutate edge-source-approves-anyone $CSS 'return source == address(this);' 'return true;' "$CE"
+mutate edge-source-coin-never-added $CSS 'if (f0.activeAt == 0 || f1.activeAt == 0) return (0, 0);' '' "$CE"
+mutate edge-source-unanswered-round $CSS 'if (round0 == 0 || round1 == 0 || usd0 <= 0 || usd1 <= 0) return (0, 0);' 'if (usd0 <= 0 || usd1 <= 0) return (0, 0);' "$CE"
+mutate edge-source-pair-too-far $CSS 'if (numerator / denominator >= 2 ** 63) return (0, 0);' '' "$CE"
+mutate edge-source-sequencer-not-ready $CSS 'if (down != 0 || startedAt == 0 || startedAt > block.timestamp) return false;' 'if (down != 0) return false;' "$CE"
+mutate edge-source-sequencer-no-grace $CSS 'return block.timestamp - startedAt > SEQUENCER_GRACE;' 'return true;' "$CE"
+
+TE=test/TipJar.edges.t.sol
+TJS=src/helpers/TipJar.sol
+mutate edge-tipjar-reentry $TJS 'if (_entered) revert Locked();' '' "$TE"
+mutate edge-tipjar-pay-unchecked $TJS 'if (!ok) revert PayFailed();' '' "$TE"
+mutate edge-tipjar-no-recipient $TJS 'if (to == address(0)) revert NoRecipient();' '' "$TE"
+mutate edge-tipjar-hook-no-code $TJS 'if (address(hook_).code.length == 0 || safe_ == address(0)) revert NoCode();' 'if (safe_ == address(0)) revert NoCode();' "$TE"
+mutate edge-tipjar-coordinator-no-code $TJS 'if (address(coordinator_).code.length == 0) revert NoCode();' '' "$TE"
+mutate edge-tipjar-human-no-code $TJS 'if (address(h).code.length == 0) revert NoCode();' '' "$TE"
+mutate edge-tipjar-answer-no-request $TJS 'if (plusOne == 0 || words.length == 0) return;' 'if (plusOne == 0) return;' "$TE"
+# Not a mutation: `d.requestId != requestId` with the day Asked cannot happen, since close() writes _dayOf[id] and the
+# day's requestId together and a day is asked once (2026-11-22, the edge run left it alive; the guard stays as a defence).
+mutate edge-tipjar-human-any-word $TJS 'return ok && word == 1;' 'return ok && word != 0;' "$TE"
+
+AE=test/AgentFloat.t.sol
+AFS=src/helpers/AgentFloat.sol
+mutate edge-float-native-coin $AFS 'if (coin.isAddressZero() || coin == _floats[id].terms.cash) revert NotCoin();' 'if (coin == _floats[id].terms.cash) revert NotCoin();' "$AE"
+mutate edge-float-own-dollars-coin $AFS 'if (coin.isAddressZero() || coin == _floats[id].terms.cash) revert NotCoin();' 'if (coin.isAddressZero()) revert NotCoin();' "$AE"
+mutate edge-float-zero-pay $AFS $'        Float storage f = _agentOnly(id);\n        if (amount == 0) revert NothingIn();' '        Float storage f = _agentOnly(id);' "$AE"
+mutate edge-float-zero-pull $AFS $'private returns (uint256) {\n        if (amount == 0) revert NothingIn();' 'private returns (uint256) {' "$AE"
+mutate edge-float-zero-leave $AFS $'        _near(key, f.terms.slipBps);\n        if (shares == 0) revert NothingIn();' '        _near(key, f.terms.slipBps);' "$AE"
+mutate edge-float-buy-any-coin $AFS \
+  $'        returns (uint256 amountOut)\n    {\n        Float storage f = _agentOnly(id);\n        if (!coinOf[id][coin]) revert NotCoin();' $'        returns (uint256 amountOut)\n    {\n        Float storage f = _agentOnly(id);' "$AE"
+mutate edge-float-sell-any-coin $AFS \
+  $'        returns (uint256 cashOut)\n    {\n        Float storage f = _agentOnly(id);\n        if (!coinOf[id][coin]) revert NotCoin();' $'        returns (uint256 cashOut)\n    {\n        Float storage f = _agentOnly(id);' "$AE"
+mutate edge-float-native-pool $AFS 'if (key.currency0.isAddressZero()) revert NotForNative();' '' "$AE"
+mutate edge-float-pool-without-dollars $AFS 'if (!cashIs0 && !(key.currency1 == cash)) revert NotCashPool();' '' "$AE"
+mutate edge-float-far-off-chainlink $AFS 'if (ratio * BPS > WAD * (BPS + slipBps) || ratio * BPS < WAD * (BPS - slipBps)) revert Away();' '' "$AE"
+mutate edge-float-buy-ignores-floor $AFS 'floor > minOut ? floor : minOut' 'minOut' "$AE"
+# Not a mutation: with slip at or over the band the formula gives at most StockGate's floor, which the swap enforces
+# anyway, so the outcome is the same (2026-11-22, the edge run left it alive; the line is a shortcut, not a guard).
+
+GE=test/StockGate.price.t.sol
+mutate edge-gate-pair-too-far src/helpers/StockGate.sol 'if (numerator / denominator >= MAX_RATIO) return (0, 0);' '' "$GE"
+mutate edge-gate-starved-effective-read src/helpers/StockGate.sol \
+  $'        (ok, effective) = _read(coin, IStockToken.effectiveAt.selector);\n        if (!ok) return (false, 0);' '        (ok, effective) = _read(coin, IStockToken.effectiveAt.selector);' "$GE"
+mutate edge-lens-underlying-side1 src/helpers/StockLens.sol \
+  'if (p.coin1.stock) p.underlying1 = FullMath.mulDiv(p.amount1, p.coin1.multiplier, ONE);' '' "test/StockLens.t.sol"
+mutate edge-door-out-of-range-swaps src/helpers/StockDoor.sol \
+  'if (m.total0 + m.total1 == 0 || m.active == 0) return 0;' 'if (m.total0 + m.total1 == 0) return 0;' "test/StockDoor.one.t.sol"
+mutate edge-door-zero-swap src/helpers/StockDoor.sol '        if (swapIn == 0) return (held0, held1);' '' "test/StockDoor.one.t.sol"
+
+FE=test/FloorToDollars.t.sol
+mutate edge-f2d-reentry src/helpers/FloorToDollars.sol $'        if (_entered) revert Locked();\n' '' "$FE"
+mutate edge-f2d-no-quote src/helpers/FloorToDollars.sol $'            revert NoQuote();\n' '' "$FE"
+mutate edge-f2d-quote-swallows-failure src/helpers/FloorToDollars.sol \
+  'if (reason.length != 68 || bytes4(reason) != Quoted.selector) {' 'if (false) {' "$FE"
+
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

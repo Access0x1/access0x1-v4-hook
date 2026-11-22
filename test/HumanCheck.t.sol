@@ -89,6 +89,15 @@ contract HumanCheckTest is Test {
         assertTrue(everyChain.isHuman(person));
     }
 
+    /// With no badge contract, someone missing from the Address Book is not a human: the badge side asks nobody.
+    function test_worldChainOnly_someoneNotInTheBook_isNotHuman() public {
+        HumanCheck worldChain = new HumanCheck(address(book), address(0), bytes32(0));
+        badges.set(person, HUMAN, true);
+        assertFalse(worldChain.isHuman(person));
+        book.set(person, NOW + 1);
+        assertTrue(worldChain.isHuman(person));
+    }
+
     function test_constructor_refusesNoSource_aSourceWithNoCode_andABadgeWithNoType() public {
         vm.expectRevert(HumanCheck.NoSource.selector);
         new HumanCheck(address(0), address(0), HUMAN);

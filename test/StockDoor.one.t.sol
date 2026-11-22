@@ -9,6 +9,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
 import {StockDoor} from "../src/helpers/StockDoor.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 
 /// The one-sided join, from the outside: a holder of ONE token gets shares for it, the rest
 /// comes back small, nothing stays in the door, and the two guards (minShares, and the hook's own price rule) hold.
@@ -134,6 +135,29 @@ contract StockDoorOneSidedTest is Fixture {
         vm.prank(bob);
         vm.expectRevert(StockDoor.NotForNative.selector);
         door.joinOne(native, true, 1e17, 1, bob, block.timestamp);
+    }
+
+    /// Chainlink jumps 800 ticks at once: the rule cannot re-centre (the pool's own price is too far off it), so the
+    /// market's swap carries the price out of the range, where no liquidity is working. A one-sided join then has
+    /// nothing to swap: the pool holds only token1, and token1 alone buys the shares.
+    function test_joinOne_whenThePriceHasLeftTheRange_swapsNothing_andJoinsWithTheOneToken() public {
+        _chainlinkAt(800);
+        _arbitrage(swapper);
+        (, int24 spot) = _poolPrice();
+        assertGt(spot, 600, "the price left the range");
+        assertEq(StateLibrary.getLiquidity(manager, id), 0, "no liquidity works at this price");
+        uint256 before0 = token0.balanceOf(bob);
+        uint256 before1 = token1.balanceOf(bob);
+        uint256 supply = _supply();
+        vm.prank(bob);
+        (uint256 shares, uint256 back0, uint256 back1) = door.joinOne(key, false, 1e18, 1, bob, block.timestamp);
+        assertGt(shares, 0);
+        assertEq(_shares(bob), shares);
+        assertEq(_supply(), supply + shares);
+        assertEq(back0, 0, "no token0 was bought");
+        assertEq(token0.balanceOf(bob), before0);
+        assertEq(token1.balanceOf(bob), before1 - 1e18 + back1);
+        assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);
     }
 
     /// Only the PoolManager may call the door back: a stranger cannot make it swap or pay.

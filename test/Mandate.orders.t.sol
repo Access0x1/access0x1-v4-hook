@@ -3,6 +3,7 @@ pragma solidity 0.8.38;
 
 import {Fixture} from "./utils/Fixture.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 
 /// Limit orders: one focused test on the money. An order is paid for, filled when a swap crosses it,
 /// taken only by its owner, and never mixed with the providers' range.
@@ -70,6 +71,30 @@ contract MandateOrdersTest is Fixture {
         vm.stopPrank();
         assertApproxEqAbs(token0.balanceOf(bob), b0, 2);
         assertLe(token0.balanceOf(bob), b0);
+    }
+
+    /// If filling an order fails inside a swap, the swap still goes through, the hook says which order it skipped
+    /// and why, and the order stays its owner's to cancel. The failure is made by refusing the one call that
+    /// removes the order's liquidity (only the order's own ticks start with 120; the providers' range is -600..600).
+    function test_aFillThatFails_neverStopsTheSwap_andTheOrderStaysItsOwners() public {
+        vm.prank(bob);
+        hook.place(key, 120, true, 1e18);
+        bytes4 why = bytes4(0xdeadbeef);
+        bytes memory theOrdersCall = abi.encodeWithSelector(IPoolManager.modifyLiquidity.selector, key, int24(120));
+        vm.mockCallRevert(address(manager), theOrdersCall, abi.encodeWithSelector(why));
+        vm.expectEmit(true, false, false, true, address(hook));
+        emit IMandate.FillSkipped(id, why);
+        _swap(swapper, false, 2e16); // crosses the order
+        (, int24 tick) = _poolPrice();
+        assertGt(tick, 180);
+        vm.clearMockedCalls();
+        vm.prank(bob);
+        vm.expectRevert(IMandate.NoOrder.selector); // never filled
+        hook.take(key, 120, true, 0);
+        uint256 b1 = token1.balanceOf(bob);
+        vm.prank(bob);
+        hook.cancel(key, 120, true); // the price passed it: the order comes back as token1
+        assertGt(token1.balanceOf(bob), b1);
     }
 
     // ---- an order placed for someone else (2026-11-20) ----

@@ -120,6 +120,36 @@ contract MandateShareTest is Fixture {
         assertEq(_held(key.currency1), book.idle1);
     }
 
+    function test_partsTooSmallToCredit_creditNobody_andStayWithTheProviders() public {
+        _openShare(key, 1, 1, 1); // a slice of 1 bps split 1 bps each: any fee under 1e8 rounds every part to zero
+        _fund(alice);
+        _join(alice, 1e18);
+        _fundSwapper(swapper);
+        vm.recordLogs();
+        _churn(swapper, 1e9, 3);
+        hook.settle(key);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 collects;
+        uint256 credits;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != address(hook)) continue;
+            if (logs[i].topics[0] == IMandate.FeesCollected.selector) {
+                (uint256 f0, uint256 f1) = abi.decode(logs[i].data, (uint256, uint256));
+                assertLt(f0 + f1, 1e8);
+                ++collects;
+            }
+            if (logs[i].topics[0] == IMandate.ShareCredited.selector) ++credits;
+        }
+        assertGt(collects, 0);
+        assertEq(credits, 0);
+        (uint256 a0, uint256 a1) = _owed(app);
+        (uint256 c0, uint256 c1) = _owed(charity);
+        assertEq(a0 + a1 + c0 + c1, 0);
+        Store.Book memory book = hook.bookOf(id);
+        assertEq(_held(key.currency0), book.idle0);
+        assertEq(_held(key.currency1), book.idle1);
+    }
+
     // ---- claiming ----
 
     function test_claim_paysExactlyWhatIsOwed_once_andLeavesTheProvidersValueAlone() public {

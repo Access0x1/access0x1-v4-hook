@@ -213,4 +213,17 @@ contract MandateRegistryTest is Fixture {
         vm.expectRevert(StrategyRegistry.BadOwner.selector);
         new StrategyRegistry(address(0), new address[](0));
     }
+
+    /// The Safe cannot withdraw a proposal nobody made; one that was made and withdrawn cannot be withdrawn twice.
+    function test_cancel_ofNothingProposed_isRefused() public {
+        vm.startPrank(safe);
+        vm.expectRevert(StrategyRegistry.NotProposed.selector);
+        registry.cancel(stranger, true);
+        registry.propose(stranger, true);
+        registry.cancel(stranger, true);
+        vm.expectRevert(StrategyRegistry.NotProposed.selector);
+        registry.cancel(stranger, true);
+        vm.stopPrank();
+        assertFalse(registry.listed(stranger));
+    }
 }

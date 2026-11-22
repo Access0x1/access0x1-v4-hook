@@ -54,6 +54,20 @@ contract MandateFeeTest is Fixture {
         assertEq(_feeOfASwap(), 500); // no live price: the base
     }
 
+    /// Chainlink swings from one end of the tick range to the other, eleven times inside one block: the move term counts
+    /// up to the most it can hold and stays there. It never wraps round to a small number, which would make the fee small.
+    function test_fee_aMoveTooLargeToHold_saturates_neverWraps() public {
+        vm.roll(block.number + 1);
+        int24 far = 880_000;
+        for (uint256 i; i < 11; ++i) {
+            _chainlinkAt(i % 2 == 0 ? far : -far);
+            _swap(swapper, i % 2 == 0, 1e9);
+        }
+        // 880,000 + 10 x 1,760,000 = 18,480,000 ticks, over 16,777,215
+        assertEq(hook.bookOf(id).moveTicks, type(uint24).max);
+        assertEq(_feeOfASwap(), 10_000);
+    }
+
     function test_open_aCurveAboveOnePercent_orOnAFixedFeePool_reverts() public {
         Store.Settings memory s = _settings();
         (s.feeBase, s.feeCap) = (500, 10_001);

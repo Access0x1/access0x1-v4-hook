@@ -50,6 +50,16 @@ contract SaysTwo {
     }
 }
 
+/// One word whose bits above the address's 160 are set: an answer that is not an address, at the right length.
+contract SaysTooWide {
+    fallback() external {
+        assembly {
+            mstore(0, or(shl(160, 1), 1))
+            return(0, 32)
+        }
+    }
+}
+
 /// Two swaps in ONE transaction (a test's calls are separate transactions for transient storage).
 contract Twice {
     function run(PoolSwapTest r, PoolKey calldata k, SwapParams calldata p, bytes calldata d1, bytes calldata d2)
@@ -221,6 +231,40 @@ contract MandateReceiptsTest is Fixture {
         vm.recordLogs();
         _pay(true, 1e9, _data(payee, "a"));
         assertEq(_seen().payer, shopper);
+    }
+
+    function test_aRegistryAnsweringAWordWiderThanAnAddress_givesNoReceipt() public {
+        _openWith(2, address(new SaysTooWide()), 0, 0, address(0));
+        vm.recordLogs();
+        BalanceDelta d = _pay(true, 1e9, _data(payee, "a"));
+        Seen memory s = _seen();
+        assertEq(s.receipts, 0);
+        assertEq(s.reason, 2);
+        assertLt(d.amount0(), 0);
+    }
+
+    function test_aNamedRouterThatCannotSayWhoPaid_leavesAReceiptWithNoPayer() public {
+        address shopper = makeAddr("shopper");
+        _openWith(1, address(0), 0, 0, address(router));
+        bytes memory ask = abi.encodeCall(IMsgSender.msgSender, ());
+        bytes[3] memory answers = [
+            abi.encode((uint256(1) << 160) | uint256(uint160(shopper))), // wider than an address
+            abi.encodePacked(shopper), // 20 bytes, not one word
+            abi.encode(shopper, shopper) // two words
+        ];
+        for (uint256 i; i < answers.length; ++i) {
+            vm.mockCall(address(router), ask, answers[i]);
+            vm.recordLogs();
+            _pay(true, 1e9, _data(payee, bytes32(i)));
+            Seen memory s = _seen();
+            assertEq(s.receipts, 1);
+            assertEq(s.payer, address(0));
+        }
+        vm.mockCallRevert(address(router), ask, "no");
+        vm.recordLogs();
+        _pay(true, 1e9, _data(payee, "r"));
+        assertEq(_seen().receipts, 1);
+        assertEq(_seen().payer, address(0));
     }
 
     // ---- WHEN THERE IS NONE ----

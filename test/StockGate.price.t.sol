@@ -558,4 +558,50 @@ contract StockGatePriceTest is Fixture {
         vm.expectRevert(StockGate.NoPrice.selector);
         gate.minOut(c(tsla), c(usdg), 1e18, 0);
     }
+    // ---- edges ----
+
+    /// A pair whose price is too far apart to write as a v4 price is no price, one way round; the other way round it
+    /// prices. A coin of 0 decimals at ten billion dollars against one of 18 decimals at a hundred-millionth of one.
+    function test_price_aPairTooFarApart_isNoPrice() public {
+        MockERC20 big = new MockERC20("Big", "BIG", 0);
+        MockERC20 tiny = new MockERC20("Tiny", "TNY", 18);
+        MockFeed fBig = new MockFeed();
+        MockFeed fTiny = new MockFeed();
+        fBig.set(1e18, NOW);
+        fTiny.set(1, NOW);
+        vm.startPrank(safe);
+        gate.addCoin(c(big), IChainlinkFeed(address(fBig)), 0);
+        gate.addCoin(c(tiny), IChainlinkFeed(address(fTiny)), 0);
+        vm.stopPrank();
+        (uint160 p, uint256 at) = gate.price(c(big), c(tiny));
+        assertEq(p, 0);
+        assertEq(at, 0);
+        assertTrue(_priced(c(tiny), c(big)));
+    }
+
+    /// A stock whose multiplier change is due (inside the window): no gas limit the caller picks makes the price answer,
+    /// not even one that leaves enough for the first read and too little for the second (the guard fails closed).
+    function test_price_aStarvedSecondRead_neverPricesAStockWhoseChangeIsDue() public {
+        StockGate g = new StockGate(safe, 0, new StockDoor(hook), WINDOW, JUMP, BAND);
+        MockStock due = new MockStock("Due", "DUE");
+        vm.startPrank(safe);
+        g.addCoin(c(due), IChainlinkFeed(address(new CheapFeed(400e8, NOW))), PRINT);
+        g.addCoin(c(usdg), IChainlinkFeed(address(new CheapFeed(1e8, NOW))), 0);
+        vm.stopPrank();
+        (uint160 open,) = g.price(c(due), c(usdg));
+        assertGt(open, 0, "priced before the change was scheduled");
+        due.setEffectiveAt(NOW + 10 minutes);
+        (uint160 held,) = g.price(c(due), c(usdg));
+        assertEq(held, 0, "the change is due: no price with plenty of gas");
+        uint256 answered;
+        for (uint256 gas = 20_000; gas <= 120_000; gas += 25) {
+            (bool ok, bytes memory out) = address(g).staticcall{gas: gas}(abi.encodeCall(g.price, (c(due), c(usdg))));
+            if (ok) {
+                ++answered;
+                (uint160 p,) = abi.decode(out, (uint160, uint256));
+                assertEq(p, 0, "the caller's gas chose the answer");
+            }
+        }
+        assertGt(answered, 0);
+    }
 }

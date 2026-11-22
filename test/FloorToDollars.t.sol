@@ -10,6 +10,7 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolModifyLiquidityTest} from "@uniswap/v4-core/src/test/PoolModifyLiquidityTest.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {Fixture} from "./utils/Fixture.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {FloorToDollars, IFlEth} from "../src/helpers/FloorToDollars.sol";
@@ -77,6 +78,27 @@ contract FloorPushesEth is MockERC20("Push floor", "PFL", 18) {
     }
 
     receive() external payable {}
+}
+
+/// A floor token that, once armed, calls back into the helper from inside its own transferFrom (that is, in the
+/// middle of a sale) and keeps the first four bytes of the answer; the transfer goes on either way.
+contract FloorCallsBack is MockERC20("Back floor", "BFL", 18) {
+    address public target;
+    bytes public inner;
+    bytes4 public answer;
+
+    function arm(address target_, bytes calldata inner_) external {
+        target = target_;
+        inner = inner_;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) public override returns (bool) {
+        if (target != address(0)) {
+            (bool ok, bytes memory r) = target.call(inner);
+            answer = ok ? bytes4(0) : bytes4(r);
+        }
+        return super.transferFrom(from, to, amount);
+    }
 }
 
 abstract contract FloorFixture is Fixture {
@@ -412,4 +434,37 @@ contract FloorToDollarsTest is FloorFixture {
     }
 
     receive() external payable {}
+
+    // ---- what a quote and a re-entry are told ----
+
+    function test_aFloorTokenThatCallsBackIn_meetsTheLock_onBothDoors() public {
+        FloorCallsBack back = new FloorCallsBack();
+        PoolKey memory fk = _floorPool(back, 1e24, 6000);
+        back.mint(seller, 1e24);
+        vm.prank(seller);
+        back.approve(address(f2d), type(uint256).max);
+        bytes[2] memory doors = [
+            abi.encodeCall(FloorToDollars.quote, (fk, key, 1e18)),
+            abi.encodeCall(FloorToDollars.sell, (fk, key, 1e18, 0, eve, block.timestamp))
+        ];
+        for (uint256 i; i < doors.length; ++i) {
+            back.arm(address(f2d), doors[i]);
+            _sell(fk, 1e18, 0, carol);
+            assertEq(back.answer(), FloorToDollars.Locked.selector);
+        }
+        assertEq(token1.balanceOf(eve), 0);
+    }
+
+    function test_quote_ofARouteThatFails_saysWhyTheSaleWould() public {
+        MockERC20 thin = new MockERC20("Thin", "THIN", 18);
+        PoolKey memory fk = _floorPool(thin, 1e18, 60);
+        vm.expectRevert(FloorToDollars.PartFilled.selector);
+        f2d.quote(fk, key, 1e24);
+    }
+
+    function test_quote_fromAManagerThatNeverCallsBack_isNoQuote_neverZero() public {
+        vm.mockCall(address(manager), abi.encodeWithSelector(IPoolManager.unlock.selector), abi.encode(bytes("")));
+        vm.expectRevert(FloorToDollars.NoQuote.selector);
+        f2d.quote(floorKey, key, 1e18);
+    }
 }

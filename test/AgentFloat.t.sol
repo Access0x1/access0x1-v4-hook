@@ -728,6 +728,120 @@ contract AgentFloatTest is Fixture {
         assertEq(raise + spare, 0);
     }
 
+    // ---- edges ----
+
+    /// The owner cannot allow the native coin or the float's own dollars as a coin to trade.
+    function test_setCoin_refusesTheNativeCoinAndTheFloatsOwnDollars() public {
+        vm.startPrank(owner);
+        vm.expectRevert(AgentFloat.NotCoin.selector);
+        float_.setCoin(fid, Currency.wrap(address(0)), true);
+        vm.expectRevert(AgentFloat.NotCoin.selector);
+        float_.setCoin(fid, c(usdg), true);
+        vm.stopPrank();
+    }
+
+    /// Zero is never a payment, a sale, a buy, a join or a leave.
+    function test_zero_isNeverAPaymentABuyASaleOrALeave() public {
+        vm.startPrank(agent);
+        vm.expectRevert(AgentFloat.NothingIn.selector);
+        float_.pay(fid, api, 0, 0);
+        vm.expectRevert(AgentFloat.NothingIn.selector);
+        float_.buy(fid, c(tsla), 0, 0, block.timestamp);
+        vm.expectRevert(AgentFloat.NothingIn.selector);
+        float_.sell(fid, c(tsla), 0, 0, block.timestamp);
+        vm.expectRevert(AgentFloat.NothingIn.selector);
+        float_.leavePool(fid, mkey, 0, 0, block.timestamp);
+        vm.expectRevert(AgentFloat.NothingIn.selector);
+        float_.joinPool(fid, mkey, 0, 0, block.timestamp);
+        vm.stopPrank();
+    }
+
+    /// The agent cannot sell a coin the owner did not allow, nor one the owner stopped.
+    function test_sell_refusesACoinTheOwnerDidNotAllow() public {
+        MockStock amzn = new MockStock("Amazon", "AMZN");
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.NotCoin.selector);
+        float_.sell(fid, Currency.wrap(address(amzn)), 1e18, 0, block.timestamp);
+        vm.prank(owner);
+        float_.setCoin(fid, c(tsla), false);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.NotCoin.selector);
+        float_.sell(fid, c(tsla), 1e18, 0, block.timestamp);
+    }
+
+    /// A pool of the hook with the native coin, or with neither side in the float's dollars, is refused.
+    function test_join_refusesANativePool_andAMandatePoolWithoutTheFloatsDollars() public {
+        PoolKey memory native = PoolKey(Currency.wrap(address(0)), c(usdg), FEE, SPACING, IHooks(address(hook)));
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.NotForNative.selector);
+        float_.joinPool(fid, native, 2_000e6, 1, block.timestamp);
+        (Currency a, Currency b) = address(nvda) < address(tsla) ? (c(nvda), c(tsla)) : (c(tsla), c(nvda));
+        PoolKey memory stocks = PoolKey(a, b, FEE, SPACING, IHooks(address(hook)));
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.NotCashPool.selector);
+        float_.joinPool(fid, stocks, 2_000e6, 1, block.timestamp);
+    }
+
+    /// A pool standing more than twice off Chainlink in the square root (four times in the price) is refused before
+    /// any ratio is worked out, in either direction.
+    function test_join_refusesAPoolFarOffChainlink_eitherWay() public {
+        _walk(fNvda, 180e8, 40e8); // NVDA's Chainlink price falls to $40 from $180: 4.5 times lower
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.Away.selector);
+        float_.joinPool(fid, mkey, 2_000e6, 1, block.timestamp);
+        _walk(fNvda, 40e8, 800e8); // and up to $800: 4.4 times higher than the pool
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.Away.selector);
+        float_.joinPool(fid, mkey, 2_000e6, 1, block.timestamp);
+    }
+
+    /// Moves a feed from `from` to `to` the way StockGate accepts it: steps of at most a fifth, each printed twice, so
+    /// no print is more than its jump limit from either of the two before it.
+    function _walk(MockFeed f, int256 from, int256 to) internal {
+        int256 p = from;
+        while (p != to) {
+            int256 step = p / 5;
+            p = to < p ? (p - step < to ? to : p - step) : (p + step > to ? to : p + step);
+            f.set(p, block.timestamp);
+            f.set(p, block.timestamp);
+        }
+    }
+
+    /// An owner whose slip is at or over StockGate's band gets StockGate's own floor: never less than it.
+    function test_buy_withASlipOverTheGatesBand_isHeldToTheGatesFloor() public {
+        AgentFloat.Terms memory t = _terms();
+        t.slipBps = uint16(gate.bandBps()) + 100;
+        vm.startPrank(owner);
+        uint256 wide = float_.open(t);
+        float_.setCoin(wide, c(tsla), true);
+        vm.stopPrank();
+        uint256 gateFloor = gate.minOut(c(usdg), c(tsla), 1_000e6, gate.SWAP_MAX_AGE());
+        vm.prank(agent);
+        uint256 out = float_.buy(wide, c(tsla), 1_000e6, 0, block.timestamp);
+        assertGe(out, gateFloor);
+        _nothingHeld();
+    }
+
+    /// The reads: a float's terms and owner as opened, and for a float that does not exist, nothing left to spend, no
+    /// burst room and no plan.
+    function test_reads_aFloatAsOpened_andNothingForAFloatThatDoesNotExist() public {
+        AgentFloat.Float memory f = float_.floatOf(fid);
+        assertEq(f.owner, owner);
+        assertEq(f.terms.agent, agent);
+        assertEq(Currency.unwrap(f.terms.cash), address(usdg));
+        assertEq(f.terms.spendCap, SPEND);
+        assertEq(f.start, NOW);
+        assertFalse(f.closed);
+        uint256 none = fid + 1000;
+        assertEq(float_.floatOf(none).owner, address(0));
+        (uint256 spendLeft, uint256 tradeLeft, uint256 periodEnds) = float_.left(none);
+        assertEq(spendLeft + tradeLeft + periodEnds, 0);
+        (uint256 payLeft, uint256 windowEnds) = float_.burstLeft(none);
+        assertEq(payLeft + windowEnds, 0);
+        (uint256 cashNow, uint256 raise, uint256 spare) = float_.plan(none);
+        assertEq(cashNow + raise + spare, 0);
+    }
+
     // ---- helpers ----
 
     /// Swap `amountIn` of `tokenIn` into a hookless pool, moving its price.

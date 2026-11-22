@@ -124,6 +124,36 @@ contract StockLensTest is Fixture {
         assertEq(underlying, amount * 2);
     }
 
+    /// The same with the stock on the other side of its pool: a stock as currency1 is shown in underlying shares too.
+    function test_position_showsTheStockInUnderlyingShares_onEitherSideOfThePool() public {
+        // a second stock, placed so that it sits on the other side of the dollar from NVDA
+        address at = stockIs0 ? address(uint160(type(uint160).max - 99)) : address(uint160(0x10000));
+        deployCodeTo("StockMocks.sol:PausingStock", abi.encode("Other", "OTH"), at);
+        PausingStock other = PausingStock(at);
+        MockFeed fOther = new MockFeed();
+        fOther.set(90e8, NOW);
+        vm.prank(safe);
+        gate.addCoin(c(other), IChainlinkFeed(address(fOther)), 4 hours);
+        PoolKey memory k = stockIs0
+            ? PoolKey(c(usdg), c(other), FEE, SPACING, IHooks(address(hook)))
+            : PoolKey(c(other), c(usdg), FEE, SPACING, IHooks(address(hook)));
+        Store.Settings memory s = _settings();
+        s.source = address(gate);
+        _openPool(k, s, 1200);
+        other.mint(alice, 1e30);
+        vm.startPrank(alice);
+        other.approve(address(hook), type(uint256).max);
+        hook.join(k, 1e15, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        vm.stopPrank();
+        other.setMultipliers(2e18, 2e18);
+        StockLens.Position memory p = lens.position(k, alice);
+        (uint256 amount, uint256 underlying, uint256 dollarUnderlying) =
+            stockIs0 ? (p.amount1, p.underlying1, p.underlying0) : (p.amount0, p.underlying0, p.underlying1);
+        assertGt(amount, 0);
+        assertEq(underlying, amount * 2);
+        assertEq(dollarUnderlying, 0, "a dollar was counted as shares of a stock");
+    }
+
     function test_coin_showsAScheduledMultiplierChangeAndItsDate_untilItApplies() public {
         nvda.setMultipliers(1e18, 2e18);
         nvda.setEffectiveAt(NOW + 3 days);
