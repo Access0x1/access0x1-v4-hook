@@ -1,15 +1,17 @@
 {
   "chainId": 130,
   "chain": "unichain",
-  "rehearsedAtCommit": "538b1e545b777b16f789edb6cac104721e3eb367",
-  "rehearsedAtBlock": 64541276,
+  "rehearsedAtCommit": "5678cae0d66bab379ccbfd9e1433d1600db925f8",
+  "rehearsedAtBlock": 64562563,
   "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
   "nonceKit": 40,
-  "nonceKitEnd": 52,
+  "nonceKitEnd": 54,
   "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
   "source": "0xc0007E820D410654ad038e2428f181849b9E4aC1",
   "hook": "0x1528E03c1f1378571224ee1Cd1Ab1C09dDD8a8C8",
   "stats": "0x06dCAe57DA4E774748865D734097C69BF484B788",
-  "kitGas": 27788038,
-  "poolGas": 1218276
+  "pot": "0x994011fF20DF033FB35E67FEdFb17F647Bf66635",
+  "tipJar": "0x60a4D48A982a28B288522e899669024f33F03314",
+  "floor": "0x0000000000000000000000000000000000000000",
+  "kitGas": 34027330
 }
