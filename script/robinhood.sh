@@ -6,6 +6,7 @@
 #                                         local fork of the live chain (every address checked), the live node's gas for stage 1
 #   bash script/robinhood.sh check pools  sends nothing: stage 1 (or the live kit, once sent), a day passed, stage 2 with the real
 #                                         split file, and a swap each way through each new pool, all on a local fork
+#   (live kit and live pools run check / check pools themselves, and commit the new pin, when it is missing or stale)
 #   bash script/robinhood.sh live kit     SENDS stage 1 (the number its pin records): six linked libraries, the Safe, the hook at an address
 #                                         mined for 0x28C8, the door, the gate, the stats helper, then through the Safe the five
 #                                         coins (NVDA, TSLA, USDG, native ETH, WETH) with their Chainlink feeds and the four routes, then the pot (src/helpers/HumanRebate.sol,
@@ -73,9 +74,37 @@ load_pin() {
   [ -f "$PIN" ] || return 1
   EXPECT_SAFE="$(pin_get safe)"; EXPECT_HOOK="$(pin_get hook)"; EXPECT_DOOR="$(pin_get door)"; EXPECT_GATE="$(pin_get gate)"
   EXPECT_STATS="$(pin_get stats)"; EXPECT_POT="$(pin_get pot)"; EXPECT_TIPJAR="$(pin_get tipJar)"
-  NONCE_KIT="$(pin_get nonceKit)"; NONCE_KIT_END="$(pin_get nonceKitEnd)"; NONCE_POOLS="$NONCE_KIT_END"
+  NONCE_KIT="$(pin_get nonceKit)"; NONCE_KIT_END="$(pin_get nonceKitEnd)"; NONCE_POOLS="$(pin_get noncePools)"
+  [ -n "$NONCE_POOLS" ] || NONCE_POOLS="$NONCE_KIT_END"
   [ -z "$(pin_get nonceEndEmpty)" ] || NONCE_END_EMPTY="$(pin_get nonceEndEmpty)"
   [ -z "$(pin_get nonceEndSeeded)" ] || NONCE_END_SEEDED="$(pin_get nonceEndSeeded)"
+}
+# why the pin no longer describes what a live stage would send, or nothing when it still does: no pin (or no stage-2 pin), a change
+# in what gets deployed since that stage's rehearsal, or a deployer nonce that moved (every address follows from it)
+pin_stale() {  # kit | pools
+  local commit want n
+  [ -f "$PIN" ] || { echo "no $PIN yet"; return; }
+  if [ "$1" = kit ]; then commit="$(pin_get rehearsedAtCommit)"; want="$(pin_get nonceKit)"
+  else commit="$(pin_get poolsRehearsedAtCommit)"; want="$(pin_get noncePools)"; [ -n "$want" ] || want="$(pin_get nonceKitEnd)"; fi
+  [ -n "$commit" ] || { echo "stage 2 has no pin yet"; return; }
+  git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "the pin's commit ${commit:0:7} is not in this repository"; return; }
+  git diff --quiet "$commit" HEAD -- src script/RobinhoodChain.s.sol script/utils script/robinhood.sh foundry.toml foundry.lock lib remappings.txt \
+    || { echo "what gets deployed changed since the rehearsal at ${commit:0:7}"; return; }
+  n="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
+  [ "$n" = "$want" ] || echo "the deployer's nonce is $n, the rehearsal ran at $want"
+}
+# a stale pin is rehearsed again here, on a fork of the live head (it sends nothing), and committed; the live stage goes on only from a
+# fresh one, so every address it prints before SEND is the address it lands on
+fresh_pin() {  # kit | pools
+  local why
+  why="$(pin_stale "$1")"
+  [ -n "$why" ] || return 0
+  echo "note the pin is stale ($why): rehearsing stage $([ "$1" = kit ] && echo 1 || echo 2) again now, on a fork of Robinhood Chain (sends nothing)"
+  bash "$self" check "$1" || stop "the fresh rehearsal failed (above): nothing was sent"
+  git add -- "$PIN" && git commit -q -m "robinhood pin, rehearsed again by live $1: $why" -- "$PIN" || stop "could not commit the new $PIN"
+  load_pin
+  why="$(pin_stale "$1")"; [ -z "$why" ] || stop "still stale after the fresh rehearsal: $why"
+  echo "ok   the new pin is committed ($(git rev-parse --short HEAD)): on to the live stage"
 }
 need_pin() { load_pin || stop "no $PIN: run bash script/robinhood.sh check (and check pools), then commit it"; }
 load_pin || true
@@ -312,10 +341,11 @@ PY2
 
 # stage 2's nonces and gas into the pin (check pools): the empty opening is what the live stage sends by default
 pin_pools() {
-  python3 - "$PIN" "$1" "$2" "$3" "$(git rev-parse HEAD)" <<'PY2'
+  python3 - "$PIN" "$1" "$2" "$3" "$(git rev-parse HEAD)" "$NONCE_POOLS" <<'PY2'
 import json, sys
-path, mode, end, gas, commit = sys.argv[1:]
+path, mode, end, gas, commit, start = sys.argv[1:]
 p = json.load(open(path))
+p["noncePools"] = int(start)
 if mode == "empty":
     p.update({"nonceEndEmpty": int(end), "poolGas": int(gas), "poolsRehearsedAtCommit": commit})
 else:
@@ -506,6 +536,7 @@ case "${1:-}" in
     forge build >/dev/null
     case "${2:-kit}" in
       kit)
+        NONCE_KIT="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"   # the chain's own nonce, not an older pin's
         guard "$NONCE_KIT"
         bash script/analyze.sh > .forge/rh-analyze.out 2>&1 || { tail -40 .forge/rh-analyze.out; stop "the analysis gate is not clean"; }
         rm -f .forge/rh-analyze.out
@@ -531,7 +562,8 @@ case "${1:-}" in
         need_pin
         if [ -f "$STATE" ]; then
           same "$(state_get hook)" "$EXPECT_HOOK" || stop "$STATE does not name the rehearsed hook"
-          echo "ok   the live kit is on chain: the fork starts from it"
+          NONCE_POOLS="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"   # stage 2 starts from the chain's own nonce
+          echo "ok   the live kit is on chain: the fork starts from it, stage 2 from nonce $NONCE_POOLS"
         else
           echo "note stage 1 is not on chain yet: the fork runs it first"
           kit_on_fork
@@ -549,7 +581,7 @@ case "${1:-}" in
   live)
     case "${2:-}" in
       kit)
-        need_pin; clean "$PIN"; guard "$NONCE_KIT"; ceiling live
+        clean "$PIN"; fresh_pin kit; need_pin; guard "$NONCE_KIT"; ceiling live
         confirm "stage 1 (libraries, the Safe, the hook mined for 0x28C8, the door, the gate, the stats helper, the gate's coins and routes, the pot, the tip jar)"
         forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow \
           --verify --verifier sourcify --chain 4663 -vv
@@ -561,7 +593,7 @@ case "${1:-}" in
         echo "stage 1 sent. After a day, on a weekday while the stock feeds print: bash script/robinhood.sh check pools, then live pools"
         ;;
       pools)
-        need_pin; clean "$PIN"; guard "$NONCE_POOLS"
+        clean "$PIN"; fresh_pin pools; need_pin; guard "$NONCE_POOLS"
         envs="$(split_env live)" || exit 1; eval "$envs"   # a refusal must stop here, not pass as an empty eval
         seeds live
         holdings "$RPC"

@@ -20,7 +20,8 @@
 #                                               chain at its head and the deployer's nonce now, with the real split; then on that fork a
 #                                               stranger's swaps pay nothing back, COLLECT fills the pot, a listed human is paid what
 #                                               rebateOf says, the Safe's RETIRE gives it nothing, the exit stays open; the node's gas
-#   bash script/unichain-sepolia.sh live pot    SENDS 11 transactions at the nonce check pot rehearsed: the estate Safe, TestBadges (TEST:
+#   bash script/unichain-sepolia.sh live pot    first runs check pot itself when its record is missing or stale (the pot stage's files
+#                                               changed, or the nonce moved); then SENDS 11 transactions at the rehearsed nonce: the estate Safe, TestBadges (TEST:
 #                                               a hand-kept list, not World ID), HumanCheck, HumanRebate, the pool that replaces the
 #                                               record's (the pot at 1,000 of 10,000 on both lists), the Safe's setHuman and setTerms;
 #                                               verifies every new contract on Uniscan in the same run; then writes the record and the
@@ -446,6 +447,19 @@ pot_addresses() { python3 -c "import json;p=json.load(open('$STATE'))['pot'];pri
 
 rehearsed() { python3 -c "import json;print(json.load(open('$POT_REHEARSED'))['$1'])"; }
 
+# why check pot's record no longer describes what live pot would send, or nothing when it still does: no record, a change in what
+# the stage builds and runs (other commits, pages and docs, may land between), or a deployer nonce that moved (every address follows)
+pot_stale() {
+  local commit n
+  [ -f "$POT_REHEARSED" ] || { echo "no rehearsal on this machine yet"; return; }
+  commit="$(rehearsed commit)"
+  git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "the rehearsal's commit ${commit:0:7} is not in this repository"; return; }
+  git diff --quiet "$commit" HEAD -- src script/UnichainSepoliaPot.s.sol script/utils script/unichain-sepolia.sh foundry.toml foundry.lock lib \
+    || { echo "the pot stage's files changed since the rehearsal at ${commit:0:7}"; return; }
+  n="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
+  [ "$n" = "$(rehearsed nonce)" ] || echo "the deployer's nonce is $n, the rehearsal ran at $(rehearsed nonce)"
+}
+
 # the record and the pages' record from the chain's answers after live pot: the pool that replaced the record's, the pot, its check,
 # its badges, its terms, its weight on the lists (never the split's addresses: those are on chain only)
 write_pot() {  # [broadcast record] [record] [pages' record] [rpc]: check pot runs it on the fork's run into copies first
@@ -581,10 +595,15 @@ case "${1:-}" in
         ;;
       pot)
         clean_pot
-        [ -f "$POT_REHEARSED" ] || stop "run check pot first"
-        # what the stage builds and runs must be byte for byte what check pot rehearsed; other commits (pages, docs) may land between
-        git diff --quiet "$(rehearsed commit)" HEAD -- src script/UnichainSepoliaPot.s.sol script/utils script/unichain-sepolia.sh foundry.toml foundry.lock lib \
-          || stop "the pot stage's files changed since check pot ($(rehearsed commit | cut -c1-7)): run check pot again"
+        # what the stage sends must be byte for byte what check pot rehearsed, at this nonce: a stale rehearsal is run again here, on a
+        # fork (it sends nothing), and the live stage goes on only from a fresh one
+        why="$(pot_stale)"
+        if [ -n "$why" ]; then
+          echo "note the rehearsal is stale ($why): rehearsing the pot stage again now, on a fork (sends nothing)"
+          bash "$self" check pot || stop "the fresh rehearsal failed (above): nothing was sent"
+          why="$(pot_stale)"; [ -z "$why" ] || stop "still stale after the fresh rehearsal: $why"
+          echo "ok   rehearsed again at $(rehearsed commit | cut -c1-7), nonce $(rehearsed nonce): on to the live stage"
+        fi
         guard "$(rehearsed nonce)"; balances "$RPC"
         envs="$(split_env live)" || exit 1; eval "$envs"
         envs="$(pot_env)"; eval "$envs"
