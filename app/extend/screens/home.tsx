@@ -12,7 +12,8 @@ import { EXIT_HREF, NotDeployed, PageFrame } from "../components/frame";
 import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
-import { mandate, type MandateRecord } from "../deployment";
+import { NETWORK, mandate, type MandateRecord } from "../deployment";
+import { MAINNETS, PROOF, n } from "../proof";
 import { pipsToPercent } from "../fee";
 import type { Settings } from "../lens";
 import { priceAtTick } from "../math";
@@ -269,6 +270,55 @@ function HowAndLimits() {
   );
 }
 
+/** Where the hook runs today, where it goes next, and how it is checked: the numbers from extend/proof.ts (held equal to docs/PROOF.md by a
+ *  test), the networks from the deploy scripts, and no address on a main network until a live deploy was read back into the record. */
+export function WhereAndProof({ rec }: { rec: MandateRecord }) {
+  const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+  const mains = MAINNETS.slice(0, -1).join(", ") + " and " + MAINNETS[MAINNETS.length - 1];
+  return (
+    <div className="panel stack">
+      <h2>Where it runs, and how it is checked</h2>
+      <p>
+        <strong>Today:</strong> {rec.chainName}, a test network, with test coins only.{" "}
+        {rec.hook ? (
+          <>
+            The hook&apos;s source is published on the network&apos;s explorer:{" "}
+            <a href={`${NETWORK.explorer}/address/${rec.hook}#code`}>
+              <code>{short(rec.hook)}</code>
+            </a>
+            .
+          </>
+        ) : (
+          "No hook address is in this copy's record yet."
+        )}
+      </p>
+      <p>
+        <strong>Next:</strong> the same hook on {mains}. The deploy of the hook and its helpers has been rehearsed on a copy of each of these
+        networks taken at a recent block. Nothing is live on them yet: this page names an address there only once it is live and read back from
+        the chain.
+      </p>
+      <ul className="plain-list">
+        <li>
+          {n(PROOF.tests)} tests pass (<code>forge test</code>, hook commit <code>{PROOF.commit}</code>).
+        </li>
+        <li>
+          Tests run {n(PROOF.lines.hit)} of the {n(PROOF.lines.of)} lines of the hook&apos;s source; the one left is a refusal that cannot be
+          reached. Branches {n(PROOF.branches.hit)} of {n(PROOF.branches.of)}, functions {n(PROOF.functions.hit)} of {n(PROOF.functions.of)}.
+        </li>
+        <li>
+          Every guard was broken on purpose, one at a time, and a test failed each time ({n(PROOF.mutations)} breaks,{" "}
+          <code>script/sabotage.sh</code>).
+        </li>
+        {PROOF.forks.map((f) => (
+          <li key={f.what}>
+            On a copy of the real network: {f.what}, {f.passed} of {f.of} tests passed{f.block ? ` at block ${n(f.block)}` : ""} ({f.on}).
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index] = useState(0);
   const { view, status, problem, readAt } = usePool(rec, index);
@@ -290,6 +340,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
       {view && <HomeBody view={view} router={rec.swapRouter} />}
       <UniswapPanels settings={view && !view.sample ? view.settings.value : null} hook={rec.hook} />
       <HowAndLimits />
+      <WhereAndProof rec={rec} />
       <OfferCard offer={offerOf(view, rec.chainName)} />
       <AskPanel />
       <p className="muted">

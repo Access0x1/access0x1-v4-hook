@@ -1,0 +1,59 @@
+// THE FRONT PAGE'S PROOF IS THE REPOSITORY'S: every number extend/proof.ts gives the front page must be the one docs/PROOF.md prints next to its
+// command. On 2026-11-22 PROOF.md still said 528 tests while the hook had 664; a page that copied either by hand would have kept the stale one.
+// The networks named as next must be the ones the deploy scripts deploy to, and no address on them may appear before a live deploy.
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { MAINNETS, PROOF, n } from "../proof";
+import { WhereAndProof } from "../screens/home";
+import { DEPLOYED, NOT_DEPLOYED, draw } from "./helpers";
+
+const REPO = path.resolve(__dirname, "../../..");
+const proofMd = readFileSync(path.join(REPO, "docs/PROOF.md"), "utf8");
+
+describe("the proof on the front page", () => {
+  it("the test count is the one forge printed in docs/PROOF.md", () => {
+    const m = proofMd.match(/(\d+) tests passed, 0 failed, 0 skipped \((\d+) total tests\)/);
+    expect(m, "PROOF.md has no forge test line").not.toBeNull();
+    expect(Number(m![1])).toBe(PROOF.tests);
+    expect(Number(m![2])).toBe(PROOF.tests);
+  });
+
+  it("the coverage is the one docs/PROOF.md prints", () => {
+    const line = `lines ${n(PROOF.lines.hit)} of ${n(PROOF.lines.of)}, branches ${n(PROOF.branches.hit)} of ${n(PROOF.branches.of)}, functions ${n(PROOF.functions.hit)} of ${n(PROOF.functions.of)}`;
+    expect(proofMd).toContain(line);
+  });
+
+  it("the mutation count is the one docs/PROOF.md prints", () => {
+    expect(PROOF.mutations).toBeGreaterThan(0);
+    expect(proofMd).toContain(`sabotage: ${PROOF.mutations} red, 0 not caught or not applied`);
+  });
+
+  it("the README's proof paragraph states the same counts", () => {
+    const readme = readFileSync(path.join(REPO, "README.md"), "utf8");
+    expect(readme).toContain(`at commit \`${PROOF.commit}\`, \`forge test\` printed \`${PROOF.tests} tests passed, 0 failed, 0 skipped\``);
+    expect(readme).toContain(`lines ${n(PROOF.lines.hit)} of ${n(PROOF.lines.of)}`);
+    expect(readme).toContain(`${PROOF.mutations} sabotage mutations was red`);
+  });
+
+  it("each fork result is in docs/PROOF.md", () => {
+    for (const f of PROOF.forks) expect(proofMd).toContain(`${f.passed} of ${f.of}`);
+  });
+
+  it("the networks named as next are the ones the deploy scripts deploy to", () => {
+    const mainnet = readFileSync(path.join(REPO, "script/mainnet.sh"), "utf8");
+    for (const chain of MAINNETS.slice(0, -1)) expect(mainnet.toLowerCase()).toContain(`${chain.toLowerCase()})`);
+    expect(MAINNETS[MAINNETS.length - 1]).toBe("Robinhood Chain");
+  });
+
+  it("the panel says the numbers and links the hook's source only when the record has a hook", () => {
+    const live = draw(WhereAndProof, { rec: DEPLOYED });
+    expect(live).toContain(`${n(PROOF.tests)} tests pass`);
+    expect(live).toContain(`/address/${DEPLOYED.hook}#code`);
+    expect(live).toContain("Nothing is live on them yet");
+    const none = draw(WhereAndProof, { rec: NOT_DEPLOYED });
+    expect(none).not.toContain("/address/");
+    expect(none).toContain("No hook address");
+  });
+});

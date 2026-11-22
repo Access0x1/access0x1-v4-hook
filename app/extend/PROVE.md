@@ -22,6 +22,7 @@ byte for byte, and is covered by its tree hash (check A2).
 | R1 | The hook's low 14 address bits, `getHookPermissions()` and the design's 0x28C8 agree; the declared flags are parsed from `src/Mandate.sol`; each of the 14 bits flipped is caught | `extend/tests/record.test.ts` | `npx vitest run extend/tests/record.test.ts` |
 | T1 | `extend/theme.css` is custom properties only, no colour value, every `var()` defined by the template | `extend/tests/theme.test.ts` | `npx vitest run extend/tests/theme.test.ts` |
 | N1 | On a 360 px phone no screen runs off the page: every `<dl>` is the template's `facts` list and every `<table>` sits in a `table-scroll` box (measured 2026-11-19: /curators was 41 px over, /pool 3 px); the not-deployed notice is whole sentences with no chip inside; undoing any of the three turns the test red | `extend/tests/narrow-screen.test.ts` | `npx vitest run extend/tests/narrow-screen.test.ts`, then a 360 px browser check of the six live pages |
+| F1 | The front page's proof panel: its test count, coverage and mutation count are the ones `docs/PROOF.md` prints next to their commands, and the README says the same; each fork result is in PROOF.md; the networks named as next are the deploy scripts' own; the hook's source link appears only when the record has a hook (proven to fail on a planted count) | `extend/tests/proof.test.ts` | `npx vitest run extend/tests/proof.test.ts` |
 | ALL | Types, and every test of the template and of ours | | `npx tsc --noEmit` then `npx vitest run` |
 
 ## Not proven here, and what was proven by hand
