@@ -3295,5 +3295,971 @@
   "file": "src/helpers/AgentFloat.sol",
   "code": "gate.swap(coin, cash, coinPart, _floor(f.terms.slipBps, coin, cash, coinPart), address(this), deadline);",
   "reason": "what arrived is measured by the balance difference (the coin part after the exit, then the dollars after the sale), which counts what was really paid, and the dollars are checked against minCash"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-zero-check",
+  "file": "src/helpers/HumanCheck.sol",
+  "code": "constructor(address addressBook_, address badges_, bytes32 credType_) {",
+  "reason": "a zero source is allowed by design (Address Book only on World Chain, badge only elsewhere); both zero is refused (NoSource)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/HumanCheck.sol",
+  "code": "return ok && until > block.timestamp;",
+  "reason": "World's Address Book expiry: verified until a time; drift of seconds is immaterial"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "poolManager.unlock(abi.encode(false, floorPool, dollarPool, amountIn, msg.sender, to)), (uint256, uint256)",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "if (block.timestamp > deadline) revert Expired();",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "emit Sold(floorPool.toId(), dollarPool.toId(), msg.sender, to, amountIn, eth, amountOut);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "try poolManager.unlock(abi.encode(true, floorPool, dollarPool, amountIn, address(0), address(0))) {",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "if (reason.length != 68 || bytes4(reason) != Quoted.selector) {",
+  "reason": "the revert data's length is checked to be 68 first; bytes4 of bytes memory takes its first four bytes, the selector"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "IERC20(Currency.unwrap(floorToken)).safeTransferFrom(payer, address(poolManager), amountIn);",
+  "reason": "the payer is msg.sender of this contract's own verb, encoded by that verb into its own unlock; the PoolManager calls back only the contract that unlocked, and the callback refuses anyone else"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-balance",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "flEth.withdraw(flOut);",
+  "reason": "the balance before and after the unwrap IS the measurement (the ETH that arrived is what is sold); receive() takes ETH only from flETH inside the lock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/TipJar.sol",
+  "code": "if (head == _queue.length) return (false, 0);",
+  "reason": "a read returning (whether there is a day, the day): the constant is the answer's first part"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "boolean-cst",
+  "file": "src/helpers/TipJar.sol",
+  "code": "return (true, _queue[head]);",
+  "reason": "a read returning (whether there is a day, the day): the constant is the answer's first part"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "poolManager.settle{value: eth}();",
+  "reason": "native settle returns msg.value by definition (PoolManager._settle: paid = msg.value); the value sent is the exact amount owed, so there is nothing to compare"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/TipJar.sol",
+  "code": "if (isPrizeCoin[c]) revert BadCoins();",
+  "reason": "constructor validation of at most 8 prize coins: a duplicate or a coin with no code refuses the whole deploy, as it should"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/TipJar.sol",
+  "code": "if (!c.isAddressZero() && Currency.unwrap(c).code.length == 0) revert NoCode();",
+  "reason": "constructor validation of at most 8 prize coins: a duplicate or a coin with no code refuses the whole deploy, as it should"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.unlock(abi.encode(msg.sender, key, amount0, amount1));",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/TipJar.sol",
+  "code": "emit Donated(key.toId(), msg.sender, amount0, amount1);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.unlock(abi.encode(msg.sender, key, amount0, amount1));",
+  "reason": "the donate callback returns empty bytes; the amounts are the caller's, checked before"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "amountOut = abi.decode(poolManager.unlock(abi.encode(SWAP, abi.encode(key, zeroForOne, amountIn, msg.sender))), (uint256));",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "if (block.timestamp > deadline) revert Expired();",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "emit Swapped(id, msg.sender, zeroForOne, amountIn, amountOut);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "emit Rebated(id, caller, coin, amount);",
+  "reason": "the rebate is paid last, to the swap's own caller (msg.sender), under the lock; the books were written first and go back on a refusal, and the event reports which"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "emit RebateRefused(id, caller, coin, amount);",
+  "reason": "the rebate is paid last, to the swap's own caller (msg.sender), under the lock; the books were written first and go back on a refusal, and the event reports which"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "uint256 used = u.day == _today() ? (zeroForOne ? u.used0 : u.used1) : 0;",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "return ok && word == 1;",
+  "reason": "the staticcall's answer is copied only when it is exactly one word; `ok` and `word` start false and zero on purpose"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "if (u.day != _today()) return (0, 0);",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "if (u.day != today) {",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.donate(key, amount0, amount1, \"\");",
+  "reason": "donate's delta is exactly the two amounts, settled right after from the caller; an unpaid delta reverts the unlock (CurrencyNotSettled)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "u.used0 += uint112(amount);",
+  "reason": "amount <= the caller's cap left today = cap - used, and cap is a uint112, so the cast and the sum stay inside uint112 (rebateOf holds it)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "p.amount0 -= uint128(amount);",
+  "reason": "amount <= what the pot holds for that coin (a uint128), so taking it and putting it back stay inside uint128 (rebateOf holds it)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "u.used1 += uint112(amount);",
+  "reason": "amount <= the caller's cap left today = cap - used, and cap is a uint112, so the cast and the sum stay inside uint112 (rebateOf holds it)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/TipJar.sol",
+  "code": "IERC20(Currency.unwrap(c)).safeTransferFrom(payer, address(poolManager), amount);",
+  "reason": "the payer is msg.sender of this contract's own verb, encoded by that verb into its own unlock; the PoolManager calls back only the contract that unlocked, and the callback refuses anyone else"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "p.amount1 -= uint128(amount);",
+  "reason": "amount <= what the pot holds for that coin (a uint128), so taking it and putting it back stay inside uint128 (rebateOf holds it)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.settle{value: amount}();",
+  "reason": "native settle returns msg.value by definition (PoolManager._settle: paid = msg.value); the value sent is the exact amount owed, so there is nothing to compare"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "if (zeroForOne) p.amount0 += uint128(amount);",
+  "reason": "amount <= what the pot holds for that coin (a uint128), so taking it and putting it back stay inside uint128 (rebateOf holds it)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "else p.amount1 += uint128(amount);",
+  "reason": "amount <= what the pot holds for that coin (a uint128), so taking it and putting it back stay inside uint128 (rebateOf holds it)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-eth",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "(ok,) = to.call{value: amount}(\"\");",
+  "reason": "`to` is the swap's own caller (msg.sender), paid its rebate; a refusal puts the books back (RebateRefused)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.settle();",
+  "reason": "a token that arrives short leaves the donate delta unpaid, and the PoolManager reverts the whole unlock (CurrencyNotSettled): it fails closed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "return uint32(block.timestamp / 1 days);",
+  "reason": "a UTC day number fits uint32 for about 11.7 million years"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/TipJar.sol",
+  "code": "emit Entered(day, msg.sender, n);",
+  "reason": "enter's only call is a staticcall to the human check (it cannot write); the event reports the entry just written"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.claimShare(key);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/TipJar.sol",
+  "code": "requestId = coordinator.requestRandomWords(",
+  "reason": "the request id exists only after the coordinator's call; the coordinator is immutable, close is under the lock, and an early answer finds no day for its id and is ignored"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "emit Collected(key.toId(), amount0, amount1);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.claimShare(key);",
+  "reason": "the amount is measured by the balance difference around the call (what arrived counts), not taken from the return value"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/TipJar.sol",
+  "code": "if (!any) {",
+  "reason": "`any` starts false on purpose and turns true when a coin has tips"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/TipJar.sol",
+  "code": "emit Asked(day, requestId, d.entries);",
+  "reason": "the request id exists only after the coordinator's call; the coordinator is immutable, close is under the lock, and an early answer finds no day for its id and is ignored"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/TipJar.sol",
+  "code": "d.askedAt = uint40(block.timestamp);",
+  "reason": "a timestamp fits uint40 until the year 36,812"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/TipJar.sol",
+  "code": "if (block.timestamp < uint256(d.askedAt) + ANSWER_WAIT) revert TooSoon();",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.exit(key, shares, min0, min1, address(this), deadline);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-eth",
+  "file": "src/helpers/TipJar.sol",
+  "code": "(bool ok,) = to.call{value: amount}(\"\");",
+  "reason": "only the day's winner may claim, to the address the winner names; the prize is that day's, marked claimed first"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "emit CashedOut(key.toId(), shares, amount0, amount1);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-eth",
+  "file": "src/helpers/TipJar.sol",
+  "code": "(bool ok,) = to.call{value: amount}(\"\");",
+  "reason": "claim marks the coin claimed before paying and is under the lock; `to` is the winner's own choice"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.exit(key, shares, min0, min1, address(this), deadline);",
+  "reason": "the amount is measured by the balance difference around the call (what arrived counts), not taken from the return value"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/TipJar.sol",
+  "code": "emit Claimed(day, coin, to, amount);",
+  "reason": "claim marks the coin claimed before paying and is under the lock; only the winner may claim, and the event reports the payment"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/TipJar.sol",
+  "code": "return ok && word == 1;",
+  "reason": "the staticcall's answer is copied only when it is exactly one word; `ok` and `word` start false and zero on purpose"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.unlock(abi.encode(DONATE, abi.encode(key, amount0, amount1)));",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "emit Retired(id, amount0, amount1);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.unlock(abi.encode(DONATE, abi.encode(key, amount0, amount1)));",
+  "reason": "the DONATE callback returns empty bytes; the amounts are the pot's own, written before"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.donate(key, amount0, amount1, \"\");",
+  "reason": "donate's delta is exactly the two amounts, settled right after from the pot (a short token arrival reverts ShortArrival)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "uint256 paid = uint256(uint128(-(zeroForOne ? delta.amount0() : delta.amount1())));",
+  "reason": "v4 sign rule: an exact-input swap's input delta is negative, so its negation is positive; any other sign gives paid != amountIn and reverts PartFilled (key.hooks is checked to be Mandate)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "uint256 out = uint256(uint128(zeroForOne ? delta.amount1() : delta.amount0()));",
+  "reason": "v4 sign rule: an exact-input swap's output delta is >= 0; a negative one would wrap to a take the PoolManager refuses, so it fails closed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "else token.safeTransferFrom(from, address(poolManager), amount);",
+  "reason": "the payer is msg.sender of this contract's own verb, encoded by that verb into its own unlock; the PoolManager calls back only the contract that unlocked, and the callback refuses anyone else"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.settle{value: amount}();",
+  "reason": "native settle returns msg.value by definition (PoolManager._settle: paid = msg.value); the value sent is the exact amount owed, so there is nothing to compare"
+ },
+ {
+  "tool": "slither",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/TipJar.sol",
+  "code": "IERC20(Currency.unwrap(c)).safeTransferFrom(payer, address(poolManager), amount);",
+  "reason": "the payer is msg.sender of this contract's own verb, encoded by that verb into its own unlock; the PoolManager calls back only the contract that unlocked, and the callback refuses anyone else"
+ },
+ {
+  "tool": "slither",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "IERC20(Currency.unwrap(floorToken)).safeTransferFrom(payer, address(poolManager), amountIn);",
+  "reason": "the payer is msg.sender of this contract's own verb, encoded by that verb into its own unlock; the PoolManager calls back only the contract that unlocked, and the callback refuses anyone else"
+ },
+ {
+  "tool": "slither",
+  "rule": "arbitrary-send-eth",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "(ok,) = to.call{value: amount}(\"\");",
+  "reason": "`to` is the swap's own caller (msg.sender), paid its rebate; a refusal puts the books back (RebateRefused)"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/TipJar.sol",
+  "code": "if (head == _queue.length) return (false, 0);",
+  "reason": "compares a queue index with the queue's length (nothing left to close), not a balance"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "if (eth == 0) revert Nothing();",
+  "reason": "a deliberate refusal of a zero unwrap (Nothing), not a balance equality anyone can steer"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "uint256 used = u.day == _today() ? (zeroForOne ? u.used0 : u.used1) : 0;",
+  "reason": "compares day numbers, not balances: a caller's daily count belongs to today or is zero"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/TipJar.sol",
+  "code": "requestId = coordinator.requestRandomWords(",
+  "reason": "the request id exists only after the coordinator's call; the coordinator is immutable, close is under the lock, and an early answer finds no day for its id and is ignored"
+ },
+ {
+  "tool": "slither",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/TipJar.sol",
+  "code": "bool any;",
+  "reason": "`any` starts false on purpose and turns true when a coin has tips"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.settle{value: amount}();",
+  "reason": "native settle returns msg.value by definition (PoolManager._settle: paid = msg.value); the value sent is the exact amount owed, so there is nothing to compare"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.exit(key, shares, min0, min1, address(this), deadline);",
+  "reason": "the amount is measured by the balance difference around the call (what arrived counts), not taken from the return value"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "if ((atZero ? floorPool.currency1 : floorPool.currency0).isAddressZero()) revert NotFloorPool();",
+  "reason": "the return is used: it is the condition of the if (a slither false positive on a library call in a condition)"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.settle();",
+  "reason": "a token that arrives short leaves the donate delta unpaid, and the PoolManager reverts the whole unlock (CurrencyNotSettled): it fails closed"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.claimShare(key);",
+  "reason": "the amount is measured by the balance difference around the call (what arrived counts), not taken from the return value"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.donate(key, amount0, amount1, \"\");",
+  "reason": "donate's delta is exactly the two amounts, settled right after from the pot (a short token arrival reverts ShortArrival)"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.settle{value: amount}();",
+  "reason": "native settle returns msg.value by definition (PoolManager._settle: paid = msg.value); the value sent is the exact amount owed, so there is nothing to compare"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.donate(key, amount0, amount1, \"\");",
+  "reason": "donate's delta is exactly the two amounts, settled right after from the caller; an unpaid delta reverts the unlock (CurrencyNotSettled)"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.unlock(abi.encode(DONATE, abi.encode(key, amount0, amount1)));",
+  "reason": "the DONATE callback returns empty bytes; the amounts are the pot's own, written before"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "poolManager.settle{value: eth}();",
+  "reason": "native settle returns msg.value by definition (PoolManager._settle: paid = msg.value); the value sent is the exact amount owed, so there is nothing to compare"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.unlock(abi.encode(msg.sender, key, amount0, amount1));",
+  "reason": "the donate callback returns empty bytes; the amounts are the caller's, checked before"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "try poolManager.unlock(abi.encode(true, floorPool, dollarPool, amountIn, address(0), address(0))) {",
+  "reason": "quote's unlock always reverts with the answer (Quoted); a normal return is refused (NoQuote), so there is no return value to use"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-benign",
+  "file": "src/helpers/TipJar.sol",
+  "code": "requestId = coordinator.requestRandomWords(",
+  "reason": "the request id exists only after the coordinator's call; the coordinator is immutable, close is under the lock, and an early answer finds no day for its id and is ignored"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-benign",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.claimShare(key);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-benign",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.exit(key, shares, min0, min1, address(this), deadline);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/TipJar.sol",
+  "code": "(bool ok,) = to.call{value: amount}(\"\");",
+  "reason": "claim marks the coin claimed before paying and is under the lock; only the winner may claim, and the event reports the payment"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "if (_tryPay(coin, caller, amount)) {",
+  "reason": "the rebate is paid last, to the swap's own caller (msg.sender), under the lock; the books were written first and go back on a refusal, and the event reports which"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "amountOut = abi.decode(poolManager.unlock(abi.encode(SWAP, abi.encode(key, zeroForOne, amountIn, msg.sender))), (uint256));",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.claimShare(key);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.unlock(abi.encode(msg.sender, key, amount0, amount1));",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/TipJar.sol",
+  "code": "requestId = coordinator.requestRandomWords(",
+  "reason": "the request id exists only after the coordinator's call; the coordinator is immutable, close is under the lock, and an early answer finds no day for its id and is ignored"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "(amountOut, eth) = abi.decode(",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.exit(key, shares, min0, min1, address(this), deadline);",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.unlock(abi.encode(DONATE, abi.encode(key, amount0, amount1)));",
+  "reason": "guarded by the contract's transient lock (`once`): the call is the Uniswap v4 PoolManager (immutable, read from the hook at deploy) inside this contract's own unlock, or the kit's Mandate hook; no verb can be re-entered, and the event or write after it reports what the call did"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "if (u.day != today) {",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/TipJar.sol",
+  "code": "if (block.timestamp < uint256(d.askedAt) + ANSWER_WAIT) revert TooSoon();",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/TipJar.sol",
+  "code": "if (day >= today()) revert DayNotOver();",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "if (u.day != _today()) return (0, 0);",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/HumanCheck.sol",
+  "code": "return _inAddressBook(account) || _holdsBadge(account);",
+  "reason": "World's Address Book expiry compared with block time; drift of seconds is immaterial"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "if (block.timestamp > deadline) revert Expired();",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/TipJar.sol",
+  "code": "if (head == _queue.length) return (false, 0);",
+  "reason": "compares a queue index with the queue's length; slither marks it because the queue holds day numbers"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "if (block.timestamp > deadline) revert Expired();",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "uint256 used = u.day == _today() ? (zeroForOne ? u.used0 : u.used1) : 0;",
+  "reason": "a UTC day number or a deadline: a validator's few seconds of drift move nothing material"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/HumanCheck.sol",
+  "code": "return ok && until > block.timestamp;",
+  "reason": "World's Address Book expiry compared with block time; drift of seconds is immaterial"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "a gas-capped staticcall to the named human check whose return is copied only when it is exactly 32 bytes; no Solidity form caps the copy"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/helpers/HumanCheck.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "a gas-capped staticcall whose return is copied only when it is exactly 32 bytes (no return bomb); no Solidity form caps the copy"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "bubbles a revert's own bytes up, and reads the two words of the Quoted error whose length was checked; no Solidity form for either"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/helpers/TipJar.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "a gas-capped staticcall to the named human check whose return is copied only when it is exactly 32 bytes; no Solidity form caps the copy"
+ },
+ {
+  "tool": "slither",
+  "rule": "low-level-calls",
+  "file": "src/helpers/TipJar.sol",
+  "code": "(bool ok,) = to.call{value: amount}(\"\");",
+  "reason": "native ETH is sent by call (never transfer), and a refusal reverts (PayFailed) so the winner can claim again to another address"
+ },
+ {
+  "tool": "slither",
+  "rule": "low-level-calls",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "(ok,) = to.call{value: amount}(\"\");",
+  "reason": "native ETH is sent by call (never transfer), and a refusal is handled: the swap stands, the books go back, RebateRefused"
+ },
+ {
+  "tool": "slither",
+  "rule": "missing-inheritance",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "contract HumanRebate is IUnlockCallback {",
+  "reason": "a consumer of the human check, not a source: its isHuman forwards to the check the Safe named (capped staticcall); it is never named as an IHuman and does not claim the interface"
+ },
+ {
+  "tool": "slither",
+  "rule": "missing-inheritance",
+  "file": "src/helpers/TipJar.sol",
+  "code": "contract TipJar is IUnlockCallback {",
+  "reason": "a consumer of the human check, not a source: its isHuman forwards to the check the Safe named (capped staticcall); it is never named as an IHuman and does not claim the interface"
+ },
+ {
+  "tool": "slither",
+  "rule": "unindexed-event-address",
+  "file": "src/helpers/TipJar.sol",
+  "code": "event HumanSet(address human);",
+  "reason": "emitted once in the contract's life (setHuman refuses a second call); filtering is by the contract's own address"
+ },
+ {
+  "tool": "slither",
+  "rule": "unindexed-event-address",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "event HumanSet(address human);",
+  "reason": "emitted once in the contract's life (setHuman refuses a second call); filtering is by the contract's own address"
+ },
+ {
+  "tool": "slither",
+  "rule": "cache-array-length",
+  "file": "src/helpers/TipJar.sol",
+  "code": "for (uint256 i; i < _coins.length; ++i) {",
+  "reason": "at most MAX_COINS = 8 prize coins, fixed at deploy"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "contract-locks-ether",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "contract FloorToDollars is IUnlockCallback {",
+  "reason": "receive() takes ETH only from flETH, only inside the lock, and that ETH is settled to the PoolManager in the same callback; it holds nothing between calls"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/FloorToDollars.sol",
+  "code": "poolManager = hook_.poolManager();",
+  "reason": "constructor: reads poolManager() from the kit's own Mandate hook (code checked first); nothing can re-enter a constructor"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager = hook_.poolManager();",
+  "reason": "constructor: reads poolManager() from the kit's own Mandate hook (code checked first); nothing can re-enter a constructor"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager = hook_.poolManager();",
+  "reason": "constructor: reads poolManager() from the kit's own Mandate hook (code checked first); nothing can re-enter a constructor"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/TipJar.sol",
+  "code": "uint256 before = token.balanceOf(address(this));",
+  "reason": "TIP counts what arrived (balance before and after); the coin is one the constructor listed, and tip is under the lock"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/TipJar.sol",
+  "code": "got = token.balanceOf(address(this)) - before;",
+  "reason": "TIP counts what arrived (balance before and after); the coin is one the constructor listed, and tip is under the lock"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/TipJar.sol",
+  "code": "requestId = coordinator.requestRandomWords(",
+  "reason": "the request id exists only after the coordinator's call; the coordinator is immutable, close is under the lock, and an early answer finds no day for its id and is ignored"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "costly-loop",
+  "file": "src/helpers/TipJar.sol",
+  "code": "for (uint256 i; i < _coins.length; ++i) {",
+  "reason": "at most MAX_COINS = 8 prize coins, fixed at deploy"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/HumanCheck.sol",
+  "code": "uint256 public constant SOURCE_GAS = 40_000;",
+  "reason": "a named gas cap written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "uint256 public constant HUMAN_GAS = 100_000;",
+  "reason": "a named constant (gas cap, basis points, pips) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "uint256 private constant BPS = 10_000;",
+  "reason": "a named constant (gas cap, basis points, pips) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "uint256 private constant PIPS = 1_000_000;",
+  "reason": "a named constant (gas cap, basis points, pips) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/TipJar.sol",
+  "code": "uint256 public constant HUMAN_GAS = 100_000;",
+  "reason": "a named gas cap written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/TipJar.sol",
+  "code": "uint32 public constant CALLBACK_GAS = 100_000;",
+  "reason": "a named gas cap written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "state-variable-could-be-immutable",
+  "file": "src/helpers/TipJar.sol",
+  "code": "Currency[] private _coins;",
+  "reason": "an array cannot be immutable in Solidity; it is written only in the constructor and never after"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "storage-array-length-not-cached",
+  "file": "src/helpers/TipJar.sol",
+  "code": "for (uint256 i; i < _coins.length; ++i) {",
+  "reason": "at most MAX_COINS = 8 prize coins, fixed at deploy"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.claimShare(key);",
+  "reason": "the amount is measured by the balance difference around the call (what arrived counts), not taken from the return value"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "hook.exit(key, shares, min0, min1, address(this), deadline);",
+  "reason": "the amount is measured by the balance difference around the call (what arrived counts), not taken from the return value"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.unlock(abi.encode(DONATE, abi.encode(key, amount0, amount1)));",
+  "reason": "the DONATE callback returns empty bytes; the amounts are the pot's own, written before"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/HumanRebate.sol",
+  "code": "poolManager.donate(key, amount0, amount1, \"\");",
+  "reason": "donate's delta is exactly the two amounts, settled right after from the pot (a short token arrival reverts ShortArrival)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.unlock(abi.encode(msg.sender, key, amount0, amount1));",
+  "reason": "the donate callback returns empty bytes; the amounts are the caller's, checked before"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.donate(key, amount0, amount1, \"\");",
+  "reason": "donate's delta is exactly the two amounts, settled right after from the caller; an unpaid delta reverts the unlock (CurrencyNotSettled)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/TipJar.sol",
+  "code": "poolManager.settle();",
+  "reason": "a token that arrives short leaves the donate delta unpaid, and the PoolManager reverts the whole unlock (CurrencyNotSettled): it fails closed"
  }
 ]

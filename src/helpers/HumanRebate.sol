@@ -105,7 +105,6 @@ contract HumanRebate is IUnlockCallback {
     error ShortArrival();
     error Slippage();
     error NothingHeld();
-    error Refused();
 
     modifier onlySafe() {
         if (msg.sender != safe) revert NotSafe();
