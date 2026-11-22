@@ -489,7 +489,9 @@ case "${1:-}" in
       pot)
         clean_pot
         [ -f "$POT_REHEARSED" ] || stop "run check pot first"
-        [ "$(rehearsed commit)" = "$(git rev-parse HEAD)" ] || stop "check pot ran at another commit: run it again"
+        # what the stage builds and runs must be byte for byte what check pot rehearsed; other commits (pages, docs) may land between
+        git diff --quiet "$(rehearsed commit)" HEAD -- src script/UnichainSepoliaPot.s.sol script/utils script/unichain-sepolia.sh foundry.toml foundry.lock lib \
+          || stop "the pot stage's files changed since check pot ($(rehearsed commit | cut -c1-7)): run check pot again"
         guard "$(rehearsed nonce)"; balances "$RPC"
         envs="$(split_env live)" || exit 1; eval "$envs"
         envs="$(pot_env)"; eval "$envs"
