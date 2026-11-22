@@ -1,0 +1,17 @@
+{
+  "chainId": 8453,
+  "chain": "base",
+  "rehearsedAtCommit": "8e13bde8b4aac249945b31ed6b87129c5976fcd6",
+  "rehearsedAtBlock": 60602092,
+  "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
+  "nonceKit": 120,
+  "nonceKitEnd": 135,
+  "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+  "source": "0xBa15884612f3591BC156340f2b76D243F80C06b7",
+  "hook": "0x4A7dF91F7CA3ED34Af2c68E91b0b17953cf468C8",
+  "stats": "0x11712c32572f5d411dC74112dc87A3335D1B2286",
+  "pot": "0xbA671d1009d8A1eC346f46F2213c8B82Ad103E8c",
+  "tipJar": "0x68299ea50c0B476cc9945bA5c75CAbb5c0D6AEa2",
+  "floor": "0xeD73f6E31a03b53516eea9c11B88A2635AF1ae4b",
+  "kitGas": 35700476
+}
