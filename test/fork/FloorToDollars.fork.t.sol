@@ -49,10 +49,12 @@ contract FloorToDollarsForkTest is Test {
     address constant BOOSTERS = 0x475860c8ea74dec7eeF49cea32565e71ad90d0aB;
     bytes32 constant BOOSTERS_POOL = 0xe8df48aa83c51f5c28fb97ad0ecd500ca091102195152d3e100e334623de7bfe;
 
-    address curator = makeAddr("curator");
-    address alice = makeAddr("alice");
-    address seller = makeAddr("seller");
-    address carol = makeAddr("carol");
+    // labels of their own: makeAddr("alice") is an EIP-7702 delegated account on Ethereum and Base that forwards the ETH it
+    // receives, so a fork test checks every actor holds no code (_noCode) before it uses one
+    address curator = makeAddr("mandate-f2d-curator");
+    address alice = makeAddr("mandate-f2d-provider");
+    address seller = makeAddr("mandate-f2d-seller");
+    address carol = makeAddr("mandate-f2d-recipient");
 
     struct Run {
         MainnetKit kit;
@@ -88,6 +90,10 @@ contract FloorToDollarsForkTest is Test {
         vm.createSelectFork(rpc);
         require(block.chainid == chainId, "not the chain asked for");
         console.log("forked at block", block.number);
+        _noCode(curator);
+        _noCode(alice);
+        _noCode(seller);
+        _noCode(carol);
         Run memory r = _setUp(flEth, collection, poolId);
 
         // the quote, then the sale, in the same state
@@ -162,6 +168,10 @@ contract FloorToDollarsForkTest is Test {
         _give(r.n.manager, address(r.floor), seller, 1e18);
         vm.prank(seller);
         r.floor.approve(address(r.f2d), type(uint256).max);
+    }
+
+    function _noCode(address who) internal view {
+        require(who.code.length == 0, "a test actor holds code on this chain");
     }
 
     function _give(IPoolManager manager, address token, address to, uint256 amount) internal {
