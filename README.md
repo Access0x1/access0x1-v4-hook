@@ -69,7 +69,7 @@ On 2026-11-21 `forge test` printed `528 tests passed, 0 failed, 0 skipped` acros
 - **A re-centre costs the swap that triggers it.** It used 460,817 gas, against 218,960 for a first swap of a block that leaves the range alone (`snapshots/mandate.json`). It happens at most once per block, and only when the range has left its bounds.
 - **New money needs a fresh price and the pool near it.** JOIN, SETTLE UP, range moves and waiting-swap fills stop while a feed is stale. A test network has nobody trading the pool's price back to Chainlink's, so a join there pauses when the two are more than `offsetMax` ticks apart; the live site's join puts the price back in the same confirmation.
 - **Two contracts are close to the size limit.** `Money` is 368 bytes under 24,576 and the hook is 617 bytes under it.
-- **Arrakis is not tested.** No module address could be verified, so nothing here claims compatibility.
+- **Arrakis is proven on forks, not live.** `test/fork/Arrakis.fork.t.sol` passed 2 of 2 on 2026-11-21 (Ethereum block 26,466,916, Base block 60,575,660; `e82dc68`): a private vault made by Arrakis's own factory, on its `UniV4StandardModuleV2Private` module, places a position in a Mandate pool beside the hook's range; one swap pays both at the same rate per unit of liquidity; the hook's books and shares do not move through the vault's deposit, placement or removal; the module ends empty; and the hook's provider still exits in full. No Arrakis vault sits on a live Mandate pool, because Mandate is not on a main network yet.
 
 ## Integrations
 

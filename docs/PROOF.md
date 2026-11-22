@@ -146,7 +146,7 @@ An ordinary swap is inside the guide's combined target (78,233 and 63,025 agains
 
 ## Not checked here
 
-- **Arrakis.** Whether Arrakis's v4 module accepts a pool on a hook with the mask `0x28C8` (it has a return-delta bit) is not tested: no module address could be verified from here, and none is guessed. Nothing in this repository claims compatibility.
+- **Arrakis, live.** Arrakis's v4 module does accept a Mandate pool (mask `0x28C8`, return-delta bit and all): `test/fork/Arrakis.fork.t.sol` passed 2 of 2 on 2026-11-21 against the live Arrakis factory, manager and `UniV4StandardModuleV2Private` on an Ethereum fork (block 26,466,916) and a Base fork (block 60,575,660), commit `e82dc68`. Run it with `ETHEREUM_RPC` and `BASE_RPC` set; without them its tests return at once. What is not checked is a vault on a live Mandate pool: there is none, because Mandate is on no main network.
 - **The Mermaid diagrams** in [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md) were not rendered on the build machine.
 - **A clean clone** was last installed with `install-deps.sh` and tested when the suite had 192 tests, not since.
 - **The CCIP mirror and the CRE relay** were tested against Chainlink's mocks and a stand-in forwarder, never a real router or forwarder.
