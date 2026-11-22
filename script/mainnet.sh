@@ -388,6 +388,23 @@ PY2
   echo "ok   stage 2 on the fork: the pool open with every switch on and seeded, a swap each way through it, and the pot collected exactly its credited share (gate G-R3)"
 }
 
+# plan 13 M4: the pages' own reads on this fork, held to the contracts' answers at the same block
+# (app/extend/tests/partr.fork.test.ts). The facts file names only what the kit put on the fork: no split, no key; it goes with the fork.
+pages_on_fork() {
+  local facts=.forge/mn-pages.json out=.forge/mn-pages.out
+  python3 - "$facts" "$ID" "$CHAIN" "$MANAGER" "$@" "$C0" "$C1" <<'PY2'
+import json, sys
+path, cid, chain, manager, hook, pot, tipjar, floor, stats, source, safe, c0, c1 = sys.argv[1:]
+json.dump({"chainId": int(cid), "chainName": chain.capitalize() + " (a local fork)", "poolManager": manager, "hook": hook, "pot": pot,
+           "tipJar": tipjar, "floor": floor, "stats": stats, "source": source, "safe": safe, "coin0": c0, "coin1": c1}, open(path, "w"), indent=2)
+PY2
+  (cd app && MANDATE_RPC_URL="$local_rpc" MANDATE_FORK_FACTS="../$facts" npx vitest run extend/tests/partr.fork.test.ts --silent=false) > "$out" 2>&1 \
+    || { cat "$out"; rm -f "$facts"; stop "the pages' reads disagree with the contracts on the fork: the test above says which"; }
+  grep -E "Tests |✓" "$out" | sed -E 's/0x[0-9a-fA-F]{40}/<addr>/g'
+  rm -f "$facts" "$out"
+  echo "ok   the pages' own reads, sentences and calls agree with the kit's contracts on the fork (plan 13 M4)"
+}
+
 read_back() {
   local rpc="$1" safe="$2" source="$3" hook="$4" stats="$5" pot="$6" tipjar="$7" floor="$8"
   [ "$(cast codesize "$hook" --rpc-url "$rpc")" -gt 0 ] || stop "no code at the hook"
@@ -472,18 +489,22 @@ case "${1:-}" in
         fork_up
         if [ -f "$STATE" ]; then
           hook="$(jget "$STATE" hook)"; pot="$(jget "$STATE" pot)"
+          tipjar="$(jget "$STATE" tipJar)"; floor="$(jget "$STATE" floor)"; stats="$(jget "$STATE" stats)"
+          source="$(jget "$STATE" source)"; safe="$(jget "$STATE" safe)"
           echo "ok   the live kit is on chain: the fork starts from it"
         else
           echo "note stage 1 is not on chain yet: the fork runs it first"
           kit_on_fork
-          hook="$fork_hook"; pot="$fork_pot"
+          hook="$fork_hook"; pot="$fork_pot"; tipjar="$fork_tipjar"; floor="$fork_floor"; stats="$fork_stats"
+          source="$fork_source"; safe="$fork_safe"
         fi
         export POT="$pot"
         fresh_feeds "$hook"
         fund_on_fork
         holdings "$local_rpc"
         pool_on_fork "$hook"
-        echo "check pool done: stage 2 and a swap each way through the pool pass on a fork of $CHAIN"
+        pages_on_fork "$hook" "$pot" "$tipjar" "$floor" "$stats" "$source" "$safe"
+        echo "check pool done: stage 2, a swap each way through the pool and the pages' own reads pass on a fork of $CHAIN"
         ;;
       *) stop "check | check pool";;
     esac
