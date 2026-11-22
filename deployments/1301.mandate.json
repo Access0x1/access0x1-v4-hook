@@ -55,17 +55,34 @@
     }
   ],
   "ethUsdc": {
-    "poolId": "0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150",
+    "poolId": "0x60ab8c4b22144ca2af2160062505c7fefd4ef5ca996c2d14a6e278401c3b432f",
     "registry": "0xbDfE238CDf0c5497Af008ba9CeC5dE8a1034f236",
     "stats": "0x3140fC44ab369853D633e39e10698Dc14AA5628F",
     "currency0": "0x0000000000000000000000000000000000000000",
     "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
     "fee": "0x800000",
-    "tickSpacing": 20,
+    "tickSpacing": 40,
     "transactions": [
-      "0x9460a9b32e919d79c1ee3b2eed1528f3988ee3d561b05a6bb4cc0e5ae1a51e13",
-      "0x7f5091cee94439129e0b7128ed20b5113156833326940665c1b67fedb4986aab",
-      "0x0771472858729284724276b35598d28e32fd71a7ed57c269a3e8946177c53e6b"
+      "0xd9eeec738f34d86e893c768c781287f3bbe1ef9e39de9c05e8c06d1d5daa6979",
+      "0x6345a4098a0aca2d3372636c8cdf2dfcce916f6ac0c6c4f5af053b232721b268",
+      "0xbfe1941cc754b4353f588225365d14b240a125e2427c8ae9a664ac14d4dd25e9",
+      "0x89cb12bcb1a00a5f11d93777bdc2f852cb00d7e7127757a879876f66051d9c53",
+      "0x657b10d88f82cad99293c0bff6b36d441eeaa001172f3ac6989b93c2a8c7f74d",
+      "0x6e05bf3f253b76f02ea28f609894231df5cfc3b76e5bc6f38341ca55057dd55e",
+      "0x3f1f529029f55c88b522c9ccfdeeab49e078596e25842b216a6ce196faa0c130"
     ]
+  },
+  "pot": {
+    "address": "0xd11c2bD99Fff11C5C040c056776e05fa39c4316E",
+    "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+    "humanCheck": null,
+    "badges": null,
+    "badgesAreTest": false,
+    "commit": "08177d9",
+    "rateBps": 1000,
+    "cap0": "2900597116131624",
+    "cap1": "5000691",
+    "lowestFeePips": 500,
+    "listWeightBps": 1000
   }
 }

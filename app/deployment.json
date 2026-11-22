@@ -16,14 +16,14 @@
     "mask": "0x28C8",
     "pools": [
       {
-        "id": "0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150",
+        "id": "0x60ab8c4b22144ca2af2160062505c7fefd4ef5ca996c2d14a6e278401c3b432f",
         "label": "ETH / USDC, changing fee",
         "note": "Native ETH and Circle's test USDC on Unichain Sepolia: anyone can get both for free (the links are beside each coin). Test coins, no value.",
         "key": {
           "currency0": "0x0000000000000000000000000000000000000000",
           "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
           "fee": 8388608,
-          "tickSpacing": 20
+          "tickSpacing": 40
         }
       }
     ],
@@ -42,6 +42,10 @@
         "0x0000000000000000000000000000000000000000",
         "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73"
       ]
-    }
+    },
+    "pot": "0xd11c2bD99Fff11C5C040c056776e05fa39c4316E",
+    "humanCheck": null,
+    "badges": null,
+    "badgesTest": false
   }
 }
