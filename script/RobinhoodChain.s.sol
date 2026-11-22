@@ -14,6 +14,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {IVRFCoordinatorV2Plus} from "@chainlink/contracts/src/v0.8/vrf/interfaces/IVRFCoordinatorV2Plus.sol";
 import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {Mandate} from "../src/Mandate.sol";
@@ -23,6 +24,7 @@ import {StockDoor} from "../src/helpers/StockDoor.sol";
 import {StockGate, IChainlinkFeed} from "../src/helpers/StockGate.sol";
 import {MandateStats} from "../src/helpers/MandateStats.sol";
 import {HumanRebate} from "../src/helpers/HumanRebate.sol";
+import {TipJar} from "../src/helpers/TipJar.sol";
 import {SafeOwner} from "./utils/SafeOwner.sol";
 import {PotLists} from "./utils/PotLists.sol";
 
@@ -38,8 +40,10 @@ interface IBeacon {
 ///   kit()    the linked libraries, the Safe, the hook at an address mined for 0x28C8 that names the gate before the gate
 ///            exists (the deployer's next nonces break the circle: the hook takes nonce n, the door n + 1, the gate n + 2),
 ///            the door, the gate, the stats helper (URC-3), then through the Safe: NVDA, TSLA and USDG with their Chainlink
-///            feeds, and the two pinned routes to USDG (the live hookless pools), and last the pot (HumanRebate, plan 08
-///            part R), which must exist before the pools open because a pool's lists are fixed then (17 transactions)
+///            feeds, and the two pinned routes to USDG (the live hookless pools), the pot (HumanRebate, plan 08 part R),
+///            which must exist before the pools open because a pool's lists are fixed then, and last the tip jar (TipJar,
+///            part R3: DONATE only, since Chainlink's VRF v2.5 does not list Robinhood Chain), so DONATE works from the pools'
+///            first block (18 transactions)
 ///   pools()  a day later, on a weekday while the stock feeds print: the NVDA/USDG and TSLA/USDG pools, every switch on,
 ///            the pot at 1,000 of 10,000 on both lists of each, each seeded with at most the amounts the owner sets; then
 ///            through the Safe the pot's terms for each pool
@@ -111,7 +115,15 @@ contract RobinhoodChain is SafeOwner {
 
     function kit()
         external
-        returns (Mandate hook, StockDoor door, StockGate gate, MandateStats stats, address safe, HumanRebate pot)
+        returns (
+            Mandate hook,
+            StockDoor door,
+            StockGate gate,
+            MandateStats stats,
+            address safe,
+            HumanRebate pot,
+            TipJar tipJar
+        )
     {
         _checkChain();
         vm.startBroadcast();
@@ -120,15 +132,34 @@ contract RobinhoodChain is SafeOwner {
         stats = new MandateStats(hook);
         _tables(safe, gate);
         pot = new HumanRebate(hook, safe);
+        // no VRF v2.5 on this chain (docs.chain.link/vrf/v2-5/supported-networks, read 2026-11-21): no coordinator, no lane, no
+        // prize coins, so the jar only donates
+        tipJar = new TipJar(hook, safe, IVRFCoordinatorV2Plus(address(0)), bytes32(0), 0, new Currency[](0));
         vm.stopBroadcast();
         _readKit(hook, door, gate, stats, safe);
         _checkPot(pot, hook, safe);
+        _checkJar(tipJar, hook, safe);
         console2.log("SAFE", safe);
         console2.log("HOOK", address(hook));
         console2.log("DOOR", address(door));
         console2.log("GATE", address(gate));
         console2.log("STATS", address(stats));
         console2.log("POT", address(pot));
+        console2.log("TIPJAR", address(tipJar));
+    }
+
+    /// Read back: the tip jar donates through this hook only, the Safe is its one setter, it has no draw (no coordinator, key
+    /// hash, confirmations or prize coins), and no human check or subscription is named yet.
+    function _checkJar(TipJar tipJar, Mandate hook, address safe) internal view {
+        require(address(tipJar).code.length != 0, "no code at the tip jar");
+        require(address(tipJar.hook()) == address(hook) && tipJar.safe() == safe, "the tip jar's hook and Safe");
+        require(address(tipJar.poolManager()) == address(MANAGER), "the tip jar's PoolManager");
+        require(
+            address(tipJar.coordinator()) == address(0) && tipJar.keyHash() == bytes32(0) && tipJar.confirmations() == 0
+                && tipJar.coins().length == 0,
+            "the tip jar has a draw on a chain with no VRF"
+        );
+        require(address(tipJar.human()) == address(0) && tipJar.subId() == 0, "the new tip jar names a human check or subscription");
     }
 
     /// Read back: the pot swaps through this hook only, the Safe is its one setter, and no human check is named yet (the Safe

@@ -40,8 +40,7 @@ contract FloorToDollarsForkTest is Test {
 
     // NFTX's address book, https://docs.nftx.io/contracts/addresses.md (read 2026-11-21), as in script/nftx-check.sh
     INFTXV4Hook constant NFTX_HOOK = INFTXV4Hook(0xaa49ADaDD33c5E953b645567AFb10CBbba63afC4);
-    address constant FLETH_ETHEREUM = 0x000000000bB1f9944965c64066D10038a84F9af2;
-    address constant FLETH_BASE = 0x000000000D564D5be76f7f0d28fE52605afC7Cf8;
+    // flETH is the kit's own (MainnetKit.flEth(), from the same address book), so this proves the helper stage 1 deploys
     // Ethereum: the CryptoPunks collection and its canonical flETH pool
     address constant PUNKS = 0xb47e3cd837dDF8e4c57F05d70Ab865de6e193BBB;
     bytes32 constant PUNKS_POOL = 0x0e660964910a5c4af75309dba8f547a5a4303ac416a3ea54c1a3388cc5f32c91;
@@ -70,19 +69,18 @@ contract FloorToDollarsForkTest is Test {
     function test_fork_ethereum_aPunksFloorToken_toUsdc_inOneTransaction_atTheQuote() public {
         string memory rpc = vm.envOr("ETHEREUM_RPC", string(""));
         if (bytes(rpc).length == 0) return; // offline
-        _sellOnFork(rpc, 1, FLETH_ETHEREUM, PUNKS, PUNKS_POOL, 1e16); // a hundredth of one floor token
+        _sellOnFork(rpc, 1, PUNKS, PUNKS_POOL, 1e16); // a hundredth of one floor token
     }
 
     function test_fork_base_aBoosterPacksFloorToken_toUsdc_inOneTransaction_atTheQuote() public {
         string memory rpc = vm.envOr("BASE_RPC", string(""));
         if (bytes(rpc).length == 0) return; // offline
-        _sellOnFork(rpc, 8453, FLETH_BASE, BOOSTERS, BOOSTERS_POOL, 1e17); // a tenth of one floor token
+        _sellOnFork(rpc, 8453, BOOSTERS, BOOSTERS_POOL, 1e17); // a tenth of one floor token
     }
 
     function _sellOnFork(
         string memory rpc,
         uint256 chainId,
-        address flEth,
         address collection,
         bytes32 poolId,
         uint256 amountIn
@@ -94,7 +92,8 @@ contract FloorToDollarsForkTest is Test {
         _noCode(alice);
         _noCode(seller);
         _noCode(carol);
-        Run memory r = _setUp(flEth, collection, poolId);
+        Run memory r = _setUp(collection, poolId);
+        address flEth = address(r.kit.flEth());
 
         // the quote, then the sale, in the same state
         vm.prank(seller);
@@ -130,9 +129,11 @@ contract FloorToDollarsForkTest is Test {
         console.log("gas of the sale", gas);
     }
 
-    function _setUp(address flEth, address collection, bytes32 poolId) internal returns (Run memory r) {
+    function _setUp(address collection, bytes32 poolId) internal returns (Run memory r) {
         r.kit = new MainnetKit();
         r.n = r.kit.net();
+        address flEth = address(r.kit.flEth());
+        require(flEth != address(0), "the kit has no flETH on this chain");
         require(r.n.coin0 == address(0), "the kit's pool is not a native ETH pool");
         require(NFTX_HOOK.poolManager() == address(r.n.manager), "NFTX is not on the kit's PoolManager");
         r.usdc = IERC20(r.n.coin1);

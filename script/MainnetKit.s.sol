@@ -14,6 +14,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {IVRFCoordinatorV2Plus} from "@chainlink/contracts/src/v0.8/vrf/interfaces/IVRFCoordinatorV2Plus.sol";
 import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {Mandate} from "../src/Mandate.sol";
@@ -22,6 +23,8 @@ import {ISources} from "../src/interfaces/IReferencePrice.sol";
 import {ChainlinkSource, IAggregator} from "../src/price/ChainlinkSource.sol";
 import {MandateStats} from "../src/helpers/MandateStats.sol";
 import {HumanRebate} from "../src/helpers/HumanRebate.sol";
+import {TipJar} from "../src/helpers/TipJar.sol";
+import {FloorToDollars, IFlEth} from "../src/helpers/FloorToDollars.sol";
 import {SafeOwner} from "./utils/SafeOwner.sol";
 import {PotLists} from "./utils/PotLists.sol";
 
@@ -31,8 +34,11 @@ import {PotLists} from "./utils/PotLists.sol";
 /// script/utils/SafeOwner.sol (one address on every chain) owns it from its first block. A coin the source lists counts only after
 /// WAIT (one day), so the deployment takes two stages:
 ///   kit()    the linked libraries, the Safe, the source, the hook at an address mined for 0x28C8 that names the source, the stats
-///            helper (URC-3), through the Safe the pool's two coins with their Chainlink feeds, and last the pot (HumanRebate,
-///            plan 08 part R), which must exist before the pool opens because a pool's lists are fixed then (13 transactions)
+///            helper (URC-3), through the Safe the pool's two coins with their Chainlink feeds, the pot (HumanRebate, plan 08
+///            part R), which must exist before the pool opens because a pool's lists are fixed then, and last the tip jar
+///            (TipJar, part R3 and R4: the daily draw on Ethereum and Base, DONATE only elsewhere) and, on Ethereum and Base, the
+///            floor helper (FloorToDollars, part R5), so DONATE works from the pool's first block (14 transactions, 15 on
+///            Ethereum and Base)
 ///   pool()   a day later: the chain's pool, every switch on, the pot at 1,000 of 10,000 on both lists, seeded with at most the
 ///            amounts the owner sets; then through the Safe the pot's terms for the pool
 ///   swaps()  ON A FORK ONLY (script/mainnet.sh check pool): a small swap each way through the new pool
@@ -127,6 +133,57 @@ contract MainnetKit is SafeOwner {
         revert("not Ethereum, Base, Unichain or Arc");
     }
 
+    /// The daily draw on this chain (plan 08 part R4, WHERE THE DRAW RUNS). Chainlink's VRF v2.5 "Supported networks" page
+    /// (docs.chain.link/vrf/v2-5/supported-networks, read 2026-11-21, checksummed with cast to-check-sum-address) lists Ethereum
+    /// and Base of the kit's chains; Unichain and Arc are not on it, so their tip jar has no coordinator and only donates.
+    /// test/fork/Draw.fork.t.sol reads these from the kit and proves them against the real coordinator: the key hash is a
+    /// proving key it holds at `laneGas`, its minimum confirmations are at most `confirmations`, its callback cap at least
+    /// TipJar's, and a real request and its stored commitment match VRF v2.5's own formulas.
+    struct Draw {
+        IVRFCoordinatorV2Plus coordinator; // zero: no draw on this chain
+        bytes32 lane; // the key hash: Ethereum's 200 gwei lane (the only one listed), Base's 2 gwei lane (the 30 gwei one is the other)
+        uint64 laneGas; // the lane's max gas price as the coordinator holds it (the fork test checks it; nothing sends it)
+        uint16 confirmations; // Ethereum's minimum is 3, Base's 0: 3 on both
+    }
+
+    function draw() public view returns (Draw memory) {
+        if (block.chainid == 1) {
+            return Draw(
+                IVRFCoordinatorV2Plus(0xD7f86b4b8Cae7D942340FF628F82735b7a20893a),
+                0x8077df514608a09f83e4e8d300645594e5d7234665448ba83f51a50f842bd3d9,
+                200 gwei,
+                3
+            );
+        }
+        if (block.chainid == 8453) {
+            return Draw(
+                IVRFCoordinatorV2Plus(0xd5D517aBE5cF79B7e95eC98dB0f0277788aFF634),
+                0x00b81b5a830cb0a4009fbd8904de511e28631e62ce5ad231373d3cdad373ccab,
+                2 gwei,
+                3
+            );
+        }
+        return Draw(IVRFCoordinatorV2Plus(address(0)), bytes32(0), 0, 0);
+    }
+
+    /// The draw's prize coins: the pool's two coins (native ETH and USDC) where the chain has a draw, none where it only donates.
+    function prizeCoins() public view returns (Currency[] memory coins) {
+        if (address(draw().coordinator) == address(0)) return coins;
+        Net memory n = net();
+        coins = new Currency[](2);
+        coins[0] = Currency.wrap(n.coin0);
+        coins[1] = Currency.wrap(n.coin1);
+    }
+
+    /// NFTX's flETH (docs.nftx.io/contracts/addresses.md, read 2026-11-21) on the chains where NFTX v4 runs on the kit's
+    /// PoolManager: Ethereum and Base. Zero elsewhere, and no floor helper there (plan 08 part R5). test/fork/
+    /// FloorToDollars.fork.t.sol reads it from the kit and sells a real floor token through it.
+    function flEth() public view returns (IFlEth) {
+        if (block.chainid == 1) return IFlEth(0x000000000bB1f9944965c64066D10038a84F9af2);
+        if (block.chainid == 8453) return IFlEth(0x000000000D564D5be76f7f0d28fE52605afC7Cf8);
+        return IFlEth(address(0));
+    }
+
     function key(address hook) public view returns (PoolKey memory) {
         Net memory n = net();
         return
@@ -167,24 +224,28 @@ contract MainnetKit is SafeOwner {
 
     // ================================================================ stage 1: the kit
 
-    /// When the wrapper sets EXPECT_SOURCE, EXPECT_HOOK, EXPECT_STATS and EXPECT_POT (the live stage), the run stops before anything
-    /// is sent unless each lands where the rehearsal put it: the deployer's nonce moved, or the tree is not the rehearsed one.
+    /// When the wrapper sets EXPECT_SOURCE, EXPECT_HOOK, EXPECT_STATS, EXPECT_POT, EXPECT_TIPJAR and EXPECT_FLOOR (the live
+    /// stage), the run stops before anything is sent unless each lands where the rehearsal put it: the deployer's nonce moved, or
+    /// the tree is not the rehearsed one. `floor` is zero on a chain with no flETH (Unichain, Arc).
     function kit()
         external
-        returns (address safe, ChainlinkSource source, Mandate hook, MandateStats stats, HumanRebate pot)
+        returns (
+            address safe,
+            ChainlinkSource source,
+            Mandate hook,
+            MandateStats stats,
+            HumanRebate pot,
+            TipJar tipJar,
+            FloorToDollars floor
+        )
     {
         Net memory n = net();
         _checkChain(n);
         vm.startBroadcast();
         safe = _safe();
         source = new ChainlinkSource(safe, WAIT, n.sequencer);
-        bytes memory args = abi.encode(n.manager, ISources(address(source)));
-        (address expected, bytes32 salt) = HookMiner.find(CREATE2_DEPLOYER, MASK, type(Mandate).creationCode, args);
-        // the CREATE2 deployer is called directly (salt, then init code), so the address does not depend on how forge routes a
-        // salted `new` (script/Deploy.s.sol)
-        (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Mandate).creationCode, args));
-        require(ok && expected.code.length != 0, "the hook's constructor refused the address");
-        hook = Mandate(expected);
+        bytes32 salt;
+        (hook, salt) = _mineHook(n, source);
         stats = new MandateStats(hook);
         _expect("EXPECT_SOURCE", address(source));
         _expect("EXPECT_HOOK", address(hook));
@@ -193,16 +254,80 @@ contract MainnetKit is SafeOwner {
         _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin1), n.feed1)));
         pot = new HumanRebate(hook, safe);
         _expect("EXPECT_POT", address(pot));
+        (tipJar, floor) = _jarAndFloor(hook, safe);
         vm.stopBroadcast();
         _readKit(n, safe, source, hook, stats);
         _checkPot(pot, hook, safe);
+        _checkParts(tipJar, floor, hook, safe);
+        require(address(tipJar.human()) == address(0) && tipJar.subId() == 0, "the new tip jar names a human check or subscription");
         console2.log("CHAIN", n.name);
         console2.log("SAFE", safe);
         console2.log("SOURCE", address(source));
         console2.log("HOOK", address(hook));
         console2.log("STATS", address(stats));
         console2.log("POT", address(pot));
+        console2.log("TIPJAR", address(tipJar));
+        console2.log("FLOOR", address(floor));
         console2.logBytes32(salt);
+    }
+
+    /// The hook at an address mined for 0x28C8. The CREATE2 deployer is called directly (salt, then init code), so the address
+    /// does not depend on how forge routes a salted `new` (script/Deploy.s.sol).
+    function _mineHook(Net memory n, ChainlinkSource source) internal returns (Mandate hook, bytes32 salt) {
+        bytes memory args = abi.encode(n.manager, ISources(address(source)));
+        address expected;
+        (expected, salt) = HookMiner.find(CREATE2_DEPLOYER, MASK, type(Mandate).creationCode, args);
+        (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Mandate).creationCode, args));
+        require(ok && expected.code.length != 0, "the hook's constructor refused the address");
+        hook = Mandate(expected);
+    }
+
+    /// Stage 1's last transactions: the tip jar with this chain's draw (or none), then the floor helper where NFTX's flETH is.
+    function _jarAndFloor(Mandate hook, address safe) internal returns (TipJar tipJar, FloorToDollars floor) {
+        Draw memory d = draw();
+        tipJar = new TipJar(hook, safe, d.coordinator, d.lane, d.confirmations, prizeCoins());
+        _expect("EXPECT_TIPJAR", address(tipJar));
+        IFlEth fl = flEth();
+        if (address(fl) != address(0)) {
+            floor = new FloorToDollars(hook, fl);
+            _expect("EXPECT_FLOOR", address(floor));
+        }
+    }
+
+    /// Read the tip jar and the floor helper back from the chain the script runs on: `bash script/mainnet.sh <chain> read`
+    /// runs it against the live chain, so the live addresses are held to the same checks as the rehearsal's.
+    function readParts(TipJar tipJar, FloorToDollars floor, Mandate hook, address safe) external view {
+        _checkParts(tipJar, floor, hook, safe);
+        console2.log("PARTS_OK");
+    }
+
+    /// Read back: the tip jar donates through this hook only, the Safe is its one setter, and its draw (coordinator, key hash,
+    /// confirmations, prize coins) is this chain's or none (the Safe names the human check and the VRF subscription later). The
+    /// floor helper sells into this hook's pools and unwraps this chain's flETH, and exists only where flETH is.
+    function _checkParts(TipJar tipJar, FloorToDollars floor, Mandate hook, address safe) internal view {
+        Draw memory d = draw();
+        require(address(tipJar).code.length != 0, "no code at the tip jar");
+        require(address(tipJar.hook()) == address(hook) && tipJar.safe() == safe, "the tip jar's hook and Safe");
+        require(address(tipJar.poolManager()) == address(hook.poolManager()), "the tip jar's PoolManager");
+        require(
+            address(tipJar.coordinator()) == address(d.coordinator) && tipJar.keyHash() == d.lane
+                && tipJar.confirmations() == d.confirmations,
+            "the tip jar's draw"
+        );
+        Currency[] memory want = prizeCoins();
+        Currency[] memory got = tipJar.coins();
+        require(got.length == want.length, "the tip jar's prize coins");
+        for (uint256 i; i < got.length; ++i) {
+            require(Currency.unwrap(got[i]) == Currency.unwrap(want[i]), "the tip jar's prize coins");
+        }
+        IFlEth fl = flEth();
+        if (address(fl) == address(0)) {
+            require(address(floor) == address(0), "a floor helper on a chain with no flETH");
+            return;
+        }
+        require(address(floor).code.length != 0, "no code at the floor helper");
+        require(address(floor.hook()) == address(hook) && address(floor.flEth()) == address(fl), "the floor helper's hook and flETH");
+        require(address(floor.poolManager()) == address(hook.poolManager()), "the floor helper's PoolManager");
     }
 
     /// Read back: the pot swaps through this hook only, the Safe is its one setter, and no human check is named yet (the Safe

@@ -55,16 +55,9 @@ contract DrawForkTest is Test {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
-    // Chainlink's "Supported networks" page for VRF v2.5 (read 2026-11-21), checksummed with cast to-check-sum-address.
-    // Ethereum: the 200 gwei lane (the only one listed). Base: the 2 gwei lane (the 30 gwei lane is the other).
-    address constant COORDINATOR_ETHEREUM = 0xD7f86b4b8Cae7D942340FF628F82735b7a20893a;
-    bytes32 constant LANE_ETHEREUM = 0x8077df514608a09f83e4e8d300645594e5d7234665448ba83f51a50f842bd3d9;
-    uint64 constant LANE_GAS_ETHEREUM = 200 gwei;
-    address constant COORDINATOR_BASE = 0xd5D517aBE5cF79B7e95eC98dB0f0277788aFF634;
-    bytes32 constant LANE_BASE = 0x00b81b5a830cb0a4009fbd8904de511e28631e62ce5ad231373d3cdad373ccab;
-    uint64 constant LANE_GAS_BASE = 2 gwei;
-
-    uint16 constant CONFIRMATIONS = 3; // Ethereum's minimum is 3; Base's is 0 (read from the coordinator below)
+    // The coordinator, the lane (key hash), its max gas, the confirmations and the prize coins are the kit's own
+    // (MainnetKit.draw() and prizeCoins(), from Chainlink's VRF v2.5 "Supported networks" page), so this proves what stage 1
+    // deploys. Ethereum's minimum confirmations are 3 and Base's 0 (read from the coordinator below).
 
     // Labels no one uses on chain (makeAddr("alice") is an EIP-7702 forwarder on both chains; _noCode refuses any such)
     address curator = makeAddr("mandate-draw-curator");
@@ -79,6 +72,8 @@ contract DrawForkTest is Test {
 
     struct Run {
         MainnetKit.Net n;
+        MainnetKit.Draw d;
+        Currency[] prizeCoins;
         Mandate hook;
         PoolKey key;
         PoolId id;
@@ -93,16 +88,16 @@ contract DrawForkTest is Test {
     function test_fork_ethereum_theDailyDraw_againstTheRealCoordinator() public {
         string memory rpc = vm.envOr("ETHEREUM_RPC", string(""));
         if (bytes(rpc).length == 0) return; // offline
-        _run(rpc, 1, COORDINATOR_ETHEREUM, LANE_ETHEREUM, LANE_GAS_ETHEREUM);
+        _run(rpc, 1);
     }
 
     function test_fork_base_theDailyDraw_againstTheRealCoordinator() public {
         string memory rpc = vm.envOr("BASE_RPC", string(""));
         if (bytes(rpc).length == 0) return; // offline
-        _run(rpc, 8453, COORDINATOR_BASE, LANE_BASE, LANE_GAS_BASE);
+        _run(rpc, 8453);
     }
 
-    function _run(string memory rpc, uint256 chainId, address coordinator, bytes32 lane, uint64 laneGas) internal {
+    function _run(string memory rpc, uint256 chainId) internal {
         vm.createSelectFork(rpc);
         require(block.chainid == chainId, "not the chain asked for");
         console.log("forked at block", block.number);
@@ -118,10 +113,11 @@ contract DrawForkTest is Test {
         }
 
         Run memory r = _openMandatePool();
-        r.vrf = IVRFCoordinatorV2Plus(coordinator);
-        r.lane = lane;
+        require(address(r.d.coordinator) != address(0), "the kit has no draw on this chain");
+        r.vrf = r.d.coordinator;
+        r.lane = r.d.lane;
         _deployJar(r);
-        _checkLane(r, laneGas);
+        _checkLane(r, r.d.laneGas);
         _subscribe(r);
 
         _donate(r);
@@ -141,7 +137,7 @@ contract DrawForkTest is Test {
         (bool ok, bytes memory ret) = address(r.vrf).staticcall(abi.encodeWithSignature("s_config()"));
         require(ok, "s_config() failed");
         (uint16 minConfirmations, uint32 maxGasLimit) = abi.decode(ret, (uint16, uint32));
-        assertLe(minConfirmations, CONFIRMATIONS, "the coordinator wants more confirmations than TipJar asks");
+        assertLe(minConfirmations, r.d.confirmations, "the coordinator wants more confirmations than TipJar asks");
         assertGe(maxGasLimit, r.jar.CALLBACK_GAS(), "the coordinator caps callback gas below TipJar's");
         console.log("lane max gas (wei)", maxGas);
         console.log("coordinator minimum confirmations", minConfirmations);
@@ -151,10 +147,10 @@ contract DrawForkTest is Test {
     // ---- 2. the jar and its subscription ----
 
     function _deployJar(Run memory r) internal {
-        Currency[] memory coins = new Currency[](2);
-        coins[0] = Currency.wrap(address(0));
-        coins[1] = Currency.wrap(r.n.coin1);
-        r.jar = new TipJar(r.hook, safe, r.vrf, r.lane, CONFIRMATIONS, coins);
+        assertEq(r.prizeCoins.length, 2, "the kit's prize coins");
+        assertEq(Currency.unwrap(r.prizeCoins[0]), address(0), "the kit's first prize coin is not native ETH");
+        assertEq(Currency.unwrap(r.prizeCoins[1]), r.n.coin1, "the kit's second prize coin is not the pool's USDC");
+        r.jar = new TipJar(r.hook, safe, r.vrf, r.lane, r.d.confirmations, r.prizeCoins);
         r.human = new SetHuman();
         for (uint256 i; i < 3; ++i) {
             r.human.set(humans[i], true);
@@ -337,6 +333,8 @@ contract DrawForkTest is Test {
     function _openMandatePool() internal returns (Run memory r) {
         MainnetKit kit = new MainnetKit();
         r.n = kit.net();
+        r.d = kit.draw();
+        r.prizeCoins = kit.prizeCoins();
         require(r.n.coin0 == address(0), "the kit's pool is not a native ETH pool");
         r.usdc = IERC20(r.n.coin1);
         ChainlinkSource source = new ChainlinkSource(address(this), 0, r.n.sequencer);
