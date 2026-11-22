@@ -124,7 +124,9 @@ describe("the record check the page waits for", () => {
 
   it("checking is shown only where there is something to check; a record with no pot never says the pot is live", async () => {
     expect(startOf(REC).checking).toBe(true);
-    expect(startOf(mandate).checking).toBe(false);
+    // the live test network names its pot since 2026-11-22, so its page checks it; a record with no part R has nothing to check
+    expect(startOf(mandate).checking).toBe(mandate.pot !== null);
+    expect(startOf(partRRecord({ humanCheck: null, badges: null, pot: null, tipJar: null, floorToDollars: null, pools: POOLS })).checking).toBe(false);
     expect(startOf(NOT_DEPLOYED).checking).toBe(false);
     const noPot = partRRecord({ pot: null, pools: POOLS });
     const s = { ...startOf(noPot), checking: false, check: liveFor(noPot), read: goodRead(noPot), block: 7n };

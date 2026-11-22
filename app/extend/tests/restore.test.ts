@@ -11,14 +11,17 @@ import { feeCeiling, restoreFrom, restorePlan, restoredInputs, type RestoreSwap 
 import { batchSteps, joinSteps, nextStep, planJoin, preflightStop, rehearsalWords } from "../screens/money";
 import { headline } from "../screens/home";
 
-// the live record (deployment.json): its pool key (native ETH / USDC, spacing 20) and its swap router, read, never typed here
+// the live record (deployment.json): its pool key (native ETH / USDC) and its swap router, read, never typed here
 const ROUTER = mandate.swapRouter!;
 const KEY = fullKey(mandate, mandate.pools[0]!.key);
 const Q96 = 1n << 96n;
-// the live pool's shape (deployment.json, 2026-11-21): spacing 20, a 2,000-tick range, limit 60 ticks, fee cap 1% (10,000 pips), flow 1
-const REF_TICK = -202060;
-const LOWER = REF_TICK - 1000;
-const UPPER = REF_TICK + 1000;
+// the live pool's shape: a 2,000-tick range, limit 60 ticks, fee cap 1% (10,000 pips), flow 1, every tick on the record's own spacing
+// (20 until 2026-11-22, 40 since the pot's pool): a range off the spacing is one the hook never holds, and the plan rightly refuses it
+const SPACING = KEY.tickSpacing;
+const onGrid = (t: number) => Math.round(t / SPACING) * SPACING;
+const REF_TICK = onGrid(-202060);
+const LOWER = REF_TICK - onGrid(1000);
+const UPPER = REF_TICK + onGrid(1000);
 const LIQUIDITY = 13_768_721_795_610n; // the active liquidity nudge.sh measured on the fork of block 68,416,330
 const NOW = 1_795_267_922n;
 
