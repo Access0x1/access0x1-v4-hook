@@ -178,7 +178,9 @@ fork_up() {
   local_rpc="http://127.0.0.1:$port"
   case "$(cast rpc web3_clientVersion --rpc-url "$local_rpc")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
   on_chain "$local_rpc"
-  fork_block="$(cast block-number --rpc-url "$local_rpc")" # the pot's credits are read from here on (gate G-R3)
+  # the pot's credits are read from the fork's first own block on (gate G-R3): every block in that range is local, so the read never
+  # goes to the public endpoint (mainnet.base.org answered 429 to a range starting at the forked block, 2026-11-21)
+  fork_block="$(( $(cast block-number --rpc-url "$local_rpc") + 1 ))"
   export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=.forge/cache/local
   # the fork gives the deployer gas (on the fork only: the live stage refuses without the deployer's own)
   cast rpc anvil_setBalance "$DEPLOYER" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
@@ -366,7 +368,7 @@ PY2
   # gate G-R3 (plan 08 part R2): SETTLE UP credits the share list from the swaps' fees; the pot's COLLECT must move exactly what
   # the hook logged for it, and the node must show nothing more owed to it
   FROM_BLOCK="$fork_block" HOOK="$1" forge script "$SCRIPT" --sig 'collectShare()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked \
-    --broadcast --slow -vv > "$out" 2>&1 || { cat "$out"; stop "the pot's COLLECT did not move exactly what the hook credited it (gate G-R3)"; }
+    --broadcast --slow -vv > "$out" 2>&1 || { cat "$out"; stop "gate G-R3 failed on the fork: the output above says which check"; }
   grep -E "POT_CREDIT_LOGS|POT_COLLECTED" "$out"
   local pid owed
   pid="$(grep -A1 POOL_ID "$out" | tail -1 | tr -d ' ')"
