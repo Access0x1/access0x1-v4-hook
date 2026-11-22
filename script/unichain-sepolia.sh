@@ -242,9 +242,9 @@ stage2_on_fork() {
 # earlier ones leave, which only the fork has), against the limit forge will send (forge sizes the limit from its own EVM; a chain that
 # prices creation higher mines the send out of gas: Sepolia, 2026-10-06). Stops if node x 1.2 > limit.
 node_gas() {
-  python3 - "broadcast/local/${2:-UnichainSepoliaPool.s.sol}/1301/$1-latest.json" "$RPC" "$DEPLOYER" <<'PY2'
+  python3 - "broadcast/local/${2:-UnichainSepoliaPool.s.sol}/1301/$1-latest.json" "$RPC" "$DEPLOYER" "${local_rpc:-}" <<'PY2'
 import json, subprocess, sys
-path, rpc, sender = sys.argv[1:4]
+path, rpc, sender, fork = sys.argv[1:5]
 bad = 0
 calls = 0
 for t in json.load(open(path))["transactions"]:
@@ -256,6 +256,17 @@ for t in json.load(open(path))["transactions"]:
     where = ["--create", tx["input"]] if tx.get("to") is None else [tx["to"], tx["input"]]
     value = ["--value", str(int(tx.get("value") or "0x0", 16))]
     p = subprocess.run(["cast", "estimate", "--from", sender, "--rpc-url", rpc, *value, *where], capture_output=True, text=True)
+    if p.returncode != 0 and tx.get("to") is None and fork and "execution reverted" in p.stderr:
+        # a creation whose constructor needs a contract an earlier creation of this run makes (HumanCheck needs TestBadges): the live
+        # node cannot run it yet, so the fork's measured gas stands in, held to the same fifth of headroom
+        r = subprocess.run(["cast", "receipt", t["hash"], "gasUsed", "--rpc-url", fork], capture_output=True, text=True)
+        used = int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.strip() else None
+        if used is None:
+            print(f"STOP no fork receipt for {t.get('contractName')}"); bad = 1; continue
+        fits = used * 12 // 10 <= limit
+        bad |= not fits
+        print(f"{'ok  ' if fits else 'STOP'} fork gas {used:>9,} for {t.get('contractName')} (nonce {int(tx['nonce'], 16)}; it needs an earlier creation, so the node cannot estimate it yet), forge sends a limit of {limit:,}")
+        continue
     if p.returncode != 0:
         print(f"STOP the live node refused {t.get('function') or t.get('contractName')} (nonce {int(tx['nonce'], 16)}): {p.stderr.strip()[:160]}"); bad = 1; continue
     node = int(p.stdout.strip())
