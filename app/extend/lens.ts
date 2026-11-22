@@ -106,6 +106,12 @@ export async function head(c: Reader = lensClient()): Promise<Reading<{ number: 
   return at({ number: b.number as bigint, timestamp: b.timestamp }, "block number, unix seconds", "eth_getBlockByNumber(latest)", b.number as bigint);
 }
 
+/** PrivateSwap's hook (plan 08 part S): the private page is open only when this is the record's hook. */
+export async function deskHookOf(desk: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<Address>> {
+  const v = (await c.readContract({ address: desk, abi: parseAbi(["function hook() view returns (address)"]), functionName: "hook", blockNumber: block })) as Address;
+  return at(v, "address", "PrivateSwap.hook()", block);
+}
+
 export async function settingsOf(hook: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<Reading<Settings>> {
   const v = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "settingsOf", args: [poolId], blockNumber: block })) as Settings;
   return at(v, "ticks, pips, seconds, basis points", "Mandate.settingsOf(bytes32)", block);
