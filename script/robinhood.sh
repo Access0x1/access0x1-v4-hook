@@ -68,8 +68,9 @@ EXPECT_GATE=0x1001dc04da8706D53b24389c3348Ca512A5bA6b7
 EXPECT_STATS=0xBe1a9c1E8194928215045Cf186283d41470ABDcd
 EXPECT_POT=0x59257F3dd227a3861aB117B13A6027280490BE50
 EXPECT_TIPJAR=0x065311Fa0170422Ee6025c2c4BAA5724a5886Bf0
-# the most the live stage 1 may cost: the fork used 0.0007 ETH at the chain's 0.02 gwei; a send needs the limits forge reserves
-CEILING_ETH=0.004
+# what the deployer must hold before stage 1: both stages at twice the node's price, measured 2026-11-22 at 0.02 gwei
+# (40,764,774 + 1,441,829 gas x 0.04 gwei = 0.00168826412 ETH), rounded up; the node checks each transaction alone against it
+CEILING_ETH=0.0017
 # what the fork's stand-in provider joins an empty pool with (as JOIN_*), or a seeded rehearsal's seeds: about 100 USDG a side
 REHEARSAL_SEEDS="SEED_NVDA_USDG=100000000 SEED_NVDA=600000000000000000 SEED_TSLA=300000000000000000 SEED_TSLA_USDG=100000000"
 
@@ -101,7 +102,7 @@ guard() {
 ceiling() {
   local wei
   wei="$(cast balance "$DEPLOYER" --rpc-url "$RPC")"
-  echo "ok   deployer holds $(cast from-wei "$wei") ETH on 4663; stage 1 may cost up to $CEILING_ETH ETH (the fork used about 0.0007)"
+  echo "ok   deployer holds $(cast from-wei "$wei") ETH on 4663; it must hold $CEILING_ETH ETH, both stages at twice the node's price"
   [ "$(python3 -c "print(int($wei >= $(cast to-wei "$CEILING_ETH")))")" = 1 ] || {
     [ "${1:-}" = live ] && stop "the deployer holds under $CEILING_ETH ETH on 4663: bridge ETH to $DEPLOYER on Robinhood Chain first"
     echo "NOTE the deployer holds under $CEILING_ETH ETH on 4663: the live stage refuses until ETH is bridged to it (the fork gives itself gas)"
