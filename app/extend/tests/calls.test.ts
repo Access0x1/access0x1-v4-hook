@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { encodeFunctionData, getAddress, parseAbi, toFunctionSelector, type Address, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { decodeSuffix } from "../../../sdk/attribution";
-import { CALLS, MANDATE_ABI, SWAP_ROUTER_ABI, assertOurCall, buildApprove, buildExit, buildJoin, buildRestore, buildSteer, builderCode, NotOurCall, type RestoreCall } from "../calls";
+import { CALLS, MANDATE_ABI, PARTR_ABI, SWAP_ROUTER_ABI, assertOurCall, buildApprove, buildExit, buildJoin, buildRestore, buildSteer, builderCode, NotOurCall, type RestoreCall } from "../calls";
 import { fullKey } from "../deployment";
 import { DEPLOYED, NOT_DEPLOYED } from "./helpers";
 
@@ -15,11 +15,21 @@ const key = fullKey(DEPLOYED, pool.key);
 const ME = "0x00000000000000000000000000000000000000e1" as const;
 
 describe("the table matches the hook", () => {
-  it("each selector is the hash of its signature, and each hook call is in the forge-inspected ABI with that signature", () => {
-    expect(CALLS.map((c) => c.name).sort()).toEqual(["approve", "exit", "join", "steer", "swap"]);
+  it("each selector is the hash of its signature, and each hook or part R call is in its contract's forge-built ABI with that signature", () => {
+    expect(CALLS.map((c) => c.name).sort()).toEqual(
+      ["approve", "claimPrize", "close", "collect", "donate", "enter", "exit", "expire", "join", "sell", "steer", "swap", "swapWithRebate", "tip"],
+    );
+    expect(new Set(CALLS.map((c) => c.selector)).size).toBe(CALLS.length);
     for (const c of CALLS) {
       expect(toFunctionSelector(`function ${c.signature}`), c.name).toBe(c.selector);
       if (c.name === "approve" || c.name === "swap") continue;
+      if ("contract" in c) {
+        const abi = PARTR_ABI[c.contract as keyof typeof PARTR_ABI];
+        const fn = abi.filter((x) => x.type === "function" && toFunctionSelector(x as never) === c.selector);
+        expect(fn.length, c.name).toBe(1);
+        expect(c.signature.startsWith(`${(fn[0] as { name: string }).name}(`), c.name).toBe(true);
+        continue;
+      }
       const inAbi = MANDATE_ABI.filter((x) => x.type === "function" && x.name === c.name);
       expect(inAbi.length, c.name).toBe(1);
       expect(toFunctionSelector(inAbi[0] as never), c.name).toBe(c.selector);
@@ -43,8 +53,10 @@ describe("the table matches the hook", () => {
     expect(SWAP_ROUTER_ABI[0].inputs.map((i) => i.name)).toEqual(["key", "params", "testSettings", "hookData"]);
   });
 
-  it("only the exit is marked as needing no price, and the hook's own exit is the LEAVE verb", () => {
-    expect(CALLS.filter((c) => !c.needsPrice).map((c) => c.name).sort()).toEqual(["approve", "exit"]);
+  it("the exit, the approval and every part R call need no price (a Mandate swap falls back to the base fee), and nothing else", () => {
+    expect(CALLS.filter((c) => !c.needsPrice).map((c) => c.name).sort()).toEqual(
+      ["approve", "claimPrize", "close", "collect", "donate", "enter", "exit", "expire", "sell", "swapWithRebate", "tip"],
+    );
   });
 });
 

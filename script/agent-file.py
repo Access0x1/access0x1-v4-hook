@@ -34,7 +34,16 @@ NATIVE_VALUE_RULE = (
     "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the "
     "amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the "
     "restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use). "
-    "Every other call sends 0."
+    "Beside the hook, each contract refuses any value but its own: the pot's swap carries exactly amountIn when ETH goes in, a donation "
+    "exactly amount0 when currency0 is ETH, a tip exactly its amount when the coin is ETH. Every other call sends 0: enter, close, "
+    "expire, claim, collect and sell never carry value."
+)
+PARTR_RULE = (
+    "The pot (swap with the human rebate, collect), the tip jar (donate, tip, the daily draw) and the floor sale (sell) are their own "
+    "contracts beside the hook; their calls go to the address the deployment names, never to the hook, and a network whose deployment "
+    "names none has none. Tip, enter, close, expire and claim need the jar's draw (tipJar.draw true). Approve the contract a call goes "
+    "to for exactly the token amount that call takes: the pot for the token a swap puts in, the jar for a donation's or a tip's token, "
+    "the floor sale for the floor token; never for ETH."
 )
 RESTORE_RULE = (
     "A join is let in only while the pool's tick is within offsetMax of Chainlink's. When the pool is further than half that, the pages "
@@ -106,12 +115,23 @@ def describe(abi: list, selectors: dict) -> dict:
     return {"reads": sorted(reads, key=by), "errors": sorted(errors, key=by), "events": sorted(events, key=by)}
 
 
-def writes(abi: list, selectors: dict) -> list:
+def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict) -> list:
     table = json.loads((ROOT / "app" / "extend" / "calls.json").read_text())["calls"]
     fns = {sig(f): f for f in abi if f["type"] == "function"}
     out = []
     router = {sig(f): f for f in artifact("PoolSwapTest")["abi"] if f["type"] == "function"}
     for c in table:
+        if "contract" in c:
+            # a call to a part R contract: its signature must be a function of that contract, with forge's selector
+            if c["contract"] not in PARTR:
+                sys.exit(f"STOP: calls.json {c['name']} names {c['contract']}, which is not a part R contract")
+            f = {sig(x): x for x in partr[c["contract"]] if x["type"] == "function"}.get(c["signature"])
+            if f is None or partr_sel[c["contract"]].get(c["signature"]) != c["selector"]:
+                sys.exit(f"STOP: calls.json {c['name']} does not match {c['contract']}'s ABI")
+            if ("value" in c) != (f["stateMutability"] == "payable"):
+                sys.exit(f"STOP: calls.json {c['name']} gives a value rule exactly when {c['contract']} takes value, and here it does not")
+            out.append({**c, "inputs": params(f["inputs"]), "payable": f["stateMutability"] == "payable"})
+            continue
         if c["name"] == "swap":
             f = router.get(c["signature"])
             if f is None or c["selector"] != k256(c["signature"])[:10]:
@@ -157,9 +177,10 @@ def build() -> tuple[str, str, str]:
         checked_selectors(art, h)
         helpers[h] = art["abi"]
     partr = {}
+    partr_sel = {}
     for h in PARTR:
         art = artifact(h)
-        checked_selectors(art, h)
+        partr_sel[h] = checked_selectors(art, h)
         partr[h] = art["abi"]
     agent = {
         "about": (
@@ -175,11 +196,12 @@ def build() -> tuple[str, str, str]:
             "Approve the hook for exactly the amount a join will take, never an unlimited amount.",
             RESTORE_RULE,
             NATIVE_VALUE_RULE,
+            PARTR_RULE,
             "Every write takes a deadline; use a few minutes, not a far future.",
             "A curator moves the range only inside the bounds fixed when the pool opened; nothing it signs can move members' coins.",
             "Decode any revert with the errors below; an unknown selector means the call did not reach this hook.",
         ],
-        "writes": writes(abi, sel),
+        "writes": writes(abi, sel, partr, partr_sel),
         **describe(abi, sel),
         "abi": {"Mandate": abi, **helpers, **partr},
     }

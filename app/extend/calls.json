@@ -1,5 +1,5 @@
 {
-  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json; for swap the record's swapRouter (v4-core's PoolSwapTest), sent only to put the pool's price back at Chainlink's before a join, its price limit Chainlink's price; for approve one of the pool's two tokens with the hook, or for the coin a swap puts in the swapRouter, as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0), which carries exactly its ETH maximum (the hook sends back what the shares did not cost in the same transaction), and a swap that puts ETH in, which carries exactly its most (the router sends back what the swap did not use in the same call). ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. extend/tests/calls.test.ts checks every selector against the ABI from `forge inspect Mandate abi`, and the swap against v4-core's PoolSwapTest source.",
+  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json; for swap the record's swapRouter (v4-core's PoolSwapTest), sent only to put the pool's price back at Chainlink's before a join, its price limit Chainlink's price; for approve one of the pool's two tokens with the hook, or for the coin a swap puts in the swapRouter, as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0), which carries exactly its ETH maximum (the hook sends back what the shares did not cost in the same transaction), and a swap that puts ETH in, which carries exactly its most (the router sends back what the swap did not use in the same call). ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. Part R's calls (file 08) go to the part R contract the record names (the pot, the tip jar, the floor-token sale) and only once the record check of extend/record.ts passed on a read of the chain; their value is the one each contract's own check demands, an approval for one of them names that contract as the spender for exactly what the call it goes with takes, and ENTER carries none. extend/tests/calls.test.ts checks every selector against the ABI forge built (mandate.abi.json, partr.abi.json), and the swap against v4-core's PoolSwapTest source.",
   "calls": [
     {
       "name": "exit",
@@ -33,11 +33,11 @@
       "name": "approve",
       "signature": "approve(address,uint256)",
       "selector": "0x095ea7b3",
-      "target": "token0 or token1 of the pool",
-      "spender": "hook, or swapRouter for the coin a restoring swap puts in",
+      "target": "token0 or token1 of the pool, or the coin a part R call takes",
+      "spender": "hook; swapRouter for the coin a restoring swap puts in; or the part R contract whose call takes the coin (pot, tipJar, floorToDollars)",
       "page": "money",
       "needsPrice": false,
-      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in. Never an unlimited amount, and never for ETH (it is sent with the call)."
+      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in; or let the pot, the tip jar or the floor sale take exactly what its own call takes. Never an unlimited amount, and never for ETH (it is sent with the call)."
     },
     {
       "name": "swap",
@@ -48,6 +48,99 @@
       "needsPrice": true,
       "words": "PUT THE PRICE BACK: one swap in this pool, exact input, its price limit at Chainlink's own price, so it stops there and takes only what that needs. Sent only in front of a JOIN while the pool is more than half its limit away from Chainlink's price. You get the other coin for what it takes.",
       "value": "its most (minus amountSpecified) when ETH goes in, else 0"
+    },
+    {
+      "name": "swapWithRebate",
+      "contract": "HumanRebate",
+      "signature": "swap((address,address,uint24,int24,address),bool,uint256,uint256,uint256)",
+      "selector": "0xb43aa260",
+      "target": "pot",
+      "page": "human",
+      "needsPrice": false,
+      "words": "SWAP, PART OF THE FEE BACK: swap exactly the amount shown in this pool through the pot, at least the minimum shown out or nothing happens. A verified human then gets part of the pool's fee back from the pot, in the coin spent, up to the day's cap and what the pot holds; anyone else's swap goes through the same, with nothing back.",
+      "value": "exactly amountIn when the coin in is the network's own (ETH), else 0"
+    },
+    {
+      "name": "collect",
+      "contract": "HumanRebate",
+      "signature": "collect((address,address,uint24,int24,address))",
+      "selector": "0x839197e3",
+      "target": "pot",
+      "page": "human",
+      "needsPrice": false,
+      "words": "COLLECT: move the pot's part of this pool's fees from the hook into the pot, where verified humans are paid back from. Anyone may send it; nothing goes to the sender."
+    },
+    {
+      "name": "donate",
+      "contract": "TipJar",
+      "signature": "donate((address,address,uint24,int24,address),uint256,uint256)",
+      "selector": "0xa67dd8f3",
+      "target": "tipJar",
+      "page": "pool",
+      "needsPrice": false,
+      "words": "DONATE: give the amounts shown to this pool's providers through Uniswap's own donate; they join the fees the pool's liquidity earns. Nothing comes back to you.",
+      "value": "exactly amount0 when the pool's currency0 is the network's own coin (ETH), else 0"
+    },
+    {
+      "name": "tip",
+      "contract": "TipJar",
+      "signature": "tip(address,uint256)",
+      "selector": "0x8b6fc452",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "TIP: add the amount shown to the daily draw's prize in this coin. Nothing comes back to you.",
+      "value": "exactly amount when the coin is the network's own (ETH), else 0"
+    },
+    {
+      "name": "enter",
+      "contract": "TipJar",
+      "signature": "enter()",
+      "selector": "0xe97dcb62",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "ENTER: a verified human enters today's draw, once a day, free. No coin moves and the call carries no value."
+    },
+    {
+      "name": "close",
+      "contract": "TipJar",
+      "signature": "close()",
+      "selector": "0x43d726d6",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "CLOSE: end the oldest finished day that has entries. Its prize is fixed and a random draw is asked for. Anyone may send it."
+    },
+    {
+      "name": "expire",
+      "contract": "TipJar",
+      "signature": "expire(uint256)",
+      "selector": "0xbf81bf43",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "EXPIRE: a day whose random draw did not answer in time gives its prize to the next draw. Anyone may send it."
+    },
+    {
+      "name": "claimPrize",
+      "contract": "TipJar",
+      "signature": "claim(uint256,address,address)",
+      "selector": "0x2cd1b113",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "CLAIM: the day's winner takes the prize in one coin, to the address shown."
+    },
+    {
+      "name": "sell",
+      "contract": "FloorToDollars",
+      "signature": "sell((address,address,uint24,int24,address),(address,address,uint24,int24,address),uint256,uint256,address,uint256)",
+      "selector": "0x434b538c",
+      "target": "floorToDollars",
+      "page": "money",
+      "needsPrice": false,
+      "words": "SELL FOR DOLLARS: exactly the amount shown of a floor token, through its flETH pool, unwrapped to ETH, then through this ETH pool of the hook, in one transaction; at least the minimum shown arrives, or nothing happens."
     }
   ]
 }

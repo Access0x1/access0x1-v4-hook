@@ -4,7 +4,9 @@
 // swap that puts ETH in, which carries exactly its most; an approval is for the exact amount shown with the hook (or, for the coin a restoring
 // swap puts in, the record's swap router) as the spender and never for ETH; a swap is only the one extend/restore.ts planned, in this pool,
 // exact input, its price limit Chainlink's price; and nothing follows the arguments except an ERC-8021 builder-code suffix
-// (sdk/attribution.ts, the repository's own encoder, used as it is).
+// (sdk/attribution.ts, the repository's own encoder, used as it is). Part R's calls (the pot, the tip jar, the floor sale) go only to the
+// contract the record names, only once extend/record.ts's check of them passed on a read of the chain, each with exactly the value its
+// contract demands; an approval for one names that contract as the spender, for exactly the amount that call takes of that coin.
 
 import { decodeFunctionData, encodeFunctionData, getAddress, parseAbi, type Abi, type Address, type Hex } from "viem";
 import { appendSuffix, decodeSuffix } from "../../sdk/attribution";
@@ -12,6 +14,7 @@ import abiJson from "./mandate.abi.json";
 import partrJson from "./partr.abi.json";
 import table from "./calls.json";
 import type { MandateRecord, PoolKey } from "./deployment";
+import type { PartRCheck } from "./record";
 
 export const MANDATE_ABI = abiJson as Abi;
 /** Part R's contracts (file 08), each one's ABI from forge's build through script/agent-file.py, its selectors checked there. */
@@ -66,7 +69,13 @@ export const SWAP_ROUTER_ABI = [
   },
 ] as const;
 
-export type CallName = "exit" | "join" | "steer" | "approve" | "swap";
+export type CallName = "exit" | "join" | "steer" | "approve" | "swap" | PartRCall;
+/** Part R's calls (file 08): each goes to the part R contract the record names, never to the hook. */
+export type PartRCall = "swapWithRebate" | "collect" | "donate" | "tip" | "enter" | "close" | "expire" | "claimPrize" | "sell";
+export const PART_R_CALLS: readonly PartRCall[] = ["swapWithRebate", "collect", "donate", "tip", "enter", "close", "expire", "claimPrize", "sell"];
+const isPartRCall = (name: CallName): name is PartRCall => (PART_R_CALLS as readonly string[]).includes(name);
+/** Who an approval may name as the spender: the hook, the record's swap router, or the part R contract whose call takes the coin. */
+export type Spender = "hook" | "router" | "pot" | "tipJar" | "floorToDollars";
 export type Entry = (typeof table.calls)[number];
 export const CALLS: readonly Entry[] = table.calls;
 export const entry = (name: CallName): Entry => {
@@ -103,6 +112,18 @@ function hookOf(rec: MandateRecord): Address {
   return rec.hook;
 }
 
+/** The part R contract a call goes to, from the record; a network whose record does not name it has none. */
+function partROf(rec: MandateRecord, which: "pot" | "tipJar" | "floorToDollars"): Address {
+  const a = which === "tipJar" ? (rec.tipJar?.address ?? null) : rec[which];
+  if (!a) throw new NotOurCall(`Not on this network yet: the record names no ${which}.`);
+  return getAddress(a);
+}
+
+/** Tip, enter, close, expire and claim need the daily draw: a jar with no VRF coordinator refuses them all (NoDraw). */
+function drawOn(rec: MandateRecord): void {
+  if (!rec.tipJar?.draw) throw new NotOurCall("The daily draw does not run on this network: the record's jar has no draw.");
+}
+
 function routerOf(rec: MandateRecord): Address {
   if (!rec.swapRouter) throw new NotOurCall("The record names no swap router: the page never swaps.");
   return getAddress(rec.swapRouter);
@@ -135,9 +156,9 @@ export function buildSteer(rec: MandateRecord, key: PoolKey, a: { lower: number;
 }
 
 /** An approval of exactly `amount` of one token, to the hook (for a JOIN) or to the record's swap router (for a restoring swap). */
-export function buildApprove(rec: MandateRecord, token: Address, amount: bigint, code = builderCode(), spender: "hook" | "router" = "hook"): Built {
+export function buildApprove(rec: MandateRecord, token: Address, amount: bigint, code = builderCode(), spender: Spender = "hook"): Built {
   if (getAddress(token) === ZERO) throw new NotOurCall("The network's own coin needs no approval: it is sent with the call.");
-  const to = spender === "router" ? routerOf(rec) : hookOf(rec);
+  const to = spender === "router" ? routerOf(rec) : spender === "hook" ? hookOf(rec) : partROf(rec, spender);
   const data = encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [to, amount] });
   return { name: "approve", to: getAddress(token), value: 0n, ...withSuffix(data, code), words: entry("approve").words };
 }
@@ -156,8 +177,175 @@ export function buildRestore(rec: MandateRecord, key: PoolKey, r: RestoreCall, c
   return { name: "swap", to: router, value: r.zeroForOne && paysInEth(key) ? r.maxIn : 0n, ...withSuffix(data, code), words: entry("swap").words };
 }
 
-/** What a call is checked against: the pool, the exact approval and who it names, and for a swap the plan it must equal. */
-export type Context = { key?: PoolKey; exactApproval?: bigint; spender?: "hook" | "router"; restore?: RestoreCall };
+// ---- part R (file 08): the pot, the tip jar, the floor-token sale ----
+
+const potCall = (rec: MandateRecord, name: PartRCall, data: Hex, value: bigint, code: string | null, target: "pot" | "tipJar" | "floorToDollars"): Built => ({
+  name,
+  to: partROf(rec, target),
+  value,
+  ...withSuffix(data, code),
+  words: entry(name).words,
+});
+
+/** SWAP through the pot: exactly amountIn in, at least minOut out, then the caller's part of the fee back if a verified human. ETH in is
+ *  the call's value, exactly (HumanRebate: BadValue otherwise); a token in is pulled by the pot, so it needs an approval to the pot first. */
+export function buildSwapWithRebate(rec: MandateRecord, key: PoolKey, a: { zeroForOne: boolean; amountIn: bigint; minOut: bigint; deadline: bigint }, code = builderCode()): Built {
+  if (getAddress(key.hooks) !== hookOf(rec)) throw new NotOurCall("The pot swaps in a pool of the hook in the record only.");
+  const data = encodeFunctionData({ abi: PARTR_ABI.HumanRebate, functionName: "swap", args: [keyTuple(key), a.zeroForOne, a.amountIn, a.minOut, a.deadline] });
+  return potCall(rec, "swapWithRebate", data, a.zeroForOne && paysInEth(key) ? a.amountIn : 0n, code, "pot");
+}
+
+export function buildCollect(rec: MandateRecord, key: PoolKey, code = builderCode()): Built {
+  if (getAddress(key.hooks) !== hookOf(rec)) throw new NotOurCall("The pot collects from a pool of the hook in the record only.");
+  return potCall(rec, "collect", encodeFunctionData({ abi: PARTR_ABI.HumanRebate, functionName: "collect", args: [keyTuple(key)] }), 0n, code, "pot");
+}
+
+/** DONATE to this pool's providers. ETH is currency0 only, and goes as the value, exactly amount0 (TipJar: BadValue otherwise). */
+export function buildDonate(rec: MandateRecord, key: PoolKey, a: { amount0: bigint; amount1: bigint }, code = builderCode()): Built {
+  if (getAddress(key.hooks) !== hookOf(rec)) throw new NotOurCall("A donation goes to a pool of the hook in the record only.");
+  const data = encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "donate", args: [keyTuple(key), a.amount0, a.amount1] });
+  return potCall(rec, "donate", data, paysInEth(key) ? a.amount0 : 0n, code, "tipJar");
+}
+
+export function buildTip(rec: MandateRecord, a: { coin: Address; amount: bigint }, code = builderCode()): Built {
+  drawOn(rec);
+  const data = encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "tip", args: [getAddress(a.coin), a.amount] });
+  return potCall(rec, "tip", data, getAddress(a.coin) === ZERO ? a.amount : 0n, code, "tipJar");
+}
+
+/** ENTER today's draw: no arguments and no value, ever (TipJar.enter is not payable). There is no value to pass. */
+export function buildEnter(rec: MandateRecord, code = builderCode()): Built {
+  drawOn(rec);
+  return potCall(rec, "enter", encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "enter" }), 0n, code, "tipJar");
+}
+
+export function buildClose(rec: MandateRecord, code = builderCode()): Built {
+  drawOn(rec);
+  return potCall(rec, "close", encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "close" }), 0n, code, "tipJar");
+}
+
+export function buildExpire(rec: MandateRecord, day: bigint, code = builderCode()): Built {
+  drawOn(rec);
+  return potCall(rec, "expire", encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "expire", args: [day] }), 0n, code, "tipJar");
+}
+
+export function buildClaimPrize(rec: MandateRecord, a: { day: bigint; coin: Address; to: Address }, code = builderCode()): Built {
+  drawOn(rec);
+  const data = encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "claim", args: [a.day, getAddress(a.coin), getAddress(a.to)] });
+  return potCall(rec, "claimPrize", data, 0n, code, "tipJar");
+}
+
+/** SELL a floor token for dollars: its flETH pool, then a Mandate ETH pool of the hook in the record. Not payable; the floor token is pulled
+ *  by the helper, so it needs an approval to the helper first. */
+export function buildSell(rec: MandateRecord, floorPool: PoolKey, dollarPool: PoolKey, a: { amountIn: bigint; minOut: bigint; to: Address; deadline: bigint }, code = builderCode()): Built {
+  if (getAddress(dollarPool.hooks) !== hookOf(rec) || !paysInEth(dollarPool)) throw new NotOurCall("The dollars come from an ETH pool of the hook in the record only.");
+  const data = encodeFunctionData({ abi: PARTR_ABI.FloorToDollars, functionName: "sell", args: [keyTuple(floorPool), keyTuple(dollarPool), a.amountIn, a.minOut, getAddress(a.to), a.deadline] });
+  return potCall(rec, "sell", data, 0n, code, "floorToDollars");
+}
+
+/** What a part R call takes from the caller with transferFrom: each coin, the exact amount and the contract that takes it. ETH is never in
+ *  this list (it is the call's value). `flEth` is the floor sale's own flEth(), read from the chain: the floor token is the pool's other side. */
+export function pullsOf(rec: MandateRecord, name: CallName, args: readonly unknown[], flEth?: Address): { spender: Address; token: Address; amount: bigint }[] {
+  const token = (t: unknown) => getAddress(t as string);
+  if (name === "swapWithRebate") {
+    const [k, zeroForOne, amountIn] = args as [PoolKey, boolean, bigint];
+    const coin = token(zeroForOne ? k.currency0 : k.currency1);
+    return coin === ZERO ? [] : [{ spender: partROf(rec, "pot"), token: coin, amount: amountIn }];
+  }
+  if (name === "donate") {
+    const [k, amount0, amount1] = args as [PoolKey, bigint, bigint];
+    const jar = partROf(rec, "tipJar");
+    const out: { spender: Address; token: Address; amount: bigint }[] = [];
+    if (token(k.currency0) !== ZERO && amount0 > 0n) out.push({ spender: jar, token: token(k.currency0), amount: amount0 });
+    if (amount1 > 0n) out.push({ spender: jar, token: token(k.currency1), amount: amount1 });
+    return out;
+  }
+  if (name === "tip") {
+    const [coin, amount] = args as [Address, bigint];
+    return token(coin) === ZERO ? [] : [{ spender: partROf(rec, "tipJar"), token: token(coin), amount }];
+  }
+  if (name === "sell") {
+    const [floorPool, , amountIn] = args as [PoolKey, PoolKey, bigint];
+    if (!flEth) throw new NotOurCall("The floor sale's approval needs flETH's address, read from the helper.");
+    const fl = getAddress(flEth);
+    const c0 = token(floorPool.currency0);
+    const c1 = token(floorPool.currency1);
+    if ((c0 === fl) === (c1 === fl)) throw new NotOurCall("A floor pool has flETH on exactly one side.");
+    return [{ spender: partROf(rec, "floorToDollars"), token: c0 === fl ? c1 : c0, amount: amountIn }];
+  }
+  return [];
+}
+
+/** A part R call's own rules, after it decoded to exactly its bytes: its target, its value, its pool. Each value rule is the contract's own
+ *  check (HumanRebate.swap, TipJar.donate and tip: BadValue otherwise); every other part R call carries none. */
+function checkPartRCall(rec: MandateRecord, name: PartRCall, to: Address, value: bigint, args: readonly unknown[], ctx: Context): void {
+  if (ctx.partR?.live !== true) throw new NotOurCall("Part R is not checked on this network: nothing of it is sent until the record check passes.");
+  const target = (CALLS.find((c) => c.name === name) as { target: "pot" | "tipJar" | "floorToDollars" }).target;
+  if (to !== partROf(rec, target)) throw new NotOurCall(`${name} goes to the ${target} in the record, nothing else.`);
+  const hook = hookOf(rec);
+  const ours = (k: PoolKey, what: string) => {
+    if (getAddress(k.hooks) !== hook) throw new NotOurCall(`${what} is in a pool of the hook in the record only.`);
+  };
+  const none = () => {
+    if (value !== 0n) throw new NotOurCall(`${name} carries no value.`);
+  };
+  switch (name) {
+    case "swapWithRebate": {
+      const [k, zeroForOne, amountIn] = args as [PoolKey, boolean, bigint];
+      ours(k, "The pot's swap");
+      if (amountIn === 0n) throw new NotOurCall("A swap puts in more than nothing.");
+      const ethIn = getAddress(zeroForOne ? k.currency0 : k.currency1) === ZERO;
+      if (value !== (ethIn ? amountIn : 0n)) throw new NotOurCall("The pot's swap carries exactly its amount when ETH goes in; any other swap carries none.");
+      return;
+    }
+    case "collect":
+      ours(args[0] as PoolKey, "Collecting");
+      return none();
+    case "donate": {
+      const [k, amount0, amount1] = args as [PoolKey, bigint, bigint];
+      ours(k, "A donation");
+      if (amount0 === 0n && amount1 === 0n) throw new NotOurCall("A donation gives more than nothing.");
+      if (value !== (paysInEth(k) ? amount0 : 0n)) throw new NotOurCall("A donation carries exactly its ETH amount when the pool's first coin is ETH; any other carries none.");
+      return;
+    }
+    case "tip": {
+      drawOn(rec);
+      const [coin, amount] = args as [Address, bigint];
+      if (amount === 0n) throw new NotOurCall("A tip gives more than nothing.");
+      if (value !== (getAddress(coin) === ZERO ? amount : 0n)) throw new NotOurCall("A tip in ETH carries exactly its amount; a tip in a token carries none.");
+      return;
+    }
+    case "enter":
+    case "close":
+    case "expire":
+      drawOn(rec);
+      return none();
+    case "claimPrize":
+      drawOn(rec);
+      if (getAddress(args[2] as string) === ZERO) throw new NotOurCall("A prize goes to an address, never to nobody.");
+      return none();
+    case "sell": {
+      const [, dollarPool, amountIn, , recipient] = args as [PoolKey, PoolKey, bigint, bigint, Address];
+      ours(dollarPool, "The floor sale's dollar side");
+      if (!paysInEth(dollarPool)) throw new NotOurCall("The floor sale's dollar side is an ETH pool.");
+      if (amountIn === 0n) throw new NotOurCall("A sale puts in more than nothing.");
+      if (getAddress(recipient) === ZERO) throw new NotOurCall("The dollars go to an address, never to nobody.");
+      return none();
+    }
+  }
+}
+
+/** What a call is checked against: the pool, the exact approval and who it names, for a swap the plan it must equal; for part R the record
+ *  check that passed, and for an approval to a part R contract the call it goes with (and flETH's address for a floor sale). */
+export type Context = {
+  key?: PoolKey;
+  exactApproval?: bigint;
+  spender?: Spender;
+  restore?: RestoreCall;
+  partR?: PartRCheck;
+  forCall?: { to: string; data: Hex; value?: bigint };
+  flEth?: Address;
+};
 
 /** The table, enforced. Returns the decoded call; throws NotOurCall for anything else. */
 export function assertOurCall(rec: MandateRecord, call: { to: string; data: Hex; value?: bigint }, ctx: Context = {}): { name: CallName; args: readonly unknown[] } {
@@ -170,7 +358,8 @@ export function assertOurCall(rec: MandateRecord, call: { to: string; data: Hex;
   const listed = CALLS.find((c) => c.selector === selector);
   if (!listed) throw new NotOurCall(`Selector ${selector} is not in extend/calls.json.`);
   const name = listed.name as CallName;
-  const abi = (name === "approve" ? ERC20_ABI : name === "swap" ? SWAP_ROUTER_ABI : MANDATE_ABI) as Abi;
+  const contract = "contract" in listed ? (listed.contract as keyof typeof PARTR_ABI) : null;
+  const abi = (contract ? PARTR_ABI[contract] : name === "approve" ? ERC20_ABI : name === "swap" ? SWAP_ROUTER_ABI : MANDATE_ABI) as Abi;
   let decoded: { functionName: string; args?: readonly unknown[] };
   try {
     decoded = decodeFunctionData({ abi, data }) as { functionName: string; args?: readonly unknown[] };
@@ -184,9 +373,20 @@ export function assertOurCall(rec: MandateRecord, call: { to: string; data: Hex;
   const to = getAddress(call.to);
   if (name === "approve") {
     if (value !== 0n) throw new NotOurCall("Our calls carry no native value, except a JOIN paid in ETH.");
+    if (to === ZERO) throw new NotOurCall("The network's own coin needs no approval.");
+    if (ctx.spender === "pot" || ctx.spender === "tipJar" || ctx.spender === "floorToDollars") {
+      // an approval for a part R call: checked against that call, which must pass the table itself, for exactly what it takes of this coin
+      if (!ctx.forCall) throw new NotOurCall("An approval for a part R call goes with that call.");
+      const inner = assertOurCall(rec, ctx.forCall, { partR: ctx.partR, flEth: ctx.flEth });
+      const spender = partROf(rec, ctx.spender);
+      if (getAddress(args[0] as string) !== spender) throw new NotOurCall(`This approval names the ${ctx.spender} in the record as the spender, nothing else.`);
+      const takes = pullsOf(rec, inner.name, inner.args, ctx.flEth).find((x) => x.token === to && x.spender === spender);
+      if (!takes) throw new NotOurCall("This approval is for a coin the call it goes with does not take from you.");
+      if ((args[1] as bigint) !== takes.amount) throw new NotOurCall("An approval is for the exact amount the call takes, never more.");
+      return { name, args };
+    }
     const key = ctx.key;
     if (!key) throw new NotOurCall("An approval needs the pool it is for.");
-    if (to === ZERO) throw new NotOurCall("The network's own coin needs no approval.");
     if (to !== getAddress(key.currency0) && to !== getAddress(key.currency1)) throw new NotOurCall("An approval goes to one of the pool's two tokens only.");
     if (ctx.spender === "router") {
       // only the coin the planned swap puts in, and only to the router in the record
@@ -211,6 +411,10 @@ export function assertOurCall(rec: MandateRecord, call: { to: string; data: Hex;
     if (t.takeClaims || t.settleUsingBurn) throw new NotOurCall("A swap settles in the coins themselves, never in claims.");
     if (hookData !== "0x") throw new NotOurCall("A swap carries no data for the hook.");
     if (value !== (r.zeroForOne && paysInEth(key) ? r.maxIn : 0n)) throw new NotOurCall("A swap that puts ETH in carries exactly its most; any other swap carries none.");
+    return { name, args };
+  }
+  if (isPartRCall(name)) {
+    checkPartRCall(rec, name, to, value, args, ctx);
     return { name, args };
   }
   if (to !== hook) throw new NotOurCall(`${name} goes to the hook in the record, nothing else.`);

@@ -580,5 +580,246 @@
       "extend/tests/partr-record.test.ts"
     ],
     "note": "a record naming nothing shows nothing"
+  },
+  {
+    "id": "S1",
+    "file": "extend/calls.ts",
+    "from": "if (ctx.partR?.live !== true) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a part R call sent before the record check passed"
+  },
+  {
+    "id": "S2",
+    "file": "extend/calls.ts",
+    "from": "if (to !== partROf(rec, target)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a part R call sent to another contract"
+  },
+  {
+    "id": "S3",
+    "file": "extend/calls.ts",
+    "from": "if (value !== (ethIn ? amountIn : 0n)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "the pot's swap with a wrong value"
+  },
+  {
+    "id": "S4",
+    "file": "extend/calls.ts",
+    "from": "if (value !== (paysInEth(k) ? amount0 : 0n)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a donation with a wrong value"
+  },
+  {
+    "id": "S5",
+    "file": "extend/calls.ts",
+    "from": "if (value !== (getAddress(coin) === ZERO ? amount : 0n)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a tip with a wrong value"
+  },
+  {
+    "id": "S6",
+    "file": "extend/calls.ts",
+    "from": "if (value !== 0n) throw new NotOurCall(`${name} carries no value.`)",
+    "to": "if (false) throw new NotOurCall(`${name} carries no value.`)",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "collect, enter, close, expire, claim or sell with value"
+  },
+  {
+    "id": "S7",
+    "file": "extend/calls.ts",
+    "from": "case \"enter\":\n    case \"close\":",
+    "to": "case \"enter\":\n      return;\n    case \"close\":",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "ENTER let through with any value and no draw"
+  },
+  {
+    "id": "S8",
+    "file": "extend/calls.ts",
+    "from": "if (!rec.tipJar?.draw) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "the draw's calls on a jar with no draw"
+  },
+  {
+    "id": "S9",
+    "file": "extend/calls.ts",
+    "from": "if ((args[1] as bigint) !== takes.amount) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "an approval for more than the part R call takes"
+  },
+  {
+    "id": "S10",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(args[0] as string) !== spender) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "an approval naming another spender than the part R contract"
+  },
+  {
+    "id": "S11",
+    "file": "extend/calls.ts",
+    "from": "if (!ctx.forCall) throw new NotOurCall(\"An approval for a part R call goes with that call.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a part R approval with no call it goes with"
+  },
+  {
+    "id": "S12",
+    "file": "extend/calls.ts",
+    "from": "assertOurCall(rec, ctx.forCall, { partR: ctx.partR, flEth: ctx.flEth })",
+    "to": "assertOurCall(rec, ctx.forCall, { partR: { live: true } as never, flEth: ctx.flEth })",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a part R approval for a call that is not checked"
+  },
+  {
+    "id": "S13",
+    "file": "extend/calls.ts",
+    "from": ".find((x) => x.token === to && x.spender === spender)",
+    "to": ".find((x) => x.spender === spender)",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a part R approval of a coin the call does not take"
+  },
+  {
+    "id": "S14",
+    "file": "extend/calls.ts",
+    "from": "return coin === ZERO ? [] : [{ spender: partROf(rec, \"pot\")",
+    "to": "return [{ spender: partROf(rec, \"pot\")",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "the pot's ETH-in swap said to take a token"
+  },
+  {
+    "id": "S15",
+    "file": "extend/calls.ts",
+    "from": "token: c0 === fl ? c1 : c0",
+    "to": "token: c0 === fl ? c0 : c1",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "the floor sale's approval for flETH instead of the floor token"
+  },
+  {
+    "id": "S16",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(k.hooks) !== hook) throw new NotOurCall(`${what} is in a pool",
+    "to": "if (false) throw new NotOurCall(`${what} is in a pool",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a part R call in a pool of another hook"
+  },
+  {
+    "id": "S17",
+    "file": "extend/calls.ts",
+    "from": "if (!paysInEth(dollarPool)) throw new NotOurCall(\"The floor sale's dollar side is an ETH pool.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "the floor sale's dollars from a pool that is not ETH"
+  },
+  {
+    "id": "S18",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(args[2] as string) === ZERO) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a prize sent to nobody"
+  },
+  {
+    "id": "S19",
+    "file": "extend/calls.ts",
+    "from": "if (amountIn === 0n) throw new NotOurCall(\"A swap puts in more than nothing.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "the pot's swap of nothing"
+  },
+  {
+    "id": "S20",
+    "file": "extend/calls.ts",
+    "from": "functionName: \"enter\" }), 0n, code, \"tipJar\")",
+    "to": "functionName: \"enter\" }), 1n, code, \"tipJar\")",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "ENTER built with value"
+  },
+  {
+    "id": "S21",
+    "file": "extend/calls.ts",
+    "from": "if (to === ZERO) throw new NotOurCall(\"The network's own coin needs no approval.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/partr-calls.test.ts",
+      "extend/tests/calls.test.ts"
+    ],
+    "note": "an approval sent to ETH's address"
+  },
+  {
+    "id": "S22",
+    "file": "extend/calls.ts",
+    "from": "return potCall(rec, \"swapWithRebate\", data, a.zeroForOne && paysInEth(key) ? a.amountIn : 0n, code, \"pot\");",
+    "to": "return potCall(rec, \"swapWithRebate\", data, a.zeroForOne && paysInEth(key) ? a.amountIn : 0n, code, \"tipJar\");",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "the pot's swap built to the jar"
+  },
+  {
+    "id": "S23",
+    "file": "extend/calls.ts",
+    "from": "if (token(k.currency0) !== ZERO && amount0 > 0n) out.push",
+    "to": "if (amount0 > 0n) out.push",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "a donation said to take ETH as a token"
+  },
+  {
+    "id": "S24",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(recipient) === ZERO) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "the floor sale's dollars sent to nobody"
   }
 ]

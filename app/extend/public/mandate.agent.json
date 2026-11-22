@@ -37,7 +37,8 @@
     "Join and steer refuse while the pool's price is further from Chainlink's than the pool allows; read before you send.",
     "Approve the hook for exactly the amount a join will take, never an unlimited amount.",
     "A join is let in only while the pool's tick is within offsetMax of Chainlink's. When the pool is further than half that, the pages first send one exact-input swap through the record's swapRouter (Uniswap v4-core's PoolSwapTest) whose sqrtPriceLimitX96 is Chainlink's square-root price, so the swap stops there; then the join. Never when Chainlink's price is outside the hook's range.",
-    "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use). Every other call sends 0.",
+    "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use). Beside the hook, each contract refuses any value but its own: the pot's swap carries exactly amountIn when ETH goes in, a donation exactly amount0 when currency0 is ETH, a tip exactly its amount when the coin is ETH. Every other call sends 0: enter, close, expire, claim, collect and sell never carry value.",
+    "The pot (swap with the human rebate, collect), the tip jar (donate, tip, the daily draw) and the floor sale (sell) are their own contracts beside the hook; their calls go to the address the deployment names, never to the hook, and a network whose deployment names none has none. Tip, enter, close, expire and claim need the jar's draw (tipJar.draw true). Approve the contract a call goes to for exactly the token amount that call takes: the pot for the token a swap puts in, the jar for a donation's or a tip's token, the floor sale for the floor token; never for ETH.",
     "Every write takes a deadline; use a few minutes, not a far future.",
     "A curator moves the range only inside the bounds fixed when the pool opened; nothing it signs can move members' coins.",
     "Decode any revert with the errors below; an unknown selector means the call did not reach this hook."
@@ -156,11 +157,11 @@
       "name": "approve",
       "signature": "approve(address,uint256)",
       "selector": "0x095ea7b3",
-      "target": "token0 or token1 of the pool",
-      "spender": "hook, or swapRouter for the coin a restoring swap puts in",
+      "target": "token0 or token1 of the pool, or the coin a part R call takes",
+      "spender": "hook; swapRouter for the coin a restoring swap puts in; or the part R contract whose call takes the coin (pot, tipJar, floorToDollars)",
       "page": "money",
       "needsPrice": false,
-      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in. Never an unlimited amount, and never for ETH (it is sent with the call).",
+      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in; or let the pot, the tip jar or the floor sale take exactly what its own call takes. Never an unlimited amount, and never for ETH (it is sent with the call).",
       "payable": false
     },
     {
@@ -191,6 +192,208 @@
         }
       ],
       "payable": true
+    },
+    {
+      "name": "swapWithRebate",
+      "contract": "HumanRebate",
+      "signature": "swap((address,address,uint24,int24,address),bool,uint256,uint256,uint256)",
+      "selector": "0xb43aa260",
+      "target": "pot",
+      "page": "human",
+      "needsPrice": false,
+      "words": "SWAP, PART OF THE FEE BACK: swap exactly the amount shown in this pool through the pot, at least the minimum shown out or nothing happens. A verified human then gets part of the pool's fee back from the pot, in the coin spent, up to the day's cap and what the pot holds; anyone else's swap goes through the same, with nothing back.",
+      "value": "exactly amountIn when the coin in is the network's own (ETH), else 0",
+      "inputs": [
+        {
+          "name": "key",
+          "type": "(address,address,uint24,int24,address)"
+        },
+        {
+          "name": "zeroForOne",
+          "type": "bool"
+        },
+        {
+          "name": "amountIn",
+          "type": "uint256"
+        },
+        {
+          "name": "minOut",
+          "type": "uint256"
+        },
+        {
+          "name": "deadline",
+          "type": "uint256"
+        }
+      ],
+      "payable": true
+    },
+    {
+      "name": "collect",
+      "contract": "HumanRebate",
+      "signature": "collect((address,address,uint24,int24,address))",
+      "selector": "0x839197e3",
+      "target": "pot",
+      "page": "human",
+      "needsPrice": false,
+      "words": "COLLECT: move the pot's part of this pool's fees from the hook into the pot, where verified humans are paid back from. Anyone may send it; nothing goes to the sender.",
+      "inputs": [
+        {
+          "name": "key",
+          "type": "(address,address,uint24,int24,address)"
+        }
+      ],
+      "payable": false
+    },
+    {
+      "name": "donate",
+      "contract": "TipJar",
+      "signature": "donate((address,address,uint24,int24,address),uint256,uint256)",
+      "selector": "0xa67dd8f3",
+      "target": "tipJar",
+      "page": "pool",
+      "needsPrice": false,
+      "words": "DONATE: give the amounts shown to this pool's providers through Uniswap's own donate; they join the fees the pool's liquidity earns. Nothing comes back to you.",
+      "value": "exactly amount0 when the pool's currency0 is the network's own coin (ETH), else 0",
+      "inputs": [
+        {
+          "name": "key",
+          "type": "(address,address,uint24,int24,address)"
+        },
+        {
+          "name": "amount0",
+          "type": "uint256"
+        },
+        {
+          "name": "amount1",
+          "type": "uint256"
+        }
+      ],
+      "payable": true
+    },
+    {
+      "name": "tip",
+      "contract": "TipJar",
+      "signature": "tip(address,uint256)",
+      "selector": "0x8b6fc452",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "TIP: add the amount shown to the daily draw's prize in this coin. Nothing comes back to you.",
+      "value": "exactly amount when the coin is the network's own (ETH), else 0",
+      "inputs": [
+        {
+          "name": "coin",
+          "type": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256"
+        }
+      ],
+      "payable": true
+    },
+    {
+      "name": "enter",
+      "contract": "TipJar",
+      "signature": "enter()",
+      "selector": "0xe97dcb62",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "ENTER: a verified human enters today's draw, once a day, free. No coin moves and the call carries no value.",
+      "inputs": [],
+      "payable": false
+    },
+    {
+      "name": "close",
+      "contract": "TipJar",
+      "signature": "close()",
+      "selector": "0x43d726d6",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "CLOSE: end the oldest finished day that has entries. Its prize is fixed and a random draw is asked for. Anyone may send it.",
+      "inputs": [],
+      "payable": false
+    },
+    {
+      "name": "expire",
+      "contract": "TipJar",
+      "signature": "expire(uint256)",
+      "selector": "0xbf81bf43",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "EXPIRE: a day whose random draw did not answer in time gives its prize to the next draw. Anyone may send it.",
+      "inputs": [
+        {
+          "name": "day",
+          "type": "uint256"
+        }
+      ],
+      "payable": false
+    },
+    {
+      "name": "claimPrize",
+      "contract": "TipJar",
+      "signature": "claim(uint256,address,address)",
+      "selector": "0x2cd1b113",
+      "target": "tipJar",
+      "page": "draw",
+      "needsPrice": false,
+      "words": "CLAIM: the day's winner takes the prize in one coin, to the address shown.",
+      "inputs": [
+        {
+          "name": "day",
+          "type": "uint256"
+        },
+        {
+          "name": "coin",
+          "type": "address"
+        },
+        {
+          "name": "to",
+          "type": "address"
+        }
+      ],
+      "payable": false
+    },
+    {
+      "name": "sell",
+      "contract": "FloorToDollars",
+      "signature": "sell((address,address,uint24,int24,address),(address,address,uint24,int24,address),uint256,uint256,address,uint256)",
+      "selector": "0x434b538c",
+      "target": "floorToDollars",
+      "page": "money",
+      "needsPrice": false,
+      "words": "SELL FOR DOLLARS: exactly the amount shown of a floor token, through its flETH pool, unwrapped to ETH, then through this ETH pool of the hook, in one transaction; at least the minimum shown arrives, or nothing happens.",
+      "inputs": [
+        {
+          "name": "floorPool",
+          "type": "(address,address,uint24,int24,address)"
+        },
+        {
+          "name": "dollarPool",
+          "type": "(address,address,uint24,int24,address)"
+        },
+        {
+          "name": "amountIn",
+          "type": "uint256"
+        },
+        {
+          "name": "minOut",
+          "type": "uint256"
+        },
+        {
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "name": "deadline",
+          "type": "uint256"
+        }
+      ],
+      "payable": false
     }
   ],
   "reads": [
