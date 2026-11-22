@@ -282,8 +282,10 @@ contract RobinhoodChain is SafeOwner {
         shareBps = uint16(share);
     }
 
-    /// @notice The seeds (raw token units): SEED_NVDA_USDG and SEED_NVDA for the NVDA pool, SEED_TSLA and SEED_TSLA_USDG
-    ///         for the TSLA pool. Each is the most the seed may take; the hook sends back what the range does not use.
+    /// @notice No seed by default: both pools open EMPTY and anyone fills them through the public JOIN (owner, 2026-11-22: the
+    ///         deployer buys nothing; Mandate is an open hook). A seed, if wanted, is all four of SEED_NVDA_USDG and SEED_NVDA
+    ///         (the NVDA pool), SEED_TSLA and SEED_TSLA_USDG (the TSLA pool), raw token units, each the most the seed may take;
+    ///         some set and some 0 is refused.
     function pools() external returns (PoolId nvdaId, PoolId tslaId) {
         _checkChain();
         Mandate hook = Mandate(vm.envAddress("HOOK"));
@@ -292,13 +294,10 @@ contract RobinhoodChain is SafeOwner {
         address safe = StockGate(gate).owner();
         _checkPot(pot, hook, safe);
         (Store.Lists memory l, uint16 shareBps) = lists();
+        uint256[4] memory seed = _seeds();
         vm.startBroadcast();
-        nvdaId = _pool(
-            hook, nvdaKey(address(hook)), gate, l, shareBps, vm.envUint("SEED_NVDA_USDG"), vm.envUint("SEED_NVDA")
-        );
-        tslaId = _pool(
-            hook, tslaKey(address(hook)), gate, l, shareBps, vm.envUint("SEED_TSLA"), vm.envUint("SEED_TSLA_USDG")
-        );
+        nvdaId = _pool(hook, nvdaKey(address(hook)), gate, l, shareBps, seed[0], seed[1]);
+        tslaId = _pool(hook, tslaKey(address(hook)), gate, l, shareBps, seed[2], seed[3]);
         vm.stopBroadcast();
         _checkPool(hook, nvdaId, gate, shareBps, address(pot));
         _checkPool(hook, tslaId, gate, shareBps, address(pot));
@@ -348,7 +347,19 @@ contract RobinhoodChain is SafeOwner {
         return address(gate);
     }
 
-    /// Open one pool, approve exactly its seed's most-amounts, seed it; the shares land with the deployer.
+    /// The four seeds in pools() order: all 0 (the default, both pools open empty) or all set.
+    function _seeds() internal view returns (uint256[4] memory s) {
+        s[0] = vm.envOr("SEED_NVDA_USDG", uint256(0));
+        s[1] = vm.envOr("SEED_NVDA", uint256(0));
+        s[2] = vm.envOr("SEED_TSLA", uint256(0));
+        s[3] = vm.envOr("SEED_TSLA_USDG", uint256(0));
+        bool none = s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0;
+        require(none || (s[0] != 0 && s[1] != 0 && s[2] != 0 && s[3] != 0), "the seeds: all four set, or all 0 to open empty");
+        if (none) console2.log("OPENED_EMPTY");
+    }
+
+    /// Open one pool; with a seed, approve exactly its most-amounts and seed it (the shares land with the deployer); without
+    /// one, the pool stays empty and the deployer holds no shares.
     function _pool(
         Mandate hook,
         PoolKey memory k,
@@ -359,6 +370,10 @@ contract RobinhoodChain is SafeOwner {
         uint256 max1
     ) internal returns (PoolId id) {
         id = hook.openWith(k, poolSettings(msg.sender, gate, shareBps), WIDTH, l);
+        if (max0 == 0 && max1 == 0) {
+            require(hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id))) == 0, "shares readback");
+            return id;
+        }
         IERC20(Currency.unwrap(k.currency0)).approve(address(hook), max0);
         IERC20(Currency.unwrap(k.currency1)).approve(address(hook), max1);
         uint256 shares = _seed(hook, k, max0, max1);
@@ -396,6 +411,28 @@ contract RobinhoodChain is SafeOwner {
     }
 
     // ================================================================ fork only: the pools trade
+
+    /// @notice ON A FORK ONLY, after pools() opened both pools empty: an address with no part in the kit (the wrapper's stand-in
+    ///         provider, impersonated) joins each pool through the public JOIN with JOIN_NVDA_USDG and JOIN_NVDA, JOIN_TSLA and
+    ///         JOIN_TSLA_USDG, so the swaps and gate G-R3 run on pools anyone filled.
+    function joinAny() external {
+        require(block.chainid == 4663, "Robinhood Chain fork only");
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
+        _joinOne(hook, nvdaKey(address(hook)), vm.envUint("JOIN_NVDA_USDG"), vm.envUint("JOIN_NVDA"));
+        _joinOne(hook, tslaKey(address(hook)), vm.envUint("JOIN_TSLA"), vm.envUint("JOIN_TSLA_USDG"));
+    }
+
+    function _joinOne(Mandate hook, PoolKey memory k, uint256 max0, uint256 max1) internal {
+        uint256 id = uint256(PoolId.unwrap(k.toId()));
+        require(hook.balanceOf(msg.sender, id) == 0, "the provider already holds shares");
+        vm.startBroadcast();
+        IERC20(Currency.unwrap(k.currency0)).approve(address(hook), max0);
+        IERC20(Currency.unwrap(k.currency1)).approve(address(hook), max1);
+        uint256 shares = _seed(hook, k, max0, max1);
+        vm.stopBroadcast();
+        require(hook.balanceOf(msg.sender, id) == shares - LOCKED_SHARES, "the provider's shares");
+        console2.log("JOINED", shares);
+    }
 
     /// @notice ON A FORK ONLY, after pools(): a small swap each way through each pool. Never run against the live chain
     ///         (script/robinhood.sh calls it only on its local fork, and it deploys a test router).

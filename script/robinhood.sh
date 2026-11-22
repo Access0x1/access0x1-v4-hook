@@ -14,17 +14,20 @@
 #                                         verifies every contract on Sourcify
 #                                         and on Blockscout (the explorer the Uniswap hooklist reads on 4663; HOOKLIST.md)
 #   (wait a day: a coin the gate lists counts a day after it is added; send stage 2 on a weekday while the stock feeds print)
-#   bash script/robinhood.sh live pools   SENDS stage 2 (10 transactions): each pool opened with the pot last on both of its lists
-#                                         (script/utils/PotLists.sol), its two coins approved, its seed; then through the Safe the
-#                                         pot's terms for each pool (a tenth of the lowest fee, 5 dollars of each coin a caller a day)
+#   bash script/robinhood.sh live pools   SENDS stage 2 (4 transactions; 10 with a seed): each pool opened EMPTY with the pot last
+#                                         on both of its lists (script/utils/PotLists.sol); then through the Safe the pot's terms for
+#                                         each pool (a tenth of the lowest fee, 5 dollars of each coin a caller a day). With a seed,
+#                                         each pool's two coins approved and its seed follow its opening.
 #   bash script/robinhood.sh read         sends nothing: reads the deployment back from the chain
 #   bash script/robinhood.sh sourcify     sends nothing: asks Sourcify whether every contract is verified
 #   bash script/robinhood.sh explorer     sends no transaction: verifies on Blockscout any contract of stage 1 not verified there
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-4663.json), shaped like script/mandate-split.example.json.
-# The seeds are the most each pool's seed may take, in raw token units (USDG has 6 decimals, NVDA and TSLA 18):
-#   SEED_NVDA_USDG and SEED_NVDA for the USDG/NVDA pool, SEED_TSLA and SEED_TSLA_USDG for the TSLA/USDG pool.
+# No seed by default (owner, 2026-11-22: the deployer buys nothing): both pools open empty and anyone fills them through the
+# public JOIN; on the fork a stand-in provider with no part in the kit does, so the swaps still run. A seed, if wanted, is all four
+# of SEED_NVDA_USDG and SEED_NVDA (the USDG/NVDA pool), SEED_TSLA and SEED_TSLA_USDG (the TSLA/USDG pool), each the most the seed
+# may take in raw token units (USDG has 6 decimals, NVDA and TSLA 18); some set and some not is refused.
 # The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73). Each live stage refuses unless the deployer's
 # nonce, latest AND pending, is the one the stage was rehearsed at, needs a terminal, the typed word SEND, then the keystore password.
 # If a live stage stops part way, do not run it again: paste the output.
@@ -38,7 +41,8 @@ DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
 NONCE_KIT=0        # the deployer has sent nothing on 4663: every address below follows from these nonces
 NONCE_KIT_END=18
 NONCE_POOLS=18
-NONCE_END=28
+NONCE_END_SEEDED=28  # 2 x (open, approve, approve, join) + the pot's terms twice through the Safe
+NONCE_END_EMPTY=22   # 2 x open + the pot's terms twice through the Safe
 SPLIT_FILE="${SPLIT_FILE:-$HOME/.config/estate/mandate-split-4663.json}"
 SCRIPT=script/RobinhoodChain.s.sol:RobinhoodChain
 STATE=deployments/4663.mandate.json
@@ -66,7 +70,7 @@ EXPECT_POT=0x59257F3dd227a3861aB117B13A6027280490BE50
 EXPECT_TIPJAR=0x065311Fa0170422Ee6025c2c4BAA5724a5886Bf0
 # the most the live stage 1 may cost: the fork used 0.0007 ETH at the chain's 0.02 gwei; a send needs the limits forge reserves
 CEILING_ETH=0.004
-# a rehearsal's seeds, when SEED_* are not set: about 100 USDG a side of each pool
+# what the fork's stand-in provider joins an empty pool with (as JOIN_*), or a seeded rehearsal's seeds: about 100 USDG a side
 REHEARSAL_SEEDS="SEED_NVDA_USDG=100000000 SEED_NVDA=600000000000000000 SEED_TSLA=300000000000000000 SEED_TSLA_USDG=100000000"
 
 stop() { echo "STOP: $*" >&2; exit 1; }
@@ -147,21 +151,47 @@ print(f"echo 'ok   swap-fee share: {share} bps of the swap fees to the same wall
 PY2
 }
 
-# the seeds: set by the owner for the live stage (refused if missing), the rehearsal's own otherwise
+# the seeds: none by default and both pools open EMPTY; all four set give them a seed from the deployer's own tokens
 seeds() {
-  local s missing=""
-  for s in SEED_NVDA_USDG SEED_NVDA SEED_TSLA SEED_TSLA_USDG; do [ -n "${!s:-}" ] || missing="$missing $s"; done
-  if [ -n "$missing" ]; then
-    [ "${1:-}" = live ] && stop "set the seeds first (raw units; USDG 6 decimals, NVDA and TSLA 18):$missing"
-    export $REHEARSAL_SEEDS
-    echo "note the rehearsal seeds the pools with its own amounts ($REHEARSAL_SEEDS)"
+  local s set=0 zero=0
+  for s in SEED_NVDA_USDG SEED_NVDA SEED_TSLA SEED_TSLA_USDG; do
+    if [ -n "${!s:-}" ] && [ "${!s}" != 0 ]; then set=$((set + 1)); else zero=$((zero + 1)); fi
+  done
+  [ "$set" = 0 ] || [ "$set" = 4 ] || stop "the seeds: all four of SEED_NVDA_USDG SEED_NVDA SEED_TSLA SEED_TSLA_USDG set, or none (the pools then open empty)"
+  if [ "$set" = 0 ]; then
+    SEED_NVDA_USDG=0 SEED_NVDA=0 SEED_TSLA=0 SEED_TSLA_USDG=0
+    EMPTY=1; NONCE_END=$NONCE_END_EMPTY
+    echo "ok   both pools open EMPTY: no seed, the deployer buys nothing; anyone fills them through JOIN"
+    if [ "${1:-}" != live ]; then
+      eval "$(echo "$REHEARSAL_SEEDS" | sed 's/SEED_/JOIN_/g')"; export JOIN_NVDA_USDG JOIN_NVDA JOIN_TSLA JOIN_TSLA_USDG
+      echo "note on the fork a stand-in provider ($STRANGER, no part in the kit) then joins each pool ($(echo "$REHEARSAL_SEEDS" | sed 's/SEED_/JOIN_/g'))"
+    fi
+  else
+    EMPTY=0; NONCE_END=$NONCE_END_SEEDED
+    echo "ok   both pools open with a seed of at most these amounts: SEED_NVDA_USDG=$SEED_NVDA_USDG SEED_NVDA=$SEED_NVDA SEED_TSLA=$SEED_TSLA SEED_TSLA_USDG=$SEED_TSLA_USDG"
   fi
   export SEED_NVDA_USDG SEED_NVDA SEED_TSLA SEED_TSLA_USDG
+}
+
+# the fork's stand-in for any provider: an address no key of ours controls (keccak of a label), impersonated on the fork only
+STRANGER="0x$(cast keccak 'mandate.any-provider' | cut -c27-66)"
+
+# the stand-in provider's gas and tokens on the fork, from the PoolManager's own balance (FORK ONLY)
+fund_stranger() {
+  local pair name token want
+  cast rpc anvil_setBalance "$STRANGER" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
+  for pair in "USDG $USDG $(add "$JOIN_NVDA_USDG" "$JOIN_TSLA_USDG")" "NVDA $NVDA $JOIN_NVDA" "TSLA $TSLA $JOIN_TSLA"; do
+    set -- $pair; name=$1; token=$2; want=$3
+    cast send "$token" 'transfer(address,uint256)' "$STRANGER" "$want" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
+      || stop "the fork could not move $want $name units from the PoolManager to the stand-in provider"
+  done
+  echo "note the fork gives the stand-in provider its coins from the PoolManager (fork only)"
 }
 
 # the deployer's tokens against the seeds (refused below them on the live chain)
 holdings() {
   local rpc="$1" want token have name
+  [ "${EMPTY:-0}" = 1 ] && { echo "ok   no seed: both pools open empty and the deployer needs gas only"; return 0; }
   for pair in "USDG $USDG $(add "$SEED_NVDA_USDG" "$SEED_TSLA_USDG")" "NVDA $NVDA $SEED_NVDA" "TSLA $TSLA $SEED_TSLA"; do
     set -- $pair; name=$1; token=$2; want=$3
     have="$(cast call "$token" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$rpc" | cut -d' ' -f1)"
@@ -317,7 +347,8 @@ fund_on_fork() {
     cast send "$token" 'transfer(address,uint256)' "$DEPLOYER" "$want" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
       || stop "the fork could not move $want $name units from the PoolManager"
   done
-  echo "note the fork moves the seeds, and a little for the swaps, from the PoolManager to the deployer (fork only)"
+  if [ "${EMPTY:-0}" = 1 ]; then echo "note the fork moves a little of each token for the swaps from the PoolManager to the deployer (fork only)"
+  else echo "note the fork moves the seeds, and a little for the swaps, from the PoolManager to the deployer (fork only)"; fi
 }
 
 pools_on_fork() {
@@ -327,6 +358,15 @@ pools_on_fork() {
   grep -E "POT_CAP" .forge/rh-pools.out
   [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$NONCE_END" ] || stop "the fork's nonce after stage 2 is not $NONCE_END"
   used_gas pools
+  if [ "$EMPTY" = 1 ]; then
+    grep -q OPENED_EMPTY .forge/rh-pools.out || stop "the script did not open the pools empty"
+    fund_stranger
+    HOOK="$1" forge script "$SCRIPT" --sig 'joinAny()' --rpc-url "$local_rpc" --sender "$STRANGER" --unlocked --broadcast --slow -vv \
+      > .forge/rh-join.out 2>&1 || { cat .forge/rh-join.out; stop "the stand-in provider could not join the empty pools on the fork"; }
+    [ "$(grep -c JOINED .forge/rh-join.out)" = 2 ] || stop "the stand-in provider did not join both pools"
+    grep JOINED .forge/rh-join.out; rm -f .forge/rh-join.out
+    echo "ok   an address with no part in the kit joined both empty pools through the public JOIN"
+  fi
   HOOK="$1" forge script "$SCRIPT" --sig 'swaps()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > .forge/rh-swaps.out 2>&1 || { cat .forge/rh-swaps.out; stop "a swap through a new pool failed on the fork"; }
   grep -q "SWAPS 4" .forge/rh-swaps.out || stop "the swaps did not all run"
@@ -344,7 +384,7 @@ pools_on_fork() {
     [ "$owed" = "0 0 " ] || stop "after COLLECT the fork's hook still owes the pot $owed in the $name pool"
   done
   rm -f .forge/rh-pools.out .forge/rh-swaps.out .forge/rh-collect.out
-  echo "ok   stage 2 on the fork: both pools open with every switch on and seeded, a swap each way through each one, and the pot collected exactly its credited share of each (gate G-R3)"
+  echo "ok   stage 2 on the fork: both pools open with every switch on and filled (by a stand-in provider when opened empty), a swap each way through each one, and the pot collected exactly its credited share of each (gate G-R3)"
 }
 
 state_get() { python3 -c "import json;print(json.load(open('$STATE'))['$1'])"; }
@@ -438,7 +478,7 @@ case "${1:-}" in
         fund_on_fork
         holdings "$local_rpc"
         pools_on_fork "$EXPECT_HOOK"
-        echo "check pools done: stage 2 and a swap each way through each pool pass on a fork; the live stage sends 10 transactions from nonce 18"
+        echo "check pools done: stage 2 and a swap each way through each pool pass on a fork; the live stage sends $((NONCE_END - NONCE_POOLS)) transactions from nonce $NONCE_POOLS"
         ;;
       *) stop "check | check pools";;
     esac
@@ -464,7 +504,11 @@ case "${1:-}" in
         holdings "$RPC"
         [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
         same "$(state_get hook)" "$EXPECT_HOOK" || stop "$STATE names the hook $(state_get hook), not the rehearsed $EXPECT_HOOK"
-        confirm "stage 2 (the USDG/NVDA and TSLA/USDG pools with every switch on and the pot on both lists, their approvals, their seeds, the pot's terms)"
+        if [ "$EMPTY" = 1 ]; then
+          confirm "stage 2 (the USDG/NVDA and TSLA/USDG pools opened EMPTY with every switch on and the pot on both lists, then the pot's terms; no seed)"
+        else
+          confirm "stage 2 (the USDG/NVDA and TSLA/USDG pools with every switch on and the pot on both lists, their approvals, their seeds, the pot's terms)"
+        fi
         HOOK="$EXPECT_HOOK" POT="$EXPECT_POT" forge script "$SCRIPT" --sig 'pools()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" \
           --broadcast --slow --chain 4663 -vv
         write_pools
