@@ -3,6 +3,7 @@
 // the check, bit by bit: the address's bits, the permissions the hook declares, and the mask the design fixed (0x28C8).
 
 import type { Address } from "viem";
+import { PART_R, type MandateRecord, type PartRName } from "./deployment";
 
 export const HOOK_MASK = 0x28c8;
 export const ALL_HOOK_BITS = 0x3fff;
@@ -58,4 +59,77 @@ export function checkHook(address: Address | null, declared: Permissions | null)
           ? `The address, the hook's own permissions and the design all say ${hex4(HOOK_MASK)}.`
           : `MISMATCH: the address says ${hex4(a)}, the hook declares ${hex4(d)}, the design says ${hex4(HOOK_MASK)}. Do not use this hook.`;
   return { ok, mask: hex4(HOOK_MASK), address: a === null ? null : hex4(a), declared: d === null ? null : hex4(d), rows, says };
+}
+
+// OUR RECORD CHECK FOR PART R (file 08; plan 13 part M): the human check, the pot, the tip jar and the floor-token sale are each their own
+// contract, named in the record beside the hook. A name in the record proves nothing; these are read from the chain and must agree with
+// it, or no part R line is shown at all (one wrong name means the record is not to be trusted). Nothing named: nothing to show, nothing wrong.
+
+export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
+
+/** What one read of the chain found for the record's part R names (extend/lens.ts partROf). A part is null when the record does not name
+ *  it, or when it holds no code, or when its views did not answer (a contract that is not what the record says). */
+export type PartRRead = {
+  code: Partial<Record<PartRName, boolean>>;
+  pot: { hook: Address; poolManager: Address; safe: Address; human: Address } | null;
+  tipJar: { hook: Address; poolManager: Address; safe: Address; human: Address; coordinator: Address } | null;
+  floorToDollars: { hook: Address; poolManager: Address } | null;
+  humanCheck: { badges: Address } | null;
+};
+export type PartRRow = { name: string; ok: boolean; says: string };
+export type PartRCheck = { live: boolean; named: PartRName[]; rows: PartRRow[]; says: string };
+
+const same = (a: Address | null | undefined, b: Address | null | undefined): boolean => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+const isZero = (a: Address): boolean => same(a, ZERO_ADDRESS);
+const addressOf = (rec: MandateRecord, n: PartRName): Address | null => (n === "tipJar" ? (rec.tipJar?.address ?? null) : rec[n]);
+
+/**
+ * The check. `read` is null when no read ran. It is live only when the record names at least one part, a read ran, and every row agrees:
+ * each named contract holds code; the pot, the jar and the floor sale answer to the record's hook and PoolManager; the pot and the jar
+ * name the same Safe; the jar has a VRF coordinator exactly where the record says `draw`; the human check counts the record's badges;
+ * and the pot and the jar ask either no human check yet (the Safe names it once, later) or the record's.
+ */
+export function checkPartR(rec: MandateRecord, read: PartRRead | null): PartRCheck {
+  const named = PART_R.filter((n) => addressOf(rec, n) !== null);
+  if (named.length === 0) return { live: false, named, rows: [], says: "Not on this network yet: the record names no part R contract." };
+  if (read === null) return { live: false, named, rows: [], says: "The record names part R contracts; the chain was not read, so nothing is shown." };
+  const rows: PartRRow[] = [];
+  const row = (name: string, ok: boolean, says: string) => rows.push({ name, ok, says });
+  for (const n of named) row(`${n} holds code`, read.code[n] === true, read.code[n] === true ? `${n} has code at its address.` : `${n} has NO code at its address.`);
+  const answers = <K extends "pot" | "tipJar" | "floorToDollars">(n: K) => {
+    const v = read[n];
+    if (!v) return row(`${n} answers`, false, `${n}'s views did not answer: it is not the contract the record says.`);
+    row(`${n}.hook() is the hook`, same(v.hook, rec.hook), `${n} answers to ${v.hook}; the record's hook is ${rec.hook}.`);
+    row(`${n}.poolManager() is the PoolManager`, same(v.poolManager, rec.poolManager), `${n} uses ${v.poolManager}; the record's PoolManager is ${rec.poolManager}.`);
+  };
+  if (rec.pot) answers("pot");
+  if (rec.tipJar) answers("tipJar");
+  if (rec.floorToDollars) answers("floorToDollars");
+  if (read.pot && read.tipJar) row("pot.safe() is tipJar.safe()", same(read.pot.safe, read.tipJar.safe), `The pot's Safe is ${read.pot.safe}; the jar's is ${read.tipJar.safe}.`);
+  if (rec.tipJar && read.tipJar) {
+    const hasCoordinator = !isZero(read.tipJar.coordinator);
+    row(
+      "tipJar.coordinator() matches draw",
+      hasCoordinator === rec.tipJar.draw,
+      rec.tipJar.draw ? `The record says the daily draw runs; the jar's coordinator is ${read.tipJar.coordinator}.` : `The record says no draw; the jar's coordinator is ${read.tipJar.coordinator}.`,
+    );
+  }
+  if (rec.humanCheck) {
+    if (!read.humanCheck) row("humanCheck answers", false, "The human check's views did not answer: it is not the contract the record says.");
+    else if (rec.badges) row("humanCheck.badges() is the badges", same(read.humanCheck.badges, rec.badges), `The human check counts ${read.humanCheck.badges}; the record's badges are ${rec.badges}.`);
+  }
+  for (const n of ["pot", "tipJar"] as const) {
+    const v = read[n];
+    if (!v) continue;
+    const ok = isZero(v.human) || same(v.human, rec.humanCheck);
+    row(`${n}.human() is none or the human check`, ok, isZero(v.human) ? `${n} has no human check named yet.` : `${n} asks ${v.human}; the record's human check is ${rec.humanCheck ?? "not named"}.`);
+  }
+  const wrong = rows.filter((r) => !r.ok);
+  const live = wrong.length === 0;
+  return {
+    live,
+    named,
+    rows,
+    says: live ? `Checked: ${named.join(", ")} agree with the record and with the chain.` : `MISMATCH: ${wrong.map((r) => r.name).join("; ")}. No part R line is shown.`,
+  };
 }

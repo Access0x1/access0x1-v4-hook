@@ -9,10 +9,13 @@
 import { decodeFunctionData, encodeFunctionData, getAddress, parseAbi, type Abi, type Address, type Hex } from "viem";
 import { appendSuffix, decodeSuffix } from "../../sdk/attribution";
 import abiJson from "./mandate.abi.json";
+import partrJson from "./partr.abi.json";
 import table from "./calls.json";
 import type { MandateRecord, PoolKey } from "./deployment";
 
 export const MANDATE_ABI = abiJson as Abi;
+/** Part R's contracts (file 08), each one's ABI from forge's build through script/agent-file.py, its selectors checked there. */
+export const PARTR_ABI = partrJson as unknown as Record<"HumanCheck" | "HumanRebate" | "TipJar" | "FloorToDollars", Abi>;
 export const ERC20_ABI = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
   "function allowance(address owner, address spender) view returns (uint256)",

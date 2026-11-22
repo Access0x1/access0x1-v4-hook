@@ -460,5 +460,125 @@
       "extend/tests/restore.fork.test.ts"
     ],
     "note": "on the chain: a join priced on the pool before the swap, not after it, does not go through as quoted"
+  },
+  {
+    "id": "Q1",
+    "file": "extend/record.ts",
+    "from": "row(`${n}.hook() is the hook`, same(v.hook, rec.hook),",
+    "to": "row(`${n}.hook() is the hook`, true,",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "a pot, a jar or a floor sale of another hook is refused"
+  },
+  {
+    "id": "Q2",
+    "file": "extend/record.ts",
+    "from": "row(`${n}.poolManager() is the PoolManager`, same(v.poolManager, rec.poolManager),",
+    "to": "row(`${n}.poolManager() is the PoolManager`, true,",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "a part R contract on another PoolManager is refused"
+  },
+  {
+    "id": "Q3",
+    "file": "extend/record.ts",
+    "from": "same(read.pot.safe, read.tipJar.safe),",
+    "to": "true,",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "the pot and the jar must name one Safe"
+  },
+  {
+    "id": "Q4",
+    "file": "extend/record.ts",
+    "from": "hasCoordinator === rec.tipJar.draw,",
+    "to": "true,",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "the jar has a VRF coordinator exactly where the record says the draw runs"
+  },
+  {
+    "id": "Q5",
+    "file": "extend/record.ts",
+    "from": "same(read.humanCheck.badges, rec.badges),",
+    "to": "true,",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "the human check counts the record's badges"
+  },
+  {
+    "id": "Q6",
+    "file": "extend/record.ts",
+    "from": "const ok = isZero(v.human) || same(v.human, rec.humanCheck);",
+    "to": "const ok = true;",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "the pot and the jar ask no human check yet, or the record's"
+  },
+  {
+    "id": "Q7",
+    "file": "extend/record.ts",
+    "from": "for (const n of named) row(`${n} holds code`, read.code[n] === true,",
+    "to": "for (const n of named) row(`${n} holds code`, true,",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "a named contract with no code is refused"
+  },
+  {
+    "id": "Q8",
+    "file": "extend/record.ts",
+    "from": "if (!v) return row(`${n} answers`, false,",
+    "to": "if (!v) return row(`${n} answers`, true,",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "a contract whose views do not answer is refused"
+  },
+  {
+    "id": "Q9",
+    "file": "extend/lens.ts",
+    "from": "      if (notThatContract(e)) return null;\n      throw e;",
+    "to": "      return null;",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "a network failure is thrown, never shown as a mismatch"
+  },
+  {
+    "id": "Q10",
+    "file": "extend/deployment.ts",
+    "from": "if (!rec.hook && PART_R.some((n) => rec[n] !== null)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "no part R name stands without a hook"
+  },
+  {
+    "id": "Q11",
+    "file": "extend/deployment.ts",
+    "from": "typeof j.draw !== \"boolean\")",
+    "to": "false)",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "a jar must say whether the draw runs"
+  },
+  {
+    "id": "Q12",
+    "file": "extend/record.ts",
+    "from": "if (named.length === 0) return { live: false,",
+    "to": "if (named.length === 0) return { live: true,",
+    "tests": [
+      "extend/tests/partr-record.test.ts"
+    ],
+    "note": "a record naming nothing shows nothing"
   }
 ]

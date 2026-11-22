@@ -6,12 +6,18 @@ import { toEventSelector, toFunctionSelector } from "viem";
 import { describe, expect, it } from "vitest";
 import agent from "../public/mandate.agent.json";
 import abi from "../mandate.abi.json";
+import partr from "../partr.abi.json";
 import calls from "../calls.json";
 import deployment from "../../deployment.json";
 
 describe("the agent file says what the pages say", () => {
   it("carries the exact ABI the pages encode with", () => {
     expect(agent.abi.Mandate).toEqual(abi);
+  });
+
+  it("carries the part R ABIs the pages read and call with (extend/partr.abi.json)", () => {
+    expect(Object.keys(partr)).toEqual(["HumanCheck", "HumanRebate", "TipJar", "FloorToDollars"]);
+    for (const [name, value] of Object.entries(partr)) expect((agent.abi as Record<string, unknown>)[name], name).toEqual(value);
   });
 
   it("lists every call of the calls table, with the same selector, and each selector is its signature's hash", () => {
@@ -40,7 +46,19 @@ describe("the agent file says what the pages say", () => {
       expect(agent.deployment.contracts).toBeNull();
       expect(JSON.stringify(agent.deployment)).not.toMatch(/0x[0-9a-fA-F]{40}/);
     } else {
-      expect(agent.deployment.contracts).toEqual({ hook: m.hook, poolManager: m.poolManager, lens: m.lens, priceSource: m.priceSource, swapRouter: m.swapRouter });
+      const r = m as Record<string, unknown>;
+      expect(agent.deployment.contracts).toEqual({
+        hook: m.hook,
+        poolManager: m.poolManager,
+        lens: m.lens,
+        priceSource: m.priceSource,
+        swapRouter: m.swapRouter,
+        humanCheck: r.humanCheck ?? null,
+        badges: r.badges ?? null,
+        pot: r.pot ?? null,
+        tipJar: r.tipJar ?? null,
+        floorToDollars: r.floorToDollars ?? null,
+      });
     }
   });
 });

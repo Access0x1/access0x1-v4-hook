@@ -5,11 +5,27 @@
 // The network: Unichain Sepolia (chain 1301), read through the two public addresses in deployment.ts NETWORK, the second when the first
 // fails. MANDATE_RPC_URL (set at build time) replaces both, for a local fork. Every read of one page is pinned to one block number, so the numbers on a page belong together.
 
-import { createPublicClient, encodeAbiParameters, encodePacked, fallback, http, keccak256, parseAbi, type Address, type Hex } from "viem";
+import {
+  AbiDecodingDataSizeTooSmallError,
+  AbiDecodingZeroDataError,
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  createPublicClient,
+  encodeAbiParameters,
+  encodePacked,
+  fallback,
+  http,
+  keccak256,
+  parseAbi,
+  type Abi,
+  type Address,
+  type Hex,
+} from "viem";
 import { unichainSepolia } from "viem/chains";
-import { ERC20_ABI, MANDATE_ABI } from "./calls";
-import { NETWORK, type PoolKey } from "./deployment";
-import type { Permissions } from "./record";
+import { ERC20_ABI, MANDATE_ABI, PARTR_ABI } from "./calls";
+import { NETWORK, PART_R, type MandateRecord, type PartRName, type PoolKey } from "./deployment";
+import type { PartRRead, Permissions } from "./record";
 
 export type Reading<T> = { value: T; unit: string; call: string; block: bigint };
 
@@ -248,4 +264,49 @@ export async function previewExit(
   const r = await c.simulateContract({ address: hook, abi: MANDATE_ABI, functionName: "exit", args: [key, shares, 0n, 0n, holder, deadline], account: holder, blockNumber: block });
   const [out0, out1] = r.result as [bigint, bigint];
   return at({ out0, out1 }, "both coins (shown in whole coins)", "Mandate.exit(...) as eth_call from the holder", block);
+}
+
+/** The reads part R's record check needs (extend/record.ts checkPartR); getCode is the one read the other pages never make. */
+export type PartRReader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getCode">;
+
+/** A revert or an answer of the wrong shape from a contract that holds code: it is not the contract the record says. Anything else (the
+ *  network, a timeout) is thrown, so a failed read shows "not read", never a mismatch. */
+const notThatContract = (e: unknown): boolean =>
+  e instanceof BaseError &&
+  e.walk((x) => x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError || x instanceof AbiDecodingZeroDataError || x instanceof AbiDecodingDataSizeTooSmallError) !== null;
+
+/**
+ * Part R as the chain has it, for every contract the record names, at one block: whether it holds code, and the views the record check
+ * compares (the pot's and the jar's hook, PoolManager, Safe and human check, the jar's VRF coordinator, the floor sale's hook and
+ * PoolManager, the human check's badges). A contract with no code, or whose views revert, is null, and the check fails it.
+ */
+export async function partROf(rec: MandateRecord, block: bigint, c: PartRReader = lensClient() as unknown as PartRReader): Promise<Reading<PartRRead>> {
+  const addressOf = (n: PartRName): Address | null => (n === "tipJar" ? (rec.tipJar?.address ?? null) : rec[n]);
+  const named = PART_R.filter((n) => addressOf(n) !== null);
+  const code: PartRRead["code"] = Object.fromEntries(
+    await Promise.all(named.map(async (n) => [n, ((await c.getCode({ address: addressOf(n) as Address, blockNumber: block })) ?? "0x") !== "0x"] as const)),
+  );
+  const views = async <T>(n: PartRName, abi: Abi, fns: readonly string[]): Promise<T | null> => {
+    const address = addressOf(n);
+    if (!address || code[n] !== true) return null;
+    try {
+      const values = await Promise.all(fns.map((functionName) => c.readContract({ address, abi, functionName, blockNumber: block })));
+      return Object.fromEntries(fns.map((f, i) => [f, values[i]])) as T;
+    } catch (e) {
+      if (notThatContract(e)) return null;
+      throw e;
+    }
+  };
+  const [pot, tipJar, floorToDollars, humanCheck] = await Promise.all([
+    views<PartRRead["pot"]>("pot", PARTR_ABI.HumanRebate, ["hook", "poolManager", "safe", "human"]),
+    views<PartRRead["tipJar"]>("tipJar", PARTR_ABI.TipJar, ["hook", "poolManager", "safe", "human", "coordinator"]),
+    views<PartRRead["floorToDollars"]>("floorToDollars", PARTR_ABI.FloorToDollars, ["hook", "poolManager"]),
+    views<PartRRead["humanCheck"]>("humanCheck", PARTR_ABI.HumanCheck, ["badges"]),
+  ]);
+  return at(
+    { code, pot, tipJar, floorToDollars, humanCheck },
+    "code present, addresses",
+    "eth_getCode + HumanRebate/TipJar/FloorToDollars hook(), poolManager(); HumanRebate/TipJar safe(), human(); TipJar.coordinator(); HumanCheck.badges()",
+    block,
+  );
 }

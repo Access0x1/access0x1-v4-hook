@@ -31,6 +31,27 @@ export type MandateRecord = {
   swapRouter: Address | null;
   mask: string;
   pools: PoolEntry[];
+  /** Part R (file 08), each its own contract beside the hook, null where this network has none yet. A page shows a part only when its
+   *  contract is named here AND the record checks of extend/record.ts passed on a read of the chain. */
+  humanCheck: Address | null;
+  badges: Address | null;
+  pot: Address | null;
+  /** `draw` is true only where the jar was deployed with a VRF coordinator (the daily draw); false: tips and donations only. */
+  tipJar: { address: Address; draw: boolean } | null;
+  floorToDollars: Address | null;
+};
+
+/** The record's part R names, in the order the record checks read them. */
+export const PART_R = ["humanCheck", "badges", "pot", "tipJar", "floorToDollars"] as const;
+export type PartRName = (typeof PART_R)[number];
+
+const jarOrNull = (value: unknown): { address: Address; draw: boolean } | null => {
+  if (value === null || value === undefined) return null;
+  const j = value as { address?: unknown; draw?: unknown };
+  if (typeof j !== "object" || typeof j.draw !== "boolean") throw new Error("deployment.json mandate.tipJar needs an address and draw true or false");
+  const address = addressOrNull(j.address, "tipJar.address");
+  if (!address) throw new Error("deployment.json mandate.tipJar needs an address and draw true or false");
+  return { address, draw: j.draw };
 };
 
 const addressOrNull = (value: unknown, name: string): Address | null => {
@@ -70,7 +91,14 @@ export function parseRecord(value: unknown): MandateRecord {
         },
       };
     }),
+    humanCheck: addressOrNull(m.humanCheck, "humanCheck"),
+    badges: addressOrNull(m.badges, "badges"),
+    pot: addressOrNull(m.pot, "pot"),
+    tipJar: jarOrNull(m.tipJar),
+    floorToDollars: addressOrNull(m.floorToDollars, "floorToDollars"),
   };
+  // A part R contract only means something beside a hook: a record naming one without a hook is a wrong shape, not a page to draw.
+  if (!rec.hook && PART_R.some((n) => rec[n] !== null)) throw new Error("deployment.json names a part R contract but no hook");
   return rec;
 }
 

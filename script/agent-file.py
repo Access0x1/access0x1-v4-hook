@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """THE FILE AN APP OR AN AGENT READS to use Mandate: generated from forge's own build output, never typed.
 
-  python3 script/agent-file.py           writes app/extend/mandate.abi.json and app/extend/public/mandate.agent.json
-  python3 script/agent-file.py --check   writes nothing; exits 1 if either file differs from what the build says now
+  python3 script/agent-file.py           writes app/extend/mandate.abi.json, app/extend/partr.abi.json and app/extend/public/mandate.agent.json
+  python3 script/agent-file.py --check   writes nothing; exits 1 if any of them differs from what the build says now
 
 Sources, and nothing else:
   .forge/out/<Name>.sol/<Name>.json   the ABIs forge compiled (run `forge build` first); every selector is checked against
@@ -24,6 +24,10 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / ".forge" / "out"
 ABI_FILE = ROOT / "app" / "extend" / "mandate.abi.json"
 AGENT_FILE = ROOT / "app" / "extend" / "public" / "mandate.agent.json"
+PARTR_FILE = ROOT / "app" / "extend" / "partr.abi.json"
+# Part R (file 08): the human check, the pot that pays a verified human part of the fee back, the tip jar with the daily draw, and the
+# floor-token sale. Each is its own contract beside the hook; the pages read and call them only where the record names them.
+PARTR = ["HumanCheck", "HumanRebate", "TipJar", "FloorToDollars"]
 HELPERS = ["StrategyRegistry", "MandateStats", "StockDoor", "StockGate", "StockLens", "StockShelf", "AgentFloat", "ChainlinkSource"]
 # calls that move money in and so must name their limits; exit is the one that never needs a price or a permission
 NATIVE_VALUE_RULE = (
@@ -130,7 +134,7 @@ def record() -> dict:
     m = json.loads((ROOT / "app" / "deployment.json").read_text())["mandate"]
     if m.get("deployed") is not True:
         return {"status": "not deployed", "chainId": m["chainId"], "chainName": m["chainName"], "mask": m["mask"], "contracts": None, "pools": []}
-    names = ("hook", "poolManager", "lens", "priceSource", "swapRouter")
+    names = ("hook", "poolManager", "lens", "priceSource", "swapRouter", "humanCheck", "badges", "pot", "tipJar", "floorToDollars")
     missing = [n for n in names[:2] if not m.get(n)]
     if missing:
         sys.exit(f"STOP: deployment.json says deployed but has no {', '.join(missing)}")
@@ -144,7 +148,7 @@ def record() -> dict:
     }
 
 
-def build() -> tuple[str, str]:
+def build() -> tuple[str, str, str]:
     abi = merged_abi()
     sel = checked_selectors(artifact("Mandate"), "Mandate")
     helpers = {}
@@ -152,6 +156,11 @@ def build() -> tuple[str, str]:
         art = artifact(h)
         checked_selectors(art, h)
         helpers[h] = art["abi"]
+    partr = {}
+    for h in PARTR:
+        art = artifact(h)
+        checked_selectors(art, h)
+        partr[h] = art["abi"]
     agent = {
         "about": (
             "Mandate, a Uniswap v4 hook, for any app or agent: the chain and addresses, every read, the writes the public pages build, "
@@ -172,22 +181,23 @@ def build() -> tuple[str, str]:
         ],
         "writes": writes(abi, sel),
         **describe(abi, sel),
-        "abi": {"Mandate": abi, **helpers},
+        "abi": {"Mandate": abi, **helpers, **partr},
     }
-    return json.dumps(abi, indent=2) + "\n", json.dumps(agent, indent=2) + "\n"
+    return json.dumps(abi, indent=2) + "\n", json.dumps(partr, indent=2) + "\n", json.dumps(agent, indent=2) + "\n"
 
 
 def main() -> None:
-    abi_text, agent_text = build()
+    abi_text, partr_text, agent_text = build()
+    files = ((ABI_FILE, abi_text), (PARTR_FILE, partr_text), (AGENT_FILE, agent_text))
     if "--check" in sys.argv:
-        drift = [p for p, t in ((ABI_FILE, abi_text), (AGENT_FILE, agent_text)) if not p.exists() or p.read_text() != t]
+        drift = [p for p, t in files if not p.exists() or p.read_text() != t]
         for p in drift:
             print(f"DRIFT: {p.relative_to(ROOT)} differs from the build; run python3 script/agent-file.py", file=sys.stderr)
         sys.exit(1 if drift else 0)
     AGENT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    ABI_FILE.write_text(abi_text)
-    AGENT_FILE.write_text(agent_text)
-    print(f"wrote {ABI_FILE.relative_to(ROOT)} and {AGENT_FILE.relative_to(ROOT)}")
+    for p, t in files:
+        p.write_text(t)
+    print("wrote " + ", ".join(str(p.relative_to(ROOT)) for p, _ in files))
 
 
 if __name__ == "__main__":
