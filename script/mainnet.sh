@@ -392,11 +392,14 @@ PY2
 # (app/extend/tests/partr.fork.test.ts). The facts file names only what the kit put on the fork: no split, no key; it goes with the fork.
 pages_on_fork() {
   local facts=.forge/mn-pages.json out=.forge/mn-pages.out
-  python3 - "$facts" "$ID" "$CHAIN" "$MANAGER" "$@" "$C0" "$C1" <<'PY2'
+  # the facts are addresses and the fork's first own block only: the test reads the pool's key from the PoolManager's own Initialize log
+  # from that block on (every block in that range is local, so the read never goes to the public endpoint)
+  python3 - "$facts" "$ID" "$CHAIN" "$MANAGER" "$@" "$C0" "$C1" "$fork_block" <<'PY2'
 import json, sys
-path, cid, chain, manager, hook, pot, tipjar, floor, stats, source, safe, c0, c1 = sys.argv[1:]
+path, cid, chain, manager, hook, pot, tipjar, floor, stats, source, safe, c0, c1, start = sys.argv[1:]
 json.dump({"chainId": int(cid), "chainName": chain.capitalize() + " (a local fork)", "poolManager": manager, "hook": hook, "pot": pot,
-           "tipJar": tipjar, "floor": floor, "stats": stats, "source": source, "safe": safe, "coin0": c0, "coin1": c1}, open(path, "w"), indent=2)
+           "tipJar": tipjar, "floor": floor, "stats": stats, "source": source, "safe": safe, "coin0": c0, "coin1": c1,
+           "fromBlock": int(start)}, open(path, "w"), indent=2)
 PY2
   (cd app && MANDATE_RPC_URL="$local_rpc" MANDATE_FORK_FACTS="../$facts" npx vitest run extend/tests/partr.fork.test.ts --silent=false) > "$out" 2>&1 \
     || { cat "$out"; rm -f "$facts"; stop "the pages' reads disagree with the contracts on the fork: the test above says which"; }
