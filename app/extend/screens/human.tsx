@@ -255,7 +255,14 @@ export function HumanPage({ rec = mandate }: { rec?: MandateRecord }) {
 
       <div className="panel stack">
         <h2>1. Verify</h2>
-        <p>Verification opens when this network&apos;s badge issuer is live.</p>
+        {rec.badgesTest && rec.badges ? (
+          <p data-test-badges="true">
+            On {rec.chainName} the badges are a TEST list the owner keeps by hand ({rec.badges}), not World ID: neither World&apos;s check
+            nor the Access0x1 badge exists on this test network yet. A wallet on that list counts as a verified human here, and nowhere else.
+          </p>
+        ) : (
+          <p>Verification opens when this network&apos;s badge issuer is live.</p>
+        )}
         <p className="muted">
           A wallet counts as a verified human when the human check the Safe named in the pot says so. Until then a swap through the pot still goes through,
           and nothing is paid back.

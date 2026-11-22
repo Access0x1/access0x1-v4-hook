@@ -37,6 +37,8 @@ export type MandateRecord = {
    *  contract is named here AND the record checks of extend/record.ts passed on a read of the chain. */
   humanCheck: Address | null;
   badges: Address | null;
+  /** True where the badges are a TEST list kept by hand (script/utils/TestBadges.sol), not World ID: the pages say so beside Verify. */
+  badgesTest: boolean;
   pot: Address | null;
   /** `draw` is true only where the jar was deployed with a VRF coordinator (the daily draw); false: tips and donations only. */
   tipJar: { address: Address; draw: boolean } | null;
@@ -124,6 +126,7 @@ export function parseRecord(value: unknown): MandateRecord {
     }),
     humanCheck: addressOrNull(m.humanCheck, "humanCheck"),
     badges: addressOrNull(m.badges, "badges"),
+    badgesTest: m.badgesTest === true,
     pot: addressOrNull(m.pot, "pot"),
     tipJar: jarOrNull(m.tipJar),
     floorToDollars: addressOrNull(m.floorToDollars, "floorToDollars"),

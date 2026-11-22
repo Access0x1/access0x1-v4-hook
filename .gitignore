@@ -14,3 +14,8 @@ broadcast/RobinhoodChain.s.sol/4663/run-*.json
 broadcast/MainnetKit.s.sol/*/pool-latest.json
 # forge also writes each run as run-<time>.json beside it: the stage 2 copy carries the split too. Stage 1's run file is added by name.
 broadcast/MainnetKit.s.sol/*/run-*.json
+# the verified-human pot on Unichain Sepolia (script/unichain-sepolia.sh live pot): its run opens a pool with the split's wallets on its
+# lists, so every copy of it stays out of this repository; the record keeps the transaction hashes
+broadcast/UnichainSepoliaPot.s.sol/
+# fork rehearsals write here; a stopped one can leave a run with the split's wallets behind
+broadcast/local/

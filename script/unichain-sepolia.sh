@@ -16,6 +16,15 @@
 #   bash script/unichain-sepolia.sh live pool   SENDS stage 2 (3 transactions): opens the ETH/USDC pool with every setting on (it
 #                                               names the registry and the stats helper already on chain), approves the seed's USDC,
 #                                               and seeds it; it creates no contract, so there is nothing to verify
+#   bash script/unichain-sepolia.sh check pot   sends nothing: the verified-human pot (script/UnichainSepoliaPot.s.sol) on a fork of the live
+#                                               chain at its head and the deployer's nonce now, with the real split; then on that fork a
+#                                               stranger's swaps pay nothing back, COLLECT fills the pot, a listed human is paid what
+#                                               rebateOf says, the Safe's RETIRE gives it nothing, the exit stays open; the node's gas
+#   bash script/unichain-sepolia.sh live pot    SENDS 11 transactions at the nonce check pot rehearsed: the estate Safe, TestBadges (TEST:
+#                                               a hand-kept list, not World ID), HumanCheck, HumanRebate, the pool that replaces the
+#                                               record's (the pot at 1,000 of 10,000 on both lists), the Safe's setHuman and setTerms;
+#                                               verifies every new contract on Uniscan in the same run; then writes the record and the
+#                                               pages' record from what the chain answers
 #   bash script/unichain-sepolia.sh read        sends nothing: reads the deployment back from the chain
 #   bash script/unichain-sepolia.sh etherscan   sends nothing: asks Etherscan v2 whether the key works for 1301 (every stage does this)
 #
@@ -38,6 +47,11 @@ NONCE_END=217      # Chainlink's price left on 11-21; it stays on chain, named i
 SPLIT_FILE="${SPLIT_FILE:-$HOME/.config/estate/mandate-split-1301.json}"
 USDC=0x31d0220469e10c4E71834a79b1f276d740d3768F
 SCRIPT=script/UnichainSepoliaPool.s.sol:UnichainSepoliaPool
+POT_SCRIPT=script/UnichainSepoliaPot.s.sol:UnichainSepoliaPot
+POT_RECORD=broadcast/UnichainSepoliaPot.s.sol/1301/pot-latest.json  # holds the split's addresses (the lists): never committed
+POT_REHEARSED=.forge/pot-rehearsed.json  # what check pot saw: the nonce, the commit, the addresses; live pot refuses anything else
+APP_RECORD=app/deployment.json
+STRANGER=0x50000000000000000000000000000000000000aa  # a stand-in wallet with no badge, funded on the fork only
 # Where forge verifies: Etherscan's v2 API for chain 1301. It is forge 1.8.3's own default for 1301 (alloy-chains 0.2.38, chains.json,
 # etherscanApiUrl); it is passed explicitly so forge and etherscan_check below ask the same address.
 VERIFIER_URL="https://api.etherscan.io/v2/api?chainid=1301"
@@ -148,8 +162,8 @@ if not isinstance(share, int) or not 1 <= share <= 3000: bad.append(f"shareBps {
 if bad: sys.exit("STOP: split file " + path + ": " + "; ".join(bad))
 print("export SPLIT_TO=" + ",".join(x["to"] for x in w))
 print("export SPLIT_BPS=" + ",".join(str(x["bps"]) for x in w) + f" SHARE_BPS={share}")
-for i, x in enumerate(w, 1):
-    print(f"echo 'ok   split {i}: {x['to']} {x['bps']} bps ({x.get('role', '')})' >&2")
+for i, x in enumerate(w, 1):  # the weights only: the wallets stay in the private file and on chain, never in a terminal log
+    print(f"echo 'ok   split {i}: {x['bps']} bps ({x.get('role', '')})' >&2")
 print(f"echo 'ok   swap-fee share: {share} bps of the swap fees to the same wallets' >&2")
 PY2
 }
@@ -228,7 +242,7 @@ stage2_on_fork() {
 # earlier ones leave, which only the fork has), against the limit forge will send (forge sizes the limit from its own EVM; a chain that
 # prices creation higher mines the send out of gas: Sepolia, 2026-10-06). Stops if node x 1.2 > limit.
 node_gas() {
-  python3 - "broadcast/local/UnichainSepoliaPool.s.sol/1301/$1-latest.json" "$RPC" "$DEPLOYER" <<'PY2'
+  python3 - "broadcast/local/${2:-UnichainSepoliaPool.s.sol}/1301/$1-latest.json" "$RPC" "$DEPLOYER" <<'PY2'
 import json, subprocess, sys
 path, rpc, sender = sys.argv[1:4]
 bad = 0
@@ -257,6 +271,132 @@ state_hook() { python3 -c "import json;print(json.load(open('$STATE'))['hook'])"
 
 balances() {
   echo "ok   deployer holds $(cast balance --ether "$DEPLOYER" --rpc-url "$1") ETH and $(cast call "$USDC" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$1") USDC units (6 decimals); the seed may take 0.004 ETH and 6 USDC (it takes about 0.0024 ETH and 4 USDC; the rest stays)"
+}
+
+# ---- the verified-human pot (plan 08 part R): nothing below names an address or a nonce by hand; check pot rehearses at the chain's
+# own nonce and writes what it saw, live pot refuses unless the chain and the tree are still exactly that, and the records are written
+# from the chain's answers after the send.
+
+clean_pot() {
+  local dirty
+  dirty="$(git status --porcelain -- src script/UnichainSepoliaPot.s.sol script/UnichainSepoliaPool.s.sol script/utils foundry.toml foundry.lock lib)"
+  [ -z "$dirty" ] || stop "uncommitted changes in what gets deployed:
+$dirty"
+  echo "ok   src, the pot script and foundry.toml are committed ($(git rev-parse --short HEAD))"
+}
+
+# the record's hook, registry, stats and pool, as the pot script reads them
+pot_env() {
+  python3 - "$STATE" <<'PY2'
+import json, sys
+d = json.load(open(sys.argv[1])); e = d["ethUsdc"]
+print(f"export HOOK={d['hook']} REGISTRY={e['registry']} STATS={e['stats']} OLD_POOL={e['poolId']}")
+PY2
+}
+
+pot_on_fork() {
+  forge script "$POT_SCRIPT" --sig 'pot()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
+    > .forge/pot.out || { cat .forge/pot.out; stop "the pot stage failed on the fork"; }
+  grep -E "^\s*(SAFE|POT) 0x" .forge/pot.out
+  grep -A1 POOL_ID .forge/pot.out | tail -1
+}
+
+rehearse_on_fork() {
+  cast rpc anvil_setBalance "$STRANGER" 0x16345785D8A0000 --rpc-url "$local_rpc" >/dev/null   # 0.1 test ETH, on the fork only
+  FORK=true POT="$1" STRANGER="$STRANGER" forge script "$POT_SCRIPT" --sig 'rehearse()' --rpc-url "$local_rpc" --sender "$DEPLOYER" \
+    --unlocked --broadcast -vv > .forge/rehearse.out || { cat .forge/rehearse.out; stop "the rehearsal failed on the fork"; }
+  grep -E "POT_HELD|REBATE_PAID|REHEARSED" .forge/rehearse.out
+  grep -q "REHEARSED:" .forge/rehearse.out || stop "the rehearsal did not finish"
+}
+
+# what the fork's run returned, with the nonce and commit it ran at, for live pot to hold the chain to
+write_rehearsed() {
+  python3 - "broadcast/local/UnichainSepoliaPot.s.sol/1301/pot-latest.json" "$POT_REHEARSED" "$1" "$(git rev-parse HEAD)" <<'PY2'
+import json, sys
+src, out, nonce, commit = sys.argv[1:5]
+r = json.load(open(src))["returns"]
+json.dump({"nonce": int(nonce), "commit": commit, "pot": r["rebate"]["value"], "safe": r["safe"]["value"], "poolId": r["id"]["value"],
+           "transactions": len(json.load(open(src))["transactions"])}, open(out, "w"), indent=2)
+print(f"ok   rehearsed at nonce {nonce}, commit {commit[:7]}: pot {r['rebate']['value']}, Safe {r['safe']['value']}, pool {r['id']['value']}")
+PY2
+}
+
+# every contract the pot stage created, read back as verified on Uniscan (Etherscan v2 for 1301): the pot, its human check, the test
+# badges, and the Safe (a canonical Safe proxy, which the explorer matches to its verified twin). One unverified stops the run.
+verified() {
+  local a body try ok
+  for a in "$@"; do
+    ok=""
+    for try in 1 2 3 4 5 6; do
+      body="$(printf 'url = "%s&module=contract&action=getsourcecode&address=%s&apikey=%s"\n' "$VERIFIER_URL" "$a" "$ETHERSCAN_API_KEY" \
+        | curl -sS --max-time 15 -K - 2>/dev/null)" || true
+      if python3 -c "import json,sys;r=json.loads(sys.argv[1])['result'][0];sys.exit(0 if (r.get('SourceCode') or r.get('Implementation')) else 1)" "$body" 2>/dev/null; then
+        ok=1; break
+      fi
+      sleep 10
+    done
+    [ -n "$ok" ] || stop "$a is not verified on Uniscan after a minute: run  bash script/unichain-sepolia.sh verified  again later, nothing needs resending"
+    echo "ok   verified on Uniscan: $a"
+  done
+}
+
+pot_addresses() { python3 -c "import json;p=json.load(open('$STATE'))['pot'];print(p['address'],p['humanCheck'],p['badges'],p['safe'])"; }
+
+rehearsed() { python3 -c "import json;print(json.load(open('$POT_REHEARSED'))['$1'])"; }
+
+# the record and the pages' record from the chain's answers after live pot: the pool that replaced the record's, the pot, its check,
+# its badges, its terms, its weight on the lists (never the split's addresses: those are on chain only)
+write_pot() {  # [broadcast record] [record] [pages' record] [rpc]: check pot runs it on the fork's run into copies first
+  python3 - "${1:-$POT_RECORD}" "${2:-$STATE}" "${3:-$APP_RECORD}" "${4:-$RPC}" "$POT_REHEARSED" <<'PY2'
+import json, re, subprocess, sys
+rec_path, state_path, app_path, rpc, reh_path = sys.argv[1:6]
+rec = json.load(open(rec_path)); r = rec["returns"]; reh = json.load(open(reh_path))
+pid, pot, safe = r["id"]["value"], r["rebate"]["value"], r["safe"]["value"]
+for k, v in (("poolId", pid), ("pot", pot), ("safe", safe)):
+    if v.lower() != reh[k].lower():
+        sys.exit(f"STOP: the send returned {k} {v}, the rehearsal {reh[k]}; nothing written")
+import time
+def call(to, sig, *args):
+    last = ""
+    for _ in range(15):  # a load-balanced node may not hold the send's block yet: ask again, 2 s apart
+        p = subprocess.run(["cast", "call", to, sig, *args, "--rpc-url", rpc], capture_output=True, text=True)
+        if p.returncode == 0 and p.stdout.strip() not in ("", "0x"): return p.stdout.strip()
+        last = p.stderr.strip()[:200] or p.stdout.strip(); time.sleep(2)
+    sys.exit(f"STOP: {sig} on {to} did not answer after 30 s: {last}")
+state = json.load(open(state_path))
+hook = call(pot, "hook()(address)")
+if hook.lower() != state["hook"].lower(): sys.exit(f"STOP: the pot answers to {hook}, the record's hook is {state['hook']}")
+check = call(pot, "human()(address)")
+badges = call(check, "badges()(address)")
+what = call(badges, "WHAT()(string)").strip('"')
+rate, cap0, cap1 = (int(x.split()[0]) for x in call(pot, "termsOf(bytes32)(uint16,uint112,uint112)", pid).splitlines())
+opened = [t for t in rec["transactions"] if t.get("function", "").startswith("openWith(")]
+if len(opened) != 1: sys.exit("STOP: the send holds no single openWith")
+key = re.findall(r"0x[0-9a-fA-F]{40}|-?\d+", opened[0]["arguments"][0])
+c0, c1, fee, spacing, khook = key[0], key[1], int(key[2]), int(key[3]), key[4]
+enc = subprocess.run(["cast", "abi-encode", "f(address,address,uint24,int24,address)", c0, c1, str(fee), str(spacing), khook], capture_output=True, text=True).stdout.strip()
+if subprocess.run(["cast", "keccak", enc], capture_output=True, text=True).stdout.strip().lower() != pid.lower():
+    sys.exit("STOP: the opened key does not hash to the returned pool id")
+low = int(call(pot, "lowestFee((address,address,uint24,int24,address))(uint24)", f"({c0},{c1},{fee},{spacing},{khook})").split()[0])
+share = call(state["hook"], "shareOf(bytes32)((address[],uint16[]))", pid)
+names = re.findall(r"0x[0-9a-fA-F]{40}", share); weights = [int(x) for x in re.findall(r"\[([\d, ]+)\]", share)[-1].split(",")]
+if not names or names[-1].lower() != pot.lower(): sys.exit("STOP: the pot is not the last name on the swap-fee share list")
+old = state["ethUsdc"]
+state["ethUsdc"] = {"poolId": pid, "registry": old["registry"], "stats": old["stats"], "currency0": c0, "currency1": c1,
+                    "fee": hex(fee), "tickSpacing": spacing, "transactions": [t["hash"] for t in rec["transactions"]]}
+state["pot"] = {"address": pot, "safe": safe, "humanCheck": check, "badges": badges, "badgesAreTest": what.startswith("TEST ONLY"),
+                "commit": rec.get("commit"), "rateBps": rate, "cap0": str(cap0), "cap1": str(cap1), "lowestFeePips": low,
+                "listWeightBps": weights[-1]}
+json.dump(state, open(state_path, "w"), indent=2); open(state_path, "a").write("\n")
+app = json.load(open(app_path)); m = app["mandate"]
+label = m["pools"][0]["label"] if m.get("pools") else "ETH / USDC, changing fee"
+note = m["pools"][0].get("note") if m.get("pools") else None
+m["pools"] = [{"id": pid, "label": label, "note": note, "key": {"currency0": c0, "currency1": c1, "fee": fee, "tickSpacing": spacing}}]
+m["pot"], m["humanCheck"], m["badges"], m["badgesTest"] = pot, check, badges, state["pot"]["badgesAreTest"]
+json.dump(app, open(app_path, "w"), indent=2); open(app_path, "a").write("\n")
+print(f"wrote {state_path} and {app_path}: pool {pid} (spacing {spacing}), pot {pot}, rate {rate} bps of the lowest fee {low} pips, "
+      f"daily caps {cap0} wei and {cap1} USDC units, the pot at {weights[-1]} of 10,000 on the lists, badges test: {state['pot']['badgesAreTest']}")
+PY2
 }
 
 case "${1:-}" in
@@ -289,7 +429,28 @@ case "${1:-}" in
         rm -rf broadcast/local/UnichainSepoliaPool.s.sol .forge/cache/local
         echo "check pool done: stage 2 passes on a fork of the live chain with the real split; the node accepts its first call"
         ;;
-      *) stop "check | check pool";;
+      pot)
+        clean_pot
+        nonce="$(cast nonce "$DEPLOYER" --rpc-url "$RPC")"
+        guard "$nonce"
+        balances "$RPC"
+        envs="$(split_env live)" || exit 1; eval "$envs"
+        [ -f "$STATE" ] || stop "no $STATE"
+        [ "$(echo "$(state_hook)" | lower)" = "$(echo "$EXPECT_HOOK" | lower)" ] || stop "$STATE does not name the rehearsed hook"
+        envs="$(pot_env)"; eval "$envs"
+        fork_up
+        pot_on_fork
+        node_gas pot UnichainSepoliaPot.s.sol
+        write_rehearsed "$nonce"
+        cp "$STATE" .forge/state.copy.json; cp "$APP_RECORD" .forge/app.copy.json
+        write_pot broadcast/local/UnichainSepoliaPot.s.sol/1301/pot-latest.json .forge/state.copy.json .forge/app.copy.json "$local_rpc"
+        rm -f .forge/state.copy.json .forge/app.copy.json
+        etherscan_key; etherscan_check; verified "$EXPECT_HOOK"   # the read-back the live run ends by, on a contract already verified
+        rehearse_on_fork "$(rehearsed pot)"
+        rm -rf broadcast/local/UnichainSepoliaPot.s.sol .forge/cache/local .forge/pot.out .forge/rehearse.out
+        echo "check pot done: $(rehearsed transactions) transactions pass on a fork at nonce $nonce with the real split, and the rehearsal holds"
+        ;;
+      *) stop "check | check pool | check pot";;
     esac
     ;;
   live)
@@ -314,11 +475,29 @@ case "${1:-}" in
         write_live
         bash "$self" read
         ;;
-      *) stop "live kit | live pool";;
+      pot)
+        clean_pot
+        [ -f "$POT_REHEARSED" ] || stop "run check pot first"
+        [ "$(rehearsed commit)" = "$(git rev-parse HEAD)" ] || stop "check pot ran at another commit: run it again"
+        guard "$(rehearsed nonce)"; balances "$RPC"
+        envs="$(split_env live)" || exit 1; eval "$envs"
+        envs="$(pot_env)"; eval "$envs"
+        etherscan_key; etherscan_check
+        confirm "the pot stage ($(rehearsed transactions) transactions: the Safe, TestBadges, HumanCheck, HumanRebate, the new ETH/USDC pool with the pot on its lists, the Safe's setHuman and setTerms)"
+        forge script "$POT_SCRIPT" --sig 'pot()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast \
+          --verify --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 -vv
+        write_pot
+        verified $(pot_addresses)
+        bash "$self" read
+        ;;
+      *) stop "live kit | live pool | live pot";;
     esac
     ;;
   etherscan)
     etherscan_key; etherscan_check
+    ;;
+  verified)
+    etherscan_key; etherscan_check; verified $(pot_addresses)
     ;;
   read)
     [ -f "$STATE" ] || stop "no $STATE yet"
@@ -333,9 +512,17 @@ case "${1:-}" in
     if [ -n "$pid" ]; then
       curator="$(cast call "$hook" 'settingsOf(bytes32)((address,uint16,uint32,uint32,address,int24,int24,int24,uint128,uint24,uint24,uint24,uint24,uint8,uint8,address,uint40,uint40,address,uint8,uint16,address,address,uint8,bytes32,address))' "$pid" --rpc-url "$RPC" | cut -c2-43)"
       [ "$(echo "$curator" | lower)" = "$(echo "$DEPLOYER" | lower)" ] || stop "the ETH/USDC pool's curator is $curator"
-      [ "$(echo "$pid" | lower)" = "$(echo "$EXPECT_POOL" | lower)" ] || echo "NOTE: the pool id is not the rehearsed $EXPECT_POOL"
+      [ "$(echo "$pid" | lower)" = "$(echo "$EXPECT_POOL" | lower)" ] || python3 -c "import json,sys;sys.exit(0 if json.load(open('$STATE')).get('pot') else 1)" \
+        || echo "NOTE: the pool id is not the rehearsed $EXPECT_POOL"
       echo "ok   the ETH/USDC pool is open, curator $curator; deployer shares $(cast call "$hook" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$(cast to-dec "$pid")" --rpc-url "$RPC")"
     fi
+    pot="$(python3 -c "import json;p=json.load(open('$STATE')).get('pot');print(p['address'] if p else '')")"
+    if [ -n "$pot" ]; then
+      [ "$(cast call "$pot" 'hook()(address)' --rpc-url "$RPC" | lower)" = "$(echo "$hook" | lower)" ] || stop "the pot answers to another hook"
+      echo "ok   pot $pot: Safe $(cast call "$pot" 'safe()(address)' --rpc-url "$RPC"), human check $(cast call "$pot" 'human()(address)' --rpc-url "$RPC")"
+      echo "ok   terms (rate bps, cap0 wei, cap1 USDC units): $(cast call "$pot" 'termsOf(bytes32)(uint16,uint112,uint112)' "$pid" --rpc-url "$RPC" | awk '{print $1}' | paste -sd, -)"
+      echo "ok   the pot holds (wei, USDC units): $(cast call "$pot" 'potOf(bytes32)(uint128,uint128)' "$pid" --rpc-url "$RPC" | awk '{print $1}' | paste -sd, -)"
+    fi
     ;;
-  *) echo "usage: bash script/unichain-sepolia.sh check | check pool | live kit | live pool | read | etherscan" >&2; exit 2;;
+  *) echo "usage: bash script/unichain-sepolia.sh check | check pool | check pot | live kit | live pool | live pot | read | etherscan | verified" >&2; exit 2;;
 esac

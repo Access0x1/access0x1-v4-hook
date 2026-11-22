@@ -1192,3 +1192,11 @@ mutate edge-f2d-quote-swallows-failure src/helpers/FloorToDollars.sol \
 
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
+# the TEST list that stands in for the human badge on Unichain Sepolia (script/utils/TestBadges.sol)
+TB=script/utils/TestBadges.sol
+TBT=test/TestBadges.t.sol
+mutate testbadges-any-type $TB 'return credType == HUMAN && listed[account];' 'return listed[account];' "$TBT"
+mutate testbadges-anyone-writes $TB 'if (msg.sender != keeper) revert NotKeeper();' '' "$TBT"
+mutate testbadges-any-chain $TB 'if (block.chainid != 1301 && block.chainid != 31337) revert TestnetOnly();' '' "$TBT"
+mutate testbadges-never-off $TB 'listed[account] = on;' 'listed[account] = true;' "$TBT"
+

@@ -42,15 +42,34 @@ function chainOf(read: PartRRead, network?: Error) {
 const buttons = (html: string) => html.match(/<button\b[^>]*>/g) ?? [];
 
 describe("the verified humans page before the check", () => {
-  it("the live test network's record names no pot: the page says so, keeps the verify line, and has nothing to press", () => {
-    expect(mandate.pot).toBeNull();
+  it("the live test network's record, whatever the run wrote: no pot says so; a pot on test badges says TEST and names them; nothing to press before the check", () => {
     const html = draw(HumanPage, { rec: mandate });
-    expect(html).toContain("Not on Unichain Sepolia yet");
-    expect(html).toContain("Verification opens when this network&#x27;s badge issuer is live.");
+    if (mandate.pot === null) {
+      expect(html).toContain("Not on Unichain Sepolia yet");
+      expect(html).toContain("Verification opens when this network&#x27;s badge issuer is live.");
+    } else {
+      expect(html).toContain("Checking these contracts on the chain before anything is shown");
+      if (mandate.badgesTest) {
+        expect(html).toContain('data-test-badges="true"');
+        expect(html).toContain(`(${mandate.badges})`);
+      }
+    }
     expect(html.match(/<h1\b/g)?.length).toBe(1);
     expect(html).toContain('data-exit-link="true"');
     expect(buttons(html)).toEqual([]);
     expect(html).not.toContain("2. Your wallet");
+  });
+
+  it("test badges are named as a TEST list, not World ID; real badges keep the plain verify line", () => {
+    const test = draw(HumanPage, { rec: partRRecord({ pools: POOLS, badgesTest: true }) });
+    expect(test).toContain('data-test-badges="true"');
+    expect(test).toContain("TEST list the owner keeps by hand");
+    expect(test).toContain("not World ID");
+    expect(test).toContain(`(${BADGES})`);
+    expect(test).not.toContain("Verification opens when");
+    const real = draw(HumanPage, { rec: REC });
+    expect(real).not.toContain('data-test-badges="true"');
+    expect(real).toContain("Verification opens when this network&#x27;s badge issuer is live.");
   });
 
   it("a network with nothing deployed says not deployed, and has nothing to press", () => {
