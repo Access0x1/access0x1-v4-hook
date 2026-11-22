@@ -250,7 +250,9 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
         // and the account's own balances, at the receipt's block
         const eth1 = (await balanceOf(key.currency0, SWAPPER, receipt.blockNumber, reader)).value;
         const usd1 = (await balanceOf(key.currency1, SWAPPER, receipt.blockNumber, reader)).value;
-        const gas = receipt.gasUsed * receipt.effectiveGasPrice;
+        // the network fee: gas at its price, plus, on an OP-stack chain (Base, Unichain, Ink), the L1 data fee the receipt names
+        const raw = (await pub.request({ method: "eth_getTransactionReceipt", params: [hash] } as never)) as { l1Fee?: Hex | null };
+        const gas = receipt.gasUsed * receipt.effectiveGasPrice + (raw.l1Fee ? BigInt(raw.l1Fee) : 0n);
         expect(usd1 - usd0).toBe(preview.out);
         expect(eth1 - eth0).toBe(-amountIn + preview.rebate - gas);
 
