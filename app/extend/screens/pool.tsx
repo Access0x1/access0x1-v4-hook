@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { SampleTag } from "../../components/kit/sample-tag";
+import { DonatePanel } from "../components/donate-panel";
 import { HookCheck } from "../components/hook-check";
 import { RangeBand } from "../components/range-band";
 import { NotDeployed, PageFrame, Source } from "../components/frame";
@@ -260,6 +261,16 @@ export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
         </p>
       )}
       {view && <PoolBody view={view} />}
+      {view && !view.sample && (
+        <DonatePanel
+          rec={rec}
+          poolKey={view.key}
+          coins={[
+            { address: view.key.currency0, ...view.token0.value },
+            { address: view.key.currency1, ...view.token1.value },
+          ]}
+        />
+      )}
       {view && <HookCheck address={view.sample ? null : rec.hook} permissions={view.permissions} sample={view.sample} />}
       {status !== "sample" && (
         <button type="button" onClick={refresh}>

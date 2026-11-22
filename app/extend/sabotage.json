@@ -1101,5 +1101,75 @@
       "extend/tests/draw.test.ts"
     ],
     "note": "whether you entered read for yesterday"
+  },
+  {
+    "id": "S53",
+    "file": "extend/components/donate-panel.tsx",
+    "from": "filter((s) => s.amount > 0n && !isNative(s.coin))",
+    "to": "filter((s) => s.amount > 0n)",
+    "tests": [
+      "extend/tests/donate.test.ts"
+    ],
+    "note": "an approval asked for the network's own coin"
+  },
+  {
+    "id": "S54",
+    "file": "extend/components/donate-panel.tsx",
+    "from": "buildApprove(rec, s.coin, s.amount, code, \"tipJar\")",
+    "to": "buildApprove(rec, s.coin, s.amount * 2n, code, \"tipJar\")",
+    "tests": [
+      "extend/tests/donate.test.ts"
+    ],
+    "note": "a donation approval for more than the donation takes"
+  },
+  {
+    "id": "S55",
+    "file": "extend/components/donate-panel.tsx",
+    "from": "if (rec.tipJar === null) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/donate.test.ts"
+    ],
+    "note": "a record with no jar shown as live"
+  },
+  {
+    "id": "S56",
+    "file": "extend/components/donate-panel.tsx",
+    "from": "if (a0 > s.held.balance[0] || a1 > s.held.balance[1])",
+    "to": "if (a0 > s.held.balance[0])",
+    "tests": [
+      "extend/tests/donate.test.ts"
+    ],
+    "note": "Donate offered for more of the second coin than the wallet holds"
+  },
+  {
+    "id": "S57",
+    "file": "extend/components/donate-panel.tsx",
+    "from": "if (s.needsApproval) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/donate.test.ts"
+    ],
+    "note": "Donate offered before its approvals"
+  },
+  {
+    "id": "S58",
+    "file": "extend/components/donate-panel.tsx",
+    "from": "(text.trim() === \"\" ? 0n :",
+    "to": "(text.trim() === \"\" ? null :",
+    "tests": [
+      "extend/tests/donate.test.ts"
+    ],
+    "note": "an empty box read as not an amount, so a one-sided donation is refused"
+  },
+  {
+    "id": "S59",
+    "file": "extend/components/donate-panel.tsx",
+    "from": "if (a0 === 0n && a1 === 0n) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/donate.test.ts"
+    ],
+    "note": "a donation of nothing offered"
   }
 ]

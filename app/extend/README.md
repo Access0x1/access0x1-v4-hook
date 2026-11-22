@@ -3,7 +3,7 @@
 Mandate's own pages, built on the template next to it. The template's release hash covers every file outside `extend/` and
 `deployment.json`, so nothing here changes the reviewed template.
 
-- `app/` the nine pages (front page, pool, money, exit, curators, sign, share, verified humans, daily draw), built as a static export: `npx next build extend`, run in `app/`. The verified humans and daily draw pages show nothing of the pot or the tip jar until `use-partr.ts` has checked every part R contract the record names on the chain at one block; the draw page reads the jar at one block (`lens.drawOf`) and offers close, expire and claim only when the jar would take them.
+- `app/` the nine pages (front page, pool, money, exit, curators, sign, share, verified humans, daily draw), built as a static export: `npx next build extend`, run in `app/`. The verified humans and daily draw pages show nothing of the pot or the tip jar until `use-partr.ts` has checked every part R contract the record names on the chain at one block; the draw page reads the jar at one block (`lens.drawOf`) and offers close, expire and claim only when the jar would take them. The pool page's Donate panel (`components/donate-panel.tsx`) waits for the same check; it needs no draw.
 - `screens/` and `components/` what the pages draw; `look.css` and `theme.css` our layout and colours, on the template's tokens.
 - `calls.json` the only calls the pages may build; `calls.ts` and `wallet.ts` refuse anything else before a wallet sees it.
 - `lens.ts` the one place that reads the chain; `deployment.ts` reads `../deployment.json` (addresses only after the read-back).
