@@ -28,7 +28,8 @@ import {FloorToDollars, IFlEth} from "../src/helpers/FloorToDollars.sol";
 import {SafeOwner} from "./utils/SafeOwner.sol";
 import {PotLists} from "./utils/PotLists.sol";
 
-/// Mandate on Ethereum (1), Base (8453), Unichain (130) and Arc (5042), the main networks: one kit for the four (plan 08 part Q).
+/// Mandate on Ethereum (1), Base (8453), Unichain (130), Arc (5042) and Ink (57073), the main networks: one kit for the five
+/// (plan 08 part Q).
 ///
 /// The hook's list of price sources is a ChainlinkSource whose owner, wait and sequencer feed can never change, so the Safe of
 /// script/utils/SafeOwner.sol (one address on every chain) owns it from its first block. A coin the source lists counts only after
@@ -130,12 +131,26 @@ contract MainnetKit is SafeOwner {
                 IAggregator(address(0))
             );
         }
-        revert("not Ethereum, Base, Unichain or Arc");
+        if (block.chainid == 57073) {
+            // Ink: plain "eth-usd" (heartbeat 3,600 s) and "usdc-usd" (43,200 s), both 8 decimals; Circle's USDC (Circle's page)
+            return Net(
+                "Ink",
+                IPoolManager(0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32),
+                address(0),
+                0x2D270e6886d130D724215A266106e6832161EAEd,
+                IAggregator(0x963d5d3aD2Dfd3fe759d376fF62A0963176DBdF5),
+                IAggregator(0x89991637dbaCd0999dE1bc8e86330302EAd2CD89),
+                "ETH / USD",
+                "USDC / USD",
+                IAggregator(0xFB6acA74A4069b69C4383e8BE8f7D34e4aFeC3Fb)
+            );
+        }
+        revert("not Ethereum, Base, Unichain, Arc or Ink");
     }
 
     /// The daily draw on this chain (plan 08 part R4, WHERE THE DRAW RUNS). Chainlink's VRF v2.5 "Supported networks" page
     /// (docs.chain.link/vrf/v2-5/supported-networks, read 2026-11-21, checksummed with cast to-check-sum-address) lists Ethereum
-    /// and Base of the kit's chains; Unichain and Arc are not on it, so their tip jar has no coordinator and only donates.
+    /// and Base of the kit's chains; Unichain, Arc and Ink are not on it, so their tip jar has no coordinator and only donates.
     /// test/fork/Draw.fork.t.sol reads these from the kit and proves them against the real coordinator: the key hash is a
     /// proving key it holds at `laneGas`, its minimum confirmations are at most `confirmations`, its callback cap at least
     /// TipJar's, and a real request and its stored commitment match VRF v2.5's own formulas.
@@ -226,7 +241,7 @@ contract MainnetKit is SafeOwner {
 
     /// When the wrapper sets EXPECT_SOURCE, EXPECT_HOOK, EXPECT_STATS, EXPECT_POT, EXPECT_TIPJAR and EXPECT_FLOOR (the live
     /// stage), the run stops before anything is sent unless each lands where the rehearsal put it: the deployer's nonce moved, or
-    /// the tree is not the rehearsed one. `floor` is zero on a chain with no flETH (Unichain, Arc).
+    /// the tree is not the rehearsed one. `floor` is zero on a chain with no flETH (Unichain, Arc, Ink).
     function kit()
         external
         returns (

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mandate on Ethereum, Base, Unichain and Arc, the main networks: the Safe, the price source it owns, the hook, the stats helper,
+# Mandate on Ethereum, Base, Unichain, Arc and Ink, the main networks: the Safe, the price source it owns, the hook, the stats helper,
 # then the chain's pool. script/MainnetKit.s.sol holds what is sent; this file decides when (plan 08 part Q).
 #
 #   bash script/mainnet.sh <chain> check        sends nothing: committed tree, chain, the deployer's nonce now, stage 1 on a local
@@ -11,19 +11,21 @@
 #                                               the Safe, the source, the hook mined for 0x28C8, the stats helper, through the Safe
 #                                               the pool's two coins with their Chainlink feeds, the pot (HumanRebate, plan 08 part
 #                                               R), which the pool's lists name at open, and last the tip jar (TipJar: the daily
-#                                               draw on Ethereum and Base, DONATE only on Unichain and Arc) and, on Ethereum and
+#                                               draw on Ethereum and Base, DONATE only on Unichain, Arc, Ink) and, on Ethereum and
 #                                               Base, the floor helper (FloorToDollars); verifies every contract on Sourcify and on
-#                                               the chain's Etherscan (the explorer the Uniswap hooklist reads; HOOKLIST.md)
+#                                               the chain's Etherscan, Blockscout on Ink (the explorers the Uniswap hooklist reads;
+#                                               HOOKLIST.md)
 #   (wait a day: a coin the source lists counts a day after it is added)
 #   bash script/mainnet.sh <chain> live pool    SENDS stage 2 (4 transactions with ETH, 5 on Arc): the pool opened with the pot at
 #                                               1,000 of 10,000 on both lists, its coins approved, its seed, then through the Safe
 #                                               the pot's terms (a tenth of the lowest fee, 5 dollars' worth of each coin a day)
 #   bash script/mainnet.sh <chain> read         sends nothing: reads the deployment back from the chain
 #   bash script/mainnet.sh <chain> sourcify     sends nothing: asks Sourcify whether every contract is verified
-#   bash script/mainnet.sh <chain> explorer     sends no transaction: verifies on Etherscan any contract of stage 1 not verified
-#                                               there yet (or, where the key's plan does not cover the chain, writes the files for
-#                                               Etherscan's own Verify and Publish page into .forge/verify-json/<id>/)
-# <chain> is ethereum, base, unichain or arc.
+#   bash script/mainnet.sh <chain> explorer     sends no transaction: verifies on Etherscan (Blockscout on Ink) any contract of
+#                                               stage 1 not verified there yet (or, where the key's plan does not cover the
+#                                               chain, writes the files for Etherscan's own Verify and Publish page into
+#                                               .forge/verify-json/<id>/)
+# <chain> is ethereum, base, unichain, arc or ink.
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-<id>.json), shaped like script/mandate-split.example.json.
@@ -52,9 +54,13 @@ case "$CHAIN" in
   arc)      ID=5042; DEFAULT_RPC=https://rpc.mainnet.arc.io; COIN=USDC; OP=0
             MANAGER=0x8366a39CC670B4001A1121B8F6A443A643e40951; C0=0x3600000000000000000000000000000000000000; C1=0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1
             REHEARSAL_SEEDS="SEED0=50000000 SEED1=50000000";;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc check | check pool | live kit | live pool | read | sourcify | explorer" >&2; exit 2;;
+  ink)      ID=57073; DEFAULT_RPC=https://rpc-gel.inkonchain.com; COIN=ETH; OP=1
+            MANAGER=0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32; C0=0x0000000000000000000000000000000000000000; C1=0x2D270e6886d130D724215A266106e6832161EAEd
+            REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer" >&2; exit 2;;
 esac
 
+EXPLORER=Etherscan; [ "$ID" = 57073 ] && EXPLORER=Blockscout  # Etherscan's API does not list Ink (57073)
 RPC="${RPC_URL:-$DEFAULT_RPC}"
 ACCOUNT="${ACCOUNT:-default}"
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
@@ -453,8 +459,8 @@ case "${1:-}" in
         ceiling "$gas" check
         read_back "$local_rpc" "$fork_safe" "$fork_source" "$fork_hook" "$fork_stats" "$fork_pot" "$fork_tipjar" "$fork_floor"
         python3 script/utils/explorer_verify.py json "$LOCAL_DIR/kit-latest.json" "$ID" > .forge/mn-explorer.out 2>&1 \
-          || { cat .forge/mn-explorer.out; stop "the Etherscan files for stage 1 could not be built from the fork's record"; }
-        echo "ok   Etherscan's files for every stage-1 contract build from the fork's record (constructor arguments = the bytes sent)"
+          || { cat .forge/mn-explorer.out; stop "the $EXPLORER files for stage 1 could not be built from the fork's record"; }
+        echo "ok   $EXPLORER's files for every stage-1 contract build from the fork's record (constructor arguments = the bytes sent)"
         rm -rf .forge/mn-explorer.out ".forge/verify-json/$ID"
         write_pin "$gas"
         echo "check done: stage 1 passes on a fork of $CHAIN from nonce $n. Commit $PIN; the live kit sends $kit_txs transactions from nonce $n"
@@ -493,7 +499,7 @@ case "${1:-}" in
         [ "$n" = "$(jget "$PIN" nonceKit)" ] || stop "deployer nonce is $n, the rehearsal ran at $(jget "$PIN" nonceKit): run check again (every address moves)"
         echo "ok   chain $ID ($CHAIN), deployer nonce $n, as rehearsed"
         ceiling "$(jget "$PIN" kitGas)" live
-        [ -f "${ENV_FILE:-$HOME/.config/estate/etherscan.env}" ] || stop "no Etherscan key file: verification on Etherscan runs in this command"
+        [ "$EXPLORER" != Etherscan ] || [ -f "${ENV_FILE:-$HOME/.config/estate/etherscan.env}" ] || stop "no Etherscan key file: verification on Etherscan runs in this command"
         confirm "stage 1 (libraries, the Safe, the source, the hook mined for 0x28C8, the stats helper, the source's two coins, the pot, the tip jar$([ "$ID" = 1 ] || [ "$ID" = 8453 ] && echo ', the floor helper'))"
         EXPECT_SOURCE="$(jget "$PIN" source)" EXPECT_HOOK="$(jget "$PIN" hook)" EXPECT_STATS="$(jget "$PIN" stats)" EXPECT_POT="$(jget "$PIN" pot)" \
           EXPECT_TIPJAR="$(jget "$PIN" tipJar)" EXPECT_FLOOR="$(jget "$PIN" floor)" \
@@ -503,7 +509,7 @@ case "${1:-}" in
         bash "$self" "$CHAIN" read
         sourcify || echo "NOTE a contract is not on Sourcify yet: run bash script/mainnet.sh $CHAIN sourcify again in a minute"
         python3 script/utils/explorer_verify.py verify "$KIT_RECORD" "$ID" \
-          || echo "NOTE not every contract is on Etherscan yet: bash script/mainnet.sh $CHAIN explorer (the hooklist reads Etherscan only)"
+          || echo "NOTE not every contract is on $EXPLORER yet: bash script/mainnet.sh $CHAIN explorer (the hooklist reads $EXPLORER, not Sourcify)"
         echo "stage 1 sent. After a day: bash script/mainnet.sh $CHAIN check pool, then live pool"
         ;;
       pool)
@@ -535,5 +541,5 @@ case "${1:-}" in
     forge build >/dev/null
     python3 script/utils/explorer_verify.py verify "$KIT_RECORD" "$ID"
     ;;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc check | check pool | live kit | live pool | read | sourcify | explorer" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer" >&2; exit 2;;
 esac
