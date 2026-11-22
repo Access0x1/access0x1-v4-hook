@@ -83,13 +83,18 @@ contract RobinhoodChain is SafeOwner {
 
     function _checkChain() internal view {
         require(block.chainid == 4663, "Robinhood Chain only");
-        require(address(MANAGER).code.length != 0 && CREATE2_DEPLOYER.code.length != 0, "PoolManager or CREATE2 deployer missing");
+        require(
+            address(MANAGER).code.length != 0 && CREATE2_DEPLOYER.code.length != 0,
+            "PoolManager or CREATE2 deployer missing"
+        );
         _checkSafeCode();
         // the stock tokens are beacon proxies: a new implementation stops the deploy until it is read again
         require(IBeacon(STOCK_BEACON).implementation() == STOCK_IMPL, "the stock tokens' implementation changed");
         require(address(uint160(uint256(vm.load(NVDA, BEACON_SLOT)))) == STOCK_BEACON, "NVDA's beacon");
         require(address(uint160(uint256(vm.load(TSLA, BEACON_SLOT)))) == STOCK_BEACON, "TSLA's beacon");
-        require(IERC20(USDG).decimals() == 6 && IERC20(NVDA).decimals() == 18 && IERC20(TSLA).decimals() == 18, "decimals");
+        require(
+            IERC20(USDG).decimals() == 6 && IERC20(NVDA).decimals() == 18 && IERC20(TSLA).decimals() == 18, "decimals"
+        );
         require(PoolId.unwrap(nvdaRoute().toId()) == NVDA_USDG_POOL, "not the live NVDA/USDG pool");
         require(PoolId.unwrap(tslaRoute().toId()) == TSLA_USDG_POOL, "not the live TSLA/USDG pool");
     }
@@ -153,9 +158,19 @@ contract RobinhoodChain is SafeOwner {
 
     /// The gate's tables, through the Safe (its owner): three coins, then the two pinned routes to USDG.
     function _tables(address safe, StockGate gate) internal {
-        _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addCoin, (Currency.wrap(NVDA), IChainlinkFeed(NVDA_USD), PRINT)));
-        _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addCoin, (Currency.wrap(TSLA), IChainlinkFeed(TSLA_USD), PRINT)));
-        _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addCoin, (Currency.wrap(USDG), IChainlinkFeed(USDG_USD), 0)));
+        _viaSafe(
+            safe,
+            address(gate),
+            abi.encodeCall(StockGate.addCoin, (Currency.wrap(NVDA), IChainlinkFeed(NVDA_USD), PRINT))
+        );
+        _viaSafe(
+            safe,
+            address(gate),
+            abi.encodeCall(StockGate.addCoin, (Currency.wrap(TSLA), IChainlinkFeed(TSLA_USD), PRINT))
+        );
+        _viaSafe(
+            safe, address(gate), abi.encodeCall(StockGate.addCoin, (Currency.wrap(USDG), IChainlinkFeed(USDG_USD), 0))
+        );
         PoolKey[] memory hops = new PoolKey[](1);
         hops[0] = tslaRoute();
         _viaSafe(safe, address(gate), abi.encodeCall(StockGate.addRoute, (Currency.wrap(TSLA), hops)));
@@ -247,8 +262,12 @@ contract RobinhoodChain is SafeOwner {
         _checkPot(pot, hook, safe);
         (Store.Lists memory l, uint16 shareBps) = lists();
         vm.startBroadcast();
-        nvdaId = _pool(hook, nvdaKey(address(hook)), gate, l, shareBps, vm.envUint("SEED_NVDA_USDG"), vm.envUint("SEED_NVDA"));
-        tslaId = _pool(hook, tslaKey(address(hook)), gate, l, shareBps, vm.envUint("SEED_TSLA"), vm.envUint("SEED_TSLA_USDG"));
+        nvdaId = _pool(
+            hook, nvdaKey(address(hook)), gate, l, shareBps, vm.envUint("SEED_NVDA_USDG"), vm.envUint("SEED_NVDA")
+        );
+        tslaId = _pool(
+            hook, tslaKey(address(hook)), gate, l, shareBps, vm.envUint("SEED_TSLA"), vm.envUint("SEED_TSLA_USDG")
+        );
         vm.stopBroadcast();
         _checkPool(hook, nvdaId, gate, shareBps, address(pot));
         _checkPool(hook, tslaId, gate, shareBps, address(pot));
@@ -292,7 +311,9 @@ contract RobinhoodChain is SafeOwner {
         PoolKey memory tk = tslaKey(address(hook));
         (uint160 pn,) = gate.price(nk.currency0, nk.currency1);
         (uint160 pt,) = gate.price(tk.currency0, tk.currency1);
-        require(pn != 0 && pt != 0, "no price: the coins' wait has not passed, or a stock's last print is past 12 hours");
+        require(
+            pn != 0 && pt != 0, "no price: the coins' wait has not passed, or a stock's last print is past 12 hours"
+        );
         return address(gate);
     }
 
@@ -363,6 +384,33 @@ contract RobinhoodChain is SafeOwner {
         _swap(router, tk, false, 10e6); // 10 USDG for TSLA
         vm.stopBroadcast();
         console2.log("SWAPS 4");
+    }
+
+    /// @notice ROBINHOOD CHAIN FORK ONLY, after swaps(): gate G-R3 (plan 08 part R2) on both pools. For each, SETTLE UP
+    ///         (anyone) collects the swaps' fees, which credits each name on the share list its part; then the pot's COLLECT
+    ///         (anyone) must move exactly every part the hook ever logged for the pot in that pool (ShareCredited, read from the
+    ///         fork's first own block FROM_BLOCK) into the pot's ledger for the pool, and leave nothing owed. Prints amounts only.
+    function collectShare() external {
+        require(block.chainid == 4663, "Robinhood Chain fork only");
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
+        HumanRebate pot = HumanRebate(payable(vm.envAddress("POT")));
+        _collectShare(hook, pot, nvdaKey(address(hook)), "NVDA");
+        _collectShare(hook, pot, tslaKey(address(hook)), "TSLA");
+    }
+
+    function _collectShare(Mandate hook, HumanRebate pot, PoolKey memory k, string memory name) internal {
+        PotLists.Before memory b = PotLists.before(hook, pot, k, vm.envUint("FROM_BLOCK"));
+        vm.recordLogs();
+        vm.startBroadcast();
+        hook.settle(k);
+        (uint256 got0, uint256 got1) = pot.collect(k);
+        vm.stopBroadcast();
+        (uint256 credited0, uint256 credited1, uint256 logs) = PotLists.afterCollect(b, hook, pot, k, got0, got1);
+        console2.log(string.concat(name, "_POT_CREDIT_LOGS"), logs);
+        console2.log(string.concat(name, "_POT_COLLECTED0"), credited0);
+        console2.log(string.concat(name, "_POT_COLLECTED1"), credited1);
+        console2.log(string.concat(name, "_POOL_ID"));
+        console2.logBytes32(PoolId.unwrap(k.toId()));
     }
 
     function _swap(PoolSwapTest router, PoolKey memory k, bool zeroForOne, uint256 amountIn) internal {

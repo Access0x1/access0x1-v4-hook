@@ -216,6 +216,8 @@ fork_up() {
   local_rpc="http://127.0.0.1:$port"
   case "$(cast rpc web3_clientVersion --rpc-url "$local_rpc")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
   [ "$(cast chain-id --rpc-url "$local_rpc")" = 4663 ] || stop "the fork is not of 4663"
+  # the pot's credits are read from the fork's first own block on (gate G-R3): every block in that range is local
+  fork_block="$(( $(cast block-number --rpc-url "$local_rpc") + 1 ))"
   export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=.forge/cache/local
   # the fork gives the deployer gas (on the fork only: the live stage refuses without the deployer's own ETH)
   cast rpc anvil_setBalance "$DEPLOYER" 0xDE0B6B3A7640000 --rpc-url "$local_rpc" >/dev/null
@@ -324,8 +326,20 @@ pools_on_fork() {
   HOOK="$1" forge script "$SCRIPT" --sig 'swaps()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > .forge/rh-swaps.out 2>&1 || { cat .forge/rh-swaps.out; stop "a swap through a new pool failed on the fork"; }
   grep -q "SWAPS 4" .forge/rh-swaps.out || stop "the swaps did not all run"
-  rm -f .forge/rh-pools.out .forge/rh-swaps.out
-  echo "ok   stage 2 on the fork: both pools open with every switch on and seeded, and a swap each way through each one"
+  # gate G-R3 (plan 08 part R2): on each pool SETTLE UP credits the share list from the swaps' fees; the pot's COLLECT must move
+  # exactly what the hook logged for it, and the node must show nothing more owed to it
+  FROM_BLOCK="$fork_block" HOOK="$1" POT="$EXPECT_POT" forge script "$SCRIPT" --sig 'collectShare()' --rpc-url "$local_rpc" \
+    --sender "$DEPLOYER" --unlocked --broadcast --slow -vv > .forge/rh-collect.out 2>&1 \
+    || { cat .forge/rh-collect.out; stop "gate G-R3 failed on the fork: the output above says which check"; }
+  grep -E "_POT_CREDIT_LOGS|_POT_COLLECTED" .forge/rh-collect.out
+  local name pid owed
+  for name in NVDA TSLA; do
+    pid="$(grep -A1 "${name}_POOL_ID" .forge/rh-collect.out | tail -1 | tr -d ' ')"
+    owed="$(cast call "$1" 'owedOf(bytes32,address)(uint256,uint256)' "$pid" "$EXPECT_POT" --rpc-url "$local_rpc" | awk '{print $1}' | tr '\n' ' ')"
+    [ "$owed" = "0 0 " ] || stop "after COLLECT the fork's hook still owes the pot $owed in the $name pool"
+  done
+  rm -f .forge/rh-pools.out .forge/rh-swaps.out .forge/rh-collect.out
+  echo "ok   stage 2 on the fork: both pools open with every switch on and seeded, a swap each way through each one, and the pot collected exactly its credited share of each (gate G-R3)"
 }
 
 state_get() { python3 -c "import json;print(json.load(open('$STATE'))['$1'])"; }
