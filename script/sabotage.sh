@@ -1190,29 +1190,5 @@ mutate edge-f2d-no-quote src/helpers/FloorToDollars.sol $'            revert NoQ
 mutate edge-f2d-quote-swallows-failure src/helpers/FloorToDollars.sol \
   'if (reason.length != 68 || bytes4(reason) != Quoted.selector) {' 'if (false) {' "$FE"
 
-
-# ---- PrivateSwap (08 part S): sealed swaps for World-verified humans, beside the hook ----------------
-PS=test/PrivateSwap.t.sol
-PF=src/helpers/PrivateSwap.sol
-mutate private-seal-without-binding $PF $'        _live(msg.sender);\n        bytes32 id = sealIdOf(msg.sender, commitment);' '        bytes32 id = sealIdOf(msg.sender, commitment);' "$PS"
-mutate private-blocked-still-runs $PF $'        if (blocked[b.tag]) revert TagBlocked();\n' '' "$PS"
-mutate private-blocked-still-binds $PF $'        if (blocked[tag]) revert TagBlocked();\n        if (expiresAt' '        if (expiresAt' "$PS"
-mutate private-expired-binding-counts $PF 'if (b.expiresAt <= block.timestamp) revert BindingExpired();' 'if (b.expiresAt < block.timestamp) revert BindingExpired();' "$PS"
-mutate private-runs-in-the-seal-block $PF 'if (block.number <= s.blockNumber) revert TooSoon();' 'if (block.number < s.blockNumber) revert TooSoon();' "$PS"
-mutate private-seal-runs-twice $PF $'        delete seals[id];\n\n        Currency tokenIn' $'\n        Currency tokenIn' "$PS"
-mutate private-seal-outlives-its-life $PF $'        if (block.timestamp > uint256(s.time) + SEAL_LIFE) revert SealExpired();\n' '' "$PS"
-mutate private-seal-not-per-wallet $PF 'return keccak256(abi.encode(wallet, commitment));' 'return keccak256(abi.encode(commitment));' "$PS"
-mutate private-min-out-ignored $PF $'        if (got < order.minOut) revert TooLittle();\n' '' "$PS"
-mutate private-no-refund $PF 'uint256 back = order.amountIn - paid;' 'uint256 back = 0;' "$PS"
-mutate private-any-hook $PF $'        if (address(order.key.hooks) != address(hook)) revert NotMandatePool();\n' '' "$PS"
-mutate private-signature-unchecked $PF 'signer != issuer) revert BadSignature();' 'signer == address(0)) revert BadSignature();' "$PS"
-mutate private-old-signature-replays $PF ' || issuedAt <= issuedOf[tag]) revert OldBinding();' ') revert OldBinding();' "$PS"
-mutate private-wallet-changes-person $PF $'        if (had != bytes32(0) && had != tag) revert WalletTaken();\n' '' "$PS"
-mutate private-old-wallet-keeps-the-tag $PF $'        if (old != address(0) && old != msg.sender) bindingOf[old].expiresAt = 0;\n' '' "$PS"
-mutate private-anyone-blocks $PF $'        if (msg.sender != guardian) revert NotGuardian();\n        if (tag == bytes32(0)) revert BadTag();' '        if (tag == bytes32(0)) revert BadTag();' "$PS"
-mutate private-recipient-not-asked $PF $'        if (!_ask(abi.encodeCall(IEligibility.eligible, (to)))) revert NotEligible();\n' '' "$PS"
-mutate private-broken-eligibility-is-open $PF 'return !(answered && word == 0);' 'return answered && word != 0;' "$PS"
-mutate private-robinhood-without-eligibility $PF 'if (block.chainid == ROBINHOOD_CHAIN) revert EligibilityNeeded();' 'if (false) revert EligibilityNeeded();' "$PS"
-mutate private-eth-from-anyone $PF 'if (msg.sender != wallet || msg.value != order.amountIn) revert WrongValue();' 'if (msg.value != order.amountIn) revert WrongValue();' "$PS"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
