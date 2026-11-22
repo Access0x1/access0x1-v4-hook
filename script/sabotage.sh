@@ -1214,5 +1214,12 @@ mutate private-recipient-not-asked $PF $'        if (!_ask(abi.encodeCall(IEligi
 mutate private-broken-eligibility-is-open $PF 'return !(answered && word == 0);' 'return answered && word != 0;' "$PS"
 mutate private-robinhood-without-eligibility $PF 'if (block.chainid == ROBINHOOD_CHAIN) revert EligibilityNeeded();' 'if (false) revert EligibilityNeeded();' "$PS"
 mutate private-eth-from-anyone $PF 'if (msg.sender != wallet || msg.value != order.amountIn) revert WrongValue();' 'if (msg.value != order.amountIn) revert WrongValue();' "$PS"
+PE=test/PrivateSwap.edges.t.sol
+mutate private-fee-token-accepted $PF $'            if (token.balanceOf(address(this)) - before != order.amountIn) revert ShortArrival();\n' '' "$PE"
+mutate private-refund-failure-ignored $PF $'                if (!ok) revert RefundFailed();\n' '' "$PE"
+mutate private-commitment-drops-the-chain $PF 'keccak256(abi.encode(block.chainid, address(this), order, salt))' 'keccak256(abi.encode(address(this), order, salt))' "$PE"
+mutate private-two-words-is-an-answer $PF 'answered := eq(returndatasize(), 0x20)' 'answered := gt(returndatasize(), 0x1f)' "$PE"
+mutate private-zero-tag-blockable $PF $'        if (tag == bytes32(0)) revert BadTag();\n        blocked[tag] = true;' '        blocked[tag] = true;' "$PE"
+mutate private-stranger-calls-back $PF $'        if (msg.sender != address(manager)) revert NotManager();\n        Order memory o' '        Order memory o' "$PE"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
