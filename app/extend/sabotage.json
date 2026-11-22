@@ -931,5 +931,175 @@
       "extend/tests/human.test.ts"
     ],
     "note": "a record not yet read shown as a mismatch instead of checking"
+  },
+  {
+    "id": "S36",
+    "file": "extend/screens/draw.tsx",
+    "from": "v.next.day < v.today && v.subId !== 0n;",
+    "to": "v.next.day < v.today;",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "CLOSE offered before the VRF subscription is set"
+  },
+  {
+    "id": "S37",
+    "file": "extend/screens/draw.tsx",
+    "from": "now >= d.askedAt + ANSWER_WAIT_SECONDS",
+    "to": "now > d.askedAt + ANSWER_WAIT_SECONDS",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "EXPIRE withheld at exactly three days"
+  },
+  {
+    "id": "S38",
+    "file": "extend/screens/draw.tsx",
+    "from": "ANSWER_WAIT_SECONDS = 259_200n",
+    "to": "ANSWER_WAIT_SECONDS = 172_800n",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "EXPIRE offered a day before the jar takes it"
+  },
+  {
+    "id": "S39",
+    "file": "extend/screens/draw.tsx",
+    "from": "if (d.state !== \"Won\" || !same(d.winner, account)) return [];",
+    "to": "if (d.state !== \"Won\") return [];",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "CLAIM offered to someone who did not win"
+  },
+  {
+    "id": "S40",
+    "file": "extend/screens/draw.tsx",
+    "from": "p.amount > 0n && !p.claimed",
+    "to": "p.amount > 0n",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "CLAIM offered again for a prize already claimed"
+  },
+  {
+    "id": "S41",
+    "file": "extend/screens/draw.tsx",
+    "from": "if (!s.human) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "ENTER offered to a wallet that is not a verified human"
+  },
+  {
+    "id": "S42",
+    "file": "extend/screens/draw.tsx",
+    "from": "if (s.entered) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "ENTER offered twice in one day"
+  },
+  {
+    "id": "S43",
+    "file": "extend/screens/draw.tsx",
+    "from": "if (!rec.tipJar.draw) {",
+    "to": "if (false) {",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "a jar with no draw shown as live"
+  },
+  {
+    "id": "S44",
+    "file": "extend/screens/draw.tsx",
+    "from": "buildApprove(rec, coin, amount, code, \"tipJar\")",
+    "to": "buildApprove(rec, coin, amount + 1n, code, \"tipJar\")",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "a tip approval for more than the tip"
+  },
+  {
+    "id": "S45",
+    "file": "extend/lens.ts",
+    "from": "state === \"Asked\" || state === \"Won\"",
+    "to": "state === \"Won\"",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "an asked day's prize not read"
+  },
+  {
+    "id": "S46",
+    "file": "extend/lens.ts",
+    "from": "abi: PARTR_ABI.TipJar, functionName, args, blockNumber: block })",
+    "to": "abi: PARTR_ABI.TipJar, functionName, args })",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "the draw read at whatever block the node likes"
+  },
+  {
+    "id": "S47",
+    "file": "extend/lens.ts",
+    "from": "today - i >= 0n",
+    "to": "today - i > 0n",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "day 0 left out of the days back"
+  },
+  {
+    "id": "S48",
+    "file": "extend/lens.ts",
+    "from": "if (!state) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "an unknown day state shown as something else"
+  },
+  {
+    "id": "S49",
+    "file": "extend/screens/draw.tsx",
+    "from": "const DAY_MS = 86_400_000;",
+    "to": "const DAY_MS = 86_400;",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "day numbers shown as the wrong dates"
+  },
+  {
+    "id": "S50",
+    "file": "extend/screens/draw.tsx",
+    "from": "same(d.winner, account) ? \"won by you\"",
+    "to": "!same(d.winner, account) ? \"won by you\"",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "someone else's win shown as yours"
+  },
+  {
+    "id": "S51",
+    "file": "extend/lens.ts",
+    "from": "state === \"Won\" ? read<boolean>(\"claimed\"",
+    "to": "true ? read<boolean>(\"claimed\"",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "claimed read for a day nobody won"
+  },
+  {
+    "id": "S52",
+    "file": "extend/lens.ts",
+    "from": "read<boolean>(\"entered\", [today, account])",
+    "to": "read<boolean>(\"entered\", [today - 1n, account])",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "whether you entered read for yesterday"
   }
 ]

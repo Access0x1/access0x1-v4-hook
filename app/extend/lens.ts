@@ -15,6 +15,7 @@ import {
   encodeAbiParameters,
   encodePacked,
   fallback,
+  getAddress,
   http,
   keccak256,
   parseAbi,
@@ -363,4 +364,77 @@ export async function previewPotSwap(
   } as never);
   const [out, rebate] = (r as { result: [bigint, bigint] }).result;
   return at({ out, rebate }, "token units (smallest)", "HumanRebate.swap(...) as eth_call from your account", block);
+}
+
+// ---- part R on the pages (plan 13 M3b): the jar's daily draw ----
+
+/** TipJar.State, in its order: a day takes entries (Open), was closed and asked Chainlink VRF (Asked), has a winner (Won), or ended
+ *  with none (Lapsed: no prize when closed, or no answer within ANSWER_WAIT). */
+export const DAY_STATES = ["Open", "Asked", "Won", "Lapsed"] as const;
+export type DayState = (typeof DAY_STATES)[number];
+export type DrawPrize = { coin: Address; amount: bigint; claimed: boolean };
+export type DrawDay = { day: bigint; entries: number; state: DayState; askedAt: bigint; winner: Address; requestId: bigint; prizes: DrawPrize[] };
+export type DrawView = {
+  today: bigint;
+  subId: bigint;
+  coins: Address[];
+  /** what each prize coin holds for the next close, in the order of `coins` */
+  open: bigint[];
+  next: { any: boolean; day: bigint };
+  /** today first, then the days before it */
+  days: DrawDay[];
+  /** null with no wallet */
+  human: boolean | null;
+  entered: boolean | null;
+};
+
+/** Today and the `back` days before it, newest first, never before day 0. */
+export function daysBack(today: bigint, back: number): bigint[] {
+  const out: bigint[] = [];
+  for (let i = 0n; i <= BigInt(back) && today - i >= 0n; i++) out.push(today - i);
+  return out;
+}
+
+/** The jar's draw at one block: today's day number and entries, the subscription, the prize coins and what each holds for the next close,
+ *  which day closes next, today and the `back` days before it (a prize per coin for a day that was asked or won, and for a won day
+ *  whether each was claimed), and with a wallet its answer from the jar and whether it entered today. */
+export async function drawOf(jar: Address, account: Address | null, block: bigint, back = 7, c: Reader = lensClient()): Promise<Reading<DrawView>> {
+  const read = <T>(functionName: string, args: readonly unknown[] = []) =>
+    c.readContract({ address: jar, abi: PARTR_ABI.TipJar, functionName, args, blockNumber: block }) as Promise<T>;
+  const [today, subId, coins, next] = await Promise.all([
+    read<bigint>("today"),
+    read<bigint>("subId"),
+    read<readonly Address[]>("coins"),
+    read<readonly [boolean, bigint]>("nextToClose"),
+  ]);
+  const list = coins.map((x) => getAddress(x));
+  type RawDay = { entries: number | bigint; state: number | bigint; askedAt: number | bigint; winner: Address; requestId: bigint };
+  const [open, human, entered, raw] = await Promise.all([
+    Promise.all(list.map((x) => read<bigint>("open", [x]))),
+    account ? read<boolean>("isHuman", [account]) : Promise.resolve(null),
+    account ? read<boolean>("entered", [today, account]) : Promise.resolve(null),
+    Promise.all(daysBack(today, back).map(async (d) => ({ d, r: await read<RawDay>("dayOf", [d]) }))),
+  ]);
+  const days = await Promise.all(
+    raw.map(async ({ d, r }): Promise<DrawDay> => {
+      const state = DAY_STATES[Number(r.state)];
+      if (!state) throw new Error(`The jar answered a day state this page does not know (${String(r.state)}).`);
+      const prizes =
+        state === "Asked" || state === "Won"
+          ? await Promise.all(
+              list.map(async (coin) => {
+                const [amount, claimed] = await Promise.all([read<bigint>("prizeOf", [d, coin]), state === "Won" ? read<boolean>("claimed", [d, coin]) : Promise.resolve(false)]);
+                return { coin, amount, claimed };
+              }),
+            )
+          : [];
+      return { day: d, entries: Number(r.entries), state, askedAt: BigInt(r.askedAt), winner: getAddress(r.winner), requestId: BigInt(r.requestId), prizes };
+    }),
+  );
+  return at(
+    { today, subId, coins: list, open, next: { any: next[0], day: next[1] }, days, human, entered },
+    "day numbers (UTC days), counts, token units (smallest)",
+    "TipJar.today(), subId(), coins(), nextToClose(), open(coin), dayOf(day), prizeOf(day,coin), claimed(day,coin), isHuman(account), entered(day,account)",
+    block,
+  );
 }
