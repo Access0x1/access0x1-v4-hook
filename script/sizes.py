@@ -7,7 +7,9 @@ import json, pathlib, re, sys
 DEPLOYED = ["Mandate", "Curation", "Waits", "Opening", "Orders", "Swapping", "Money", "ChainlinkSource", "StockDoor", "StockGate", "StockLens", "StockShelf", "AgentFloat",
             "MandateStats", "StrategyRegistry", "PriceRelay", "PriceMirrorSender", "PriceMirrorReceiver",
             # part R, deployed by script/mainnet.sh stage 1 (left out of this list until 2026-11-22, so no size check saw them)
-            "HumanCheck", "HumanRebate", "TipJar", "FloorToDollars"]
+            "HumanCheck", "HumanRebate", "TipJar", "FloorToDollars",
+            # part S (08), beside the hook
+            "PrivateSwap"]
 out = pathlib.Path(sys.argv[1])
 worst = 0
 for name in DEPLOYED:
