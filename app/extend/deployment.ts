@@ -45,6 +45,10 @@ export type MandateRecord = {
   floorToDollars: Address | null;
   /** The floor pools the floor sale offers, read from NFTX's hook at stage 2; none before. Named only beside floorToDollars. */
   floorPools: FloorPool[];
+  /** PrivateSwap (file 08 part S), beside the hook: sealed swaps for World-verified people. Null until a deploy is read back on chain. THE flag the
+   *  pages and the access0x1.com animations read: private swaps are open only when this is not null AND the contract's hook() reads back as `hook`
+   *  (extend/screens/private.tsx, `deskCheck`). */
+  privateSwap: Address | null;
 };
 
 /** The record's part R names, in the order the record checks read them. */
@@ -131,7 +135,9 @@ export function parseRecord(value: unknown): MandateRecord {
     tipJar: jarOrNull(m.tipJar),
     floorToDollars: addressOrNull(m.floorToDollars, "floorToDollars"),
     floorPools: (Array.isArray(m.floorPools) ? m.floorPools : []).map(floorPoolOf),
+    privateSwap: addressOrNull(m.privateSwap, "privateSwap"),
   };
+  if (rec.privateSwap && !rec.hook) throw new Error("deployment.json names a privateSwap but no hook");
   // A part R contract only means something beside a hook: a record naming one without a hook is a wrong shape, not a page to draw.
   if (!rec.hook && PART_R.some((n) => rec[n] !== null)) throw new Error("deployment.json names a part R contract but no hook");
   // Floor pools are what the floor sale sells from: listed without the floor sale, they mean nothing.

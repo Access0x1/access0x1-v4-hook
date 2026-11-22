@@ -2327,6 +2327,13 @@
   "tool": "forge-lint",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockGate.sol",
+  "code": "(shares, back0, back1) = door.joinOne(key, payIn0, got, minShares, msg.sender, deadline);",
+  "reason": "under the gate's transient `once` lock; the gate writes no storage after these calls (it holds nothing between calls), so a re-entry finds nothing to change"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockGate.sol",
   "code": "got = abi.decode(manager.unlock(abi.encode(id, tokenIn, amountIn)), (uint256));",
   "reason": "under the gate's transient `once` lock; the gate writes no storage after these calls (it holds nothing between calls), so a re-entry finds nothing to change"
  },
@@ -4254,6 +4261,223 @@
   "file": "src/helpers/TipJar.sol",
   "code": "poolManager.settle();",
   "reason": "a token that arrives short leaves the donate delta unpaid, and the PoolManager reverts the whole unlock (CurrencyNotSettled): it fails closed"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "if (expiresAt <= block.timestamp || expiresAt > block.timestamp + MAX_BINDING) revert BadExpiry();",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "if (issuedAt > block.timestamp || issuedAt <= issuedOf[tag]) revert OldBinding();",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "emit Bound(msg.sender, tag, expiresAt);",
+  "reason": "bind makes no external call but the ecrecover precompile; run is nonReentrant (transient guard) and the event follows the swap on purpose, carrying what was paid and got"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "return b.tag != bytes32(0) && b.expiresAt > block.timestamp && !blocked[b.tag];",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "if (b.expiresAt <= block.timestamp) revert BindingExpired();",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "seals[id] = Seal(uint64(block.number), uint64(block.timestamp));",
+  "reason": "block.number and block.timestamp fit uint64 for billions of years; the deltas are cast only on the matching sign (a negative int128 negated under checked arithmetic, then uint128), so no value is lost"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "token.safeTransferFrom(wallet, address(this), order.amountIn);",
+  "reason": "run takes from `wallet` only for a seal that wallet made itself (sealIdOf(wallet, commitment), seal uses msg.sender) and only order.amountIn of exactly the order it sealed; tested: a copied seal hash runs nothing of the original wallet's"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-eth",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "(bool ok,) = wallet.call{value: back}(\"\");",
+  "reason": "the refund goes to `wallet`, and native ETH in may only be sent by that wallet itself (msg.sender == wallet), so the refund returns the sender's own unused ETH"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "if (block.timestamp > uint256(s.time) + SEAL_LIFE) revert SealExpired();",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "if (block.timestamp > order.deadline) revert PastDeadline();",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-zero-check",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "function run(address wallet, Order calldata order, bytes32 salt) external payable nonReentrant returns (uint256 got) {",
+  "reason": "wallet zero can never have sealed (seal binds msg.sender), so run with wallet zero reverts NoSeal"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "emit Ran(wallet, commitment, msg.sender, paid, got);",
+  "reason": "bind makes no external call but the ecrecover precompile; run is nonReentrant (transient guard) and the event follows the swap on purpose, carrying what was paid and got"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "if (token.balanceOf(address(this)) - before != order.amountIn) revert ShortArrival();",
+  "reason": "on purpose: exactly amountIn must arrive, so a token that keeps a fee on transfer is refused (ShortArrival)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "uint256 paid = soldDelta < 0 ? uint256(uint128(-soldDelta)) : 0;",
+  "reason": "block.number and block.timestamp fit uint64 for billions of years; the deltas are cast only on the matching sign (a negative int128 negated under checked arithmetic, then uint128), so no value is lost"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "uint256 got = boughtDelta > 0 ? uint256(uint128(boughtDelta)) : 0;",
+  "reason": "block.number and block.timestamp fit uint64 for billions of years; the deltas are cast only on the matching sign (a negative int128 negated under checked arithmetic, then uint128), so no value is lost"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "manager.settle{value: paid}();",
+  "reason": "settle returns the amount paid, which is exactly `paid` just synced and sent; tryRecover's third value is the error argument, and the error kind is checked"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "manager.settle();",
+  "reason": "settle returns the amount paid, which is exactly `paid` just synced and sent; tryRecover's third value is the error argument, and the error kind is checked"
+ },
+ {
+  "tool": "slither",
+  "rule": "arbitrary-send-erc20",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "token.safeTransferFrom(wallet, address(this), order.amountIn);",
+  "reason": "run takes from `wallet` only for a seal that wallet made itself (sealIdOf(wallet, commitment), seal uses msg.sender) and only order.amountIn of exactly the order it sealed; tested: a copied seal hash runs nothing of the original wallet's"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "manager.settle();",
+  "reason": "settle returns the amount paid, which is exactly `paid` just synced and sent; tryRecover's third value is the error argument, and the error kind is checked"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "(address signer, ECDSA.RecoverError err,) = ECDSA.tryRecover(digest, signature);",
+  "reason": "settle returns the amount paid, which is exactly `paid` just synced and sent; tryRecover's third value is the error argument, and the error kind is checked"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "manager.settle{value: paid}();",
+  "reason": "settle returns the amount paid, which is exactly `paid` just synced and sent; tryRecover's third value is the error argument, and the error kind is checked"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "if (expiresAt <= block.timestamp || expiresAt > block.timestamp + MAX_BINDING) revert BadExpiry();",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "if (b.expiresAt <= block.timestamp) revert BindingExpired();",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "if (block.timestamp > uint256(s.time) + SEAL_LIFE) revert SealExpired();",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "return b.tag != bytes32(0) && b.expiresAt > block.timestamp && !blocked[b.tag];",
+  "reason": "PrivateSwap's times are hours to a year (binding life, seal life 1 day, the order's deadline); a block producer's few seconds of drift changes nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "a capped staticcall to the eligibility contract that copies only an exact 32-byte answer, so a hostile answer cannot cost memory; no Solidity form caps the copy"
+ },
+ {
+  "tool": "slither",
+  "rule": "cyclomatic-complexity",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "function run(address wallet, Order calldata order, bytes32 salt) external payable nonReentrant returns (uint256 got) {",
+  "reason": "run is a flat list of refusals (seal, time, binding, pool, order, eligibility, value) before one swap; each refusal has its own test and mutation"
+ },
+ {
+  "tool": "slither",
+  "rule": "low-level-calls",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "(bool ok,) = wallet.call{value: back}(\"\");",
+  "reason": "refunds of native ETH go by call, never transfer (repo law), and a failed refund reverts RefundFailed"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "manager = hook_.poolManager();",
+  "reason": "the constructor reads poolManager() from the hook it is given (checked to hold code); nothing can re-enter a contract under construction"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "uint256 public constant READ_GAS = 30_000;",
+  "reason": "a named constant with an underscore separator: the gas for one eligibility answer"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/PrivateSwap.sol",
+  "code": "manager.settle();",
+  "reason": "settle returns the amount paid, which is exactly `paid` just synced and sent"
  },
  {
   "tool": "slither",

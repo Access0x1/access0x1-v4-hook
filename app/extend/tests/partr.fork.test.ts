@@ -154,6 +154,7 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
     tipJar: { address: getAddress(facts.tipJar), draw: o.draw },
     floorToDollars: facts.floor && facts.floor !== ZERO ? getAddress(facts.floor) : null,
     floorPools: [],
+    privateSwap: null,
   });
 
   const headBlock = async () => pub.getBlockNumber();
