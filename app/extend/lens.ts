@@ -23,25 +23,35 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { unichainSepolia } from "viem/chains";
-import { ERC20_ABI, MANDATE_ABI, PARTR_ABI } from "./calls";
-import { NETWORK, PART_R, type MandateRecord, type PartRName, type PoolKey } from "./deployment";
+import { robinhood, unichainSepolia } from "viem/chains";
+import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI } from "./calls";
+import { NETWORK, PART_R, STOCK_NETWORK, type MandateRecord, type PartRName, type PoolKey, type StockRecord } from "./deployment";
 import type { PartRRead, Permissions } from "./record";
+import { permitDomainSeparator, type PermitDomain } from "./sign";
 
 export type Reading<T> = { value: T; unit: string; call: string; block: bigint };
 
 export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getBlock" | "getBlockNumber" | "simulateContract" | "getBalance" | "getTransactionReceipt">;
 
-let client: Reader | null = null;
-/** The one client. Made once, on first use. */
+/** One client per network, each made once, on first use, by the one line below that makes a client. */
+const clients = new Map<number, Reader>();
+function clientOf(chain: typeof unichainSepolia | typeof robinhood, urls: readonly string[], timeout: number): Reader {
+  let c = clients.get(chain.id);
+  if (!c) {
+    c = createPublicClient({ chain, transport: fallback(urls.map((u) => http(u, { timeout, retryCount: 1 }))) }) as unknown as Reader;
+    clients.set(chain.id, c);
+  }
+  return c;
+}
+/** The one client of Unichain Sepolia. */
 export function lensClient(): Reader {
   // A fork's address when one is set; otherwise both public addresses, the second tried when the first fails or is slow.
-  const urls: readonly string[] = process.env.MANDATE_RPC_URL ? [process.env.MANDATE_RPC_URL] : NETWORK.rpcUrls;
-  client ??= createPublicClient({
-    chain: unichainSepolia,
-    transport: fallback(urls.map((u) => http(u, { timeout: 4000, retryCount: 1 }))),
-  }) as unknown as Reader;
-  return client;
+  return clientOf(unichainSepolia, process.env.MANDATE_RPC_URL ? [process.env.MANDATE_RPC_URL] : NETWORK.rpcUrls, 4000);
+}
+/** The one client of Robinhood Chain (Join with a Stock Token): MANDATE_STOCKS_RPC_URL for a fork, else the public address. A route through
+ *  Uniswap and a join run as one rehearsal, so it waits longer than the Unichain reads. */
+export function stockClient(): Reader {
+  return clientOf(robinhood, process.env.MANDATE_STOCKS_RPC_URL ? [process.env.MANDATE_STOCKS_RPC_URL] : STOCK_NETWORK.rpcUrls, 15000);
 }
 
 const POOL_MANAGER_ABI = parseAbi(["function extsload(bytes32 slot) view returns (bytes32)"]);
@@ -486,4 +496,156 @@ export async function askHelper(question: string, history: readonly AskTurn[], f
     // not JSON: the panel says the helper could not answer
   }
   return { status: res.status, body };
+}
+
+// ---- Robinhood Chain: Join with a Stock Token ----
+// What the money page shows before a person pays in a Stock Token: the coin as the chain names it, the gate's own table for it (listed and
+// counting), the Chainlink price the gate reads and how old it is, the pinned route to the coin the pool needs, the least the route may give
+// (the gate's own minOut), and the person's balance and approval to the gate. All at ONE block, through the Robinhood Chain client.
+
+const FEED_ABI = parseAbi([
+  "function decimals() view returns (uint8)",
+  "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
+]);
+const NAME_ABI = parseAbi(["function name() view returns (string)"]);
+
+export type StockHop = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
+export type StockOffer = {
+  coin: Address;
+  name: string;
+  symbol: string;
+  decimals: number;
+  /** The pool's coin this one becomes: itself when it is one of the pool's two. */
+  target: Address;
+  /** The target's symbol and decimals, as the chain names it. */
+  targetSymbol: string;
+  targetDecimals: number;
+  payIn0: boolean;
+  /** The pinned Uniswap route to the target; [] when the coin is one of the pool's own (no route needed). */
+  route: StockHop[];
+  /** Why this coin cannot join now, in words; null when it can. */
+  blocked: string | null;
+  /** Chainlink's price of the coin in dollars (feedDecimals places) and when it was printed; null without a listed feed. */
+  price: { answer: bigint; decimals: number; updatedAt: bigint } | null;
+  /** The pool's price age limit, which the gate holds the route's minimum to. */
+  maxAge: bigint;
+  balance: bigint | null;
+  allowance: bigint | null;
+};
+
+type CoinRow = readonly [Address, number, number, boolean, number, number];
+
+/** One coin offered for one pool, at one block. `now` is that block's time (the gate counts a table entry only after its wait). */
+export async function stockOfferOf(rec: StockRecord, key: PoolKey, poolId: Hex, coin: Address, account: Address | null, block: bigint, now: bigint, c: Reader = stockClient()): Promise<Reading<StockOffer>> {
+  if (!rec.gate || !rec.hook) throw new Error("Mandate is not on Robinhood Chain yet.");
+  const gate = rec.gate;
+  const read = <T>(address: Address, abi: Abi, functionName: string, args: readonly unknown[] = []) =>
+    c.readContract({ address, abi, functionName, args, blockNumber: block } as never) as Promise<T>;
+  const c0 = getAddress(key.currency0);
+  const c1 = getAddress(key.currency1);
+  const me = getAddress(coin);
+  // the chain's own ETH has no contract: its name is fixed, its balance is eth_getBalance, and it needs no approval (it is the call's value)
+  const eth = isNative(me);
+  const [name, symbol, decimals, row, settings, balance, allowance] = await Promise.all([
+    eth ? Promise.resolve("Ether") : read<string>(me, NAME_ABI, "name").catch(() => ""),
+    eth ? Promise.resolve(STOCK_NETWORK.nativeCurrency.symbol) : read<string>(me, ERC20_ABI, "symbol"),
+    eth ? Promise.resolve(18) : read<number>(me, ERC20_ABI, "decimals"),
+    read<CoinRow>(gate, STOCK_GATE_ABI, "coins", [me]),
+    read<Settings>(rec.hook, MANDATE_ABI, "settingsOf", [poolId]),
+    account ? (eth ? c.getBalance({ address: account, blockNumber: block }) : read<bigint>(me, ERC20_ABI, "balanceOf", [account])) : Promise.resolve(null),
+    account && !eth ? read<bigint>(me, ERC20_ABI, "allowance", [account, gate]) : Promise.resolve(null),
+  ]);
+  const counts = (activeAt: bigint | number) => BigInt(activeAt) !== 0n && BigInt(activeAt) <= now;
+  let target = me === c0 || me === c1 ? me : null;
+  let route: StockHop[] = [];
+  let blocked: string | null = null;
+  if (!target) {
+    for (const t of [c0, c1]) {
+      const [activeAt, hops] = await read<readonly [bigint, readonly StockHop[]]>(gate, STOCK_GATE_ABI, "routeOf", [me, t]);
+      if (counts(activeAt)) {
+        target = t;
+        route = hops.map((h) => ({ ...h, fee: Number(h.fee), tickSpacing: Number(h.tickSpacing) }));
+        break;
+      }
+    }
+    if (!target) blocked = `Mandate has no Uniswap route from ${symbol} to this pool's coins.`;
+  }
+  const [feed, , , , activeAt] = row;
+  let price: StockOffer["price"] = null;
+  if (getAddress(feed) === NATIVE || !counts(activeAt)) blocked ??= `${symbol} is not on Mandate's list of coins with a Chainlink price yet.`;
+  else {
+    const [fd, rd] = await Promise.all([read<number>(feed, FEED_ABI, "decimals"), read<readonly [bigint, bigint, bigint, bigint, bigint]>(feed, FEED_ABI, "latestRoundData")]);
+    price = { answer: rd[1], decimals: Number(fd), updatedAt: rd[3] };
+  }
+  const payIn0 = target === c0;
+  const to = target ?? c0;
+  const [targetSymbol, targetDecimals] = to === me ? [symbol, decimals] : await Promise.all([read<string>(to, ERC20_ABI, "symbol"), read<number>(to, ERC20_ABI, "decimals")]);
+  return at(
+    { coin: me, name, symbol, decimals: Number(decimals), target: to, targetSymbol, targetDecimals: Number(targetDecimals), payIn0, route, blocked, price, maxAge: BigInt(settings.maxAge), balance, allowance },
+    "token units, Chainlink answer, seconds",
+    "StockGate.coins, StockGate.routeOf, feed.latestRoundData, Mandate.settingsOf, ERC20.balanceOf/allowance(account, StockGate)",
+    block,
+  );
+}
+
+/** The least the pinned route may deliver for `amountIn`: the gate's own minOut (Chainlink's price less its band). Null with the reason
+ *  the gate gives (NoPrice: a price missing, guarded or older than the pool allows). */
+export async function stockFloorOf(rec: StockRecord, offer: StockOffer, amountIn: bigint, block: bigint, c: Reader = stockClient()): Promise<Reading<bigint | null>> {
+  if (!rec.gate) throw new Error("Mandate is not on Robinhood Chain yet.");
+  if (offer.route.length === 0) return at(amountIn, "token units", "no route: the coin is one of the pool's own", block);
+  try {
+    const v = (await c.readContract({ address: rec.gate, abi: STOCK_GATE_ABI, functionName: "minOut", args: [offer.coin, offer.target, amountIn, offer.maxAge], blockNumber: block } as never)) as bigint;
+    return at(v, "token units of the pool's coin", "StockGate.minOut(tokenIn,tokenOut,amountIn,maxAge)", block);
+  } catch {
+    return at(null, "token units of the pool's coin", "StockGate.minOut reverted (NoPrice)", block);
+  }
+}
+
+/** The calls a Stock Token join would send, run first from the person's own account on the chain's head (eth_simulateV1): how many shares
+ *  the join gives (StockGate.enter's return), or the first call the chain would refuse. Nothing is sent and nothing is signed. */
+export type StockRehearsal = { ok: true; shares: bigint } | { ok: false; index: number; revert: Hex | null; message: string };
+export async function rehearseStockJoin(from: Address, calls: readonly { to: Address; data: Hex; value: bigint }[], c: Rehearser = stockClient() as unknown as Rehearser): Promise<StockRehearsal> {
+  const r = await c.simulateCalls({ account: from, calls: calls.map((x) => ({ to: x.to, data: x.data, value: x.value })) });
+  const i = r.results.findIndex((x) => x.status !== "success");
+  if (i >= 0) {
+    const failed = r.results[i] as { data?: Hex; error?: { message?: string } };
+    return { ok: false, index: i, revert: failed.data && failed.data !== "0x" ? failed.data : null, message: failed.error?.message ?? "" };
+  }
+  const last = (r.results.at(-1) as { data?: Hex }).data ?? "0x";
+  return { ok: true, shares: last.length >= 66 ? BigInt(last.slice(0, 66)) : 0n };
+}
+
+/** How a sent Stock Token call ended, read through the Robinhood Chain client; null while not included. */
+export const stockReceiptOf = (hash: Hex, c: Reader = stockClient()) => receiptOf(hash, c);
+export const stockHead = (c: Reader = stockClient()) => head(c);
+export const stockSharesOf = (rec: StockRecord, holder: Address, poolId: Hex, block: bigint, c: Reader = stockClient()) => {
+  if (!rec.hook) throw new Error("Mandate is not on Robinhood Chain yet.");
+  return holdingOf(rec.hook, holder, poolId, block, c);
+};
+
+const PERMIT_ABI = parseAbi([
+  "function eip712Domain() view returns (bytes1 fields, string name, string version, uint256 chainId, address verifyingContract, bytes32 salt, uint256[] extensions)",
+  "function DOMAIN_SEPARATOR() view returns (bytes32)",
+  "function nonces(address owner) view returns (uint256)",
+]);
+
+/** A token's EIP-2612 permit as the page may use it: its EIP-712 domain (EIP-5267 eip712Domain) and the owner's next nonce. Null unless the
+ *  domain names exactly a name, a version, a chain id and a contract (fields 0x0f, no salt, no extensions), is this token on this chain, and
+ *  hashes to the token's own DOMAIN_SEPARATOR(): a permit signed against any other domain would only fail in the join. */
+export async function permitDomainOf(token: Address, owner: Address, chainId: number, block: bigint, c: Reader = stockClient()): Promise<Reading<{ domain: PermitDomain; nonce: bigint } | null>> {
+  const read = <T>(functionName: string, args: readonly unknown[] = []) =>
+    c.readContract({ address: token, abi: PERMIT_ABI, functionName, args, blockNumber: block } as never) as Promise<T>;
+  try {
+    const [d, separator, nonce] = await Promise.all([
+      read<readonly [Hex, string, string, bigint, Address, Hex, readonly bigint[]]>("eip712Domain"),
+      read<Hex>("DOMAIN_SEPARATOR"),
+      read<bigint>("nonces", [owner]),
+    ]);
+    const [fields, name, version, chain, verifyingContract, , extensions] = d;
+    const domain: PermitDomain = { name, version, chainId: Number(chain), verifyingContract: getAddress(verifyingContract) };
+    const ok = fields.toLowerCase() === "0x0f" && extensions.length === 0 && domain.chainId === chainId && domain.verifyingContract === getAddress(token) && permitDomainSeparator(domain) === separator;
+    return at(ok ? { domain, nonce } : null, "EIP-712 domain, nonce", "token.eip712Domain(), DOMAIN_SEPARATOR(), nonces(owner)", block);
+  } catch {
+    return at(null, "EIP-712 domain, nonce", "the token answers no EIP-2612 permit", block);
+  }
 }

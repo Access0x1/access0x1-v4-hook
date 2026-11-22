@@ -12,13 +12,16 @@ import { decodeFunctionData, encodeFunctionData, getAddress, parseAbi, type Abi,
 import { appendSuffix, decodeSuffix } from "../../sdk/attribution";
 import abiJson from "./mandate.abi.json";
 import partrJson from "./partr.abi.json";
+import stockJson from "./stock.abi.json";
 import table from "./calls.json";
-import type { MandateRecord, PoolKey } from "./deployment";
+import type { MandateRecord, PoolKey, StockRecord } from "./deployment";
 import type { PartRCheck } from "./record";
 
 export const MANDATE_ABI = abiJson as Abi;
 /** Part R's contracts (file 08), each one's ABI from forge's build through script/agent-file.py, its selectors checked there. */
 export const PARTR_ABI = partrJson as unknown as Record<"HumanCheck" | "HumanRebate" | "TipJar" | "FloorToDollars", Abi>;
+/** Robinhood Chain's StockGate, from forge's build through script/agent-file.py (extend/stock.abi.json). */
+export const STOCK_GATE_ABI = (stockJson as unknown as { StockGate: Abi }).StockGate;
 export const ERC20_ABI = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
   "function allowance(address owner, address spender) view returns (uint256)",
@@ -69,7 +72,7 @@ export const SWAP_ROUTER_ABI = [
   },
 ] as const;
 
-export type CallName = "exit" | "join" | "steer" | "approve" | "swap" | PartRCall;
+export type CallName = "exit" | "join" | "steer" | "approve" | "swap" | PartRCall | "enterWithStock" | "enterWithPermit";
 /** Part R's calls (file 08): each goes to the part R contract the record names, never to the hook. */
 export type PartRCall = "swapWithRebate" | "collect" | "donate" | "tip" | "enter" | "close" | "expire" | "claimPrize" | "sell";
 export const PART_R_CALLS: readonly PartRCall[] = ["swapWithRebate", "collect", "donate", "tip", "enter", "close", "expire", "claimPrize", "sell"];
@@ -358,6 +361,8 @@ export function assertOurCall(rec: MandateRecord, call: { to: string; data: Hex;
   const listed = CALLS.find((c) => c.selector === selector);
   if (!listed) throw new NotOurCall(`Selector ${selector} is not in extend/calls.json.`);
   const name = listed.name as CallName;
+  // Robinhood Chain's Stock Token join has its own record and its own check (assertStockCall); it never passes as a call of this network.
+  if (name === "enterWithStock" || name === "enterWithPermit") throw new NotOurCall("A join with a Stock Token is checked against the Robinhood Chain record only.");
   const contract = "contract" in listed ? (listed.contract as keyof typeof PARTR_ABI) : null;
   const abi = (contract ? PARTR_ABI[contract] : name === "approve" ? ERC20_ABI : name === "swap" ? SWAP_ROUTER_ABI : MANDATE_ABI) as Abi;
   let decoded: { functionName: string; args?: readonly unknown[] };
@@ -424,4 +429,106 @@ export function assertOurCall(rec: MandateRecord, call: { to: string; data: Hex;
     if (value !== (args[2] as bigint)) throw new NotOurCall("A JOIN paid in ETH carries exactly its ETH maximum, never more and never less.");
   } else if (value !== 0n) throw new NotOurCall("Our calls carry no native value, except a JOIN paid in ETH.");
   return { name, args };
+}
+
+// ---- Robinhood Chain: Join with a Stock Token (StockGate.enter, and its approval) ----
+// Two calls only, against the record's stocks block: an approval of exactly the amount typed, of a coin the record lists, naming the
+// record's StockGate as the spender; then StockGate.enter in a pool of that block's hook, no value, a minimum of shares above zero. Nothing
+// else of the Unichain Sepolia table passes here, and nothing of this passes there.
+
+export type StockEnter = { key: PoolKey; payIn0: boolean; tokenIn: Address; amountIn: bigint; minShares: bigint; deadline: bigint };
+/** The person's EIP-2612 signature, for StockGate.enterWithPermit. */
+export type StockPermit = { deadline: bigint; v: number; r: Hex; s: Hex };
+
+function gateOf(rec: StockRecord): Address {
+  if (!rec.gate || !rec.hook) throw new NotOurCall("Mandate is not on Robinhood Chain yet: nothing can be sent.");
+  return getAddress(rec.gate);
+}
+
+export function buildStockApprove(rec: StockRecord, token: Address, amount: bigint, code = builderCode()): Built {
+  const gate = gateOf(rec);
+  if (getAddress(token) === ZERO) throw new NotOurCall("The network's own coin needs no approval.");
+  const data = encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [gate, amount] });
+  return { name: "approve", to: getAddress(token), value: 0n, ...withSuffix(data, code), words: entry("approve").words };
+}
+
+export function buildStockEnter(rec: StockRecord, a: StockEnter, code = builderCode()): Built {
+  const gate = gateOf(rec);
+  const data = encodeFunctionData({
+    abi: STOCK_GATE_ABI,
+    functionName: "enter",
+    args: [keyTuple(a.key), a.payIn0, getAddress(a.tokenIn), a.amountIn, a.minShares, a.deadline],
+  });
+  // native ETH (currency address 0) is paid in as the call's value, exactly the amount; a token is pulled, so the call carries none
+  const value = getAddress(a.tokenIn) === ZERO ? a.amountIn : 0n;
+  return { name: "enterWithStock", to: gate, value, ...withSuffix(data, code), words: entry("enterWithStock").words };
+}
+
+/** ENTER with the person's signed permit in place of an approval sent before: one transaction, no approval transaction. */
+export function buildStockEnterWithPermit(rec: StockRecord, a: StockEnter, permit: StockPermit, code = builderCode()): Built {
+  const gate = gateOf(rec);
+  const data = encodeFunctionData({
+    abi: STOCK_GATE_ABI,
+    functionName: "enterWithPermit",
+    args: [keyTuple(a.key), a.payIn0, getAddress(a.tokenIn), a.amountIn, a.minShares, a.deadline, permit],
+  });
+  return { name: "enterWithPermit", to: gate, value: 0n, ...withSuffix(data, code), words: entry("enterWithPermit").words };
+}
+
+/** What a Stock Token call is checked against: for the approval, the enter it goes with. */
+export type StockContext = { forEnter?: { to: string; data: Hex; value?: bigint } };
+
+/** The Robinhood Chain table, enforced. Returns the decoded call; throws NotOurCall for anything else. */
+export function assertStockCall(rec: StockRecord, call: { to: string; data: Hex; value?: bigint }, ctx: StockContext = {}): { name: "approve" | "enterWithStock" | "enterWithPermit"; args: readonly unknown[] } {
+  const gate = gateOf(rec);
+  const hook = getAddress(rec.hook as Address);
+  const value = call.value ?? 0n;
+  const stripped = decodeSuffix(call.data);
+  const data = (stripped ? stripped.txData : call.data) as Hex;
+  const selector = data.slice(0, 10).toLowerCase();
+  const isApprove = selector === entry("approve").selector;
+  const isPermit = selector === entry("enterWithPermit").selector;
+  const isEnter = isPermit || selector === entry("enterWithStock").selector;
+  if (!isApprove && !isEnter) throw new NotOurCall(`Selector ${selector} is not a call of Join with a Stock Token.`);
+  const abi = (isApprove ? ERC20_ABI : STOCK_GATE_ABI) as Abi;
+  let decoded: { functionName: string; args?: readonly unknown[] };
+  try {
+    decoded = decodeFunctionData({ abi, data }) as { functionName: string; args?: readonly unknown[] };
+  } catch {
+    throw new NotOurCall("The call's data does not decode exactly: extra or missing bytes.");
+  }
+  const again = encodeFunctionData({ abi, functionName: decoded.functionName, args: decoded.args } as never);
+  if (again.toLowerCase() !== data.toLowerCase()) throw new NotOurCall("The call carries bytes the table does not allow.");
+  const args = decoded.args ?? [];
+  const to = getAddress(call.to);
+  const listed = new Set(rec.coins.map((c) => getAddress(c)));
+  if (isApprove) {
+    if (value !== 0n) throw new NotOurCall("An approval carries no value.");
+    if (!ctx.forEnter) throw new NotOurCall("An approval to StockGate goes with the join it is for.");
+    const inner = assertStockCall(rec, ctx.forEnter);
+    if (inner.name !== "enterWithStock") throw new NotOurCall("A join with a signed permit needs no approval sent before it.");
+    const [, , tokenIn, amountIn] = inner.args as [PoolKey, boolean, Address, bigint];
+    if (to !== getAddress(tokenIn)) throw new NotOurCall("The approval is for the coin the join pays in, nothing else.");
+    if (getAddress(args[0] as string) !== gate) throw new NotOurCall("This approval names the record's StockGate as the spender, nothing else.");
+    if ((args[1] as bigint) !== amountIn) throw new NotOurCall("An approval is for exactly the amount the join pays in, never more.");
+    return { name: "approve", args };
+  }
+  if (to !== gate) throw new NotOurCall("A join with a Stock Token goes to the record's StockGate, nothing else.");
+  const [k, , tokenIn, amountIn, minShares, deadline] = args as [PoolKey, boolean, Address, bigint, bigint, bigint];
+  if (getAddress(k.hooks) !== hook) throw new NotOurCall("The pool key must name the hook in the Robinhood Chain record.");
+  if (!rec.pools.some((p) => sameKey({ ...p.key, hooks: hook }, k))) throw new NotOurCall("This pool is not in the Robinhood Chain record.");
+  if (!listed.has(getAddress(tokenIn))) throw new NotOurCall("The coin paid in is not one the record lists.");
+  if (amountIn === 0n) throw new NotOurCall("A join puts in more than nothing.");
+  if (minShares === 0n) throw new NotOurCall("A join names a minimum of shares above zero, so a bad price cannot fill it with nothing.");
+  if (deadline === 0n) throw new NotOurCall("A join takes a deadline.");
+  const ethIn = getAddress(tokenIn) === ZERO;
+  if (isPermit && ethIn) throw new NotOurCall("ETH needs no permit: it is sent with the join.");
+  if (value !== (ethIn ? amountIn : 0n)) throw new NotOurCall("A join paid in ETH carries exactly its amount; any other join carries no value.");
+  if (isPermit) {
+    const permit = args[6] as { deadline: bigint; v: number };
+    if (permit.deadline === 0n) throw new NotOurCall("A permit takes a deadline.");
+    if (permit.v !== 27 && permit.v !== 28) throw new NotOurCall("A permit's signature has v of 27 or 28.");
+    return { name: "enterWithPermit", args };
+  }
+  return { name: "enterWithStock", args };
 }

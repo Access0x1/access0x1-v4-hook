@@ -3,7 +3,10 @@
 // server routes) is untouched and built on its own.
 //
 // BUILDER_CODE, MANDATE_RPC_URL and PUBLIC_URL are read at build time and written into the pages (both are public values; neither is a secret).
+// For a fork of Robinhood Chain only: MANDATE_STOCKS_FILE names a stocks block (the shape of deployment.json mandate.stocks, addresses only)
+// that replaces the record's, and MANDATE_STOCKS_RPC_URL the fork's address (script/stock-join-fork.sh writes both).
 
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
 
@@ -19,6 +22,8 @@ const nextConfig: NextConfig = {
   env: {
     BUILDER_CODE: process.env.BUILDER_CODE ?? "",
     MANDATE_RPC_URL: process.env.MANDATE_RPC_URL ?? "",
+    MANDATE_STOCKS: process.env.MANDATE_STOCKS_FILE ? readFileSync(process.env.MANDATE_STOCKS_FILE, "utf8") : "",
+    MANDATE_STOCKS_RPC_URL: process.env.MANDATE_STOCKS_RPC_URL ?? "",
     BASE_PATH: process.env.NEXT_BASE_PATH ?? "",
     // The address people are sent when they share a page (the live copy), not the address of whatever copy built it.
     PUBLIC_URL: process.env.PUBLIC_URL ?? "https://access0x1.com/hook/",

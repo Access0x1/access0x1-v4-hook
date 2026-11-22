@@ -1375,8 +1375,8 @@
   {
     "id": "S80",
     "file": "extend/components/floor-sale-panel.tsx",
-    "from": "if (!s.quoted) return \"Reading the quote…\";",
-    "to": "if (false) return \"Reading the quote…\";",
+    "from": "if (!s.quoted) return \"Reading the quote\u2026\";",
+    "to": "if (false) return \"Reading the quote\u2026\";",
     "tests": [
       "extend/tests/floor-sale.test.ts"
     ],
@@ -1391,5 +1391,265 @@
       "extend/tests/floor-sale.test.ts"
     ],
     "note": "the floor sale left off the money page"
+  },
+  {
+    "id": "SJ1",
+    "file": "extend/stocks.ts",
+    "from": "  if (canBatch) return \"together\";",
+    "to": "  if (false) return \"together\";",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "a wallet that sends calls together gets ONE confirmation, not two"
+  },
+  {
+    "id": "SJ2",
+    "file": "extend/stocks.ts",
+    "from": "  if (allowance >= amountIn) return \"join\";",
+    "to": "  if (allowance > amountIn) return \"join\";",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "an approval of exactly the amount already covers the join: no second approval"
+  },
+  {
+    "id": "SJ3",
+    "file": "extend/stocks.ts",
+    "from": "  if (approve) items.unshift(",
+    "to": "  if (approve || true) items.unshift(",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the approval is asked for only when it is needed"
+  },
+  {
+    "id": "SJ4",
+    "file": "extend/stocks.ts",
+    "from": "  const items = stockItems(d.rec, e, way !== \"join\", d.code ?? null);\n  await rehearsed(d, items);",
+    "to": "  const items = stockItems(d.rec, e, way !== \"join\", d.code ?? null);",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "every list of calls is tried on the chain before a wallet is asked"
+  },
+  {
+    "id": "SJ5",
+    "file": "extend/stocks.ts",
+    "from": "  const m = (shares * (10_000n - slippageBps)) / 10_000n;",
+    "to": "  const m = (shares * (10_000n + slippageBps)) / 10_000n;",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the minimum is the rehearsed shares LESS the room, so a fair join is not refused"
+  },
+  {
+    "id": "SJ6",
+    "file": "extend/stocks.ts",
+    "from": "    await rehearsed(d, join);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the join is tried again on the chain after the approval landed, before the second prompt"
+  },
+  {
+    "id": "SJ7",
+    "file": "extend/stocks.ts",
+    "from": "  if (ask.minShares <= 0n) throw",
+    "to": "  if (ask.minShares < 0n) throw",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "a join with no minimum of shares is never sent"
+  },
+  {
+    "id": "SJ8",
+    "file": "extend/calls.ts",
+    "from": "    if ((args[1] as bigint) !== amountIn) throw new NotOurCall(\"An approval is for exactly the amount the join pays in, never more.\");",
+    "to": "    if ((args[1] as bigint) < amountIn) throw new NotOurCall(\"An approval is for exactly the amount the join pays in, never more.\");",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "an approval to StockGate is for exactly the amount paid in, never more"
+  },
+  {
+    "id": "SJ9",
+    "file": "extend/calls.ts",
+    "from": "    if (getAddress(args[0] as string) !== gate) throw new NotOurCall(\"This approval names the record's StockGate as the spender, nothing else.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "an approval names the record's StockGate, nothing else"
+  },
+  {
+    "id": "SJ10",
+    "file": "extend/calls.ts",
+    "from": "  if (minShares === 0n) throw",
+    "to": "  if (minShares < 0n) throw",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the table refuses a join with a minimum of zero shares"
+  },
+  {
+    "id": "SJ11",
+    "file": "extend/calls.ts",
+    "from": "  if (!listed.has(getAddress(tokenIn))) throw",
+    "to": "  if (false) throw",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "only a coin the record lists is paid in"
+  },
+  {
+    "id": "SJ12",
+    "file": "extend/calls.ts",
+    "from": "  if (name === \"enterWithStock\" || name === \"enterWithPermit\") throw new NotOurCall(",
+    "to": "  if (false) throw new NotOurCall(",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "a Stock Token join never passes as a call of the Unichain Sepolia pages"
+  },
+  {
+    "id": "SJ13",
+    "file": "extend/stocks.ts",
+    "from": "  return `Step 1 of 2: allow Mandate to use your ${coin}. Step 2 of 2: join.",
+    "to": "  return `Allow Mandate to use your ${coin}, then join.",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the two-step way is said up front as Step 1 of 2 and Step 2 of 2"
+  },
+  {
+    "id": "SJ14",
+    "file": "extend/components/stock-join-panel.tsx",
+    "from": "        Stock Tokens are not offered in the US and some other countries.{\" \"}",
+    "to": "        {\" \"}",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the country notice stands beside the step until an eligibility check exists"
+  },
+  {
+    "id": "SJ15",
+    "file": "extend/stocks.ts",
+    "from": "  return canPermit ? \"permit\" : \"two\";",
+    "to": "  return \"two\";",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "a token with a permit in a wallet that cannot batch: one transaction, not two"
+  },
+  {
+    "id": "SJ16",
+    "file": "extend/stocks.ts",
+    "from": "  if (canBatch) return \"together\";\n  return canPermit",
+    "to": "  if (canBatch && !canPermit) return \"together\";\n  return canPermit",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "a wallet that batches keeps ONE confirmation even when the token has a permit"
+  },
+  {
+    "id": "SJ17",
+    "file": "extend/stocks.ts",
+    "from": "spender: d.rec.gate as Address, value: ask.amountIn, nonce: f.permit.nonce",
+    "to": "spender: d.rec.gate as Address, value: ask.amountIn + 1n, nonce: f.permit.nonce",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the permit is for exactly the amount typed"
+  },
+  {
+    "id": "SJ18",
+    "file": "extend/stocks.ts",
+    "from": "    const call = buildStockEnterWithPermit(d.rec, e, permit, d.code ?? null);\n    await rehearsed(d, [{ call }]);",
+    "to": "    const call = buildStockEnterWithPermit(d.rec, e, permit, d.code ?? null);",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the signed call is tried on the chain before the transaction"
+  },
+  {
+    "id": "SJ19",
+    "file": "extend/calls.ts",
+    "from": "    if (permit.v !== 27 && permit.v !== 28) throw",
+    "to": "    if (false) throw",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "a permit's signature has v of 27 or 28"
+  },
+  {
+    "id": "SJ20",
+    "file": "extend/calls.ts",
+    "from": "    if (inner.name !== \"enterWithStock\") throw",
+    "to": "    if (false) throw",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "a signed join takes no approval beside it"
+  },
+  {
+    "id": "SJ21",
+    "file": "extend/lens.ts",
+    "from": " && permitDomainSeparator(domain) === separator;",
+    "to": ";",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the permit domain is used only when it hashes to the token's own DOMAIN_SEPARATOR"
+  },
+  {
+    "id": "SJ22",
+    "file": "extend/lens.ts",
+    "from": "const ok = fields.toLowerCase() === \"0x0f\" && extensions.length === 0 && domain.chainId === chainId &&",
+    "to": "const ok = extensions.length === 0 &&",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the permit domain is this token on this chain, with no salt"
+  },
+  {
+    "id": "SJ23",
+    "file": "extend/stocks.ts",
+    "from": "  const way = isEth(ask.tokenIn) ? \"join\" : stockWay(",
+    "to": "  const way = false ? \"join\" : stockWay(",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "ETH is always the join alone: one confirmation, nothing to allow"
+  },
+  {
+    "id": "SJ24",
+    "file": "extend/calls.ts",
+    "from": "  const value = getAddress(a.tokenIn) === ZERO ? a.amountIn : 0n;",
+    "to": "  const value = 0n;",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "a join paid in ETH carries the ETH as its value"
+  },
+  {
+    "id": "SJ25",
+    "file": "extend/calls.ts",
+    "from": "  if (value !== (ethIn ? amountIn : 0n)) throw new NotOurCall(\"A join paid in ETH carries exactly its amount;",
+    "to": "  if (false) throw new NotOurCall(\"A join paid in ETH carries exactly its amount;",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the table holds the value to exactly the ETH amount, and zero otherwise"
+  },
+  {
+    "id": "SJ26",
+    "file": "extend/components/stock-join-panel.tsx",
+    "from": "  ...list.filter((o) => (o.value.balance ?? 0n) > 0n),\n",
+    "to": "",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the coins a person holds are offered first"
   }
 ]

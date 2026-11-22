@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """THE FILE AN APP OR AN AGENT READS to use Mandate: generated from forge's own build output, never typed.
 
-  python3 script/agent-file.py           writes app/extend/mandate.abi.json, app/extend/partr.abi.json and app/extend/public/mandate.agent.json
+  python3 script/agent-file.py           writes app/extend/mandate.abi.json, app/extend/partr.abi.json, app/extend/stock.abi.json and
+                                         app/extend/public/mandate.agent.json
   python3 script/agent-file.py --check   writes nothing; exits 1 if any of them differs from what the build says now
 
 Sources, and nothing else:
@@ -28,6 +29,9 @@ PARTR_FILE = ROOT / "app" / "extend" / "partr.abi.json"
 # Part R (file 08): the human check, the pot that pays a verified human part of the fee back, the tip jar with the daily draw, and the
 # floor-token sale. Each is its own contract beside the hook; the pages read and call them only where the record names them.
 PARTR = ["HumanCheck", "HumanRebate", "TipJar", "FloorToDollars"]
+# Robinhood Chain's Stock Token door: the money page's "Join with a Stock Token" calls StockGate.enter (and approves it). Its own network.
+STOCK_FILE = ROOT / "app" / "extend" / "stock.abi.json"
+STOCK = ["StockGate"]
 HELPERS = ["StrategyRegistry", "MandateStats", "StockDoor", "StockGate", "StockLens", "StockShelf", "AgentFloat", "ChainlinkSource"]
 # calls that move money in and so must name their limits; exit is the one that never needs a price or a permission
 NATIVE_VALUE_RULE = (
@@ -116,6 +120,7 @@ def describe(abi: list, selectors: dict) -> dict:
 
 
 def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict) -> list:
+    """partr and partr_sel hold the part R contracts AND the Stock Token door (STOCK): a call naming either is checked the same way."""
     table = json.loads((ROOT / "app" / "extend" / "calls.json").read_text())["calls"]
     fns = {sig(f): f for f in abi if f["type"] == "function"}
     out = []
@@ -123,8 +128,8 @@ def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict) -> list:
     for c in table:
         if "contract" in c:
             # a call to a part R contract: its signature must be a function of that contract, with forge's selector
-            if c["contract"] not in PARTR:
-                sys.exit(f"STOP: calls.json {c['name']} names {c['contract']}, which is not a part R contract")
+            if c["contract"] not in PARTR + STOCK:
+                sys.exit(f"STOP: calls.json {c['name']} names {c['contract']}, which is neither a part R contract nor the Stock Token door")
             f = {sig(x): x for x in partr[c["contract"]] if x["type"] == "function"}.get(c["signature"])
             if f is None or partr_sel[c["contract"]].get(c["signature"]) != c["selector"]:
                 sys.exit(f"STOP: calls.json {c['name']} does not match {c['contract']}'s ABI")
@@ -168,7 +173,7 @@ def record() -> dict:
     }
 
 
-def build() -> tuple[str, str, str]:
+def build() -> tuple[str, str, str, str]:
     abi = merged_abi()
     sel = checked_selectors(artifact("Mandate"), "Mandate")
     helpers = {}
@@ -182,6 +187,10 @@ def build() -> tuple[str, str, str]:
         art = artifact(h)
         partr_sel[h] = checked_selectors(art, h)
         partr[h] = art["abi"]
+    stock = {}
+    for h in STOCK:
+        stock[h] = artifact(h)["abi"]
+        partr_sel[h] = checked_selectors(artifact(h), h)
     agent = {
         "about": (
             "Mandate, a Uniswap v4 hook, for any app or agent: the chain and addresses, every read, the writes the public pages build, "
@@ -201,16 +210,21 @@ def build() -> tuple[str, str, str]:
             "A curator moves the range only inside the bounds fixed when the pool opened; nothing it signs can move members' coins.",
             "Decode any revert with the errors below; an unknown selector means the call did not reach this hook.",
         ],
-        "writes": writes(abi, sel, partr, partr_sel),
+        "writes": writes(abi, sel, {**partr, **stock}, partr_sel),
         **describe(abi, sel),
         "abi": {"Mandate": abi, **helpers, **partr},
     }
-    return json.dumps(abi, indent=2) + "\n", json.dumps(partr, indent=2) + "\n", json.dumps(agent, indent=2) + "\n"
+    return (
+        json.dumps(abi, indent=2) + "\n",
+        json.dumps(partr, indent=2) + "\n",
+        json.dumps(stock, indent=2) + "\n",
+        json.dumps(agent, indent=2) + "\n",
+    )
 
 
 def main() -> None:
-    abi_text, partr_text, agent_text = build()
-    files = ((ABI_FILE, abi_text), (PARTR_FILE, partr_text), (AGENT_FILE, agent_text))
+    abi_text, partr_text, stock_text, agent_text = build()
+    files = ((ABI_FILE, abi_text), (PARTR_FILE, partr_text), (STOCK_FILE, stock_text), (AGENT_FILE, agent_text))
     if "--check" in sys.argv:
         drift = [p for p, t in files if not p.exists() or p.read_text() != t]
         for p in drift:

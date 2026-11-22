@@ -148,3 +148,95 @@ export const fullKey = (rec: MandateRecord, key: Omit<PoolKey, "hooks">): PoolKe
   if (!rec.hook) throw new Error("The hook is not deployed yet: there is no pool key to use.");
   return { ...key, hooks: rec.hook };
 };
+
+// ---- Robinhood Chain: Join with a Stock Token ----
+// The money page's Stock Token step runs on its own network, Robinhood Chain (4663), against the record's `stocks` block: Mandate's hook
+// there, its StockGate (the door that routes a Stock Token to the coin a pool needs and joins), the pools and the coins the gate lists.
+// It never mixes with the Unichain Sepolia record above: its reads use their own client (lens.ts stockClient) and its calls their own
+// check (calls.ts assertStockCall). A fork build replaces the block with MANDATE_STOCKS (next.config.ts reads MANDATE_STOCKS_FILE).
+
+/** Robinhood Chain's public values (eth_chainId 0x1237 and eth_simulateV1 answered on the RPC, 2026-11-22). Public values, no key. */
+export const STOCK_NETWORK = {
+  chainId: 4663,
+  chainName: "Robinhood Chain",
+  rpcUrls: ["https://rpc.mainnet.chain.robinhood.com"],
+  explorer: "https://robinhoodchain.blockscout.com",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+} as const;
+export type Network = { chainId: number; chainName: string; rpcUrls: readonly string[]; explorer: string; nativeCurrency: { name: string; symbol: string; decimals: number } };
+
+/** Robinhood's page on who may hold Stock Tokens. Until the page has an eligibility check, it says so beside the step. */
+export const STOCK_ELIGIBILITY = "https://docs.robinhood.com/rhj";
+
+export type StockRecord = {
+  chainId: 4663;
+  chainName: string;
+  deployed: boolean;
+  hook: Address | null;
+  /** StockGate: the hook's price source on Robinhood Chain and the door ENTER goes through. */
+  gate: Address | null;
+  pools: PoolEntry[];
+  /** The coins the step offers, as candidates: a coin counts only when the gate's own table answers for it (lens.ts stockOfferOf). The
+   *  zero address is native ETH. */
+  coins: Address[];
+};
+
+const poolsOf = (list: unknown, at: string): PoolEntry[] =>
+  (Array.isArray(list) ? list : []).map((p, i) => {
+    const e = p as { id?: unknown; label?: unknown; note?: unknown; key?: Record<string, unknown> };
+    if (typeof e.id !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(e.id) || !e.key) throw new Error(`deployment.json ${at}[${i}] needs an id and a key`);
+    const named = (v: unknown, n: string): Address => {
+      const a = addressOrNull(v, `${at}[${i}].key.${n}`);
+      if (!a) throw new Error(`deployment.json ${at}[${i}].key.${n} is missing`);
+      return a;
+    };
+    const whole = (v: unknown, n: string): number => {
+      if (typeof v !== "number" || !Number.isInteger(v)) throw new Error(`deployment.json ${at}[${i}].key.${n} is not a whole number`);
+      return v;
+    };
+    return {
+      id: e.id as Hex,
+      label: String(e.label ?? `Pool ${i + 1}`),
+      note: typeof e.note === "string" && e.note.trim() ? e.note.trim() : null,
+      key: { currency0: named(e.key.currency0, "currency0"), currency1: named(e.key.currency1, "currency1"), fee: whole(e.key.fee, "fee"), tickSpacing: whole(e.key.tickSpacing, "tickSpacing") },
+    };
+  });
+
+/** Reads and checks the stocks block. A wrong shape is an error; a missing block is "not deployed". Deployed needs a hook, a gate and a pool. */
+export function parseStocks(value: unknown): StockRecord {
+  const s = value as Record<string, unknown> | null | undefined;
+  if (!s) return { chainId: 4663, chainName: STOCK_NETWORK.chainName, deployed: false, hook: null, gate: null, pools: [], coins: [] };
+  if (s.chainId !== 4663) throw new Error("the stocks block is for Robinhood Chain (chain 4663) only");
+  const rec: StockRecord = {
+    chainId: 4663,
+    chainName: String(s.chainName ?? STOCK_NETWORK.chainName),
+    deployed: s.deployed === true,
+    hook: addressOrNull(s.hook, "stocks.hook"),
+    gate: addressOrNull(s.gate, "stocks.gate"),
+    pools: poolsOf(s.pools, "mandate.stocks.pools"),
+    coins: (Array.isArray(s.coins) ? s.coins : []).map((c, i) => {
+      const a = addressOrNull(c, `stocks.coins[${i}]`);
+      // the zero address is the chain's own ETH (v4's native currency): it is paid in as the call's value, never approved
+      if (!a) throw new Error(`deployment.json mandate.stocks.coins[${i}] is not an address`);
+      return a;
+    }),
+  };
+  if (rec.deployed && (!rec.hook || !rec.gate || rec.pools.length === 0)) throw new Error("deployment.json says the stocks block is deployed but names no hook, gate or pool");
+  for (const p of rec.pools) {
+    if (p.key.currency0 === "0x0000000000000000000000000000000000000000") throw new Error("a Stock Token pool is two tokens: StockGate refuses a pool of native ETH");
+  }
+  return rec;
+}
+
+/** The fork build's block (MANDATE_STOCKS, a JSON string written at build time), else the one in deployment.json. */
+const stocksSource = (): unknown => {
+  const fork = process.env.MANDATE_STOCKS;
+  if (fork && fork.trim()) return JSON.parse(fork);
+  return (raw as { mandate?: { stocks?: unknown } }).mandate?.stocks;
+};
+export const stocks = parseStocks(stocksSource());
+export const stocksReadable = (rec: StockRecord): boolean => rec.deployed && rec.hook !== null && rec.gate !== null;
+export const stockKey = (rec: StockRecord, key: Omit<PoolKey, "hooks">): PoolKey => {
+  if (!rec.hook) throw new Error("Mandate is not on Robinhood Chain yet: there is no pool key to use.");
+  return { ...key, hooks: rec.hook };
+};

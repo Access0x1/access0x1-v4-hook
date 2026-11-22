@@ -26,6 +26,22 @@
           "tickSpacing": 20
         }
       }
-    ]
+    ],
+    "stocks": {
+      "about": "Mandate on Robinhood Chain (4663), for the money page's Join with a Stock Token. NOT DEPLOYED: stage 1 and stage 2 are rehearsed on forks and pinned (hookathon/HANDOFF-2026-11-22-mainnet.md) but not sent, so hook, gate and pools stay empty until the chain read-back. The coins are the Stock Tokens and the dollar the gate lists in script/RobinhoodChain.s.sol (Tesla, NVIDIA, USDG, native ETH, WETH); a coin counts on the page only when the gate's own table answers for it.",
+      "chainId": 4663,
+      "chainName": "Robinhood Chain",
+      "deployed": false,
+      "hook": null,
+      "gate": null,
+      "pools": [],
+      "coins": [
+        "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+        "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+        "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+        "0x0000000000000000000000000000000000000000",
+        "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73"
+      ]
+    }
   }
 }
