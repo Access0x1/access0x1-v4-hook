@@ -49,8 +49,8 @@ const DYNAMIC_FEE = 0x800000;
 const SPACING = 10;
 /** Runtime code that answers every call with the 32-byte word 1: isHuman says yes to everyone. A stand-in, on the fork only. */
 const YES_TO_EVERYONE: Hex = "0x600160005260206000f3";
-const STAND_IN: Address = "0x00000000000000000000000000000000000a11ce";
-const SWAPPER: Address = "0x00000000000000000000000000000000000b0b03";
+const STAND_IN: Address = getAddress("0x00000000000000000000000000000000000a11ce");
+const SWAPPER: Address = getAddress("0x00000000000000000000000000000000000b0b03");
 
 const poolIdOf = (k: PoolKey): Hex =>
   keccak256(
