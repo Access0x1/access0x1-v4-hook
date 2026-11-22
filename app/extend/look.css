@@ -212,3 +212,13 @@
   margin: 0;
   font-size: var(--text-1);
 }
+
+/* ---- a table that fits a phone: where a value comes from sits under its name, in the same cell, not in a column of its own (2026-11-21:
+   at 360 px the fee table's fourth column and the hook check's last three were out of sight inside their scroll boxes) ---- */
+.cell-note {
+  display: block;
+  margin-top: 0.15rem;
+  font-weight: 400;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}

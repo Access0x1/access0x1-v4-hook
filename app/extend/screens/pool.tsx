@@ -194,46 +194,46 @@ export function PoolBody({ view }: { view: PoolView }) {
             <caption className="sr-only">The swap fee, part by part, in pips (1 pip is 0.0001%)</caption>
             <thead>
               <tr>
-                <th scope="col">Part</th>
+                <th scope="col">Part, and where it comes from</th>
                 <th scope="col">Pips</th>
                 <th scope="col">Percent</th>
-                <th scope="col">From</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <th scope="row">Base</th>
+                <th scope="row">
+                  Base<span className="cell-note">{fee.kind === "fixed" ? "the pool key's fee" : "settings.feeBase"}</span>
+                </th>
                 <td className="num">{fee.base}</td>
                 <td className="num">{pipsToPercent(fee.base)}</td>
-                <td>{fee.kind === "fixed" ? "the pool key's fee" : "settings.feeBase"}</td>
               </tr>
               <tr>
-                <th scope="row">Gap</th>
+                <th scope="row">
+                  Gap<span className="cell-note">{fee.gapTicks} ticks x gapSlope {s.gapSlope}</span>
+                </th>
                 <td className="num">{fee.gapPart}</td>
                 <td className="num">{pipsToPercent(fee.gapPart)}</td>
-                <td>
-                  {fee.gapTicks} ticks x gapSlope {s.gapSlope}
-                </td>
               </tr>
               <tr>
-                <th scope="row">Move</th>
+                <th scope="row">
+                  Move<span className="cell-note">{fee.moveTicks} ticks x moveSlope {s.moveSlope}</span>
+                </th>
                 <td className="num">{fee.movePart}</td>
                 <td className="num">{pipsToPercent(fee.movePart)}</td>
-                <td>
-                  {fee.moveTicks} ticks x moveSlope {s.moveSlope}
-                </td>
               </tr>
               <tr>
-                <th scope="row">Taken off by the cap</th>
+                <th scope="row">
+                  Taken off by the cap<span className="cell-note">settings.feeCap {s.feeCap}</span>
+                </th>
                 <td className="num">{fee.capped}</td>
                 <td className="num">{pipsToPercent(fee.capped)}</td>
-                <td>settings.feeCap {s.feeCap}</td>
               </tr>
               <tr>
-                <th scope="row">This swap pays</th>
+                <th scope="row">
+                  This swap pays<span className="cell-note">computed by this page from the readings below (the hook has no view that returns it)</span>
+                </th>
                 <td className="num">{fee.fee}</td>
                 <td className="num">{pipsToPercent(fee.fee)}</td>
-                <td>computed by this page from the readings below (the hook has no view that returns it)</td>
               </tr>
             </tbody>
           </table>

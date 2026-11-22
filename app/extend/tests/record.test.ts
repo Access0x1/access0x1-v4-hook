@@ -51,9 +51,16 @@ describe("the permission bits", () => {
   it("the panel shows every bit, and 'Not checked' when nothing was read", () => {
     const html = draw(HookCheck, { address: null, permissions: null, sample: true });
     expect(html).toContain("Not checked");
-    for (const [name] of FLAGS) expect(html).toContain(`>${name}<`);
+    // a callback's name carries break chances (<wbr>) so a phone wraps it at its words; the name itself is still all there
+    const words = html.replace(/<wbr\/?>/g, "");
+    for (const [name] of FLAGS) expect(words).toContain(`>${name}<`);
     const ok = draw(HookCheck, { address: HOOK, permissions: { value: declaredInSource(), unit: "14 callback flags", call: "Mandate.getHookPermissions()", block: 9n }, sample: false });
     expect(ok).toContain("Checked");
     expect(ok).toContain("block 9");
+    expect(ok).not.toContain("(they differ)");
+    // a mismatch is said in words on the row where it is, not only in the sentence above
+    const bad = draw(HookCheck, { address: HOOK, permissions: { value: { ...declaredInSource(), afterSwapReturnDelta: true }, unit: "14 callback flags", call: "Mandate.getHookPermissions()", block: 9n }, sample: false });
+    expect(bad).toContain("Mismatch");
+    expect(bad.match(/\(they differ\)/g)).toHaveLength(1);
   });
 });

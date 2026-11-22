@@ -8,6 +8,9 @@ import { Source } from "./frame";
 
 const yes = (v: boolean | null) => (v === null ? "not read" : v ? "on" : "off");
 
+/** A callback's name with a break chance before each capital, so a phone wraps afterRemoveLiquidityReturnDelta at its words, not inside one. */
+const breakable = (name: string) => name.split(/(?=[A-Z])/).flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
+
 export function HookCheck({ address, permissions, sample }: { address: Address | null; permissions: Reading<Permissions> | null; sample: boolean }) {
   const c = checkHook(address, permissions?.value ?? null);
   return (
@@ -24,21 +27,23 @@ export function HookCheck({ address, permissions, sample }: { address: Address |
           <caption className="sr-only">Each of the 14 callback bits: in the design&apos;s mask, in the address, and declared by the hook</caption>
           <thead>
             <tr>
-              <th scope="col">Callback</th>
-              <th scope="col">Bit</th>
-              <th scope="col">Design ({c.mask})</th>
-              <th scope="col">Address{c.address ? ` (${c.address})` : ""}</th>
-              <th scope="col">Hook declares{c.declared ? ` (${c.declared})` : ""}</th>
+              <th scope="col">Callback and its bit</th>
+              <th scope="col">
+                Design {c.mask}, address{c.address ? ` ${c.address}` : ""}, hook declares{c.declared ? ` ${c.declared}` : ""}
+              </th>
             </tr>
           </thead>
           <tbody>
             {c.rows.map((r) => (
               <tr key={r.name}>
-                <th scope="row">{r.name}</th>
-                <td className="num">{r.bit}</td>
-                <td>{r.inMask ? "on" : "off"}</td>
-                <td>{yes(r.inAddress)}</td>
-                <td>{yes(r.declared)}</td>
+                <th scope="row">
+                  {breakable(r.name)}
+                  <span className="cell-note">{r.bit}</span>
+                </th>
+                <td className="bits">
+                  {r.inMask ? "on" : "off"} · {yes(r.inAddress)} · {yes(r.declared)}
+                  {r.inAddress !== null && r.declared !== null && !r.agrees ? " (they differ)" : ""}
+                </td>
               </tr>
             ))}
           </tbody>

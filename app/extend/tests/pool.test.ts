@@ -33,6 +33,13 @@ describe("the pool page with the sample", () => {
     expect(html).toContain("Nothing a swapper sends can lower this fee");
   });
 
+  it("each fee part says where it comes from in its own row, under its name, and the table has three columns that fit a phone", () => {
+    const table = html.slice(html.indexOf("The swap fee, part by part"), html.indexOf("</table>", html.indexOf("The swap fee, part by part")));
+    expect(table.match(/<th scope="col"/g)).toHaveLength(3);
+    for (const from of ["settings.feeBase", "40 ticks x gapSlope 2", "20 ticks x moveSlope 5", "settings.feeCap", "computed by this page from the readings below"])
+      expect(table).toMatch(new RegExp(`<th scope="row">[^<]*<span class="cell-note">${from.replace(/\./g, "\\.")}`));
+  });
+
   it("the price age is 840 seconds against a maxAge of 3600", () => {
     expect(priceAge(sampleView())).toEqual({ age: 840n, maxAge: 3600, live: true });
     expect(html).toContain("840 seconds old");
