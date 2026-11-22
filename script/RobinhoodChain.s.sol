@@ -95,6 +95,8 @@ contract RobinhoodChain is SafeOwner {
     int24 internal constant SPACING = 60; // the live hookless NVDA/USDG and TSLA/USDG pools' spacing
     int24 internal constant WIDTH = 1200; // the opening range, about 6% each side of Chainlink's price
     uint256 internal constant LOCKED_SHARES = 1000;
+    /// The calls stage 1 makes through the Safe: five coins (NVDA, TSLA, USDG, native ETH, WETH) and four routes. Stage 2 counts on.
+    uint256 internal constant KIT_SAFE_CALLS = 9;
 
     function _checkChain() internal view {
         require(block.chainid == 4663, "Robinhood Chain only");
@@ -245,7 +247,7 @@ contract RobinhoodChain is SafeOwner {
         require(address(hook.sources()) == address(gate), "the hook does not name the gate");
         require(address(door.hook()) == address(hook) && address(gate.hook()) == address(hook), "the circle");
         require(address(gate.door()) == address(door) && gate.owner() == safe && gate.wait() == WAIT, "the gate");
-        _checkSafe(safe, 9); // five coins and four routes
+        _checkSafe(safe, KIT_SAFE_CALLS);
         _checkCoin(gate, NVDA, NVDA_USD, true, PRINT);
         _checkCoin(gate, TSLA, TSLA_USD, true, PRINT);
         _checkCoin(gate, USDG, USDG_USD, false, 0);
@@ -336,7 +338,7 @@ contract RobinhoodChain is SafeOwner {
         _checkPool(hook, tslaId, gate, shareBps, address(pot));
         _potTerms(pot, safe, nvdaKey(address(hook)));
         _potTerms(pot, safe, tslaKey(address(hook)));
-        _checkSafe(safe, 7);
+        _checkSafe(safe, KIT_SAFE_CALLS + 2); // and the pot's terms for each of the two pools
         console2.log("NVDA_POOL");
         console2.logBytes32(PoolId.unwrap(nvdaId));
         console2.log("TSLA_POOL");
