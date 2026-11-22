@@ -444,8 +444,6 @@ verify_stage() {
   [ "$ok" = "$n" ] || stop "not verified:$failed. Nothing needs resending; finish it with:  bash script/unichain-sepolia.sh verify $stage"
 }
 
-pot_addresses() { python3 -c "import json;p=json.load(open('$STATE'))['pot'];print(p['address'],p['humanCheck'],p['badges'],p['safe'])"; }
-
 rehearsed() { python3 -c "import json;print(json.load(open('$POT_REHEARSED'))['$1'])"; }
 
 # why check pot's record no longer describes what live pot would send, or nothing when it still does: no record, a change in what
