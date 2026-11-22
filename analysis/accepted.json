@@ -2327,13 +2327,6 @@
   "tool": "forge-lint",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockGate.sol",
-  "code": "(shares, back0, back1) = door.joinOne(key, payIn0, got, minShares, msg.sender, deadline);",
-  "reason": "under the gate's transient `once` lock; the gate writes no storage after these calls (it holds nothing between calls), so a re-entry finds nothing to change"
- },
- {
-  "tool": "forge-lint",
-  "rule": "reentrancy-no-eth",
-  "file": "src/helpers/StockGate.sol",
   "code": "got = abi.decode(manager.unlock(abi.encode(id, tokenIn, amountIn)), (uint256));",
   "reason": "under the gate's transient `once` lock; the gate writes no storage after these calls (it holds nothing between calls), so a re-entry finds nothing to change"
  },
@@ -4261,5 +4254,12 @@
   "file": "src/helpers/TipJar.sol",
   "code": "poolManager.settle();",
   "reason": "a token that arrives short leaves the donate delta unpaid, and the PoolManager reverts the whole unlock (CurrencyNotSettled): it fails closed"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "try IERC20Permit(token).permit(msg.sender, address(this), amountIn, permit.deadline, permit.v, permit.r, permit.s) {}",
+  "reason": "enterWithPermit holds the `once` guard for the whole call (a token that calls back is refused with Busy, test_enterWithPermit_cannotBeEnteredAgainFromInside, mutation stockgate-permit-reentry red); the permit only sets the caller's own allowance to this contract, and the Entered event after it records what the entry did; nothing between the permit and the event can be re-ordered by a callback"
  }
 ]

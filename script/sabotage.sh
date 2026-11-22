@@ -1184,14 +1184,23 @@ mutate edge-door-out-of-range-swaps src/helpers/StockDoor.sol \
   'if (m.total0 + m.total1 == 0 || m.active == 0) return 0;' 'if (m.total0 + m.total1 == 0) return 0;' "test/StockDoor.one.t.sol"
 mutate edge-door-zero-swap src/helpers/StockDoor.sol '        if (swapIn == 0) return (held0, held1);' '' "test/StockDoor.one.t.sol"
 
+# ---- StockGate 11-22 (owner: "yes enter with permit"): ENTER WITH PERMIT, a free signature and one transaction ----
+mutate stockgate-permit-failure-trusted src/helpers/StockGate.sol \
+  $'            if (IERC20(token).allowance(msg.sender, address(this)) < amountIn) revert PermitFailed();\n' '' "test/StockGate.enter.t.sol"
+mutate stockgate-permit-not-tried src/helpers/StockGate.sol \
+  $'        try IERC20Permit(token).permit(msg.sender, address(this), amountIn, permit.deadline, permit.v, permit.r, permit.s) {}\n        catch {' \
+  $'        IERC20Permit(token).permit(msg.sender, address(this), amountIn, permit.deadline, permit.v, permit.r, permit.s);\n        if (false) {' "test/StockGate.enter.t.sol"
+mutate stockgate-permit-for-another-amount src/helpers/StockGate.sol \
+  'permit(msg.sender, address(this), amountIn, permit.deadline,' 'permit(msg.sender, address(this), amountIn + 1, permit.deadline,' "test/StockGate.enter.t.sol"
+mutate stockgate-permit-takes-native src/helpers/StockGate.sol $'        if (tokenIn.isAddressZero()) revert NotForNative();\n        address token' $'        address token' "test/StockGate.enter.t.sol"
+mutate stockgate-permit-reentry src/helpers/StockGate.sol $'        Permit calldata permit\n    ) external once returns' $'        Permit calldata permit\n    ) external returns' "test/StockGate.enter.t.sol"
+
 FE=test/FloorToDollars.t.sol
 mutate edge-f2d-reentry src/helpers/FloorToDollars.sol $'        if (_entered) revert Locked();\n' '' "$FE"
 mutate edge-f2d-no-quote src/helpers/FloorToDollars.sol $'            revert NoQuote();\n' '' "$FE"
 mutate edge-f2d-quote-swallows-failure src/helpers/FloorToDollars.sol \
   'if (reason.length != 68 || bytes4(reason) != Quoted.selector) {' 'if (false) {' "$FE"
 
-echo "sabotage: $red red, $bad not caught or not applied"
-[ "$bad" -eq 0 ]
 # the TEST list that stands in for the human badge on Unichain Sepolia (script/utils/TestBadges.sol)
 TB=script/utils/TestBadges.sol
 TBT=test/TestBadges.t.sol
@@ -1200,3 +1209,5 @@ mutate testbadges-anyone-writes $TB 'if (msg.sender != keeper) revert NotKeeper(
 mutate testbadges-any-chain $TB 'if (block.chainid != 1301 && block.chainid != 31337) revert TestnetOnly();' '' "$TBT"
 mutate testbadges-never-off $TB 'listed[account] = on;' 'listed[account] = true;' "$TBT"
 
+echo "sabotage: $red red, $bad not caught or not applied"
+[ "$bad" -eq 0 ]
