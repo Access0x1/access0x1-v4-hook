@@ -12,7 +12,7 @@
 // (a stand-in, never a real check), so a rebate is paid; the fork is put back after each test.
 
 import { readFileSync } from "node:fs";
-import { createPublicClient, createTestClient, decodeEventLog, encodeAbiParameters, encodeFunctionData, getAddress, http, keccak256, parseUnits, type Address, type Hex } from "viem";
+import { createPublicClient, createTestClient, decodeEventLog, decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, http, keccak256, parseUnits, type Address, type Hex } from "viem";
 import { describe, expect, it, vi } from "vitest";
 import { PARTR_ABI } from "../calls";
 import type { MandateRecord, PoolKey } from "../deployment";
@@ -51,6 +51,8 @@ const SPACING = 10;
 const YES_TO_EVERYONE: Hex = "0x600160005260206000f3";
 const STAND_IN: Address = getAddress("0x00000000000000000000000000000000000a11ce");
 const SWAPPER: Address = getAddress("0x00000000000000000000000000000000000b0b03");
+/** The kit's chains that are OP-stack rollups (Base, Unichain, Ink): their fork charges an L1 data fee beside gas. */
+const OP_STACK = new Set([8453, 130, 57073]);
 
 const poolIdOf = (k: PoolKey): Hex =>
   keccak256(
@@ -230,6 +232,7 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
         expect(call.value).toBe(amountIn);
         const eth0 = (await balanceOf(key.currency0, SWAPPER, block, reader)).value;
         const usd0 = (await balanceOf(key.currency1, SWAPPER, block, reader)).value;
+        const potEth0 = await pub.getBalance({ address: pot, blockNumber: block });
         const hash = await sendOurCall(wallet, rec, SWAPPER, call, { partR: s.check });
         const receipt = await pub.waitForTransactionReceipt({ hash });
         expect(receipt.status).toBe("success");
@@ -242,19 +245,29 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
         const rebated = events.find((e) => e.eventName === "Rebated");
         expect(swapped?.args.amountOut, "the pool paid what the page read").toBe(preview.out);
         expect(rebated?.args.amount, "the pot paid back what the page read").toBe(preview.rebate);
-        // the call carried the page's minimum: the read's output less half a percent
+        // the call the chain ran is the page's, with the page's minimum (the read's output less half a percent) and deadline
         const sent = await pub.getTransaction({ hash });
-        expect(sent.input.startsWith(call.data)).toBe(true);
-        expect(minOutOf(preview.out)).toBe((preview.out * 995n) / 1000n);
+        const ran = decodeFunctionData({ abi: PARTR_ABI.HumanRebate, data: sent.input });
+        expect(ran.functionName).toBe("swap");
+        expect((ran.args as readonly unknown[]).slice(1)).toEqual([true, amountIn, minOutOf(preview.out), deadline]);
+        expect(sent.value).toBe(amountIn);
 
         // and the account's own balances, at the receipt's block
         const eth1 = (await balanceOf(key.currency0, SWAPPER, receipt.blockNumber, reader)).value;
         const usd1 = (await balanceOf(key.currency1, SWAPPER, receipt.blockNumber, reader)).value;
-        // the network fee: gas at its price, plus, on an OP-stack chain (Base, Unichain, Ink), the L1 data fee the receipt names
-        const raw = (await pub.request({ method: "eth_getTransactionReceipt", params: [hash] } as never)) as { l1Fee?: Hex | null };
-        const gas = receipt.gasUsed * receipt.effectiveGasPrice + (raw.l1Fee ? BigInt(raw.l1Fee) : 0n);
         expect(usd1 - usd0).toBe(preview.out);
-        expect(eth1 - eth0).toBe(-amountIn + preview.rebate - gas);
+        // the pot paid exactly the rebate, in the native coin: nothing else left it
+        expect(potEth0 - (await pub.getBalance({ address: pot, blockNumber: receipt.blockNumber }))).toBe(preview.rebate);
+        // the swapper: amountIn out, the rebate back, and the network fee. Gas at its price is in the receipt. On an OP-stack chain
+        // (Base, Unichain, Ink) the fork also charges the L1 data fee and its receipt does not name it (anvil 1.8.3, measured
+        // 2026-11-21 on a Base fork: a plain 200-byte transfer paid 175,746,262,478 wei against 174,000,000,000 of gas at its
+        // price). So that part is exact on the other chains and bounded here: more than nothing, under a hundred-thousandth of a coin.
+        const unnamed = eth0 - amountIn + preview.rebate - receipt.gasUsed * receipt.effectiveGasPrice - eth1;
+        if (OP_STACK.has(facts.chainId)) {
+          expect(unnamed > 0n && unnamed < 10n ** 13n, `the L1 data fee ${unnamed}`).toBe(true);
+        } else {
+          expect(unnamed).toBe(0n);
+        }
 
         // the page's next read shows today's rebate as used
         const after = (await potTermsOf(pot, key, poolId, SWAPPER, receipt.blockNumber, reader)).value;
