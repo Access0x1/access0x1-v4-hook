@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# WHAT THE DEPLOYER STILL NEEDS ON EACH MAIN NETWORK, read from the chains now. Sends nothing, signs nothing.
+#
+#   bash script/funding.sh                  every chain of script/mainnet.sh that has a rehearsal pin (deployments/<id>.rehearsal.json)
+#   bash script/funding.sh base ethereum    only those
+#
+# For each chain: the gas coin both stages may cost (the pin's kitGas + poolGas at twice the live gas price, plus mainnet.sh's
+# 0.0003 ETH L1 data fee allowance per stage on the OP chains), plus the pool's seed of coin0, against the deployer's balance; and
+# the seed of coin1 against its coin1 balance. The chain table, the deployer and the default seeds are read from script/mainnet.sh
+# itself (one source); SEED0 / SEED1 override the seeds, as they do there. Prints one line per need: ok, or SHORT with the exact
+# amount to send. Exits 1 when anything is short.
+set -euo pipefail
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$self_dir/.."
+
+python3 - "$@" <<'PY'
+import json, os, re, subprocess, sys
+from decimal import Decimal
+
+src = open("script/mainnet.sh", encoding="utf-8").read()
+deployer = re.search(r"^DEPLOYER=(0x[0-9a-fA-F]{40})", src, re.M).group(1)
+rows = {}
+for m in re.finditer(r"^\s*(\w+)\)\s+ID=(\d+);\s+DEFAULT_RPC=(\S+);\s+COIN=(\w+);\s+OP=(\d)\s*\n(.*?)REHEARSAL_SEEDS=\"SEED0=(\d+) SEED1=(\d+)\"", src, re.M | re.S):
+    name, cid, rpc, coin, op, body, s0, s1 = m.groups()
+    c0 = re.search(r"C0=(0x[0-9a-fA-F]{40})", body).group(1)
+    c1 = re.search(r"C1=(0x[0-9a-fA-F]{40})", body).group(1)
+    rows[name] = dict(id=int(cid), rpc=rpc, coin=coin, op=int(op), c0=c0, c1=c1, seed0=int(os.environ.get("SEED0", s0)), seed1=int(os.environ.get("SEED1", s1)))
+if len(rows) != 5:
+    sys.exit(f"STOP: read {len(rows)} chains from script/mainnet.sh, expected 5 (its table changed: fix this reader)")
+
+def cast(*a):
+    return subprocess.run(["cast", *a], check=True, capture_output=True, text=True).stdout.strip().split()[0]
+
+want = sys.argv[1:] or list(rows)
+short = 0
+for name in want:
+    if name not in rows:
+        sys.exit(f"STOP: unknown chain {name}")
+    r = rows[name]
+    pin = f"deployments/{r['id']}.rehearsal.json"
+    if not os.path.exists(pin):
+        print(f"skip {name}: no {pin} (run bash script/mainnet.sh {name} check first)"); continue
+    p = json.load(open(pin))
+    gas = int(p["kitGas"]) + int(p.get("poolGas") or 0)
+    rpc = os.environ.get("RPC_URL", r["rpc"]) if len(want) == 1 else r["rpc"]
+    if int(cast("chain-id", "--rpc-url", rpc)) != r["id"]:
+        sys.exit(f"STOP: the RPC for {name} is not chain {r['id']}")
+    price = int(cast("gas-price", "--rpc-url", rpc))
+    held = int(cast("balance", deployer, "--rpc-url", rpc))
+    gas_need = gas * price * 2 + r["op"] * 2 * 300000000000000
+    native0 = r["c0"] == "0x" + "0" * 40
+    # Arc: the gas coin is USDC (18 decimals natively) and coin0 is the same USDC through its 6-decimal ERC-20 face
+    seed0_native = r["seed0"] if native0 else (r["seed0"] * 10**12 if r["id"] == 5042 else 0)
+    need = gas_need + seed0_native
+    unit = Decimal(10) ** 18
+    line = f"{name:9} {r['coin']}: holds {Decimal(held)/unit} , needs {Decimal(need)/unit} (gas for {gas:,} at twice {Decimal(price)/Decimal(10**9)} gwei"
+    line += (", L1 allowance x2" if r["op"] else "") + (f", seed0 {Decimal(seed0_native)/unit}" if seed0_native else "") + ")"
+    if held >= need:
+        print(f"ok   {line}")
+    else:
+        short = 1; print(f"SHORT {line}: send {Decimal(need - held)/unit} {r['coin']} to {deployer} on {name}")
+    if not native0 and r["id"] != 5042:
+        sys.exit(f"STOP: {name}'s coin0 is a token this reader does not price")
+    bal1 = int(cast("call", r["c1"], "balanceOf(address)(uint256)", deployer, "--rpc-url", rpc))
+    dec1 = int(cast("call", r["c1"], "decimals()(uint8)", "--rpc-url", rpc))
+    sym1 = subprocess.run(["cast", "call", r["c1"], "symbol()(string)", "--rpc-url", rpc], capture_output=True, text=True).stdout.strip().strip('"')
+    u1 = Decimal(10) ** dec1
+    if bal1 >= r["seed1"]:
+        print(f"ok   {name:9} {sym1}: holds {Decimal(bal1)/u1}, seed1 needs {Decimal(r['seed1'])/u1}")
+    else:
+        short = 1; print(f"SHORT {name:9} {sym1}: holds {Decimal(bal1)/u1}, seed1 needs {Decimal(r['seed1'])/u1}: send {Decimal(r['seed1'] - bal1)/u1} {sym1} to {deployer} on {name}")
+sys.exit(short)
+PY

@@ -1,8 +1,8 @@
 {
   "chainId": 8453,
   "chain": "base",
-  "rehearsedAtCommit": "8e13bde8b4aac249945b31ed6b87129c5976fcd6",
-  "rehearsedAtBlock": 60602092,
+  "rehearsedAtCommit": "3d2ef385077d1fe7812ed8c47d723e0ab61ebe07",
+  "rehearsedAtBlock": 60879108,
   "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
   "nonceKit": 120,
   "nonceKitEnd": 135,
@@ -14,5 +14,5 @@
   "tipJar": "0x68299ea50c0B476cc9945bA5c75CAbb5c0D6AEa2",
   "floor": "0xeD73f6E31a03b53516eea9c11B88A2635AF1ae4b",
   "kitGas": 35700476,
-  "poolGas": 1217796
+  "poolGas": 1217748
 }
