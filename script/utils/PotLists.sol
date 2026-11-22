@@ -99,6 +99,9 @@ library PotLists {
     }
 
     // ---------------------------------------------------------------- gate G-R3, on a fork only
+    // Sabotaged 2026-11-21 on an Ethereum fork (restored): HumanRebate's COLLECT counting one more turned the gate red at
+    // "COLLECT did not move exactly what the hook credited the pot"; the pot's weight at POT_BPS + 1 made the hook refuse
+    // the lists at stage 2 (BadSplit). Plan 08, G-R3.
 
     /// @notice What the hook owed the pot for one pool and what the pot held for it, before SETTLE UP and COLLECT, and the
     ///         share-list parts the hook logged for the pot from `fromBlock` (the fork's first own block) to `toBlock` (its
