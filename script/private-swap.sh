@@ -49,6 +49,54 @@ check() {
   grep -q '\[PASS\]' .forge/private-swap-check.out || stop "the fork rehearsal did not run (is UNICHAIN_SEPOLIA_RPC reachable?)"
   echo "ok   fork of 1301 at its head: deployed beside hook $HOOK, sealed and ran a swap through the record's pool, blocked the person"
   grep -E "live pool" .forge/private-swap-check.out | sed 's/^ */     /'
+  node_gas
+  verify_payload
+}
+
+# The constructor arguments the deploy will use; in check, stand-ins where the owner's are not set (the gas and the payload do not
+# depend on their values beyond being non-zero).
+ctor_args() {
+  local issuer="${ISSUER:-0x0000000000000000000000000000000000000001}"
+  local guardian="${GUARDIAN:-$(python3 -c "import json;print(json.load(open('$RECORD'))['pot']['safe'])")}"
+  cast abi-encode 'constructor(address,address,address,address)' "$HOOK" "$issuer" "$guardian" "${ELIGIBILITY:-0x0000000000000000000000000000000000000000}"
+}
+
+# What the NODE says the creation costs (tx-handoff BINDING 2026-10-06: forge's own simulation does not stand in for it).
+node_gas() {
+  local code args
+  code="$(forge inspect src/helpers/PrivateSwap.sol:PrivateSwap bytecode)"
+  args="$(ctor_args)"
+  NODE_GAS="$(cast estimate --from "$DEPLOYER" --rpc-url "$RPC" --create "${code}${args#0x}")" || stop "the node refused to estimate the creation"
+  echo "ok   the node's estimate for the creation: $NODE_GAS gas"
+}
+
+# The verification payload built and recompiled here, before anything is sent (tx-handoff BINDING 2026-11-09): the runtime code the
+# explorer would compile from it must equal the build's, and a one-byte change to the payload's source must not.
+verify_payload() {
+  forge verify-contract 0x000000000000000000000000000000000000dEaD src/helpers/PrivateSwap.sol:PrivateSwap --chain 1301 \
+    --constructor-args "$(ctor_args)" --show-standard-json-input > .forge/private-swap-payload.json 2>/dev/null \
+    || stop "could not build the verification payload"
+  local solc="$HOME/Library/Application Support/svm/0.8.38/solc-0.8.38"
+  [ -x "$solc" ] || solc="$HOME/.svm/0.8.38/solc-0.8.38"
+  [ -x "$solc" ] || stop "no solc 0.8.38 (the pinned compiler) to recompile the payload with"
+  python3 - .forge/private-swap-payload.json "$solc" <<'EOF'
+import json, subprocess, sys, copy
+payload, solc = json.load(open(sys.argv[1])), sys.argv[2]
+built = json.load(open(".forge/out/PrivateSwap.sol/PrivateSwap.json"))["deployedBytecode"]["object"].removeprefix("0x")
+def runtime(inp):
+    inp = copy.deepcopy(inp)
+    inp["settings"]["outputSelection"] = {"src/helpers/PrivateSwap.sol": {"PrivateSwap": ["evm.deployedBytecode.object"]}}
+    out = json.loads(subprocess.run([solc, "--standard-json"], input=json.dumps(inp), capture_output=True, text=True).stdout)
+    return out["contracts"]["src/helpers/PrivateSwap.sol"]["PrivateSwap"]["evm"]["deployedBytecode"]["object"]
+if runtime(payload) != built:
+    sys.exit("STOP: the verification payload does not compile to the build's runtime code")
+bad = copy.deepcopy(payload)
+src = bad["sources"]["src/helpers/PrivateSwap.sol"]["content"]
+bad["sources"]["src/helpers/PrivateSwap.sol"]["content"] = src.replace("SEAL_LIFE = 1 days", "SEAL_LIFE = 2 days", 1)
+if runtime(bad) == built:
+    sys.exit("STOP: the one-byte control compiled to the same code: the comparison proves nothing")
+print(f"ok   the verification payload compiles to the build's runtime code ({len(built) // 2:,} bytes); a one-byte change does not")
+EOF
 }
 
 record() {
@@ -80,12 +128,18 @@ case "${1:-}" in
     check
     f="${ENV_FILE:-$HOME/.config/estate/etherscan.env}"; [ -f "$f" ] || stop "no Etherscan key file at $f"
     set -a; . "$f"; set +a; [ -n "${ETHERSCAN_API_KEY:-}" ] || stop "ETHERSCAN_API_KEY is empty in $f"
+    sim="$(locked forge script script/PrivateSwapDeploy.s.sol --rpc-url "$RPC" --sender "$DEPLOYER" --chain 1301 2>&1 | grep -Eo 'Estimated total gas used for script: [0-9]+' | grep -Eo '[0-9]+$')" \
+      || stop "the deploy did not simulate"
+    [ $((NODE_GAS * 12 / 10)) -le $((sim * 2)) ] || stop "the node wants $NODE_GAS gas; forge would send at most $((sim * 2)) (raise --gas-estimate-multiplier)"
+    echo "ok   forge's limit $((sim * 2)) (simulated $sim, multiplier 200) covers the node's $NODE_GAS plus a fifth"
     [ -t 0 ] || stop "live needs a terminal"
     printf 'Type SEND to deploy PrivateSwap from %s on Unichain Sepolia: ' "$DEPLOYER"; read -r word; [ "$word" = SEND ] || stop "not sent"
-    locked forge script script/PrivateSwapDeploy.s.sol --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --chain 1301 -vv \
+    locked forge script script/PrivateSwapDeploy.s.sol --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --chain 1301 --gas-estimate-multiplier 200 -vv \
       > .forge/private-swap-live.out 2>&1 || { tail -20 .forge/private-swap-live.out; stop "the deploy failed: paste this output, do not run it again"; }
     desk="$(grep -Eo 'privateSwap 0x[0-9a-fA-F]{40}' .forge/private-swap-live.out | awk '{print $2}' | tail -1)"
     [ -n "$desk" ] || stop "no address in the deploy output: paste .forge/private-swap-live.out"
+    # the node that answered the send may not be the one that answers the read (tx-handoff 2026-10-30): wait for the code
+    for _ in $(seq 1 30); do [ -n "$(cast code "$desk" --rpc-url "$RPC" 2>/dev/null | sed 's/^0x$//')" ] && break; sleep 2; done
     read_back "$desk"
     forge verify-contract "$desk" src/helpers/PrivateSwap.sol:PrivateSwap --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 \
       --guess-constructor-args --rpc-url "$RPC" --watch --retries 10 --delay 6 > .forge/private-swap-verify.out 2>&1 \
