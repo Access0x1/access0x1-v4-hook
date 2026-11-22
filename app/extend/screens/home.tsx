@@ -9,6 +9,7 @@ import type { Address } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { Stat, StatGrid } from "../../components/kit/stat";
 import { EXIT_HREF, NotDeployed, PageFrame } from "../components/frame";
+import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
@@ -290,6 +291,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
       <UniswapPanels settings={view && !view.sample ? view.settings.value : null} hook={rec.hook} />
       <HowAndLimits />
       <OfferCard offer={offerOf(view, rec.chainName)} />
+      <AskPanel />
       <p className="muted">
         Leaving? <a href={EXIT_HREF}>Withdraw my money</a> is always one press away, at the top of every page.
       </p>

@@ -222,3 +222,24 @@
   color: var(--color-muted);
   overflow-wrap: anywhere;
 }
+
+/* ---- Ask about Mandate (components/ask-panel.tsx): the question box wears the template's input look; the template has no textarea rule ---- */
+.ask-panel textarea {
+  width: 100%;
+  min-height: calc(var(--hit) * 2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-1);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  resize: vertical;
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--shadow-color) 35%, transparent);
+}
+.ask-panel textarea:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.ask-answer p {
+  overflow-wrap: anywhere;
+}

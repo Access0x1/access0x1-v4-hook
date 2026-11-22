@@ -461,3 +461,29 @@ export async function floorQuoteOf(
   const [amountOut, eth] = (r as { result: [bigint, bigint] }).result;
   return at({ amountOut, eth }, "token units (smallest)", "FloorToDollars.quote(floorPool, dollarPool, amountIn) as eth_call", block);
 }
+
+// ── the site's helper (not a chain read) ─────────────────────────────────────────────────────────────────────────────────────────
+// The one other network call our pages make, kept here so the gate above still finds every network call in this one file: a question
+// for the Mandate helper, sent to the host site's own POST /api/hook/ask (access0x1.com; same origin, so the content policy's
+// connect-src 'self' already allows it). The host answers from these pages' text. A copy served anywhere else has no such route
+// and gets a 404, which the panel says plainly.
+export const ASK_PATH = "/api/hook/ask";
+export type AskTurn = { role: "user" | "assistant"; content: string };
+export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+
+export async function askHelper(question: string, history: readonly AskTurn[], f: Fetcher = (u, i) => fetch(u, i)): Promise<{ status: number; body: unknown }> {
+  const res = await f(ASK_PATH, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ question, history }),
+    credentials: "omit",
+    cache: "no-store",
+  });
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    // not JSON: the panel says the helper could not answer
+  }
+  return { status: res.status, body };
+}
