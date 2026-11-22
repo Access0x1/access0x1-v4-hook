@@ -14,6 +14,7 @@ import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IReferencePrice, ISources} from "../interfaces/IReferencePrice.sol";
 import {Mandate} from "../Mandate.sol";
@@ -75,6 +76,14 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     struct Route {
         uint64 activeAt; // added + wait
         PoolKey[] hops;
+    }
+
+    /// @notice An EIP-2612 permit the person signed for exactly `amountIn` of the token paid in, to this contract.
+    struct Permit {
+        uint256 deadline;
+        uint8 v;
+        bytes32 r;
+        bytes32 s;
     }
 
     /// @notice A stock token's read gets this much gas, and is made only when the full amount is there to give.
@@ -168,6 +177,8 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
     error PartFilled();
     error NotManager();
     error Busy();
+    /// @notice The permit did not give this contract the amount paid in, and no approval already did.
+    error PermitFailed();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -486,6 +497,37 @@ contract StockGate is IReferencePrice, ISources, IUnlockCallback {
         external
         payable
         once
+        returns (uint256 shares)
+    {
+        return _enter(key, payIn0, tokenIn, amountIn, minShares, deadline);
+    }
+
+    /// @notice ENTER WITH PERMIT: ENTER for a token that answers EIP-2612, with the person's signed permit for exactly
+    ///         `amountIn` to this contract instead of an approval sent before. A wallet that cannot send calls together
+    ///         then asks for a free signature and ONE transaction, never an approval transaction.
+    /// @dev The permit is tried, not trusted to land: anyone who saw it may submit it first (EIP-2612's known front-run),
+    ///      and then the approval it made is already there, so ENTER goes on if the allowance covers `amountIn`
+    ///      (`PermitFailed` otherwise). Not for native ETH (`NotForNative`), not payable. Everything else is ENTER.
+    function enterWithPermit(
+        PoolKey calldata key,
+        bool payIn0,
+        Currency tokenIn,
+        uint256 amountIn,
+        uint256 minShares,
+        uint256 deadline,
+        Permit calldata permit
+    ) external once returns (uint256 shares) {
+        if (tokenIn.isAddressZero()) revert NotForNative();
+        address token = Currency.unwrap(tokenIn);
+        try IERC20Permit(token).permit(msg.sender, address(this), amountIn, permit.deadline, permit.v, permit.r, permit.s) {}
+        catch {
+            if (IERC20(token).allowance(msg.sender, address(this)) < amountIn) revert PermitFailed();
+        }
+        return _enter(key, payIn0, tokenIn, amountIn, minShares, deadline);
+    }
+
+    function _enter(PoolKey calldata key, bool payIn0, Currency tokenIn, uint256 amountIn, uint256 minShares, uint256 deadline)
+        private
         returns (uint256 shares)
     {
         if (address(key.hooks) != address(hook)) revert NotMandatePool();

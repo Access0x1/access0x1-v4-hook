@@ -16,7 +16,7 @@ import { readable, type MandateRecord } from "./deployment";
 import { connectTo, injected, walletOrError, type Eip1193 } from "./wallet";
 
 /** The account a wallet already lets this page see, on the record's network; null otherwise. It asks nothing. */
-export async function autoAccount(provider: Eip1193, rec: MandateRecord): Promise<Address | null> {
+export async function autoAccount(provider: Eip1193, rec: { chainId: number }): Promise<Address | null> {
   const accounts = (await provider.request({ method: "eth_accounts" })) as string[] | null;
   if (!accounts?.[0]) return null;
   if ((await chainOf(provider)) !== rec.chainId) return null;

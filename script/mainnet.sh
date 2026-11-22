@@ -7,6 +7,8 @@
 #                                               where into deployments/<id>.rehearsal.json (commit it before the live stage)
 #   bash script/mainnet.sh <chain> check pool   sends nothing: stage 1 (or the live kit, once sent), a day passed, stage 2 with the
 #                                               real split file, and a swap each way through the new pool, all on a local fork
+#                                               (live kit runs check itself, and commits the new pin, when the pin is missing or stale:
+#                                               what gets deployed changed since it, or the nonce moved; every address follows)
 #   bash script/mainnet.sh <chain> live kit     SENDS stage 1 (14 transactions, 15 on Ethereum and Base): six linked libraries,
 #                                               the Safe, the source, the hook mined for 0x28C8, the stats helper, through the Safe
 #                                               the pool's two coins with their Chainlink feeds, the pot (HumanRebate, plan 08 part
@@ -99,6 +101,19 @@ nonce_now() {
   pending="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
   [ "$latest" = "$pending" ] || stop "deployer nonce is latest $latest / pending $pending: wait for the pending send"
   echo "$latest"
+}
+
+# why the pin no longer describes what live kit would send, or nothing when it still does: no pin, a change in what gets deployed
+# since the rehearsal, or a deployer nonce that moved (every address follows from it)
+pin_stale() {
+  local commit n
+  [ -f "$PIN" ] || { echo "no $PIN yet"; return; }
+  commit="$(jget "$PIN" rehearsedAtCommit)"
+  git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "the pin's commit ${commit:0:7} is not in this repository"; return; }
+  git diff --quiet "$commit" HEAD -- src script/MainnetKit.s.sol script/utils script/mainnet.sh foundry.toml foundry.lock lib remappings.txt \
+    || { echo "what gets deployed changed since the rehearsal at ${commit:0:7}"; return; }
+  n="$(nonce_now)" || { echo "the deployer has a send pending"; return; }
+  [ "$n" = "$(jget "$PIN" nonceKit)" ] || echo "the deployer's nonce is $n, the rehearsal ran at $(jget "$PIN" nonceKit)"
 }
 
 # the deployer's gas coin against the most stage 1 may cost: the fork's gas at twice the live gas price, plus the L1 data fee's
@@ -549,14 +564,24 @@ case "${1:-}" in
     esac
     ;;
   live)
-    [ -f "$PIN" ] || stop "no $PIN: run bash script/mainnet.sh $CHAIN check, then commit it"
+    [ "${2:-}" = kit ] || [ -f "$PIN" ] || stop "no $PIN: stage 1 has not been rehearsed on this machine"
     case "${2:-}" in
       kit)
         clean "$PIN"
         on_chain "$RPC"
         [ ! -f "$STATE" ] || stop "$STATE exists: stage 1 was sent already"
+        # a stale pin is rehearsed again here, on a fork of the live head (it sends nothing), and committed; the live stage goes on
+        # only from a fresh one, so every address it prints before SEND is the address it lands on
+        why="$(pin_stale)"
+        if [ -n "$why" ]; then
+          echo "note the pin is stale ($why): rehearsing stage 1 again now, on a fork of $CHAIN (sends nothing)"
+          bash "$self" "$CHAIN" check || stop "the fresh rehearsal failed (above): nothing was sent"
+          git add -- "$PIN" && git commit -q -m "$CHAIN pin, rehearsed again by live kit: $why" -- "$PIN" || stop "could not commit the new $PIN"
+          why="$(pin_stale)"; [ -z "$why" ] || stop "still stale after the fresh rehearsal: $why"
+          echo "ok   the new pin is committed ($(git rev-parse --short HEAD)): on to the live stage"
+        fi
         n="$(nonce_now)"
-        [ "$n" = "$(jget "$PIN" nonceKit)" ] || stop "deployer nonce is $n, the rehearsal ran at $(jget "$PIN" nonceKit): run check again (every address moves)"
+        [ "$n" = "$(jget "$PIN" nonceKit)" ] || stop "deployer nonce is $n, the rehearsal ran at $(jget "$PIN" nonceKit)"
         echo "ok   chain $ID ($CHAIN), deployer nonce $n, as rehearsed"
         ceiling "$(jget "$PIN" kitGas)" live
         [ "$EXPLORER" != Etherscan ] || [ -f "${ENV_FILE:-$HOME/.config/estate/etherscan.env}" ] || stop "no Etherscan key file: verification on Etherscan runs in this command"

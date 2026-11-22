@@ -4478,5 +4478,12 @@
   "file": "src/helpers/PrivateSwap.sol",
   "code": "manager.settle();",
   "reason": "settle returns the amount paid, which is exactly `paid` just synced and sent"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockGate.sol",
+  "code": "try IERC20Permit(token).permit(msg.sender, address(this), amountIn, permit.deadline, permit.v, permit.r, permit.s) {}",
+  "reason": "enterWithPermit holds the `once` guard for the whole call (a token that calls back is refused with Busy, test_enterWithPermit_cannotBeEnteredAgainFromInside, mutation stockgate-permit-reentry red); the permit only sets the caller's own allowance to this contract, and the Entered event after it records what the entry did; nothing between the permit and the event can be re-ordered by a callback"
  }
 ]

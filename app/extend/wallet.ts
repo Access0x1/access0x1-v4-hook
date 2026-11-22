@@ -4,8 +4,8 @@
 
 import { getAddress, toHex, type Address, type Hex } from "viem";
 import { chainOf, injected, type Eip1193 } from "../lib/kit/wallet";
-import { assertOurCall, type Built, type Context } from "./calls";
-import { NETWORK, type MandateRecord } from "./deployment";
+import { assertOurCall, assertStockCall, type Built, type Context, type StockContext } from "./calls";
+import { NETWORK, STOCK_NETWORK, type MandateRecord, type Network, type StockRecord } from "./deployment";
 
 export { injected, type Eip1193 };
 
@@ -25,19 +25,20 @@ export function unknownChain(e: unknown): boolean {
   return err?.code === 4902 || err?.data?.originalError?.code === 4902 || /unrecognized chain|unknown chain/i.test(err?.message ?? "");
 }
 
-/** What wallet_addEthereumChain receives (EIP-3085): only the fixed public values of deployment.ts NETWORK. */
-export function addChainParams() {
+/** What wallet_addEthereumChain receives (EIP-3085): only the fixed public values of deployment.ts NETWORK (or STOCK_NETWORK). */
+export function addChainParams(net: Network = NETWORK) {
   return {
-    chainId: toHex(NETWORK.chainId),
-    chainName: NETWORK.chainName,
-    nativeCurrency: NETWORK.nativeCurrency,
-    rpcUrls: [...NETWORK.rpcUrls],
-    blockExplorerUrls: [NETWORK.explorer],
+    chainId: toHex(net.chainId),
+    chainName: net.chainName,
+    nativeCurrency: net.nativeCurrency,
+    rpcUrls: [...net.rpcUrls],
+    blockExplorerUrls: [net.explorer],
   };
 }
 
-/** Asks the wallet for an account and moves it to the record's network. Returns the account only after the wallet answered. */
-export async function connectTo(provider: Eip1193, rec: MandateRecord): Promise<Address> {
+/** Asks the wallet for an account and moves it to the record's network. Returns the account only after the wallet answered. The Stock Token
+ *  step passes Robinhood Chain's record and STOCK_NETWORK. */
+export async function connectTo(provider: Eip1193, rec: { chainId: number; chainName: string }, net: Network = NETWORK): Promise<Address> {
   const accounts = (await provider.request({ method: "eth_requestAccounts" })) as string[];
   if (!accounts?.[0]) throw new Error("The wallet gave no account.");
   if ((await chainOf(provider)) !== rec.chainId) {
@@ -47,10 +48,10 @@ export async function connectTo(provider: Eip1193, rec: MandateRecord): Promise<
       // 4902: the wallet does not know the network. Ask it to add it, with the fixed public values in deployment.ts, then it switches.
       if (!unknownChain(e)) throw new Error(`Switch your wallet to ${rec.chainName} (chain ${rec.chainId}) and try again.`);
       try {
-        await provider.request({ method: "wallet_addEthereumChain", params: [addChainParams()] });
+        await provider.request({ method: "wallet_addEthereumChain", params: [addChainParams(net)] });
       } catch {
         throw new Error(
-          `Your wallet does not have ${rec.chainName} yet. Add it by hand: chain ${NETWORK.chainId}, address ${NETWORK.rpcUrls[0]}, explorer ${NETWORK.explorer}. Then try again.`,
+          `Your wallet does not have ${rec.chainName} yet. Add it by hand: chain ${net.chainId}, address ${net.rpcUrls[0]}, explorer ${net.explorer}. Then try again.`,
         );
       }
     }
@@ -133,4 +134,41 @@ export async function sendOurCall(provider: Eip1193, rec: MandateRecord, from: A
   const current = await chainOf(provider);
   if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${rec.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
   return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: toHex(call.value) }] })) as Hex;
+}
+
+// ROBINHOOD CHAIN, JOIN WITH A STOCK TOKEN: the same two ways to send, each call passing extend/calls.ts assertStockCall (and the network
+// checked again) before the wallet is asked. Easy sign sends the approval and the join as ONE all-or-nothing batch: one confirmation.
+
+async function onStockChain(provider: Eip1193, rec: StockRecord): Promise<void> {
+  const current = await chainOf(provider);
+  if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${rec.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
+}
+
+export const connectToStocks = (provider: Eip1193, rec: StockRecord): Promise<Address> => connectTo(provider, rec, STOCK_NETWORK);
+
+export async function sendStockCall(provider: Eip1193, rec: StockRecord, from: Address, call: Built, ctx: StockContext = {}): Promise<Hex> {
+  assertStockCall(rec, call, ctx);
+  await onStockChain(provider, rec);
+  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: toHex(call.value) }] })) as Hex;
+}
+
+export async function sendStockBatch(provider: Eip1193, rec: StockRecord, from: Address, items: readonly { call: Built; ctx?: StockContext }[]): Promise<string> {
+  if (items.length < 2) throw new Error("A batch is two calls or more: one call is sent on its own.");
+  for (const { call, ctx } of items) assertStockCall(rec, call, ctx);
+  await onStockChain(provider, rec);
+  const sent = await provider.request({
+    method: "wallet_sendCalls",
+    params: [
+      {
+        version: "2.0.0",
+        from,
+        chainId: toHex(rec.chainId),
+        atomicRequired: true,
+        calls: items.map(({ call }) => ({ to: call.to, data: call.data, value: toHex(call.value) })),
+      },
+    ],
+  });
+  const id = typeof sent === "string" ? sent : (sent as { id?: unknown } | null)?.id;
+  if (typeof id !== "string" || !id) throw new Error("The wallet gave no batch id. Check your wallet's activity before trying again.");
+  return id;
 }

@@ -149,6 +149,7 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
     pools: [{ id: poolId, label: "The kit's pool", note: null, key: { currency0: key.currency0, currency1: key.currency1, fee: key.fee, tickSpacing: key.tickSpacing } }],
     humanCheck: o.humanCheck ?? null,
     badges: null,
+    badgesTest: false,
     pot: getAddress(o.pot ?? facts.pot),
     tipJar: { address: getAddress(facts.tipJar), draw: o.draw },
     floorToDollars: facts.floor && facts.floor !== ZERO ? getAddress(facts.floor) : null,

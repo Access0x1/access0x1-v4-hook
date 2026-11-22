@@ -38,6 +38,28 @@ contract ReenteringToken is MockERC20("Reenter", "RE", 18) {
     }
 }
 
+/// A token that calls back into StockGate ONCE, for nothing, while it is being paid in: refused at the guard (Busy)
+/// when the outer call holds it, and only by the inner call's own check (NothingIn) when it does not.
+contract ReenteringOnceToken is MockERC20("ReenterOnce", "RE1", 18) {
+    StockGate public gate;
+    PoolKey public key;
+    bool private _done;
+
+    function aim(StockGate gate_, PoolKey memory key_) external {
+        gate = gate_;
+        key = key_;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) public override returns (bool) {
+        if (address(gate) != address(0) && !_done) {
+            _done = true;
+            PoolKey memory k = key;
+            gate.enter(k, true, Currency.wrap(address(this)), 0, 0, block.timestamp);
+        }
+        return super.transferFrom(from, to, amount);
+    }
+}
+
 /// A token that calls back into StockGate's swap while it is being paid in.
 contract ReenteringSwapToken is MockERC20("ReenterSwap", "RES", 18) {
     StockGate public gate;
@@ -857,5 +879,160 @@ contract StockGateEnterTest is Fixture {
         (uint64 activeAt, PoolKey[] memory pinned) = slow.routeOf(c(tsla), c(usdg));
         assertEq(activeAt, NOW + 1 days);
         assertEq(pinned.length, 1);
+    }
+
+    // ---- ENTER WITH PERMIT (EIP-2612): a free signature and ONE transaction, never an approval transaction ----
+
+    bytes32 constant PERMIT_TYPEHASH =
+        keccak256("Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)");
+
+    /// The person's own permit, signed with their key, as their wallet would sign it.
+    function _permit(uint256 key, address owner_, address spender, uint256 value, uint256 deadline)
+        internal
+        view
+        returns (StockGate.Permit memory p)
+    {
+        bytes32 digest = keccak256(
+            abi.encodePacked(
+                "\x19\x01",
+                tsla.DOMAIN_SEPARATOR(),
+                keccak256(abi.encode(PERMIT_TYPEHASH, owner_, spender, value, tsla.nonces(owner_), deadline))
+            )
+        );
+        (uint8 v, bytes32 r, bytes32 s_) = vm.sign(key, digest);
+        p = StockGate.Permit(deadline, v, r, s_);
+    }
+
+    /// A holder who never approved anything: only TSLA, and gas.
+    function _holder() internal returns (address who, uint256 key) {
+        (who, key) = makeAddrAndKey("dana");
+        tsla.mint(who, 1e21);
+        assertEq(tsla.allowance(who, address(gate)), 0);
+    }
+
+    function test_enterWithPermit_oneTransaction_noApprovalBefore_nothingStays_noApprovalLeft() public {
+        (address dana, uint256 key) = _holder();
+        StockGate.Permit memory p = _permit(key, dana, address(gate), 1e18, block.timestamp);
+        uint256 before = tsla.balanceOf(dana);
+        vm.prank(dana);
+        uint256 shares = gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp, p);
+        assertGt(shares, 0);
+        assertEq(hook.balanceOf(dana, uint256(PoolId.unwrap(mid))), shares);
+        assertEq(before - tsla.balanceOf(dana), 1e18);
+        assertEq(tsla.allowance(dana, address(gate)), 0, "the permit's approval was spent to the last unit");
+        assertEq(tsla.nonces(dana), 1);
+        _nothingStays();
+    }
+
+    function test_enterWithPermit_givesTheSameSharesAsApproveThenEnter() public {
+        (address dana, uint256 key) = _holder();
+        uint256 snap = vm.snapshotState();
+        vm.startPrank(dana);
+        tsla.approve(address(gate), 1e18);
+        uint256 viaApprove = gate.enter(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
+        vm.stopPrank();
+        vm.revertToState(snap);
+        StockGate.Permit memory p = _permit(key, dana, address(gate), 1e18, block.timestamp);
+        vm.prank(dana);
+        assertEq(gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp, p), viaApprove);
+    }
+
+    /// EIP-2612's known front-run: someone who saw the signed permit submits it first. The approval it made is there,
+    /// so the person's entry still goes through; the permit landing twice is not a reason to fail.
+    function test_enterWithPermit_whenSomeoneSubmittedThePermitFirst_stillEnters() public {
+        (address dana, uint256 key) = _holder();
+        StockGate.Permit memory p = _permit(key, dana, address(gate), 1e18, block.timestamp);
+        vm.prank(dumper);
+        tsla.permit(dana, address(gate), 1e18, p.deadline, p.v, p.r, p.s);
+        vm.prank(dana);
+        uint256 shares = gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp, p);
+        assertGt(shares, 0);
+        assertEq(tsla.allowance(dana, address(gate)), 0);
+        _nothingStays();
+    }
+
+    function test_enterWithPermit_refusesAPermitThatDoesNotCoverTheAmount() public {
+        (address dana, uint256 key) = _holder();
+        // signed for less than is paid in
+        StockGate.Permit memory less = _permit(key, dana, address(gate), 1e18 - 1, block.timestamp);
+        vm.prank(dana);
+        vm.expectRevert(StockGate.PermitFailed.selector);
+        gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp, less);
+        // signed for another spender
+        StockGate.Permit memory elsewhere = _permit(key, dana, dumper, 1e18, block.timestamp);
+        vm.prank(dana);
+        vm.expectRevert(StockGate.PermitFailed.selector);
+        gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp, elsewhere);
+        // signed by someone else's key
+        (, uint256 otherKey) = makeAddrAndKey("mallory");
+        StockGate.Permit memory forged = _permit(otherKey, dana, address(gate), 1e18, block.timestamp);
+        vm.prank(dana);
+        vm.expectRevert(StockGate.PermitFailed.selector);
+        gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp, forged);
+        // its own deadline passed
+        StockGate.Permit memory late = _permit(key, dana, address(gate), 1e18, block.timestamp - 1);
+        vm.prank(dana);
+        vm.expectRevert(StockGate.PermitFailed.selector);
+        gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp, late);
+        assertEq(tsla.allowance(dana, address(gate)), 0);
+        assertEq(hook.balanceOf(dana, uint256(PoolId.unwrap(mid))), 0);
+    }
+
+    /// Someone else's permit cannot spend the signer's coins: the permit names the signer, and the entry pulls from the
+    /// caller. A caller with no approval of their own is refused, and the signer keeps everything.
+    function test_enterWithPermit_someoneElsesPermit_cannotSpendTheSignersCoins() public {
+        (address dana, uint256 key) = _holder();
+        StockGate.Permit memory p = _permit(key, dana, address(gate), 1e18, block.timestamp);
+        uint256 before = tsla.balanceOf(dana);
+        vm.prank(dumper);
+        vm.expectRevert(StockGate.PermitFailed.selector);
+        gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp, p);
+        assertEq(tsla.balanceOf(dana), before);
+    }
+
+    function test_enterWithPermit_refusesNativeETH_aBadPool_andTooFewShares() public {
+        (address dana, uint256 key) = _holder();
+        StockGate.Permit memory p = _permit(key, dana, address(gate), 1e18, block.timestamp);
+        vm.startPrank(dana);
+        vm.expectRevert(StockGate.NotForNative.selector);
+        gate.enterWithPermit(mkey, usdgIs0, ETH, 1e18, 1, block.timestamp, p);
+        PoolKey memory notOurs = rkey;
+        vm.expectRevert(StockGate.NotMandatePool.selector);
+        gate.enterWithPermit(notOurs, usdgIs0, c(tsla), 1e18, 1, block.timestamp, p);
+        vm.expectRevert(StockDoor.TooFewShares.selector);
+        gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, type(uint256).max, block.timestamp, p);
+        vm.stopPrank();
+        assertEq(tsla.allowance(dana, address(gate)), 0, "a refused entry keeps no approval");
+    }
+
+    /// A token that calls back into StockGate while it is paid in through a permit entry is refused (Busy).
+    function test_enterWithPermit_cannotBeEnteredAgainFromInside() public {
+        ReenteringOnceToken re = new ReenteringOnceToken();
+        re.aim(gate, mkey);
+        (address dana, uint256 key) = makeAddrAndKey("dana");
+        re.mint(dana, 1e18);
+        bytes32 digest = keccak256(
+            abi.encodePacked(
+                "\x19\x01",
+                re.DOMAIN_SEPARATOR(),
+                keccak256(abi.encode(PERMIT_TYPEHASH, dana, address(gate), 1e18, re.nonces(dana), block.timestamp))
+            )
+        );
+        (uint8 v, bytes32 r, bytes32 s_) = vm.sign(key, digest);
+        vm.prank(dana);
+        vm.expectRevert(StockGate.Busy.selector);
+        gate.enterWithPermit(mkey, usdgIs0, Currency.wrap(address(re)), 1e18, 1, block.timestamp, StockGate.Permit(block.timestamp, v, r, s_));
+    }
+
+    function testFuzz_enterWithPermit_anyAmount_sharesToThePerson_nothingStays(uint256 amount) public {
+        amount = bound(amount, 1e16, 2e19); // $4 to $8,000 of TSLA
+        (address dana, uint256 key) = _holder();
+        StockGate.Permit memory p = _permit(key, dana, address(gate), amount, block.timestamp);
+        vm.prank(dana);
+        uint256 shares = gate.enterWithPermit(mkey, usdgIs0, c(tsla), amount, 1, block.timestamp, p);
+        assertGt(shares, 0);
+        assertEq(hook.balanceOf(dana, uint256(PoolId.unwrap(mid))), shares);
+        assertEq(tsla.allowance(dana, address(gate)), 0);
+        _nothingStays();
     }
 }

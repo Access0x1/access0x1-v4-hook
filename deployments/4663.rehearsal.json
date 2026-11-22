@@ -1,0 +1,20 @@
+{
+  "chainId": 4663,
+  "chain": "robinhood",
+  "rehearsedAtCommit": "33441059151ff3b71da0d65faef11e6d6a60f8c3",
+  "rehearsedAtBlock": 120867369,
+  "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
+  "nonceKit": 0,
+  "nonceKitEnd": 22,
+  "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+  "hook": "0xcAAE3A0d8528626FB5DAE0281C90ba23678bE8c8",
+  "door": "0x4e099b81a9A46A99378Ac70cAd195Bf8E25F0c82",
+  "gate": "0x1001dc04da8706D53b24389c3348Ca512A5bA6b7",
+  "stats": "0xBe1a9c1E8194928215045Cf186283d41470ABDcd",
+  "pot": "0xFD567eDC7abed6E9E2CfDc8d40c4AF5C8B20F4bb",
+  "tipJar": "0xB90f34e22683D24b622a8CA32FB8cCEB8aB1d505",
+  "kitGas": 41506335,
+  "nonceEndEmpty": 26,
+  "poolGas": 1441807,
+  "poolsRehearsedAtCommit": "a730741028354e203ce0c0172c4dbb0840660256"
+}

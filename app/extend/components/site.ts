@@ -1,6 +1,6 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
-import { NETWORK } from "../deployment";
+import { NETWORK, STOCK_NETWORK } from "../deployment";
 
 // A static host cannot send headers, so the content policy is a meta tag. The page may talk to itself and to the network's RPC (and to a local
 // fork when MANDATE_RPC_URL names one), nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
@@ -12,7 +12,13 @@ const origin = (url: string): string | null => {
   }
 };
 // Every network address the reads may use (lens.ts tries them in turn): a policy that allowed only the first would block the second.
-const rpcOrigins = [...NETWORK.rpcUrls.map(origin), origin(process.env.MANDATE_RPC_URL ?? "")].filter((o): o is string => o !== null);
+// Robinhood Chain's address too: the money page's Join with a Stock Token reads there (and a fork's, when MANDATE_STOCKS_RPC_URL names one).
+const rpcOrigins = [
+  ...NETWORK.rpcUrls.map(origin),
+  origin(process.env.MANDATE_RPC_URL ?? ""),
+  ...STOCK_NETWORK.rpcUrls.map(origin),
+  origin(process.env.MANDATE_STOCKS_RPC_URL ?? ""),
+].filter((o): o is string => o !== null);
 /**
  * The policy for one build. React's development build (next dev) uses eval() for its call stacks and Fast Refresh, so only there script-src
  * adds 'unsafe-eval'; next build runs with NODE_ENV=production and its pages never allow eval. Any other value gets the strict policy.

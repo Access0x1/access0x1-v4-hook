@@ -8,7 +8,7 @@
 // lets anyone send it, any other address only that one (audit A6: nobody can lift a signed range out of the mempool and send it first). extend/tests/sign.test.ts reads both type strings
 // from Intents.sol and checks that these types give the same type hashes and the same digest.
 
-import { hashTypedData, type Address, type Hex } from "viem";
+import { hashDomain, hashTypedData, parseSignature, type Address, type Hex } from "viem";
 import type { Eip1193 } from "../lib/kit/wallet";
 
 export const RANGE_TYPES = {
@@ -61,4 +61,52 @@ export function typedDataJson(chainId: number, hook: Address, message: RangeMess
 /** Asks the wallet to sign exactly the JSON above. Nothing is sent to the chain here: a signature is only a message until someone sends steer. */
 export async function signRange(provider: Eip1193, signer: Address, chainId: number, hook: Address, message: RangeMessage): Promise<Hex> {
   return (await provider.request({ method: "eth_signTypedData_v4", params: [signer, typedDataJson(chainId, hook, message)] })) as Hex;
+}
+
+// JOIN WITH A STOCK TOKEN, ENTER WITH PERMIT (EIP-2612): the person signs, free and off chain, that StockGate may take exactly the amount
+// typed of the token, and StockGate.enterWithPermit uses that signature in the ONE transaction that joins. The domain is the token's own,
+// read from its eip712Domain() (EIP-5267) and used only when it hashes to the token's own DOMAIN_SEPARATOR() (lens.ts permitDomainOf).
+
+export const PERMIT_TYPES = {
+  Permit: [
+    { name: "owner", type: "address" },
+    { name: "spender", type: "address" },
+    { name: "value", type: "uint256" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+  ],
+} as const;
+
+export type PermitDomain = { name: string; version: string; chainId: number; verifyingContract: Address };
+export type PermitMessage = { owner: Address; spender: Address; value: bigint; nonce: bigint; deadline: bigint };
+
+export const permitDomainSeparator = (d: PermitDomain): Hex =>
+  hashDomain({ domain: { ...d, chainId: BigInt(d.chainId) }, types: { EIP712Domain: [{ name: "name", type: "string" }, { name: "version", type: "string" }, { name: "chainId", type: "uint256" }, { name: "verifyingContract", type: "address" }] } });
+
+export const permitDigest = (d: PermitDomain, m: PermitMessage): Hex => hashTypedData({ domain: d, types: PERMIT_TYPES, primaryType: "Permit", message: m });
+
+/** The exact JSON the wallet is asked to sign for a permit. */
+export function permitJson(d: PermitDomain, m: PermitMessage): string {
+  return JSON.stringify({
+    types: {
+      EIP712Domain: [
+        { name: "name", type: "string" },
+        { name: "version", type: "string" },
+        { name: "chainId", type: "uint256" },
+        { name: "verifyingContract", type: "address" },
+      ],
+      ...PERMIT_TYPES,
+    },
+    domain: d,
+    primaryType: "Permit",
+    message: { owner: m.owner, spender: m.spender, value: m.value.toString(), nonce: m.nonce.toString(), deadline: m.deadline.toString() },
+  });
+}
+
+/** Asks the wallet to sign the permit. Nothing is sent: the signature goes into StockGate.enterWithPermit, which the person then sends. */
+export async function signPermit(provider: Eip1193, d: PermitDomain, m: PermitMessage): Promise<{ deadline: bigint; v: number; r: Hex; s: Hex }> {
+  const sig = (await provider.request({ method: "eth_signTypedData_v4", params: [m.owner, permitJson(d, m)] })) as Hex;
+  const p = parseSignature(sig);
+  const v = p.v !== undefined ? Number(p.v) : 27 + (p.yParity ?? 0);
+  return { deadline: m.deadline, v, r: p.r, s: p.s };
 }

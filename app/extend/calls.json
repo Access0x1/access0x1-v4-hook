@@ -1,5 +1,5 @@
 {
-  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json; for swap the record's swapRouter (v4-core's PoolSwapTest), sent only to put the pool's price back at Chainlink's before a join, its price limit Chainlink's price; for approve one of the pool's two tokens with the hook, or for the coin a swap puts in the swapRouter, as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0), which carries exactly its ETH maximum (the hook sends back what the shares did not cost in the same transaction), and a swap that puts ETH in, which carries exactly its most (the router sends back what the swap did not use in the same call). ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. Part R's calls (file 08) go to the part R contract the record names (the pot, the tip jar, the floor-token sale) and only once the record check of extend/record.ts passed on a read of the chain; their value is the one each contract's own check demands, an approval for one of them names that contract as the spender for exactly what the call it goes with takes, and ENTER carries none. extend/tests/calls.test.ts checks every selector against the ABI forge built (mandate.abi.json, partr.abi.json), and the swap against v4-core's PoolSwapTest source.",
+  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json; for swap the record's swapRouter (v4-core's PoolSwapTest), sent only to put the pool's price back at Chainlink's before a join, its price limit Chainlink's price; for approve one of the pool's two tokens with the hook, or for the coin a swap puts in the swapRouter, as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0), which carries exactly its ETH maximum (the hook sends back what the shares did not cost in the same transaction), and a swap that puts ETH in, which carries exactly its most (the router sends back what the swap did not use in the same call). ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. Part R's calls (file 08) go to the part R contract the record names (the pot, the tip jar, the floor-token sale) and only once the record check of extend/record.ts passed on a read of the chain; their value is the one each contract's own check demands, an approval for one of them names that contract as the spender for exactly what the call it goes with takes, and ENTER carries none. extend/tests/calls.test.ts checks every selector against the ABI forge built (mandate.abi.json, partr.abi.json), and the swap against v4-core's PoolSwapTest source. JOIN WITH A STOCK TOKEN (Robinhood Chain only; enter, or enterWithPermit with the person's EIP-2612 signature) goes to the StockGate the record's stocks block names, in a pool of that block's hook, carries no value, and names a minimum of shares above zero; its approval goes to the token it pays in, names that StockGate as the spender, for exactly the amount it pays in (extend/calls.ts assertStockCall).",
   "calls": [
     {
       "name": "exit",
@@ -33,11 +33,11 @@
       "name": "approve",
       "signature": "approve(address,uint256)",
       "selector": "0x095ea7b3",
-      "target": "token0 or token1 of the pool, or the coin a part R call takes",
-      "spender": "hook; swapRouter for the coin a restoring swap puts in; or the part R contract whose call takes the coin (pot, tipJar, floorToDollars)",
+      "target": "token0 or token1 of the pool, the coin a part R call takes, or the Stock Token a JOIN WITH A STOCK TOKEN pays in",
+      "spender": "hook; swapRouter for the coin a restoring swap puts in; the part R contract whose call takes the coin (pot, tipJar, floorToDollars); or the record's stockGate for a JOIN WITH A STOCK TOKEN",
       "page": "money",
       "needsPrice": false,
-      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in; or let the pot, the tip jar or the floor sale take exactly what its own call takes. Never an unlimited amount, and never for ETH (it is sent with the call)."
+      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in; or let the pot, the tip jar or the floor sale take exactly what its own call takes. Never an unlimited amount, and never for ETH (it is sent with the call). For a JOIN WITH A STOCK TOKEN: let Mandate's StockGate take exactly the amount of the Stock Token you typed."
     },
     {
       "name": "swap",
@@ -141,6 +141,27 @@
       "page": "money",
       "needsPrice": false,
       "words": "SELL FOR DOLLARS: exactly the amount shown of a floor token, through its flETH pool, unwrapped to ETH, then through this ETH pool of the hook, in one transaction; at least the minimum shown arrives, or nothing happens."
+    },
+    {
+      "name": "enterWithStock",
+      "contract": "StockGate",
+      "signature": "enter((address,address,uint24,int24,address),bool,address,uint256,uint256,uint256)",
+      "selector": "0x6db054ef",
+      "target": "stockGate",
+      "page": "money",
+      "needsPrice": true,
+      "words": "JOIN WITH A STOCK TOKEN: pay exactly the amount you typed of one token you hold (Tesla, say). It goes through the pinned Uniswap route to the coin the pool needs, at no less than Chainlink's price less a fixed band, then only the part the pool's mix needs is swapped and you join. The shares come to you, at least the minimum shown or nothing happens; whatever the join does not use comes back to you in the same transaction.",
+      "value": "0 always: a token in carries no value (StockGate: BadValue), and StockGate refuses a pool of native ETH"
+    },
+    {
+      "name": "enterWithPermit",
+      "contract": "StockGate",
+      "signature": "enterWithPermit((address,address,uint24,int24,address),bool,address,uint256,uint256,uint256,(uint256,uint8,bytes32,bytes32))",
+      "selector": "0x0e0b794b",
+      "target": "stockGate",
+      "page": "money",
+      "needsPrice": true,
+      "words": "JOIN WITH A STOCK TOKEN, SIGNED: the same join as JOIN WITH A STOCK TOKEN, with the permit you signed (free, no network fee) in place of an approval sent before: one transaction. A permit that does not cover the amount is refused unless an approval already does."
     }
   ]
 }

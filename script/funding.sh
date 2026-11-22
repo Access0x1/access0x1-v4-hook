@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # WHAT THE DEPLOYER STILL NEEDS ON EACH MAIN NETWORK, read from the chains now. Sends nothing, signs nothing.
 #
-#   bash script/funding.sh                  every chain of script/mainnet.sh that has a rehearsal pin (deployments/<id>.rehearsal.json)
+#   bash script/funding.sh                  every chain of script/mainnet.sh that has a rehearsal pin (deployments/<id>.rehearsal.json),
+#                                           then Robinhood Chain (script/robinhood.sh's pin, deployments/4663.rehearsal.json)
 #   bash script/funding.sh base ethereum    only those
 #
 # For each chain: the gas coin both stages may cost (the pin's kitGas + poolGas at twice the live gas price, plus mainnet.sh's
@@ -34,9 +35,34 @@ if len(rows) != 5:
 def cast(*a):
     return subprocess.run(["cast", *a], check=True, capture_output=True, text=True).stdout.strip().split()[0]
 
-want = sys.argv[1:] or list(rows)
+rh = open("script/robinhood.sh", encoding="utf-8").read()
+rh_rpc = re.search(r'^RPC="\$\{RPC_URL:-(\S+?)\}"', rh, re.M).group(1)
+rh_deployer = re.search(r"^DEPLOYER=(0x[0-9a-fA-F]{40})", rh, re.M).group(1)
+
+want = sys.argv[1:] or [*rows, "robinhood"]
 short = 0
 for name in want:
+    if name == "robinhood":
+        # Robinhood Chain: gas only (both pools open empty); its node checks each transaction alone against the balance, so the
+        # wrapper refuses below both stages' pinned gas at twice the live price, the figure read here
+        pin = "deployments/4663.rehearsal.json"
+        if not os.path.exists(pin):
+            print(f"skip robinhood: no {pin} (run bash script/robinhood.sh check, then check pools)"); continue
+        p = json.load(open(pin))
+        gas = int(p["kitGas"]) + int(p.get("poolGas") or 0)
+        rpc = os.environ.get("RPC_URL", rh_rpc) if len(want) == 1 else rh_rpc
+        if int(cast("chain-id", "--rpc-url", rpc)) != 4663:
+            sys.exit("STOP: the RPC for robinhood is not chain 4663")
+        price = int(cast("gas-price", "--rpc-url", rpc))
+        held = int(cast("balance", rh_deployer, "--rpc-url", rpc))
+        need = gas * price * 2
+        unit = Decimal(10) ** 18
+        line = f"{name:9} ETH: holds {Decimal(held)/unit} , needs {Decimal(need)/unit} (gas for {gas:,} at twice {Decimal(price)/Decimal(10**9)} gwei)"
+        if held >= need:
+            print(f"ok   {line}")
+        else:
+            short = 1; print(f"SHORT {line}: send {Decimal(need - held)/unit} ETH to {rh_deployer} on {name}")
+        continue
     if name not in rows:
         sys.exit(f"STOP: unknown chain {name}")
     r = rows[name]
