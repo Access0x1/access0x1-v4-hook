@@ -2327,13 +2327,6 @@
   "tool": "forge-lint",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockGate.sol",
-  "code": "(shares, back0, back1) = door.joinOne(key, payIn0, got, minShares, msg.sender, deadline);",
-  "reason": "under the gate's transient `once` lock; the gate writes no storage after these calls (it holds nothing between calls), so a re-entry finds nothing to change"
- },
- {
-  "tool": "forge-lint",
-  "rule": "reentrancy-no-eth",
-  "file": "src/helpers/StockGate.sol",
   "code": "got = abi.decode(manager.unlock(abi.encode(id, tokenIn, amountIn)), (uint256));",
   "reason": "under the gate's transient `once` lock; the gate writes no storage after these calls (it holds nothing between calls), so a re-entry finds nothing to change"
  },
