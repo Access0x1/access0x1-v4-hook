@@ -328,12 +328,13 @@ kit_on_fork() {
 # the pin: what this rehearsal produced, from the fork itself (never typed)
 write_pin() {
   python3 - "$PIN" "$(git rev-parse HEAD)" "$(cast block-number --rpc-url "$RPC")" "$DEPLOYER" "$NONCE_KIT" "$fork_kit_end" \
-    "$EXPECT_SAFE" "$EXPECT_HOOK" "$EXPECT_DOOR" "$EXPECT_GATE" "$EXPECT_STATS" "$EXPECT_POT" "$EXPECT_TIPJAR" "$1" <<'PY2'
+    "$EXPECT_SAFE" "$EXPECT_HOOK" "$EXPECT_DOOR" "$EXPECT_GATE" "$EXPECT_STATS" "$EXPECT_POT" "$EXPECT_TIPJAR" "$1" \
+    .forge/rh-code.json <<'PY2'
 import json, sys
-path, commit, block, deployer, n0, n1, safe, hook, door, gate, stats, pot, jar, gas = sys.argv[1:]
+path, commit, block, deployer, n0, n1, safe, hook, door, gate, stats, pot, jar, gas, code = sys.argv[1:]
 json.dump({"chainId": 4663, "chain": "robinhood", "rehearsedAtCommit": commit, "rehearsedAtBlock": int(block), "deployer": deployer,
            "nonceKit": int(n0), "nonceKitEnd": int(n1), "safe": safe, "hook": hook, "door": door, "gate": gate, "stats": stats,
-           "pot": pot, "tipJar": jar, "kitGas": int(gas)}, open(path, "w"), indent=2)
+           "pot": pot, "tipJar": jar, "kitGas": int(gas), "code": json.load(open(code))}, open(path, "w"), indent=2)
 open(path, "a").write("\n")
 print("wrote", path)
 PY2
@@ -547,6 +548,8 @@ case "${1:-}" in
         kit_gas="$(used_gas kit | tail -1 | grep -oE '[0-9][0-9,]*' | tail -1 | tr -d ,)"
         echo "ok   stage 1 used $kit_gas gas on the fork"
         read_back "$local_rpc"
+        python3 script/utils/code_match.py "$LOCAL_DIR/kit-latest.json" "$local_rpc" "Mandate=$fork_hook" > .forge/rh-code.json \
+          || stop "the fork's code is not this commit's build"
         write_pin "$kit_gas"
         ceiling check
         python3 script/utils/explorer_verify.py json "$LOCAL_DIR/kit-latest.json" 4663 > .forge/rh-explorer.out 2>&1 \
