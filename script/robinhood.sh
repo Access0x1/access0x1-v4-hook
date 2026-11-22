@@ -522,7 +522,7 @@ case "${1:-}" in
           || { cat .forge/rh-explorer.out; stop "the Blockscout files for stage 1 could not be built from the fork's record"; }
         echo "ok   Blockscout's files for every stage-1 contract build from the fork's record (constructor arguments = the bytes sent)"
         rm -rf .forge/rh-explorer.out .forge/verify-json/4663
-        echo "check done: stage 1 passes on a fork; the live stage sends 18 transactions from nonce 0"
+        echo "check done: stage 1 passes on a fork; the live stage sends $((fork_kit_end - NONCE_KIT)) transactions from nonce $NONCE_KIT. Commit $PIN"
         ;;
       pools)
         envs="$(split_env check)" || exit 1; eval "$envs"
