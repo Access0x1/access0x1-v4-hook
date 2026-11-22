@@ -122,7 +122,7 @@ contract RobinhoodChain is SafeOwner {
     }
 
     function wethRoute() public pure returns (PoolKey memory) {
-        return PoolKey(Currency.wrap(USDG), Currency.wrap(WETH), 3000, SPACING, IHooks(address(0)));
+        return PoolKey(Currency.wrap(WETH), Currency.wrap(USDG), 3000, SPACING, IHooks(address(0))); // WETH 0x0Bd7 sorts first
     }
 
     function nvdaRoute() public pure returns (PoolKey memory) {
