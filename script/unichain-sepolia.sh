@@ -21,9 +21,10 @@
 #                                               stranger's swaps pay nothing back, COLLECT fills the pot, a listed human is paid what
 #                                               rebateOf says, the Safe's RETIRE gives it nothing, the exit stays open; the node's gas
 #   bash script/unichain-sepolia.sh live pot    first runs check pot itself when its record is missing or stale (the pot stage's files
-#                                               changed, or the nonce moved); then SENDS 11 transactions at the rehearsed nonce: the estate Safe, TestBadges (TEST:
-#                                               a hand-kept list, not World ID), HumanCheck, HumanRebate, the pool that replaces the
-#                                               record's (the pot at 1,000 of 10,000 on both lists), the Safe's setHuman and setTerms;
+#                                               changed, or the nonce moved); then SENDS 7 transactions at the rehearsed nonce: the estate Safe, HumanRebate (the
+#                                               pot, with NO human check named: it pays only World ID verified people, so it fills and
+#                                               pays nobody until the Safe names a World ID check), the pool that replaces the record's
+#                                               (the pot at 1,000 of 10,000 on both lists), the Safe's setTerms;
 #                                               verifies every new contract on Uniscan in the same run; then writes the record and the
 #                                               pages' record from what the chain answers
 #   bash script/unichain-sepolia.sh verify pot  sends nothing: verifies on Uniscan every contract the pot stage created and proves each
@@ -261,7 +262,7 @@ for t in json.load(open(path))["transactions"]:
     value = ["--value", str(int(tx.get("value") or "0x0", 16))]
     p = subprocess.run(["cast", "estimate", "--from", sender, "--rpc-url", rpc, *value, *where], capture_output=True, text=True)
     if p.returncode != 0 and tx.get("to") is None and fork and "execution reverted" in p.stderr:
-        # a creation whose constructor needs a contract an earlier creation of this run makes (HumanCheck needs TestBadges): the live
+        # a creation whose constructor needs a contract an earlier creation of this run makes (on a fork, the stand-in HumanCheck needs its TestBadges): the live
         # node cannot run it yet, so the fork's measured gas stands in, held to the same fifth of headroom
         r = subprocess.run(["cast", "receipt", t["hash"], "gasUsed", "--rpc-url", fork], capture_output=True, text=True)
         used = int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.strip() else None
@@ -483,8 +484,8 @@ state = json.load(open(state_path))
 hook = call(pot, "hook()(address)")
 if hook.lower() != state["hook"].lower(): sys.exit(f"STOP: the pot answers to {hook}, the record's hook is {state['hook']}")
 check = call(pot, "human()(address)")
-badges = call(check, "badges()(address)")
-what = call(badges, "WHAT()(string)").strip('"')
+if int(check, 16) != 0: sys.exit(f"STOP: the pot names the human check {check}; it must wait for a World ID check")
+check, badges, what = None, None, ""
 rate, cap0, cap1 = (int(x.split()[0]) for x in call(pot, "termsOf(bytes32)(uint16,uint112,uint112)", pid).splitlines())
 opened = [t for t in rec["transactions"] if (t.get("function") or "").startswith("openWith(")]
 if len(opened) != 1: sys.exit("STOP: the send holds no single openWith")
@@ -608,7 +609,7 @@ case "${1:-}" in
         envs="$(split_env live)" || exit 1; eval "$envs"
         envs="$(pot_env)"; eval "$envs"
         etherscan_key; etherscan_check
-        confirm "the pot stage ($(rehearsed transactions) transactions: the Safe, TestBadges, HumanCheck, HumanRebate, the new ETH/USDC pool with the pot on its lists, the Safe's setHuman and setTerms)"
+        confirm "the pot stage ($(rehearsed transactions) transactions: the Safe, HumanRebate with no human check (it pays nobody until a World ID check is named), the new ETH/USDC pool with the pot on its lists, the Safe's setTerms)"
         forge script "$POT_SCRIPT" --sig 'pot()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --chain 1301 -vv
         write_pot
         verify_stage pot

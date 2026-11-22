@@ -30,15 +30,16 @@ interface ISafeFactoryCode {
 /// A pool's lists are fixed when it opens, so the pot needs a pool of its own: it REPLACES the ETH/USDC pool of the record (the deployer
 /// leaves that one first, every share it holds, and seeds the new one), on the same hook, the same coins and the same settings, with
 /// tick spacing POT_SPACING (spacing 10 and 20 are the earlier pools' keys).
-/// The human check is HumanCheck, the production contract, counting badges of TestBadges: neither World's Address Book (World Chain
-/// only) nor the Access0x1 badge (CredentialSbt, deployed nowhere yet) exists on this chain, so the list is a TEST list the deployer
-/// keeps by hand, and the pages say so.
-///   pot()       SENDS 11 transactions: the Safe (or the one already there), TestBadges, the deployer on it, HumanCheck, the pot,
-///               through the Safe setHuman, the deployer's exit from the record's pool, the new pool with the pot on both lists, the
-///               seed's USDC approval, the seed, through the Safe setTerms (a tenth of the lowest fee, 5 dollars a day per coin)
-///   rehearse()  ON A FORK ONLY: a stranger with no badge swaps both ways through the pot and is paid nothing; COLLECT fills the pot;
-///               the deployer (on the test list) swaps and is paid exactly what rebateOf said; the Safe RETIREs the pot and receives
-///               nothing; the deployer exits the new pool
+/// The pot pays only a World ID verified human (owner, 11-22), so the live stage names NO human check: neither World's Address Book
+/// (World Chain only) nor the Access0x1 badge minted per World ID (CredentialSbt, deployed nowhere yet) exists on this chain, and
+/// the pot names its check once. Until the Safe names a World ID check, the pot fills and pays nobody, as on the main networks.
+///   pot()       SENDS 7 transactions (6 when the Safe is already there): the Safe, the pot, the deployer's exit from the record's
+///               pool, the new pool with the pot on both lists, the seed's USDC approval, the seed, through the Safe setTerms (a tenth
+///               of the lowest fee, 5 dollars a day per coin)
+///   rehearse()  ON A FORK ONLY: a stranger swaps both ways through the pot and is paid nothing; COLLECT fills the pot; with no check
+///               named the deployer is paid nothing either; then, on the fork only, a stand-in check (TestBadges listing the deployer)
+///               is named in place of World ID: a stranger is still paid nothing from a full pot, the listed deployer is paid exactly
+///               what rebateOf said; the Safe RETIREs the pot and receives nothing; the deployer exits the new pool
 /// Run only through script/unichain-sepolia.sh (check pot, live pot). Nothing in this file holds a key or an address of the split.
 contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
     using PoolIdLibrary for PoolKey;
@@ -101,11 +102,7 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
 
         vm.startBroadcast();
         if (p.safe.code.length == 0) require(_safe() == p.safe, "the Safe landed elsewhere");
-        TestBadges badges = new TestBadges(msg.sender);
-        badges.list(msg.sender, true);
-        HumanCheck check = new HumanCheck(address(0), address(badges), badges.HUMAN());
         rebate = new HumanRebate(p.hook, p.safe);
-        _viaSafe(p.safe, address(rebate), abi.encodeCall(HumanRebate.setHuman, (IHuman(address(check)))));
         if (p.shares != 0) p.hook.exit(p.old, p.shares, p.min0, p.min1, msg.sender, block.timestamp + 1 hours);
         id = _openAndSeed(p.hook, rebate);
         _viaSafe(
@@ -115,7 +112,7 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
         );
         vm.stopBroadcast();
 
-        _readBack(p, id, rebate, badges, check);
+        _readBack(p, id, rebate);
         safe = p.safe;
         console2.log("SAFE", safe);
         console2.log("POT", address(rebate));
@@ -149,17 +146,13 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
         hook.join{value: LIVE_MAX0}(k, LIVE_SHARES, LIVE_MAX0, LIVE_MAX1, msg.sender, block.timestamp + 1 hours);
     }
 
-    function _readBack(Plan memory p, PoolId id, HumanRebate rebate, TestBadges badges, HumanCheck check)
-        internal
-        view
-    {
+    function _readBack(Plan memory p, PoolId id, HumanRebate rebate) internal view {
         Mandate hook = p.hook;
         address safe = p.safe;
         _checkSafe(safe, ISafeNonce(safe).nonce()); // the deployer is the one owner, threshold 1
         require(address(rebate.hook()) == address(hook) && rebate.safe() == safe, "the pot's hook or Safe");
-        require(address(rebate.human()) == address(check), "the pot's human check");
-        require(check.badges() == address(badges) && check.addressBook() == address(0), "the human check's sources");
-        require(check.isHuman(msg.sender) && !check.isHuman(address(0xdead)), "the test list's answers");
+        require(address(rebate.human()) == address(0), "the pot names a human check: it must wait for World ID");
+        require(!rebate.isHuman(msg.sender), "the pot counts someone as verified with no check named");
         (uint16 rate, uint112 c0, uint112 c1) = rebate.termsOf(id);
         require(rate == 1000 && c0 == p.cap0 && c1 == p.cap1, "the pot's terms");
         require(rebate.lowestFee(potKey(address(hook))) == 500, "the pool's lowest fee is not the base 0.05%");
@@ -187,14 +180,16 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
         HumanRebate rebate = HumanRebate(payable(vm.envAddress("POT")));
         address stranger = vm.envAddress("STRANGER");
         PoolKey memory k = potKey(address(hook));
-        require(!rebate.isHuman(stranger), "the stranger is on the test list");
+        require(!rebate.isHuman(stranger) && !rebate.isHuman(msg.sender), "someone counts as verified with no check named");
         _strangerSwaps(rebate, k, stranger);
         _collect(hook, rebate, k, stranger);
+        _nobodyBeforeWorldId(rebate, k);
+        _standInCheck(rebate);
         _strangerWithFullPot(rebate, k, stranger);
         _humanSwap(rebate, k);
         _retire(rebate, k);
         _exitAll(hook, k);
-        console2.log("REHEARSED: stranger paid nothing, listed human paid what rebateOf said, Safe received nothing, exit open");
+        console2.log("REHEARSED: nobody paid before a World ID check, stranger paid nothing, listed human paid what rebateOf said, Safe received nothing, exit open");
     }
 
     /// @dev 1. a wallet with no badge swaps both ways through the pot: every swap goes through and pays nothing back
@@ -225,6 +220,29 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
         console2.log("POT_HELD1_UNITS", held1);
     }
 
+    /// @dev 2a. with coins in the pot and no check named, the deployer swaps too and is paid nothing: no one is paid before World ID
+    function _nobodyBeforeWorldId(HumanRebate rebate, PoolKey memory k) internal {
+        require(rebate.rebateOf(k, true, HUMAN_IN, msg.sender) == 0, "rebateOf promises a payment with no check named");
+        (uint128 h0, uint128 h1) = rebate.potOf(k.toId());
+        vm.startBroadcast(msg.sender);
+        (uint256 out, uint256 back) = rebate.swap{value: HUMAN_IN}(k, true, HUMAN_IN, 1, block.timestamp + 1 hours);
+        vm.stopBroadcast();
+        (uint128 a0, uint128 a1) = rebate.potOf(k.toId());
+        require(out != 0 && back == 0 && a0 == h0 && a1 == h1, "the pot paid before a World ID check was named");
+    }
+
+    /// @dev FORK ONLY: a stand-in for the World ID check (TestBadges listing the deployer), named through the Safe, so the payout
+    ///      itself is proven. The live stage never sends this.
+    function _standInCheck(HumanRebate rebate) internal {
+        vm.startBroadcast(msg.sender);
+        TestBadges badges = new TestBadges(msg.sender);
+        badges.list(msg.sender, true);
+        HumanCheck check = new HumanCheck(address(0), address(badges), badges.HUMAN());
+        _viaSafe(rebate.safe(), address(rebate), abi.encodeCall(HumanRebate.setHuman, (IHuman(address(check)))));
+        vm.stopBroadcast();
+        require(rebate.isHuman(msg.sender), "the stand-in check does not count the deployer");
+    }
+
     /// @dev 2b. with coins in the pot, enough that a listed human would be paid on this very swap, a stranger still gets nothing back,
     ///      the swap goes through, and the pot is untouched
     function _strangerWithFullPot(HumanRebate rebate, PoolKey memory k, address stranger) internal {
@@ -237,7 +255,7 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
         require(out != 0 && back == 0 && a0 == h0 && a1 == h1, "a stranger was paid from a full pot");
     }
 
-    /// @dev 3. the deployer, on the test list, swaps and is paid back exactly what rebateOf said, in the coin spent
+    /// @dev 3. the deployer, on the fork's stand-in list, swaps and is paid back exactly what rebateOf said, in the coin spent
     function _humanSwap(HumanRebate rebate, PoolKey memory k) internal {
         uint256 said = rebate.rebateOf(k, true, HUMAN_IN, msg.sender);
         require(said != 0, "rebateOf promises a listed human nothing");
