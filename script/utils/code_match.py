@@ -6,9 +6,10 @@ happen if someone runs our thing").
 
 Every contract of the record (its CREATE and CREATE2 transactions and its linked libraries, as script/utils/explorer_verify.py lists
 them), plus any Name=address given (the hook, which is created through the CREATE2 deployer by a plain call), is read back from the
-fork with eth_getCode and compared with .forge/out/<file>/<Name>.json's deployedBytecode, byte for byte, outside the two places a
-build cannot know: its immutables (set by the constructor, per chain) and its linked library addresses (per deployer nonce). Both are
-masked by the artifact's own immutableReferences and linkReferences, never by a guess.
+fork with eth_getCode and compared with .forge/out/<file>/<Name>.json's deployedBytecode, byte for byte, outside the places a build
+cannot know: its immutables (set by the constructor, per chain), its linked library addresses (per deployer nonce), and, in a library,
+the PUSH20 of its own address that solc puts first. The first two are masked by the artifact's own immutableReferences and
+linkReferences, the third only where the fork holds exactly that library's own address, never by a guess.
 
 Prints one JSON object on standard output: {Name: {"address", "runtimeHash", "buildHash"}}.
   runtimeHash  keccak256 of the code on the fork: what `cast codehash <address>` answers on the live chain once the kit is sent
@@ -76,6 +77,10 @@ def main():
         live = code_at(rpc, addr)
         if not live:
             stop(f"{name} at {addr}: no code on the fork")
+        # a library's runtime code opens with PUSH20 <its own address> (solc's guard against a direct call): the build has 20 zero
+        # bytes there; accepted only when the fork holds exactly the library's own address in them
+        if built.startswith("73" + "0" * 40) and live[2:42] == addr.lower()[2:]:
+            ranges.append((1, 20))
         if len(live) != len(built):
             stop(f"{name} at {addr}: the fork holds {len(live) // 2:,} bytes, this commit builds {len(built) // 2:,}")
         build_masked = masked(built, ranges)
