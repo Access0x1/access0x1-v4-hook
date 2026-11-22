@@ -2,24 +2,12 @@
 // sale, and a page shows a part only after the chain agrees with every name. Each check is broken here once, alone, on a made-up chain
 // (an in-memory reader: which address holds code, what each view answers), and must fail with its own row and no other.
 
-import { ContractFunctionRevertedError, getAddress, type Address } from "viem";
+import { ContractFunctionRevertedError, type Address } from "viem";
 import { describe, expect, it } from "vitest";
-import { mandate, parseRecord, PART_R, type MandateRecord } from "../deployment";
+import { mandate, PART_R, type MandateRecord } from "../deployment";
 import { partROf, type PartRReader } from "../lens";
 import { checkPartR, ZERO_ADDRESS } from "../record";
-import { MADE_UP_HOOK } from "./helpers";
-
-const a = (n: number): Address => getAddress("0x" + n.toString(16).padStart(40, "0"));
-const HOOK = getAddress(MADE_UP_HOOK);
-const PM = a(0x04);
-const SAFE = a(0x5afe);
-const HUMAN = a(0x4c);
-const BADGES = a(0xb4);
-const POT = a(0x907);
-const JAR = a(0x1a2);
-const FLOOR = a(0xf100);
-const VRF = a(0x5f2);
-const OTHER = a(0xbad);
+import { BADGES, FLOOR, HOOK, HUMAN, JAR, OTHER, partRRecord, PM, POT, SAFE, VRF } from "./partr-fixture";
 
 type Views = Record<string, Address> | "revert";
 type World = Map<string, { code: boolean; views: Views }>;
@@ -55,26 +43,7 @@ function reader(world: World, network?: { code?: Error; views?: Error }) {
   return { reader: r as unknown as PartRReader, calls: () => calls };
 }
 
-const record = (extra: Record<string, unknown>): MandateRecord =>
-  parseRecord({
-    mandate: {
-      chainId: 1301,
-      chainName: "Unichain Sepolia",
-      deployed: true,
-      poolManager: PM,
-      hook: HOOK,
-      lens: null,
-      priceSource: null,
-      mask: "0x28C8",
-      pools: [],
-      humanCheck: HUMAN,
-      badges: BADGES,
-      pot: POT,
-      tipJar: { address: JAR, draw: true },
-      floorToDollars: FLOOR,
-      ...extra,
-    },
-  });
+const record = partRRecord;
 
 const failing = async (rec: MandateRecord, world: World): Promise<string[]> => {
   const read = await partROf(rec, 9n, reader(world).reader);

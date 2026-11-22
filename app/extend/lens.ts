@@ -310,3 +310,57 @@ export async function partROf(rec: MandateRecord, block: bigint, c: PartRReader 
     block,
   );
 }
+
+// ---- part R on the pages (plan 13 M3): the pot ----
+
+/** The pot's own answer for one account: a verified human by the check the Safe named. False while no check is named. */
+export async function potHumanOf(pot: Address, account: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<boolean>> {
+  const yes = (await c.readContract({ address: pot, abi: PARTR_ABI.HumanRebate, functionName: "isHuman", args: [account], blockNumber: block })) as boolean;
+  return at(yes, "yes or no", "HumanRebate.isHuman(address)", block);
+}
+
+export type PotTerms = { rateBps: number; cap0: bigint; cap1: bigint; held0: bigint; held1: bigint; used0: bigint; used1: bigint; lowestFee: number };
+
+/** One pool's rebate terms (the Safe's rate and daily caps), what the pot holds for it, what this account was paid back today (0 with no
+ *  account), and the pool's lowest fee, all at one block. */
+export async function potTermsOf(pot: Address, key: PoolKey, poolId: Hex, account: Address | null, block: bigint, c: Reader = lensClient()): Promise<Reading<PotTerms>> {
+  const read = (functionName: string, args: readonly unknown[]) => c.readContract({ address: pot, abi: PARTR_ABI.HumanRebate, functionName, args, blockNumber: block });
+  const [terms, held, used, lowestFee] = await Promise.all([
+    read("termsOf", [poolId]) as Promise<[number, bigint, bigint]>,
+    read("potOf", [poolId]) as Promise<[bigint, bigint]>,
+    account ? (read("usedToday", [account, poolId]) as Promise<[bigint, bigint]>) : Promise.resolve([0n, 0n] as [bigint, bigint]),
+    read("lowestFee", [key]) as Promise<number>,
+  ]);
+  return at(
+    { rateBps: Number(terms[0]), cap0: terms[1], cap1: terms[2], held0: held[0], held1: held[1], used0: used[0], used1: used[1], lowestFee: Number(lowestFee) },
+    "basis points, pips, token units (smallest)",
+    "HumanRebate.termsOf(bytes32), potOf(bytes32), usedToday(address,bytes32), lowestFee(key)",
+    block,
+  );
+}
+
+/** The pot's swap run as a read from the person's account, with no minimum: what the pool pays them and what the pot pays back, at one
+ *  block. ETH in is the call's value, exactly, as the pot demands. A token in needs the approval first, or this read reverts. */
+export async function previewPotSwap(
+  pot: Address,
+  key: PoolKey,
+  zeroForOne: boolean,
+  amountIn: bigint,
+  account: Address,
+  deadline: bigint,
+  block: bigint,
+  c: Reader = lensClient(),
+): Promise<Reading<{ out: bigint; rebate: bigint }>> {
+  const value = isNative(zeroForOne ? key.currency0 : key.currency1) ? amountIn : 0n;
+  const r = await c.simulateContract({
+    address: pot,
+    abi: PARTR_ABI.HumanRebate,
+    functionName: "swap",
+    args: [key, zeroForOne, amountIn, 0n, deadline],
+    account,
+    value,
+    blockNumber: block,
+  } as never);
+  const [out, rebate] = (r as { result: [bigint, bigint] }).result;
+  return at({ out, rebate }, "token units (smallest)", "HumanRebate.swap(...) as eth_call from your account", block);
+}

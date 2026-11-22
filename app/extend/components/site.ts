@@ -43,6 +43,7 @@ export const NAV = [
   { href: at("/money/"), label: "Put money in" },
   { href: at("/curators/"), label: "Curators" },
   { href: at("/sign/"), label: "Curator tools" },
+  { href: at("/human/"), label: "Verified humans" },
   { href: at("/share/"), label: "Send it" },
 ] as const;
 

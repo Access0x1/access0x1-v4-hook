@@ -821,5 +821,115 @@
       "extend/tests/partr-calls.test.ts"
     ],
     "note": "the floor sale's dollars sent to nobody"
+  },
+  {
+    "id": "S25",
+    "file": "extend/screens/human.tsx",
+    "from": "export const SLIPPAGE_PER_MILLE = 5n;",
+    "to": "export const SLIPPAGE_PER_MILLE = 0n;",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "the pot's swap sent with no room at all: its minimum the full read"
+  },
+  {
+    "id": "S26",
+    "file": "extend/screens/human.tsx",
+    "from": "(out * (1000n - SLIPPAGE_PER_MILLE)) / 1000n",
+    "to": "(out * (1000n + SLIPPAGE_PER_MILLE)) / 1000n",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "a minimum above what the swap pays"
+  },
+  {
+    "id": "S27",
+    "file": "extend/screens/human.tsx",
+    "from": "(cap > used ? cap - used : 0n)",
+    "to": "(cap - used)",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "what is left today shown below nothing"
+  },
+  {
+    "id": "S28",
+    "file": "extend/screens/human.tsx",
+    "from": "if (c.live && rec.pot === null) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "a record with no pot said to have a live pot"
+  },
+  {
+    "id": "S29",
+    "file": "extend/screens/human.tsx",
+    "from": "const on = deployed && sentence.live && rec.pot !== null;",
+    "to": "const on = deployed && rec.pot !== null;",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "the pot's panels shown before the record check passed"
+  },
+  {
+    "id": "S30",
+    "file": "extend/screens/human.tsx",
+    "from": "if (s.needsApproval) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "Swap offered before the token is approved to the pot"
+  },
+  {
+    "id": "S31",
+    "file": "extend/screens/human.tsx",
+    "from": "amountIn, code, \"pot\")",
+    "to": "amountIn + 1n, code, \"pot\")",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "an approval for more than the swap takes"
+  },
+  {
+    "id": "S32",
+    "file": "extend/screens/human.tsx",
+    "from": "minOut: minOutOf(p.out), deadline: p.deadline",
+    "to": "minOut: 0n, deadline: p.deadline",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "the pot's swap sent with no minimum"
+  },
+  {
+    "id": "S33",
+    "file": "extend/screens/human.tsx",
+    "from": "BigInt(t.lowestFee) * BigInt(t.rateBps), 8)",
+    "to": "BigInt(t.lowestFee) * BigInt(t.rateBps), 6)",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "the part that comes back shown a hundred times too large"
+  },
+  {
+    "id": "S34",
+    "file": "extend/use-partr.ts",
+    "from": "checking: false, problem: problemOf(e) }",
+    "to": "checking: false, problem: null }",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "a network failure shown as a mismatch"
+  },
+  {
+    "id": "S35",
+    "file": "extend/use-partr.ts",
+    "from": "checking: readable(rec) && namesPartR(rec),",
+    "to": "checking: false,",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "a record not yet read shown as a mismatch instead of checking"
   }
 ]

@@ -24,60 +24,17 @@ import {
   type Built,
   type Context,
 } from "../calls";
-import { fullKey, mandate, parseRecord, type MandateRecord, type PoolKey } from "../deployment";
-import { checkPartR, ZERO_ADDRESS, type PartRRead } from "../record";
-import { DEPLOYED, MADE_UP_HOOK } from "./helpers";
+import { fullKey, mandate, type MandateRecord, type PoolKey } from "../deployment";
+import { checkPartR, ZERO_ADDRESS } from "../record";
+import { DEPLOYED } from "./helpers";
+import { a, FLOOR, HOOK, JAR, liveFor, partRRecord, PM, POT, SAFE, VRF } from "./partr-fixture";
 
-const a = (n: number): Address => getAddress("0x" + n.toString(16).padStart(40, "0"));
-const HOOK = getAddress(MADE_UP_HOOK);
-const PM = a(0x04);
-const SAFE = a(0x5afe);
-const HUMAN = a(0x4c);
-const BADGES = a(0xb4);
-const POT = a(0x907);
-const JAR = a(0x1a2);
-const FLOOR = a(0xf100);
-const VRF = a(0x5f2);
 const ME = a(0xe1);
 const USDC = a(0x0b);
 const FLETH = a(0xf1e7);
 const FLOOR_TOKEN = a(0xf10);
 const ETH = ZERO_ADDRESS;
-
-const record = (extra: Record<string, unknown> = {}): MandateRecord =>
-  parseRecord({
-    mandate: {
-      chainId: 1301,
-      chainName: "Unichain Sepolia",
-      deployed: true,
-      poolManager: PM,
-      hook: HOOK,
-      lens: null,
-      priceSource: null,
-      mask: "0x28C8",
-      pools: [],
-      humanCheck: HUMAN,
-      badges: BADGES,
-      pot: POT,
-      tipJar: { address: JAR, draw: true },
-      floorToDollars: FLOOR,
-      ...extra,
-    },
-  });
-
-/** The record check on a chain that agrees with every name: the only way a part R call is let through. */
-const liveFor = (rec: MandateRecord) => {
-  const read: PartRRead = {
-    code: { humanCheck: true, badges: true, pot: true, tipJar: true, floorToDollars: true },
-    pot: { hook: HOOK, poolManager: PM, safe: SAFE, human: HUMAN },
-    tipJar: { hook: HOOK, poolManager: PM, safe: SAFE, human: ZERO_ADDRESS, coordinator: rec.tipJar?.draw ? VRF : ZERO_ADDRESS },
-    floorToDollars: { hook: HOOK, poolManager: PM },
-    humanCheck: { badges: BADGES },
-  };
-  const c = checkPartR(rec, read);
-  expect(c.live, c.says).toBe(true);
-  return c;
-};
+const record = partRRecord;
 
 const REC = record();
 const LIVE = liveFor(REC);
