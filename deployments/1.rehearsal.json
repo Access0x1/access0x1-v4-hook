@@ -1,8 +1,8 @@
 {
   "chainId": 1,
   "chain": "ethereum",
-  "rehearsedAtCommit": "f3cc7aabfb25ec10fa888c604165dd88ecff3def",
-  "rehearsedAtBlock": 26471852,
+  "rehearsedAtCommit": "8d5ead9ab65d12f3a6b83e06da95b8ab9b072bb7",
+  "rehearsedAtBlock": 26473812,
   "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
   "nonceKit": 57,
   "nonceKitEnd": 72,
@@ -14,5 +14,67 @@
   "tipJar": "0xb2467E28CA57987Cc4d58FD46902661D98bb951d",
   "floor": "0x121D238f764f17211A4D1c8D147446150A89Af3b",
   "kitGas": 35702614,
-  "poolGas": 691424
+  "code": {
+    "Curation": {
+      "address": "0x2d1d0c39cbb0cccb08e66e869a84be1338424f27",
+      "runtimeHash": "0x9917f990640a578a29a10bc6f25f8f963180642466258bd237fd44a600bd1248",
+      "buildHash": "0x09d79a3a1231034028c871990156578fbc7b2a4da5abf2e237847f2dbba236cf"
+    },
+    "Waits": {
+      "address": "0xc87eb1951a2902f7c4ffa8c6da9ff89998116477",
+      "runtimeHash": "0x933603ed6803491522f7142cfec306e7506ff2e14c7ad996b2159504ff6db423",
+      "buildHash": "0xce1646ab609380183c8d1714327ac5eec277223ed796b4aed0b90700ca8ff9b5"
+    },
+    "Opening": {
+      "address": "0xe0a7ca57c90d541d35e6acc0da68e1e9602a35c8",
+      "runtimeHash": "0x28fcfebe4e819b18c03c6737f09ca097cc28c30957201329eae75e70fac3b07f",
+      "buildHash": "0x37e5e2171228cc8885bdb5e160d376081dc33c1739267deb63e7f9c9a05c98a8"
+    },
+    "Orders": {
+      "address": "0x841e240463238662534da0c280873ff3610f9a33",
+      "runtimeHash": "0x19c5d1d5757435f425b0de068ee6e952861949177686c347dfc2c7513659b8f4",
+      "buildHash": "0x0a18f81ebd86bd694ec31a36f8ca0578c07b728bc6bb571c112562e731c9567b"
+    },
+    "Swapping": {
+      "address": "0xe780f756834f4c167245885f0dbf9134f99c8e9d",
+      "runtimeHash": "0x83e094dc84abb27acf78c09557b9948403255697f6d8d43c06b2dd8850683be6",
+      "buildHash": "0xe3b1c5b1cb23daaecd5d6d3e404adf1788db6bf131db61f6e17cbcde4f173ccf"
+    },
+    "Money": {
+      "address": "0x2d60dbfb22835f61099a98bef673221d546d5ce1",
+      "runtimeHash": "0xc98a29e7b4241a958987ea2efb8906b9d1345306cd7514642766bc6a989ac64f",
+      "buildHash": "0x811ccba27050202c20e1cf53924e2281867f8d0cd86b08f64a3d3fa2153d5e86"
+    },
+    "ChainlinkSource": {
+      "address": "0xfd714779a732770ca0eb14f95769b63542e3ac9f",
+      "runtimeHash": "0x9d6e5c04c9f844cb4d94155f242476d8b2515416682c5b838cdff30a84423043",
+      "buildHash": "0x5b215145083ec740cc7170b155f6dd7cfb2f5096d03396e73392d5393057aa65"
+    },
+    "Mandate": {
+      "address": "0x77a34cd9fb3347b4af9894e83bb395c36f2428c8",
+      "runtimeHash": "0x0b47df96015baa1104381a00e89cb2f3c5a107ff80289cfc99950d5f60dd3dd8",
+      "buildHash": "0xeb4bb4e4ac13d18e92e3cd136943bdd46cd1a4c986cde1e948924c4875c489d2"
+    },
+    "MandateStats": {
+      "address": "0x6f7c77bc50fe6e062390ddb50052d88b1fe9f2cf",
+      "runtimeHash": "0xba751c76437d5faf9720f787cdbee0c8efd8ad488f6a872c5a4a6dff9de4f6fd",
+      "buildHash": "0x35e2989a0b45621d37812cc7687147bf9965f15bdfd90d0d073247757f0c6a5e"
+    },
+    "HumanRebate": {
+      "address": "0x5fec750b5cbad073548b2d10ef40af0fc241c523",
+      "runtimeHash": "0xb2c486881ea820784858f309fdde40f9935cff5c55823afb3bc31bd7de367fb7",
+      "buildHash": "0x7ed8241343909025a1fd820db47a07b799e28fd2576314769044c38cec392596"
+    },
+    "TipJar": {
+      "address": "0xb2467e28ca57987cc4d58fd46902661d98bb951d",
+      "runtimeHash": "0xf65b5997665bb7d74c413fd0bbb79325a63e9aac5369d790e6990e0ef4b86a50",
+      "buildHash": "0x6fc9a609542b7d271424e08cffb7da05a6636ba2d1337db11b0069d98697c67e"
+    },
+    "FloorToDollars": {
+      "address": "0x121d238f764f17211a4d1c8d147446150a89af3b",
+      "runtimeHash": "0x724bc9ae73ec3308e04a6909e5a73110349e71b25f54517d3c9eb32870ed1577",
+      "buildHash": "0x314f61b7b431b8c0b68210a357460713b26fb31100675fd30318cabc5f180eb7"
+    }
+  },
+  "poolGas": 689891
 }

@@ -312,12 +312,13 @@ PY2
 # the rehearsal's addresses, nonces and gas, for the live stage to hold itself to
 write_pin() {
   python3 - "$PIN" "$ID" "$CHAIN" "$(git rev-parse HEAD)" "$(cast block-number --rpc-url "$RPC")" "$DEPLOYER" \
-    "$fork_start" "$fork_end" "$fork_safe" "$fork_source" "$fork_hook" "$fork_stats" "$fork_pot" "$fork_tipjar" "$fork_floor" "$1" <<'PY2'
+    "$fork_start" "$fork_end" "$fork_safe" "$fork_source" "$fork_hook" "$fork_stats" "$fork_pot" "$fork_tipjar" "$fork_floor" "$1" \
+    .forge/mn-code.json <<'PY2'
 import json, sys
-path, cid, name, commit, block, deployer, n0, n1, safe, source, hook, stats, pot, tipjar, floor, gas = sys.argv[1:]
+path, cid, name, commit, block, deployer, n0, n1, safe, source, hook, stats, pot, tipjar, floor, gas, code = sys.argv[1:]
 json.dump({"chainId": int(cid), "chain": name, "rehearsedAtCommit": commit, "rehearsedAtBlock": int(block), "deployer": deployer,
            "nonceKit": int(n0), "nonceKitEnd": int(n1), "safe": safe, "source": source, "hook": hook, "stats": stats, "pot": pot,
-           "tipJar": tipjar, "floor": floor, "kitGas": int(gas)}, open(path, "w"), indent=2)
+           "tipJar": tipjar, "floor": floor, "kitGas": int(gas), "code": json.load(open(code))}, open(path, "w"), indent=2)
 open(path, "a").write("\n")
 print("wrote", path)
 PY2
@@ -533,6 +534,8 @@ case "${1:-}" in
           || { cat .forge/mn-explorer.out; stop "the $EXPLORER files for stage 1 could not be built from the fork's record"; }
         echo "ok   $EXPLORER's files for every stage-1 contract build from the fork's record (constructor arguments = the bytes sent)"
         rm -rf .forge/mn-explorer.out ".forge/verify-json/$ID"
+        python3 script/utils/code_match.py "$LOCAL_DIR/kit-latest.json" "$local_rpc" "Mandate=$fork_hook" > .forge/mn-code.json \
+          || stop "the fork's code is not this commit's build"
         write_pin "$gas"
         echo "check done: stage 1 passes on a fork of $CHAIN from nonce $n. Commit $PIN; the live kit sends $kit_txs transactions from nonce $n"
         ;;

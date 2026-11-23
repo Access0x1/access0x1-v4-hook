@@ -604,8 +604,8 @@
   {
     "id": "S3",
     "file": "extend/calls.ts",
-    "from": "if (value !== (ethIn ? amountIn : 0n)) throw",
-    "to": "if (false) throw",
+    "from": "if (value !== (ethIn ? amountIn : 0n)) throw new NotOurCall(\"The pot's swap",
+    "to": "if (false) throw new NotOurCall(\"The pot's swap",
     "tests": [
       "extend/tests/partr-calls.test.ts"
     ],
@@ -1195,8 +1195,8 @@
   {
     "id": "S62",
     "file": "extend/deployment.ts",
-    "from": "if (typeof v !== \"number\" || !Number.isInteger(v)) throw",
-    "to": "if (typeof v !== \"number\") throw",
+    "from": "if (typeof v !== \"number\" || !Number.isInteger(v)) throw new Error(`deployment.json mandate.",
+    "to": "if (typeof v !== \"number\") throw new Error(`deployment.json mandate.",
     "tests": [
       "extend/tests/floor-sale.test.ts"
     ],

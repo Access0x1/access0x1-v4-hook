@@ -23,9 +23,12 @@ nonces 214 to 216 (block 68419169) opened and seeded the public test pool.
 | MandateStats (the stats helper) | `0x3140fC44ab369853D633e39e10698Dc14AA5628F` |
 | Uniswap v4 PoolManager (Uniswap's own) | `0x00B036B58a818B1BC34d502D3fE730Db729e62AC` |
 
-**The public test pool**: pool id `0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150`: native ETH and Circle's test USDC (`0x31d0220469e10c4E71834a79b1f276d740d3768F`), a changing fee
-(`0x800000`), tick spacing 20, an opening range of 2,000 ticks, seeded with 0.002351447814999798 ETH and 4.045420 USDC. The pages at
-[access0x1.com/hook](https://access0x1.com/hook) and `app/deployment.json` point at it.
+**The public test pool**: pool id `0x60ab8c4b22144ca2af2160062505c7fefd4ef5ca996c2d14a6e278401c3b432f`: native ETH and Circle's test USDC
+(`0x31d0220469e10c4E71834a79b1f276d740d3768F`), a changing fee (`0x800000`), tick spacing 40, opened 2026-11-22 with the pot on its lists
+(7 owner-signed transactions, nonces 219 to 225, all status 1; their hashes are `ethUsdc.transactions` in the record). **The pot**
+(HumanRebate) `0xd11c2bD99Fff11C5C040c056776e05fa39c4316E`, owned by the Safe `0x303dD8247D4F33E57564714e410cEdF66af65c12`, names no
+human check yet: it fills from its list share and pays nobody until the Safe names one. The pages at
+[access0x1.com/hook](https://access0x1.com/hook) and `app/deployment.json` point at this pool.
 
 **Known about this deployment.** It was built before the rule that waiting swaps never fill while the PoolManager charges a protocol
 fee in that direction (FIXES.md, 2026-11-21). The rule changes nothing on this pool: its protocol fee read 0 in both directions at block 68,432,514.
@@ -33,6 +36,9 @@ A mainnet deployment is built from `main`, which has the rule.
 
 ## Superseded, still on chain (nothing points at them)
 
+1. **The spacing-20 ETH/USDC test pool** on the same hook: pool id `0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150`, a changing fee,
+   tick spacing 20, an opening range of 2,000 ticks, seeded with 0.002351447814999798 ETH and 4.045420 USDC (nonces 214 to 216); replaced on
+   2026-11-22 by the pot's pool above.
 1. **The first ETH/USDC test pool** on the same hook: pool id `0x82c5b15645b1fd683408d2d14b3c48ce14b05de69fefc380d6b6a1861726e4a9`, tick spacing 10, a range of 400 ticks,
    opened and seeded at nonces 211 to 213 (block 68410251) with 0.002364196797539964 ETH and 4.182618 USDC. Chainlink's price moved out of its range on 2026-11-21
    (pool 1,655.24, Chainlink 1,698.45, 258 ticks apart, limit 60), so joins pause there until Chainlink's price comes back inside; leaving stays open, as on every pool.

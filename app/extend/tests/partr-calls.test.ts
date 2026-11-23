@@ -80,8 +80,9 @@ describe("part R's calls go where the record says, once the record check passed"
     }
   });
 
-  it("a network whose record names none of them builds none: the live test network today", () => {
-    expect(mandate.pot).toBeNull();
+  it("a network whose record names none of them builds none (the live test network names only its pot, since 2026-11-22)", () => {
+    expect(mandate.pot).not.toBeNull();
+    expect(mandate.humanCheck).toBeNull();
     expect(mandate.tipJar).toBeNull();
     expect(mandate.floorToDollars).toBeNull();
     const bare = record({ humanCheck: null, badges: null, pot: null, tipJar: null, floorToDollars: null });
