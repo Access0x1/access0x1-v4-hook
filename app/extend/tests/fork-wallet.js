@@ -18,7 +18,8 @@ export function makeForkWallet({ rpc, from, batch }) {
   const batches = new Map();
   const prompts = [];
   // In a batch the later calls are not estimated (anvil would estimate them before the earlier ones run): they carry a fixed 5,000,000 gas.
-  const send = (tx, gas) => call("eth_sendTransaction", [{ from, to: tx.to, data: tx.data, value: tx.value ?? "0x0", ...(gas ? { gas } : {}) }]);
+  // the page's own gas limit goes through as it was asked (stocks.ts gasWithRoom), as a wallet does
+  const send = (tx, gas) => call("eth_sendTransaction", [{ from, to: tx.to, data: tx.data, value: tx.value ?? "0x0", ...(gas ?? tx.gas ? { gas: gas ?? tx.gas } : {}) }]);
   const wallet = {
     prompts,
     async request({ method, params }) {

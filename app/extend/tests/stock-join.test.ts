@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { assertOurCall, assertStockCall, buildStockApprove, buildStockEnter, buildStockEnterWithPermit, ERC20_ABI, NotOurCall, STOCK_GATE_ABI } from "../calls";
 import { parseStocks, stocks, stockKey, type StockRecord } from "../deployment";
 import { permitDomainOf, type Reader, type StockRehearsal } from "../lens";
-import { joinWithStock, minSharesOf, stockButton, stockWay, stockWayWords, transactionsOf, type StockDeps } from "../stocks";
+import { gasWithRoom, joinWithStock, minSharesOf, stockButton, stockWay, stockWayWords, transactionsOf, type StockDeps } from "../stocks";
 import { PERMIT_TYPES, permitDomainSeparator, type PermitDomain } from "../sign";
 import { MoneyPage } from "../screens/money";
 import { heldFirst } from "../components/stock-join-panel";
@@ -148,6 +148,25 @@ describe("any other wallet: TWO confirmations, said up front, one press", () => 
     expect(w.rehearsals.length).toBe(2);
     expect(w.rehearsals[1]!.length).toBe(1); // the second rehearsal is the join alone, on a chain that has the approval
     expect(w.asked.some((x) => x.method === "wallet_sendCalls")).toBe(false);
+  });
+
+  it("each transaction carries the node's own gas estimate plus 30%, never less; with no estimate, the wallet's own", async () => {
+    // a join nests calls through Uniswap v4: a wallet that takes an estimate as it is can run out (a permit join did, on a fork, 11-22)
+    const w = world({ batch: false });
+    const estimates: Hex[] = [];
+    w.deps.estimate = async (_from, call) => {
+      estimates.push(call.data);
+      return call.data.startsWith("0x095ea7b3") ? 46_000n : 1_338_758n;
+    };
+    await joinWithStock(w.deps, ask);
+    const [a, j] = w.prompts().map((x) => (x.params as { data: Hex; gas?: Hex }[])[0]!);
+    expect(BigInt(a!.gas!)).toBe(59_800n);
+    expect(BigInt(j!.gas!)).toBe(1_740_386n); // 1,338,758 x 1.3, rounded up
+    expect(estimates).toEqual([a!.data, j!.data]); // each estimate is of the exact call the wallet is then asked for
+    expect(gasWithRoom(1_338_758n)).toBeGreaterThan((1_338_758n * 13n) / 10n - 1n);
+    const bare = world({ batch: false });
+    await joinWithStock(bare.deps, ask);
+    expect(bare.prompts().every((x) => !("gas" in (x.params as object[])[0]!))).toBe(true);
   });
 
   it("the page says it before the press: Step 1 of 2 and Step 2 of 2, in the coin's own name", () => {

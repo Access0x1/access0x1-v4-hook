@@ -621,6 +621,11 @@ export async function rehearseStockJoin(from: Address, calls: readonly { to: Add
   return { ok: true, shares: last.length >= 66 ? BigInt(last.slice(0, 66)) : 0n };
 }
 
+/** The node's gas estimate for one call from `from` (eth_estimateGas through the Robinhood Chain client). */
+type GasReader = { estimateGas: (a: { account: Address; to: Address; data: Hex; value: bigint }) => Promise<bigint> };
+export const stockGasOf = (from: Address, call: { to: Address; data: Hex; value: bigint }, c: GasReader = stockClient() as unknown as GasReader) =>
+  c.estimateGas({ account: from, to: call.to, data: call.data, value: call.value });
+
 /** How a sent Stock Token call ended, read through the Robinhood Chain client; null while not included. */
 export const stockReceiptOf = (hash: Hex, c: Reader = stockClient()) => receiptOf(hash, c);
 export const stockHead = (c: Reader = stockClient()) => head(c);

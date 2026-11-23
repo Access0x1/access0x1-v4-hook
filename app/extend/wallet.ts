@@ -146,10 +146,13 @@ async function onStockChain(provider: Eip1193, rec: StockRecord): Promise<void> 
 
 export const connectToStocks = (provider: Eip1193, rec: StockRecord): Promise<Address> => connectTo(provider, rec, STOCK_NETWORK);
 
-export async function sendStockCall(provider: Eip1193, rec: StockRecord, from: Address, call: Built, ctx: StockContext = {}): Promise<Hex> {
+/** `gas`, when given, is the limit the page worked out (stocks.ts gasWithRoom): a join nests calls through Uniswap v4 (gate, door, pool,
+ *  hook), where an estimate a wallet takes as it is can fall short (measured 2026-11-22 on a fork: a permit join failed out of gas at
+ *  anvil's estimate, 1,366,213 for 1,338,758 used). Gas a transaction does not use is not paid. */
+export async function sendStockCall(provider: Eip1193, rec: StockRecord, from: Address, call: Built, ctx: StockContext = {}, gas?: bigint): Promise<Hex> {
   assertStockCall(rec, call, ctx);
   await onStockChain(provider, rec);
-  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: toHex(call.value) }] })) as Hex;
+  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: toHex(call.value), ...(gas ? { gas: toHex(gas) } : {}) }] })) as Hex;
 }
 
 export async function sendStockBatch(provider: Eip1193, rec: StockRecord, from: Address, items: readonly { call: Built; ctx?: StockContext }[]): Promise<string> {

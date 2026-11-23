@@ -1651,5 +1651,25 @@
       "extend/tests/stock-join.test.ts"
     ],
     "note": "the coins a person holds are offered first"
+  },
+  {
+    "id": "SJ27",
+    "file": "extend/wallet.ts",
+    "from": "...(gas ? { gas: toHex(gas) } : {})",
+    "to": "...({})",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "a Stock Token transaction sent without the page's gas limit"
+  },
+  {
+    "id": "SJ28",
+    "file": "extend/stocks.ts",
+    "from": "(estimate * (100n + GAS_ROOM_PERCENT) + 99n) / 100n",
+    "to": "estimate",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "the node's estimate taken as it is, no room"
   }
 ]

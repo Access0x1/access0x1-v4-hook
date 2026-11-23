@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { getAddress, keccak256, parseAbi, toBytes, type Address, type Hex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseStocks, stockKey, type StockRecord } from "../deployment";
-import { permitDomainOf, rehearseStockJoin, stockClient, stockHead, stockOfferOf, stockReceiptOf, stockSharesOf } from "../lens";
+import { permitDomainOf, rehearseStockJoin, stockClient, stockGasOf, stockHead, stockOfferOf, stockReceiptOf, stockSharesOf } from "../lens";
 import { joinWithStock, minSharesOf, stockItems, STOCK_DEADLINE_SECONDS, type StockDeps } from "../stocks";
 import { makeForkWallet } from "./fork-wallet.js";
 
@@ -27,7 +27,9 @@ const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)", "f
 
 const rpc = async (method: string, params: unknown[] = []) => {
   const r = await fetch(RPC!, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-  return ((await r.json()) as { result: unknown }).result;
+  const j = (await r.json()) as { result?: unknown; error?: { message: string } };
+  if (j.error) throw new Error(`${method}: ${j.error.message}`);
+  return j.result;
 };
 
 describe.skipIf(!ON)("Join with a Stock Token on a fork of Robinhood Chain", () => {
@@ -75,6 +77,7 @@ describe.skipIf(!ON)("Join with a Stock Token on a fork of Robinhood Chain", () 
       },
       rehearse: (from, calls) => rehearseStockJoin(from, calls),
       receipt: (hash) => stockReceiptOf(hash),
+      estimate: (from, call) => stockGasOf(from, call),
     };
     const done = await joinWithStock(deps, { key, payIn0: offer.payIn0, tokenIn: TSLA, amountIn: AMOUNT, minShares, coinName: "Tesla" });
     const after = { shares: (await stockSharesOf(rec, HOLDER, entry.id, done.block)).shares.value, tsla: await bal(TSLA, HOLDER) };
@@ -114,7 +117,9 @@ describe.skipIf(!ON)("Join with a Stock Token on a fork of Robinhood Chain", () 
     const r = await joinOnce(1, true);
     expect(r.offer.route).toEqual([]);
     expect(r.wallet.prompts.length).toBe(1);
-    expect(r.spent).toBe(AMOUNT);
+    // StockDoor hands back what the pool's mix did not need, in Tesla: never more than the amount leaves the wallet, and something does
+    expect(r.spent).toBeLessThanOrEqual(AMOUNT);
+    expect(r.spent).toBeGreaterThan(0n);
     expect(r.gained).toBeGreaterThanOrEqual(r.minShares);
     await nothingLeft(r.key);
   });
@@ -133,7 +138,9 @@ describe.skipIf(!ON)("Join with a Stock Token on a fork of Robinhood Chain", () 
     const ETH = "0x0000000000000000000000000000000000000000" as Address;
     const entry = rec.pools[0]!;
     const key = stockKey(rec, entry.key);
-    const amount = 10_000_000_000_000_000n; // 0.01 ETH
+    // 0.002 ETH (about $3.40), the size of the Tesla tests' 0.01 TSLA: the stand-in pool on the fork is thin, and 0.01 ETH (about $17)
+    // moves its price past the hook's limit, so the hook refuses (PoolPriceOff) and the page's rehearsal stops it before any prompt
+    const amount = 2_000_000_000_000_000n;
     const h = await stockHead();
     const offer = (await stockOfferOf(rec, key, entry.id, ETH, IMPERSONATED, h.value.number, h.value.timestamp)).value;
     expect(offer.blocked).toBeNull();
@@ -159,6 +166,7 @@ describe.skipIf(!ON)("Join with a Stock Token on a fork of Robinhood Chain", () 
         },
         rehearse: (from, calls) => rehearseStockJoin(from, calls),
         receipt: (hash) => stockReceiptOf(hash),
+        estimate: (from, call) => stockGasOf(from, call),
       },
       { key, payIn0: offer.payIn0, tokenIn: ETH, amountIn: amount, minShares: minSharesOf(preview.shares), coinName: "ETH" },
     );
@@ -172,7 +180,15 @@ describe.skipIf(!ON)("Join with a Stock Token on a fork of Robinhood Chain", () 
   });
 
   it("an approval already on the chain: the join alone, one eth_sendTransaction, even in a wallet that batches", async () => {
-    await rpc("eth_sendTransaction", [{ from: HOLDER, to: TSLA, data: `0x095ea7b3${rec.gate!.slice(2).toLowerCase().padStart(64, "0")}${AMOUNT.toString(16).padStart(64, "0")}` as Hex }]);
+    HOLDER = IMPERSONATED; // an earlier test may have left the permit signer here
+    const approved = (await rpc("eth_sendTransaction", [{ from: HOLDER, to: TSLA, data: `0x095ea7b3${rec.gate!.slice(2).toLowerCase().padStart(64, "0")}${AMOUNT.toString(16).padStart(64, "0")}` as Hex }])) as Hex;
+    // anvil answers eth_sendTransaction with the hash before the block is mined: wait for the receipt, as a wallet does
+    let receipt: { status: string } | null = null;
+    for (let i = 0; i < 50 && !receipt; i++) {
+      receipt = (await rpc("eth_getTransactionReceipt", [approved])) as { status: string } | null;
+      if (!receipt) await new Promise((r) => setTimeout(r, 200));
+    }
+    expect(receipt?.status, "the approval itself was mined and succeeded").toBe("0x1");
     expect(await allowance()).toBe(AMOUNT);
     const r = await joinOnce(0, true);
     expect(r.done.way).toBe("join");

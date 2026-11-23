@@ -91,6 +91,11 @@ export function stockItems(rec: StockRecord, e: StockEnter, approve: boolean, co
 }
 
 /** What the flow needs from outside: the wallet, and fresh reads of the chain at its head. Tests pass their own. */
+/** A single transaction is sent with the node's estimate plus this much room (percent): nested calls through Uniswap v4 can need more
+ *  than an estimate taken as it is. A limit is a cap, not a price: what is not used is not paid. */
+export const GAS_ROOM_PERCENT = 30n;
+export const gasWithRoom = (estimate: bigint): bigint => (estimate * (100n + GAS_ROOM_PERCENT) + 99n) / 100n;
+
 export type StockDeps = {
   provider: Eip1193;
   rec: StockRecord;
@@ -99,6 +104,8 @@ export type StockDeps = {
   fresh: () => Promise<{ allowance: bigint; balance: bigint; now: bigint; permit?: { domain: PermitDomain; nonce: bigint } | null }>;
   rehearse: (from: Address, calls: readonly { to: Address; data: Hex; value: bigint }[]) => Promise<StockRehearsal>;
   receipt: (hash: Hex) => Promise<{ status: "success" | "reverted"; block: bigint } | null>;
+  /** The node's own gas estimate for one call from this account (eth_estimateGas: on Robinhood Chain it counts the L1 part too). */
+  estimate?: (from: Address, call: { to: Address; data: Hex; value: bigint }) => Promise<bigint>;
   canBatch: boolean;
   /** Waits between looks at the network (tests pass 0). */
   pause?: (ms: number) => Promise<void>;
@@ -138,6 +145,7 @@ async function rehearsed(d: StockDeps, items: readonly { call: Built }[]): Promi
 export async function joinWithStock(d: StockDeps, ask: StockJoinAsk): Promise<StockJoinDone> {
   if (ask.amountIn <= 0n) throw new Error("Type an amount first.");
   if (ask.minShares <= 0n) throw new Error("There is no minimum of shares yet: wait for the reading to finish.");
+  const limit = async (call: { to: Address; data: Hex; value: bigint }) => (d.estimate ? gasWithRoom(await d.estimate(d.account, call)) : undefined);
   d.onPhase?.("reading");
   const f = await d.fresh();
   if (f.balance < ask.amountIn) throw new Error(`Your wallet holds less ${ask.coinName} than this. Nothing was sent: type a smaller amount.`);
@@ -153,7 +161,7 @@ export async function joinWithStock(d: StockDeps, ask: StockJoinAsk): Promise<St
     const call = buildStockEnterWithPermit(d.rec, e, permit, d.code ?? null);
     await rehearsed(d, [{ call }]);
     d.onPhase?.("wallet", 2);
-    const h = await sendStockCall(d.provider, d.rec, d.account, call);
+    const h = await sendStockCall(d.provider, d.rec, d.account, call, {}, await limit(call));
     d.onPhase?.("network", 2);
     const block = await waitFor(d, h);
     return { way, hashes: [h], block };
@@ -186,7 +194,7 @@ export async function joinWithStock(d: StockDeps, ask: StockJoinAsk): Promise<St
     // Step 1 of 2: the approval, exactly the amount, to StockGate.
     d.onPhase?.("wallet", 1);
     const first = items[0]!;
-    const h1 = await sendStockCall(d.provider, d.rec, d.account, first.call, first.ctx);
+    const h1 = await sendStockCall(d.provider, d.rec, d.account, first.call, first.ctx, await limit(first.call));
     d.onPhase?.("network", 1);
     await waitFor(d, h1);
     // Step 2 of 2: read again (the approval must be there now) and rehearse the join alone, then ask.
@@ -196,14 +204,14 @@ export async function joinWithStock(d: StockDeps, ask: StockJoinAsk): Promise<St
     const join = stockItems(d.rec, { ...e, deadline: g.now + STOCK_DEADLINE_SECONDS }, false, d.code ?? null);
     await rehearsed(d, join);
     d.onPhase?.("wallet", 2);
-    const h2 = await sendStockCall(d.provider, d.rec, d.account, join[0]!.call);
+    const h2 = await sendStockCall(d.provider, d.rec, d.account, join[0]!.call, {}, await limit(join[0]!.call));
     d.onPhase?.("network", 2);
     const block = await waitFor(d, h2);
     return { way, hashes: [h1, h2], block };
   }
 
   d.onPhase?.("wallet", 1);
-  const h = await sendStockCall(d.provider, d.rec, d.account, items[0]!.call);
+  const h = await sendStockCall(d.provider, d.rec, d.account, items[0]!.call, {}, await limit(items[0]!.call));
   d.onPhase?.("network", 1);
   const block = await waitFor(d, h);
   return { way, hashes: [h], block };

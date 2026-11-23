@@ -10,7 +10,7 @@ import { type Address } from "viem";
 import { Banner } from "../../components/kit/banner";
 import { builderCode } from "../calls";
 import { STOCK_ELIGIBILITY, STOCK_NETWORK, stockKey, stocks, stocksReadable, type StockRecord } from "../deployment";
-import { permitDomainOf, rehearseStockJoin, stockFloorOf, stockHead, stockOfferOf, stockReceiptOf, stockSharesOf, type Reading, type StockOffer } from "../lens";
+import { permitDomainOf, rehearseStockJoin, stockGasOf, stockFloorOf, stockHead, stockOfferOf, stockReceiptOf, stockSharesOf, type Reading, type StockOffer } from "../lens";
 import { formatAbout, formatUnitsExact, parseUnitsExact, partOfPool } from "../shares";
 import {
   confirmationsOf,
@@ -160,6 +160,7 @@ export function StockJoinPanel({ rec = stocks }: { rec?: StockRecord }) {
           return { allowance: o.value.allowance ?? 0n, balance: o.value.balance ?? 0n, now: h.value.timestamp, permit: permit.value };
         },
         rehearse: (from, calls) => rehearseStockJoin(from, calls),
+        estimate: (from, call) => stockGasOf(from, call),
         receipt: (hash) => stockReceiptOf(hash),
         onPhase: (p, step) =>
           setPhase(
