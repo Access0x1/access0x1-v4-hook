@@ -43,7 +43,8 @@ interface ICredentialSbt {
 ///               grant of the issuer role to ISSUER (the server's signing key, a key service key that never leaves it), HumanCheck
 ///               (no Address Book on this chain, the badges, keccak256("access0x1.human")), the Safe's setHuman on the pot. setHuman
 ///               cannot be undone: a wrong check would mean a new pot and a new pool.
-///   rehearseHuman()  ON A FORK ONLY, after human(): a second setHuman is refused; with a stand-in issuer the Safe names on the fork, a
+///   rehearseHuman()  ON A FORK ONLY, after human() (the wrapper proves a second setHuman is refused, by an eth_call from the Safe:
+///               forge will not impersonate a contract inside a broadcasting script): with a stand-in issuer the Safe names on the fork, a
 ///               badge claimed from a signed voucher makes its holder human; the same voucher again, an altered one and the same
 ///               person's second wallet (same nonce) are refused; a stranger's swaps pay nothing even from a full pot; the holder
 ///               is paid exactly what rebateOf said; a renounced badge stops counting.
@@ -125,7 +126,6 @@ contract UnichainSepoliaHuman is UnichainSepoliaPot {
         PoolKey memory k = potKey(address(hook));
         require(address(pot.human()) == address(check), "run human() first");
 
-        _onceForEver(pot, check);
         vm.startBroadcast(msg.sender);
         _viaSafe(pot.safe(), address(c), abi.encodeCall(ICredentialSbt.grantRole, (ISSUER_ROLE, testIssuer)));
         (bool ok,) = holder.call{value: 0.01 ether}("");
@@ -147,17 +147,7 @@ contract UnichainSepoliaHuman is UnichainSepoliaPot {
         _strangerPaidNothing(pot, k, stranger, holder);
         _holderPaid(pot, k, holder);
         _renounced(c, check, pot, holder);
-        console2.log("REHEARSED: setHuman once for ever; a voucher claimed once, replays and altered vouchers refused; stranger paid nothing, badge holder paid what rebateOf said; a renounced badge stops counting");
-    }
-
-    /// @dev setHuman is refused a second time, even naming the same check
-    function _onceForEver(HumanRebate pot, HumanCheck check) internal {
-        vm.prank(pot.safe());
-        try pot.setHuman(IHuman(address(check))) {
-            revert("a second setHuman went through");
-        } catch (bytes memory e) {
-            require(bytes4(e) == HumanRebate.HumanAlreadySet.selector, "a second setHuman failed for another reason");
-        }
+        console2.log("REHEARSED: a voucher claimed once, replays and altered vouchers refused; stranger paid nothing, badge holder paid what rebateOf said; a renounced badge stops counting");
     }
 
     /// @dev the voucher the server signs after World says yes: nonce = keccak256(abi.encode(credType, nullifier)) (the fleet human

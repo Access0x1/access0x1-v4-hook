@@ -584,6 +584,19 @@ rehearse_human_on_fork() {
   grep -q "REHEARSED:" .forge/rehearse-human.out || stop "the human rehearsal did not finish"
 }
 
+# setHuman is once for ever: the Safe naming the same check again is refused with HumanAlreadySet. Asked by eth_call from the Safe's
+# address, because forge refuses to impersonate a contract (EIP-3607) inside a broadcasting script and reverts with no reason
+once_for_ever_on_fork() {  # <pot> <check>
+  local safe out want
+  safe="$(cast call "$1" 'safe()(address)' --rpc-url "$local_rpc")"
+  want="$(cast sig 'HumanAlreadySet()')"
+  if out="$(cast call "$1" 'setHuman(address)' "$2" --from "$safe" --rpc-url "$local_rpc" 2>&1)"; then
+    stop "a second setHuman went through on the fork"
+  fi
+  case "$out" in *"$want"*) echo "ok   a second setHuman is refused (HumanAlreadySet, $want), even naming the same check";;
+    *) stop "a second setHuman failed for another reason: $out";; esac
+}
+
 # the server's own code (issueBadge with the real KMS key, World's answer stood in by a fork-only nullifier) signs a voucher; a fork
 # wallet sends the claim it returns; the wallet then counts as human for the pot; the same claim again is refused
 kms_probe_on_fork() {  # <pot> <badges> <issuer>
@@ -760,6 +773,7 @@ case "${1:-}" in
         rm -f .forge/state.copy.json .forge/app.copy.json
         etherscan_key; etherscan_check
         DRY=1 verify_human broadcast/local/UnichainSepoliaHuman.s.sol/1301/human-latest.json
+        once_for_ever_on_fork "$pot" "$(human_rehearsed check)"
         rehearse_human_on_fork "$pot" "$(human_rehearsed badges)" "$(human_rehearsed check)"
         kms_probe_on_fork "$pot" "$(human_rehearsed badges)" "$issuer"
         rm -rf broadcast/local/UnichainSepoliaHuman.s.sol .forge/cache/local .forge/human.out .forge/rehearse-human.out
