@@ -581,7 +581,7 @@ rehearse_human_on_fork() {
   # the deployer funds the fork's badge holder (0.01 ETH); the live deployer holds less after the stage's gas: 0.1 test ETH, on the fork only
   cast rpc anvil_setBalance "$DEPLOYER" 0x16345785D8A0000 --rpc-url "$local_rpc" >/dev/null
   FORK=true POT="$1" BADGES="$2" CHECK="$3" STRANGER="$STRANGER" forge script "$HUMAN_SCRIPT" --sig 'rehearseHuman()' --rpc-url "$local_rpc" \
-    --sender "$DEPLOYER" --unlocked --broadcast -vv > .forge/rehearse-human.out || { cat .forge/rehearse-human.out; stop "the human rehearsal failed on the fork"; }
+    --sender "$DEPLOYER" --unlocked --broadcast --slow -vv > .forge/rehearse-human.out || { cat .forge/rehearse-human.out; stop "the human rehearsal failed on the fork"; }
   grep -E "REBATE_PAID|REHEARSED" .forge/rehearse-human.out
   grep -q "REHEARSED:" .forge/rehearse-human.out || stop "the human rehearsal did not finish"
 }
