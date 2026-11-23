@@ -80,9 +80,10 @@ describe("part R's calls go where the record says, once the record check passed"
     }
   });
 
-  it("a network whose record names none of them builds none (the live test network names only its pot, since 2026-11-22)", () => {
+  it("a network whose record names none of them builds none (the live test network names its pot and, since block 68554360, its human check)", () => {
     expect(mandate.pot).not.toBeNull();
-    expect(mandate.humanCheck).toBeNull();
+    expect(mandate.humanCheck).toBe("0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd");
+    expect(mandate.badges).toBe("0x7a9ee6CD4705CE523454867d78A48C180c37B325");
     expect(mandate.tipJar).toBeNull();
     expect(mandate.floorToDollars).toBeNull();
     const bare = record({ humanCheck: null, badges: null, pot: null, tipJar: null, floorToDollars: null });

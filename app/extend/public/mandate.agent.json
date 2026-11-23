@@ -12,8 +12,8 @@
       "lens": null,
       "priceSource": "0xEb058222b2BA213696D1E03CC0B96a7849Db4970",
       "swapRouter": "0x9140a78c1A137c7fF1c151EC8231272aF78a99A4",
-      "humanCheck": null,
-      "badges": null,
+      "humanCheck": "0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd",
+      "badges": "0x7a9ee6CD4705CE523454867d78A48C180c37B325",
       "pot": "0xd11c2bD99Fff11C5C040c056776e05fa39c4316E",
       "tipJar": null,
       "floorToDollars": null

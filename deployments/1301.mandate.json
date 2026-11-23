@@ -75,14 +75,15 @@
   "pot": {
     "address": "0xd11c2bD99Fff11C5C040c056776e05fa39c4316E",
     "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
-    "humanCheck": null,
-    "badges": null,
+    "humanCheck": "0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd",
+    "badges": "0x7a9ee6CD4705CE523454867d78A48C180c37B325",
     "badgesAreTest": false,
     "commit": "08177d9",
     "rateBps": 1000,
     "cap0": "2900597116131624",
     "cap1": "5000691",
     "lowestFeePips": 500,
-    "listWeightBps": 1000
+    "listWeightBps": 1000,
+    "issuer": "0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a"
   }
 }
