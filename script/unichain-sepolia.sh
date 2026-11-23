@@ -29,6 +29,18 @@
 #                                               pages' record from what the chain answers
 #   bash script/unichain-sepolia.sh verify pot  sends nothing: verifies on Uniscan every contract the pot stage created and proves each
 #                                               (live kit and live pot end by this same step; run it alone only to finish a gap)
+#   bash script/unichain-sepolia.sh check human sends nothing: the World ID check for the pot (script/UnichainSepoliaHuman.s.sol) on a fork
+#                                               of the live chain at the deployer's nonce now: the Access0x1 badge (CredentialSbt, built in
+#                                               the Access0x1 repository, admin the Safe), the issuer role for the key service's key (its
+#                                               address read from KMS, never typed), HumanCheck, the Safe's setHuman; then a stand-in issuer's
+#                                               voucher makes one wallet human and every replay is refused, a stranger is paid nothing, the
+#                                               holder what rebateOf says; then the server's own code signs a voucher with the REAL key and
+#                                               a fork wallet claims it; the node's gas
+#   bash script/unichain-sepolia.sh live human  first runs check human itself when its record is stale; then SENDS 4 transactions at the
+#                                               rehearsed nonce: the badge contract, the Safe's grant of the issuer role, HumanCheck, the
+#                                               Safe's setHuman on the pot, which CANNOT be undone; verifies both new contracts in the same
+#                                               run; then writes the records from what the chain answers
+#   bash script/unichain-sepolia.sh verify human sends nothing: verifies and proves the human stage's two contracts (live human ends by it)
 #   bash script/unichain-sepolia.sh selftest    sends nothing: no live broadcast carries forge's --verify, each ends in verify_stage
 #   bash script/unichain-sepolia.sh read        sends nothing: reads the deployment back from the chain
 #   bash script/unichain-sepolia.sh etherscan   sends nothing: asks Etherscan v2 whether the key works for 1301 (every stage does this)
@@ -56,6 +68,15 @@ POT_SCRIPT=script/UnichainSepoliaPot.s.sol:UnichainSepoliaPot
 POT_RECORD=broadcast/UnichainSepoliaPot.s.sol/1301/pot-latest.json  # holds the split's addresses (the lists): never committed
 POT_REHEARSED=.forge/pot-rehearsed.json  # what check pot saw: the nonce, the commit, the addresses; live pot refuses anything else
 APP_RECORD=app/deployment.json
+HUMAN_SCRIPT=script/UnichainSepoliaHuman.s.sol:UnichainSepoliaHuman
+HUMAN_RECORD=broadcast/UnichainSepoliaHuman.s.sol/1301/human-latest.json
+HUMAN_REHEARSED=.forge/human-rehearsed.json  # what check human saw: nonce, both commits, the issuer, the addresses
+# the badge's one source is the Access0x1 repository (src/CredentialSbt.sol): its creation code is built THERE, and verified from there
+ACCESS0X1_REPO="${ACCESS0X1_REPO:-$HOME/Desktop/access0x1/Access0x1}"
+# the server's own World ID code (issueBadge, the KMS signer); check human runs it against the real key on a fork
+HUMAN_PKG="${HUMAN_PKG:-$HOME/Desktop/claude/fleet/packages/@access0x1/human}"
+ISSUER_KMS_KEY_ID=75041140-3f9c-42e3-adba-e297515147a0  # alias/mandate-human-issuer, us-east-1 (toolkit knowledge/aws/kms-keys.md)
+PROBE_SUBJECT=0x50000000000000000000000000000000000000bb  # a stand-in wallet the real key's voucher is for, on the fork only
 STRANGER=0x50000000000000000000000000000000000000aa  # a stand-in wallet with no badge, funded on the fork only
 # Where forge verifies: Etherscan's v2 API for chain 1301. It is forge 1.8.3's own default for 1301 (alloy-chains 0.2.38, chains.json,
 # etherscanApiUrl); it is passed explicitly so forge and etherscan_check below ask the same address.
@@ -514,6 +535,160 @@ print(f"wrote {state_path} and {app_path}: pool {pid} (spacing {spacing}), pot {
 PY2
 }
 
+# ---- the World ID check for the pot (WORLD-PLAN gate G-J1). The pot pays only badge holders; naming its check (setHuman) is once and
+# for ever, so check human proves on a fork, at the chain's own nonce, everything live human will send, and live human refuses unless
+# the chain, this tree and the badge's repository are still exactly that.
+
+clean_human() {
+  local dirty
+  dirty="$(git status --porcelain -- src script/UnichainSepoliaHuman.s.sol script/UnichainSepoliaPot.s.sol script/UnichainSepoliaPool.s.sol script/utils foundry.toml foundry.lock lib)"
+  [ -z "$dirty" ] || stop "uncommitted changes in what gets deployed:
+$dirty"
+  dirty="$(git -C "$ACCESS0X1_REPO" status --porcelain -- src foundry.toml foundry.lock lib remappings.txt)"
+  [ -z "$dirty" ] || stop "uncommitted changes in the badge's repository $ACCESS0X1_REPO:
+$dirty"
+  echo "ok   src and the human script are committed ($(git rev-parse --short HEAD)); the badge's repository too ($(git -C "$ACCESS0X1_REPO" rev-parse --short HEAD))"
+}
+
+# the issuer's address from the key service's own public key: the last 64 bytes of the key's DER form, hashed (never typed)
+kms_issuer() {
+  local der h
+  der="$(aws kms get-public-key --region us-east-1 --key-id "$ISSUER_KMS_KEY_ID" --query PublicKey --output text | base64 -d | xxd -p | tr -d '\n')" \
+    || stop "could not read the issuer key's public half from KMS"
+  [ "${#der}" -ge 130 ] && [ "${der: -130:2}" = 04 ] || stop "KMS did not return an uncompressed secp256k1 key"
+  h="$(cast keccak "0x${der: -128}")"
+  echo "0x${h: -40}"
+}
+
+# the badge's creation code, built in its own repository
+cred_code() {
+  local code
+  code="$(cd "$ACCESS0X1_REPO" && forge inspect src/CredentialSbt.sol:CredentialSbt bytecode 2>/dev/null | grep -E '^0x[0-9a-fA-F]+$' | tail -1)"
+  [ "${#code}" -gt 1000 ] || stop "could not build CredentialSbt in $ACCESS0X1_REPO"
+  echo "$code"
+}
+
+human_pot() { python3 -c "import json;p=json.load(open('$STATE')).get('pot') or {};print(p.get('address',''))"; }
+
+human_on_fork() {
+  POT="$1" ISSUER="$2" CRED_CODE="$3" forge script "$HUMAN_SCRIPT" --sig 'human()' --rpc-url "$local_rpc" --sender "$DEPLOYER" \
+    --unlocked --broadcast -vv > .forge/human.out || { cat .forge/human.out; stop "the human stage failed on the fork"; }
+  grep -E "^\s*(BADGES|CHECK) 0x" .forge/human.out
+}
+
+rehearse_human_on_fork() {
+  cast rpc anvil_setBalance "$STRANGER" 0x16345785D8A0000 --rpc-url "$local_rpc" >/dev/null   # 0.1 test ETH, on the fork only
+  FORK=true POT="$1" BADGES="$2" CHECK="$3" STRANGER="$STRANGER" forge script "$HUMAN_SCRIPT" --sig 'rehearseHuman()' --rpc-url "$local_rpc" \
+    --sender "$DEPLOYER" --unlocked --broadcast -vv > .forge/rehearse-human.out || { cat .forge/rehearse-human.out; stop "the human rehearsal failed on the fork"; }
+  grep -E "REBATE_PAID|REHEARSED" .forge/rehearse-human.out
+  grep -q "REHEARSED:" .forge/rehearse-human.out || stop "the human rehearsal did not finish"
+}
+
+# the server's own code (issueBadge with the real KMS key, World's answer stood in by a fork-only nullifier) signs a voucher; a fork
+# wallet sends the claim it returns; the wallet then counts as human for the pot; the same claim again is refused
+kms_probe_on_fork() {  # <pot> <badges> <issuer>
+  local now out data nullifier
+  [ -d "$HUMAN_PKG/node_modules/@aws-sdk/client-kms" ] || stop "the human package at $HUMAN_PKG has no node_modules (npm ci there)"
+  now="$(cast block latest --field timestamp --rpc-url "$local_rpc")"
+  nullifier="$(cast keccak "fork only: the KMS probe's nullifier")"
+  out="$(cd "$HUMAN_PKG" && AWS_REGION=us-east-1 ISSUER_KMS_KEY_ID="$ISSUER_KMS_KEY_ID" ISSUER_ADDRESS="$3" \
+    node --experimental-strip-types --no-warnings --import ./scripts/ts-ext.mjs scripts/probe-voucher.ts "$2" 1301 "$PROBE_SUBJECT" "$nullifier" "$now")" \
+    || stop "the server's code did not sign a voucher with the KMS key"
+  data="$(echo "$out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"])')"
+  [ "$(cast call "$1" 'isHuman(address)(bool)' "$PROBE_SUBJECT" --rpc-url "$local_rpc")" = false ] || stop "the probe wallet counts before claiming"
+  cast rpc anvil_setBalance "$PROBE_SUBJECT" 0x2386F26FC10000 --rpc-url "$local_rpc" >/dev/null   # 0.01 test ETH, on the fork only
+  cast send "$2" "$data" --from "$PROBE_SUBJECT" --unlocked --rpc-url "$local_rpc" >/dev/null || stop "the fork refused the real key's voucher"
+  [ "$(cast call "$1" 'isHuman(address)(bool)' "$PROBE_SUBJECT" --rpc-url "$local_rpc")" = true ] || stop "a badge from the real key's voucher does not count for the pot"
+  if cast send "$2" "$data" --from "$PROBE_SUBJECT" --unlocked --rpc-url "$local_rpc" >/dev/null 2>&1; then stop "the real key's voucher minted twice"; fi
+  echo "ok   the server's code signed with the KMS key ($3); a fork wallet claimed it and counts as human; the same voucher again was refused"
+}
+
+human_rehearsed() { python3 -c "import json;print(json.load(open('$HUMAN_REHEARSED'))['$1'])"; }
+
+write_human_rehearsed() {  # <nonce> <issuer> <code>
+  python3 - "broadcast/local/UnichainSepoliaHuman.s.sol/1301/human-latest.json" "$HUMAN_REHEARSED" "$1" "$(git rev-parse HEAD)" \
+    "$(git -C "$ACCESS0X1_REPO" rev-parse HEAD)" "$2" "$(cast keccak "$3")" <<'PY2'
+import json, sys
+src, out, nonce, commit, acommit, issuer, codehash = sys.argv[1:8]
+rec = json.load(open(src)); r = rec["returns"]
+json.dump({"nonce": int(nonce), "commit": commit, "access0x1Commit": acommit, "issuer": issuer, "credCodeHash": codehash,
+           "badges": r["badges"]["value"], "check": r["check"]["value"], "transactions": len(rec["transactions"])}, open(out, "w"), indent=2)
+print(f"ok   rehearsed at nonce {nonce}, commit {commit[:7]} (badge repository {acommit[:7]}): badges {r['badges']['value']}, check {r['check']['value']}, {len(rec['transactions'])} transactions")
+PY2
+}
+
+# why check human's record no longer describes what live human would send, or nothing when it still does
+human_stale() {
+  local commit n
+  [ -f "$HUMAN_REHEARSED" ] || { echo "no rehearsal on this machine yet"; return; }
+  commit="$(human_rehearsed commit)"
+  git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "the rehearsal's commit ${commit:0:7} is not in this repository"; return; }
+  git diff --quiet "$commit" HEAD -- src script/UnichainSepoliaHuman.s.sol script/UnichainSepoliaPot.s.sol script/utils script/unichain-sepolia.sh foundry.toml foundry.lock lib \
+    || { echo "the human stage's files changed since the rehearsal at ${commit:0:7}"; return; }
+  [ "$(git -C "$ACCESS0X1_REPO" rev-parse HEAD)" = "$(human_rehearsed access0x1Commit)" ] || { echo "the badge's repository moved since the rehearsal"; return; }
+  n="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
+  [ "$n" = "$(human_rehearsed nonce)" ] || echo "the deployer's nonce is $n, the rehearsal ran at $(human_rehearsed nonce)"
+}
+
+# the records from the chain's answers after live human: the pot's check and badges (no longer test ones), and the issuer
+write_human() {  # [broadcast record] [record] [pages' record] [rpc]
+  python3 - "${1:-$HUMAN_RECORD}" "${2:-$STATE}" "${3:-$APP_RECORD}" "${4:-$RPC}" "$HUMAN_REHEARSED" <<'PY2'
+import json, subprocess, sys, time
+rec_path, state_path, app_path, rpc, reh_path = sys.argv[1:6]
+r = json.load(open(rec_path))["returns"]; reh = json.load(open(reh_path))
+badges, check = r["badges"]["value"], r["check"]["value"]
+for k, v in (("badges", badges), ("check", check)):
+    if v.lower() != reh[k].lower(): sys.exit(f"STOP: the send returned {k} {v}, the rehearsal {reh[k]}; nothing written")
+def call(to, sig, *args):
+    last = ""
+    for _ in range(15):
+        p = subprocess.run(["cast", "call", to, sig, *args, "--rpc-url", rpc], capture_output=True, text=True)
+        if p.returncode == 0 and p.stdout.strip() not in ("", "0x"): return p.stdout.strip()
+        last = p.stderr.strip()[:200] or p.stdout.strip(); time.sleep(2)
+    sys.exit(f"STOP: {sig} on {to} did not answer after 30 s: {last}")
+state = json.load(open(state_path)); pot = state["pot"]["address"]
+if call(pot, "human()(address)").lower() != check.lower(): sys.exit("STOP: the pot does not name the sent check")
+if call(check, "badges()(address)").lower() != badges.lower(): sys.exit("STOP: the check reads other badges")
+role = subprocess.run(["cast", "keccak", "ISSUER_ROLE"], capture_output=True, text=True).stdout.strip()
+if call(badges, "hasRole(bytes32,address)(bool)", role, reh["issuer"]) != "true": sys.exit("STOP: the issuer does not hold the role")
+state["pot"].update({"humanCheck": check, "badges": badges, "badgesAreTest": False, "issuer": reh["issuer"]})
+json.dump(state, open(state_path, "w"), indent=2); open(state_path, "a").write("\n")
+app = json.load(open(app_path)); m = app["mandate"]
+m["humanCheck"], m["badges"], m["badgesTest"] = check, badges, False
+json.dump(app, open(app_path, "w"), indent=2); open(app_path, "a").write("\n")
+print(f"wrote {state_path} and {app_path}: the pot {pot} names the check {check}, badges {badges}, issuer {reh['issuer']}")
+PY2
+}
+
+# both new contracts verified on Uniscan in the same run and PROVEN by the explorer: HumanCheck from this repository, the badge from
+# its own (built there with its own settings). DRY=1 builds both payloads offline and submits nothing.
+verify_human() {  # [broadcast record]
+  local rec="${1:-$HUMAN_RECORD}" badges check n=0 ok=0 failed="" one where what
+  [ -f "$rec" ] || stop "no broadcast record $rec"
+  badges="$(python3 -c "import json;print(json.load(open('$rec'))['returns']['badges']['value'])")"
+  check="$(python3 -c "import json;print(json.load(open('$rec'))['returns']['check']['value'])")"
+  for one in "$check|.|src/helpers/HumanCheck.sol:HumanCheck" "$badges|$ACCESS0X1_REPO|src/CredentialSbt.sol:CredentialSbt"; do
+    IFS='|' read -r addr where what <<< "$one"
+    n=$((n + 1))
+    if [ -n "${DRY:-}" ]; then
+      (cd "$where" && forge verify-contract "$addr" "$what" --chain 1301 --show-standard-json-input) > .forge/verify-payload.json \
+        || stop "could not build the verification payload of $what"
+      echo "ok   payload built for $what in $where ($(wc -c < .forge/verify-payload.json | tr -d ' ') bytes)"
+      rm -f .forge/verify-payload.json
+      continue
+    fi
+    echo "     verifying $what at $addr (from $where)"
+    (cd "$where" && forge verify-contract "$addr" "$what" --verifier etherscan --verifier-url "$VERIFIER_URL" --chain 1301 \
+      --guess-constructor-args --rpc-url "$RPC" --watch --retries 10 --delay 6) > .forge/verify.out 2>&1 \
+      || { sed -E "s/${ETHERSCAN_API_KEY:-nokey}/<key>/g" .forge/verify.out | tail -4 >&2; }
+    if explorer_has_source "$addr"; then ok=$((ok + 1)); echo "ok   verified on Uniscan: $addr ($what)"; else failed="$failed $addr"; fi
+  done
+  rm -f .forge/verify.out
+  [ -n "${DRY:-}" ] && { echo "ok   $n contracts would be verified for stage human"; return 0; }
+  echo "verified $ok of $n"
+  [ "$ok" = "$n" ] || stop "not verified:$failed. Nothing needs resending; finish it with:  bash script/unichain-sepolia.sh verify human"
+}
+
 case "${1:-}" in
   check)
     clean
@@ -567,7 +742,30 @@ case "${1:-}" in
         rm -rf broadcast/local/UnichainSepoliaPot.s.sol .forge/cache/local .forge/pot.out .forge/rehearse.out
         echo "check pot done: $(rehearsed transactions) transactions pass on a fork at nonce $nonce with the real split, and the rehearsal holds"
         ;;
-      *) stop "check | check pool | check pot";;
+      human)
+        clean_human
+        nonce="$(cast nonce "$DEPLOYER" --rpc-url "$RPC")"
+        guard "$nonce"
+        pot="$(human_pot)"; [ -n "$pot" ] || stop "no pot in $STATE: live pot first"
+        [ "$(cast call "$pot" 'human()(address)' --rpc-url "$RPC")" = 0x0000000000000000000000000000000000000000 ] \
+          || stop "the live pot already names a human check; setHuman is once and for ever"
+        issuer="$(kms_issuer)"; echo "ok   the issuer is the KMS key's address $issuer (read from its public key)"
+        code="$(cred_code)"; echo "ok   CredentialSbt built in $ACCESS0X1_REPO ($(( (${#code} - 2) / 2 )) bytes of creation code)"
+        fork_up
+        human_on_fork "$pot" "$issuer" "$code"
+        node_gas human UnichainSepoliaHuman.s.sol
+        write_human_rehearsed "$nonce" "$issuer" "$code"
+        cp "$STATE" .forge/state.copy.json; cp "$APP_RECORD" .forge/app.copy.json
+        write_human broadcast/local/UnichainSepoliaHuman.s.sol/1301/human-latest.json .forge/state.copy.json .forge/app.copy.json "$local_rpc"
+        rm -f .forge/state.copy.json .forge/app.copy.json
+        etherscan_key; etherscan_check
+        DRY=1 verify_human broadcast/local/UnichainSepoliaHuman.s.sol/1301/human-latest.json
+        rehearse_human_on_fork "$pot" "$(human_rehearsed badges)" "$(human_rehearsed check)"
+        kms_probe_on_fork "$pot" "$(human_rehearsed badges)" "$issuer"
+        rm -rf broadcast/local/UnichainSepoliaHuman.s.sol .forge/cache/local .forge/human.out .forge/rehearse-human.out
+        echo "check human done: $(human_rehearsed transactions) transactions pass on a fork at nonce $nonce, the rehearsal holds, and the real key's voucher works"
+        ;;
+      *) stop "check | check pool | check pot | check human";;
     esac
     ;;
   live)
@@ -613,14 +811,38 @@ case "${1:-}" in
         verify_stage pot
         bash "$self" read
         ;;
-      *) stop "live kit | live pool | live pot";;
+      human)
+        clean_human
+        why="$(human_stale)"
+        if [ -n "$why" ]; then
+          echo "note the rehearsal is stale ($why): rehearsing the human stage again now, on a fork (sends nothing)"
+          bash "$self" check human || stop "the fresh rehearsal failed (above): nothing was sent"
+          why="$(human_stale)"; [ -z "$why" ] || stop "still stale after the fresh rehearsal: $why"
+        fi
+        guard "$(human_rehearsed nonce)"
+        pot="$(human_pot)"
+        [ "$(cast call "$pot" 'human()(address)' --rpc-url "$RPC")" = 0x0000000000000000000000000000000000000000 ] || stop "the pot already names a human check"
+        issuer="$(human_rehearsed issuer)"
+        [ "$(kms_issuer)" = "$issuer" ] || stop "the KMS key's address is not the rehearsed issuer $issuer"
+        code="$(cred_code)"
+        [ "$(cast keccak "$code")" = "$(human_rehearsed credCodeHash)" ] || stop "CredentialSbt builds to other code than the rehearsal's"
+        etherscan_key; etherscan_check
+        confirm "the human stage (4 transactions: the badge contract, the Safe's grant of the issuer role to $issuer, HumanCheck, and the Safe's setHuman on the pot $pot, which CANNOT be undone)"
+        POT="$pot" ISSUER="$issuer" CRED_CODE="$code" \
+          forge script "$HUMAN_SCRIPT" --sig 'human()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --chain 1301 -vv
+        write_human
+        verify_human
+        bash "$self" read
+        ;;
+      *) stop "live kit | live pool | live pot | live human";;
     esac
     ;;
   etherscan)
     etherscan_key; etherscan_check
     ;;
   verify)
-    etherscan_key; etherscan_check; verify_stage "${2:-}"
+    etherscan_key; etherscan_check
+    if [ "${2:-}" = human ]; then verify_human; else verify_stage "${2:-}"; fi
     ;;
   selftest)
     # every live broadcast leaves out forge's --verify and is followed by verify_stage; a copy with --verify put back must fail this
@@ -633,11 +855,11 @@ for m in re.finditer(r"forge script [^\n]*(?:\\\n[^\n]*)*", text):
     if "--broadcast" in cmd and '"$RPC"' in cmd:
         if re.search(r"--verify(\s|$)", cmd): bad.append("a live broadcast still carries --verify: " + cmd.splitlines()[0][:80])
         after = text[m.end():].splitlines()[1:4]  # the three lines straight after the broadcast
-        if "ethUsdc()" not in cmd and not any(re.fullmatch(r"\s*verify_stage (kit|pot)", l) for l in after):
-            bad.append("no verify_stage right after: " + cmd.splitlines()[0][:80])
+        if "ethUsdc()" not in cmd and not any(re.fullmatch(r"\s*verify_(stage (kit|pot)|human)", l) for l in after):
+            bad.append("no verify step right after: " + cmd.splitlines()[0][:80])
 if "explorer_has_source" not in text or "verified $ok of $n" not in text: bad.append("the proof step is missing")
 if bad: sys.exit("SELFTEST FAILED: " + "; ".join(bad))
-print("selftest ok: live broadcasts carry no --verify; each creating stage ends in verify_stage and its explorer proof")
+print("selftest ok: live broadcasts carry no --verify; each creating stage ends in its verify step and the explorer proof")
 PY2
     ;;
   read)
@@ -663,7 +885,12 @@ PY2
       echo "ok   pot $pot: Safe $(cast call "$pot" 'safe()(address)' --rpc-url "$RPC"), human check $(cast call "$pot" 'human()(address)' --rpc-url "$RPC")"
       echo "ok   terms (rate bps, cap0 wei, cap1 USDC units): $(cast call "$pot" 'termsOf(bytes32)(uint16,uint112,uint112)' "$pid" --rpc-url "$RPC" | awk '{print $1}' | paste -sd, -)"
       echo "ok   the pot holds (wei, USDC units): $(cast call "$pot" 'potOf(bytes32)(uint128,uint128)' "$pid" --rpc-url "$RPC" | awk '{print $1}' | paste -sd, -)"
+      check="$(cast call "$pot" 'human()(address)' --rpc-url "$RPC")"
+      if [ "$check" != 0x0000000000000000000000000000000000000000 ]; then
+        badges="$(cast call "$check" 'badges()(address)' --rpc-url "$RPC")"
+        echo "ok   human check $check reads the badges $badges ($(cast call "$badges" 'name()(string)' --rpc-url "$RPC")); the deployer counts as human: $(cast call "$pot" 'isHuman(address)(bool)' "$DEPLOYER" --rpc-url "$RPC")"
+      fi
     fi
     ;;
-  *) echo "usage: bash script/unichain-sepolia.sh check | check pool | check pot | live kit | live pool | live pot | read | etherscan | verify kit|pot | selftest" >&2; exit 2;;
+  *) echo "usage: bash script/unichain-sepolia.sh check | check pool | check pot | check human | live kit | live pool | live pot | live human | read | etherscan | verify kit|pot|human | selftest" >&2; exit 2;;
 esac
