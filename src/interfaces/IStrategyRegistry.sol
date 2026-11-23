@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.38;
 
 /// @notice What a pool's strategy registry answers: does it list `curator`.

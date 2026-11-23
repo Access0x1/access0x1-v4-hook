@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.38;
 
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";

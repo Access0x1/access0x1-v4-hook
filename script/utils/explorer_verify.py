@@ -177,7 +177,7 @@ def write_json(chain, todo, libraries, secret):
         open(path[:-5] + ".args.txt", "w").write((c["args"][2:] if c["args"] else "") + "\n")
         print(f"json {c['name']} {c['address']}: {os.path.relpath(path, ROOT)} (constructor arguments in the .args.txt beside it)")
     print("on the explorer: the contract's page, Verify and Publish, compiler type Solidity (Standard-Json-Input), compiler "
-          "v0.8.38, licence MIT; upload the .json, paste the .args.txt as the constructor arguments (empty for a library)")
+          "v0.8.38, licence \"No License (None)\" (the sources say UNLICENSED); upload the .json, paste the .args.txt as the constructor arguments (empty for a library)")
 
 
 def main():

@@ -4,7 +4,7 @@
 
 Mandate is one Uniswap v4 hook for curated liquidity. A curator opens a pool and steers its range inside bounds that are fixed when the pool opens. Providers join and hold shares of that one range. Chainlink is the only price the hook trusts. The hook has no owner, no pause and no upgrade, and an exit needs nothing but the shares.
 
-It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), written from the start of the Hookathon. Licence: MIT.
+It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), written from the start of the Hookathon. Licence: proprietary, all rights reserved (`LICENSE`).
 
 **Use it:** [access0x1.com/hook](https://access0x1.com/hook) runs on Unichain Sepolia, a test network. You can join and leave with free test coins, and every page reads the pool from the chain. Every deployed address is in [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md). Nothing is on a main network yet.
 
@@ -99,7 +99,7 @@ Built but not live:
 
 ## Licence
 
-MIT, `LICENSE`: copyright 2026 Access0x1. It is the licence used by Uniswap's own hook template, by `v4-periphery`'s hook base and by OpenZeppelin's `uniswap-hooks`.
+Proprietary, `LICENSE`: copyright 2026 Access0x1, all rights reserved. Every source file of the hook, its scripts and its tests says `SPDX-License-Identifier: UNLICENSED`. The code deployed on Unichain Sepolia before 2026-11-23 was verified with its earlier MIT header; contracts on chain cannot change, and the header is a comment, so the code is byte for byte the same (`script/utils/build_hashes.py` before and after).
 
 - **What the hook compiles from outside:** every `@uniswap/v4-core` and `@uniswap/v4-periphery` file the hook imports is MIT, with one exception: `v4-core/src/libraries/Position.sol` is BUSL-1.1. The hook does not import it. `Range.sol` writes the PoolManager's position key itself, and `test/Range.key.t.sol` proves the two are equal over random inputs. That test is the only place the file is read, and tests are not deployed. The Chainlink CCIP and CRE interfaces and OpenZeppelin's contracts are MIT.
 - **The front end** in `app/` keeps its own licence: MIT, copyright GitHat Inc. (`app/LICENSE`), byte for byte as published.
