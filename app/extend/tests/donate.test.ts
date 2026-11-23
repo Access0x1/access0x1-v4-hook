@@ -5,7 +5,8 @@
 import { type Address } from "viem";
 import { describe, expect, it } from "vitest";
 import { assertOurCall, buildDonate, NotOurCall } from "../calls";
-import { DonatePanel, boxAmount, donateApprovals, donateBlocker, donateSentence } from "../components/donate-panel";
+import { DonatePanel, donateApprovals, donateBlocker, donateSentence } from "../components/donate-panel";
+import { boxAmount } from "../shares";
 import { fullKey, mandate, type PoolKey } from "../deployment";
 import { ZERO_ADDRESS } from "../record";
 import { startOf } from "../use-partr";

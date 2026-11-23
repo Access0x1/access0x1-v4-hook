@@ -16,7 +16,7 @@ import { fullKey, NETWORK, type FloorPool, type MandateRecord, type PoolKey } fr
 import { allowanceOf, balanceOf, floorQuoteOf, head, isNative, receiptOf, tokenOf, type Reading } from "../lens";
 import { ZERO_ADDRESS } from "../record";
 import { DEADLINE_SECONDS, minOutOf } from "../screens/human";
-import { formatUnitsExact, parseUnitsExact } from "../shares";
+import { boxAmount, formatUnitsExact } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { partRSentence, usePartR, type PartRState } from "../use-partr";
 import { sendOurCall, walletOrError } from "../wallet";
@@ -76,6 +76,9 @@ export function sellApproval(rec: MandateRecord, floor: FloorOffer, dollar: Doll
 export function sellCall(rec: MandateRecord, floor: FloorOffer, dollar: DollarPool, q: { amountIn: bigint; out: bigint; deadline: bigint }, to: Address, code: string | null): Built {
   return buildSell(rec, floor.key, dollar.key, { amountIn: q.amountIn, minOut: minOutOf(q.out), to, deadline: q.deadline }, code);
 }
+
+/** What the amount box holds, as the sale reads it: empty is 0 ("type how much"), never "not an amount"; null before the floor coin is read. */
+export const sellAmount = (text: string, coin: { decimals: number } | null): bigint | null => (coin ? boxAmount(text, coin.decimals) : null);
 
 /** Why Sell cannot be pressed, the first missing thing only; null when it can (or a request is open). */
 export function sellBlocker(s: { busy: boolean; account: string | null; typed: bigint | null; balance: bigint | null; needsApproval: boolean; quoted: boolean }): string | null {
@@ -140,7 +143,7 @@ export function FloorSalePanel({ rec }: { rec: MandateRecord }) {
     // Only these start a read: `read` is a new function every render, and the runner starts nothing while one is open.
   }, [on, account, floor, dollar]);
 
-  const typed = reads ? parseUnitsExact(amount, reads.floorCoin.decimals) : null;
+  const typed = sellAmount(amount, reads ? reads.floorCoin : null);
   const needsApproval = typed !== null && typed > 0n && (reads?.allowance ?? 0n) < typed;
   const current = quote !== null && quote.amountIn === typed && quote.floor === floor && quote.dollar === dollar;
   const blocker = sellBlocker({ busy, account, typed, balance: reads?.balance ?? null, needsApproval, quoted: current });

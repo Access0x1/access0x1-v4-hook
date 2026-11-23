@@ -11,7 +11,7 @@ import { Banner } from "../../components/kit/banner";
 import { buildApprove, buildDonate, builderCode, type Built, type Context } from "../calls";
 import { NETWORK, type MandateRecord, type PoolKey } from "../deployment";
 import { allowanceOf, balanceOf, head, isNative, receiptOf } from "../lens";
-import { formatUnitsExact, parseUnitsExact } from "../shares";
+import { boxAmount, formatUnitsExact } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { partRSentence, usePartR, type PartRState } from "../use-partr";
 import { sendOurCall, walletOrError } from "../wallet";
@@ -55,7 +55,6 @@ export function donateBlocker(s: { busy: boolean; account: string | null; amount
 }
 
 /** An empty box is nothing of that coin; anything else must be an exact amount. */
-export const boxAmount = (text: string, decimals: number): bigint | null => (text.trim() === "" ? 0n : parseUnitsExact(text, decimals));
 
 export function DonatePanel({ rec, poolKey, coins }: { rec: MandateRecord; poolKey: PoolKey; coins: [Coin, Coin] }) {
   const pr = usePartR(rec);

@@ -6,7 +6,7 @@
 import { type Address } from "viem";
 import { describe, expect, it } from "vitest";
 import { assertOurCall, NotOurCall } from "../calls";
-import { FloorSalePanel, dollarPoolsOf, floorOffers, floorSentence, sellApproval, sellBlocker, sellCall } from "../components/floor-sale-panel";
+import { FloorSalePanel, dollarPoolsOf, floorOffers, floorSentence, sellAmount, sellApproval, sellBlocker, sellCall } from "../components/floor-sale-panel";
 import { mandate, parseRecord } from "../deployment";
 import { floorQuoteOf, type Reader } from "../lens";
 import { ZERO_ADDRESS } from "../record";
@@ -221,6 +221,10 @@ describe("the Sell button", () => {
     expect(sellBlocker({ ...ok, account: null, typed: null })).toMatch(/^Connect your wallet/);
     expect(sellBlocker({ ...ok, typed: null, balance: null })).toMatch(/not an amount/);
     expect(sellBlocker({ ...ok, typed: 0n, balance: null })).toMatch(/^Type how much/);
+    // an empty box (the panel before anything is typed) asks for an amount, never "not an amount" (live check 11-22)
+    expect(sellBlocker({ ...ok, typed: sellAmount("", { decimals: 18 }), balance: null })).toMatch(/^Type how much/);
+    expect(sellBlocker({ ...ok, typed: sellAmount("x", { decimals: 18 }), balance: null })).toMatch(/not an amount/);
+    expect(sellAmount("1", null)).toBeNull();
     expect(sellBlocker({ ...ok, balance: null, needsApproval: true })).toMatch(/^Reading what your wallet holds/);
     expect(sellBlocker({ ...ok, typed: 11n, needsApproval: true })).toMatch(/more than your wallet holds/);
     expect(sellBlocker({ ...ok, needsApproval: true, quoted: false })).toMatch(/^Approve exactly this amount/);

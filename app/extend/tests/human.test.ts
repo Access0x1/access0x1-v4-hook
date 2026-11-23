@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { assertOurCall, buildCollect, NotOurCall, PARTR_ABI } from "../calls";
 import { fullKey, mandate, type MandateRecord, type PoolKey } from "../deployment";
 import { ZERO_ADDRESS, type PartRRead } from "../record";
-import { HumanPage, capLeft, minOutOf, potApproval, potSentence, potSwapCall, swapBlocker, termsText } from "../screens/human";
+import { HumanPage, capLeft, minOutOf, potApproval, potSentence, potSwapCall, swapAmount, swapBlocker, termsText } from "../screens/human";
 import { partRSentence, runCheck, startOf } from "../use-partr";
 import { NOT_DEPLOYED, draw } from "./helpers";
 import { a, BADGES, FLOOR, HUMAN, JAR, liveFor, OTHER, partRRecord, POT, goodRead } from "./partr-fixture";
@@ -169,6 +169,12 @@ describe("the numbers the page shows", () => {
     expect(swapBlocker({ ...ok, pooled: false, amount: null })).toMatch(/lists no pool/);
     expect(swapBlocker({ ...ok, amount: null })).toMatch(/not an amount/);
     expect(swapBlocker({ ...ok, amount: 0n })).toMatch(/^Type how much/);
+    // an empty box (what the page holds before anything is typed) asks for an amount; it is never "not an amount" (live check 11-22)
+    expect(swapBlocker({ ...ok, amount: swapAmount("", { decimals: 18 }) })).toMatch(/^Type how much/);
+    expect(swapBlocker({ ...ok, amount: swapAmount("  ", { decimals: 6 }) })).toMatch(/^Type how much/);
+    expect(swapBlocker({ ...ok, amount: swapAmount("1.2.3", { decimals: 18 }) })).toMatch(/not an amount/);
+    expect(swapAmount("0.5", { decimals: 6 })).toBe(500_000n);
+    expect(swapAmount("1", null)).toBeNull();
     expect(swapBlocker({ ...ok, balance: null, needsApproval: true })).toMatch(/^Reading what your wallet holds/);
     expect(swapBlocker({ ...ok, amount: 10n, needsApproval: true })).toMatch(/more than your wallet holds/);
     expect(swapBlocker({ ...ok, needsApproval: true, previewed: false })).toMatch(/^Approve exactly this amount/);

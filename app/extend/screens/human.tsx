@@ -14,7 +14,7 @@ import { NETWORK, fullKey, mandate, readable, type MandateRecord, type PoolKey }
 import { pipsToPercent } from "../fee";
 import { allowanceOf, balanceOf, head, isNative, owedOf, potHumanOf, potTermsOf, previewPotSwap, receiptOf, tokenOf, type PotTerms, type Reading } from "../lens";
 import { poolIdOf } from "../math";
-import { formatUnitsExact, parseUnitsExact } from "../shares";
+import { boxAmount, formatUnitsExact } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { partRSentence, usePartR, type PartRState } from "../use-partr";
 import { sendOurCall, walletOrError } from "../wallet";
@@ -75,6 +75,9 @@ export function potSentence(s: PartRState, rec: MandateRecord): { live: boolean;
   if (c.live && rec.pot === null) return { live: false, tone: "info", words: `Not on ${rec.chainName} yet: this network's record names no pot, so there is nothing to press here.` };
   return c;
 }
+
+/** What the amount box holds, as the swap reads it: empty is 0 ("type how much"), never "not an amount"; null with no coin chosen. */
+export const swapAmount = (text: string, coin: { decimals: number } | null): bigint | null => (coin ? boxAmount(text, coin.decimals) : null);
 
 /** Why Swap cannot be pressed yet, the first missing thing only; null when it can (or nothing is live, or a request is open). */
 export function swapBlocker(s: {
@@ -170,7 +173,7 @@ export function HumanPage({ rec = mandate }: { rec?: MandateRecord }) {
 
   const coinIn = reads ? (zeroForOne ? reads.coin0 : reads.coin1) : null;
   const coinOut = reads ? (zeroForOne ? reads.coin1 : reads.coin0) : null;
-  const typed = coinIn ? parseUnitsExact(amount, coinIn.decimals) : null;
+  const typed = swapAmount(amount, coinIn);
   const balance = reads ? (zeroForOne ? reads.balance0 : reads.balance1) : null;
   const allowance = reads ? (zeroForOne ? reads.allow0 : reads.allow1) : null;
   const tokenIn = key ? !isNative(zeroForOne ? key.currency0 : key.currency1) : false;

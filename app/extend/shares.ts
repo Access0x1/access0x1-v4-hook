@@ -56,6 +56,9 @@ export function parseUnitsExact(text: string, decimals: number): bigint | null {
   return BigInt(whole) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, "0") || "0");
 }
 
+/** What an amount box holds: an empty box is nothing yet (0), never "not an amount"; anything else is read exactly or is null. */
+export const boxAmount = (text: string, decimals: number): bigint | null => (text.trim() === "" ? 0n : parseUnitsExact(text, decimals));
+
 /** The readings a later join is priced from: the pool's price (slot0), the hook's range and its position's liquidity, idle, the share supply. */
 export type JoinInputs = { sqrtPriceX96: bigint; tick: number; lower: number; upper: number; liquidity: bigint; supply: bigint; idle0: bigint; idle1: bigint };
 
