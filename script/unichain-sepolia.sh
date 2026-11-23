@@ -605,10 +605,12 @@ once_for_ever_on_fork() {  # <pot> <check>
 kms_probe_on_fork() {  # <pot> <badges> <issuer>
   local now out data nullifier
   [ -d "$HUMAN_PKG/node_modules/@aws-sdk/client-kms" ] || stop "the human package at $HUMAN_PKG has no node_modules (npm ci there)"
+  [ -f "$HUMAN_PKG/../../../scripts/human-probe/probe-voucher.ts" ] || stop "no fleet scripts/human-probe beside $HUMAN_PKG"
   now="$(cast block latest --field timestamp --rpc-url "$local_rpc")"
   nullifier="$(cast keccak "fork only: the KMS probe's nullifier")"
-  out="$(cd "$HUMAN_PKG" && AWS_REGION=us-east-1 ISSUER_KMS_KEY_ID="$ISSUER_KMS_KEY_ID" ISSUER_ADDRESS="$3" \
-    node --experimental-strip-types --no-warnings --import ./scripts/ts-ext.mjs scripts/probe-voucher.ts "$2" 1301 "$PROBE_SUBJECT" "$nullifier" "$now")" \
+  out="$(cd "$HUMAN_PKG/../../.." && AWS_REGION=us-east-1 ISSUER_KMS_KEY_ID="$ISSUER_KMS_KEY_ID" ISSUER_ADDRESS="$3" \
+    node --experimental-strip-types --no-warnings --import ./scripts/human-probe/ts-ext.mjs scripts/human-probe/probe-voucher.ts \
+    "$2" 1301 "$PROBE_SUBJECT" "$nullifier" "$now" "$(cast keccak access0x1.human)")" \
     || stop "the server's code did not sign a voucher with the KMS key"
   data="$(echo "$out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"])')"
   [ "$(cast call "$1" 'isHuman(address)(bool)' "$PROBE_SUBJECT" --rpc-url "$local_rpc")" = false ] || stop "the probe wallet counts before claiming"
