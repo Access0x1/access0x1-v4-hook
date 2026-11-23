@@ -39,6 +39,27 @@ for p in sorted(pages):
                 problems.append(f"{os.path.relpath(p, out)} asks for {path}, which the export does not hold")
 if loads == 0:
     problems.append(f"no page loads anything from {folder}/_next/")
+# What a search engine reads (app/extend/components/page-meta.tsx): every page carries one description of its own and one canonical, its own
+# address on access0x1.com. Until 2026-11-23 all ten shared one description and had no canonical.
+desc_re = re.compile(r'<meta name="description" content="([^"]*)"')
+canon_re = re.compile(r'<link rel="canonical" href="([^"]*)"')
+seen = {}
+for p in sorted(pages):
+    rel = os.path.relpath(p, out)
+    page = os.path.dirname(rel)
+    if os.path.basename(rel) != "index.html" or page.startswith("_") or page == "404":
+        continue
+    html = open(p, encoding="utf-8").read()
+    descs, canons = desc_re.findall(html), canon_re.findall(html)
+    want = "https://access0x1.com" + folder + ("/" + page if page else "")
+    if len(descs) != 1:
+        problems.append(f"{rel} has {len(descs)} descriptions, not one")
+    elif descs[0] in seen:
+        problems.append(f"{rel} shares its description with {seen[descs[0]]}")
+    else:
+        seen[descs[0]] = rel
+    if canons != [want]:
+        problems.append(f"{rel} names {canons or 'no'} canonical, not {want}")
 if problems:
     print("\n".join(problems[:20]), file=sys.stderr)
     sys.exit(f"STOP: {len(problems)} problem(s) in {out}: this export would not work at access0x1.com{folder}/")

@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
+import { Canonical, pageMetadata } from "../../components/page-meta";
 import { ExitPage } from "../../screens/exit";
 
-export const metadata: Metadata = { title: "Withdraw my money" };
+export const metadata: Metadata = pageMetadata("exit");
 
 export default function Page() {
-  return <ExitPage />;
+  return (
+    <>
+      <Canonical slug="exit" />
+      <ExitPage />
+    </>
+  );
 }
