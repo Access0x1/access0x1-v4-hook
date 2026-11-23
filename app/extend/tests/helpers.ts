@@ -18,7 +18,8 @@ export function ourFiles(dir = EXTEND, exts = [".ts", ".tsx", ".css", ".json"]):
     if (SKIP.has(name)) continue;
     const full = join(dir, name);
     if (statSync(full).isDirectory()) found.push(...ourFiles(full, exts));
-    else if (exts.some((e) => name.endsWith(e)) && name !== "next-env.d.ts") found.push(relative(EXTEND, full));
+    // next-env.d.ts and package-lock.json are written by tools (Next.js, npm), not by us: package names in a lockfile are not our words
+    else if (exts.some((e) => name.endsWith(e)) && name !== "next-env.d.ts" && name !== "package-lock.json") found.push(relative(EXTEND, full));
   }
   return found.sort();
 }

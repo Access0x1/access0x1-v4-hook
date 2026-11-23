@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import { type Address, type Hex } from "viem";
 import { Banner } from "../../components/kit/banner";
-import { buildApprove, buildCollect, buildSwapWithRebate, builderCode, type Built, type Context } from "../calls";
+import { buildApprove, buildCollect, buildSwapWithRebate, builderCode, verifyOpen, type Built, type Context } from "../calls";
 import { NETWORK, fullKey, mandate, readable, type MandateRecord, type PoolKey } from "../deployment";
 import { pipsToPercent } from "../fee";
 import { allowanceOf, balanceOf, head, isNative, owedOf, potHumanOf, potTermsOf, previewPotSwap, receiptOf, tokenOf, type PotTerms, type Reading } from "../lens";
@@ -19,6 +19,7 @@ import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { partRSentence, usePartR, type PartRState } from "../use-partr";
 import { sendOurCall, walletOrError } from "../wallet";
 import { NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
+import { WorldVerify } from "../components/world-verify";
 
 export const DEADLINE_SECONDS = 1200n;
 /** The minimum is what the read showed less this many thousandths: 5 is half a percent. */
@@ -260,6 +261,8 @@ export function HumanPage({ rec = mandate }: { rec?: MandateRecord }) {
             On {rec.chainName} the badges are a TEST list the owner keeps by hand ({rec.badges}), not World ID: neither World&apos;s check
             nor the Access0x1 badge exists on this test network yet. A wallet on that list counts as a verified human here, and nowhere else.
           </p>
+        ) : deployed && sentence.live && verifyOpen(rec) ? (
+          <WorldVerify rec={rec} account={account} connect={connect} />
         ) : (
           <p>Verification opens when this network&apos;s badge issuer is live.</p>
         )}

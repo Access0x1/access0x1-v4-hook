@@ -2,8 +2,8 @@
 
 import { NETWORK, STOCK_NETWORK } from "../deployment";
 
-// A static host cannot send headers, so the content policy is a meta tag. The page may talk to itself and to the network's RPC (and to a local
-// fork when MANDATE_RPC_URL names one), nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
+// A static host cannot send headers, so the content policy is a meta tag. The page may talk to itself, to the network's RPC (and to a local
+// fork when MANDATE_RPC_URL names one) and to World's bridge for the Verify panel, nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
 const origin = (url: string): string | null => {
   try {
     return new URL(url).origin;
@@ -19,6 +19,8 @@ const rpcOrigins = [
   ...STOCK_NETWORK.rpcUrls.map(origin),
   origin(process.env.MANDATE_STOCKS_RPC_URL ?? ""),
 ].filter((o): o is string => o !== null);
+/** World's bridge: the World ID widget on the Verify panel asks it for the proof the person's World App sends (IDKit 4.6.0). */
+export const WORLD_BRIDGE = "https://bridge.worldcoin.org";
 /**
  * The policy for one build. React's development build (next dev) uses eval() for its call stacks and Fast Refresh, so only there script-src
  * adds 'unsafe-eval'; next build runs with NODE_ENV=production and its pages never allow eval. Any other value gets the strict policy.
@@ -30,7 +32,7 @@ export function contentPolicy(env: string | undefined): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
-    `connect-src 'self' ${rpcOrigins.join(" ")}`,
+    `connect-src 'self' ${rpcOrigins.join(" ")} ${WORLD_BRIDGE}`,
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");

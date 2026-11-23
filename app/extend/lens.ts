@@ -487,11 +487,12 @@ export const ASK_PATH = "/api/hook/ask";
 export type AskTurn = { role: "user" | "assistant"; content: string };
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
-export async function askHelper(question: string, history: readonly AskTurn[], f: Fetcher = (u, i) => fetch(u, i)): Promise<{ status: number; body: unknown }> {
-  const res = await f(ASK_PATH, {
+/** A POST of JSON to one of the host site's own routes: same origin, no cookies, never cached. A body that is not JSON comes back as null. */
+async function postSite(path: string, payload: unknown, f: Fetcher): Promise<{ status: number; body: unknown }> {
+  const res = await f(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ question, history }),
+    body: JSON.stringify(payload),
     credentials: "omit",
     cache: "no-store",
   });
@@ -499,9 +500,29 @@ export async function askHelper(question: string, history: readonly AskTurn[], f
   try {
     body = await res.json();
   } catch {
-    // not JSON: the panel says the helper could not answer
+    // not JSON: the panel says the site could not answer
   }
   return { status: res.status, body };
+}
+
+const browserFetch: Fetcher = (u, i) => fetch(u, i);
+
+export async function askHelper(question: string, history: readonly AskTurn[], f: Fetcher = browserFetch): Promise<{ status: number; body: unknown }> {
+  return postSite(ASK_PATH, { question, history }, f);
+}
+
+// World ID for the pot (WORLD-PLAN G-J3), the host site's two routes (access0x1.com lib/hook-human.ts): the request World's widget needs for
+// this wallet, then the proof turned into a badge voucher and the claim call. Same origin, so connect-src 'self' allows them; World's own
+// bridge is the one other origin the Verify panel reaches (extend/components/site.ts WORLD_BRIDGE).
+export const HUMAN_REQUEST_PATH = "/api/hook/human/request";
+export const HUMAN_VOUCHER_PATH = "/api/hook/human/voucher";
+export const humanRequest = (wallet: string, f: Fetcher = browserFetch) => postSite(HUMAN_REQUEST_PATH, { wallet }, f);
+export const humanVoucher = (wallet: string, proof: unknown, f: Fetcher = browserFetch) => postSite(HUMAN_VOUCHER_PATH, { wallet, proof }, f);
+
+/** The record's human check, asked directly: does it count this wallet as a verified human? */
+export async function checkHumanOf(check: Address, account: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<boolean>> {
+  const yes = (await c.readContract({ address: check, abi: PARTR_ABI.HumanCheck, functionName: "isHuman", args: [account], blockNumber: block })) as boolean;
+  return at(yes, "yes or no", "HumanCheck.isHuman(address)", block);
 }
 
 // ---- Robinhood Chain: Join with a Stock Token ----

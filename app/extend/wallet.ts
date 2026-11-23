@@ -4,7 +4,7 @@
 
 import { getAddress, toHex, type Address, type Hex } from "viem";
 import { chainOf, injected, type Eip1193 } from "../lib/kit/wallet";
-import { assertOurCall, assertStockCall, type Built, type Context, type StockContext } from "./calls";
+import { assertClaimCall, assertOurCall, assertStockCall, type Built, type Context, type StockContext } from "./calls";
 import { NETWORK, STOCK_NETWORK, type MandateRecord, type Network, type StockRecord } from "./deployment";
 
 export { injected, type Eip1193 };
@@ -134,6 +134,15 @@ export async function sendOurCall(provider: Eip1193, rec: MandateRecord, from: A
   const current = await chainOf(provider);
   if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${rec.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
   return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: toHex(call.value) }] })) as Hex;
+}
+
+/** The World badge claim the site's server answered with: checked by extend/calls.ts assertClaimCall (the record's badges, this wallet, the
+ *  human type, no value), the network checked again, then the wallet asked. The person's wallet pays the gas; nothing else is sent. */
+export async function sendClaim(provider: Eip1193, rec: MandateRecord, from: Address, call: { to: string; data: Hex }): Promise<Hex> {
+  assertClaimCall(rec, call, from);
+  const current = await chainOf(provider);
+  if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${rec.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
+  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: getAddress(call.to), data: call.data, value: "0x0" }] })) as Hex;
 }
 
 // ROBINHOOD CHAIN, JOIN WITH A STOCK TOKEN: the same two ways to send, each call passing extend/calls.ts assertStockCall (and the network

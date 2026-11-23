@@ -60,6 +60,10 @@ fi
 base="${NEXT_BASE_PATH:-$FOLDER}"
 echo "building app/extend under ${base}; builder code: ${BUILDER_CODE:-(none)}; RPC: ${MANDATE_RPC_URL:-(the public list in the record)}"
 cd "$repo/app"
+# Mandate's own packages (World's widget) live in extend/package.json, outside the template's hash; installed from its lockfile, peers
+# (react) left to the app's own copy (extend/.npmrc legacy-peer-deps), so the pages carry one React.
+npm ci --prefix extend --no-audit --no-fund >/dev/null
+if [ -d extend/node_modules/react ]; then echo "STOP: extend/node_modules holds its own react: the widget would run on a second copy" >&2; exit 1; fi
 NEXT_BASE_PATH="$base" nice npx next build extend --webpack
 check "$repo/app/extend/out"
 

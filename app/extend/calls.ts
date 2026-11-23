@@ -8,7 +8,7 @@
 // contract the record names, only once extend/record.ts's check of them passed on a read of the chain, each with exactly the value its
 // contract demands; an approval for one names that contract as the spender, for exactly the amount that call takes of that coin.
 
-import { decodeFunctionData, encodeFunctionData, getAddress, parseAbi, type Abi, type Address, type Hex } from "viem";
+import { decodeFunctionData, encodeFunctionData, getAddress, keccak256, parseAbi, toHex, type Abi, type Address, type Hex } from "viem";
 import { appendSuffix, decodeSuffix } from "../../sdk/attribution";
 import abiJson from "./mandate.abi.json";
 import partrJson from "./partr.abi.json";
@@ -531,4 +531,40 @@ export function assertStockCall(rec: StockRecord, call: { to: string; data: Hex;
     return { name: "enterWithPermit", args };
   }
   return { name: "enterWithStock", args };
+}
+
+// ---- World ID: the badge claim (WORLD-PLAN G-J3) ----
+// access0x1.com/api/hook/human/voucher answers a World proof with a signed voucher and the one call that claims it: CredentialSbt.claim on
+// the badges the record names. The server built that call; it is checked HERE before any wallet sees it, so a server that answered with
+// anything else (another contract, another wallet, another credential, a value, bytes after the arguments) gets nothing sent. Who signed
+// the voucher is the contract's own check: claim reverts unless the issuer it names holds ISSUER_ROLE and signed exactly these fields.
+
+/** CredentialSbt.claim, as the Access0x1 repository's src/CredentialSbt.sol declares it (selector 0x851eb79d, pinned in a test). */
+export const CREDENTIAL_ABI = parseAbi([
+  "function claim(address issuer, address subject, bytes32 credType, uint8 level, uint64 expiresAt, uint256 nonce, uint256 deadline, bytes signature) returns (uint256 tokenId)",
+]);
+/** The badge HumanCheck counts: keccak256("access0x1.human"), the type the check was deployed with (script/UnichainSepoliaHuman.s.sol). */
+export const HUMAN_CRED_TYPE: Hex = keccak256(toHex("access0x1.human"));
+
+/** World verification is open on a network only where its record names real badges (not the hand-kept TEST list) and the check that reads them. */
+export const verifyOpen = (rec: MandateRecord): boolean => rec.badges !== null && rec.humanCheck !== null && !rec.badgesTest;
+
+/** The claim, checked against the record and the wallet that will send it. Returns the issuer and the voucher's nonce; throws NotOurCall otherwise. */
+export function assertClaimCall(rec: MandateRecord, call: { to: string; data: Hex; value?: bigint }, from: Address): { issuer: Address; nonce: bigint } {
+  if (!verifyOpen(rec)) throw new NotOurCall(`World verification is not open on ${rec.chainName}: its record names no badges and check, or only a test list.`);
+  if ((call.value ?? 0n) !== 0n) throw new NotOurCall("A badge claim carries no value.");
+  if (getAddress(call.to) !== getAddress(rec.badges as Address)) throw new NotOurCall("A badge claim goes to the badges in the record, nothing else.");
+  let decoded: { functionName: string; args?: readonly unknown[] };
+  try {
+    decoded = decodeFunctionData({ abi: CREDENTIAL_ABI, data: call.data });
+  } catch {
+    throw new NotOurCall("That is not a badge claim.");
+  }
+  const again = encodeFunctionData({ abi: CREDENTIAL_ABI, functionName: "claim", args: decoded.args as never });
+  if (again.toLowerCase() !== call.data.toLowerCase()) throw new NotOurCall("The claim carries bytes the call does not allow.");
+  const [issuer, subject, credType, , , nonce] = decoded.args as [Address, Address, Hex, number, bigint, bigint, bigint, Hex];
+  if (getAddress(subject) !== getAddress(from)) throw new NotOurCall("This badge is for another wallet: only the wallet that asked may claim it.");
+  if (credType.toLowerCase() !== HUMAN_CRED_TYPE) throw new NotOurCall("This is not the verified-human badge.");
+  if (getAddress(issuer) === ZERO) throw new NotOurCall("A claim names its issuer.");
+  return { issuer: getAddress(issuer), nonce };
 }

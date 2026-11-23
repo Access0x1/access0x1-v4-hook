@@ -1671,5 +1671,185 @@
       "extend/tests/stock-join.test.ts"
     ],
     "note": "the node's estimate taken as it is, no room"
+  },
+  {
+    "id": "WV1",
+    "file": "extend/calls.ts",
+    "from": " && !rec.badgesTest;",
+    "to": ";",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "verification opened on a network whose badges are the hand-kept TEST list"
+  },
+  {
+    "id": "WV2",
+    "file": "extend/calls.ts",
+    "from": "rec.badges !== null && rec.humanCheck !== null",
+    "to": "rec.badges !== null",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "verification opened where the record names no human check"
+  },
+  {
+    "id": "WV3",
+    "file": "extend/calls.ts",
+    "from": "  if ((call.value ?? 0n) !== 0n) throw new NotOurCall(\"A badge claim carries no value.\");\n",
+    "to": "",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "a badge claim that carries value let through"
+  },
+  {
+    "id": "WV4",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(call.to) !== getAddress(rec.badges as Address)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "a claim to any contract let through"
+  },
+  {
+    "id": "WV5",
+    "file": "extend/calls.ts",
+    "from": "if (again.toLowerCase() !== call.data.toLowerCase()) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "bytes after the claim's arguments let through"
+  },
+  {
+    "id": "WV6",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(subject) !== getAddress(from)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "a badge for another wallet let through"
+  },
+  {
+    "id": "WV7",
+    "file": "extend/calls.ts",
+    "from": "if (credType.toLowerCase() !== HUMAN_CRED_TYPE) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "another credential type let through"
+  },
+  {
+    "id": "WV8",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(issuer) === ZERO) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "a claim with no issuer let through"
+  },
+  {
+    "id": "WV9",
+    "file": "extend/calls.ts",
+    "from": "export const HUMAN_CRED_TYPE: Hex = keccak256(toHex(\"access0x1.human\"));",
+    "to": "export const HUMAN_CRED_TYPE: Hex = keccak256(toHex(\"access0x1.humans\"));",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "the wrong verified-human type"
+  },
+  {
+    "id": "WV10",
+    "file": "extend/calls.ts",
+    "from": "bytes32 credType, uint8 level, uint64 expiresAt",
+    "to": "bytes32 credType, uint256 level, uint64 expiresAt",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "the claim encoded for another function (selector moves)"
+  },
+  {
+    "id": "WV11",
+    "file": "extend/wallet.ts",
+    "from": "  assertClaimCall(rec, call, from);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "the wallet asked to send a claim nobody checked"
+  },
+  {
+    "id": "WV12",
+    "file": "extend/wallet.ts",
+    "from": "to: getAddress(call.to), data: call.data, value: \"0x0\" }",
+    "to": "to: getAddress(call.to), data: call.data, value: \"0x1\" }",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "the claim sent with a value"
+  },
+  {
+    "id": "WV13",
+    "file": "extend/components/site.ts",
+    "from": "`connect-src 'self' ${rpcOrigins.join(\" \")} ${WORLD_BRIDGE}`",
+    "to": "`connect-src 'self' ${rpcOrigins.join(\" \")}`",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "World's bridge left out of the content policy: the widget cannot reach it"
+  },
+  {
+    "id": "WV14",
+    "file": "extend/components/world-verify.tsx",
+    "from": "Object.hasOwn(VERIFY_WORDS, reason)",
+    "to": "VERIFY_WORDS[reason]",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "an inherited key read as a reason's words"
+  },
+  {
+    "id": "WV15",
+    "file": "extend/components/world-verify.tsx",
+    "from": "return status === 404 ? VERIFY_WORDS.off : VERIFY_FALLBACK;",
+    "to": "return VERIFY_FALLBACK;",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "a 404 from a copy elsewhere not read as 'not open'"
+  },
+  {
+    "id": "WV16",
+    "file": "extend/lens.ts",
+    "from": "postSite(HUMAN_REQUEST_PATH, { wallet }, f)",
+    "to": "postSite(HUMAN_REQUEST_PATH, {}, f)",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "the request sent without the wallet it is for"
+  },
+  {
+    "id": "WV17",
+    "file": "extend/lens.ts",
+    "from": "address: check, abi: PARTR_ABI.HumanCheck, functionName: \"isHuman\", args: [account], blockNumber: block",
+    "to": "address: check, abi: PARTR_ABI.HumanCheck, functionName: \"isHuman\", args: [account]",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "the human check read at latest, not at the claim's block"
+  },
+  {
+    "id": "WV18",
+    "file": "extend/screens/human.tsx",
+    "from": "deployed && sentence.live && verifyOpen(rec) ?",
+    "to": "deployed && verifyOpen(rec) ?",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "the Verify panel shown before the record check passed"
   }
 ]

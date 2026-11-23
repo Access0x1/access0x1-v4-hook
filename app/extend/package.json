@@ -1,0 +1,8 @@
+{
+  "name": "mandate-extend",
+  "private": true,
+  "description": "Mandate's own dependencies, outside the template's hash (the template's extend/README.md): World's widget for the Verify panel.",
+  "dependencies": {
+    "@worldcoin/idkit": "4.6.0"
+  }
+}
