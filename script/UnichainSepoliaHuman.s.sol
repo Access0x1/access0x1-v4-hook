@@ -166,7 +166,7 @@ contract UnichainSepoliaHuman is UnichainSepoliaPot {
         vm.prank(from);
         (bool ok, bytes memory e) = address(c).call(call);
         require(!ok, why);
-        require(e.length >= 4 && bytes4(e) == want, string.concat(why, ", refused for another reason"));
+        require(e.length >= 4 && bytes4(e) == want, string.concat(why, ", refused for another reason: ", vm.toString(e)));
     }
 
     function _claimCall(address issuer, address subject, uint64 expiresAt, Voucher memory v) internal pure returns (bytes memory) {
