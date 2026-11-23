@@ -102,6 +102,7 @@ contract UnichainSepoliaHuman is UnichainSepoliaPot {
     /// @dev Fork-only keys: they sign nothing anywhere else and hold nothing.
     uint256 internal constant TEST_ISSUER_KEY = uint256(keccak256("fork only: a stand-in issuer"));
     uint256 internal constant HOLDER_KEY = uint256(keccak256("fork only: a person World ID verified"));
+    address internal constant CHECKER = address(uint160(uint256(keccak256("fork only: the refusal checker"))));
     uint256 internal constant SECOND_KEY = uint256(keccak256("fork only: the same person's second wallet"));
     uint256 internal constant NULLIFIER = uint256(keccak256("fork only: that person's World ID nullifier"));
 
@@ -130,9 +131,6 @@ contract UnichainSepoliaHuman is UnichainSepoliaPot {
         _viaSafe(pot.safe(), address(c), abi.encodeCall(ICredentialSbt.grantRole, (ISSUER_ROLE, testIssuer)));
         (bool ok,) = holder.call{value: 0.01 ether}("");
         require(ok, "funding the holder");
-        // each impersonated call below runs as its own transaction, paid by its sender: the second wallet needs gas to be refused
-        (ok,) = second.call{value: 0.001 ether}("");
-        require(ok, "funding the second wallet");
         vm.stopBroadcast();
 
         Voucher memory v = _voucher(c, holder, TEST_ISSUER_KEY);
@@ -165,8 +163,12 @@ contract UnichainSepoliaHuman is UnichainSepoliaPot {
     }
 
     /// @dev a claim sent as `from` must revert with exactly `want`: a refusal for any other reason proves nothing
-    function _refused(ICredentialSbt c, address from, bytes memory call, bytes4 want, string memory why) internal {
-        vm.prank(from);
+    /// @dev each refusal is sent by CHECKER, a fork-only address that never broadcasts: inside a broadcasting script an impersonated
+    ///      call runs as its own transaction, paid by its sender and spending its nonce, so sending it as the holder or the stranger
+    ///      would move the nonces their real sends then need. claim takes any sender, so the subject alone says whose voucher it is.
+    function _refused(ICredentialSbt c, bytes memory call, bytes4 want, string memory why) internal {
+        vm.deal(CHECKER, 1 ether);
+        vm.prank(CHECKER);
         (bool ok, bytes memory e) = address(c).call(call);
         require(!ok, why);
         require(e.length >= 4 && bytes4(e) == want, string.concat(why, ", refused for another reason: ", vm.toString(e)));
@@ -180,19 +182,19 @@ contract UnichainSepoliaHuman is UnichainSepoliaPot {
     ///      without the issuer role are each refused as a bad signature
     function _refusedClaims(ICredentialSbt c, Voucher memory v, address issuer, address stranger, address second) internal {
         bytes4 bad = ICredentialSbt.CredentialSbt__BadSignature.selector;
-        _refused(c, stranger, _claimCall(issuer, stranger, v.expiresAt, v), bad, "a stranger claimed the holder's voucher");
-        _refused(c, v.subject, _claimCall(issuer, v.subject, v.expiresAt + 365 days, v), bad, "an altered voucher minted");
+        _refused(c, _claimCall(issuer, stranger, v.expiresAt, v), bad, "a stranger claimed the holder's voucher");
+        _refused(c, _claimCall(issuer, v.subject, v.expiresAt + 365 days, v), bad, "an altered voucher minted");
         Voucher memory forged = _voucher(c, second, SECOND_KEY); // signed by a key that holds no role
-        _refused(c, second, _claimCall(vm.addr(SECOND_KEY), second, forged.expiresAt, forged), bad, "a key with no issuer role minted");
+        _refused(c, _claimCall(vm.addr(SECOND_KEY), second, forged.expiresAt, forged), bad, "a key with no issuer role minted");
     }
 
     /// @dev after the claim: the same voucher again, and the same person's second wallet (same nullifier, so same nonce, though its
     ///      voucher is properly signed), are each refused as a used nonce
     function _replays(ICredentialSbt c, Voucher memory v, address issuer, address second) internal {
         bytes4 used = ICredentialSbt.CredentialSbt__NonceUsed.selector;
-        _refused(c, v.subject, _claimCall(issuer, v.subject, v.expiresAt, v), used, "the same voucher minted twice");
+        _refused(c, _claimCall(issuer, v.subject, v.expiresAt, v), used, "the same voucher minted twice");
         Voucher memory again = _voucher(c, second, TEST_ISSUER_KEY);
-        _refused(c, second, _claimCall(issuer, second, again.expiresAt, again), used, "one World ID got a badge on a second wallet");
+        _refused(c, _claimCall(issuer, second, again.expiresAt, again), used, "one World ID got a badge on a second wallet");
     }
 
     /// @dev with enough in the pot that the holder would be paid on this very swap, a stranger is paid nothing and the pot is untouched
