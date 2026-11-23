@@ -587,7 +587,8 @@ rehearse_human_on_fork() {
 }
 
 # setHuman is once for ever: the Safe naming the same check again is refused with HumanAlreadySet. Asked by eth_call from the Safe's
-# address, because forge refuses to impersonate a contract (EIP-3607) inside a broadcasting script and reverts with no reason
+# address: inside a broadcasting script forge runs each impersonated call as its own transaction, and the Safe holds 0 ETH to pay
+# for one, so the call reverted with no reason (measured 2026-11-22: balance 0 on 1301)
 once_for_ever_on_fork() {  # <pot> <check>
   local safe out want
   safe="$(cast call "$1" 'safe()(address)' --rpc-url "$local_rpc")"

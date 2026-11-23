@@ -44,7 +44,7 @@ interface ICredentialSbt {
 ///               (no Address Book on this chain, the badges, keccak256("access0x1.human")), the Safe's setHuman on the pot. setHuman
 ///               cannot be undone: a wrong check would mean a new pot and a new pool.
 ///   rehearseHuman()  ON A FORK ONLY, after human() (the wrapper proves a second setHuman is refused, by an eth_call from the Safe:
-///               forge will not impersonate a contract inside a broadcasting script): with a stand-in issuer the Safe names on the fork, a
+///               a broadcasting script runs each impersonated call as its own transaction, which the Safe's 0 ETH cannot pay for): with a stand-in issuer the Safe names on the fork, a
 ///               badge claimed from a signed voucher makes its holder human; the same voucher again, an altered one and the same
 ///               person's second wallet (same nonce) are refused; a stranger's swaps pay nothing even from a full pot; the holder
 ///               is paid exactly what rebateOf said; a renounced badge stops counting.
@@ -130,6 +130,9 @@ contract UnichainSepoliaHuman is UnichainSepoliaPot {
         _viaSafe(pot.safe(), address(c), abi.encodeCall(ICredentialSbt.grantRole, (ISSUER_ROLE, testIssuer)));
         (bool ok,) = holder.call{value: 0.01 ether}("");
         require(ok, "funding the holder");
+        // each impersonated call below runs as its own transaction, paid by its sender: the second wallet needs gas to be refused
+        (ok,) = second.call{value: 0.001 ether}("");
+        require(ok, "funding the second wallet");
         vm.stopBroadcast();
 
         Voucher memory v = _voucher(c, holder, TEST_ISSUER_KEY);
