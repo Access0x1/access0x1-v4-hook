@@ -5,6 +5,8 @@ forge build --sizes leaves out libraries that are linked into others, so this re
 import json, pathlib, re, sys
 
 DEPLOYED = ["Mandate", "Curation", "Waits", "Opening", "Orders", "Swapping", "Money", "ChainlinkSource", "StockDoor", "StockGate", "StockLens", "StockShelf", "AgentFloat",
+            # AgentFloat links FloatBook (its loss stop's marks) to stay under EIP-170 (2026-11-24)
+            "FloatBook",
             "MandateStats", "StrategyRegistry", "PriceRelay", "PriceMirrorSender", "PriceMirrorReceiver",
             # part R, deployed by script/mainnet.sh stage 1 (left out of this list until 2026-11-22, so no size check saw them)
             "HumanCheck", "HumanRebate", "TipJar", "FloorToDollars",

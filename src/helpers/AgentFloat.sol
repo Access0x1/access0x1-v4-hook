@@ -12,6 +12,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Mandate} from "../Mandate.sol";
 import {StockDoor} from "./StockDoor.sol";
 import {StockGate} from "./StockGate.sol";
+import {FloatBook} from "./FloatBook.sol";
 
 /// @title AgentFloat
 /// @notice An AI agent's money, kept by its owner and moved only inside limits the owner set, checked here on chain.
@@ -26,7 +27,11 @@ import {StockGate} from "./StockGate.sol";
 ///        under Chainlink's price less the owner's `slipBps` (nor less StockGate's own band).
 ///      - `joinPool` / `leavePool`: dollars into a Mandate pool of dollars and an allowed coin and back, only while
 ///        that pool's price sits within `slipBps` of Chainlink's.
-///      Trades count against `tradeCap` per period; `buy` and `joinPool` must leave the owner at least `buffer` dollars.
+///      Trades count against `tradeCap` per period and no one trade moves more than `tradeMax`; `buy` and `joinPool`
+///      must leave the owner at least `buffer` dollars.
+///      The loss stop: the float keeps a book of the dollars its trades put in and brought back and of the positions they
+///      opened, marked at Chainlink's price. No trade runs while the book shows a loss over `lossCap`; anyone may `trip`
+///      the stop so it stays, and only the owner `resume`s it. Paying is not trading and stays inside its own caps.
 ///      After `expiry`, or once the owner closes the float, the agent can do nothing. The owner needs no one's leave to
 ///      stop it: `close` here, or take back the approvals given to this contract. The owner's own exits from a pool go
 ///      straight through the hook and never through this contract.
@@ -52,6 +57,9 @@ contract AgentFloat {
     ///        cannot send the period's whole cap in seconds. Windows are fixed and counted from `open`, so across
     ///        the edge of two windows at most twice the burst cap goes out in one window's length.
     /// @param tradeCap the most dollars `buy`, `sell`, `joinPool` and `leavePool` move in one period
+    /// @param tradeMax the most dollars one of those trades moves (at most `tradeCap`; 0 only when `tradeCap` is 0)
+    /// @param lossCap the most the float's trades may lose, marked at Chainlink's price, since it opened or the owner last
+    ///        resumed it (0 only when `tradeCap` is 0)
     /// @param buffer the dollars `buy` and `joinPool` must leave in the owner's wallet
     /// @param slipBps the most a trade, a join or a leave may stand off Chainlink's price
     /// @param anyPayee true lets `pay` reach any address but the agent; false only the payees the owner named
@@ -64,6 +72,8 @@ contract AgentFloat {
         uint32 burstWindow;
         uint104 burstCap;
         uint104 tradeCap;
+        uint104 tradeMax;
+        uint104 lossCap;
         uint128 buffer;
         uint16 slipBps;
         bool anyPayee;
@@ -89,6 +99,18 @@ contract AgentFloat {
         uint104 spent;
     }
 
+    /// @dev The loss book since the float opened or the owner last resumed it: the dollars its trades put in (buys, and
+    ///      joins less the dollars that came back) and brought back (sells and leaves, counting only what came from units
+    ///      the float itself bought), and whether the stop was tripped.
+    struct Book {
+        uint256 putIn;
+        uint256 tookOut;
+        bool stopped;
+    }
+
+    /// @notice The most positions (coins and pools together) one float's book keeps, so marking them stays cheap.
+    uint256 public constant MAX_HELD = 8;
+
     Mandate public immutable hook;
     IPoolManager public immutable manager;
     StockDoor public immutable door;
@@ -102,6 +124,12 @@ contract AgentFloat {
     mapping(uint256 => Burst) private _burst;
     mapping(uint256 => mapping(address => bool)) public payeeOf;
     mapping(uint256 => mapping(Currency => bool)) public coinOf;
+    mapping(uint256 => Book) private _books;
+    mapping(uint256 => address[]) private _coinsHeld;
+    mapping(uint256 => PoolKey[]) private _poolsHeld;
+    /// @notice Units of a coin (key: the coin's address) or shares of a pool (key: the pool's id) that the float's own
+    ///         trades bought and that still count in its book.
+    mapping(uint256 => mapping(bytes32 => uint256)) public unitsOf;
     bool private _busy;
 
     event Opened(uint256 indexed id, address indexed owner, address indexed agent, Terms terms);
@@ -113,6 +141,8 @@ contract AgentFloat {
     event Sold(uint256 indexed id, Currency indexed coin, uint256 amountIn, uint256 cashOut);
     event Joined(uint256 indexed id, PoolId indexed pool, uint256 cashIn, uint256 shares);
     event Left(uint256 indexed id, PoolId indexed pool, uint256 shares, uint256 cashOut);
+    event Tripped(uint256 indexed id, uint256 loss, address by);
+    event Resumed(uint256 indexed id, uint256 worth);
 
     error NotOwner();
     error NotAgent();
@@ -132,6 +162,16 @@ contract AgentFloat {
     /// @notice The payment would pass the burst cap in the current burst window.
     error OverBurst();
     error OverTrade();
+    /// @notice One trade moves more than the float's `tradeMax`.
+    error OverTradeMax();
+    /// @notice The book shows a loss over `lossCap`: no trade runs.
+    error LossOver();
+    /// @notice The stop was tripped: no trade runs until the owner resumes.
+    error Stopped();
+    /// @notice The loss is not over the cap, so there is nothing to trip.
+    error NotOver();
+    /// @notice The book already holds MAX_HELD positions.
+    error TooMany();
     /// @notice The move would leave the owner with fewer dollars than the buffer.
     error UnderBuffer();
     error TooLittle();
@@ -161,7 +201,8 @@ contract AgentFloat {
         if (
             t.agent == address(0) || t.agent == msg.sender || t.cash.isAddressZero() || t.expiry <= block.timestamp
                 || t.period == 0 || t.slipBps > MAX_SLIP_BPS || t.burstWindow == 0 || t.burstWindow > t.period
-                || t.burstCap == 0 || t.burstCap > t.spendCap
+                || t.burstCap == 0 || t.burstCap > t.spendCap || t.tradeMax > t.tradeCap
+                || (t.tradeCap != 0 && (t.tradeMax == 0 || t.lossCap == 0))
         ) revert BadTerms();
         id = next++;
         // forge-lint: disable-next-line(unsafe-typecast)
@@ -192,6 +233,27 @@ contract AgentFloat {
         emit CoinSet(id, coin, allowed);
     }
 
+    /// @notice TRIP the loss stop. Anyone may (a keeper, the owner's app, a watcher), once the book shows a loss over the
+    ///         cap; the stop then stays, even if prices come back, until the owner resumes.
+    function trip(uint256 id) external {
+        Float storage f = _floats[id];
+        Book storage b = _books[id];
+        if (b.stopped) revert Stopped();
+        uint256 loss = _loss(id, f);
+        if (loss <= f.terms.lossCap) revert NotOver();
+        b.stopped = true;
+        emit Tripped(id, loss, msg.sender);
+    }
+
+    /// @notice RESUME: the stop is lifted and the book starts again at what its positions are worth now, so the loss is
+    ///         counted from here.
+    function resume(uint256 id) external {
+        _ownerOnly(id);
+        uint256 worth = _worth(id, _floats[id]);
+        _books[id] = Book({putIn: worth, tookOut: 0, stopped: false});
+        emit Resumed(id, worth);
+    }
+
     // ---------------------------------------------------------------- the agent
 
     /// @notice PAY `amount` dollars from the owner to `to`, with the caller's own `ref` (for example the hash of the
@@ -215,6 +277,7 @@ contract AgentFloat {
     {
         Float storage f = _agentOnly(id);
         if (!coinOf[id][coin]) revert NotCoin();
+        _guard(id, f);
         Currency cash = f.terms.cash;
         uint256 got = _pull(cash, f.owner, cashIn);
         _keepBuffer(f);
@@ -222,6 +285,13 @@ contract AgentFloat {
         uint256 floor = _floor(f.terms.slipBps, cash, coin, got);
         IERC20(Currency.unwrap(cash)).forceApprove(address(gate), got);
         amountOut = gate.swap(cash, coin, got, floor > minOut ? floor : minOut, f.owner, deadline);
+        _books[id].putIn += got;
+        bytes32 k = _coinKey(coin);
+        if (unitsOf[id][k] == 0 && amountOut != 0) {
+            _room(id);
+            _coinsHeld[id].push(Currency.unwrap(coin));
+        }
+        unitsOf[id][k] += amountOut;
         emit Bought(id, coin, got, amountOut);
     }
 
@@ -234,12 +304,14 @@ contract AgentFloat {
     {
         Float storage f = _agentOnly(id);
         if (!coinOf[id][coin]) revert NotCoin();
+        _guard(id, f);
         Currency cash = f.terms.cash;
         uint256 got = _pull(coin, f.owner, amountIn);
         uint256 floor = _floor(f.terms.slipBps, coin, cash, got);
         IERC20(Currency.unwrap(coin)).forceApprove(address(gate), got);
         cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, f.owner, deadline);
         _count(id, f, 0, cashOut);
+        if (_credit(id, _coinKey(coin), got, cashOut)) _dropCoin(id, coin);
         emit Sold(id, coin, got, cashOut);
     }
 
@@ -255,6 +327,7 @@ contract AgentFloat {
         Currency cash = f.terms.cash;
         bool cashIs0 = _cashPool(id, key, cash);
         _near(key, f.terms.slipBps);
+        _guard(id, f);
         uint256 got = _pull(cash, f.owner, cashIn);
         IERC20(Currency.unwrap(cash)).forceApprove(address(door), got);
         uint256 back0;
@@ -263,8 +336,11 @@ contract AgentFloat {
         _send(key.currency0, f.owner, back0);
         _send(key.currency1, f.owner, back1);
         _keepBuffer(f);
-        _count(id, f, 0, got - (cashIs0 ? back0 : back1));
         emit Joined(id, key.toId(), got, shares);
+        got -= cashIs0 ? back0 : back1; // the dollars that stayed in the pool
+        _count(id, f, 0, got);
+        _books[id].putIn += got;
+        _addPool(id, key, shares);
     }
 
     /// @notice LEAVE: `shares` of the owner's `key` pool back to dollars. The hook pays the shares' slice in kind here;
@@ -280,12 +356,14 @@ contract AgentFloat {
         bool cashIs0 = _cashPool(id, key, cash);
         _near(key, f.terms.slipBps);
         if (shares == 0) revert NothingIn();
+        _guard(id, f);
         hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);
         cashOut = _exitToCash(f, key, shares, cashIs0 ? key.currency1 : key.currency0, deadline);
         if (cashOut < minCash) revert TooLittle();
         IERC20 cashToken = IERC20(Currency.unwrap(cash));
         cashToken.safeTransfer(f.owner, cashOut);
         _count(id, f, 0, cashOut);
+        if (_credit(id, PoolId.unwrap(key.toId()), shares, cashOut)) _dropPool(id, key.toId());
         emit Left(id, key.toId(), shares, cashOut);
     }
 
@@ -353,6 +431,18 @@ contract AgentFloat {
         else if (cashNow > 2 * buffer) spare = cashNow - target;
     }
 
+    /// @notice The float's trading loss now, in dollars: what its trades put in, less what they brought back and what the
+    ///         positions they opened are worth at Chainlink's price. Reverts `NoPrice` while a held position has no fresh price.
+    function lossOf(uint256 id) external view returns (uint256) {
+        return _loss(id, _floats[id]);
+    }
+
+    /// @notice The loss book: dollars put in and brought back, whether the stop is tripped, and the positions it holds.
+    function bookOf(uint256 id) external view returns (uint256 putIn, uint256 tookOut, bool stopped, uint256 positions) {
+        Book memory b = _books[id];
+        return (b.putIn, b.tookOut, b.stopped, _coinsHeld[id].length + _poolsHeld[id].length);
+    }
+
     // ---------------------------------------------------------------- inside
 
     function _ownerOnly(uint256 id) private view {
@@ -373,6 +463,7 @@ contract AgentFloat {
         if (u.window != w) u = Used({window: w, spent: 0, traded: 0});
         uint256 spent = uint256(u.spent) + spend;
         uint256 traded = uint256(u.traded) + trade;
+        if (trade > f.terms.tradeMax) revert OverTradeMax();
         if (spent > f.terms.spendCap) revert OverSpend();
         if (traded > f.terms.tradeCap) revert OverTrade();
         // both are at most their caps, which are uint104
@@ -427,6 +518,83 @@ contract AgentFloat {
         // (pool / chain)^2, the ratio of the prices, in WAD; at most 4 WAD here, so ratio x BPS cannot overflow
         uint256 ratio = FullMath.mulDiv(FullMath.mulDiv(pool, WAD, chain), pool, chain);
         if (ratio * BPS > WAD * (BPS + slipBps) || ratio * BPS < WAD * (BPS - slipBps)) revert Away();
+    }
+
+    /// @dev No trade while the stop is tripped or the book shows a loss over the cap.
+    function _guard(uint256 id, Float storage f) private view {
+        if (_books[id].stopped) revert Stopped();
+        if (_loss(id, f) > f.terms.lossCap) revert LossOver();
+    }
+
+    function _loss(uint256 id, Float storage f) private view returns (uint256) {
+        Book memory b = _books[id];
+        uint256 back = b.tookOut + _worth(id, f);
+        return b.putIn > back ? b.putIn - back : 0;
+    }
+
+    /// @dev What the book's positions are worth now, marked by the linked FloatBook (Chainlink's price, never a pool's).
+    function _worth(uint256 id, Float storage f) private view returns (uint256) {
+        return FloatBook.worth(
+            FloatBook.Where({hook: hook, manager: manager, gate: gate, cash: f.terms.cash, owner: f.owner}),
+            _coinsHeld[id],
+            _poolsHeld[id],
+            unitsOf[id]
+        );
+    }
+
+    /// @dev Book the dollars a sale or a leave brought back, counting only the part that came from units the float itself
+    ///      bought: selling the owner's earlier coins earns the book nothing. True once none of the float's units are left.
+    function _credit(uint256 id, bytes32 k, uint256 amountIn, uint256 cashOut) private returns (bool emptied) {
+        uint256 units = unitsOf[id][k];
+        uint256 used = _min(amountIn, units);
+        _books[id].tookOut += used == amountIn ? cashOut : FullMath.mulDiv(cashOut, used, amountIn);
+        unitsOf[id][k] = units - used;
+        emptied = units != 0 && used == units;
+    }
+
+    function _addPool(uint256 id, PoolKey calldata key, uint256 shares) private {
+        bytes32 k = PoolId.unwrap(key.toId());
+        if (unitsOf[id][k] == 0 && shares != 0) {
+            _room(id);
+            _poolsHeld[id].push(key);
+        }
+        unitsOf[id][k] += shares;
+    }
+
+    function _room(uint256 id) private view {
+        if (_coinsHeld[id].length + _poolsHeld[id].length >= MAX_HELD) revert TooMany();
+    }
+
+    function _dropCoin(uint256 id, Currency coin) private {
+        address[] storage list = _coinsHeld[id];
+        uint256 n = list.length;
+        for (uint256 i; i < n; ++i) {
+            if (list[i] == Currency.unwrap(coin)) {
+                list[i] = list[n - 1];
+                list.pop();
+                return;
+            }
+        }
+    }
+
+    function _dropPool(uint256 id, PoolId pid) private {
+        PoolKey[] storage list = _poolsHeld[id];
+        uint256 n = list.length;
+        for (uint256 i; i < n; ++i) {
+            if (PoolId.unwrap(list[i].toId()) == PoolId.unwrap(pid)) {
+                list[i] = list[n - 1];
+                list.pop();
+                return;
+            }
+        }
+    }
+
+    function _coinKey(Currency coin) private pure returns (bytes32) {
+        return bytes32(uint256(uint160(Currency.unwrap(coin))));
+    }
+
+    function _min(uint256 a, uint256 b) private pure returns (uint256) {
+        return a < b ? a : b;
     }
 
     /// @dev Pull exactly `amount` of `coin` from `from`; a token that delivers less is refused.
