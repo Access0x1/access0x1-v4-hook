@@ -668,6 +668,43 @@ PY2
 
 draw_rehearsed() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$DRAW_REHEARSED" "$1"; }
 
+HUMAN_PKG="${HUMAN_PKG:-$HOME/Desktop/claude/fleet/packages/@access0x1/human}"
+DRAW_PROBE_SUBJECT=0x50000000000000000000000000000000000000bb  # a stand-in wallet the real key's voucher is for, on the fork only
+
+# setHuman is once for ever (TipJar: HumanAlreadySet): the Safe naming the check again is refused. Asked by eth_call from the Safe's
+# address, as script/unichain-sepolia.sh does for the pot (a broadcast from the Safe would need the Safe to hold gas)
+draw_once_on_fork() {  # <check>
+  local out want
+  want="$(cast sig 'HumanAlreadySet()')"
+  if out="$(cast call "$TIPJAR" 'setHuman(address)' "$1" --from "$SAFE" --rpc-url "$local_rpc" 2>&1)"; then
+    stop "a second setHuman went through on the fork"
+  fi
+  case "$out" in *"$want"*) echo "ok   a second setHuman is refused (HumanAlreadySet, $want), even naming the same check";;
+    *) stop "a second setHuman failed for another reason: $out";; esac
+}
+
+# G-D1's "a KMS voucher for chain 1 mints one badge": the server's own code (issueBadge with the real KMS key, World's answer stood in
+# by a fork-only nullifier, fleet scripts/human-probe/probe-voucher.ts) signs a voucher for Ethereum's badges (EIP-712 chainId 1); a fork
+# wallet sends the claim it returns and then counts as human for the jar; the same voucher again is refused
+draw_kms_probe_on_fork() {  # <badges>
+  local now out data nullifier
+  [ -d "$HUMAN_PKG/node_modules/@aws-sdk/client-kms" ] || stop "the human package at $HUMAN_PKG has no node_modules (npm ci there)"
+  [ -f "$HUMAN_PKG/../../../scripts/human-probe/probe-voucher.ts" ] || stop "no fleet scripts/human-probe beside $HUMAN_PKG"
+  now="$(cast block latest --field timestamp --rpc-url "$local_rpc")"
+  nullifier="$(cast keccak "fork only: the KMS probe's nullifier")"
+  out="$(cd "$HUMAN_PKG/../../.." && AWS_REGION=us-east-1 ISSUER_KMS_KEY_ID="$ISSUER_KMS_KEY_ID" ISSUER_ADDRESS="$ISSUER" \
+    node --experimental-strip-types --no-warnings --import ./scripts/human-probe/ts-ext.mjs scripts/human-probe/probe-voucher.ts \
+    "$1" 1 "$DRAW_PROBE_SUBJECT" "$nullifier" "$now" "$(cast keccak access0x1.human)")" \
+    || stop "the server's code did not sign a voucher for chain 1 with the KMS key"
+  data="$(echo "$out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"])')"
+  [ "$(cast call "$TIPJAR" 'isHuman(address)(bool)' "$DRAW_PROBE_SUBJECT" --rpc-url "$local_rpc")" = false ] || stop "the probe wallet counts before claiming"
+  cast rpc anvil_setBalance "$DRAW_PROBE_SUBJECT" 0x2386F26FC10000 --rpc-url "$local_rpc" >/dev/null   # 0.01 ETH, on the fork only
+  cast send "$1" "$data" --from "$DRAW_PROBE_SUBJECT" --unlocked --rpc-url "$local_rpc" >/dev/null || stop "the fork refused the real key's voucher"
+  [ "$(cast call "$TIPJAR" 'isHuman(address)(bool)' "$DRAW_PROBE_SUBJECT" --rpc-url "$local_rpc")" = true ] || stop "a badge from the real key's voucher does not count for the jar"
+  if cast send "$1" "$data" --from "$DRAW_PROBE_SUBJECT" --unlocked --rpc-url "$local_rpc" >/dev/null 2>&1; then stop "the real key's voucher minted twice"; fi
+  echo "ok   the server's code signed with the KMS key ($ISSUER) for chain 1; a fork wallet claimed it and counts as human for the jar; the same voucher again was refused"
+}
+
 # why check draw's record no longer describes what live draw would send, or nothing when it still does
 draw_stale() {
   local commit n
@@ -758,16 +795,16 @@ verify_draw() {  # [badges] [check]
     IFS='|' read -r addr where what <<< "$one"
     n=$((n + 1))
     if [ -n "${DRY:-}" ]; then
-      (cd "$where" && forge verify-contract "$addr" "$what" --chain 1 --show-standard-json-input) > .forge/verify-payload.json \
+      (cd "$where" && env -u FOUNDRY_CACHE_PATH -u FOUNDRY_BROADCAST forge verify-contract "$addr" "$what" --chain 1 --show-standard-json-input) > .forge/verify-payload.json \
         || stop "could not build the verification payload of $what"
       echo "ok   payload built for $what in $where ($(wc -c < .forge/verify-payload.json | tr -d ' ') bytes)"
       rm -f .forge/verify-payload.json
       continue
     fi
     echo "     verifying $what at $addr (from $where)"
-    (cd "$where" && forge verify-contract "$addr" "$what" --verifier sourcify --chain 1 --guess-constructor-args --rpc-url "$READ_RPC" \
+    (cd "$where" && env -u FOUNDRY_CACHE_PATH -u FOUNDRY_BROADCAST forge verify-contract "$addr" "$what" --verifier sourcify --chain 1 --guess-constructor-args --rpc-url "$READ_RPC" \
       --watch) > .forge/verify.out 2>&1 || tail -4 .forge/verify.out >&2
-    (cd "$where" && forge verify-contract "$addr" "$what" --verifier etherscan --verifier-url "$url" --chain 1 \
+    (cd "$where" && env -u FOUNDRY_CACHE_PATH -u FOUNDRY_BROADCAST forge verify-contract "$addr" "$what" --verifier etherscan --verifier-url "$url" --chain 1 \
       --guess-constructor-args --rpc-url "$READ_RPC" --watch --retries 10 --delay 6) > .forge/verify.out 2>&1 \
       || { sed -E "s/${ETHERSCAN_API_KEY:-nokey}/<key>/g" .forge/verify.out | tail -4 >&2; }
     if printf 'url = "%s&module=contract&action=getsourcecode&address=%s&apikey=%s"\n' "$url" "$addr" "$ETHERSCAN_API_KEY" \
@@ -882,6 +919,8 @@ case "${1:-}" in
         [ "$(cast call "$draw_badges" 'hasRole(bytes32,address)(bool)' "$(cast keccak ISSUER_ROLE)" "$ISSUER" --rpc-url "$local_rpc")" = true ] \
           || stop "after the batch the issuer does not hold ISSUER_ROLE"
         echo "ok   the Safe's batch file, sent from the Safe on the fork: the jar names the check and subscription $draw_sub (in ETH), the issuer holds the role"
+        draw_once_on_fork "$draw_check"
+        draw_kms_probe_on_fork "$draw_badges"
         DRY=1 verify_draw "$draw_badges" "$draw_check"
         draw_ceiling "$gas" check
         write_draw_rehearsed "$n" "$gas" "$txs" "$draw_sub"
