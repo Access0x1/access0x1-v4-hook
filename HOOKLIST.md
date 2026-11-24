@@ -1,6 +1,6 @@
 # Listing Mandate with Uniswap
 
-Nothing here has been filed. Both filings are made by the deployer, after a deployment on a main network whose source is verified. The deployments so far are on test networks ([`docs/ON-CHAIN.md`](docs/ON-CHAIN.md)). Every statement below is about the code at this commit.
+Nothing here has been filed. Both filings are made by the deployer, after a deployment on a main network whose source is verified. Ethereum's is (hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8`, live since 2026-11-24, [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md)), so the hooklist issue can be filed for it now; the routing form waits for a pool with liquidity. Every statement below is about the code at this commit.
 
 1. **The hooklist** (github.com/Uniswap/hooklist, "Submit a Hook" issue). Only the chain and the hook address are required; the review reads the flag bits from the address and the verified source.
 2. **Uniswap's routing allowlist** (the form linked from the hooklist's README). Mandate's address has the `beforeSwapReturnDelta` bit, and Uniswap's routing sends swaps to a returns-delta hook only after it is allowlisted. Being on the hooklist does not allowlist a hook.
@@ -9,7 +9,7 @@ Nothing here has been filed. Both filings are made by the deployer, after a depl
 
 | Field | Value |
 |---|---|
-| Chain | the main network of the deployment (the deployments so far are on test networks, `docs/ON-CHAIN.md`) |
+| Chain | the main network of the deployment: `ethereum` (chain 1) today; the other main networks after their sends (`docs/ON-CHAIN.md`) |
 | Hook address | printed by `script/Deploy.s.sol`; its low 14 bits are `0x28C8` |
 | Name | Mandate |
 | Description | Owns one liquidity range per pool and issues shares to its providers. A pool opens only through the hook, at a Chainlink price. On the first swap of a block the range re-centres on Chainlink's tick once it leaves its bounds, or moves by the curator's signed range. A changing-fee pool sets each swap's fee, at most 1%. The curator earns a capped fee on gains above a high-water mark. Limit orders fill in afterSwap; parked tokens fill exact-input swaps the other way at Chainlink's price. |
@@ -48,7 +48,7 @@ The submitter's name and description are suggestions: the classifier keeps only 
 
 `python3 script/hooklist-check.py <chain> <hook>` runs the hooklist's deterministic steps at its commit `3017a83` (2026-11-16): the address and chain checks of `prefilter.py`, the flags of `compute_flags.py`, the source from the one explorer `fetch_source.py` reads, the words its classifier searches for (in the code, with comments and strings removed, since the classifier is told to ignore them), `getHookPermissions()` against the address, and the name and description against the classifier's rules (at most 100 and 500 characters, no claim the source does not show). The issue is filed only when it prints `0 failed`.
 
-Run against the live test deployment on Unichain Sepolia (not a hooklist chain; the same Etherscan API), it printed `hooklist-check: 10 ok, 0 failed`: the flags `0x28c8`, the source verified as `Mandate` (75 files, v0.8.38, 1,000,000 runs, cancun), no proxy, none of `delegatecall`, `ERC1967`, `_implementation`, `upgradeTo` or `selfdestruct` in the code, the fee override in `Swapping.sol`, and `getHookPermissions()` equal to the address. Sabotaged twice: the price source's address failed 4 checks, and a description of 542 characters failed 1.
+Run against Ethereum's live hook on 2026-11-24 (`python3 script/hooklist-check.py ethereum 0x77A34CD9FB3347b4af9894e83bb395c36F2428c8`) it printed `hooklist-check: 11 ok, 0 failed`: the flags `0x28c8`, the source verified on Etherscan as `Mandate` (76 files, v0.8.38, 1,000,000 runs, cancun), the explorer's name equal to the issue's, no proxy, the fee override in `Swapping.sol`, `getHookPermissions()` equal to the address, and `swapAccess` none. Run earlier against the live test deployment on Unichain Sepolia (not a hooklist chain; the same Etherscan API), it printed `hooklist-check: 10 ok, 0 failed`: the flags `0x28c8`, the source verified as `Mandate` (75 files, v0.8.38, 1,000,000 runs, cancun), no proxy, none of `delegatecall`, `ERC1967`, `_implementation`, `upgradeTo` or `selfdestruct` in the code, the fee override in `Swapping.sol`, and `getHookPermissions()` equal to the address. Sabotaged twice: the price source's address failed 4 checks, and a description of 542 characters failed 1.
 
 `python3 script/utils/explorer_verify.py status <broadcast record> <chain id>` asks the explorer about every contract a deploy created. On the Unichain Sepolia kit it printed `explorer: 8 of 8 verified`, each with the constructor arguments Etherscan holds equal to the ones the deploy sent. `script/mainnet.sh` and `script/robinhood.sh` run its `verify` right after Sourcify in the same command as the deployment, and their `check` builds every Etherscan or Blockscout file from the fork's record first. On Base, Etherscan refused verification on the free plan (measured 2026-10-25); there it writes each contract's standard JSON input and constructor arguments into `.forge/verify-json/8453/` for Basescan's own Verify and Publish page, which needs no paid plan.
 
@@ -76,7 +76,6 @@ Uniswap's `v4-security-foundations` guide (uniswap-hooks 1.6.1) has a 13-point c
 
 ## Not true yet, so not claimed
 
-- No deployment on a main network, so there is no address to file. The routing form needs a pool with liquidity on the chain it routes.
-- No source verified on a main network's Etherscan or Blockscout yet, because nothing is deployed on one.
+- Ethereum's pool is not opened yet (stage 2), and the routing form needs a pool with liquidity on the chain it routes; the other five main networks are not sent, so there is no address to file for them.
 - The hook on Unichain Sepolia was deployed before the protocol-fee rule for waiting swaps (`docs/ON-CHAIN.md`). A main-network deployment is built from code that has it.
 - The in-house proof is in `docs/PROOF.md`: the test counts, the sabotage mutations, static analysis, the sizes and the gas.
