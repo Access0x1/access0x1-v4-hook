@@ -1,6 +1,6 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
-import { NETWORK, STOCK_NETWORK } from "../deployment";
+import { DRAW_NETWORK, NETWORK, STOCK_NETWORK } from "../deployment";
 
 // A static host cannot send headers, so the content policy is a meta tag. The page may talk to itself, to the network's RPC (and to a local
 // fork when MANDATE_RPC_URL names one) and to World's bridge for the Verify panel, nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
@@ -13,11 +13,14 @@ const origin = (url: string): string | null => {
 };
 // Every network address the reads may use (lens.ts tries them in turn): a policy that allowed only the first would block the second.
 // Robinhood Chain's address too: the money page's Join with a Stock Token reads there (and a fork's, when MANDATE_STOCKS_RPC_URL names one).
+// And Ethereum's two public reads: the daily draw and its human step read there (and a fork's, when MANDATE_DRAW_RPC_URL names one).
 const rpcOrigins = [
   ...NETWORK.rpcUrls.map(origin),
   origin(process.env.MANDATE_RPC_URL ?? ""),
   ...STOCK_NETWORK.rpcUrls.map(origin),
   origin(process.env.MANDATE_STOCKS_RPC_URL ?? ""),
+  ...DRAW_NETWORK.rpcUrls.map(origin),
+  origin(process.env.MANDATE_DRAW_RPC_URL ?? ""),
 ].filter((o): o is string => o !== null);
 /** World's bridge: the World ID widget on the Verify panel asks it for the proof the person's World App sends (IDKit 4.6.0). */
 export const WORLD_BRIDGE = "https://bridge.worldcoin.org";

@@ -8,17 +8,66 @@
 //  3. the site asks World whether the proof is real, spends World's one-per-person number for this wallet, and signs a badge voucher;
 //  4. the claim call it answers with is checked here (extend/calls.ts assertClaimCall) and the person's wallet sends it, paying the gas.
 // Then the check itself is read at the claim's block. Shown only where the record names real badges and the check (extend/calls.ts verifyOpen).
+//
+// THE SAME PANEL FOR THE DAILY DRAW ON ETHEREUM (plan 08 R4, gate G-D4), given the draw record: both routes carry chainId 1, every read
+// and the claim are on Ethereum, and the voucher is asked FIRST with no proof. World counts a person once per action and refuses a second
+// proof, so a wallet the site already counted (verified on Unichain Sepolia, say) gets Ethereum's voucher at once and goes straight to its
+// claim, with no World widget; only the site's "bad-proof" (not counted yet) opens World. Every answer must name chain 1 AND the draw
+// record's badges, or nothing is claimed. The pot's path on Unichain Sepolia (a Mandate record) is the one above, unchanged.
 
 import { useEffect, useState } from "react";
 import { IDKitRequestWidget, proofOfHuman, type IDKitResult, type RpContext } from "@worldcoin/idkit";
-import { type Address, type Hex } from "viem";
-import { NETWORK, type MandateRecord } from "../deployment";
-import { checkHumanOf, head, humanRequest, humanVoucher, receiptOf, type Reading } from "../lens";
-import { sendClaim, walletOrError } from "../wallet";
+import { getAddress, isAddress, type Address, type Hex } from "viem";
+import { verifyOpen } from "../calls";
+import { DRAW_NETWORK, NETWORK, type DrawRecord, type MandateRecord } from "../deployment";
+import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, receiptOf, type Fetcher, type Reading } from "../lens";
+import { sendClaim, sendDrawClaim, walletOrError } from "../wallet";
 import { Source } from "./frame";
 
 type Request = { ok: true; app_id: `app_${string}`; action: string; signal: string; rp_context: RpContext; chainId: number };
-type Voucher = { ok: true; again: boolean; step: { to: Address; data: Hex }; chainId: number };
+type Voucher = { ok: true; again: boolean; step: { to: Address; data: Hex }; chainId: number; badges?: string };
+
+/** What a person pays on Ethereum, said before the first press (measured on a fork of Ethereum, 2026-11-24). */
+export const DRAW_GAS_WORDS =
+  "On Ethereum every step is paid in real ETH on Ethereum, as gas at the price of the moment: the badge claim takes about 212000 gas, and entering the draw about 179000 gas.";
+/** One World ID, one wallet: said beside the draw's Verify. */
+export const ONE_WALLET_WORDS =
+  "One World ID counts for one wallet. If you verified before, here or on the test network, use that same wallet here: another wallet cannot be verified with the same World ID.";
+
+const isDrawRecord = (rec: MandateRecord | DrawRecord): rec is DrawRecord => !("deployed" in rec);
+
+/** A voucher answer this record may use: ok, for the record's network, and naming exactly the record's badges. */
+export function voucherFits(body: unknown, rec: { chainId: number; badges: Address | null }): body is Voucher {
+  const b = body as { ok?: unknown; chainId?: unknown; badges?: unknown; step?: unknown } | null;
+  if (!b || b.ok !== true || b.chainId !== rec.chainId || rec.badges === null) return false;
+  if (typeof b.badges !== "string" || !isAddress(b.badges, { strict: false }) || getAddress(b.badges) !== getAddress(rec.badges)) return false;
+  return typeof b.step === "object" && b.step !== null;
+}
+const wrongAnswer = (rec: DrawRecord) => `The site answered for another network or other badges than ${rec.chainName}'s record: nothing is claimed.`;
+
+export type DrawStart = { kind: "voucher"; voucher: Voucher } | { kind: "world"; request: Request } | { kind: "problem"; words: string };
+
+/** The draw's first step: the voucher with no proof (a wallet World already counted gets it at once); on "bad-proof" only, the request
+ *  World's widget needs, for chain 1. */
+export async function startDrawVerify(account: string, rec: DrawRecord, f?: Fetcher): Promise<DrawStart> {
+  const first = await humanVoucher(account, undefined, f, rec.chainId);
+  if (first.status === 200) return voucherFits(first.body, rec) ? { kind: "voucher", voucher: first.body } : { kind: "problem", words: wrongAnswer(rec) };
+  const reason = (first.body as { reason?: unknown } | null)?.reason;
+  if (first.status !== 400 || reason !== "bad-proof") return { kind: "problem", words: verifyProblem(first.status, first.body) };
+  const r = await humanRequest(account, f, rec.chainId);
+  const body = r.body as Request | null;
+  if (r.status !== 200 || !body?.ok) return { kind: "problem", words: verifyProblem(r.status, r.body) };
+  if (body.chainId !== rec.chainId) return { kind: "problem", words: `The site verifies for chain ${body.chainId}, this step is on ${rec.chainName}: nothing was asked.` };
+  return { kind: "world", request: body };
+}
+
+/** World's proof, sent with chain 1; the voucher it answers with is held to chain 1 and the record's badges. */
+export async function drawProofVoucher(account: string, proof: unknown, rec: DrawRecord, f?: Fetcher): Promise<Voucher> {
+  const r = await humanVoucher(account, proof, f, rec.chainId);
+  if (r.status !== 200) throw new Error(verifyProblem(r.status, r.body));
+  if (!voucherFits(r.body, rec)) throw new Error(wrongAnswer(rec));
+  return r.body;
+}
 
 /** What each refusal from the site means to the person; anything else gets the plain fallback. */
 export const VERIFY_WORDS: Record<string, string> = {
@@ -49,8 +98,13 @@ export function verifyProblem(status: number, body: unknown): string {
 
 type Step = "idle" | "asking" | "world" | "claim" | "sending" | "done";
 
-export function WorldVerify({ rec, account, connect }: { rec: MandateRecord; account: string | null; connect: () => void }) {
+export function WorldVerify({ rec, account, connect, onDone }: { rec: MandateRecord | DrawRecord; account: string | null; connect: () => void; onDone?: () => void }) {
+  const onDraw = isDrawRecord(rec);
+  const open_ = verifyOpen(rec);
   const check = rec.humanCheck as Address;
+  // each network's own reads and links: Ethereum's for the draw, Unichain Sepolia's for the pot
+  const reader = onDraw ? drawClient() : lensClient();
+  const explorer = onDraw ? DRAW_NETWORK.explorer : NETWORK.explorer;
   const [human, setHuman] = useState<Reading<boolean> | null>(null);
   const [req, setReq] = useState<Request | null>(null);
   const [open, setOpen] = useState(false);
@@ -60,9 +114,9 @@ export function WorldVerify({ rec, account, connect }: { rec: MandateRecord; acc
   const [tx, setTx] = useState<Hex | null>(null);
 
   const readCheck = async (atLeast = 0n) => {
-    if (!account) return;
-    const h = (await head()).value.number;
-    setHuman(await checkHumanOf(check, account as Address, h > atLeast ? h : atLeast));
+    if (!account || !open_) return;
+    const h = (await head(reader)).value.number;
+    setHuman(await checkHumanOf(check, account as Address, h > atLeast ? h : atLeast, reader));
   };
 
   // A wallet the check already counts sees that, not a Verify button.
@@ -81,6 +135,25 @@ export function WorldVerify({ rec, account, connect }: { rec: MandateRecord; acc
     if (!account) return connect();
     setStep("asking");
     setMsg(null);
+    if (onDraw) {
+      try {
+        const s = await startDrawVerify(account, rec);
+        if (s.kind === "voucher") {
+          setVoucher(s.voucher);
+          return setStep("claim");
+        }
+        if (s.kind === "world") {
+          setReq(s.request);
+          setStep("world");
+          return setOpen(true);
+        }
+        setStep("idle");
+        return setMsg(s.words);
+      } catch {
+        setStep("idle");
+        return setMsg("Could not reach the site. Try again in a moment.");
+      }
+    }
     try {
       const r = await humanRequest(account);
       const body = r.body as Request | null;
@@ -103,6 +176,7 @@ export function WorldVerify({ rec, account, connect }: { rec: MandateRecord; acc
 
   // World's widget hands over the proof; the site checks it with World. Throwing here shows World's own error screen with these words.
   async function handleVerify(proof: IDKitResult) {
+    if (onDraw) return void setVoucher(await drawProofVoucher(account as string, proof, rec));
     const r = await humanVoucher(account as string, proof);
     const body = r.body as Voucher | null;
     if (r.status !== 200 || !body?.ok) throw new Error(verifyProblem(r.status, r.body));
@@ -114,17 +188,18 @@ export function WorldVerify({ rec, account, connect }: { rec: MandateRecord; acc
     setStep("sending");
     setMsg(null);
     try {
-      const hash = await sendClaim(walletOrError(), rec, account as Address, voucher.step);
+      const hash = onDraw ? await sendDrawClaim(walletOrError(), rec, account as Address, voucher.step) : await sendClaim(walletOrError(), rec, account as Address, voucher.step);
       setTx(hash);
       for (let i = 0; i < 60; i++) {
         await new Promise((r) => setTimeout(r, 2000));
-        const got = await receiptOf(hash);
+        const got = await receiptOf(hash, reader);
         if (!got) continue;
         if (got.status !== "success") {
           setStep("claim");
           return setMsg(`The chain refused the claim in block ${got.block.toString()}: nothing moved except the network fee.`);
         }
         await readCheck(got.block);
+        onDone?.();
         return setStep("done");
       }
       setStep("claim");
@@ -136,12 +211,19 @@ export function WorldVerify({ rec, account, connect }: { rec: MandateRecord; acc
   }
 
   const counted = human?.value === true;
+  if (!open_) return <p data-world-verify="true">Verification is not open on {rec.chainName} yet: its record names no badges and human check.</p>;
   return (
     <div className="stack" data-world-verify="true">
       <p>
         One check, once: World ID shows that you are a real person. Your name, face and documents never reach this site; World answers yes or no,
         and the badge goes to your wallet. Your wallet sends the claim and pays its network fee.
       </p>
+      {onDraw && (
+        <>
+          <p>{ONE_WALLET_WORDS}</p>
+          <p className="hint">{DRAW_GAS_WORDS}</p>
+        </>
+      )}
       {human && (
         <>
           <dl className="facts">
@@ -161,11 +243,13 @@ export function WorldVerify({ rec, account, connect }: { rec: MandateRecord; acc
           {step === "sending" ? "Waiting for your wallet and the network…" : "Claim my badge"}
         </button>
       )}
-      {voucher?.again && !counted && <p className="hint">World knows this wallet already: this is the same badge, signed again.</p>}
+      {voucher?.again && !counted && (
+        <p className="hint">{onDraw ? `World counted this wallet before: this is its badge for ${rec.chainName}, with no new check.` : "World knows this wallet already: this is the same badge, signed again."}</p>
+      )}
       {tx && (
         <p role="status">
           Claim <code>{tx}</code>{" "}
-          <a href={`${NETWORK.explorer}/tx/${tx}`} target="_blank" rel="noreferrer">
+          <a href={`${explorer}/tx/${tx}`} target="_blank" rel="noreferrer">
             Open it on the explorer
           </a>
           .

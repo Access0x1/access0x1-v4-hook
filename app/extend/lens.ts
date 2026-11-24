@@ -23,10 +23,10 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { robinhood, unichainSepolia } from "viem/chains";
+import { mainnet, robinhood, unichainSepolia } from "viem/chains";
 import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI } from "./calls";
-import { NETWORK, PART_R, STOCK_NETWORK, type MandateRecord, type PartRName, type PoolKey, type StockRecord } from "./deployment";
-import type { PartRRead, Permissions } from "./record";
+import { DRAW_NETWORK, NETWORK, PART_R, STOCK_NETWORK, type DrawRecord, type MandateRecord, type PartRName, type PoolKey, type StockRecord } from "./deployment";
+import type { DrawRead, PartRRead, Permissions } from "./record";
 import { permitDomainSeparator, type PermitDomain } from "./sign";
 
 export type Reading<T> = { value: T; unit: string; call: string; block: bigint };
@@ -35,7 +35,7 @@ export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" 
 
 /** One client per network, each made once, on first use, by the one line below that makes a client. */
 const clients = new Map<number, Reader>();
-function clientOf(chain: typeof unichainSepolia | typeof robinhood, urls: readonly string[], timeout: number): Reader {
+function clientOf(chain: typeof unichainSepolia | typeof robinhood | typeof mainnet, urls: readonly string[], timeout: number): Reader {
   let c = clients.get(chain.id);
   if (!c) {
     c = createPublicClient({ chain, transport: fallback(urls.map((u) => http(u, { timeout, retryCount: 1 }))) }) as unknown as Reader;
@@ -52,6 +52,11 @@ export function lensClient(): Reader {
  *  Uniswap and a join run as one rehearsal, so it waits longer than the Unichain reads. */
 export function stockClient(): Reader {
   return clientOf(robinhood, process.env.MANDATE_STOCKS_RPC_URL ? [process.env.MANDATE_STOCKS_RPC_URL] : STOCK_NETWORK.rpcUrls, 15000);
+}
+/** The one client of Ethereum (the daily draw, plan 08 R4): MANDATE_DRAW_RPC_URL for a fork, else both public reads in turn. Every read of the
+ *  draw page and its human step goes through it, never through Unichain Sepolia's. */
+export function drawClient(): Reader {
+  return clientOf(mainnet, process.env.MANDATE_DRAW_RPC_URL ? [process.env.MANDATE_DRAW_RPC_URL] : DRAW_NETWORK.rpcUrls, 8000);
 }
 
 const POOL_MANAGER_ABI = parseAbi(["function extsload(bytes32 slot) view returns (bytes32)"]);
@@ -455,6 +460,37 @@ export async function drawOf(jar: Address, account: Address | null, block: bigin
   );
 }
 
+/** The draw record's jar as Ethereum has it at one block (record.ts checkDraw): its code, its coordinator, its human check, its VRF
+ *  subscription and its Safe, read from the jar itself; with a human check named, its code and the badges it counts. Views that revert are
+ *  null (not the contract the record says); a failed network read is thrown, never a mismatch. */
+export async function drawCheckOf(rec: DrawRecord, block: bigint, c: PartRReader = drawClient() as unknown as PartRReader): Promise<Reading<DrawRead>> {
+  if (!rec.tipJar) throw new Error("The draw record names no tip jar: there is nothing to read.");
+  const jar = rec.tipJar.address;
+  const hasCode = async (address: Address) => ((await c.getCode({ address, blockNumber: block })) ?? "0x") !== "0x";
+  const views = async <T>(address: Address, abi: Abi, fns: readonly string[]): Promise<T | null> => {
+    try {
+      const values = await Promise.all(fns.map((functionName) => c.readContract({ address, abi, functionName, blockNumber: block })));
+      return Object.fromEntries(fns.map((f, i) => [f, values[i]])) as T;
+    } catch (e) {
+      if (notThatContract(e)) return null;
+      throw e;
+    }
+  };
+  const code = await hasCode(jar);
+  const check = rec.humanCheck;
+  const [j, checkCode] = await Promise.all([
+    code ? views<NonNullable<DrawRead["jar"]>>(jar, PARTR_ABI.TipJar, ["coordinator", "human", "subId", "safe"]) : Promise.resolve(null),
+    check ? hasCode(check) : Promise.resolve(null),
+  ]);
+  const counted = check && checkCode ? await views<{ badges: Address }>(check, PARTR_ABI.HumanCheck, ["badges"]) : null;
+  return at(
+    { code, jar: j ? { coordinator: getAddress(j.coordinator), human: getAddress(j.human), subId: BigInt(j.subId), safe: getAddress(j.safe) } : null, checkCode, badges: counted ? getAddress(counted.badges) : null },
+    "code present, addresses, the subscription id",
+    "eth_getCode + TipJar.coordinator(), human(), subId(), safe(); HumanCheck.badges()",
+    block,
+  );
+}
+
 // ---- part R on the pages (plan 13 M3c): the floor sale ----
 
 /** What FloorToDollars.sell would pay now for `amountIn` of the floor token, and the ETH between the two pools: its own quote(), which
@@ -516,8 +552,11 @@ export async function askHelper(question: string, history: readonly AskTurn[], f
 // bridge is the one other origin the Verify panel reaches (extend/components/site.ts WORLD_BRIDGE).
 export const HUMAN_REQUEST_PATH = "/api/hook/human/request";
 export const HUMAN_VOUCHER_PATH = "/api/hook/human/voucher";
-export const humanRequest = (wallet: string, f: Fetcher = browserFetch) => postSite(HUMAN_REQUEST_PATH, { wallet }, f);
-export const humanVoucher = (wallet: string, proof: unknown, f: Fetcher = browserFetch) => postSite(HUMAN_VOUCHER_PATH, { wallet, proof }, f);
+// A request names its network only for Ethereum's draw (chainId 1); the pot's path on Unichain Sepolia sends none, as before. A voucher asked
+// with no proof carries no proof key at all: the site answers a wallet World already counted from its ledger, and "bad-proof" otherwise.
+export const humanRequest = (wallet: string, f: Fetcher = browserFetch, chainId?: number) => postSite(HUMAN_REQUEST_PATH, { wallet, ...(chainId === undefined ? {} : { chainId }) }, f);
+export const humanVoucher = (wallet: string, proof: unknown, f: Fetcher = browserFetch, chainId?: number) =>
+  postSite(HUMAN_VOUCHER_PATH, { wallet, ...(proof === undefined ? {} : { proof }), ...(chainId === undefined ? {} : { chainId }) }, f);
 
 /** The record's human check, asked directly: does it count this wallet as a verified human? */
 export async function checkHumanOf(check: Address, account: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<boolean>> {

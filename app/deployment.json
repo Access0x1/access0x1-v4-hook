@@ -47,5 +47,16 @@
     "humanCheck": "0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd",
     "badges": "0x7a9ee6CD4705CE523454867d78A48C180c37B325",
     "badgesTest": false
+  },
+  "draw": {
+    "about": "The daily draw's record for the draw page and its human step, on Ethereum (chain 1), because Chainlink VRF v2.5 has no Unichain network (uhi11 from-scratch/08 R4). The jar was read on Ethereum at block 26,487,143 with its coordinator, human() = 0 and subId() = 0. The badges and the human check stay null until the live sends of gate G-D5 are read back from the chain (deployments/1.mandate.json \"draw\"); the page reads human() and subId() from the jar itself and opens only when both are set.",
+    "chainId": 1,
+    "chainName": "Ethereum",
+    "tipJar": {
+      "address": "0xb2467E28CA57987Cc4d58FD46902661D98bb951d",
+      "draw": true
+    },
+    "badges": null,
+    "humanCheck": null
   }
 }

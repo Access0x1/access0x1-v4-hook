@@ -61,4 +61,12 @@ describe("the agent file says what the pages say", () => {
       });
     }
   });
+
+  it("carries Ethereum's draw record in the shape access0x1.com's human route reads, exactly the record's, and no address it does not name", () => {
+    const d = (deployment as unknown as { draw: { chainId: number; chainName: string; tipJar: unknown; badges: unknown; humanCheck: unknown } }).draw;
+    const x = (agent as unknown as { draw: unknown }).draw;
+    expect(x).toEqual({ chainId: 1, chainName: d.chainName, contracts: { tipJar: d.tipJar, badges: d.badges, humanCheck: d.humanCheck } });
+    const named = new Set(JSON.stringify(d).match(/0x[0-9a-fA-F]{40}/g) ?? []);
+    for (const addr of JSON.stringify(x).match(/0x[0-9a-fA-F]{40}/g) ?? []) expect(named.has(addr), addr).toBe(true);
+  });
 });

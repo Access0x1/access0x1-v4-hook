@@ -4,8 +4,8 @@
 
 import { getAddress, toHex, type Address, type Hex } from "viem";
 import { chainOf, injected, type Eip1193 } from "../lib/kit/wallet";
-import { assertClaimCall, assertOurCall, assertStockCall, type Built, type Context, type StockContext } from "./calls";
-import { NETWORK, STOCK_NETWORK, type MandateRecord, type Network, type StockRecord } from "./deployment";
+import { assertClaimCall, assertDrawCall, assertOurCall, assertStockCall, type Built, type Context, type DrawContext, type StockContext } from "./calls";
+import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, type DrawRecord, type MandateRecord, type Network, type StockRecord } from "./deployment";
 
 export { injected, type Eip1193 };
 
@@ -46,7 +46,8 @@ export async function connectTo(provider: Eip1193, rec: { chainId: number; chain
       await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: toHex(rec.chainId) }] });
     } catch (e) {
       // 4902: the wallet does not know the network. Ask it to add it, with the fixed public values in deployment.ts, then it switches.
-      if (!unknownChain(e)) throw new Error(`Switch your wallet to ${rec.chainName} (chain ${rec.chainId}) and try again.`);
+      // Ethereum is never added: every wallet knows it, and a wallet that says otherwise is asked nothing more.
+      if (!unknownChain(e) || net.chainId === DRAW_NETWORK.chainId) throw new Error(`Switch your wallet to ${rec.chainName} (chain ${rec.chainId}) and try again.`);
       try {
         await provider.request({ method: "wallet_addEthereumChain", params: [addChainParams(net)] });
       } catch {
@@ -183,4 +184,35 @@ export async function sendStockBatch(provider: Eip1193, rec: StockRecord, from: 
   const id = typeof sent === "string" ? sent : (sent as { id?: unknown } | null)?.id;
   if (typeof id !== "string" || !id) throw new Error("The wallet gave no batch id. Check your wallet's activity before trying again.");
   return id;
+}
+
+// ETHEREUM, THE DAILY DRAW (plan 08 R4, gate G-D4): each call passes extend/calls.ts assertDrawCall (or, for the badge, assertClaimCall
+// against the draw record) BEFORE the wallet is asked anything; then the wallet is asked to switch to Ethereum (wallet_switchEthereumChain
+// 0x1, never added), the network is read again, and only then is the call sent.
+
+/** Moves the wallet to Ethereum, or throws having sent nothing. */
+async function onEthereum(provider: Eip1193): Promise<void> {
+  const refuse = () => new Error(`Switch your wallet to ${DRAW_NETWORK.chainName} (chain ${DRAW_NETWORK.chainId}) and try again: nothing was sent.`);
+  if ((await chainOf(provider)) === DRAW_NETWORK.chainId) return;
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: toHex(DRAW_NETWORK.chainId) }] });
+  } catch {
+    throw refuse();
+  }
+  if ((await chainOf(provider)) !== DRAW_NETWORK.chainId) throw refuse();
+}
+
+export const connectToDraw = (provider: Eip1193, rec: DrawRecord): Promise<Address> => connectTo(provider, rec, DRAW_NETWORK);
+
+export async function sendDrawCall(provider: Eip1193, rec: DrawRecord, from: Address, call: Built, ctx: DrawContext = {}): Promise<Hex> {
+  assertDrawCall(rec, call, ctx);
+  await onEthereum(provider);
+  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: toHex(call.value) }] })) as Hex;
+}
+
+/** The World badge claim for the draw: to Ethereum's badges in the draw record, from this wallet, no value; then Ethereum, then the wallet. */
+export async function sendDrawClaim(provider: Eip1193, rec: DrawRecord, from: Address, call: { to: string; data: Hex }): Promise<Hex> {
+  assertClaimCall(rec, call, from);
+  await onEthereum(provider);
+  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: getAddress(call.to), data: call.data, value: "0x0" }] })) as Hex;
 }

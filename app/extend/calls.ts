@@ -14,8 +14,8 @@ import abiJson from "./mandate.abi.json";
 import partrJson from "./partr.abi.json";
 import stockJson from "./stock.abi.json";
 import table from "./calls.json";
-import type { MandateRecord, PoolKey, StockRecord } from "./deployment";
-import type { PartRCheck } from "./record";
+import type { DrawRecord, MandateRecord, PoolKey, StockRecord } from "./deployment";
+import type { DrawCheck, PartRCheck } from "./record";
 
 export const MANDATE_ABI = abiJson as Abi;
 /** Part R's contracts (file 08), each one's ABI from forge's build through script/agent-file.py, its selectors checked there. */
@@ -122,8 +122,11 @@ function partROf(rec: MandateRecord, which: "pot" | "tipJar" | "floorToDollars")
   return getAddress(a);
 }
 
+/** What the jar's calls need of a record: its jar. The Unichain Sepolia record and Ethereum's draw record both carry one. */
+type JarRecord = { tipJar: { address: Address; draw: boolean } | null };
+
 /** Tip, enter, close, expire and claim need the daily draw: a jar with no VRF coordinator refuses them all (NoDraw). */
-function drawOn(rec: MandateRecord): void {
+function drawOn(rec: JarRecord): void {
   if (!rec.tipJar?.draw) throw new NotOurCall("The daily draw does not run on this network: the record's jar has no draw.");
 }
 
@@ -182,6 +185,14 @@ export function buildRestore(rec: MandateRecord, key: PoolKey, r: RestoreCall, c
 
 // ---- part R (file 08): the pot, the tip jar, the floor-token sale ----
 
+/** The jar a call goes to, from the record; a record that names none has none. */
+function jarOf(rec: JarRecord): Address {
+  if (!rec.tipJar) throw new NotOurCall("Not on this network yet: the record names no tipJar.");
+  return getAddress(rec.tipJar.address);
+}
+
+const jarCall = (rec: JarRecord, name: PartRCall, data: Hex, value: bigint, code: string | null): Built => ({ name, to: jarOf(rec), value, ...withSuffix(data, code), words: entry(name).words });
+
 const potCall = (rec: MandateRecord, name: PartRCall, data: Hex, value: bigint, code: string | null, target: "pot" | "tipJar" | "floorToDollars"): Built => ({
   name,
   to: partROf(rec, target),
@@ -210,32 +221,32 @@ export function buildDonate(rec: MandateRecord, key: PoolKey, a: { amount0: bigi
   return potCall(rec, "donate", data, paysInEth(key) ? a.amount0 : 0n, code, "tipJar");
 }
 
-export function buildTip(rec: MandateRecord, a: { coin: Address; amount: bigint }, code = builderCode()): Built {
+export function buildTip(rec: JarRecord, a: { coin: Address; amount: bigint }, code = builderCode()): Built {
   drawOn(rec);
   const data = encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "tip", args: [getAddress(a.coin), a.amount] });
-  return potCall(rec, "tip", data, getAddress(a.coin) === ZERO ? a.amount : 0n, code, "tipJar");
+  return jarCall(rec, "tip", data, getAddress(a.coin) === ZERO ? a.amount : 0n, code);
 }
 
 /** ENTER today's draw: no arguments and no value, ever (TipJar.enter is not payable). There is no value to pass. */
-export function buildEnter(rec: MandateRecord, code = builderCode()): Built {
+export function buildEnter(rec: JarRecord, code = builderCode()): Built {
   drawOn(rec);
-  return potCall(rec, "enter", encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "enter" }), 0n, code, "tipJar");
+  return jarCall(rec, "enter", encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "enter" }), 0n, code);
 }
 
-export function buildClose(rec: MandateRecord, code = builderCode()): Built {
+export function buildClose(rec: JarRecord, code = builderCode()): Built {
   drawOn(rec);
-  return potCall(rec, "close", encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "close" }), 0n, code, "tipJar");
+  return jarCall(rec, "close", encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "close" }), 0n, code);
 }
 
-export function buildExpire(rec: MandateRecord, day: bigint, code = builderCode()): Built {
+export function buildExpire(rec: JarRecord, day: bigint, code = builderCode()): Built {
   drawOn(rec);
-  return potCall(rec, "expire", encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "expire", args: [day] }), 0n, code, "tipJar");
+  return jarCall(rec, "expire", encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "expire", args: [day] }), 0n, code);
 }
 
-export function buildClaimPrize(rec: MandateRecord, a: { day: bigint; coin: Address; to: Address }, code = builderCode()): Built {
+export function buildClaimPrize(rec: JarRecord, a: { day: bigint; coin: Address; to: Address }, code = builderCode()): Built {
   drawOn(rec);
   const data = encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "claim", args: [a.day, getAddress(a.coin), getAddress(a.to)] });
-  return potCall(rec, "claimPrize", data, 0n, code, "tipJar");
+  return jarCall(rec, "claimPrize", data, 0n, code);
 }
 
 /** SELL a floor token for dollars: its flETH pool, then a Mandate ETH pool of the hook in the record. Not payable; the floor token is pulled
@@ -279,6 +290,20 @@ export function pullsOf(rec: MandateRecord, name: CallName, args: readonly unkno
   return [];
 }
 
+/** The draw's own value rules, the jar's (TipJar.tip: BadValue otherwise; enter, close, expire and claim are not payable), for any record
+ *  with a jar: Unichain Sepolia's (checkPartRCall) and Ethereum's draw record (assertDrawCall). */
+function drawRules(rec: JarRecord, name: "tip" | "enter" | "close" | "expire" | "claimPrize", value: bigint, args: readonly unknown[]): void {
+  drawOn(rec);
+  if (name === "tip") {
+    const [coin, amount] = args as [Address, bigint];
+    if (amount === 0n) throw new NotOurCall("A tip gives more than nothing.");
+    if (value !== (getAddress(coin) === ZERO ? amount : 0n)) throw new NotOurCall("A tip in ETH carries exactly its amount; a tip in a token carries none.");
+    return;
+  }
+  if (name === "claimPrize" && getAddress(args[2] as string) === ZERO) throw new NotOurCall("A prize goes to an address, never to nobody.");
+  if (value !== 0n) throw new NotOurCall(`${name} carries no value.`);
+}
+
 /** A part R call's own rules, after it decoded to exactly its bytes: its target, its value, its pool. Each value rule is the contract's own
  *  check (HumanRebate.swap, TipJar.donate and tip: BadValue otherwise); every other part R call carries none. */
 function checkPartRCall(rec: MandateRecord, name: PartRCall, to: Address, value: bigint, args: readonly unknown[], ctx: Context): void {
@@ -311,22 +336,12 @@ function checkPartRCall(rec: MandateRecord, name: PartRCall, to: Address, value:
       if (value !== (paysInEth(k) ? amount0 : 0n)) throw new NotOurCall("A donation carries exactly its ETH amount when the pool's first coin is ETH; any other carries none.");
       return;
     }
-    case "tip": {
-      drawOn(rec);
-      const [coin, amount] = args as [Address, bigint];
-      if (amount === 0n) throw new NotOurCall("A tip gives more than nothing.");
-      if (value !== (getAddress(coin) === ZERO ? amount : 0n)) throw new NotOurCall("A tip in ETH carries exactly its amount; a tip in a token carries none.");
-      return;
-    }
+    case "tip":
     case "enter":
     case "close":
     case "expire":
-      drawOn(rec);
-      return none();
     case "claimPrize":
-      drawOn(rec);
-      if (getAddress(args[2] as string) === ZERO) throw new NotOurCall("A prize goes to an address, never to nobody.");
-      return none();
+      return drawRules(rec, name, value, args);
     case "sell": {
       const [, dollarPool, amountIn, , recipient] = args as [PoolKey, PoolKey, bigint, bigint, Address];
       ours(dollarPool, "The floor sale's dollar side");
@@ -533,6 +548,64 @@ export function assertStockCall(rec: StockRecord, call: { to: string; data: Hex;
   return { name: "enterWithStock", args };
 }
 
+// ---- Ethereum: the daily draw (plan 08 R4, gate G-D4) ----
+// The jar's own calls only (tip, enter, close, expire, claim, and an approval for a tip in a token), to the jar the draw record names, and
+// only once the jar was checked on Ethereum AND its human check and VRF subscription are both set (record.ts checkDraw `ready`). Nothing of
+// the Unichain Sepolia table passes here: no hook, no pot, no donation, no swap.
+
+const DRAW_CALLS: readonly PartRCall[] = ["tip", "enter", "close", "expire", "claimPrize"];
+
+/** An approval of exactly `amount` of one token to the draw record's jar, for a tip. */
+export function buildDrawApprove(rec: DrawRecord, token: Address, amount: bigint, code = builderCode()): Built {
+  if (getAddress(token) === ZERO) throw new NotOurCall("The network's own coin needs no approval: it is sent with the call.");
+  const data = encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [jarOf(rec), amount] });
+  return { name: "approve", to: getAddress(token), value: 0n, ...withSuffix(data, code), words: entry("approve").words };
+}
+
+/** What a draw call is checked against: the jar's check (ready only), and for an approval the tip it goes with. */
+export type DrawContext = { draw?: DrawCheck; forCall?: { to: string; data: Hex; value?: bigint } };
+
+/** The draw's table, enforced. Returns the decoded call; throws NotOurCall for anything else. */
+export function assertDrawCall(rec: DrawRecord, call: { to: string; data: Hex; value?: bigint }, ctx: DrawContext = {}): { name: CallName; args: readonly unknown[] } {
+  if (ctx.draw?.ready !== true) throw new NotOurCall("The daily draw on Ethereum is not open: nothing of it is sent until the jar was checked on the chain with its human check and its VRF subscription set.");
+  const jar = jarOf(rec);
+  drawOn(rec);
+  const value = call.value ?? 0n;
+  if (value < 0n) throw new NotOurCall("A value is never negative.");
+  const stripped = decodeSuffix(call.data);
+  const data = (stripped ? stripped.txData : call.data) as Hex;
+  const selector = data.slice(0, 10).toLowerCase();
+  const listed = CALLS.find((c) => c.selector === selector && (c.name === "approve" || ((DRAW_CALLS as readonly string[]).includes(c.name) && "contract" in c && c.contract === "TipJar")));
+  if (!listed) throw new NotOurCall(`Selector ${selector} is not a call of the daily draw.`);
+  const name = listed.name as CallName;
+  const abi = (name === "approve" ? ERC20_ABI : PARTR_ABI.TipJar) as Abi;
+  let decoded: { functionName: string; args?: readonly unknown[] };
+  try {
+    decoded = decodeFunctionData({ abi, data }) as { functionName: string; args?: readonly unknown[] };
+  } catch {
+    throw new NotOurCall(`The data of ${name} does not decode exactly: extra or missing bytes.`);
+  }
+  const again = encodeFunctionData({ abi, functionName: decoded.functionName, args: decoded.args } as never);
+  if (again.toLowerCase() !== data.toLowerCase()) throw new NotOurCall(`The data of ${name} carries bytes the table does not allow.`);
+  const args = decoded.args ?? [];
+  const to = getAddress(call.to);
+  if (name === "approve") {
+    if (value !== 0n) throw new NotOurCall("An approval carries no value.");
+    if (to === ZERO) throw new NotOurCall("The network's own coin needs no approval.");
+    if (!ctx.forCall) throw new NotOurCall("An approval to the jar goes with the tip it is for.");
+    const inner = assertDrawCall(rec, ctx.forCall, { draw: ctx.draw });
+    if (inner.name !== "tip") throw new NotOurCall("An approval to the jar goes with the tip it is for.");
+    const [coin, amount] = inner.args as [Address, bigint];
+    if (getAddress(coin) === ZERO || getAddress(coin) !== to) throw new NotOurCall("This approval is for a coin the tip it goes with does not take from you.");
+    if (getAddress(args[0] as string) !== jar) throw new NotOurCall("This approval names the jar in the draw record as the spender, nothing else.");
+    if ((args[1] as bigint) !== amount) throw new NotOurCall("An approval is for the exact amount the tip takes, never more.");
+    return { name, args };
+  }
+  if (to !== jar) throw new NotOurCall(`${name} goes to the jar in the draw record, nothing else.`);
+  drawRules(rec, name as "tip" | "enter" | "close" | "expire" | "claimPrize", value, args);
+  return { name, args };
+}
+
 // ---- World ID: the badge claim (WORLD-PLAN G-J3) ----
 // access0x1.com/api/hook/human/voucher answers a World proof with a signed voucher and the one call that claims it: CredentialSbt.claim on
 // the badges the record names. The server built that call; it is checked HERE before any wallet sees it, so a server that answered with
@@ -547,10 +620,12 @@ export const CREDENTIAL_ABI = parseAbi([
 export const HUMAN_CRED_TYPE: Hex = keccak256(toHex("access0x1.human"));
 
 /** World verification is open on a network only where its record names real badges (not the hand-kept TEST list) and the check that reads them. */
-export const verifyOpen = (rec: MandateRecord): boolean => rec.badges !== null && rec.humanCheck !== null && !rec.badgesTest;
+/** What a badge claim needs of a record: Unichain Sepolia's, or Ethereum's draw record (which has no hand-kept test list). */
+type BadgeRecord = { chainName: string; badges: Address | null; humanCheck: Address | null; badgesTest?: boolean };
+export const verifyOpen = (rec: BadgeRecord): boolean => rec.badges !== null && rec.humanCheck !== null && rec.badgesTest !== true;
 
 /** The claim, checked against the record and the wallet that will send it. Returns the issuer and the voucher's nonce; throws NotOurCall otherwise. */
-export function assertClaimCall(rec: MandateRecord, call: { to: string; data: Hex; value?: bigint }, from: Address): { issuer: Address; nonce: bigint } {
+export function assertClaimCall(rec: BadgeRecord, call: { to: string; data: Hex; value?: bigint }, from: Address): { issuer: Address; nonce: bigint } {
   if (!verifyOpen(rec)) throw new NotOurCall(`World verification is not open on ${rec.chainName}: its record names no badges and check, or only a test list.`);
   if ((call.value ?? 0n) !== 0n) throw new NotOurCall("A badge claim carries no value.");
   if (getAddress(call.to) !== getAddress(rec.badges as Address)) throw new NotOurCall("A badge claim goes to the badges in the record, nothing else.");

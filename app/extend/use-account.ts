@@ -12,8 +12,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getAddress, type Address } from "viem";
 import { describeError } from "../lib/errors";
 import { chainOf } from "../lib/kit/wallet";
-import { readable, type MandateRecord } from "./deployment";
-import { connectTo, injected, walletOrError, type Eip1193 } from "./wallet";
+import { readable, type DrawRecord, type MandateRecord } from "./deployment";
+import { connectTo, connectToDraw, injected, walletOrError, type Eip1193 } from "./wallet";
 
 /** The account a wallet already lets this page see, on the record's network; null otherwise. It asks nothing. */
 export async function autoAccount(provider: Eip1193, rec: { chainId: number }): Promise<Address | null> {
@@ -63,13 +63,17 @@ export function busyLabel(phase: Phase): string | null {
 
 type Events = { on?(event: string, f: (x: unknown) => void): void; removeListener?(event: string, f: (x: unknown) => void): void };
 
-export function useAccount(rec: MandateRecord) {
+/** Ethereum's draw record (it names no hook), told apart from a Mandate record. */
+const isDraw = (rec: MandateRecord | DrawRecord): rec is DrawRecord => !("deployed" in rec);
+
+/** The account on the record's network: Unichain Sepolia for a Mandate record, Ethereum for the draw record (connecting there only switches). */
+export function useAccount(rec: MandateRecord | DrawRecord) {
   const [account, setAccount] = useState<Address | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     const w = injected();
-    if (!w || !readable(rec)) return;
+    if (!w || !(isDraw(rec) ? rec.tipJar !== null : readable(rec))) return;
     let gone = false;
     // A failed look is not a problem to show: the Connect button is still there, and it asks properly.
     const look = () => autoAccount(w, rec).then((a) => !gone && setAccount(a), () => undefined);
@@ -93,7 +97,7 @@ export function useAccount(rec: MandateRecord) {
       setProblem(problemOf(e));
       return;
     }
-    connectTo(w, rec).then(setAccount, (e: unknown) => setProblem(problemOf(e)));
+    (isDraw(rec) ? connectToDraw(w, rec) : connectTo(w, rec)).then(setAccount, (e: unknown) => setProblem(problemOf(e)));
   }, [rec]);
 
   return { account, connect, problem };
