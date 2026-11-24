@@ -841,8 +841,8 @@ mutate float-the-owner-as-its-own-agent $AF \
   $'t.agent == address(0) || t.agent == msg.sender || t.cash.isAddressZero()' $'t.agent == address(0) || t.cash.isAddressZero()' "$AT"
 mutate float-any-slip $AF $'|| t.period == 0 || t.slipBps > MAX_SLIP_BPS' $'|| t.period == 0' "$AT"
 mutate float-buy-any-coin $AF \
-  $'        if (!coinOf[id][coin]) revert NotCoin();\n        Currency cash = f.terms.cash;\n        uint256 got = _pull(cash, f.owner, cashIn);' \
-  $'        Currency cash = f.terms.cash;\n        uint256 got = _pull(cash, f.owner, cashIn);' "$AT"
+  $'        if (!coinOf[id][coin]) revert NotCoin();\n        _guard(id, f);\n        Currency cash = f.terms.cash;\n        uint256 got = _pull(cash, f.owner, cashIn);' \
+  $'        _guard(id, f);\n        Currency cash = f.terms.cash;\n        uint256 got = _pull(cash, f.owner, cashIn);' "$AT"
 mutate float-buy-spends-the-buffer $AF \
   $'        uint256 got = _pull(cash, f.owner, cashIn);\n        _keepBuffer(f);\n' $'        uint256 got = _pull(cash, f.owner, cashIn);\n' "$AT"
 mutate float-buy-under-the-owners-slip $AF \
@@ -859,8 +859,8 @@ mutate float-sell-for-the-agent $AF \
   $'cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, msg.sender, deadline);' "$AT"
 mutate float-the-slip-never-tighter-than-the-band $AF $'        if (slipBps >= band) return gateFloor;\n' $'        return gateFloor;\n' "$AT"
 mutate float-join-off-chainlink $AF \
-  $'        bool cashIs0 = _cashPool(id, key, cash);\n        _near(key, f.terms.slipBps);\n        uint256 got = _pull(cash, f.owner, cashIn);' \
-  $'        bool cashIs0 = _cashPool(id, key, cash);\n        uint256 got = _pull(cash, f.owner, cashIn);' "$AT"
+  $'        bool cashIs0 = _cashPool(id, key, cash);\n        _near(key, f.terms.slipBps);\n        _guard(id, f);\n        uint256 got = _pull(cash, f.owner, cashIn);' \
+  $'        bool cashIs0 = _cashPool(id, key, cash);\n        _guard(id, f);\n        uint256 got = _pull(cash, f.owner, cashIn);' "$AT"
 mutate float-join-shares-for-the-agent $AF \
   $'door.joinOne(key, cashIs0, got, minShares, f.owner, deadline);' $'door.joinOne(key, cashIs0, got, minShares, msg.sender, deadline);' "$AT"
 mutate float-join-keeps-what-comes-back $AF \
@@ -901,6 +901,79 @@ mutate float-burst-window-counted-by-the-period $AF \
 mutate float-open-takes-a-zero-burst-window $AF $' || t.burstWindow == 0 || t.burstWindow > t.period' $' || t.burstWindow > t.period' "$AT"
 mutate float-open-takes-a-burst-longer-than-the-period $AF $' || t.burstWindow == 0 || t.burstWindow > t.period' $' || t.burstWindow == 0' "$AT"
 mutate float-open-takes-a-burst-over-the-spend-cap $AF $'                || t.burstCap == 0 || t.burstCap > t.spendCap' $'                || t.burstCap == 0' "$AT"
+
+# ---- AgentFloat 11-24: the per-trade cap and the loss stop, held on chain -------------------------------------------
+# A trader float has a per-trade cap and a loss cap; the book (what the float put in, what it took out, and what its own
+# positions are worth at Chainlink's price) stops every trade once the loss passes the cap. Anyone may trip it; only the
+# owner resumes, and the book then starts again from what the positions are worth.
+FB=src/helpers/FloatBook.sol
+mutate float-no-trade-max $AF $'        if (trade > f.terms.tradeMax) revert OverTradeMax();\n' '' "$AT"
+mutate float-open-takes-a-trade-max-over-the-cap $AF ' || t.tradeMax > t.tradeCap' '' "$AT"
+mutate float-open-takes-a-trader-without-a-trade-max $AF '(t.tradeMax == 0 || t.lossCap == 0)' '(t.lossCap == 0)' "$AT"
+mutate float-open-takes-a-trader-without-a-loss-cap $AF '(t.tradeMax == 0 || t.lossCap == 0)' '(t.tradeMax == 0)' "$AT"
+mutate float-stop-ignored $AF $'        if (_books[id].stopped) revert Stopped();\n' '' "$AT"
+mutate float-loss-ignored $AF $'        if (_loss(id, f) > f.terms.lossCap) revert LossOver();\n' '' "$AT"
+mutate float-buy-unguarded $AF \
+  $'        _guard(id, f);\n        Currency cash = f.terms.cash;\n        uint256 got = _pull(cash, f.owner, cashIn);' \
+  $'        Currency cash = f.terms.cash;\n        uint256 got = _pull(cash, f.owner, cashIn);' "$AT"
+mutate float-sell-unguarded $AF \
+  $'        _guard(id, f);\n        Currency cash = f.terms.cash;\n        uint256 got = _pull(coin, f.owner, amountIn);' \
+  $'        Currency cash = f.terms.cash;\n        uint256 got = _pull(coin, f.owner, amountIn);' "$AT"
+mutate float-join-unguarded $AF \
+  $'        _near(key, f.terms.slipBps);\n        _guard(id, f);\n        uint256 got' $'        _near(key, f.terms.slipBps);\n        uint256 got' "$AT"
+mutate float-leave-unguarded $AF \
+  $'        if (shares == 0) revert NothingIn();\n        _guard(id, f);\n' $'        if (shares == 0) revert NothingIn();\n' "$AT"
+mutate float-trip-under-the-cap $AF $'        if (loss <= f.terms.lossCap) revert NotOver();\n' '' "$AT"
+mutate float-trip-twice $AF $'        if (b.stopped) revert Stopped();\n' '' "$AT"
+mutate float-anyone-resumes $AF \
+  $'        _ownerOnly(id);\n        uint256 worth = _worth(id, _floats[id]);' $'        uint256 worth = _worth(id, _floats[id]);' "$AT"
+mutate float-resume-keeps-the-old-book $AF \
+  '_books[id] = Book({putIn: worth, tookOut: 0, stopped: false});' '_books[id].stopped = false;' "$AT"
+mutate float-buy-books-nothing $AF \
+  $'        _books[id].putIn += got;\n        bytes32 k = _coinKey(coin);' $'        bytes32 k = _coinKey(coin);' "$AT"
+mutate float-join-books-nothing $AF \
+  $'        _books[id].putIn += got;\n        _addPool(id, key, shares);' $'        _addPool(id, key, shares);' "$AT"
+mutate float-join-books-what-came-back $AF \
+  $'        got -= cashIs0 ? back0 : back1; // the dollars that stayed in the pool\n' '' "$AT"
+mutate float-credit-not-proportional $AF \
+  '_books[id].tookOut += used == amountIn ? cashOut : FullMath.mulDiv(cashOut, used, amountIn);' \
+  '_books[id].tookOut += cashOut;' "$AT"
+mutate float-units-not-spent $AF $'        unitsOf[id][k] = units - used;\n' '' "$AT"
+mutate float-coin-not-listed $AF $'            _coinsHeld[id].push(Currency.unwrap(coin));\n' '' "$AT"
+mutate float-pool-not-listed $AF $'            _poolsHeld[id].push(key);\n' '' "$AT"
+mutate float-room-unchecked $AF \
+  $'        if (_coinsHeld[id].length + _poolsHeld[id].length >= MAX_HELD) revert TooMany();\n' '' "$AT"
+mutate float-coin-never-dropped $AF \
+  'if (_credit(id, _coinKey(coin), got, cashOut)) _dropCoin(id, coin);' '_credit(id, _coinKey(coin), got, cashOut);' "$AT"
+mutate float-pool-never-dropped $AF \
+  'if (_credit(id, PoolId.unwrap(key.toId()), shares, cashOut)) _dropPool(id, key.toId());' \
+  '_credit(id, PoolId.unwrap(key.toId()), shares, cashOut);' "$AT"
+mutate book-counts-the-owners-own-coins $FB \
+  'uint256 n = _min(units[bytes32(uint256(uint160(coin)))], IERC20(coin).balanceOf(w.owner));' \
+  'uint256 n = IERC20(coin).balanceOf(w.owner);' "$AT"
+mutate book-ignores-coins-the-owner-moved-out $FB \
+  'uint256 n = _min(units[bytes32(uint256(uint160(coin)))], IERC20(coin).balanceOf(w.owner));' \
+  'uint256 n = units[bytes32(uint256(uint160(coin)))];' "$AT"
+mutate book-counts-the-owners-own-shares $FB \
+  'uint256 n = _min(units[bytes32(pid)], w.hook.balanceOf(w.owner, pid));' 'uint256 n = w.hook.balanceOf(w.owner, pid);' "$AT"
+mutate book-ignores-shares-the-owner-moved-out $FB \
+  'uint256 n = _min(units[bytes32(pid)], w.hook.balanceOf(w.owner, pid));' 'uint256 n = units[bytes32(pid)];' "$AT"
+mutate book-marks-a-pool-at-its-own-price $FB \
+  $'        (a0, a1) = Range.amountsAt(' $'        (sqrtP,,,) = w.manager.getSlot0(pid);\n        (a0, a1) = Range.amountsAt(' "$AT"
+mutate book-pool-coin-part-counts-nothing $FB \
+  $'        if (coinPart == 0) return cashPart;\n' $'        return cashPart;\n' "$AT"
+mutate book-pool-cash-part-counts-nothing $FB \
+  'return cashPart + _fair(' 'return _fair(' "$AT"
+mutate book-pool-the-whole-range $FB \
+  'return SafeCast.toUint128(FullMath.mulDiv(range, shares, supply));' 'return range;' "$AT"
+mutate book-pool-skips-idle0 $FB $'        a0 += FullMath.mulDiv(book.idle0, shares, supply);\n' '' "$AT"
+mutate book-pool-skips-idle1 $FB $'        a1 += FullMath.mulDiv(book.idle1, shares, supply);\n' '' "$AT"
+mutate book-keeps-the-gates-band $FB \
+  'return band == 0 ? gateFloor : FullMath.mulDiv(gateFloor, BPS, BPS - band);' 'return gateFloor;' "$AT"
+# Not a mutation: FloatBook's own freshness check in _chainlink (`block.timestamp - oldest > gate.SWAP_MAX_AGE()`). A pool's
+# coin part is then marked through StockGate's minOut, which refuses the same stale price with an error of the same name and
+# selector (NoPrice), so the outcome is the same; a pool with no coin part left has nothing to mark at a stale price (2026-11-24,
+# the check stays as a defence).
 
 # ---- Quote equals execution (2026-11-21): a router quotes with V4Quoter, then swaps ----------------------
 # A hook that can tell the quoter from a router gives one a different deal. V4Quoter's code is 6,952 bytes and the
