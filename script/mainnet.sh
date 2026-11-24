@@ -1115,7 +1115,7 @@ if [t["step"] for t in txs] != ["human", "human", "newSubscription", "fundSubscr
 for t in txs:
     st = read(f"the receipt of {t['hash']} ({t['step']})", "receipt", t["hash"], "status")
     fr = read(f"the sender of {t['hash']} ({t['step']})", "receipt", t["hash"], "from")
-    if st.split()[0] not in ("1", "0x1") or fr.lower() != deployer.lower():
+    if st.split()[0].lower() not in ("1", "0x1", "true") or fr.lower() != deployer.lower():  # cast 1.8.3 prints "true"
         stop(f"the receipt of {t['hash']}", f"status {st}, from {fr}")
 for a, what in ((badges, "the badges"), (check, "the check")):
     if read(f"the code at {what} {a}", "codesize", a) == "0":
