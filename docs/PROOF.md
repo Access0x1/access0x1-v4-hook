@@ -16,7 +16,7 @@ Every number here was printed by the command next to it on 2026-11-22 at hook co
 
 | Suite | Tests |
 |---|---|
-| `test/AgentFloat.t.sol` | 40 |
+| `test/AgentFloat.t.sol` | 57 (2026-11-24) |
 | `test/Attribution.t.sol` | 1 |
 | `test/ChainlinkSource.edges.t.sol` | 6 |
 | `test/ChainlinkSource.t.sol` | 4 |
@@ -93,7 +93,7 @@ The 68 suites are in 65 files; a file with more than one test contract is counte
 
 `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test; a mutation that only breaks the compile does not count. It runs each mutation with 256 fuzz runs and 32 invariant runs.
 
-- `ANCHORS_ONLY=1 bash script/sabotage.sh` counts the mutations without running a test: `sabotage: 526 red, 0 not caught or not applied` (2026-11-22).
+- `ANCHORS_ONLY=1 bash script/sabotage.sh` counts the mutations without running a test: `sabotage: 526 red, 0 not caught or not applied` (2026-11-22); `sabotage: 596 red, 0 not caught or not applied` (2026-11-24, with the AgentFloat limits). The 70 since: 35 added with PrivateSwap, `enterWithPermit` and TestBadges (26 `private-`, 5 `stockgate-`, 4 `testbadges-`), each set red in the commit that added it (`35e2e73`, `5be767c`, `485ddf6`), and the per-trade cap and loss stop's own. All 87 `float-`, `edge-float-` and `book-` mutations of AgentFloat and FloatBook, the 41 of 2026-11-21 among them, ran red in one run on 2026-11-24 (`sabotage: 76 red`, then the 11 `book-`).
 - Every one of the 526 has been run and was red, though not all in one run and not all in this checkout: 372 have their red run in `.forge/sabotage/` here (the latest, the 66 `edge-` mutations of the lines coverage found unrun, at `34c3ca2`); the other 154 (`stockgate-`, `float-`, `wait-`, `shelf-`, `lens-`, `order-`, `onesided-`, `door-`) are among the 395 of 2026-11-21, each run red then (347 in one run on 2026-11-20, then the 41 `float-`, 2 lens, 3 `protocol-fee` and 2 `quote-` mutations, each set red), and their logs are not in this checkout. `bash script/sabotage.sh <prefix>` runs a set again.
 - `bash script/sabotage.sh <prefix>` runs only the mutations whose names start with the prefix.
 
@@ -120,7 +120,8 @@ On 2026-11-21 it printed `analysis: 609 findings from aderyn, forge-lint, slithe
 | `StockGate` (helper, Robinhood Chain) | 21,395 | 3,181 |
 | `StockLens` (helper, read-only) | 7,142 | 17,434 |
 | `StockShelf` (helper) | 5,569 | 19,007 |
-| `AgentFloat` (helper, Robinhood Chain) | 18,852 | 5,724 |
+| `AgentFloat` (helper, Robinhood Chain; 2026-11-24) | 23,512 | 1,064 |
+| `FloatBook` (library linked into AgentFloat; 2026-11-24) | 5,582 | 18,994 |
 | `MandateStats` (helper, URC-3 stats) | 5,293 | 19,283 |
 | `StrategyRegistry` (helper) | 1,661 | 22,915 |
 | `ChainlinkSource` (price source) | 4,408 | 20,168 |
