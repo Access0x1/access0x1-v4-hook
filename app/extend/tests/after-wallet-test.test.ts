@@ -208,8 +208,10 @@ describe("7. a join the hook would refuse is said before anyone presses (the liv
     expect(priceGap(v)).toEqual({ gap: -130, offsetMax: 60, near: false });
     const why = joinBlocker(v);
     expect(why).toContain("Joining is paused");
-    expect(why).toContain("1,655.24 USDC");
-    expect(why).toContain("1,676.94 USDC");
+    // prices with no thousands separators (the owner's rule, 2026-11-23): 1655.24, never 1,655.24
+    expect(why).toContain("at 1655.24 USDC");
+    expect(why).toContain("at 1676.94 USDC");
+    expect(why).not.toMatch(/\d,\d{3}/);
     expect(why).toContain("1.31% apart");
     expect(why).toContain("within 0.60%");
     expect(why).toContain("Leaving is always open");

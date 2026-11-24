@@ -273,6 +273,14 @@ export type DrawRecord = {
   humanCheck: Address | null;
 };
 
+/** The two addresses the Safe's draw batch names that the draw record does not hold (plan 08 G-D1): the pot on Ethereum (the chain's
+ *  record, deployments/1.mandate.json "pot") and the voucher issuer access0x1.com signs with (deployments/1301.mandate.json "issuer", the
+ *  same KMS key on every network). extend/tests/draw.test.ts holds both to those files. */
+export const DRAW_KIT = {
+  pot: getAddress("0x5fEC750b5cbaD073548B2d10ef40Af0Fc241C523"),
+  issuer: getAddress("0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a"),
+} as const;
+
 /** Reads and checks the draw record with the main record's own address rules. A wrong shape is an error; a missing record is "no jar". */
 export function parseDraw(value: unknown): DrawRecord {
   const d = value as Record<string, unknown> | null | undefined;

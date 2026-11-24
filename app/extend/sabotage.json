@@ -1005,8 +1005,8 @@
   {
     "id": "S43",
     "file": "extend/screens/draw.tsx",
-    "from": "if (!rec.tipJar.draw) {",
-    "to": "if (false) {",
+    "from": "if (!rec.tipJar.draw) return { live: false, tone: \"info\", words: `The daily draw does not run on ${where}",
+    "to": "if (false) return { live: false, tone: \"info\", words: `The daily draw does not run on ${where}",
     "tests": [
       "extend/tests/draw.test.ts"
     ],
@@ -1851,5 +1851,225 @@
       "extend/tests/human.test.ts"
     ],
     "note": "the Verify panel shown before the record check passed"
+  },
+  {
+    "id": "WV19",
+    "file": "extend/components/world-verify.tsx",
+    "from": "set({ held: words, msg: words, step: \"idle\" });",
+    "to": "set({ step: \"idle\" });",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: the site's refusal of World's proof is not held before IDKit drops it"
+  },
+  {
+    "id": "WV20",
+    "file": "extend/components/world-verify.tsx",
+    "from": "msg: worldErrorWords(code, store.get().held)",
+    "to": "msg: worldErrorWords(code, null)",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: World's onError overwrites the site's words with 'You can try again'"
+  },
+  {
+    "id": "WV21",
+    "file": "extend/components/world-verify.tsx",
+    "from": "One person, one badge: trying again with this wallet will not work. Only the wallet this World ID verified first can claim its badge, so connect that wallet.",
+    "to": "One person, one badge.",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: 'taken' no longer says trying again will not work, or which wallet can"
+  },
+  {
+    "id": "WV22",
+    "file": "extend/components/world-verify.tsx",
+    "from": "if (human.value) return { words: `Your badge is in",
+    "to": "if (false) return { words: `Your badge is in",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: a used voucher said 'cannot be renewed' while the check counts the wallet"
+  },
+  {
+    "id": "WV23",
+    "file": "extend/components/world-verify.tsx",
+    "from": "set({ step: \"unseen\", msg: UNSEEN_WORDS });",
+    "to": "set({ step: \"claim\", msg: UNSEEN_WORDS });",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: a claim not seen yet offered again while its hash may still land"
+  },
+  {
+    "id": "WV24",
+    "file": "extend/components/world-verify.tsx",
+    "from": "if (human.value) return counted(human, null);",
+    "to": "if (false) return counted(human, null);",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: Check again does not read the check first (a sped-up claim never seen)"
+  },
+  {
+    "id": "WV25",
+    "file": "extend/components/world-verify.tsx",
+    "from": "if (stop) {",
+    "to": "if (stop && false) {",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: the panel ignores voucherProblem and sends a dead voucher"
+  },
+  {
+    "id": "WV26",
+    "file": "extend/components/world-verify.tsx",
+    "from": "if (first.status === 200 && answered(first.body)) return potFits",
+    "to": "if (false) return potFits",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: the 1301 panel does not take the ledger's voucher with no proof"
+  },
+  {
+    "id": "WV27",
+    "file": "extend/components/world-verify.tsx",
+    "from": "const first = await humanVoucher(account, undefined, f);",
+    "to": "const first = await humanVoucher(account, undefined, f, rec.chainId);",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: the 1301 bodies gain a chainId"
+  },
+  {
+    "id": "WV28",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    h = (await head(c)).value;\n  } catch {\n    return { words: unread, drop: false };",
+    "to": "    h = (await head(c)).value;\n  } catch (e) {\n    throw e;",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: a failed head read before a claim shows a raw library error"
+  },
+  {
+    "id": "WV29",
+    "file": "extend/components/world-verify.tsx",
+    "from": "Press Verify with World ID to ask again.\", drop: true };",
+    "to": "Press Verify with World ID to ask again.\", drop: false };",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: a voucher that is not a claim is kept and offered again"
+  },
+  {
+    "id": "S82",
+    "file": "extend/screens/draw.tsx",
+    "from": "your wallet shows its network fee before you confirm.",
+    "to": "it takes about 212000 gas.",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: a fixed gas figure on the draw page"
+  },
+  {
+    "id": "S83",
+    "file": "extend/screens/draw.tsx",
+    "from": "if (unresolved(o.pending)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: a second real-ETH send while the first hash is unresolved"
+  },
+  {
+    "id": "S84",
+    "file": "extend/screens/draw.tsx",
+    "from": "(s.result === \"waiting\" || s.result === \"unknown\")",
+    "to": "s.result === \"waiting\"",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: a send not seen after two minutes unlocks the next one"
+  },
+  {
+    "id": "S85",
+    "file": "extend/screens/draw.tsx",
+    "from": "block: r.block } : s;",
+    "to": "block: r.block } : failedInWallet(s);",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: Check again with no receipt unlocks the sends"
+  },
+  {
+    "id": "S86",
+    "file": "extend/screens/draw.tsx",
+    "from": "disabled={busy || locked || !account",
+    "to": "disabled={busy || !account",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: the Tip button pressable while the last send is unresolved"
+  },
+  {
+    "id": "S87",
+    "file": "extend/screens/draw.tsx",
+    "from": "...(humanLeft ? [`the pot ${DRAW_KIT.pot}'s setHuman naming the same check`] : []),",
+    "to": "",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: what is left leaves out the pot's setHuman"
+  },
+  {
+    "id": "S88",
+    "file": "extend/screens/draw.tsx",
+    "from": " and adds the jar as its consumer (addConsumer)",
+    "to": "",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: what is left leaves out addConsumer"
+  },
+  {
+    "id": "S89",
+    "file": "extend/screens/draw.tsx",
+    "from": "so the owner's sends and the Safe's batch are done; what is left is the site's: ${rest}",
+    "to": "the draw record will name it once the owner's send is read back",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: being set up names the owner's send as next"
+  },
+  {
+    "id": "S90",
+    "file": "extend/screens/draw.tsx",
+    "from": "const owner = !subLeft",
+    "to": "const owner = false",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: a jar that names a subscription is told to create and fund one"
+  },
+  {
+    "id": "P2",
+    "file": "extend/pool-view.ts",
+    "from": "useGrouping: false",
+    "to": "useGrouping: true",
+    "tests": [
+      "extend/tests/after-wallet-test.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: pool prices with thousands separators"
+  },
+  {
+    "id": "Q13",
+    "file": "extend/deployment.ts",
+    "from": "pot: getAddress(\"0x5fEC750b5cbaD073548B2d10ef40Af0Fc241C523\")",
+    "to": "pot: getAddress(\"0x303dD8247D4F33E57564714e410cEdF66af65c12\")",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "re-review of G-D4, 2026-11-24: what is left names a pot that is not the chain record's"
   }
 ]
