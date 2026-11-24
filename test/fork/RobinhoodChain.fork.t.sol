@@ -741,6 +741,8 @@ contract RobinhoodChainForkTest is Test {
                 burstWindow: 60,
                 burstCap: 10e6,
                 tradeCap: 2_000e6,
+                tradeMax: 500e6,
+                lossCap: 100e6,
                 buffer: 1_000e6,
                 slipBps: 200, // the gate's own band: the live pools' fee and depth are not ours to tighten here
                 anyPayee: false
