@@ -10,14 +10,36 @@ import { join } from "node:path";
 import { decodeFunctionData, encodeFunctionResult, getAddress, toHex, type Address, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { assertDrawCall, buildClaimPrize, buildClose, buildDrawApprove, buildDonate, buildEnter, buildExpire, buildJoin, buildTip, drawNotOpen, NotOurCall, PARTR_ABI, type Built, type DrawContext } from "../calls";
-import { DRAW_NETWORK, draw as drawRec, parseDraw, type DrawRecord } from "../deployment";
+import { DRAW_KIT, DRAW_NETWORK, draw as drawRec, parseDraw, type DrawRecord } from "../deployment";
 import { DAY_STATES, daysBack, drawCheckOf, drawClient, drawOf, lensClient, NATIVE, tokenOf, type DrawDay } from "../lens";
 import { checkDraw, ZERO_ADDRESS } from "../record";
-import { ANSWER_WAIT_SECONDS, DRAW_GAS_WORDS, DrawPage, EnterPanel, canClose, canExpire, claimable, dayDate, drawSentence, drawTipApproval, enterBlocker, randomnessWords, readDraw, stateWords } from "../screens/draw";
+import {
+  ANSWER_WAIT_SECONDS,
+  DRAW_FUND_WORDS,
+  DRAW_GAS_WORDS,
+  DrawPage,
+  EnterPanel,
+  SentLine,
+  canClose,
+  canExpire,
+  claimable,
+  dayDate,
+  drawSend,
+  drawSentence,
+  drawTipApproval,
+  enterBlocker,
+  failedInWallet,
+  randomnessWords,
+  readDraw,
+  recheckSent,
+  stateWords,
+  unresolved,
+  type Sent,
+} from "../screens/draw";
 import { drawStartOf, runDrawCheck } from "../use-partr";
 import { connectToDraw, sendDrawCall } from "../wallet";
 import { CONTENT_POLICY } from "../components/site";
-import { draw, DEPLOYED, readOurs } from "./helpers";
+import { draw, DEPLOYED, readOurs, stripComments } from "./helpers";
 import raw from "../../deployment.json";
 import { a, BADGES, drawRecord, goodDrawRead, HUMAN, JAR, OTHER, readyFor, SAFE, VRF } from "./partr-fixture";
 
@@ -101,7 +123,18 @@ describe("the jar's check on Ethereum, and what is left", () => {
     expect(drawSentence(s, REC)).toEqual({ live: true, tone: "info", words: "Checked on Ethereum at block 7: the jar is the one the record names, and its human check and its VRF subscription are set." });
   });
 
-  it("neither set and nothing deployed yet: not ready, and the sentence names every step left, the owner's send and the Safe's one batch, with each address it has", () => {
+  it("the pot and the issuer the Safe's batch names are the chain's records: deployments/1.mandate.json's pot, 1301's issuer", () => {
+    const eth = JSON.parse(readFileSync(join(process.cwd(), "..", "deployments", "1.mandate.json"), "utf8"));
+    const test = JSON.parse(readFileSync(join(process.cwd(), "..", "deployments", "1301.mandate.json"), "utf8"));
+    expect(DRAW_KIT.pot).toBe(getAddress(eth.pot));
+    expect(DRAW_KIT.pot).toBe(getAddress("0x5fEC750b5cbaD073548B2d10ef40Af0Fc241C523"));
+    const issuers = JSON.stringify(test).match(/"issuer":\s*"(0x[0-9a-fA-F]{40})"/g) ?? [];
+    expect(issuers.length).toBeGreaterThan(0);
+    for (const i of issuers) expect(getAddress(i.slice(-43, -1))).toBe(DRAW_KIT.issuer);
+    expect(DRAW_KIT.issuer).toBe(getAddress("0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a"));
+  });
+
+  it("neither set and nothing deployed yet: the owner's live send (badges, check, create, fund, addConsumer) and the Safe's one batch of 4 calls, each with its address", () => {
     const rec = drawRecord({ badges: null, humanCheck: null });
     const s = at(rec, { human: ZERO_ADDRESS, subId: 0n });
     expect(s.check.live).toBe(true);
@@ -109,23 +142,46 @@ describe("the jar's check on Ethereum, and what is left", () => {
     const w = drawSentence(s, rec);
     expect(w).toMatchObject({ live: false, tone: "info" });
     expect(w.words.startsWith(`${drawNotOpen("Ethereum")} `)).toBe(true);
-    expect(w.words).toContain("the owner's live send deploys the badges and the human check, and creates and funds the VRF subscription");
-    expect(w.words).toContain(`the Safe ${SAFE} signs one batch: grant the issuer its role, name the check on the jar and the pot, name the subscription`);
-    for (const addr of [JAR, SAFE, VRF]) expect(w.words).toContain(addr);
+    expect(w.words).toContain(
+      `first the owner's live send deploys the badges and the human check, creates a Chainlink VRF subscription on the coordinator ${VRF}, funds it with ETH (${DRAW_FUND_WORDS}) and adds the jar as its consumer (addConsumer)`,
+    );
+    expect(w.words).toContain(
+      `then the Safe ${SAFE} signs one batch of 4 calls: grant the issuer ${DRAW_KIT.issuer} its role on the badges (grantRole), the jar's setHuman naming the check, the jar's setSubscription naming that subscription, and the pot ${DRAW_KIT.pot}'s setHuman naming the same check`,
+    );
+    for (const addr of [JAR, SAFE, VRF, DRAW_KIT.pot, DRAW_KIT.issuer]) expect(w.words).toContain(addr);
+    expect(DRAW_FUND_WORDS).toMatch(/no amount is stated/);
     expect(w.words).toContain("Nothing can be entered, tipped, closed or claimed");
   });
 
-  it("only the subscription left: only that is named; only the check left: only that, with the check's and the badges' addresses", () => {
+  it("no check in the record, the jar names no check but already a subscription: the owner deploys the badges and the check only, the batch has 3 calls, the subscription is said", () => {
+    const rec = drawRecord({ badges: null, humanCheck: null });
+    const s = at(rec, { human: ZERO_ADDRESS, subId: 42n });
+    expect(s.check.ready).toBe(false);
+    const w = drawSentence(s, rec).words;
+    expect(w).toContain("first the owner's live send deploys the badges and the human check");
+    expect(w).toContain(randomnessWords(42n));
+    expect(w).toContain(
+      `then the Safe ${SAFE} signs one batch of 3 calls: grant the issuer ${DRAW_KIT.issuer} its role on the badges (grantRole), the jar's setHuman naming the check, and the pot ${DRAW_KIT.pot}'s setHuman naming the same check`,
+    );
+    // the jar already names one: no new subscription, no setSubscription
+    expect(w).not.toMatch(/creates a Chainlink VRF subscription|funds it|addConsumer|setSubscription/);
+  });
+
+  it("only the subscription left: the Safe's one call, with the coordinator; only the check left: grant, the jar's and the pot's setHuman, with every address", () => {
     const sub = drawSentence(at(REC, { subId: 0n }), REC).words;
-    expect(sub).toContain(`the Safe ${SAFE} signs one batch: name the subscription of Chainlink VRF's coordinator ${VRF} (setSubscription)`);
+    expect(sub).toContain(`the Safe ${SAFE} signs one batch of 1 call: the jar's setSubscription naming the owner's subscription on Chainlink VRF's coordinator ${VRF}`);
     for (const addr of [JAR, SAFE, VRF]) expect(sub).toContain(addr);
     expect(sub).not.toContain("setHuman");
     expect(sub).not.toContain("owner's live send");
     const human = drawSentence(at(REC, { human: ZERO_ADDRESS }), REC).words;
-    expect(human).toContain(`grant the issuer its role on the badges ${BADGES}`);
-    expect(human).toContain(`name the check ${HUMAN} on the jar and the pot (setHuman)`);
-    for (const addr of [JAR, SAFE, HUMAN, BADGES]) expect(human).toContain(addr);
+    expect(human).toContain(
+      `the Safe ${SAFE} signs one batch of 3 calls: grant the issuer ${DRAW_KIT.issuer} its role on the badges ${BADGES} (grantRole), the jar's setHuman naming the check ${HUMAN}, and the pot ${DRAW_KIT.pot}'s setHuman naming the same check`,
+    );
+    for (const addr of [JAR, SAFE, HUMAN, BADGES, DRAW_KIT.pot, DRAW_KIT.issuer]) expect(human).toContain(addr);
     expect(human).not.toContain("setSubscription");
+    const both = drawSentence(at(REC, { human: ZERO_ADDRESS, subId: 0n }), REC).words;
+    expect(both).toContain(`the Safe ${SAFE} signs one batch of 4 calls`);
+    expect(both).not.toContain("owner's live send");
     // each one alone keeps the jar closed: the check agrees, and still it is not ready
     for (const one of [{ subId: 0n }, { human: ZERO_ADDRESS }]) {
       const c = checkDraw(REC, goodDrawRead(REC, one));
@@ -164,6 +220,16 @@ describe("the jar's check on Ethereum, and what is left", () => {
       expect(w.words).toContain(HUMAN);
       expect(() => assertDrawCall(rec, buildEnter(rec, null), { draw: s.check })).toThrow(/not open/);
     }
+    // the next step is the site's, not the owner's: the jar names the check, so his sends and the Safe's batch are done
+    const set = drawSentence(at(rec, { human: HUMAN, subId: 42n }), rec).words;
+    expect(set).toContain(`the jar ${JAR} names the human check ${HUMAN} and ${randomnessWords(42n)}`);
+    expect(set).toContain("the owner's sends and the Safe's batch are done");
+    expect(set).toContain("what is left is the site's: its draw record names the badges and the check, read back from the chain, and the site is published with it");
+    expect(set).not.toMatch(/once the owner's send is read back|owner's live send/);
+    // the jar names the check but no subscription: the Safe's setSubscription is left too, then the site's record
+    const noSub = drawSentence(at(rec, { human: HUMAN, subId: 0n }), rec).words;
+    expect(noSub).toContain(`the Safe ${SAFE} signs one batch of 1 call: the jar's setSubscription naming the owner's subscription on Chainlink VRF's coordinator ${VRF}`);
+    expect(noSub).toContain("its draw record names the badges and the check");
     // a real mismatch, both named and different, still warns
     const wrong = at(REC, { human: OTHER });
     expect(wrong.check).toMatchObject({ live: false, ready: false, settingUp: false });
@@ -449,20 +515,22 @@ describe("the page's reads all go to Ethereum", () => {
     for (const u of DRAW_NETWORK.rpcUrls) expect(CONTENT_POLICY).toContain(new URL(u).origin);
   });
 
-  it("the cost in real ETH is said once, on the open page, before its first button: the badge claim about 212000 gas, entering up to about 179000", () => {
-    // the figures measured on the Ethereum fork on 2026-11-24 by `bash script/mainnet.sh ethereum check draw`: claim 211690, the day's first entrant 178544
-    expect(DRAW_GAS_WORDS).toBe(
-      "On Ethereum every step is paid in real ETH, as gas at the price of the moment: claiming the badge takes about 212000 gas, and entering the draw up to about 179000 gas, less after the day's first entrant.",
-    );
+  it("the cost in real ETH is said once, on the open page, before its first button: each step is a real transaction, and the wallet shows its fee first; no gas figure", () => {
+    // review of G-D4, 2026-11-24: the fork's figures were execution only (no 21000 base, no calldata, warm state), so the page names no number
     const given = { check: readyFor(REC), read: goodDrawRead(REC), block: 7n, checking: false, problem: null };
     const html = draw(DrawPage, { rec: REC, given });
-    const shown = DRAW_GAS_WORDS.replace(/'/g, "&#x27;");
-    expect(html.split(shown).length - 1).toBe(1);
+    const words =
+      "Each step here (claiming the badge, entering, tipping, closing a day, claiming a prize) is a real transaction on Ethereum, paid in real ETH: your wallet shows its network fee before you confirm.";
+    expect(html.split(words).length - 1).toBe(1);
     expect(html.indexOf("<button")).toBeGreaterThan(-1);
-    expect(html.indexOf(shown)).toBeLessThan(html.indexOf("<button"));
+    expect(html.indexOf(words)).toBeLessThan(html.indexOf("<button"));
+    expect(DRAW_GAS_WORDS).toBe(words);
+    // no gas figure anywhere on the page, in the words or the panel below them
+    expect(html).not.toMatch(/\bgas\b/);
+    expect(html).not.toMatch(/\d{5,}\s*gas|212000|179000/);
     // a page that is not open says no cost and offers nothing
     const closed = draw(DrawPage, { rec: REC, given: { ...given, check: checkDraw(REC, goodDrawRead(REC, { subId: 0n })), read: goodDrawRead(REC, { subId: 0n }) } });
-    expect(closed).not.toContain("212000");
+    expect(closed).not.toContain(words);
     expect(buttons(closed)).toEqual([]);
   });
 });
@@ -669,5 +737,93 @@ describe("every send asks the wallet for Ethereum first, and never adds it", () 
     const w = wallet(1301);
     expect(await connectToDraw(w.provider, REC)).toBe(ME);
     expect(w.methods()).toEqual(["eth_requestAccounts", "eth_chainId", "wallet_switchEthereumChain", "eth_chainId"]);
+  });
+});
+
+// ---- the re-review of G-D4 (2026-11-24): a real-ETH send that is not seen yet is never sent twice ----
+
+describe("a send that is not seen yet locks every jar send until its hash resolves", () => {
+  const HASH: Hex = `0x${"33".repeat(32)}`;
+  const tipCall = buildTip(REC, { coin: ZERO_ADDRESS, amount: 5n }, null);
+  const wallet = () => {
+    const asked: string[] = [];
+    const provider = {
+      async request(r: { method: string; params?: unknown[] }) {
+        asked.push(r.method);
+        if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_call") {
+          const fn = decodeFunctionData({ abi: PARTR_ABI.TipJar, data: (r.params as [{ data: Hex }])[0].data }).functionName as "human" | "subId";
+          return encodeFunctionResult({ abi: PARTR_ABI.TipJar, functionName: fn, result: fn === "human" ? HUMAN : 42n } as never);
+        }
+        if (r.method === "eth_sendTransaction") return `0x${"44".repeat(32)}`;
+        throw new Error(`unexpected ${r.method}`);
+      },
+    } as never;
+    return { asked, provider };
+  };
+  const sent = (result: Sent["result"], block?: bigint): Sent => ({ hash: HASH, call: tipCall, result, ...(block === undefined ? {} : { block }) });
+
+  it("a second tip cannot be sent while the first tip's hash is waiting or not seen: the wallet is never asked", async () => {
+    for (const result of ["waiting", "unknown"] as const) {
+      expect(unresolved(sent(result)), result).toBe(true);
+      const w = wallet();
+      await expect(drawSend({ pending: sent(result), provider: w.provider, rec: REC, account: ME, call: tipCall, ctx: { draw: readyFor(REC) } })).rejects.toThrow(
+        /has not been seen on Ethereum yet: nothing else is sent/,
+      );
+      expect(w.asked, result).toEqual([]);
+    }
+  });
+
+  it("only a final receipt (success or refused) or the person's 'it failed in my wallet' unlocks the next send", async () => {
+    for (const s of [sent("success", 9n), sent("reverted", 9n), failedInWallet(sent("unknown")), null]) {
+      expect(unresolved(s)).toBe(false);
+      const w = wallet();
+      expect(await drawSend({ pending: s, provider: w.provider, rec: REC, account: ME, call: tipCall, ctx: { draw: readyFor(REC) } })).toBe(`0x${"44".repeat(32)}`);
+      expect(w.asked.filter((m) => m === "eth_sendTransaction")).toHaveLength(1);
+    }
+    expect(failedInWallet(sent("unknown"))).toEqual({ ...sent("unknown"), result: "dropped" });
+  });
+
+  it("'check again' reads the same hash's receipt: a final one resolves it, none keeps it locked", async () => {
+    const reader = (r: "none" | "success" | "reverted") =>
+      ({
+        async getTransactionReceipt({ hash }: { hash: Hex }) {
+          expect(hash).toBe(HASH);
+          if (r === "none") throw Object.assign(new Error("not found"), { name: "TransactionReceiptNotFoundError" });
+          return { status: r, blockNumber: 12n };
+        },
+      }) as never;
+    expect(await recheckSent(sent("unknown"), reader("success"))).toEqual(sent("success", 12n));
+    expect(await recheckSent(sent("unknown"), reader("reverted"))).toEqual(sent("reverted", 12n));
+    const still = await recheckSent(sent("unknown"), reader("none"));
+    expect(still).toEqual(sent("unknown"));
+    expect(unresolved(still)).toBe(true);
+  });
+
+  it("not seen yet: the line keeps the hash and offers 'Check again' and 'It failed in my wallet', never a resend; a final one offers neither", () => {
+    const html = draw(SentLine, { sent: sent("unknown"), checkAgain: () => {}, failed: () => {}, busy: false });
+    expect(html).toContain(HASH);
+    expect(html).toContain("not seen yet after two minutes");
+    expect(html).toContain("nothing else can be sent from this page until it resolves");
+    expect(buttons(html).length).toBe(2);
+    expect(html).toContain("Check again");
+    expect(html).toContain("It failed in my wallet");
+    for (const done of [sent("success", 3n), sent("reverted", 3n), sent("waiting")]) {
+      expect(draw(SentLine, { sent: done, checkAgain: () => {}, failed: () => {}, busy: false })).not.toContain("Check again");
+    }
+    expect(draw(SentLine, { sent: failedInWallet(sent("unknown")), checkAgain: () => {}, failed: () => {}, busy: false })).toContain("you said it failed in your wallet");
+  });
+
+  it("the page sends only through drawSend with the last send, and every send button is locked while it is unresolved; 'check again' reads the jar too", () => {
+    const src = stripComments(readOurs("screens/draw.tsx"));
+    // sendDrawCall is called once, inside drawSend, after the lock; the page's own send goes through drawSend with the last send
+    expect(src.match(/\bsendDrawCall\(/g)?.length).toBe(1);
+    expect(src).toMatch(/if \(unresolved\(o\.pending\)\) throw new Error\([^;]*\);\s*return sendDrawCall\(/);
+    expect(src).toMatch(/drawSend\(\{ pending: last\.current, provider: walletOrError\(\)/);
+    const disabled = [...src.matchAll(/<button\b[^>]*onClick=\{(?:\(\) => )?(enter|approveTip|tip|close|expire|claim)\b[\s\S]*?disabled=\{([^}]*)\}/g)];
+    expect(disabled.map((m) => m[1]).sort()).toEqual(["approveTip", "claim", "close", "enter", "expire", "tip"]);
+    for (const m of disabled) expect(m[2], m[1]).toMatch(/\blocked\b/);
+    expect(src).toMatch(/enter=\{enter\}[^>]*locked=\{locked\}/);
+    expect(src).toMatch(/const recheck = run\(async \(\) => \{[\s\S]*?recheckSent\([\s\S]*?readAll\(/);
   });
 });

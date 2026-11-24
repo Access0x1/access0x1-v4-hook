@@ -131,10 +131,11 @@ export function priceGap(view: PoolView): { gap: number | null; offsetMax: numbe
 /** A tick distance as a price difference in per cent, two decimals (each tick is 0.01%, compounded). */
 export const ticksAsPercent = (ticks: number): string => ((Math.pow(1.0001, Math.abs(ticks)) - 1) * 100).toFixed(2);
 
-const human = (n: number): string => n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 2 : 6 });
+// no thousands separators in a price (the owner's rule, 2026-11-23): 1655.24, never 1,655.24
+const human = (n: number): string => n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 2 : 6, useGrouping: false });
 
 /** A human price from a Q64.96 square-root price: token1 per token0, decimals applied. For reading only (a tick is rounded down to a whole
- *  tick, so it would show the pool's 1,655.24 as 1,655.13). */
+ *  tick, so it would show the pool's 1655.24 as 1655.13). */
 export const priceOfSqrt = (sqrtPriceX96: bigint, decimals0: number, decimals1: number): number =>
   Math.pow(Number(sqrtPriceX96) / 2 ** 96, 2) * Math.pow(10, decimals0 - decimals1);
 
