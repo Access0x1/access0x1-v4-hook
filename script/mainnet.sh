@@ -29,6 +29,20 @@
 #                                               stage 1 not verified there yet (or, where the key's plan does not cover the
 #                                               chain, writes the files for Etherscan's own Verify and Publish page into
 #                                               .forge/verify-json/<id>/)
+#   FUND_WEI=<wei> bash script/mainnet.sh ethereum check draw
+#                                               sends nothing (plan 08 R4, G-D1, G-D2): on a local fork of Ethereum, one whole day
+#                                               simulated (script/EthereumDraw.s.sol rehearseDraw), then the 5 sends of live draw
+#                                               broadcast on the fork, the Safe's batch file sent from the Safe there, both
+#                                               verification payloads built; writes .forge/draw-rehearsed.json (nonce plan, gas,
+#                                               spend ceiling). Needs AWS (the KMS issuer) and the Access0x1 repository (the badge)
+#   FUND_WEI=<wei> bash script/mainnet.sh ethereum live draw
+#                                               SENDS 5 (G-D5): CredentialSbt (admin the Safe), HumanCheck, createSubscription,
+#                                               fundSubscriptionWithNative{FUND_WEI}, addConsumer(the tip jar); verifies both
+#                                               contracts on Sourcify and Etherscan; writes "draw" into deployments/1.mandate.json;
+#                                               prints the Safe's batch. Refuses unless check draw ran at this nonce and commit
+#   bash script/mainnet.sh ethereum verify draw sends no transaction: verifies the badges and the check again
+#   bash script/mainnet.sh ethereum safe draw   sends nothing: the Safe's batch (grant ISSUER_ROLE, setHuman, setSubscription)
+#                                               as the Transaction Builder's file .forge/draw-safe-batch.json, from the live addresses
 # <chain> is ethereum, base, unichain, arc or ink.
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
@@ -61,7 +75,7 @@ case "$CHAIN" in
   ink)      ID=57073; DEFAULT_RPC=https://rpc-gel.inkonchain.com; COIN=ETH; OP=1
             MANAGER=0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32; C0=0x0000000000000000000000000000000000000000; C1=0x2D270e6886d130D724215A266106e6832161EAEd
             REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check draw | live draw | verify draw | safe draw" >&2; exit 2;;
 esac
 
 EXPLORER=Etherscan; [ "$ID" = 57073 ] && EXPLORER=Blockscout  # Etherscan's API does not list Ink (57073)
@@ -505,6 +519,270 @@ sourcify() {
   return $bad
 }
 
+# ------------------------------------------------------------------------------------------------------------------------------
+# The draw on Ethereum (plan 08 R4, gates G-D1, G-D2, G-D5): stage 1's tip jar names no human check and no VRF subscription. The
+# deployer sends 5 transactions (CredentialSbt with the Safe as its admin, HumanCheck, createSubscription, fundSubscriptionWithNative,
+# addConsumer); the Safe then signs one batch (grant ISSUER_ROLE to the KMS issuer, setHuman, setSubscription). script/EthereumDraw.s.sol
+# holds what is sent. FUND_WEI is the subscription's balance in wei, the owner's number: no default.
+DRAW_SCRIPT=script/EthereumDraw.s.sol:EthereumDraw
+DRAW_REHEARSED=.forge/draw-rehearsed.json  # what check draw saw: nonce, both commits, issuer, balance, addresses, gas, ceiling
+DRAW_DIR=broadcast/EthereumDraw.s.sol/$ID
+DRAW_LOCAL=broadcast/local/EthereumDraw.s.sol/$ID
+DRAW_SAFE_JSON=.forge/draw-safe-batch.json
+ACCESS0X1_REPO="${ACCESS0X1_REPO:-$HOME/Desktop/access0x1/Access0x1}"
+ISSUER_KMS_KEY_ID=75041140-3f9c-42e3-adba-e297515147a0  # alias/mandate-human-issuer, us-east-1 (toolkit knowledge/aws/kms-keys.md)
+ZERO=0x0000000000000000000000000000000000000000
+# reads after a live send go to the public node: Flashbots Protect (the Ethereum RPC_URL) refused the wrapper's post-send read on
+# 2026-11-24 ("rpc method is not whitelisted"), so nothing after the sends reads through it
+READ_RPC="${READ_RPC_URL:-$DEFAULT_RPC}"
+
+draw_only() {
+  [ "$ID" = 1 ] || stop "the draw stage is Ethereum's only (plan 08 R4)"
+  [ -f "$STATE" ] || stop "no $STATE: stage 1 is not recorded"
+}
+
+clean_access0x1() {
+  local dirty
+  dirty="$(git -C "$ACCESS0X1_REPO" status --porcelain -- src foundry.toml foundry.lock lib remappings.txt)"
+  [ -z "$dirty" ] || stop "uncommitted changes in the badge's repository $ACCESS0X1_REPO:
+$dirty"
+  echo "ok   the badge's repository is committed ($(git -C "$ACCESS0X1_REPO" rev-parse --short HEAD))"
+}
+
+# the issuer's address from the key service's own public key: the last 64 bytes of the key's DER form, hashed (never typed)
+kms_issuer() {
+  local der h
+  der="$(aws kms get-public-key --region us-east-1 --key-id "$ISSUER_KMS_KEY_ID" --query PublicKey --output text | base64 -d | xxd -p | tr -d '\n')" \
+    || stop "could not read the issuer key's public half from KMS"
+  [ "${#der}" -ge 130 ] && [ "${der: -130:2}" = 04 ] || stop "KMS did not return an uncompressed secp256k1 key"
+  h="$(cast keccak "0x${der: -128}")"
+  echo "0x${h: -40}"
+}
+
+# the badge's creation code, built in its own repository
+cred_code() {
+  local code
+  code="$(cd "$ACCESS0X1_REPO" && forge inspect src/CredentialSbt.sol:CredentialSbt bytecode 2>/dev/null | grep -E '^0x[0-9a-fA-F]+$' | tail -1)"
+  [ "${#code}" -gt 1000 ] || stop "could not build CredentialSbt in $ACCESS0X1_REPO"
+  echo "$code"
+}
+
+# what every draw command reads: the jar and the Safe from stage 1's record, the issuer from KMS, the badge's code, the balance
+draw_env() {
+  TIPJAR="$(jget "$STATE" tipJar)"; SAFE="$(jget "$STATE" safe)"
+  [[ "${FUND_WEI:-}" =~ ^[1-9][0-9]*$ ]] || stop "FUND_WEI: the subscription's balance in wei (the owner's number, once G-D2 measures it)"
+  ISSUER="$(kms_issuer)"
+  [[ "$ISSUER" =~ ^0x[0-9a-fA-F]{40}$ ]] || stop "the issuer from KMS is not an address: $ISSUER"
+  ! same "$ISSUER" "$DEPLOYER" && ! same "$ISSUER" "$SAFE" || stop "the issuer is the deployer or the Safe"
+  CRED_CODE="$(cred_code)"
+  export TIPJAR SAFE ISSUER CRED_CODE FUND_WEI
+  echo "ok   tip jar $TIPJAR, Safe $SAFE (from $STATE); issuer $ISSUER (from KMS); subscription balance $(cast from-wei "$FUND_WEI") ETH"
+}
+
+# the jar must still name nothing: human() and subId() both zero
+draw_untouched() {  # <rpc>
+  local h s
+  h="$(cast call "$TIPJAR" 'human()(address)' --rpc-url "$1")"; s="$(cast call "$TIPJAR" 'subId()(uint256)' --rpc-url "$1")"
+  same "$h" "$ZERO" || stop "the tip jar already names the human check $h"
+  [ "$s" = 0 ] || stop "the tip jar already names the subscription $s"
+  echo "ok   the tip jar names no human check and no subscription yet"
+}
+
+# a forge run to a file (the fork), or to the terminal (live: the keystore asks for its password there)
+run_to() {  # <file or -> <command...>
+  local out="$1"; shift
+  if [ "$out" = - ]; then "$@"; else "$@" > "$out" 2>&1 || { cat "$out"; return 1; }; fi
+}
+
+# the subscription id the chain gave, from the receipt's SubscriptionCreated log (owner = the deployer): the coordinator derives it from
+# the previous block's hash, so the id a script simulates is not the one a mined send gets
+draw_sub_id() {  # <record> <coordinator>
+  python3 - "$1" "$2" "$DEPLOYER" "$(cast keccak 'SubscriptionCreated(uint256,address)')" <<'PY2'
+import json, sys
+path, co, deployer, topic = sys.argv[1:5]
+rec = json.load(open(path))
+ids = [int(l["topics"][1], 16) for r in rec.get("receipts", []) for l in r.get("logs", [])
+       if l["address"].lower() == co.lower() and l["topics"][0].lower() == topic.lower()
+       and int(l["data"][2:66], 16) == int(deployer, 16)]
+if len(ids) != 1: sys.exit(f"STOP: {len(ids)} SubscriptionCreated logs for the deployer in {path}")
+print(ids[0])
+PY2
+}
+
+# the 5 sends, in three forge runs: human() (2), newSubscription() (1), fundSubscription(the receipt's id) (2)
+draw_send() {  # <rpc> <record dir> <out prefix or -> <signer args...>
+  local rpc="$1" dir="$2" out="$3" co o; shift 3
+  co="$(cast call "$TIPJAR" 'coordinator()(address)' --rpc-url "$rpc")"
+  o="$out"; [ "$out" = - ] || o="$out-human.out"
+  run_to "$o" forge script "$DRAW_SCRIPT" --sig 'human()' --rpc-url "$rpc" --sender "$DEPLOYER" "$@" --broadcast --slow -vv \
+    || stop "human() failed (above): nothing after it was sent"
+  o="$out"; [ "$out" = - ] || o="$out-new.out"
+  run_to "$o" forge script "$DRAW_SCRIPT" --sig 'newSubscription()' --rpc-url "$rpc" --sender "$DEPLOYER" "$@" --broadcast --slow -vv \
+    || stop "newSubscription() failed (above): the badges and the check are sent, nothing after them"
+  draw_sub="$(draw_sub_id "$dir/newSubscription-latest.json" "$co")" || exit 1
+  echo "ok   subscription $draw_sub created, owned by the deployer (from the receipt's log)"
+  o="$out"; [ "$out" = - ] || o="$out-fund.out"
+  run_to "$o" forge script "$DRAW_SCRIPT" --sig 'fundSubscription(uint256)' "$draw_sub" --rpc-url "$rpc" --sender "$DEPLOYER" "$@" \
+    --broadcast --slow -vv || stop "fundSubscription($draw_sub) failed (above): the subscription exists, unfunded or without the jar"
+  draw_badges="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['returns']['badges']['value'])" "$dir/human-latest.json")"
+  draw_check="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['returns']['check']['value'])" "$dir/human-latest.json")"
+}
+
+# each of the 5 sends' gas, from the receipts in the three records; prints DRAW_GAS <total>
+draw_gas() {  # <record dir>
+  python3 - "$1" <<'PY2'
+import json, sys
+total = n = 0
+for s in ("human", "newSubscription", "fundSubscription"):
+    rec = json.load(open(f"{sys.argv[1]}/{s}-latest.json"))
+    for t, r in zip(rec["transactions"], rec["receipts"]):
+        used = int(r["gasUsed"], 16) if isinstance(r["gasUsed"], str) else int(r["gasUsed"])
+        total += used; n += 1
+        print(f"ok   {s:17} {(t.get('function') or t.get('contractName') or 'create')[:40]:40} used {used:>9,} gas")
+print(f"ok   the draw's {n} sends used {total:,} gas")
+print(f"DRAW_GAS {total} {n}")
+PY2
+}
+
+# the Safe's batch from the chain's own state, through safeBatch(), as the Transaction Builder's file
+draw_safe_json() {  # <rpc> <badges> <check> <issuer> <subId>
+  BADGES="$2" CHECK="$3" ISSUER="$4" SUB_ID="$5" forge script "$DRAW_SCRIPT" --sig 'safeBatch()' --rpc-url "$1" -vv \
+    > .forge/draw-safe.out 2>&1 || { cat .forge/draw-safe.out; stop "safeBatch() refused (above)"; }
+  python3 - .forge/draw-safe.out "$DRAW_SAFE_JSON" "$ID" <<'PY2'
+import json, re, sys, time
+out, path, cid = sys.argv[1:4]
+text = open(out).read()
+safe = re.search(r"^\s*SAFE (0x[0-9a-fA-F]{40})", text, re.M).group(1)
+calls = re.findall(r"^\s*CALL (\d) (0x[0-9a-fA-F]{40}) (\d+) (0x[0-9a-fA-F]*)", text, re.M)
+if [c[0] for c in calls] != ["0", "1", "2"]: sys.exit(f"STOP: safeBatch printed {len(calls)} calls, not 3 in order")
+json.dump({"version": "1.0", "chainId": cid, "createdAt": int(time.time() * 1000),
+           "meta": {"name": "Mandate draw: issuer, human check, subscription", "description":
+                    "grantRole(ISSUER_ROLE, the KMS issuer) on the badges; setHuman(the check) and setSubscription(id, true) on the tip jar",
+                    "txBuilderVersion": "1.18.0", "createdFromSafeAddress": safe, "createdFromOwnerAddress": "", "checksum": ""},
+           "transactions": [{"to": to, "value": v, "data": d, "contractMethod": None, "contractInputsValues": None} for _, to, v, d in calls]},
+          open(path, "w"), indent=2)
+print(f"ok   the Safe's batch ({safe}): 3 calls written to {path}")
+PY2
+  rm -f .forge/draw-safe.out
+}
+
+draw_rehearsed() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$DRAW_REHEARSED" "$1"; }
+
+# why check draw's record no longer describes what live draw would send, or nothing when it still does
+draw_stale() {
+  local commit n
+  [ -f "$DRAW_REHEARSED" ] || { echo "no rehearsal on this machine yet"; return; }
+  commit="$(draw_rehearsed commit)"
+  git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "the rehearsal's commit ${commit:0:7} is not in this repository"; return; }
+  git diff --quiet "$commit" HEAD -- src script/EthereumDraw.s.sol script/mainnet.sh foundry.toml foundry.lock lib remappings.txt \
+    || { echo "the draw's files changed since the rehearsal at ${commit:0:7}"; return; }
+  [ "$(git -C "$ACCESS0X1_REPO" rev-parse HEAD)" = "$(draw_rehearsed access0x1Commit)" ] || { echo "the badge's repository moved since the rehearsal"; return; }
+  [ "$(cast keccak "$CRED_CODE")" = "$(draw_rehearsed credCodeHash)" ] || { echo "the badge's creation code is not the rehearsed one"; return; }
+  same "$ISSUER" "$(draw_rehearsed issuer)" || { echo "the issuer is $ISSUER, the rehearsal's $(draw_rehearsed issuer)"; return; }
+  [ "$FUND_WEI" = "$(draw_rehearsed fundWei)" ] || { echo "FUND_WEI is $FUND_WEI, the rehearsal funded $(draw_rehearsed fundWei)"; return; }
+  n="$(nonce_now)" || { echo "the deployer has a send pending"; return; }
+  [ "$n" = "$(draw_rehearsed nonce)" ] || echo "the deployer's nonce is $n, the rehearsal ran at $(draw_rehearsed nonce)"
+}
+
+# the most the 5 sends may cost: their fork gas at twice the live gas price, plus the subscription's balance
+draw_ceiling() {  # <gas> <check|live>
+  local wei price need
+  wei="$(cast balance "$DEPLOYER" --rpc-url "$RPC")"
+  price="$(cast gas-price --rpc-url "$RPC")"
+  need="$(python3 -c "print($1 * $price * 2 + $FUND_WEI)")"
+  draw_need="$need"; draw_price="$price"
+  echo "ok   deployer holds $(cast from-wei "$wei") ETH; the draw's sends may cost up to $(cast from-wei "$need") ETH ($1 gas at twice $(cast from-wei "$price" gwei) gwei, plus $(cast from-wei "$FUND_WEI") ETH into the subscription)"
+  [ "$(python3 -c "print(int($wei >= $need))")" = 1 ] || {
+    [ "$2" = live ] && stop "the deployer holds under $(cast from-wei "$need") ETH: send ETH to $DEPLOYER on Ethereum first"
+    echo "NOTE the deployer holds under that: live draw refuses until it holds it (the fork gives itself gas)"
+  }
+}
+
+write_draw_rehearsed() {  # <nonce> <gas> <txs> <subId on the fork>
+  python3 - "$DRAW_REHEARSED" "$1" "$2" "$3" "$4" "$(git rev-parse HEAD)" "$(git -C "$ACCESS0X1_REPO" rev-parse HEAD)" "$ISSUER" \
+    "$(cast keccak "$CRED_CODE")" "$FUND_WEI" "$draw_badges" "$draw_check" "$draw_price" "$draw_need" "$(cast block-number --rpc-url "$RPC")" <<'PY2'
+import json, sys
+out, nonce, gas, txs, sub, commit, acommit, issuer, codehash, fund, badges, check, price, need, block = sys.argv[1:16]
+n = int(nonce)
+json.dump({"chainId": 1, "rehearsedAtBlock": int(block), "commit": commit, "access0x1Commit": acommit, "issuer": issuer,
+           "credCodeHash": codehash, "fundWei": fund, "nonce": n, "transactions": int(txs),
+           "noncePlan": {"CredentialSbt": n, "HumanCheck": n + 1, "createSubscription": n + 2, "fundSubscriptionWithNative": n + 3,
+                         "addConsumer": n + 4},
+           "badges": badges, "check": check, "subIdOnFork": sub, "gas": int(gas), "gasPriceWei": price, "spendCeilingWei": need},
+          open(out, "w"), indent=2)
+print(f"ok   rehearsed at nonce {n}, commit {commit[:7]} (badge repository {acommit[:7]}): badges {badges}, check {check}, {txs} sends, ceiling {need} wei")
+PY2
+}
+
+# the live answers into deployments/1.mandate.json under "draw", after reading them back from the chain
+write_draw() {
+  python3 - "$DRAW_DIR" "$STATE" "$DRAW_REHEARSED" "$READ_RPC" "$draw_sub" <<'PY2'
+import json, subprocess, sys
+d, state_path, reh_path, rpc, sub = sys.argv[1:6]
+reh = json.load(open(reh_path)); state = json.load(open(state_path))
+h = json.load(open(f"{d}/human-latest.json"))["returns"]
+badges, check = h["badges"]["value"], h["check"]["value"]
+for k, v in (("badges", badges), ("check", check)):
+    if v.lower() != reh[k].lower(): sys.exit(f"STOP: the send returned {k} {v}, the rehearsal {reh[k]}; nothing written")
+def call(to, sig, *a):
+    p = subprocess.run(["cast", "call", to, sig, *a, "--rpc-url", rpc], capture_output=True, text=True)
+    if p.returncode: sys.exit(f"STOP: {sig} on {to}: {p.stderr.strip()[:200]}")
+    return p.stdout.strip()
+if call(check, "badges()(address)").lower() != badges.lower(): sys.exit("STOP: the check reads other badges")
+co = call(state["tipJar"], "coordinator()(address)")
+if state["tipJar"].lower() not in call(co, "getSubscription(uint256)(uint96,uint96,uint64,address,address[])", sub).lower():
+    sys.exit("STOP: the tip jar is not a consumer of the subscription")
+txs = []
+for s in ("human", "newSubscription", "fundSubscription"):
+    for t in json.load(open(f"{d}/{s}-latest.json"))["transactions"]:
+        txs.append({"hash": t["hash"], "step": s, "function": t.get("function"), "address": t.get("contractAddress")})
+state["draw"] = {"badges": badges, "check": check, "subId": sub, "issuer": reh["issuer"], "fundWei": reh["fundWei"],
+                 "safeBatchSigned": False, "transactions": txs}
+json.dump(state, open(state_path, "w"), indent=2); open(state_path, "a").write("\n")
+print(f"wrote {state_path}: badges {badges}, check {check}, subscription {sub}; the Safe's batch is next (safe draw)")
+PY2
+}
+
+# both new contracts verified on Etherscan and Sourcify, each from its own repository; DRY=1 builds both payloads offline only
+verify_draw() {  # [badges] [check]
+  local badges="${1:-}" check="${2:-}" one addr where what n=0 ok=0 failed="" url="https://api.etherscan.io/v2/api?chainid=1"
+  [ -n "$badges" ] || badges="$(python3 -c "import json;print(json.load(open('$STATE'))['draw']['badges'])")"
+  [ -n "$check" ] || check="$(python3 -c "import json;print(json.load(open('$STATE'))['draw']['check'])")"
+  if [ -z "${DRY:-}" ]; then
+    local f="${ENV_FILE:-$HOME/.config/estate/etherscan.env}"
+    [ -f "$f" ] || stop "no Etherscan key file at $f"
+    set -a; . "$f"; set +a
+    [ -n "${ETHERSCAN_API_KEY:-}" ] || stop "ETHERSCAN_API_KEY is empty in $f"
+  fi
+  for one in "$check|.|src/helpers/HumanCheck.sol:HumanCheck" "$badges|$ACCESS0X1_REPO|src/CredentialSbt.sol:CredentialSbt"; do
+    IFS='|' read -r addr where what <<< "$one"
+    n=$((n + 1))
+    if [ -n "${DRY:-}" ]; then
+      (cd "$where" && forge verify-contract "$addr" "$what" --chain 1 --show-standard-json-input) > .forge/verify-payload.json \
+        || stop "could not build the verification payload of $what"
+      echo "ok   payload built for $what in $where ($(wc -c < .forge/verify-payload.json | tr -d ' ') bytes)"
+      rm -f .forge/verify-payload.json
+      continue
+    fi
+    echo "     verifying $what at $addr (from $where)"
+    (cd "$where" && forge verify-contract "$addr" "$what" --verifier sourcify --chain 1 --guess-constructor-args --rpc-url "$READ_RPC" \
+      --watch) > .forge/verify.out 2>&1 || tail -4 .forge/verify.out >&2
+    (cd "$where" && forge verify-contract "$addr" "$what" --verifier etherscan --verifier-url "$url" --chain 1 \
+      --guess-constructor-args --rpc-url "$READ_RPC" --watch --retries 10 --delay 6) > .forge/verify.out 2>&1 \
+      || { sed -E "s/${ETHERSCAN_API_KEY:-nokey}/<key>/g" .forge/verify.out | tail -4 >&2; }
+    if printf 'url = "%s&module=contract&action=getsourcecode&address=%s&apikey=%s"\n' "$url" "$addr" "$ETHERSCAN_API_KEY" \
+      | curl -sS --max-time 15 -K - | python3 -c 'import json,sys;r=json.load(sys.stdin).get("result");sys.exit(0 if isinstance(r,list) and r and r[0].get("SourceCode") else 1)'; then
+      ok=$((ok + 1)); echo "ok   verified on Etherscan: $addr ($what)"
+    else
+      failed="$failed $addr"
+    fi
+  done
+  rm -f .forge/verify.out
+  [ -n "${DRY:-}" ] && { echo "ok   $n contracts would be verified for the draw"; return 0; }
+  echo "verified on Etherscan $ok of $n"
+  [ "$ok" = "$n" ] || stop "not verified:$failed. Nothing needs resending; finish it with:  bash script/mainnet.sh ethereum verify draw"
+}
+
 case "${1:-}" in
   check)
     clean
@@ -563,7 +841,54 @@ case "${1:-}" in
         pages_on_fork "$hook" "$pot" "$tipjar" "$floor" "$stats" "$source" "$safe"
         echo "check pool done: stage 2, a swap each way through the pool and the pages' own reads pass on a fork of $CHAIN"
         ;;
-      *) stop "check | check pool";;
+      draw)
+        draw_only
+        clean script/EthereumDraw.s.sol
+        clean_access0x1
+        draw_env
+        draw_untouched "$RPC"
+        n="$(nonce_now)"
+        echo "ok   chain 1 (ethereum), deployer $DEPLOYER nonce $n (latest and pending)"
+        fork_up
+        trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local/MainnetKit.s.sol broadcast/local/EthereumDraw.s.sol .forge/cache/local' EXIT
+        # 1. one whole day, simulated on the fork (time moves): the 5 sends, the Safe's batch impersonated, two badge holders, a
+        #    stranger refused, a tip, close, the coordinator's word, the winner's claim
+        FORK=true forge script "$DRAW_SCRIPT" --sig 'rehearseDraw()' --rpc-url "$local_rpc" --sender "$DEPLOYER" -vv \
+          > .forge/draw-rehearse.out 2>&1 || { cat .forge/draw-rehearse.out; stop "the draw rehearsal failed on the fork"; }
+        grep -E "REHEARSED:" .forge/draw-rehearse.out
+        grep -q "REHEARSED: the draw" .forge/draw-rehearse.out || stop "the draw rehearsal did not finish"
+        sim_badges="$(awk '/REHEARSED: badges/{print $NF}' .forge/draw-rehearse.out)"
+        sim_check="$(awk '/REHEARSED: check/{print $NF}' .forge/draw-rehearse.out)"
+        rm -f .forge/draw-rehearse.out
+        # 2. the live path itself, broadcast on the fork exactly as live draw sends it (the id from the receipt, not the simulation)
+        draw_send "$local_rpc" "$DRAW_LOCAL" .forge/draw-fork --unlocked
+        rm -f .forge/draw-fork-*.out
+        same "$draw_badges" "$sim_badges" && same "$draw_check" "$sim_check" \
+          || stop "the sends put the badges at $draw_badges and the check at $draw_check, the rehearsal at $sim_badges and $sim_check"
+        [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$((n + 5))" ] || stop "the deployer's nonce did not move by exactly 5 on the fork"
+        draw_gas "$DRAW_LOCAL" > .forge/draw-gas.out || { cat .forge/draw-gas.out; stop "no gas from the fork's receipts"; }
+        grep -v '^DRAW_GAS' .forge/draw-gas.out
+        read -r gas txs <<< "$(awk '$1=="DRAW_GAS"{print $2, $3}' .forge/draw-gas.out)"; rm -f .forge/draw-gas.out
+        [ "$txs" = 5 ] || stop "the fork's records hold $txs sends, not 5"
+        # 3. the Safe's batch: the very file safe draw prints, each call sent from the Safe's address on the fork
+        draw_safe_json "$local_rpc" "$draw_badges" "$draw_check" "$ISSUER" "$draw_sub"
+        cast rpc anvil_setBalance "$SAFE" 0xDE0B6B3A7640000 --rpc-url "$local_rpc" >/dev/null   # 1 ETH of gas, on the fork only
+        while read -r to data; do
+          cast send "$to" "$data" --from "$SAFE" --unlocked --rpc-url "$local_rpc" >/dev/null || stop "the Safe's call to $to failed on the fork"
+        done < <(python3 -c "import json,sys;[print(t['to'], t['data']) for t in json.load(open(sys.argv[1]))['transactions']]" "$DRAW_SAFE_JSON")
+        same "$(cast call "$TIPJAR" 'human()(address)' --rpc-url "$local_rpc")" "$draw_check" || stop "after the batch the jar does not name the check"
+        [ "$(cast call "$TIPJAR" 'subId()(uint256)' --rpc-url "$local_rpc" | awk '{print $1}')" = "$draw_sub" ] || stop "after the batch the jar does not name the subscription"
+        [ "$(cast call "$TIPJAR" 'payInNative()(bool)' --rpc-url "$local_rpc")" = true ] || stop "after the batch the jar does not pay in ETH"
+        [ "$(cast call "$draw_badges" 'hasRole(bytes32,address)(bool)' "$(cast keccak ISSUER_ROLE)" "$ISSUER" --rpc-url "$local_rpc")" = true ] \
+          || stop "after the batch the issuer does not hold ISSUER_ROLE"
+        echo "ok   the Safe's batch file, sent from the Safe on the fork: the jar names the check and subscription $draw_sub (in ETH), the issuer holds the role"
+        DRY=1 verify_draw "$draw_badges" "$draw_check"
+        draw_ceiling "$gas" check
+        write_draw_rehearsed "$n" "$gas" "$txs" "$draw_sub"
+        rm -f "$DRAW_SAFE_JSON"
+        echo "check draw done: the draw passes on a fork of Ethereum from nonce $n. live draw sends 5 transactions from nonce $n"
+        ;;
+      *) stop "check | check pool | check draw";;
     esac
     ;;
   live)
@@ -617,7 +942,28 @@ case "${1:-}" in
         write_pool
         bash "$self" "$CHAIN" read
         ;;
-      *) stop "live kit | live pool";;
+      draw)
+        draw_only
+        clean script/EthereumDraw.s.sol
+        clean_access0x1
+        on_chain "$RPC"
+        draw_env
+        draw_untouched "$RPC"
+        why="$(draw_stale)"
+        [ -z "$why" ] || stop "the draw's rehearsal is stale ($why): run  FUND_WEI=$FUND_WEI bash script/mainnet.sh ethereum check draw  first"
+        n="$(nonce_now)"
+        echo "ok   chain 1 (ethereum), deployer nonce $n, as rehearsed"
+        draw_ceiling "$(draw_rehearsed gas)" live
+        [ -f "${ENV_FILE:-$HOME/.config/estate/etherscan.env}" ] || stop "no Etherscan key file: verification on Etherscan runs in this command"
+        confirm "the draw (5 transactions: CredentialSbt with the Safe as admin, HumanCheck, a VRF subscription created, funded with $(cast from-wei "$FUND_WEI") ETH, the tip jar added as its consumer)"
+        EXPECT_BADGES="$(draw_rehearsed badges)" EXPECT_CHECK="$(draw_rehearsed check)" \
+          draw_send "$RPC" "$DRAW_DIR" - --account "$ACCOUNT"
+        write_draw
+        verify_draw
+        bash "$self" ethereum safe draw
+        echo "the draw's 5 sends are done. The Safe signs the batch in $DRAW_SAFE_JSON (Transaction Builder, import); then read back human() and subId()"
+        ;;
+      *) stop "live kit | live pool | live draw";;
     esac
     ;;
   read)
@@ -633,5 +979,22 @@ case "${1:-}" in
     forge build >/dev/null
     python3 script/utils/explorer_verify.py verify "$KIT_RECORD" "$ID"
     ;;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer" >&2; exit 2;;
+  verify)
+    [ "${2:-}" = draw ] || stop "verify draw"
+    draw_only
+    python3 -c "import json;json.load(open('$STATE'))['draw']" 2>/dev/null || stop "no draw in $STATE: live draw has not run"
+    verify_draw
+    ;;
+  safe)
+    [ "${2:-}" = draw ] || stop "safe draw"
+    draw_only
+    on_chain "$READ_RPC"
+    python3 -c "import json;json.load(open('$STATE'))['draw']" 2>/dev/null || stop "no draw in $STATE: live draw has not run"
+    TIPJAR="$(jget "$STATE" tipJar)"; SAFE="$(jget "$STATE" safe)"
+    export TIPJAR SAFE
+    read -r d_badges d_check d_issuer d_sub <<< "$(python3 -c "import json;d=json.load(open('$STATE'))['draw'];print(d['badges'], d['check'], d['issuer'], d['subId'])")"
+    draw_safe_json "$READ_RPC" "$d_badges" "$d_check" "$d_issuer" "$d_sub"
+    cat "$DRAW_SAFE_JSON"
+    ;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check draw | live draw | verify draw | safe draw" >&2; exit 2;;
 esac
