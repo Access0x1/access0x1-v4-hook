@@ -31,7 +31,7 @@ import { permitDomainSeparator, type PermitDomain } from "./sign";
 
 export type Reading<T> = { value: T; unit: string; call: string; block: bigint };
 
-export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getBlock" | "getBlockNumber" | "simulateContract" | "getBalance" | "getTransactionReceipt">;
+export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getBlock" | "getBlockNumber" | "simulateContract" | "getBalance" | "getTransactionReceipt" | "getTransactionCount">;
 
 /** One client per network, each made once, on first use, by the one line below that makes a client. */
 const clients = new Map<number, Reader>();
@@ -466,39 +466,10 @@ export async function drawOf(jar: Address, account: Address | null, block: bigin
   );
 }
 
-/** What a jar send means to do, taken from the page's reads when it is sent, so the jar itself (screens/draw.tsx recheckSent) can say it was done when the wallet replaced
- *  the hash (a speed-up): Enter, the wallet entered that day; Claim, that prize claimed; Tip, the open prize up by the tip AND the wallet's
- *  balance down by it (another person's tip moves only the first); the approval, the jar allowed at least that much; Close, that day no
- *  longer open; Expire, that day ended with no winner. */
-export type Intent =
-  | { kind: "enter"; jar: Address; day: bigint; account: Address }
-  | { kind: "claimPrize"; jar: Address; day: bigint; coin: Address }
-  | { kind: "tip"; jar: Address; coin: Address; amount: bigint; account: Address; open: bigint; balance: bigint }
-  | { kind: "approve"; jar: Address; coin: Address; amount: bigint; account: Address }
-  | { kind: "close"; jar: Address; day: bigint }
-  | { kind: "expire"; jar: Address; day: bigint };
-
-/** Whether the jar, at `block`, shows the send done in the way it meant (Intent). */
-export async function jarShowsDone(i: Intent, block: bigint, c: Reader = drawClient()): Promise<boolean> {
-  const read = <T>(fn: string, args: readonly unknown[]) => c.readContract({ address: i.jar, abi: PARTR_ABI.TipJar, functionName: fn, args, blockNumber: block }) as Promise<T>;
-  const dayState = async (day: bigint) => Number((await read<{ state: number | bigint }>("dayOf", [day])).state);
-  switch (i.kind) {
-    case "enter":
-      return read<boolean>("entered", [i.day, i.account]);
-    case "claimPrize":
-      return read<boolean>("claimed", [i.day, i.coin]);
-    case "tip": {
-      const open = await read<bigint>("open", [i.coin]);
-      if (open < i.open + i.amount) return false;
-      return (await balanceOf(i.coin, i.account, block, c)).value <= i.balance - i.amount;
-    }
-    case "approve":
-      return (await allowanceOf(i.coin, i.account, i.jar, block, c)).value >= i.amount;
-    case "close":
-      return (await dayState(i.day)) !== DAY_STATES.indexOf("Open");
-    case "expire":
-      return (await dayState(i.day)) === DAY_STATES.indexOf("Lapsed");
-  }
+/** The account's mined nonce at `block` (eth_getTransactionCount): how many of its sends the chain holds by then. A send made at nonce N
+ *  whose hash has no receipt while this is past N can never land: the wallet replaced it (sped up or cancelled). */
+export async function minedNonceOf(account: Address, block: bigint, c: Reader = drawClient()): Promise<bigint> {
+  return BigInt(await c.getTransactionCount({ address: account, blockNumber: block }));
 }
 
 /** The draw record's jar as Ethereum has it at one block (record.ts checkDraw): its code, its coordinator, its human check, its VRF
