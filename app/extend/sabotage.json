@@ -1995,8 +1995,8 @@
   {
     "id": "S85",
     "file": "extend/screens/draw.tsx",
-    "from": "block: r.block } : s;",
-    "to": "block: r.block } : failedInWallet(s);",
+    "from": "  if (!s.intent) return s;",
+    "to": "  if (!s.intent) return { ...s, result: \"dropped\" };",
     "tests": [
       "extend/tests/draw.test.ts"
     ],
@@ -2071,5 +2071,175 @@
       "extend/tests/draw.test.ts"
     ],
     "note": "re-review of G-D4, 2026-11-24: what is left names a pot that is not the chain record's"
+  },
+  {
+    "id": "S91",
+    "file": "extend/screens/draw.tsx",
+    "from": "    try {\n      r = await receiptOf(first.hash, c);\n    } catch {\n      continue;\n    }",
+    "to": "    r = await receiptOf(first.hash, c);",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: one failed receipt read ends the watch and leaves the send at 'waiting', every button locked"
+  },
+  {
+    "id": "S92",
+    "file": "extend/screens/draw.tsx",
+    "from": "  return { ...first, result: \"unknown\" };",
+    "to": "  return first;",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: a watch with no receipt stays 'waiting', with no Check again and no unlock"
+  },
+  {
+    "id": "S93",
+    "file": "extend/screens/draw.tsx",
+    "from": "  return (await jarShowsDone(s.intent, at, c)) ? { ...s, result: \"replaced\", block: at } : s;",
+    "to": "  return s;",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: Check again reads only the hash: a send the wallet sped up never resolves"
+  },
+  {
+    "id": "S94",
+    "file": "extend/lens.ts",
+    "from": "      return read<boolean>(\"entered\", [i.day, i.account]);",
+    "to": "      return read<boolean>(\"isHuman\", [i.account]);",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: a sped-up Enter is read as done from isHuman, not from entered(day, account)"
+  },
+  {
+    "id": "S95",
+    "file": "extend/lens.ts",
+    "from": "      return (await balanceOf(i.coin, i.account, block, c)).value <= i.balance - i.amount;",
+    "to": "      return true;",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: another person's tip reads as this wallet's sped-up tip (the balance is not asked)"
+  },
+  {
+    "id": "S96",
+    "file": "extend/lens.ts",
+    "from": "      return (await dayState(i.day)) === DAY_STATES.indexOf(\"Lapsed\");",
+    "to": "      return (await dayState(i.day)) !== DAY_STATES.indexOf(\"Asked\");",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: an asked day that was won reads as expired"
+  },
+  {
+    "id": "S97",
+    "file": "extend/screens/draw.tsx",
+    "from": "    const now = await recheckSent(s, c);\n    if (!unresolved(now)) return now;",
+    "to": "",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: the unlock opens without reading: a send that landed is said as unlocked on the person's word"
+  },
+  {
+    "id": "S98",
+    "file": "extend/screens/draw.tsx",
+    "from": "            Unlock: I checked my wallet\n",
+    "to": "            It failed in my wallet\n",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: the unlock says the send failed"
+  },
+  {
+    "id": "S99",
+    "file": "extend/screens/draw.tsx",
+    "from": "claiming a prize, expiring a day) is a real transaction",
+    "to": "claiming a prize) is a real transaction",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: the gas sentence leaves out Expire"
+  },
+  {
+    "id": "S100",
+    "file": "extend/screens/draw.tsx",
+    "from": "; then the site's: its draw record names the badges and the check, read back from the chain, and the site is published with it`",
+    "to": "`",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: what is left stops at the Safe's batch: the site's record step is not named"
+  },
+  {
+    "id": "S101",
+    "file": "extend/screens/draw.tsx",
+    "from": "done (your wallet may have replaced the transaction): the jar shows it",
+    "to": "done: the jar shows it",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: a send the jar shows done under another hash does not say the wallet may have replaced it"
+  },
+  {
+    "id": "S102",
+    "file": "extend/screens/draw.tsx",
+    "from": "v && account ? { kind: \"enter\", jar, day: v.today, account: me } : undefined",
+    "to": "undefined",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: the page's Enter carries no intent, so Check again cannot read the jar for it"
+  },
+  {
+    "id": "WV30",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    if (mine()) store.set(patch);",
+    "to": "    store.set(patch);",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: a flow for wallet A writes into wallet B's panel after a switch"
+  },
+  {
+    "id": "WV31",
+    "file": "extend/components/world-verify.tsx",
+    "from": "current: () => now.current, ",
+    "to": "",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: the component never tells the actions which account the panel has now"
+  },
+  {
+    "id": "WV32",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    if (open || s.step !== \"world\") return set({ open });",
+    "to": "    return set({ open });",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: closing World's window leaves Verify disabled (step stays 'world')"
+  },
+  {
+    "id": "WV33",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    if (s.voucher) return set({ open: false, req: null, step: \"claim\", msg: null });\n",
+    "to": "",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: a close after the voucher came back says 'you closed' and goes to idle instead of Claim"
+  },
+  {
+    "id": "WV34",
+    "file": "extend/components/world-verify.tsx",
+    "from": "set(store.get().step === \"world\" ? { voucher: v } : { voucher: v, step: \"claim\", msg: null });",
+    "to": "set({ voucher: v });",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "third review of G-D4, 2026-11-24: a voucher that arrives after the window was closed leaves the step idle with the close words"
   }
 ]

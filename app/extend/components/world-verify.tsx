@@ -27,6 +27,12 @@
 // WORLD'S WIDGET DROPS handleVerify's ERROR (@worldcoin/idkit 4.6.0 dist/index.js startHostVerify: `.catch(() => setHostVerifyResult("failed"))`)
 // and then calls onError("failed_by_host_app"). So the panel holds the site's words itself before it throws, and onError keeps them.
 //
+// A WALLET SWITCH MID-FLOW (third review of G-D4, 2026-11-24): the component keeps one store for every account, so each flow is tied to the
+// account it started for. Every write to the store, and onDone, goes through a guard that drops it once the panel's account (deps.current,
+// read at once from a ref) is another one; the claim watch stops then too. CLOSING WORLD'S WINDOW (its X, the backdrop, Escape): IDKit 4.6.0
+// calls only onOpenChange(false) there, never onError, so setOpen(false) while the step is still "world" brings Verify back (or Claim, when
+// the site's voucher already came back).
+//
 // The flows are panelActions (a store in, the page's reads, site and wallet given), and the panel as drawn is PanelView: the component only
 // keeps the store. extend/tests/world-verify.test.ts drives the same actions with a made-up site, chain and wallet.
 
@@ -254,6 +260,8 @@ export type PanelStore = { get(): PanelState; set(patch: Partial<PanelState>): v
 export type PanelDeps = {
   rec: MandateRecord | DrawRecord;
   account: string | null;
+  /** the panel's account NOW (the component's ref): a flow whose account it no longer is writes nothing */
+  current?: () => string | null;
   /** the record's own network's reads: Ethereum's for the draw, Unichain Sepolia's for the pot */
   reader: Reader;
   connect: () => void;
@@ -269,7 +277,14 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   const check = rec.humanCheck as Address;
   const wallet = deps.wallet ?? walletOrError;
   const wait = deps.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const set = store.set;
+  // the account this flow started for is still the panel's: else every write is dropped (a switch mid-flow never mixes two wallets)
+  const mine = () => !deps.current || (deps.current() ?? "").toLowerCase() === (account ?? "").toLowerCase();
+  const set = (patch: Partial<PanelState>) => {
+    if (mine()) store.set(patch);
+  };
+  const done = () => {
+    if (mine()) onDone?.();
+  };
 
   const readCheck = async (atLeast = 0n) => {
     if (!account || !verifyOpen(rec)) return;
@@ -279,7 +294,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
 
   const counted = (human: Reading<boolean>, msg: string | null) => {
     set({ human, voucher: null, step: "done", msg, tx: null });
-    onDone?.();
+    done();
   };
 
   // a claim the chain answered: done (the check read at its block), or refused (its voucher dropped)
@@ -292,7 +307,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     } catch {
       // the claim is in; the check is read again on the next load
     }
-    onDone?.();
+    done();
     set({ step: "done", msg: null });
   };
 
@@ -314,7 +329,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   async function handleVerify(proof: IDKitResult) {
     try {
       const v = isDrawRecord(rec) ? await drawProofVoucher(account as string, proof, rec, deps.f) : await potProofVoucher(account as string, proof, rec, deps.f);
-      set({ voucher: v });
+      // World's window was closed while the site checked the proof: the voucher still goes to Claim
+      set(store.get().step === "world" ? { voucher: v } : { voucher: v, step: "claim", msg: null });
     } catch (e) {
       const words = e instanceof SiteSaid ? e.message : "Could not reach the site. Try again in a moment.";
       set({ held: words, msg: words, step: "idle" });
@@ -349,6 +365,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     set({ tx: hash });
     for (let i = 0; i < 60; i++) {
       await wait(2000);
+      if (!mine()) return;
       let got: Awaited<ReturnType<typeof receiptOf>> = null;
       try {
         got = await receiptOf(hash, reader);
@@ -383,7 +400,14 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     set({ step: "claim", tx: null, msg: "You said the claim failed in your wallet. Claim checks the voucher on the chain again before it is sent." });
   }
 
-  const setOpen = (open: boolean) => set({ open });
+  // World's window closed by hand (X, backdrop, Escape: IDKit calls only onOpenChange(false)) while its step is open: back to Verify, or
+  // to Claim when the site's voucher already came back; any other open change is only that
+  const setOpen = (open: boolean) => {
+    const s = store.get();
+    if (open || s.step !== "world") return set({ open });
+    if (s.voucher) return set({ open: false, req: null, step: "claim", msg: null });
+    set({ open: false, req: null, step: "idle", msg: worldErrorWords("cancelled", s.held) });
+  };
 
   return { readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, failedInWallet, setOpen };
 }
@@ -474,6 +498,9 @@ export function WorldVerify({ rec, account, connect, onDone }: { rec: MandateRec
   const reader = onDraw ? drawClient() : lensClient();
   // the store: a ref the async flows read at once, and a render each time it changes
   const ref = useRef<PanelState>(PANEL_START);
+  // the panel's account now, for a flow started for another one (it writes nothing then)
+  const now = useRef(account);
+  now.current = account;
   const [, bump] = useState(0);
   const store = useMemo<PanelStore>(
     () => ({
@@ -485,7 +512,7 @@ export function WorldVerify({ rec, account, connect, onDone }: { rec: MandateRec
     }),
     [],
   );
-  const act = panelActions(store, { rec, account, reader, connect, onDone });
+  const act = panelActions(store, { rec, account, current: () => now.current, reader, connect, onDone });
 
   // A wallet the check already counts sees that, not a Verify button.
   useEffect(() => {

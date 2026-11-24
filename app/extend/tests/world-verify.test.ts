@@ -753,3 +753,153 @@ describe("the test network's panel (the judges' path) asks the voucher first too
     expect(p.get()).toMatchObject({ step: "claim", open: false });
   });
 });
+
+// ---- the third review of G-D4 (2026-11-24): a wallet switch mid-flow, and World's window closed by hand ----
+
+describe("a wallet switch during Verify or the claim watch never puts the first wallet's result in the second's panel", () => {
+  const ETH = drawRecord();
+  const NOW = 1_800_000_000n;
+  const B = a(0xe3);
+  const v = { ok: true as const, again: true, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData({ deadline: NOW + 3600n }) } };
+  const verifyOn = (html: string) => /<button[^>]*data-primary="true"(?![^>]*disabled)[^>]*>Verify with World ID</.test(html);
+
+  /** One store, as WorldVerify keeps it, and the panel's actions for each account it is given, with `who` as the panel's account now. */
+  const twoWallets = (o: { reader: unknown; f?: Parameters<typeof panelActions>[1]["f"]; start?: Partial<PanelState> }) => {
+    let state: PanelState = { ...PANEL_START, ...o.start };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const ctl = { who: ME as string, done: 0, waits: 0, onWait: (_n: number) => {} };
+    const w = walletOf();
+    const actsFor = (account: string) =>
+      panelActions(store, {
+        rec: ETH,
+        account,
+        current: () => ctl.who,
+        reader: o.reader as never,
+        connect: () => {},
+        onDone: () => void ctl.done++,
+        f: o.f,
+        wallet: () => w.provider as never,
+        wait: async () => ctl.onWait(++ctl.waits),
+      });
+    // the component's effect on a new account: the store starts again, and the new account's check is read
+    const switchTo = async (account: string) => {
+      ctl.who = account;
+      store.set(PANEL_START);
+      await actsFor(account).readCheck();
+    };
+    return { ctl, store, get: () => state, actsFor, switchTo, html: (account: string) => draw(PanelView, { rec: ETH, account, s: state, act: actsFor(account) }) };
+  };
+
+  it("A claims, the wallet switches to B during the watch, A's claim lands: B's panel keeps B's own reading, Verify stays B's, onDone never runs for A", async () => {
+    let polls = 0;
+    const reader = {
+      async getBlock() {
+        return { number: 50n, timestamp: NOW };
+      },
+      async readContract(q: { functionName: string; args: readonly unknown[] }) {
+        if (q.functionName === "isNonceUsed") return false;
+        if (q.functionName === "isHuman") return getAddress(q.args[0] as string) === getAddress(ME);
+        throw new Error(`not read here: ${q.functionName}`);
+      },
+      async getTransactionReceipt() {
+        polls++;
+        if (polls < 3) throw Object.assign(new Error("not found"), { name: "TransactionReceiptNotFoundError" });
+        return { status: "success", blockNumber: 60n };
+      },
+    };
+    const t = twoWallets({ reader, start: { voucher: v, step: "claim" } });
+    let switched: Promise<void> | null = null;
+    t.ctl.onWait = (n) => {
+      if (n === 2) switched = t.switchTo(B);
+    };
+    await t.actsFor(ME).claim();
+    await switched;
+    expect(t.get().human?.value).toBe(false);
+    expect(t.get()).toMatchObject({ step: "idle", voucher: null, tx: null });
+    expect(t.ctl.done).toBe(0);
+    const html = t.html(B);
+    expect(html).not.toContain("yes: this wallet counts as a verified human");
+    expect(verifyOn(html)).toBe(true);
+  });
+
+  it("A presses Verify, the wallet switches to B before the site answers: A's voucher never shows in B's panel, and Verify stays B's", async () => {
+    let t: ReturnType<typeof twoWallets>;
+    let switched: Promise<void> | null = null;
+    const reader = {
+      async getBlock() {
+        return { number: 50n, timestamp: NOW };
+      },
+      async readContract() {
+        return false;
+      },
+    };
+    const f = async () => {
+      switched = t.switchTo(B);
+      await switched;
+      return new Response(JSON.stringify(v), { status: 200 });
+    };
+    t = twoWallets({ reader, f: f as never });
+    await t.actsFor(ME).begin();
+    expect(t.get()).toMatchObject({ step: "idle", voucher: null, req: null });
+    expect(t.html(B)).not.toContain("Claim my badge");
+    expect(verifyOn(t.html(B))).toBe(true);
+  });
+
+  it("the component tells the actions which account the panel has now, read at once from a ref", () => {
+    const src = stripComments(readOurs("components/world-verify.tsx"));
+    expect(src).toMatch(/now\.current = account;/);
+    expect(src).toMatch(/panelActions\(store, \{ rec, account, current: \(\) => now\.current, reader, connect, onDone \}\)/);
+  });
+});
+
+describe("closing World's window (its X, the backdrop or Escape) brings Verify back", () => {
+  const ETH = drawRecord();
+  const WORLD_REQ = { ok: true, app_id: "app_x", action: "human", signal: ME.toLowerCase(), rp_context: {}, chainId: 1 };
+  const verifyOn = (html: string) => /<button[^>]*data-primary="true"(?![^>]*disabled)[^>]*>Verify with World ID</.test(html);
+  const toWorld = async () => {
+    const site = siteSays([{ status: 400, body: { ok: false, reason: "bad-proof" } }, { status: 200, body: WORLD_REQ }]);
+    const p = panel(ETH, { f: site.f });
+    await p.act.begin();
+    expect(p.get()).toMatchObject({ step: "world", open: true });
+    expect(verifyOn(p.html())).toBe(false);
+    return p;
+  };
+
+  it("IDKit 4.6.0 calls only onOpenChange(false) on a close: the panel goes back to Verify, World's widget is gone, and says so", async () => {
+    const p = await toWorld();
+    p.act.setOpen(false);
+    expect(p.get()).toMatchObject({ step: "idle", open: false, req: null, voucher: null });
+    expect(p.get().msg).toBe(worldErrorWords("cancelled", null));
+    expect(verifyOn(p.html())).toBe(true);
+  });
+
+  it("a close after the site's voucher came back goes to Claim, not back to Verify; a close after World's success changes nothing else", async () => {
+    const p = await toWorld();
+    const v = { ok: true as const, again: false, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData() } };
+    const site = siteSays([{ status: 200, body: v }]);
+    const q = panel(ETH, { f: site.f, start: { ...p.get() } });
+    await q.act.handleVerify({ p: 1 } as never);
+    q.act.setOpen(false);
+    expect(q.get()).toMatchObject({ step: "claim", open: false, req: null, voucher: v });
+    expect(q.html()).toContain("Claim my badge");
+    q.act.onWorldSuccess();
+    q.act.setOpen(false);
+    expect(q.get()).toMatchObject({ step: "claim", voucher: v, msg: null });
+  });
+
+  it("the site's voucher that arrives after the window was closed still goes to Claim", async () => {
+    const v = { ok: true as const, again: false, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData() } };
+    const p = await toWorld();
+    const site = siteSays([{ status: 200, body: v }]);
+    const q = panel(ETH, { f: site.f, start: { ...p.get() } });
+    const pending = q.act.handleVerify({ p: 1 } as never);
+    q.act.setOpen(false);
+    await pending;
+    expect(q.get()).toMatchObject({ step: "claim", voucher: v, msg: null });
+    expect(q.html()).toContain("Claim my badge");
+  });
+
+  it("the widget's onOpenChange is the panel's setOpen", () => {
+    expect(stripComments(readOurs("components/world-verify.tsx"))).toMatch(/onOpenChange=\{act\.setOpen\}/);
+  });
+});
