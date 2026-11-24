@@ -27,14 +27,15 @@ export function partOfPool(shares: bigint, supply: bigint): { millionths: bigint
   return { millionths, text: rest ? `${whole}.${rest}%` : `${whole}%` };
 }
 
-/** Whole units with decimals, exact (no float): 1234500n with 6 decimals is "1.2345". */
+/** Whole units with decimals, exact (no float): 1234500n with 6 decimals is "1.2345". No thousands separators, ever (the owner's rule:
+ *  prices without commas): 10n ** 24n with 18 decimals is "1000000". */
 export function formatUnitsExact(value: bigint, decimals: number): string {
   const negative = value < 0n;
   const v = negative ? -value : value;
   const base = 10n ** BigInt(decimals);
   const whole = v / base;
   const rest = decimals === 0 ? "" : String(v % base).padStart(decimals, "0").replace(/0+$/, "");
-  return `${negative ? "-" : ""}${whole.toLocaleString("en-US")}${rest ? "." + rest : ""}`;
+  return `${negative ? "-" : ""}${whole.toString()}${rest ? "." + rest : ""}`;
 }
 
 /** An estimate for reading: at most `digits` significant digits, rounded to the nearest ("about 0.0099", not 0.009899999999999767). Never

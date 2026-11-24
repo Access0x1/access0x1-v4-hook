@@ -555,6 +555,9 @@ export function assertStockCall(rec: StockRecord, call: { to: string; data: Hex;
 
 const DRAW_CALLS: readonly PartRCall[] = ["tip", "enter", "close", "expire", "claimPrize"];
 
+/** The first words of the page's not-ready sentence, and of the wallet's refusal when its own network finds the jar not set. */
+export const drawNotOpen = (chainName: string): string => `The daily draw on ${chainName} is not open yet.`;
+
 /** An approval of exactly `amount` of one token to the draw record's jar, for a tip. */
 export function buildDrawApprove(rec: DrawRecord, token: Address, amount: bigint, code = builderCode()): Built {
   if (getAddress(token) === ZERO) throw new NotOurCall("The network's own coin needs no approval: it is sent with the call.");

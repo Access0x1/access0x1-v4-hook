@@ -7,14 +7,14 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { decodeFunctionData, getAddress, toHex, type Address } from "viem";
+import { decodeFunctionData, encodeFunctionResult, getAddress, toHex, type Address, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
-import { assertDrawCall, buildClaimPrize, buildClose, buildDrawApprove, buildDonate, buildEnter, buildExpire, buildJoin, buildTip, NotOurCall, PARTR_ABI } from "../calls";
+import { assertDrawCall, buildClaimPrize, buildClose, buildDrawApprove, buildDonate, buildEnter, buildExpire, buildJoin, buildTip, drawNotOpen, NotOurCall, PARTR_ABI, type Built, type DrawContext } from "../calls";
 import { DRAW_NETWORK, draw as drawRec, parseDraw, type DrawRecord } from "../deployment";
-import { DAY_STATES, daysBack, drawCheckOf, drawClient, drawOf, lensClient, type DrawDay } from "../lens";
+import { DAY_STATES, daysBack, drawCheckOf, drawClient, drawOf, lensClient, NATIVE, tokenOf, type DrawDay } from "../lens";
 import { checkDraw, ZERO_ADDRESS } from "../record";
-import { ANSWER_WAIT_SECONDS, DRAW_GAS_WORDS, DrawPage, canClose, canExpire, claimable, dayDate, drawSentence, drawTipApproval, enterBlocker, readDraw, stateWords } from "../screens/draw";
-import { drawStartOf } from "../use-partr";
+import { ANSWER_WAIT_SECONDS, DRAW_GAS_WORDS, DrawPage, EnterPanel, canClose, canExpire, claimable, dayDate, drawSentence, drawTipApproval, enterBlocker, randomnessWords, readDraw, stateWords } from "../screens/draw";
+import { drawStartOf, runDrawCheck } from "../use-partr";
 import { connectToDraw, sendDrawCall } from "../wallet";
 import { CONTENT_POLICY } from "../components/site";
 import { draw, DEPLOYED, readOurs } from "./helpers";
@@ -101,27 +101,30 @@ describe("the jar's check on Ethereum, and what is left", () => {
     expect(drawSentence(s, REC)).toEqual({ live: true, tone: "info", words: "Checked on Ethereum at block 7: the jar is the one the record names, and its human check and its VRF subscription are set." });
   });
 
-  it("neither set: not ready, and the sentence names both, each with its address (the jar, the Safe, the coordinator; the check not deployed yet)", () => {
+  it("neither set and nothing deployed yet: not ready, and the sentence names every step left, the owner's send and the Safe's one batch, with each address it has", () => {
     const rec = drawRecord({ badges: null, humanCheck: null });
     const s = at(rec, { human: ZERO_ADDRESS, subId: 0n });
     expect(s.check.live).toBe(true);
     expect(s.check.ready).toBe(false);
     const w = drawSentence(s, rec);
-    expect(w.live).toBe(false);
-    expect(w.words).toContain("needs the human check (the Safe's setHuman)");
-    expect(w.words).toContain("needs the VRF subscription (the Safe's setSubscription)");
+    expect(w).toMatchObject({ live: false, tone: "info" });
+    expect(w.words.startsWith(`${drawNotOpen("Ethereum")} `)).toBe(true);
+    expect(w.words).toContain("the owner's live send deploys the badges and the human check, and creates and funds the VRF subscription");
+    expect(w.words).toContain(`the Safe ${SAFE} signs one batch: grant the issuer its role, name the check on the jar and the pot, name the subscription`);
     for (const addr of [JAR, SAFE, VRF]) expect(w.words).toContain(addr);
-    expect(w.words).toContain("the human check is not deployed yet");
+    expect(w.words).toContain("Nothing can be entered, tipped, closed or claimed");
   });
 
-  it("only the subscription left: only that is named; only the check left: only that, with the check's address", () => {
+  it("only the subscription left: only that is named; only the check left: only that, with the check's and the badges' addresses", () => {
     const sub = drawSentence(at(REC, { subId: 0n }), REC).words;
-    expect(sub).toContain("needs the VRF subscription (the Safe's setSubscription)");
+    expect(sub).toContain(`the Safe ${SAFE} signs one batch: name the subscription of Chainlink VRF's coordinator ${VRF} (setSubscription)`);
     for (const addr of [JAR, SAFE, VRF]) expect(sub).toContain(addr);
     expect(sub).not.toContain("setHuman");
+    expect(sub).not.toContain("owner's live send");
     const human = drawSentence(at(REC, { human: ZERO_ADDRESS }), REC).words;
-    expect(human).toContain("needs the human check (the Safe's setHuman)");
-    for (const addr of [JAR, SAFE, HUMAN]) expect(human).toContain(addr);
+    expect(human).toContain(`grant the issuer its role on the badges ${BADGES}`);
+    expect(human).toContain(`name the check ${HUMAN} on the jar and the pot (setHuman)`);
+    for (const addr of [JAR, SAFE, HUMAN, BADGES]) expect(human).toContain(addr);
     expect(human).not.toContain("setSubscription");
     // each one alone keeps the jar closed: the check agrees, and still it is not ready
     for (const one of [{ subId: 0n }, { human: ZERO_ADDRESS }]) {
@@ -146,6 +149,41 @@ describe("the jar's check on Ethereum, and what is left", () => {
     const s = { check: checkDraw(REC, goodDrawRead(REC, { human: OTHER })), read: goodDrawRead(REC, { human: OTHER }), block: 7n, checking: false, problem: null };
     expect(drawSentence(s, REC)).toMatchObject({ live: false, tone: "warn" });
     expect(drawSentence(s, REC).words).toMatch(/^The jar on Ethereum does not match the draw record/);
+  });
+
+  it("while the owner's send is being read back (the jar names a check, the record names none yet): 'being set up', never a mismatch, never ready", () => {
+    const rec = drawRecord({ badges: null, humanCheck: null });
+    for (const subId of [0n, 42n]) {
+      const s = at(rec, { human: HUMAN, subId });
+      expect(s.check).toMatchObject({ live: true, ready: false, settingUp: true });
+      expect(s.check.says).not.toMatch(/MISMATCH/);
+      const w = drawSentence(s, rec);
+      expect(w).toMatchObject({ live: false, tone: "info" });
+      expect(w.words).toMatch(/being set up/);
+      expect(w.words).not.toMatch(/does not match/);
+      expect(w.words).toContain(HUMAN);
+      expect(() => assertDrawCall(rec, buildEnter(rec, null), { draw: s.check })).toThrow(/not open/);
+    }
+    // a real mismatch, both named and different, still warns
+    const wrong = at(REC, { human: OTHER });
+    expect(wrong.check).toMatchObject({ live: false, ready: false, settingUp: false });
+    expect(drawSentence(wrong, REC)).toMatchObject({ live: false, tone: "warn" });
+  });
+
+  it("a failed read is 'not read', never a mismatch (runDrawCheck)", async () => {
+    const fails = { getCode: async () => Promise.reject(new Error("fetch failed")), readContract: async () => Promise.reject(new Error("fetch failed")) };
+    for (const s of [await runDrawCheck(REC, async () => 9n, fails as never), await runDrawCheck(REC, async () => Promise.reject(new Error("fetch failed")), fails as never)]) {
+      expect(s.problem).toMatch(/fetch failed/);
+      expect(s.checking).toBe(false);
+      expect(s.read).toBeNull();
+      expect(s.check).toMatchObject({ live: false, ready: false });
+      expect(s.check.says).not.toMatch(/MISMATCH/);
+      expect(s.check.rows).toEqual([]);
+      expect(drawSentence(s, REC).words).toMatch(/^Ethereum was not read \(.*fetch failed/);
+    }
+    // a good read through the same function is checked
+    const good = { getCode: async () => "0x60", readContract: async (p: { functionName: string }) => ({ coordinator: VRF, human: HUMAN, subId: 42n, safe: SAFE, badges: BADGES } as Record<string, unknown>)[p.functionName] };
+    expect((await runDrawCheck(REC, async () => 9n, good as never)).check.ready).toBe(true);
   });
 
   it("a jar with no draw says the draw does not run there; before the check it is never live", () => {
@@ -390,19 +428,64 @@ describe("the page's reads all go to Ethereum", () => {
     expect(src).toMatch(/drawClient\(\)/);
     expect(src).toMatch(/\$\{DRAW_NETWORK\.explorer\}\/tx\//);
     expect(src).toMatch(/receiptOf\(hash, eth\)/);
+    // Ethereum's own coin is named from DRAW_NETWORK, never from Unichain Sepolia's NETWORK
+    expect(src).toMatch(/tokenOf\(x, block, c, DRAW_NETWORK\.nativeCurrency\)/);
+  });
+
+  it("the network's own coin is named by the network the reader is given, not always Unichain Sepolia's", async () => {
+    const none = { readContract: async () => Promise.reject(new Error("no contract to read")) } as never;
+    expect((await tokenOf(NATIVE, 3n, none, { name: "Zed", symbol: "ZED", decimals: 9 })).value).toEqual({ symbol: "ZED", decimals: 9 });
+    expect((await tokenOf(NATIVE, 3n, none)).value).toEqual({ symbol: "ETH", decimals: 18 });
+  });
+
+  it("the randomness line says a subscription is named, never that it is paid for", () => {
+    expect(randomnessWords(42n)).toBe("a subscription is named: Chainlink VRF subscription 42");
+    expect(randomnessWords(0n)).toMatch(/^no subscription is named yet/);
+    for (const n of [0n, 42n]) expect(randomnessWords(n)).not.toMatch(/paid/);
+    expect(readOurs("screens/draw.tsx")).not.toMatch(/paid for/);
   });
 
   it("the content policy lets the page reach both of Ethereum's public reads", () => {
     for (const u of DRAW_NETWORK.rpcUrls) expect(CONTENT_POLICY).toContain(new URL(u).origin);
   });
 
-  it("the cost in real ETH is said before the first press: the badge claim about 212000 gas, entering about 179000", () => {
-    expect(DRAW_GAS_WORDS).toMatch(/real ETH on Ethereum/);
-    expect(DRAW_GAS_WORDS).toContain("about 212000 gas");
-    expect(DRAW_GAS_WORDS).toContain("about 179000 gas");
-    const src = readOurs("screens/draw.tsx");
-    expect(src.indexOf("{DRAW_GAS_WORDS}")).toBeGreaterThan(0);
-    expect(src.indexOf("{DRAW_GAS_WORDS}")).toBeLessThan(src.indexOf("<button"));
+  it("the cost in real ETH is said once, on the open page, before its first button: the badge claim about 212000 gas, entering up to about 179000", () => {
+    // the figures measured on the Ethereum fork on 2026-11-24 by `bash script/mainnet.sh ethereum check draw`: claim 211690, the day's first entrant 178544
+    expect(DRAW_GAS_WORDS).toBe(
+      "On Ethereum every step is paid in real ETH, as gas at the price of the moment: claiming the badge takes about 212000 gas, and entering the draw up to about 179000 gas, less after the day's first entrant.",
+    );
+    const given = { check: readyFor(REC), read: goodDrawRead(REC), block: 7n, checking: false, problem: null };
+    const html = draw(DrawPage, { rec: REC, given });
+    const shown = DRAW_GAS_WORDS.replace(/'/g, "&#x27;");
+    expect(html.split(shown).length - 1).toBe(1);
+    expect(html.indexOf("<button")).toBeGreaterThan(-1);
+    expect(html.indexOf(shown)).toBeLessThan(html.indexOf("<button"));
+    // a page that is not open says no cost and offers nothing
+    const closed = draw(DrawPage, { rec: REC, given: { ...given, check: checkDraw(REC, goodDrawRead(REC, { subId: 0n })), read: goodDrawRead(REC, { subId: 0n }) } });
+    expect(closed).not.toContain("212000");
+    expect(buttons(closed)).toEqual([]);
+  });
+});
+
+describe("one primary action: Verify while the wallet is not counted, Enter once it is", () => {
+  const primaries = (html: string) => [...html.matchAll(/<button\b[^>]*data-primary="true"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  const base = { rec: REC, on: true, account: ME, connect: () => {}, busy: false, phase: null, enter: () => {}, onDone: () => {} };
+
+  it("a wallet the jar does not count: the panel's Verify is the one primary; Enter is there and not primary", () => {
+    const html = draw(EnterPanel, { ...base, v: { human: false, entered: false } });
+    expect(primaries(html)).toEqual(["Verify with World ID"]);
+    expect(html).toContain("Enter today");
+  });
+
+  it("a counted wallet: Enter is the one primary, and there is no Verify", () => {
+    const html = draw(EnterPanel, { ...base, v: { human: true, entered: false } });
+    expect(primaries(html)).toEqual(["Enter today&#x27;s draw"]);
+    expect(html).not.toContain("Verify with World ID");
+  });
+
+  it("the open page, before any read of the wallet: Enter is the one primary", () => {
+    const html = draw(DrawPage, { rec: REC, given: { check: readyFor(REC), read: goodDrawRead(REC), block: 7n, checking: false, problem: null } });
+    expect(primaries(html)).toEqual(["Enter today&#x27;s draw"]);
   });
 });
 
@@ -474,11 +557,15 @@ describe("what the page sends", () => {
 });
 
 describe("every send asks the wallet for Ethereum first, and never adds it", () => {
-  const wallet = (start: number, opts: { switchError?: unknown } = {}) => {
+  type Jar = { human: Address; subId: bigint };
+  /** A wallet: its chain, whether it really moves when asked to switch, and what ITS OWN node answers for the jar's human() and subId(). */
+  const wallet = (start: number, opts: { switchError?: unknown; stays?: boolean; jar?: Jar | "fails" } = {}) => {
     const asked: { method: string; params?: unknown }[] = [];
     let chain = start;
+    const jar = opts.jar ?? { human: HUMAN, subId: 42n };
     return {
       asked,
+      methods: () => asked.map((r) => r.method),
       provider: {
         async request(r: { method: string; params?: unknown[] }) {
           asked.push(r);
@@ -486,8 +573,16 @@ describe("every send asks the wallet for Ethereum first, and never adds it", () 
           if (r.method === "eth_chainId") return toHex(chain);
           if (r.method === "wallet_switchEthereumChain") {
             if (opts.switchError) throw opts.switchError;
-            chain = Number((r.params?.[0] as { chainId: string }).chainId);
+            if (!opts.stays) chain = Number((r.params?.[0] as { chainId: string }).chainId);
             return null;
+          }
+          if (r.method === "eth_call") {
+            if (jar === "fails") throw new Error("the wallet's node did not answer");
+            const [tx, tag] = r.params as [{ to: Address; data: Hex }, string];
+            expect(tag).toBe("latest");
+            expect(getAddress(tx.to)).toBe(JAR);
+            const fn = decodeFunctionData({ abi: PARTR_ABI.TipJar, data: tx.data }).functionName as "human" | "subId";
+            return encodeFunctionResult({ abi: PARTR_ABI.TipJar, functionName: fn, result: jar[fn] } as never);
           }
           if (r.method === "eth_sendTransaction") return `0x${"11".repeat(32)}`;
           throw new Error(`unexpected ${r.method}`);
@@ -496,24 +591,71 @@ describe("every send asks the wallet for Ethereum first, and never adds it", () 
     };
   };
   const READY = readyFor(REC);
+  const usdcTip = drawTipApproval(REC, USDC, 7n, null);
+  const EVERY: [string, Built, DrawContext][] = [
+    ["enter", buildEnter(REC, null), { draw: READY }],
+    ["tip", buildTip(REC, { coin: ZERO_ADDRESS, amount: 5n }, null), { draw: READY }],
+    ["approve", usdcTip.call, { draw: READY, forCall: usdcTip.forCall }],
+    ["close", buildClose(REC, null), { draw: READY }],
+    ["claim", buildClaimPrize(REC, { day: 1n, coin: USDC, to: ME }, null), { draw: READY }],
+    ["expire", buildExpire(REC, 1n, null), { draw: READY }],
+  ];
 
-  it("a wallet on Unichain Sepolia is asked to switch to 0x1, then the checked call is sent on Ethereum", async () => {
+  it("a wallet on Unichain Sepolia is asked to switch to 0x1, the jar is read through the wallet, then the checked call is sent with chainId 0x1", async () => {
     const w = wallet(1301);
     const enter = buildEnter(REC, null);
     expect(await sendDrawCall(w.provider, REC, ME, enter, { draw: READY })).toBe(`0x${"11".repeat(32)}`);
     expect(w.asked.filter((r) => r.method === "wallet_switchEthereumChain")).toEqual([{ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1" }] }]);
-    expect(w.asked.filter((r) => r.method === "eth_sendTransaction")).toEqual([{ method: "eth_sendTransaction", params: [{ from: ME, to: JAR, data: enter.data, value: "0x0" }] }]);
+    expect(w.methods()).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_call", "eth_call", "eth_sendTransaction"]);
+    expect(w.asked.filter((r) => r.method === "eth_sendTransaction")).toEqual([{ method: "eth_sendTransaction", params: [{ from: ME, to: JAR, data: enter.data, value: "0x0", chainId: "0x1" }] }]);
+  });
+
+  it("every draw send (enter, tip, approve, close, claim, expire) reads human() and subId() through the wallet's own network first, and goes with chainId 0x1", async () => {
+    for (const [name, call, ctx] of EVERY) {
+      const w = wallet(1);
+      await sendDrawCall(w.provider, REC, ME, call, ctx);
+      const reads = w.asked.filter((r) => r.method === "eth_call").map((r) => decodeFunctionData({ abi: PARTR_ABI.TipJar, data: (r.params as [{ data: Hex }])[0].data }).functionName);
+      expect(reads, name).toEqual(["human", "subId"]);
+      expect(w.methods().indexOf("eth_call"), name).toBeLessThan(w.methods().indexOf("eth_sendTransaction"));
+      expect((w.asked.at(-1)!.params as [{ chainId: string; value: string }])[0], name).toMatchObject({ chainId: "0x1", value: toHex(call.value) });
+    }
+  });
+
+  it("the wallet's own network says human() or subId() is 0 (a fork build read 'ready' elsewhere): every draw send is refused in the page's words, nothing sent", async () => {
+    for (const jar of [{ human: ZERO_ADDRESS, subId: 42n }, { human: HUMAN, subId: 0n }, { human: ZERO_ADDRESS, subId: 0n }]) {
+      for (const [name, call, ctx] of EVERY) {
+        const w = wallet(1, { jar });
+        const e = await sendDrawCall(w.provider, REC, ME, call, ctx).then(() => null, (x: Error) => x);
+        expect(e?.message.startsWith(`${drawNotOpen("Ethereum")} `), name).toBe(true);
+        expect(e?.message, name).toMatch(/nothing was sent/);
+        expect(w.methods(), name).not.toContain("eth_sendTransaction");
+      }
+    }
+    // the page's own not-ready sentence begins with the same words
+    expect(drawSentence({ check: checkDraw(REC, goodDrawRead(REC, { subId: 0n })), read: goodDrawRead(REC, { subId: 0n }), block: 7n, checking: false, problem: null }, REC).words.startsWith(drawNotOpen("Ethereum"))).toBe(true);
+    // a wallet that cannot read the jar sends nothing either
+    const w = wallet(1, { jar: "fails" });
+    await expect(sendDrawCall(w.provider, REC, ME, buildEnter(REC, null), { draw: READY })).rejects.toThrow(/could not read the jar on Ethereum: nothing was sent/);
+    expect(w.methods()).not.toContain("eth_sendTransaction");
+  });
+
+  it("a wallet that says yes to the switch but stays on Base (8453) is refused before any read or eth_sendTransaction", async () => {
+    for (const [name, call, ctx] of EVERY) {
+      const w = wallet(8453, { stays: true });
+      await expect(sendDrawCall(w.provider, REC, ME, call, ctx), name).rejects.toThrow(/Switch your wallet to Ethereum \(chain 1\)/);
+      expect(w.methods(), name).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId"]);
+    }
   });
 
   it("a wallet that does not switch sends nothing and is never asked to add Ethereum, even when it says it does not know the chain", async () => {
     for (const switchError of [{ code: 4001 }, { code: 4902 }]) {
       const w = wallet(1301, { switchError });
       await expect(sendDrawCall(w.provider, REC, ME, buildEnter(REC, null), { draw: READY })).rejects.toThrow(/Switch your wallet to Ethereum \(chain 1\)/);
-      expect(w.asked.map((r) => r.method)).not.toContain("wallet_addEthereumChain");
-      expect(w.asked.map((r) => r.method)).not.toContain("eth_sendTransaction");
+      expect(w.methods()).not.toContain("wallet_addEthereumChain");
+      expect(w.methods()).not.toContain("eth_sendTransaction");
       const c = wallet(1301, { switchError });
       await expect(connectToDraw(c.provider, REC)).rejects.toThrow(/Switch your wallet to Ethereum \(chain 1\)/);
-      expect(c.asked.map((r) => r.method)).not.toContain("wallet_addEthereumChain");
+      expect(c.methods()).not.toContain("wallet_addEthereumChain");
     }
   });
 
@@ -526,6 +668,6 @@ describe("every send asks the wallet for Ethereum first, and never adds it", () 
   it("connecting moves the wallet to Ethereum and gives the account", async () => {
     const w = wallet(1301);
     expect(await connectToDraw(w.provider, REC)).toBe(ME);
-    expect(w.asked.map((r) => r.method)).toEqual(["eth_requestAccounts", "eth_chainId", "wallet_switchEthereumChain", "eth_chainId"]);
+    expect(w.methods()).toEqual(["eth_requestAccounts", "eth_chainId", "wallet_switchEthereumChain", "eth_chainId"]);
   });
 });

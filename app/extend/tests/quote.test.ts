@@ -105,6 +105,6 @@ describe("an estimate for reading", () => {
     expect(formatAbout(16098250n, 6)).toBe("16.0983");
     expect(formatAbout(5n, 6)).toBe("0.000005");
     expect(formatAbout(0n, 6)).toBe("0");
-    expect(formatAbout(1234567890123n, 6)).toBe("1,234,570");
+    expect(formatAbout(1234567890123n, 6)).toBe("1234570");
   });
 });

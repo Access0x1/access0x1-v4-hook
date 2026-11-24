@@ -147,21 +147,32 @@ export type DrawRead = {
   checkCode: boolean | null;
   badges: Address | null;
 };
-export type DrawCheck = { live: boolean; ready: boolean; rows: PartRRow[]; says: string };
+/** `settingUp`: the jar names a human check while the record names none yet (between G-D5's Safe batch and its read-back): not a mismatch,
+ *  and never ready, since the check the jar names was not checked against the record's badges. */
+export type DrawCheck = { live: boolean; ready: boolean; settingUp: boolean; rows: PartRRow[]; says: string };
 
 export function checkDraw(rec: DrawRecord, read: DrawRead | null): DrawCheck {
-  if (!rec.tipJar) return { live: false, ready: false, rows: [], says: "Not on Ethereum yet: the draw record names no tip jar." };
-  if (read === null) return { live: false, ready: false, rows: [], says: "The draw record names a tip jar; Ethereum was not read, so nothing is shown." };
+  if (!rec.tipJar) return { live: false, ready: false, settingUp: false, rows: [], says: "Not on Ethereum yet: the draw record names no tip jar." };
+  if (read === null) return { live: false, ready: false, settingUp: false, rows: [], says: "The draw record names a tip jar; Ethereum was not read, so nothing is shown." };
   const rows: PartRRow[] = [];
   const row = (name: string, ok: boolean, says: string) => rows.push({ name, ok, says });
   row("tipJar holds code", read.code, read.code ? "The jar has code at its address." : "The jar has NO code at its address.");
   const j = read.jar;
+  const settingUp = j !== null && !isZero(j.human) && rec.humanCheck === null;
   if (!j) row("tipJar answers", false, "The jar's views did not answer: it is not the contract the record says.");
   else {
     const hasCoordinator = !isZero(j.coordinator);
     row("tipJar.coordinator() matches draw", hasCoordinator === rec.tipJar.draw, `The record says ${rec.tipJar.draw ? "the daily draw runs" : "no draw"}; the jar's coordinator is ${j.coordinator}.`);
-    const ok = isZero(j.human) || same(j.human, rec.humanCheck);
-    row("tipJar.human() is none or the human check", ok, isZero(j.human) ? "The jar has no human check named yet." : `The jar asks ${j.human}; the record's human check is ${rec.humanCheck ?? "not named"}.`);
+    const ok = isZero(j.human) || settingUp || same(j.human, rec.humanCheck);
+    row(
+      "tipJar.human() is none or the human check",
+      ok,
+      isZero(j.human)
+        ? "The jar has no human check named yet."
+        : settingUp
+          ? `The jar names ${j.human}; the draw record names no human check yet: being set up.`
+          : `The jar asks ${j.human}; the record's human check is ${rec.humanCheck ?? "not named"}.`,
+    );
   }
   if (rec.humanCheck) {
     row("humanCheck holds code", read.checkCode === true, read.checkCode === true ? "The human check has code at its address." : "The human check has NO code at its address.");
@@ -169,11 +180,18 @@ export function checkDraw(rec: DrawRecord, read: DrawRead | null): DrawCheck {
   }
   const wrong = rows.filter((r) => !r.ok);
   const live = wrong.length === 0;
-  const ready = live && rec.tipJar.draw && j !== null && !isZero(j.human) && j.subId !== 0n;
+  const ready = live && !settingUp && rec.humanCheck !== null && rec.tipJar.draw && j !== null && !isZero(j.human) && j.subId !== 0n;
   return {
     live,
     ready,
+    settingUp: live && settingUp,
     rows,
-    says: !live ? `MISMATCH: ${wrong.map((r) => r.name).join("; ")}. Nothing of the draw is shown.` : ready ? "Checked: the jar agrees with the record, and its human check and VRF subscription are set." : "Checked: the jar agrees with the record; its human check or VRF subscription is not set yet.",
+    says: !live
+      ? `MISMATCH: ${wrong.map((r) => r.name).join("; ")}. Nothing of the draw is shown.`
+      : settingUp
+        ? "Checked: the jar names a human check the draw record does not name yet: being set up."
+        : ready
+          ? "Checked: the jar agrees with the record, and its human check and VRF subscription are set."
+          : "Checked: the jar agrees with the record; its human check or VRF subscription is not set yet.",
   };
 }

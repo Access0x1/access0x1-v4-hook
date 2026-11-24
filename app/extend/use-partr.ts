@@ -73,10 +73,11 @@ export async function runDrawCheck(rec: DrawRecord, block: () => Promise<bigint>
   }
 }
 
-export function useDrawCheck(rec: DrawRecord): DrawState {
-  const [state, setState] = useState<DrawState>(() => drawStartOf(rec));
+/** `given`: a check already made (the page's own `given`), used as it is and never read again. */
+export function useDrawCheck(rec: DrawRecord, given?: DrawState): DrawState {
+  const [state, setState] = useState<DrawState>(() => given ?? drawStartOf(rec));
   useEffect(() => {
-    if (!rec.tipJar) return;
+    if (given || !rec.tipJar) return;
     let gone = false;
     void runDrawCheck(rec, async () => (await head(drawClient())).value.number).then((s) => !gone && setState(s));
     return () => {

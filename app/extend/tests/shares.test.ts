@@ -56,7 +56,9 @@ describe("shares: the page equals a plain reimplementation of PoolMath", () => {
 
   it("units, exact both ways", () => {
     expect(formatUnitsExact(1_234_500n, 6)).toBe("1.2345");
-    expect(formatUnitsExact(10n ** 24n, 18)).toBe("1,000,000");
+    // the owner's rule: amounts are printed with no thousands separators (prices without commas)
+    expect(formatUnitsExact(10n ** 24n, 18)).toBe("1000000");
+    expect(formatUnitsExact(-(10n ** 21n) - 5n * 10n ** 17n, 18)).toBe("-1000.5");
     expect(parseUnitsExact("1.2345", 6)).toBe(1_234_500n);
     expect(parseUnitsExact("1.23456789", 6)).toBeNull();
     expect(parseUnitsExact("1e5", 6)).toBeNull();

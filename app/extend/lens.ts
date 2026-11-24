@@ -25,7 +25,7 @@ import {
 } from "viem";
 import { mainnet, robinhood, unichainSepolia } from "viem/chains";
 import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI } from "./calls";
-import { DRAW_NETWORK, NETWORK, PART_R, STOCK_NETWORK, type DrawRecord, type MandateRecord, type PartRName, type PoolKey, type StockRecord } from "./deployment";
+import { DRAW_NETWORK, NETWORK, PART_R, STOCK_NETWORK, type DrawRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
 import type { DrawRead, PartRRead, Permissions } from "./record";
 import { permitDomainSeparator, type PermitDomain } from "./sign";
 
@@ -183,12 +183,18 @@ export async function referencePrice(source: Address, key: PoolKey, block: bigin
   return at({ sqrtPriceX96, updatedAt }, "Q64.96 square-root price, unix seconds", "source.price(currency0,currency1)", block);
 }
 
-/** The chain's own coin is currency address(0) in v4: it has no contract, so its name is not read but fixed (NETWORK.nativeCurrency). */
+/** The chain's own coin is currency address(0) in v4: it has no contract, so its name is not read but fixed: the network's nativeCurrency,
+ *  NETWORK's unless the reader's network is given (the draw page gives DRAW_NETWORK's). */
 export const NATIVE: Address = "0x0000000000000000000000000000000000000000";
 export const isNative = (currency: Address): boolean => currency.toLowerCase() === NATIVE;
 
-export async function tokenOf(token: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<{ symbol: string; decimals: number }>> {
-  if (isNative(token)) return at({ symbol: NETWORK.nativeCurrency.symbol, decimals: NETWORK.nativeCurrency.decimals }, "symbol, decimals", "the network's own coin (no contract)", block);
+export async function tokenOf(
+  token: Address,
+  block: bigint,
+  c: Reader = lensClient(),
+  native: Network["nativeCurrency"] = NETWORK.nativeCurrency,
+): Promise<Reading<{ symbol: string; decimals: number }>> {
+  if (isNative(token)) return at({ symbol: native.symbol, decimals: native.decimals }, "symbol, decimals", "the network's own coin (no contract)", block);
   const [symbol, decimals] = await Promise.all([
     c.readContract({ address: token, abi: ERC20_ABI, functionName: "symbol", blockNumber: block }) as Promise<string>,
     c.readContract({ address: token, abi: ERC20_ABI, functionName: "decimals", blockNumber: block }) as Promise<number>,
@@ -557,6 +563,14 @@ export const HUMAN_VOUCHER_PATH = "/api/hook/human/voucher";
 export const humanRequest = (wallet: string, f: Fetcher = browserFetch, chainId?: number) => postSite(HUMAN_REQUEST_PATH, { wallet, ...(chainId === undefined ? {} : { chainId }) }, f);
 export const humanVoucher = (wallet: string, proof: unknown, f: Fetcher = browserFetch, chainId?: number) =>
   postSite(HUMAN_VOUCHER_PATH, { wallet, ...(proof === undefined ? {} : { proof }), ...(chainId === undefined ? {} : { chainId }) }, f);
+
+/** CredentialSbt.isNonceUsed(issuer, nonce) (Access0x1 src/CredentialSbt.sol): was this voucher number claimed once already? A used one can
+ *  only be refused (CredentialSbt__NonceUsed), so the Verify panel does not send it. */
+const NONCE_ABI = parseAbi(["function isNonceUsed(address issuer, uint256 nonce) view returns (bool)"]);
+export async function nonceUsedOf(badges: Address, issuer: Address, nonce: bigint, block: bigint, c: Reader = lensClient()): Promise<Reading<boolean>> {
+  const used = (await c.readContract({ address: badges, abi: NONCE_ABI, functionName: "isNonceUsed", args: [issuer, nonce], blockNumber: block })) as boolean;
+  return at(used, "yes or no", "CredentialSbt.isNonceUsed(issuer, nonce)", block);
+}
 
 /** The record's human check, asked directly: does it count this wallet as a verified human? */
 export async function checkHumanOf(check: Address, account: Address, block: bigint, c: Reader = lensClient()): Promise<Reading<boolean>> {
