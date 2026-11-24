@@ -32,6 +32,18 @@
       }
     ]
   },
+  "draw": {
+    "chainId": 1,
+    "chainName": "Ethereum",
+    "contracts": {
+      "tipJar": {
+        "address": "0xb2467E28CA57987Cc4d58FD46902661D98bb951d",
+        "draw": true
+      },
+      "badges": null,
+      "humanCheck": null
+    }
+  },
   "rules": [
     "Exit needs no price, no permission and no one else: exit(key, shares, min0, min1, to, deadline) always works for a holder.",
     "Join and steer refuse while the pool's price is further from Chainlink's than the pool allows; read before you send.",

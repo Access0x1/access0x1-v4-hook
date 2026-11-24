@@ -8,7 +8,8 @@
 Sources, and nothing else:
   .forge/out/<Name>.sol/<Name>.json   the ABIs forge compiled (run `forge build` first); every selector is checked against
                                       forge's own methodIdentifiers, so a wrong hash stops the script
-  app/deployment.json                 addresses, only once `deployed` is true (set after the chain read-back, never from broadcast/)
+  app/deployment.json                 addresses, only once `deployed` is true (set after the chain read-back, never from broadcast/);
+                                      its "draw" record (Ethereum's daily draw) as the export's "draw", exactly as recorded
   app/extend/calls.json               the writes the pages may build, with their words
 
 Why the libraries: Mandate's linked libraries revert with their own errors (BadBounds from Compass and Opening,
@@ -173,6 +174,23 @@ def record() -> dict:
     }
 
 
+def draw_record() -> "dict | None":
+    """Ethereum's daily draw (uhi11 from-scratch/08 R4): app/deployment.json "draw", in the shape access0x1.com's human route reads
+    (lib/hook-human.ts recordsOf: {chainId: 1, contracts: {badges, humanCheck}}). Every address is the record's own; none is added."""
+    d = json.loads((ROOT / "app" / "deployment.json").read_text()).get("draw")
+    if d is None:
+        return None
+    if d.get("chainId") != 1:
+        sys.exit("STOP: deployment.json draw is for Ethereum (chain 1) only")
+    if (d.get("badges") is None) != (d.get("humanCheck") is None):
+        sys.exit("STOP: deployment.json draw names badges and humanCheck together, or neither")
+    return {
+        "chainId": 1,
+        "chainName": d["chainName"],
+        "contracts": {"tipJar": d.get("tipJar"), "badges": d.get("badges"), "humanCheck": d.get("humanCheck")},
+    }
+
+
 def build() -> tuple[str, str, str, str]:
     abi = merged_abi()
     sel = checked_selectors(artifact("Mandate"), "Mandate")
@@ -199,6 +217,7 @@ def build() -> tuple[str, str, str, str]:
         ),
         "format": "mandate.agent/1",
         "deployment": record(),
+        "draw": draw_record(),
         "rules": [
             "Exit needs no price, no permission and no one else: exit(key, shares, min0, min1, to, deadline) always works for a holder.",
             "Join and steer refuse while the pool's price is further from Chainlink's than the pool allows; read before you send.",

@@ -64,9 +64,9 @@ const jarOrNull = (value: unknown): { address: Address; draw: boolean } | null =
   return { address, draw: j.draw };
 };
 
-const addressOrNull = (value: unknown, name: string): Address | null => {
+const addressOrNull = (value: unknown, name: string, record = "mandate"): Address | null => {
   if (value === null || value === undefined) return null;
-  if (typeof value !== "string" || !isAddress(value)) throw new Error(`deployment.json mandate.${name} is not an address`);
+  if (typeof value !== "string" || !isAddress(value)) throw new Error(`deployment.json ${record}.${name} is not an address`);
   return getAddress(value);
 };
 
@@ -246,3 +246,58 @@ export const stockKey = (rec: StockRecord, key: Omit<PoolKey, "hooks">): PoolKey
   if (!rec.hook) throw new Error("Mandate is not on Robinhood Chain yet: there is no pool key to use.");
   return { ...key, hooks: rec.hook };
 };
+
+// ---- Ethereum: the daily draw (plan 08 R4, gate G-D4) ----
+// Chainlink VRF v2.5 has no Unichain network, so the jar with the daily draw lives on Ethereum (chain 1), and the draw page and its human
+// step run there, against deployment.json's own "draw" record (beside "mandate", never inside it): the jar, and once G-D5's sends are read
+// back the badges and the human check. It never mixes with the Unichain Sepolia record: its reads use their own client (lens.ts drawClient),
+// its calls their own check (calls.ts assertDrawCall), and every send asks the wallet for Ethereum first. A fork build replaces the record
+// with MANDATE_DRAW (next.config.ts reads MANDATE_DRAW_FILE).
+
+/** Ethereum's public values: two public reads, no key; the wallet already knows Ethereum, so it is only ever asked to switch to it. */
+export const DRAW_NETWORK = {
+  chainId: 1,
+  chainName: "Ethereum",
+  rpcUrls: ["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com"],
+  explorer: "https://etherscan.io",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+} as const;
+
+export type DrawRecord = {
+  chainId: 1;
+  chainName: string;
+  /** `draw` is true only where the jar was deployed with a VRF coordinator. Null: no jar on Ethereum in this copy's record. */
+  tipJar: { address: Address; draw: boolean } | null;
+  /** CredentialSbt and HumanCheck on Ethereum, both or neither: null until the live sends of G-D5 are read back from the chain. */
+  badges: Address | null;
+  humanCheck: Address | null;
+};
+
+/** Reads and checks the draw record with the main record's own address rules. A wrong shape is an error; a missing record is "no jar". */
+export function parseDraw(value: unknown): DrawRecord {
+  const d = value as Record<string, unknown> | null | undefined;
+  if (!d) return { chainId: 1, chainName: DRAW_NETWORK.chainName, tipJar: null, badges: null, humanCheck: null };
+  if (d.chainId !== 1) throw new Error("the draw record is for Ethereum (chain 1) only");
+  const named = (v: unknown, name: string) => addressOrNull(v, name, "draw");
+  let tipJar: DrawRecord["tipJar"] = null;
+  if (d.tipJar !== null && d.tipJar !== undefined) {
+    const j = d.tipJar as { address?: unknown; draw?: unknown };
+    if (typeof j !== "object" || typeof j.draw !== "boolean") throw new Error("deployment.json draw.tipJar needs an address and draw true or false");
+    const address = named(j.address, "tipJar.address");
+    if (!address) throw new Error("deployment.json draw.tipJar needs an address and draw true or false");
+    tipJar = { address, draw: j.draw };
+  }
+  const rec: DrawRecord = { chainId: 1, chainName: String(d.chainName ?? DRAW_NETWORK.chainName), tipJar, badges: named(d.badges, "badges"), humanCheck: named(d.humanCheck, "humanCheck") };
+  // the check counts the badges: one without the other is half a deploy, not a record to draw from
+  if ((rec.badges === null) !== (rec.humanCheck === null)) throw new Error("deployment.json draw names badges and humanCheck together, or neither");
+  if (!rec.tipJar && rec.badges) throw new Error("deployment.json draw names a human check but no tip jar");
+  return rec;
+}
+
+/** The fork build's record (MANDATE_DRAW, a JSON string written at build time), else deployment.json's "draw". */
+const drawSource = (): unknown => {
+  const fork = process.env.MANDATE_DRAW;
+  if (fork && fork.trim()) return JSON.parse(fork);
+  return (raw as { draw?: unknown }).draw;
+};
+export const draw = parseDraw(drawSource());

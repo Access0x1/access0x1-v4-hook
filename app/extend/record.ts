@@ -3,7 +3,7 @@
 // the check, bit by bit: the address's bits, the permissions the hook declares, and the mask the design fixed (0x28C8).
 
 import type { Address } from "viem";
-import { PART_R, type MandateRecord, type PartRName } from "./deployment";
+import { PART_R, type DrawRecord, type MandateRecord, type PartRName } from "./deployment";
 
 export const HOOK_MASK = 0x28c8;
 export const ALL_HOOK_BITS = 0x3fff;
@@ -132,5 +132,66 @@ export function checkPartR(rec: MandateRecord, read: PartRRead | null): PartRChe
     named,
     rows,
     says: live ? `Checked: ${named.join(", ")} agree with the record and with the chain.` : `MISMATCH: ${wrong.map((r) => r.name).join("; ")}. No part R line is shown.`,
+  };
+}
+
+// OUR CHECK OF THE DAILY DRAW ON ETHEREUM (plan 08 R4, gate G-D4): the jar of deployment.json's "draw" record, read on Ethereum at one block.
+// The record names no hook there, so the check is the jar's own: it holds code, it has a VRF coordinator exactly where the record says
+// `draw`, it asks no human check yet or the record's, and the record's check counts the record's badges. READY is more: the check passed AND
+// the jar's human() and subId() are both set (the Safe's setHuman and setSubscription), read from the jar itself, never from the record.
+
+/** What one read of Ethereum found: the jar's code, its views (null when they did not answer), and the record's check (null when unnamed). */
+export type DrawRead = {
+  code: boolean;
+  jar: { coordinator: Address; human: Address; subId: bigint; safe: Address } | null;
+  checkCode: boolean | null;
+  badges: Address | null;
+};
+/** `settingUp`: the jar names a human check while the record names none yet (between G-D5's Safe batch and its read-back): not a mismatch,
+ *  and never ready, since the check the jar names was not checked against the record's badges. */
+export type DrawCheck = { live: boolean; ready: boolean; settingUp: boolean; rows: PartRRow[]; says: string };
+
+export function checkDraw(rec: DrawRecord, read: DrawRead | null): DrawCheck {
+  if (!rec.tipJar) return { live: false, ready: false, settingUp: false, rows: [], says: "Not on Ethereum yet: the draw record names no tip jar." };
+  if (read === null) return { live: false, ready: false, settingUp: false, rows: [], says: "The draw record names a tip jar; Ethereum was not read, so nothing is shown." };
+  const rows: PartRRow[] = [];
+  const row = (name: string, ok: boolean, says: string) => rows.push({ name, ok, says });
+  row("tipJar holds code", read.code, read.code ? "The jar has code at its address." : "The jar has NO code at its address.");
+  const j = read.jar;
+  const settingUp = j !== null && !isZero(j.human) && rec.humanCheck === null;
+  if (!j) row("tipJar answers", false, "The jar's views did not answer: it is not the contract the record says.");
+  else {
+    const hasCoordinator = !isZero(j.coordinator);
+    row("tipJar.coordinator() matches draw", hasCoordinator === rec.tipJar.draw, `The record says ${rec.tipJar.draw ? "the daily draw runs" : "no draw"}; the jar's coordinator is ${j.coordinator}.`);
+    const ok = isZero(j.human) || settingUp || same(j.human, rec.humanCheck);
+    row(
+      "tipJar.human() is none or the human check",
+      ok,
+      isZero(j.human)
+        ? "The jar has no human check named yet."
+        : settingUp
+          ? `The jar names ${j.human}; the draw record names no human check yet: being set up.`
+          : `The jar asks ${j.human}; the record's human check is ${rec.humanCheck ?? "not named"}.`,
+    );
+  }
+  if (rec.humanCheck) {
+    row("humanCheck holds code", read.checkCode === true, read.checkCode === true ? "The human check has code at its address." : "The human check has NO code at its address.");
+    row("humanCheck.badges() is the badges", same(read.badges, rec.badges), `The human check counts ${read.badges ?? "nothing it answered"}; the record's badges are ${rec.badges}.`);
+  }
+  const wrong = rows.filter((r) => !r.ok);
+  const live = wrong.length === 0;
+  const ready = live && !settingUp && rec.humanCheck !== null && rec.tipJar.draw && j !== null && !isZero(j.human) && j.subId !== 0n;
+  return {
+    live,
+    ready,
+    settingUp: live && settingUp,
+    rows,
+    says: !live
+      ? `MISMATCH: ${wrong.map((r) => r.name).join("; ")}. Nothing of the draw is shown.`
+      : settingUp
+        ? "Checked: the jar names a human check the draw record does not name yet: being set up."
+        : ready
+          ? "Checked: the jar agrees with the record, and its human check and VRF subscription are set."
+          : "Checked: the jar agrees with the record; its human check or VRF subscription is not set yet.",
   };
 }

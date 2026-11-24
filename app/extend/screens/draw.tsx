@@ -1,30 +1,46 @@
 "use client";
 
-// THE DAILY DRAW PAGE (plan 13 part M3b): the tip jar's daily draw. A verified human enters once a UTC day, free; anyone tips a prize
-// coin into the next prize; when a day is over anyone closes it (every tip not yet won becomes its prize and Chainlink VRF is asked for
-// one word, which picks the winner among that day's entrants); a day whose answer has not come within three days anyone may expire, and
-// its prize goes back to the next draw; the winner claims each prize coin to their own wallet. Nothing of the jar is shown or pressable
-// until every contract the record names was checked on the chain at one block (use-partr.ts), and extend/calls.ts refuses the jar's
-// calls without that check. Every number here is read at one block (lens.drawOf).
+// THE DAILY DRAW PAGE, ON ETHEREUM (plan 13 part M3b; plan 08 R4 gate G-D4): the tip jar's daily draw. Chainlink VRF v2.5 has no Unichain
+// network, so the jar lives on Ethereum (chain 1) and this page reads deployment.json's "draw" record, never the Unichain Sepolia record. A
+// verified human enters once a UTC day, free of any coin; anyone tips a prize coin into the next prize; when a day is over anyone closes it
+// (every tip not yet won becomes its prize and Chainlink VRF is asked for one word, which picks the winner among that day's entrants); a day
+// whose answer has not come within three days anyone may expire, and its prize goes back to the next draw; the winner claims each prize
+// coin to their own wallet. Nothing of the jar is shown or pressable until the jar was checked on Ethereum at one block (use-partr.ts
+// useDrawCheck) AND its human check and VRF subscription are both set, read from the jar itself (human(), subId()); until then the page
+// names what is left, each with its address. Every read goes through Ethereum's own client (lens.drawClient), every call through
+// extend/calls.ts assertDrawCall, and every send asks the wallet to switch to Ethereum first, then reads human() and subId() again through
+// the wallet's own network (wallet.ts). A wallet the jar does not count as human sees the human step for Ethereum (components/world-verify.tsx,
+// given the draw record).
 
 import { useEffect, useState } from "react";
 import { type Address, type Hex } from "viem";
 import { Banner } from "../../components/kit/banner";
-import { buildApprove, buildClaimPrize, buildClose, buildEnter, buildExpire, buildTip, builderCode, type Built, type Context } from "../calls";
-import { NETWORK, mandate, readable, type MandateRecord } from "../deployment";
-import { allowanceOf, balanceOf, drawOf, head, isNative, receiptOf, tokenOf, type DrawDay, type DrawPrize, type DrawView, type Reading } from "../lens";
+import { buildApprove, buildClaimPrize, buildClose, buildDrawApprove, buildEnter, buildExpire, buildTip, builderCode, drawNotOpen, type Built, type DrawContext } from "../calls";
+import { DRAW_NETWORK, draw, type DrawRecord, type MandateRecord } from "../deployment";
+import { allowanceOf, balanceOf, drawClient, drawOf, head, isNative, receiptOf, tokenOf, type DrawDay, type DrawPrize, type DrawView, type Reader, type Reading } from "../lens";
 import { formatUnitsExact, parseUnitsExact } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
-import { partRSentence, usePartR, type PartRState } from "../use-partr";
-import { sendOurCall, walletOrError } from "../wallet";
-import { NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
+import { partRSentence, useDrawCheck, type DrawState, type PartRState } from "../use-partr";
+import { sendDrawCall, walletOrError } from "../wallet";
+import { WorldVerify } from "../components/world-verify";
+import { PageFrame, Source, WalletLine } from "../components/frame";
+
+/** What a person pays on Ethereum, said once, before the open page's first button. The figures were measured on the Ethereum fork on
+ *  2026-11-24 by `bash script/mainnet.sh ethereum check draw`: CredentialSbt.claim used 211690 gas, and the day's first TipJar.enter 178544
+ *  (the first entrant writes the day's new storage; a later entrant writes less, so pays less). */
+export const DRAW_GAS_WORDS =
+  "On Ethereum every step is paid in real ETH, as gas at the price of the moment: claiming the badge takes about 212000 gas, and entering the draw up to about 179000 gas, less after the day's first entrant.";
+
+/** The draw's randomness, in words: a subscription NAMED on the jar (subId), which is not a claim that it holds enough to pay. */
+export const randomnessWords = (subId: bigint): string =>
+  subId !== 0n ? `a subscription is named: Chainlink VRF subscription ${subId.toString()}` : "no subscription is named yet: no day can close until the Safe names the Chainlink VRF subscription";
 
 /** TipJar.ANSWER_WAIT: three days, in seconds. */
 export const ANSWER_WAIT_SECONDS = 259_200n;
 const DAY_MS = 86_400_000;
 
 type Coin = { symbol: string; decimals: number };
-type Reads = {
+export type Reads = {
   draw: Reading<DrawView>;
   /** the head block's time, for whether an asked day may be expired */
   now: bigint;
@@ -35,21 +51,43 @@ type Reads = {
 };
 
 const same = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+const ZERO = "0x0000000000000000000000000000000000000000";
 
-/** The page's own sentence about the jar: the record check's, or that this network names no jar, or that its jar runs no draw. */
-export function jarSentence(s: PartRState, rec: MandateRecord): { live: boolean; tone: "info" | "warn"; words: string } {
-  // nothing of its own is named here: said at once, with nothing to wait for (the record check reads only what is named)
-  if (rec.tipJar === null) return { live: false, tone: "info", words: `Not on ${rec.chainName} yet: this network's record names no tip jar, so there is nothing to press here.` };
-  const c = partRSentence(s, rec.chainName);
-  if (!c.live) return c;
-  if (!rec.tipJar.draw) {
+/** The page's own sentence: no jar, no draw, not read, checking, a mismatch, being set up (the jar names a check the record does not name
+ *  yet, between G-D5's Safe batch and its read-back), what is left (every step, each with the addresses there are), or open. */
+export function drawSentence(s: DrawState, rec: DrawRecord): { live: boolean; tone: "info" | "warn"; words: string } {
+  const where = rec.chainName;
+  if (!rec.tipJar) return { live: false, tone: "info", words: `Not on ${where} yet: the draw record names no tip jar, so there is nothing to press here.` };
+  if (!rec.tipJar.draw) return { live: false, tone: "info", words: `The daily draw does not run on ${where}: the record's jar has no draw.` };
+  if (s.problem) return { live: false, tone: "warn", words: `${where} was not read (${s.problem}), so none of this is shown. Load the page again.` };
+  if (s.checking || !s.read) return { live: false, tone: "info", words: `Checking the jar on ${where} before anything is shown…` };
+  if (!s.check.live || !s.read.jar) return { live: false, tone: "warn", words: `The jar on ${where} does not match the draw record, so nothing of it is shown and nothing can be sent to it.` };
+  const j = s.read.jar;
+  if (s.check.settingUp) {
     return {
       live: false,
       tone: "info",
-      words: `The daily draw does not run on ${rec.chainName}: the record's jar has no draw. A donation to a pool's providers still goes through the pool page.`,
+      words: `The daily draw on ${where} is being set up. Read at block ${s.block?.toString()}: the jar ${rec.tipJar.address} now names the human check ${j.human}, and the draw record will name it once the owner's send is read back. Nothing of the draw is shown or sent until then.`,
     };
   }
-  return c;
+  const humanLeft = same(j.human, ZERO);
+  const subLeft = j.subId === 0n;
+  if (humanLeft || subLeft) {
+    const batch = [
+      ...(humanLeft ? [`grant the issuer its role on the badges ${rec.badges}`, `name the check ${rec.humanCheck} on the jar and the pot (setHuman)`] : []),
+      ...(subLeft ? [`name the subscription of Chainlink VRF's coordinator ${j.coordinator} (setSubscription)`] : []),
+    ];
+    const what =
+      rec.humanCheck === null
+        ? `first the owner's live send deploys the badges and the human check, and creates and funds the VRF subscription of Chainlink VRF's coordinator ${j.coordinator}; then the Safe ${j.safe} signs one batch: grant the issuer its role, name the check on the jar and the pot, name the subscription`
+        : `the Safe ${j.safe} signs one batch: ${batch.join(", ")}`;
+    return {
+      live: false,
+      tone: "info",
+      words: `${drawNotOpen(where)} Read at block ${s.block?.toString()} from the jar ${rec.tipJar.address}, what is left: ${what}. Nothing can be entered, tipped, closed or claimed until the jar's human check and subscription are both set.`,
+    };
+  }
+  return { live: true, tone: "info", words: `Checked on ${where} at block ${s.block?.toString()}: the jar is the one the record names, and its human check and its VRF subscription are set.` };
 }
 
 /** A day number (UTC days since 1970) as its date. */
@@ -83,22 +121,101 @@ export function enterBlocker(s: { busy: boolean; account: string | null; human: 
   if (s.busy) return null;
   if (!s.account) return "Connect your wallet first (step 2).";
   if (s.human === null || s.entered === null) return "Reading your wallet…";
-  if (!s.human) return "Only a verified human can enter. Verification opens when this network's badge issuer is live (the Verified humans page).";
+  if (!s.human) return "Only a verified human can enter: verify with World ID just above, once, with this wallet.";
   if (s.entered) return "You are in today's draw. You can enter again tomorrow (a new UTC day).";
   return null;
 }
 
-/** The approval a tip in a token needs, and the tip it is checked against: exactly the amount the tip takes, to the jar. */
+/** The approval a tip in a token needs, and the tip it is checked against: exactly the amount the tip takes, to the draw record's jar. */
+export function drawTipApproval(rec: DrawRecord, coin: Address, amount: bigint, code: string | null): { call: Built; forCall: Built } {
+  return { call: buildDrawApprove(rec, coin, amount, code), forCall: buildTip(rec, { coin, amount }, code) };
+}
+
+/** The draw, the prize coins' names and, with a wallet, what it holds of each and has approved to the jar, at one block of Ethereum (never
+ *  older than `atLeast`), all through the one reader given. */
+export async function readDraw(jar: Address, who: Address | null, atLeast: bigint, c: Reader = drawClient()): Promise<Reads> {
+  const h = (await head(c)).value;
+  const block = h.number > atLeast ? h.number : atLeast;
+  const d = await drawOf(jar, who, block, 7, c);
+  const list = d.value.coins;
+  const [coins, balances, allowances] = await Promise.all([
+    Promise.all(list.map(async (x) => (await tokenOf(x, block, c, DRAW_NETWORK.nativeCurrency)).value)),
+    Promise.all(list.map(async (x) => (who ? (await balanceOf(x, who, block, c)).value : null))),
+    Promise.all(list.map(async (x) => (who && !isNative(x) ? (await allowanceOf(x, who, jar, block, c)).value : null))),
+  ]);
+  return { draw: d, now: h.timestamp, coins, balances, allowances };
+}
+
+// The Unichain-Sepolia-shaped record's jar sentence and tip approval. No page uses them since the draw moved to Ethereum: the kit's fork test
+// (tests/partr.fork.test.ts M4b) still holds a Mandate record's jar to them, until the fork check of this page on Ethereum takes its place.
+export function jarSentence(s: PartRState, rec: MandateRecord): { live: boolean; tone: "info" | "warn"; words: string } {
+  if (rec.tipJar === null) return { live: false, tone: "info", words: `Not on ${rec.chainName} yet: this network's record names no tip jar, so there is nothing to press here.` };
+  const c = partRSentence(s, rec.chainName);
+  if (!c.live) return c;
+  if (!rec.tipJar.draw) return { live: false, tone: "info", words: `The daily draw does not run on ${rec.chainName}: the record's jar has no draw. A donation to a pool's providers still goes through the pool page.` };
+  return c;
+}
 export function tipApproval(rec: MandateRecord, coin: Address, amount: bigint, code: string | null): { call: Built; forCall: Built } {
   return { call: buildApprove(rec, coin, amount, code, "tipJar"), forCall: buildTip(rec, { coin, amount }, code) };
 }
 
-export function DrawPage({ rec = mandate }: { rec?: MandateRecord }) {
-  const deployed = readable(rec);
-  const pr = usePartR(rec);
-  const sentence = jarSentence(pr, rec);
-  const on = deployed && sentence.live && rec.tipJar !== null && rec.tipJar.draw;
+/** Step 2: who may enter. While the jar does not count the wallet, World's Verify (in its panel) is the one primary action and Enter is
+ *  not; once it counts, Enter is. */
+export function EnterPanel({
+  rec,
+  on,
+  account,
+  connect,
+  v,
+  busy,
+  phase,
+  enter,
+  onDone,
+}: {
+  rec: DrawRecord;
+  on: boolean;
+  account: string | null;
+  connect: () => void;
+  v: Pick<DrawView, "human" | "entered"> | null;
+  busy: boolean;
+  phase: Phase;
+  enter: () => void;
+  onDone: () => void;
+}) {
+  const blocker = enterBlocker({ busy, account, human: v?.human ?? null, entered: v?.entered ?? null });
+  const canEnter = on && !!v && blocker === null && !busy;
+  // the human step: a wallet the jar does not count as human, read live from the jar
+  const needsHuman = on && !!account && v !== null && v.human === false;
+  return (
+    <div className="panel stack">
+      <h2>2. Enter today</h2>
+      <WalletLine account={account} chainName={rec.chainName} live={on} connect={connect} />
+      {v && v.human !== null && (
+        <dl className="facts">
+          <dt>Verified human, by the jar&apos;s check</dt>
+          <dd>{v.human ? "yes" : "not yet"}</dd>
+          <dt>In today&apos;s draw</dt>
+          <dd>{v.entered ? "yes" : "not yet"}</dd>
+        </dl>
+      )}
+      {needsHuman && <WorldVerify rec={rec} account={account} connect={connect} onDone={onDone} />}
+      {/* the one primary action is Verify while the wallet is not counted, Enter once it is */}
+      <button type="button" data-primary={needsHuman ? undefined : "true"} onClick={enter} disabled={!canEnter} aria-busy={busy}>
+        {busyLabel(phase) ?? "Enter today's draw"}
+      </button>
+      {blocker && <p className="hint">{blocker}</p>}
+    </div>
+  );
+}
+
+/** `given`: a check already made (a test, or a snapshot of a fork); without it the page checks the jar on Ethereum itself. */
+export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: DrawState }) {
+  const dc = useDrawCheck(rec, given);
+  const sentence = drawSentence(dc, rec);
+  // open only with the jar checked on Ethereum AND its human check and VRF subscription both set (read from the jar, not the record)
+  const on = sentence.live && dc.check.ready && rec.tipJar !== null && rec.tipJar.draw;
   const jar = rec.tipJar?.address as Address;
+  const eth = drawClient();
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, busy, run } = useRunner();
   const [phase, setPhase] = useState<Phase>(null);
@@ -108,22 +225,8 @@ export function DrawPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [sent, setSent] = useState<{ hash: Hex; call: Built; result: "waiting" | "success" | "reverted" | "unknown"; block?: bigint } | null>(null);
   const code = builderCode();
 
-  /** The draw, the prize coins' names and, with a wallet, what it holds of each and has approved to the jar, at one block (never older
-   *  than `atLeast`). */
-  const readAll = async (atLeast = 0n) => {
-    const h = (await head()).value;
-    const block = h.number > atLeast ? h.number : atLeast;
-    const who = account as Address | null;
-    const draw = await drawOf(jar, who, block);
-    const list = draw.value.coins;
-    const [coins, balances, allowances] = await Promise.all([
-      Promise.all(list.map(async (x) => (await tokenOf(x, block)).value)),
-      Promise.all(list.map(async (x) => (who ? (await balanceOf(x, who, block)).value : null))),
-      Promise.all(list.map(async (x) => (who && !isNative(x) ? (await allowanceOf(x, who, jar, block)).value : null))),
-    ]);
-    setReads({ draw, now: h.timestamp, coins, balances, allowances });
-  };
-  const readDraw = run(async () => {
+  const readAll = async (atLeast = 0n) => setReads(await readDraw(jar, account as Address | null, atLeast, eth));
+  const refresh = run(async () => {
     setPhase("reading");
     try {
       await readAll();
@@ -134,8 +237,8 @@ export function DrawPage({ rec = mandate }: { rec?: MandateRecord }) {
 
   // Read once the check passed, and again when the wallet changes.
   useEffect(() => {
-    if (on) readDraw();
-    // Only these start a read: `readDraw` is a new function every render, and the runner starts nothing while one is open.
+    if (on) refresh();
+    // Only these start a read: `refresh` is a new function every render, and the runner starts nothing while one is open.
   }, [on, account]);
 
   const follow = async (hash: Hex, call: Built) => {
@@ -143,7 +246,7 @@ export function DrawPage({ rec = mandate }: { rec?: MandateRecord }) {
     setSent({ hash, call, result: "waiting" });
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 2000));
-      const r = await receiptOf(hash);
+      const r = await receiptOf(hash, eth);
       if (r) {
         setSent({ hash, call, result: r.status, block: r.block });
         await readAll(r.block);
@@ -153,11 +256,11 @@ export function DrawPage({ rec = mandate }: { rec?: MandateRecord }) {
     setSent({ hash, call, result: "unknown" });
   };
 
-  const send = async (call: Built, ctx: Context) => {
+  const send = async (call: Built, ctx: DrawContext) => {
     if (!account) throw new Error("Connect your wallet first.");
     setPhase("wallet");
     try {
-      await follow(await sendOurCall(walletOrError(), rec, account as Address, call, ctx), call);
+      await follow(await sendDrawCall(walletOrError(), rec, account as Address, call, ctx), call);
     } finally {
       setPhase(null);
     }
@@ -175,25 +278,24 @@ export function DrawPage({ rec = mandate }: { rec?: MandateRecord }) {
   const tipValid = typed !== null && typed > 0n && balance !== null && typed <= balance;
   const amountOf = (value: bigint, at: number) => (reads?.coins[at] ? `${formatUnitsExact(value, reads.coins[at]!.decimals)} ${reads.coins[at]!.symbol}` : value.toString());
   const coinIndex = (coin: Address) => (v ? v.coins.findIndex((c) => same(c, coin)) : -1);
-  const blocker = enterBlocker({ busy, account, human: v?.human ?? null, entered: v?.entered ?? null });
-  const canEnter = on && !!v && blocker === null && !busy;
 
-  const enter = run(async () => send(buildEnter(rec, code), { partR: pr.check }));
+  const ctx: DrawContext = { draw: dc.check };
+  const enter = run(async () => send(buildEnter(rec, code), ctx));
   const approveTip = run(async () => {
     if (!coinAddress || typed === null || typed === 0n) throw new Error("Choose a coin and type an amount first.");
-    const { call, forCall } = tipApproval(rec, coinAddress, typed, code);
-    await send(call, { partR: pr.check, spender: "tipJar", forCall });
+    const { call, forCall } = drawTipApproval(rec, coinAddress, typed, code);
+    await send(call, { ...ctx, forCall });
   });
   const tip = run(async () => {
     if (!coinAddress || !tipValid || tipNeedsApproval || typed === null) throw new Error("Type an amount you hold, and approve it to the jar first if it is a token.");
-    await send(buildTip(rec, { coin: coinAddress, amount: typed }, code), { partR: pr.check });
+    await send(buildTip(rec, { coin: coinAddress, amount: typed }, code), ctx);
   });
-  const close = run(async () => send(buildClose(rec, code), { partR: pr.check }));
-  const expire = (day: bigint) => run(async () => send(buildExpire(rec, day, code), { partR: pr.check }))();
+  const close = run(async () => send(buildClose(rec, code), ctx));
+  const expire = (day: bigint) => run(async () => send(buildExpire(rec, day, code), ctx))();
   const claim = (day: bigint, coin: Address) =>
     run(async () => {
       if (!account) throw new Error("Connect your wallet first.");
-      await send(buildClaimPrize(rec, { day, coin, to: account as Address }, code), { partR: pr.check });
+      await send(buildClaimPrize(rec, { day, coin, to: account as Address }, code), ctx);
     })();
 
   const callWords: Partial<Record<Built["name"], string>> = { approve: "Approval", tip: "Tip", enter: "Entry", close: "Close", expire: "Expire", claimPrize: "Claim" };
@@ -201,10 +303,10 @@ export function DrawPage({ rec = mandate }: { rec?: MandateRecord }) {
   return (
     <PageFrame
       title="Daily draw"
-      lead="A verified human enters once a day, free. Tips make the prize. When a day is over anyone may close it, Chainlink VRF picks one of that day's entrants, and the winner takes the prize to their own wallet."
+      lead="On Ethereum: a verified human enters once a day, with no coin to put in. Tips make the prize. When a day is over anyone may close it, Chainlink VRF picks one of that day's entrants, and the winner takes the prize to their own wallet."
     >
       <Banner tone={sentence.tone}>{sentence.words}</Banner>
-      {!deployed && <NotDeployed chainName={rec.chainName} />}
+      {on && <p className="hint">{DRAW_GAS_WORDS}</p>}
 
       {on && reads && v && (
         <div className="panel stack">
@@ -217,34 +319,17 @@ export function DrawPage({ rec = mandate }: { rec?: MandateRecord }) {
             <dt>The prize so far</dt>
             <dd className="num">{v.coins.length === 0 ? "no prize coin is set yet" : v.coins.map((_, i) => amountOf(v.open[i] ?? 0n, i)).join(", ")}</dd>
             <dt>The draw&apos;s randomness</dt>
-            <dd>{v.subId !== 0n ? "paid for: the Chainlink VRF subscription is set" : "not set up yet: no day can close until the Safe sets the Chainlink VRF subscription"}</dd>
+            <dd>{randomnessWords(v.subId)}</dd>
           </dl>
           <Source r={reads.draw} />
           <p className="muted">
-            Entering moves no coin and costs only the network fee. A day with entries closes once it is over; if Chainlink VRF has not answered within three days of
+            Entering moves no coin; it costs only the network fee, in ETH. A day with entries closes once it is over; if Chainlink VRF has not answered within three days of
             being asked, anyone may expire that day and its prize goes back to the next draw.
           </p>
         </div>
       )}
 
-      {on && (
-        <div className="panel stack">
-          <h2>2. Enter today</h2>
-          <WalletLine account={account} chainName={rec.chainName} live={on} connect={connect} />
-          {v && v.human !== null && (
-            <dl className="facts">
-              <dt>Verified human, by the jar&apos;s check</dt>
-              <dd>{v.human ? "yes" : "not yet"}</dd>
-              <dt>In today&apos;s draw</dt>
-              <dd>{v.entered ? "yes" : "not yet"}</dd>
-            </dl>
-          )}
-          <button type="button" data-primary="true" onClick={enter} disabled={!canEnter} aria-busy={busy}>
-            {busyLabel(phase) ?? "Enter today's draw"}
-          </button>
-          {blocker && <p className="hint">{blocker}</p>}
-        </div>
-      )}
+      {on && <EnterPanel rec={rec} on={on} account={account} connect={connect} v={v} busy={busy} phase={phase} enter={enter} onDone={() => void readAll().catch(() => undefined)} />}
 
       {on && reads && v && v.coins.length > 0 && coinIn && (
         <div className="panel stack">
@@ -340,8 +425,8 @@ export function DrawPage({ rec = mandate }: { rec?: MandateRecord }) {
               {sent.result === "success" && `done in block ${sent.block?.toString()}.`}
               {sent.result === "reverted" && `refused by the chain in block ${sent.block?.toString()}: nothing moved except the network fee.`}
               {sent.result === "unknown" && "not seen yet after two minutes: check it in your wallet before sending again."}{" "}
-              <a href={`${NETWORK.explorer}/tx/${sent.hash}`} target="_blank" rel="noreferrer">
-                Open it on the explorer
+              <a href={`${DRAW_NETWORK.explorer}/tx/${sent.hash}`} target="_blank" rel="noreferrer">
+                Open it on Etherscan
               </a>
               .
             </p>

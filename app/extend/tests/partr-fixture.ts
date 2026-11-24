@@ -3,8 +3,8 @@
 
 import { getAddress, type Address } from "viem";
 import { expect } from "vitest";
-import { parseRecord, type MandateRecord } from "../deployment";
-import { checkPartR, ZERO_ADDRESS, type PartRCheck, type PartRRead } from "../record";
+import { parseDraw, parseRecord, type DrawRecord, type MandateRecord } from "../deployment";
+import { checkDraw, checkPartR, ZERO_ADDRESS, type DrawCheck, type DrawRead, type PartRCheck, type PartRRead } from "../record";
 import { MADE_UP_HOOK } from "./helpers";
 
 export const a = (n: number): Address => getAddress("0x" + n.toString(16).padStart(40, "0"));
@@ -55,5 +55,26 @@ export const goodRead = (rec: MandateRecord): PartRRead => ({
 export const liveFor = (rec: MandateRecord): PartRCheck => {
   const c = checkPartR(rec, goodRead(rec));
   expect(c.live, c.says).toBe(true);
+  return c;
+};
+
+// ---- the daily draw on Ethereum (plan 08 R4 G-D4): its own record, deployment.json "draw", and its own check ----
+
+/** A made-up Ethereum draw record: the jar with its draw, the badges and the check, with `extra` laid over it. */
+export const drawRecord = (extra: Record<string, unknown> = {}): DrawRecord =>
+  parseDraw({ chainId: 1, chainName: "Ethereum", tipJar: { address: JAR, draw: true }, badges: BADGES, humanCheck: HUMAN, ...extra });
+
+/** What Ethereum answers for that record once the Safe set both: the jar's code, coordinator, check, subscription and Safe; the check's badges. */
+export const goodDrawRead = (rec: DrawRecord, jar: Partial<NonNullable<DrawRead["jar"]>> = {}): DrawRead => ({
+  code: true,
+  jar: { coordinator: rec.tipJar?.draw ? VRF : ZERO_ADDRESS, human: rec.humanCheck ?? ZERO_ADDRESS, subId: 42n, safe: SAFE, ...jar },
+  checkCode: rec.humanCheck ? true : null,
+  badges: rec.humanCheck ? rec.badges : null,
+});
+
+/** The draw check on that chain, both set: the only way a draw call is let through. */
+export const readyFor = (rec: DrawRecord): DrawCheck => {
+  const c = checkDraw(rec, goodDrawRead(rec));
+  expect(c.ready, c.says).toBe(true);
   return c;
 };

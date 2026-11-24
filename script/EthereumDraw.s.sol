@@ -6,7 +6,28 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IVRFCoordinatorV2Plus} from "@chainlink/contracts/src/v0.8/vrf/interfaces/IVRFCoordinatorV2Plus.sol";
 import {TipJar} from "../src/helpers/TipJar.sol";
 import {HumanCheck} from "../src/helpers/HumanCheck.sol";
+import {HumanRebate} from "../src/helpers/HumanRebate.sol";
 import {IHuman} from "../src/interfaces/IHuman.sol";
+
+/// The VRF v2.5 coordinator's public getters the floor reads (lib/chainlink-evm/contracts/src/v0.8/vrf/SubscriptionAPI.sol `Config
+/// public s_config`, VRFCoordinatorV2_5.sol `mapping(bytes32 => ProvingKey) public s_provingKeys`), in their declared order.
+interface IDrawCoordinatorConfig {
+    function s_config()
+        external
+        view
+        returns (
+            uint16 minimumRequestConfirmations,
+            uint32 maxGasLimit,
+            bool reentrancyLock,
+            uint32 stalenessSeconds,
+            uint32 gasAfterPaymentCalculation,
+            uint32 fulfillmentFlatFeeNativePPM,
+            uint32 fulfillmentFlatFeeLinkDiscountPPM,
+            uint8 nativePremiumPercentage,
+            uint8 linkPremiumPercentage
+        );
+    function s_provingKeys(bytes32 keyHash) external view returns (bool exists, uint64 maxGas);
+}
 
 /// The Access0x1 badge (src/CredentialSbt.sol in the Access0x1 repository) as far as this stage calls it. Its code is NOT copied here:
 /// the wrapper passes the creation code that repository builds (CRED_CODE), so there is one source of the badge.
@@ -41,8 +62,10 @@ interface IDrawBadges {
 ///                         receipt of newSubscription (its SubscriptionCreated log): the coordinator derives it from the previous
 ///                         block's hash, so the id a script simulates is not the id the chain gives once the send is mined.
 ///   subscription()        newSubscription and fundSubscription in one run: ON A FORK ONLY (one simulated block, one id).
-///   safeBatch()           sends nothing: prints the Safe's three calls (grant ISSUER_ROLE to the issuer, setHuman, setSubscription)
-///                         as CALL <n> <to> <value> <data>, the bytes script/mainnet.sh turns into the Transaction Builder's file.
+///   safeBatch()           sends nothing: prints the Safe's calls (grant ISSUER_ROLE to the issuer, the jar's setHuman, the jar's
+///                         setSubscription, and the pot's setHuman when POT names a live pot: 4 calls on Ethereum) as
+///                         CALLS <n> and CALL <i> <to> <value> <data>, the bytes script/mainnet.sh turns into the Transaction Builder's file.
+///   fundFloorOnChain()    sends nothing: the least FUND_WEI may be, from the coordinator's own config and the jar's lane (FLOOR_WEI).
 ///   rehearseDraw()        ON A FORK ONLY, simulated (time moves): all of the above, the Safe's batch impersonated, then one whole day.
 /// Run only through script/mainnet.sh (ethereum check draw, live draw, safe draw). Nothing in this file holds a key that signs on chain.
 contract EthereumDraw is Script {
@@ -61,17 +84,64 @@ contract EthereumDraw is Script {
     }
 
     /// @notice The Safe's batch, in this order: the issuer may sign vouchers, the jar names the check, the jar names the subscription
-    ///         (paid in ETH: the owner holds ETH, not LINK).
-    function safeCalls(address badges, address issuer, address tipJar, address check, uint256 subId)
+    ///         (paid in ETH: the owner holds ETH, not LINK), and, when the pot is live on the chain (pot != 0), the pot names the
+    ///         same check (plan 08 G-D1: "and on the pot, if the pot is live there"). pot == address(0): no pot, three calls.
+    function safeCalls(address badges, address issuer, address tipJar, address check, uint256 subId, address pot)
         public
         pure
-        returns (Call[3] memory c)
+        returns (Call[] memory c)
     {
         require(badges != address(0) && issuer != address(0) && tipJar != address(0) && check != address(0), "a zero address");
         require(subId != 0, "no subscription");
+        require(pot != tipJar, "the pot is the tip jar");
+        c = new Call[](pot == address(0) ? 3 : 4);
         c[0] = Call(badges, 0, abi.encodeCall(IDrawBadges.grantRole, (ISSUER_ROLE, issuer)));
         c[1] = Call(tipJar, 0, abi.encodeCall(TipJar.setHuman, (IHuman(check))));
         c[2] = Call(tipJar, 0, abi.encodeCall(TipJar.setSubscription, (subId, true)));
+        if (pot != address(0)) c[3] = Call(pot, 0, abi.encodeCall(HumanRebate.setHuman, (IHuman(check))));
+    }
+
+    // ---------------------------------------------------------------- the floor
+
+    /// @notice The gas one real Ethereum fulfilment charged the subscription for the proof, outside the consumer's callback: measured
+    ///         2026-11-24 from real RandomWordsFulfilled transactions on the coordinator 0xD7f8...893a (the minimum charged gas among
+    ///         them, the callback's own gas taken out). A measured number with its source, never a guess (plan 08 G-D2).
+    uint256 public constant FULFIL_GAS = 101_660;
+
+    /// @notice The least the subscription may hold: one answer at the lane's MAX gas price, with the coordinator's native premium.
+    ///         floor = (gasAfterPaymentCalculation + FULFIL_GAS + callbackGasLimit) * laneMaxGasPrice * (100 + premium%) / 100
+    function fundFloor(uint256 gasAfterPayment, uint256 callbackGas, uint256 laneMaxGasPrice, uint256 premiumPercent)
+        public
+        pure
+        returns (uint256)
+    {
+        return (gasAfterPayment + FULFIL_GAS + callbackGas) * laneMaxGasPrice * (100 + premiumPercent) / 100;
+    }
+
+    /// @notice The floor from the chain: the coordinator's s_config (gasAfterPaymentCalculation, nativePremiumPercentage), the jar's
+    ///         lane s_provingKeys(jar.keyHash()) (it must be a lane the coordinator registered; its maxGas is the lane's max gas
+    ///         price) and the jar's own callback gas limit (TipJar.CALLBACK_GAS).
+    function fundFloorOnChain() public view returns (uint256 floor_) {
+        require(block.chainid == 1, "Ethereum only");
+        TipJar jar = _jar();
+        IDrawCoordinatorConfig co = IDrawCoordinatorConfig(address(jar.coordinator()));
+        (,,,, uint32 gasAfter,,, uint8 premium,) = co.s_config();
+        (bool exists, uint64 laneMax) = co.s_provingKeys(jar.keyHash());
+        require(exists && laneMax != 0, "the jar's key hash is not a lane the coordinator registered");
+        uint256 callbackGas = jar.CALLBACK_GAS();
+        floor_ = fundFloor(gasAfter, callbackGas, laneMax, premium);
+        console2.log("FLOOR_GAS_AFTER_PAYMENT", uint256(gasAfter));
+        console2.log("FLOOR_FULFIL_GAS", FULFIL_GAS);
+        console2.log("FLOOR_CALLBACK_GAS", callbackGas);
+        console2.log("FLOOR_LANE_MAX_GAS_WEI", uint256(laneMax));
+        console2.log("FLOOR_NATIVE_PREMIUM_PERCENT", uint256(premium));
+        console2.log("FLOOR_WEI", floor_);
+    }
+
+    /// @notice refuses a subscription balance under the floor
+    function checkFund(uint256 fund) public view {
+        require(fund != 0, "FUND_WEI: the subscription's balance in wei");
+        require(fund >= fundFloorOnChain(), "FUND_WEI is under the floor (FLOOR_WEI above)");
     }
 
     // ---------------------------------------------------------------- the sends
@@ -123,11 +193,12 @@ contract EthereumDraw is Script {
         TipJar jar = _jar();
         require(jar.subId() == 0, "the tip jar already names a subscription");
         uint256 fund = vm.envUint("FUND_WEI");
-        require(fund != 0, "FUND_WEI: the subscription's balance in wei");
+        checkFund(fund);
         IVRFCoordinatorV2Plus co = jar.coordinator();
         (, uint96 before,, address owner, address[] memory consumers) = co.getSubscription(subId);
         require(owner == msg.sender, "the subscription is not the deployer's");
         require(consumers.length == 0, "the subscription already has a consumer");
+        require(before == 0, "the subscription already holds ETH: funding it again would send FUND_WEI twice");
 
         vm.startBroadcast();
         co.fundSubscriptionWithNative{value: fund}(subId);
@@ -156,14 +227,16 @@ contract EthereumDraw is Script {
         HumanCheck check = HumanCheck(vm.envAddress("CHECK"));
         address issuer = vm.envAddress("ISSUER");
         uint256 subId = vm.envUint("SUB_ID");
+        address pot = _pot(jar);
         require(issuer.code.length == 0 && issuer != jar.safe(), "ISSUER: a plain key");
         require(IDrawBadges(badges).hasRole(ADMIN_ROLE, jar.safe()), "the badge's admin is not the jar's Safe");
         require(check.badges() == badges && check.credType() == HUMAN, "the check reads other badges");
         (,,,, address[] memory consumers) = jar.coordinator().getSubscription(subId);
         require(consumers.length == 1 && consumers[0] == address(jar), "the tip jar is not the subscription's consumer");
-        Call[3] memory c = safeCalls(badges, issuer, address(jar), address(check), subId);
+        Call[] memory c = safeCalls(badges, issuer, address(jar), address(check), subId, pot);
         console2.log("SAFE", jar.safe());
-        for (uint256 i; i < 3; ++i) {
+        console2.log(string.concat("CALLS ", vm.toString(c.length)));
+        for (uint256 i; i < c.length; ++i) {
             console2.log(string.concat("CALL ", vm.toString(i), " ", vm.toString(c[i].to), " ", vm.toString(c[i].value), " ", vm.toString(c[i].data)));
         }
     }
@@ -217,11 +290,12 @@ contract EthereumDraw is Script {
         console2.log("REHEARSED: the draw: two badge holders entered, a stranger was refused, the day closed with one VRF request, the coordinator's word picked entrant word mod 2, the winner claimed exactly the prize, a second claim was refused");
     }
 
-    /// @dev the Safe's three calls, exactly the bytes safeCalls gives, from the Safe's address
+    /// @dev the Safe's calls, exactly the bytes safeCalls gives, from the Safe's address; then each setHuman a second time is refused
     function _safeBatchImpersonated() internal {
-        Call[3] memory c = safeCalls(_badges, vm.envAddress("ISSUER"), address(_j), _check, _sub);
+        address pot = _pot(_j);
+        Call[] memory c = safeCalls(_badges, vm.envAddress("ISSUER"), address(_j), _check, _sub, pot);
         address safe = _j.safe();
-        for (uint256 i; i < 3; ++i) {
+        for (uint256 i; i < c.length; ++i) {
             uint256 g = gasleft();
             vm.prank(safe);
             (bool ok, bytes memory e) = c[i].to.call{value: c[i].value}(c[i].data);
@@ -231,6 +305,14 @@ contract EthereumDraw is Script {
         require(address(_j.human()) == _check, "the jar does not name the check");
         require(_j.subId() == _sub && _j.payInNative(), "the jar does not name the subscription, paid in ETH");
         require(IDrawBadges(_badges).hasRole(ISSUER_ROLE, vm.envAddress("ISSUER")), "the issuer does not hold the role");
+        bytes memory again = abi.encodeCall(TipJar.setHuman, (IHuman(_check)));
+        _refused(safe, address(_j), again, TipJar.HumanAlreadySet.selector, "the jar's second setHuman went through");
+        if (pot != address(0)) {
+            require(address(HumanRebate(payable(pot)).human()) == _check, "the pot does not name the check");
+            _refused(safe, pot, again, HumanRebate.HumanAlreadySet.selector, "the pot's second setHuman went through");
+            console2.log("REHEARSED: pot", pot);
+        }
+        console2.log("REHEARSED: safe calls", c.length);
         // a stand-in issuer the Safe names on the fork only, so the fork can sign vouchers
         address standIn = vm.addr(TEST_ISSUER_KEY);
         vm.prank(safe);
@@ -327,6 +409,15 @@ contract EthereumDraw is Script {
         require(address(jar).code.length != 0, "TIPJAR has no code");
         require(jar.safe() == vm.envAddress("SAFE"), "the tip jar's Safe is not the record's Safe");
         require(address(jar.coordinator()).code.length != 0, "the tip jar has no VRF coordinator");
+    }
+
+    /// @dev POT (the record's "pot"): zero when the chain has no pot. A live pot must be the jar's Safe's, and must name no check yet
+    function _pot(TipJar jar) internal view returns (address pot) {
+        pot = vm.envOr("POT", address(0));
+        if (pot == address(0)) return pot;
+        require(pot.code.length != 0, "POT has no code");
+        require(HumanRebate(payable(pot)).safe() == jar.safe(), "the pot's Safe is not the jar's Safe");
+        require(address(HumanRebate(payable(pot)).human()) == address(0), "the pot already names a check");
     }
 
     function _expect(string memory key, address want) internal view {

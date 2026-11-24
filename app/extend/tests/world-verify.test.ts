@@ -7,11 +7,26 @@ import { encodeFunctionData, getAddress, keccak256, toFunctionSelector, toHex, t
 import { describe, expect, it } from "vitest";
 import { assertClaimCall, CREDENTIAL_ABI, HUMAN_CRED_TYPE, NotOurCall, verifyOpen } from "../calls";
 import { CONTENT_POLICY, WORLD_BRIDGE, contentPolicy } from "../components/site";
-import { VERIFY_FALLBACK, VERIFY_WORDS, WorldVerify, verifyProblem } from "../components/world-verify";
-import { HUMAN_REQUEST_PATH, HUMAN_VOUCHER_PATH, checkHumanOf, humanRequest, humanVoucher } from "../lens";
-import { sendClaim } from "../wallet";
-import { draw } from "./helpers";
-import { a, BADGES, HUMAN, OTHER, partRRecord } from "./partr-fixture";
+import {
+  ONE_WALLET_REJECTED,
+  ONE_WALLET_WORDS,
+  TEST_WALLET_WORDS,
+  VERIFY_FALLBACK,
+  VERIFY_WORDS,
+  VOUCHER_MARGIN_SECONDS,
+  WorldVerify,
+  claimEnd,
+  drawProofVoucher,
+  startDrawVerify,
+  verifyProblem,
+  voucherFits,
+  voucherProblem,
+  voucherTerms,
+} from "../components/world-verify";
+import { HUMAN_REQUEST_PATH, HUMAN_VOUCHER_PATH, checkHumanOf, humanRequest, humanVoucher, nonceUsedOf } from "../lens";
+import { sendClaim, sendDrawClaim } from "../wallet";
+import { draw, readOurs, stripComments } from "./helpers";
+import { a, BADGES, drawRecord, HUMAN, OTHER, partRRecord } from "./partr-fixture";
 
 const REC = partRRecord();
 const ME = a(0xe1);
@@ -128,9 +143,13 @@ describe("the panel talks to the host site's own two routes", () => {
 
 describe("each refusal from the site reads in words", () => {
   it("every reason the site's routes answer has its own words; a 404 from a copy elsewhere is 'not open'; anything else the fallback", () => {
-    for (const reason of ["off", "bad-wallet", "signing-not-set", "taken", "wrong-credential", "wrong-signal", "wrong-action", "bad-action", "bad-proof", "bad-nullifier", "rejected", "unreachable", "slow-down", "cross-site", "too-large"])
+    for (const reason of ["off", "bad-wallet", "signing-not-set", "taken", "wrong-credential", "wrong-signal", "wrong-action", "bad-action", "bad-proof", "bad-nullifier", "rejected", "unreachable", "slow-down", "cross-site", "too-large", "bad-chain"])
       expect(verifyProblem(400, { ok: false, reason })).toBe(VERIFY_WORDS[reason]);
     expect(verifyProblem(409, { ok: false, reason: "taken" })).toMatch(/One person, one badge/);
+    // "taken" says the World ID is counted for another wallet (that badge may be the test network's), never that it holds a badge here
+    expect(VERIFY_WORDS.taken).toBe("This World ID is already counted for another wallet. One person, one badge.");
+    // a network the site does not sign for is said as that: trying again cannot help
+    expect(verifyProblem(400, { ok: false, reason: "bad-chain" })).toBe("This site does not verify for this network, so trying again will not help.");
     expect(verifyProblem(404, null)).toBe(VERIFY_WORDS.off);
     expect(verifyProblem(500, null)).toBe(VERIFY_FALLBACK);
     expect(verifyProblem(400, { reason: "something-new" })).toBe(VERIFY_FALLBACK);
@@ -164,5 +183,262 @@ describe("the panel as the server draws it", () => {
     const html = draw(WorldVerify, { rec: REC, account: ME, connect: () => {} });
     expect(html).toContain("Verify with World ID");
     expect(html.match(/<button\b/g)?.length).toBe(1);
+  });
+  it("the test network's panel says plainly, before its button, that the wallet verified here is this World ID's one wallet for Ethereum's real-ETH draw", () => {
+    expect(TEST_WALLET_WORDS).toBe(
+      "The wallet you verify here is the one wallet this World ID can use for the daily draw on Ethereum, which uses real ETH: verify with the wallet you mean to keep.",
+    );
+    for (const account of [null, ME]) {
+      const html = draw(WorldVerify, { rec: REC, account, connect: () => {} });
+      expect(html).toContain("the one wallet this World ID can use for the daily draw on Ethereum, which uses real ETH");
+      expect(html.indexOf("the one wallet this World ID")).toBeLessThan(html.indexOf("<button"));
+    }
+    expect(draw(WorldVerify, { rec: drawRecord(), account: ME, connect: () => {} })).not.toContain("the one wallet this World ID can use");
+  });
+});
+
+// ---- the human step for the daily draw on Ethereum (plan 08 R4 G-D4): the same two routes, chainId 1, the voucher asked FIRST with no proof ----
+
+describe("the draw's human step on Ethereum", () => {
+  const ETH = drawRecord();
+  type Seen = { url: string; body: unknown };
+  /** The site, answering each route in turn from the list given, keeping what was asked. */
+  const site = (answers: { status: number; body: unknown }[]) => {
+    const seen: Seen[] = [];
+    const f = async (url: string, init: RequestInit) => {
+      seen.push({ url, body: JSON.parse(String(init.body)) });
+      const next = answers.shift();
+      if (!next) throw new Error("asked more than the test answers");
+      return new Response(JSON.stringify(next.body), { status: next.status });
+    };
+    return { seen, f };
+  };
+  const voucherBody = (o: Record<string, unknown> = {}) => ({ ok: true, again: true, chainId: 1, badges: BADGES, humanCheck: HUMAN, step: { to: BADGES, data: claimData() }, ...o });
+  const requestBody = (o: Record<string, unknown> = {}) => ({ ok: true, app_id: "app_x", action: "human", signal: ME.toLowerCase(), rp_context: {}, chainId: 1, ...o });
+
+  it("the two routes carry chainId 1 for Ethereum, and the voucher with no proof carries no proof at all; the 1301 path still sends none", async () => {
+    const r = site([{ status: 200, body: {} }, { status: 200, body: {} }, { status: 200, body: {} }, { status: 200, body: {} }]);
+    await humanRequest(ME, r.f, 1);
+    await humanVoucher(ME, undefined, r.f, 1);
+    await humanVoucher(ME, { p: 1 }, r.f, 1);
+    await humanRequest(ME, r.f);
+    expect(r.seen).toEqual([
+      { url: HUMAN_REQUEST_PATH, body: { wallet: ME, chainId: 1 } },
+      { url: HUMAN_VOUCHER_PATH, body: { wallet: ME, chainId: 1 } },
+      { url: HUMAN_VOUCHER_PATH, body: { wallet: ME, proof: { p: 1 }, chainId: 1 } },
+      { url: HUMAN_REQUEST_PATH, body: { wallet: ME } },
+    ]);
+  });
+
+  it("a wallet World already counted: ONE ask, the voucher with no proof, and straight to the claim (no request, no World widget)", async () => {
+    const r = site([{ status: 200, body: voucherBody() }]);
+    const got = await startDrawVerify(ME, ETH, r.f);
+    expect(got.kind).toBe("voucher");
+    expect(r.seen).toEqual([{ url: HUMAN_VOUCHER_PATH, body: { wallet: ME, chainId: 1 } }]);
+  });
+
+  it("a wallet not counted yet: the voucher answers bad-proof, then the request for chainId 1 opens World", async () => {
+    const r = site([
+      { status: 400, body: { ok: false, reason: "bad-proof" } },
+      { status: 200, body: requestBody() },
+    ]);
+    const got = await startDrawVerify(ME, ETH, r.f);
+    expect(got.kind).toBe("world");
+    expect(r.seen).toEqual([
+      { url: HUMAN_VOUCHER_PATH, body: { wallet: ME, chainId: 1 } },
+      { url: HUMAN_REQUEST_PATH, body: { wallet: ME, chainId: 1 } },
+    ]);
+  });
+
+  it("any other refusal of the first ask is said in words and opens nothing", async () => {
+    for (const reason of ["off", "taken", "slow-down"]) {
+      const r = site([{ status: reason === "taken" ? 409 : 400, body: { ok: false, reason } }]);
+      expect(await startDrawVerify(ME, ETH, r.f)).toEqual({ kind: "problem", words: VERIFY_WORDS[reason] });
+      expect(r.seen.length).toBe(1);
+    }
+  });
+
+  it("an answer for another network or other badges is never used: no claim, no World", async () => {
+    for (const body of [voucherBody({ chainId: 1301 }), voucherBody({ badges: OTHER }), voucherBody({ badges: undefined }), voucherBody({ chainId: undefined })]) {
+      const r = site([{ status: 200, body }]);
+      const got = await startDrawVerify(ME, ETH, r.f);
+      expect(got.kind, JSON.stringify(body)).toBe("problem");
+    }
+    const r = site([
+      { status: 400, body: { ok: false, reason: "bad-proof" } },
+      { status: 200, body: requestBody({ chainId: 1301 }) },
+    ]);
+    expect((await startDrawVerify(ME, ETH, r.f)).kind).toBe("problem");
+  });
+
+  it("World's proof goes back with chainId 1, and its voucher is held to chain 1 and the record's badges too", async () => {
+    const ok = site([{ status: 200, body: voucherBody({ again: false }) }]);
+    expect((await drawProofVoucher(ME, { p: 1 }, ETH, ok.f)).again).toBe(false);
+    expect(ok.seen).toEqual([{ url: HUMAN_VOUCHER_PATH, body: { wallet: ME, proof: { p: 1 }, chainId: 1 } }]);
+    await expect(drawProofVoucher(ME, { p: 1 }, ETH, site([{ status: 200, body: voucherBody({ badges: OTHER }) }]).f)).rejects.toThrow(/Ethereum/);
+    await expect(drawProofVoucher(ME, { p: 1 }, ETH, site([{ status: 409, body: { ok: false, reason: "taken" } }]).f)).rejects.toThrow(/One person, one badge/);
+  });
+
+  it("voucherFits: chain 1 and exactly the record's badges, in any letter case; nothing else", () => {
+    expect(voucherFits(voucherBody(), ETH)).toBe(true);
+    expect(voucherFits(voucherBody({ badges: BADGES.toLowerCase() }), ETH)).toBe(true);
+    expect(voucherFits(voucherBody({ chainId: 1301 }), ETH)).toBe(false);
+    expect(voucherFits(voucherBody({ badges: OTHER }), ETH)).toBe(false);
+    expect(voucherFits(voucherBody({ badges: "nope" }), ETH)).toBe(false);
+    expect(voucherFits(voucherBody({ ok: false }), ETH)).toBe(false);
+    expect(voucherFits(null, ETH)).toBe(false);
+    expect(voucherFits(voucherBody(), drawRecord({ badges: null, humanCheck: null }))).toBe(false);
+  });
+
+  it("the claim goes to Ethereum's badges, with the wallet asked to switch to Ethereum first", async () => {
+    const asked: { method: string; params?: unknown }[] = [];
+    let chain = 1301;
+    const provider = {
+      async request(r: { method: string; params?: unknown[] }) {
+        asked.push(r);
+        if (r.method === "eth_chainId") return toHex(chain);
+        if (r.method === "wallet_switchEthereumChain") return void (chain = 1);
+        if (r.method === "eth_sendTransaction") return `0x${"22".repeat(32)}`;
+        throw new Error(`unexpected ${r.method}`);
+      },
+    };
+    expect(await sendDrawClaim(provider as never, ETH, ME, GOOD)).toBe(`0x${"22".repeat(32)}`);
+    expect(asked.map((r) => r.method)).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_sendTransaction"]);
+    expect(asked.at(-1)).toEqual({ method: "eth_sendTransaction", params: [{ from: ME, to: BADGES, data: GOOD.data, value: "0x0", chainId: "0x1" }] });
+    asked.length = 0;
+    await expect(sendDrawClaim(provider as never, ETH, ME, { ...GOOD, to: OTHER })).rejects.toThrow(/badges in the record/);
+    await expect(sendDrawClaim(provider as never, drawRecord({ badges: null, humanCheck: null }), ME, GOOD)).rejects.toThrow(/not open on Ethereum/);
+    expect(asked).toEqual([]);
+  });
+
+  it("the panel for the draw says one World ID counts for one wallet before its one button; the gas is said once, by the page above it", () => {
+    expect(ONE_WALLET_WORDS).toMatch(/One World ID counts for one wallet/);
+    const html = draw(WorldVerify, { rec: ETH, account: ME, connect: () => {} });
+    expect(html).toContain("One World ID counts for one wallet");
+    expect(html.indexOf("One World ID counts for one wallet")).toBeLessThan(html.indexOf("<button"));
+    expect(html).not.toContain("212000");
+    expect(html).toContain("Verify with World ID");
+    expect(html.match(/<button\b/g)?.length).toBe(1);
+    // the 1301 panel keeps its words: the draw's are not shown there
+    expect(draw(WorldVerify, { rec: REC, account: ME, connect: () => {} })).not.toContain("One World ID counts for one wallet");
+  });
+
+  it("a draw record with no badges yet opens nothing", () => {
+    const html = draw(WorldVerify, { rec: drawRecord({ badges: null, humanCheck: null }), account: ME, connect: () => {} });
+    expect(html).toContain("not open on Ethereum yet");
+    expect(html).not.toContain("<button");
+  });
+});
+
+// ---- the review of G-D4 (2026-11-24): the draw path pinned to Ethereum, a dead voucher never sent, the one-wallet rule said ----
+
+describe("the panel's reads, receipts and links follow the record's network", () => {
+  const src = stripComments(readOurs("components/world-verify.tsx"));
+  const count = (re: RegExp) => (src.match(re) ?? []).length;
+
+  it("the draw's reader is Ethereum's own client and its link Etherscan; the pot's are Unichain Sepolia's", () => {
+    expect(src).toMatch(/const reader = onDraw \? drawClient\(\) : lensClient\(\);/);
+    expect(src).toMatch(/const explorer = onDraw \? DRAW_NETWORK\.explorer : NETWORK\.explorer;/);
+    expect(src).toMatch(/const explorerName = onDraw \? "Etherscan" : "the explorer";/);
+    expect(src).toMatch(/href=\{`\$\{explorer\}\/tx\/\$\{tx\}`\}/);
+    expect(src).not.toMatch(/NETWORK\.explorer\}\/tx/);
+  });
+
+  it("every head, check, receipt and voucher read goes through that reader, never through a default client", () => {
+    for (const [all, through] of [
+      // the panel's own reads take `reader`; voucherProblem's take `c`, which the panel passes as `reader` (pinned below)
+      [/\bhead\(/g, /\bhead\((reader|c)\)/g],
+      [/\bnonceUsedOf\(/g, /\bnonceUsedOf\([^;]*, c\)/g],
+      [/\bcheckHumanOf\(/g, /\bcheckHumanOf\(check, account as Address, [^;]*, reader\)/g],
+      [/\breceiptOf\(/g, /\breceiptOf\(hash, reader\)/g],
+      [/\bvoucherProblem\(voucher,/g, /\bvoucherProblem\(voucher, rec, reader\)/g],
+    ] as const) {
+      expect(count(all), all.source).toBeGreaterThan(0);
+      expect(count(through), through.source).toBe(count(all));
+    }
+  });
+});
+
+describe("a voucher is sent only while it can still be claimed", () => {
+  const ETH = drawRecord();
+  const NOW = 1_800_000_000n;
+  const voucher = (o: Parameters<typeof claimData>[0] = {}) => ({ ok: true as const, again: true, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData(o) } });
+  const chain = (used: boolean | "fails" = false) => {
+    const seen: unknown[] = [];
+    const c = {
+      getBlock: async () => ({ number: 50n, timestamp: NOW }),
+      readContract: async (q: unknown) => {
+        seen.push(q);
+        if (used === "fails") throw new Error("fetch failed");
+        return used;
+      },
+    };
+    return { seen, c: c as never };
+  };
+
+  it("the voucher's issuer, nonce and deadline are read from the claim itself", () => {
+    expect(voucherTerms({ to: BADGES, data: claimData({ nonce: 9n, deadline: 123n }) })).toEqual({ issuer: ISSUER, nonce: 9n, deadline: 123n });
+    expect(() => voucherTerms({ to: BADGES, data: "0xa9059cbb" })).toThrow(/not a badge claim/);
+  });
+
+  it("a deadline at or within 120 seconds of the chain's time is too late: a new voucher is asked for, nothing is sent; one later is sent", async () => {
+    expect(VOUCHER_MARGIN_SECONDS).toBe(120n);
+    for (const deadline of [NOW - 1n, NOW, NOW + 119n, NOW + 120n]) {
+      expect(await voucherProblem(voucher({ deadline }), ETH, chain().c), String(deadline)).toMatch(/runs out[\s\S]*ask for a new one/);
+    }
+    expect(await voucherProblem(voucher({ deadline: NOW + 121n }), ETH, chain().c)).toBeNull();
+  });
+
+  it("on Ethereum the badges' isNonceUsed(issuer, nonce) is read first: a used voucher is said plainly and never sent; an unread one is not sent either", async () => {
+    const used = chain(true);
+    expect(await voucherProblem(voucher({ deadline: NOW + 3600n, nonce: 7n }), ETH, used.c)).toMatch(/^This person's badge voucher was already used on Ethereum/);
+    expect(used.seen).toEqual([expect.objectContaining({ address: BADGES, functionName: "isNonceUsed", args: [ISSUER, 7n], blockNumber: 50n })]);
+    expect(await voucherProblem(voucher({ deadline: NOW + 3600n }), ETH, chain(false).c)).toBeNull();
+    expect(await voucherProblem(voucher({ deadline: NOW + 3600n }), ETH, chain("fails").c)).toMatch(/could not be read/);
+  });
+
+  it("the test network's path reads only the deadline: its badges are not asked for a nonce", async () => {
+    const t = chain(true);
+    expect(await voucherProblem(voucher({ deadline: NOW + 3600n }), REC, t.c)).toBeNull();
+    expect(t.seen).toEqual([]);
+  });
+
+  it("nonceUsedOf asks CredentialSbt.isNonceUsed(issuer, nonce) at the block given", async () => {
+    const t = chain(true);
+    expect((await nonceUsedOf(BADGES, ISSUER, 7n, 99n, t.c)).value).toBe(true);
+    expect(t.seen).toEqual([expect.objectContaining({ address: BADGES, functionName: "isNonceUsed", args: [ISSUER, 7n], blockNumber: 99n })]);
+  });
+
+  it("after a refused claim the voucher is dropped and the panel goes back to Verify: the same voucher is never offered again", () => {
+    expect(claimEnd({ status: "reverted", block: 12n })).toEqual({
+      step: "idle",
+      clearVoucher: true,
+      msg: "The chain refused the claim in block 12: nothing moved except the network fee. That voucher is not offered again: press Verify with World ID to ask for a new one.",
+    });
+    expect(claimEnd({ status: "success", block: 12n })).toEqual({ step: "done", clearVoucher: false, msg: null });
+    const src = stripComments(readOurs("components/world-verify.tsx"));
+    expect(src).toMatch(/const end = claimEnd\(got\);\s*if \(end\.clearVoucher\) setVoucher\(null\);/);
+  });
+});
+
+describe("the one-wallet rule, said where it bites", () => {
+  const ETH = drawRecord();
+  const site = (answers: { status: number; body: unknown }[]) => async () => {
+    const next = answers.shift();
+    if (!next) throw new Error("asked more than the test answers");
+    return new Response(JSON.stringify(next.body), { status: next.status });
+  };
+
+  it("World's 'rejected' on the draw path adds: only the wallet this World ID verified can enter; the test network's words stay as they were", async () => {
+    expect(ONE_WALLET_REJECTED).toBe("If this World ID already verified another wallet, only that wallet can enter.");
+    const both = `${VERIFY_WORDS.rejected} ${ONE_WALLET_REJECTED}`;
+    await expect(drawProofVoucher(ME, { p: 1 }, ETH, site([{ status: 400, body: { ok: false, reason: "rejected" } }]))).rejects.toThrow(both);
+    expect(await startDrawVerify(ME, ETH, site([{ status: 400, body: { ok: false, reason: "rejected" } }]))).toEqual({ kind: "problem", words: both });
+    expect(verifyProblem(400, { ok: false, reason: "rejected" })).toBe(VERIFY_WORDS.rejected);
+  });
+
+  it("a 200 that is not ok is the site's refusal in its own words, never 'another network'", async () => {
+    expect(await startDrawVerify(ME, ETH, site([{ status: 200, body: { ok: false, reason: "slow-down" } }]))).toEqual({ kind: "problem", words: VERIFY_WORDS["slow-down"] });
+    await expect(drawProofVoucher(ME, { p: 1 }, ETH, site([{ status: 200, body: { ok: false, reason: "slow-down" } }]))).rejects.toThrow(VERIFY_WORDS["slow-down"]!);
   });
 });

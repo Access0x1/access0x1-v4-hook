@@ -109,8 +109,11 @@ describe("pages: one h1, at most one primary action, the exit link", () => {
       const src = readOurs(p);
       expect(src.match(/<PageFrame\b/g)?.length, p).toBe(1);
       expect(src.match(/<h1\b/g), p).toBeNull();
-      expect((src.match(/data-primary="true"/g) ?? []).length, p).toBeLessThanOrEqual(1);
+      // a conditional primary (data-primary={...}) counts too, so a page cannot hide a second one behind an expression
+      expect((src.match(/data-primary="true"|data-primary=\{|"data-primary":/g) ?? []).length, p).toBeLessThanOrEqual(1);
     }
+    // the rule is not vacuous on the draw page: its one primary (Enter, or Verify in its panel) is counted
+    expect((readOurs("screens/draw.tsx").match(/data-primary="true"|data-primary=\{|"data-primary":/g) ?? []).length).toBe(1);
     expect(readOurs("components/frame.tsx")).toMatch(/export function PageFrame[\s\S]*<ExitLink \/>/);
   });
 

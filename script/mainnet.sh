@@ -30,19 +30,32 @@
 #                                               chain, writes the files for Etherscan's own Verify and Publish page into
 #                                               .forge/verify-json/<id>/)
 #   FUND_WEI=<wei> bash script/mainnet.sh ethereum check draw
-#                                               sends nothing (plan 08 R4, G-D1, G-D2): on a local fork of Ethereum, one whole day
-#                                               simulated (script/EthereumDraw.s.sol rehearseDraw), then the 5 sends of live draw
-#                                               broadcast on the fork, the Safe's batch file sent from the Safe there, both
-#                                               verification payloads built; writes .forge/draw-rehearsed.json (nonce plan, gas,
-#                                               spend ceiling). Needs AWS (the KMS issuer) and the Access0x1 repository (the badge)
-#   FUND_WEI=<wei> bash script/mainnet.sh ethereum live draw
-#                                               SENDS 5 (G-D5): CredentialSbt (admin the Safe), HumanCheck, createSubscription,
-#                                               fundSubscriptionWithNative{FUND_WEI}, addConsumer(the tip jar); verifies both
-#                                               contracts on Sourcify and Etherscan; writes "draw" into deployments/1.mandate.json;
-#                                               prints the Safe's batch. Refuses unless check draw ran at this nonce and commit
+#                                               sends nothing (plan 08 R4, G-D1, G-D2). Refuses when any earlier live draw exists
+#                                               (the record's "draw", a live send's record, a subscription of the deployer's on the
+#                                               jar's coordinator) and FUND_WEI under the floor the coordinator's config gives. On a
+#                                               local fork of Ethereum: one whole day simulated (script/EthereumDraw.s.sol rehearseDraw);
+#                                               two live draws stopped part way (after human(), after newSubscription()) and finished
+#                                               by resume draw's own steps; the 5 sends of live draw; the Safe's batch file (4 calls:
+#                                               the pot too) sent from the Safe; the record written into a copy; both verification
+#                                               payloads built; last, the subscription cancelled back to the deployer. Writes
+#                                               .forge/draw-rehearsed.json (nonce plan, gas, spend ceiling, floor). Needs AWS (the KMS
+#                                               issuer) and the Access0x1 repository (the badge)
+#   RPC_URL=https://rpc.flashbots.net/fast FUND_WEI=<wei> bash script/mainnet.sh ethereum live draw
+#                                               SENDS 5 (G-D5), through Flashbots Protect only: CredentialSbt (admin the Safe),
+#                                               HumanCheck, createSubscription, fundSubscriptionWithNative{FUND_WEI}, addConsumer(the
+#                                               tip jar); proves the end from the chain; writes "draw" into deployments/1.mandate.json;
+#                                               verifies both contracts on Etherscan and Sourcify; prints the Safe's batch. Refuses
+#                                               unless check draw ran at this nonce and commit, and when any earlier live draw exists
+#   RPC_URL=https://rpc.flashbots.net/fast FUND_WEI=<wei> bash script/mainnet.sh ethereum resume draw
+#                                               SENDS only what is left of a live draw that stopped part way: each step skipped only
+#                                               when the chain proves it done, sent only when the chain proves it not sent (the
+#                                               deployer's nonce counts exactly the sends proven done); then as live draw
 #   bash script/mainnet.sh ethereum verify draw sends no transaction: verifies the badges and the check again
-#   bash script/mainnet.sh ethereum safe draw   sends nothing: the Safe's batch (grant ISSUER_ROLE, setHuman, setSubscription)
-#                                               as the Transaction Builder's file .forge/draw-safe-batch.json, from the live addresses
+#   bash script/mainnet.sh ethereum safe draw   sends nothing: the Safe's batch (grant ISSUER_ROLE, the jar's setHuman and
+#                                               setSubscription, the pot's setHuman) as the Transaction Builder's file
+#                                               .forge/draw-safe-batch.json, from the live addresses
+#   bash script/mainnet.sh ethereum read draw   sends nothing: the jar's human(), subId(), payInNative(), the pot's human() and the
+#                                               issuer's role, read from the chain against the record
 # <chain> is ethereum, base, unichain, arc or ink.
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
@@ -75,7 +88,7 @@ case "$CHAIN" in
   ink)      ID=57073; DEFAULT_RPC=https://rpc-gel.inkonchain.com; COIN=ETH; OP=1
             MANAGER=0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32; C0=0x0000000000000000000000000000000000000000; C1=0x2D270e6886d130D724215A266106e6832161EAEd
             REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check draw | live draw | verify draw | safe draw" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac
 
 EXPLORER=Etherscan; [ "$ID" = 57073 ] && EXPLORER=Blockscout  # Etherscan's API does not list Ink (57073)
@@ -521,24 +534,65 @@ sourcify() {
 
 # ------------------------------------------------------------------------------------------------------------------------------
 # The draw on Ethereum (plan 08 R4, gates G-D1, G-D2, G-D5): stage 1's tip jar names no human check and no VRF subscription. The
-# deployer sends 5 transactions (CredentialSbt with the Safe as its admin, HumanCheck, createSubscription, fundSubscriptionWithNative,
-# addConsumer); the Safe then signs one batch (grant ISSUER_ROLE to the KMS issuer, setHuman, setSubscription). script/EthereumDraw.s.sol
-# holds what is sent. FUND_WEI is the subscription's balance in wei, the owner's number: no default.
+# deployer sends 5 transactions in three steps (human(): CredentialSbt with the Safe as its admin, HumanCheck; newSubscription():
+# createSubscription; fundSubscription(id): fundSubscriptionWithNative, addConsumer); the Safe then signs one batch (grant
+# ISSUER_ROLE to the KMS issuer, the jar's setHuman, the jar's setSubscription, the pot's setHuman). script/EthereumDraw.s.sol holds
+# what is sent. FUND_WEI is the subscription's balance in wei, the owner's number: no default, and never under the floor the
+# coordinator's own config gives (EthereumDraw.fundFloorOnChain).
 DRAW_SCRIPT=script/EthereumDraw.s.sol:EthereumDraw
 DRAW_REHEARSED=.forge/draw-rehearsed.json  # what check draw saw: nonce, both commits, issuer, balance, addresses, gas, ceiling
 DRAW_DIR=broadcast/EthereumDraw.s.sol/$ID
 DRAW_LOCAL=broadcast/local/EthereumDraw.s.sol/$ID
 DRAW_SAFE_JSON=.forge/draw-safe-batch.json
+DRAW_STATE_COPY=.forge/draw-state-copy.json  # check draw's write_draw writes into this copy; the real record is never touched by check
 ACCESS0X1_REPO="${ACCESS0X1_REPO:-$HOME/Desktop/access0x1/Access0x1}"
+CRED_ARTIFACT="$ACCESS0X1_REPO/out/CredentialSbt.sol/CredentialSbt.json"
+CHECK_ARTIFACT=.forge/out/HumanCheck.sol/HumanCheck.json
 ISSUER_KMS_KEY_ID=75041140-3f9c-42e3-adba-e297515147a0  # alias/mandate-human-issuer, us-east-1 (toolkit knowledge/aws/kms-keys.md)
 ZERO=0x0000000000000000000000000000000000000000
 # reads after a live send go to the public node: Flashbots Protect (the Ethereum RPC_URL) refused the wrapper's post-send read on
 # 2026-11-24 ("rpc method is not whitelisted"), so nothing after the sends reads through it
 READ_RPC="${READ_RPC_URL:-$DEFAULT_RPC}"
+# a public node is load-balanced and can lag the send by a block or more: every read the draw decides on is tried this often
+DRAW_TRIES="${DRAW_TRIES:-20}"
+DRAW_DELAY="${DRAW_DELAY:-3}"
 
 draw_only() {
   [ "$ID" = 1 ] || stop "the draw stage is Ethereum's only (plan 08 R4)"
   [ -f "$STATE" ] || stop "no $STATE: stage 1 is not recorded"
+}
+
+# every RPC URL (and a key-shaped part of its path) and the Etherscan key out of what is printed
+redact() {
+  python3 -c '
+import sys
+t = sys.stdin.read()
+for u in sys.argv[1:]:
+    if len(u) < 8:
+        continue
+    for p in [u] + [x for x in u.split("?")[0].rstrip("/").split("/")[3:] if len(x) >= 16]:
+        t = t.replace(p, "<redacted>")
+sys.stdout.write(t)' "${RPC:-}" "${READ_RPC:-}" "${RPC_URL:-}" "${READ_RPC_URL:-}" "${ETHERSCAN_API_KEY:-}"
+}
+
+# a read that may lag: tried DRAW_TRIES times DRAW_DELAY s apart; prints the answer. A revert is an answer, not a lag: returns 2 at once
+rread() {  # <what> <cast args...>
+  local what="$1" i out=""; shift
+  for i in $(seq 1 "$DRAW_TRIES"); do
+    if out="$(cast "$@" 2>&1)"; then echo "$out"; return 0; fi
+    case "$out" in *"execution reverted"*) return 2;; esac
+    [ "$i" = "$DRAW_TRIES" ] || sleep "$DRAW_DELAY"
+  done
+  echo "STOP: $what: no answer after $DRAW_TRIES tries $DRAW_DELAY s apart ($(echo "$out" | tail -1 | redact))" >&2
+  return 1
+}
+
+# live draw and resume draw send only through Flashbots Protect (G-D5); the reads after the sends go to READ_RPC, the public node
+draw_flashbots_only() {
+  local re='^https://rpc\.flashbots\.net(/fast)?/?(\?.*)?$'
+  [[ "$RPC" =~ $re ]] || stop "RPC_URL is not Flashbots Protect: the draw's sends go private. Run it with  RPC_URL=https://rpc.flashbots.net/fast"
+  [[ "$READ_RPC" =~ $re ]] && stop "READ_RPC_URL is Flashbots Protect: the reads after the sends need a public node (unset READ_RPC_URL)"
+  echo "ok   the sends go through Flashbots Protect; the reads after them through the public node"
 }
 
 clean_access0x1() {
@@ -562,30 +616,137 @@ kms_issuer() {
 # the badge's creation code, built in its own repository
 cred_code() {
   local code
-  code="$(cd "$ACCESS0X1_REPO" && forge inspect src/CredentialSbt.sol:CredentialSbt bytecode 2>/dev/null | grep -E '^0x[0-9a-fA-F]+$' | tail -1)"
+  code="$(cd "$ACCESS0X1_REPO" && env -u FOUNDRY_CACHE_PATH -u FOUNDRY_BROADCAST forge inspect src/CredentialSbt.sol:CredentialSbt bytecode 2>/dev/null | grep -E '^0x[0-9a-fA-F]+$' | tail -1)"
   [ "${#code}" -gt 1000 ] || stop "could not build CredentialSbt in $ACCESS0X1_REPO"
   echo "$code"
 }
 
-# what every draw command reads: the jar and the Safe from stage 1's record, the issuer from KMS, the badge's code, the balance
+# what every draw command reads: the jar, the Safe and the pot from stage 1's record, the issuer from KMS, the badge's code, the balance,
+# the jar's coordinator and the block the jar was created in (the subscriptions are searched from it on)
 draw_env() {
+  local h
   TIPJAR="$(jget "$STATE" tipJar)"; SAFE="$(jget "$STATE" safe)"
-  [[ "${FUND_WEI:-}" =~ ^[1-9][0-9]*$ ]] || stop "FUND_WEI: the subscription's balance in wei (the owner's number, once G-D2 measures it)"
+  POT="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('pot') or '$ZERO')" "$STATE")"
+  [[ "${FUND_WEI:-}" =~ ^[1-9][0-9]*$ ]] || stop "FUND_WEI: the subscription's balance in wei (never under the floor check draw prints)"
   ISSUER="$(kms_issuer)"
   [[ "$ISSUER" =~ ^0x[0-9a-fA-F]{40}$ ]] || stop "the issuer from KMS is not an address: $ISSUER"
   ! same "$ISSUER" "$DEPLOYER" && ! same "$ISSUER" "$SAFE" || stop "the issuer is the deployer or the Safe"
   CRED_CODE="$(cred_code)"
-  export TIPJAR SAFE ISSUER CRED_CODE FUND_WEI
-  echo "ok   tip jar $TIPJAR, Safe $SAFE (from $STATE); issuer $ISSUER (from KMS); subscription balance $(cast from-wei "$FUND_WEI") ETH"
+  DRAW_CO="$(rread "the jar's coordinator" call "$TIPJAR" 'coordinator()(address)' --rpc-url "$READ_RPC")" || stop "the jar's coordinator could not be read"
+  h="$(python3 -c "import json,sys;s=json.load(open(sys.argv[1]));print([t['hash'] for t in s['kitTransactions'] if (t.get('address') or '').lower()==s['tipJar'].lower()][0])" "$STATE")" \
+    || stop "no tip jar creation among $STATE's kitTransactions"
+  DRAW_FROM="$(rread "the tip jar's creation receipt" receipt "$h" blockNumber --rpc-url "$READ_RPC")" || stop "the tip jar's creation block could not be read"
+  DRAW_FROM="$(python3 -c "import sys;print(int(sys.argv[1].split()[0], 0))" "$DRAW_FROM")"
+  export TIPJAR SAFE POT ISSUER CRED_CODE FUND_WEI
+  echo "ok   tip jar $TIPJAR, Safe $SAFE, pot $POT (from $STATE); issuer $ISSUER (from KMS); subscription balance $(cast from-wei "$FUND_WEI") ETH"
+  echo "ok   the jar's coordinator $DRAW_CO; the deployer's subscriptions are searched from block $DRAW_FROM (the jar's creation) on"
 }
 
-# the jar must still name nothing: human() and subId() both zero
+# the jar must still name nothing: human() and subId() both zero (the Safe's batch has not run)
 draw_untouched() {  # <rpc>
   local h s
-  h="$(cast call "$TIPJAR" 'human()(address)' --rpc-url "$1")"; s="$(cast call "$TIPJAR" 'subId()(uint256)' --rpc-url "$1")"
+  h="$(rread "the jar's human()" call "$TIPJAR" 'human()(address)' --rpc-url "$1")" || stop "the jar's human() could not be read"
+  s="$(rread "the jar's subId()" call "$TIPJAR" 'subId()(uint256)' --rpc-url "$1")" || stop "the jar's subId() could not be read"
   same "$h" "$ZERO" || stop "the tip jar already names the human check $h"
-  [ "$s" = 0 ] || stop "the tip jar already names the subscription $s"
+  [ "$(echo "$s" | awk '{print $1}')" = 0 ] || stop "the tip jar already names the subscription $s"
   echo "ok   the tip jar names no human check and no subscription yet"
+}
+
+# FUND_WEI against the floor from the chain: (gasAfterPaymentCalculation + 101,660 measured + the jar's callback gas) * the lane's max gas
+# price * (100 + the native premium) / 100, each read by EthereumDraw.fundFloorOnChain; a lane the coordinator never registered is refused
+draw_floor() {
+  local out f
+  out="$(forge script "$DRAW_SCRIPT" --sig 'fundFloorOnChain()' --rpc-url "$READ_RPC" -vv 2>&1)" \
+    || { echo "$out" | redact | tail -20; stop "the floor could not be read from the coordinator (above)"; }
+  f="$(echo "$out" | awk '$1=="FLOOR_WEI"{print $2}')"
+  [[ "$f" =~ ^[1-9][0-9]*$ ]] || stop "no FLOOR_WEI from the coordinator"
+  echo "$out" | awk '$1 ~ /^FLOOR_/ && $1 != "FLOOR_WEI" {printf "     %s %s\n", $1, $2}'
+  [ "$(python3 -c "import sys;print(int(int(sys.argv[1]) >= int(sys.argv[2])))" "$FUND_WEI" "$f")" = 1 ] \
+    || stop "FUND_WEI $FUND_WEI wei ($(cast from-wei "$FUND_WEI") ETH) is under the floor $f wei ($(cast from-wei "$f") ETH): one answer at the lane's max gas price with the coordinator's premium"
+  echo "ok   FUND_WEI $FUND_WEI wei ($(cast from-wei "$FUND_WEI") ETH), the floor $f wei ($(cast from-wei "$f") ETH)"
+  DRAW_FLOOR="$f"
+}
+
+# the deployer's live subscriptions on the jar's coordinator, created since the jar's block (SubscriptionCreated logs, the owner in the
+# data), each still alive (getSubscription answers) and still the deployer's: one line "<id> <native wei> <consumers, comma separated>".
+# Every read tried DRAW_TRIES times; a cancelled subscription (getSubscription reverts) is left out and named on standard error. The logs
+# are asked DRAW_LOG_CHUNK blocks at a time (default 5,000; lower it if a node refuses the range). On the fork the scan starts at the
+# fork's first own block (DRAW_SCAN_FROM): the live chain before it was scanned by draw_none_earlier, and anvil would hand the older
+# range to the forked node
+draw_chain_subs() {  # <rpc>
+  python3 - "$1" "$DRAW_CO" "$DEPLOYER" "$(cast keccak 'SubscriptionCreated(uint256,address)')" "${DRAW_SCAN_FROM:-$DRAW_FROM}" "$DRAW_TRIES" "$DRAW_DELAY" \
+    "${DRAW_LOG_CHUNK:-5000}" <<'PY2'
+import json, subprocess, sys, time
+rpc, co, deployer, topic, frm, tries, delay, chunk = sys.argv[1:9]
+frm, tries, delay, chunk = int(frm), int(tries), float(delay), int(chunk)
+def run(what, *args):
+    last = ""
+    for i in range(tries):
+        p = subprocess.run(["cast", *args, "--rpc-url", rpc], capture_output=True, text=True)
+        if p.returncode == 0:
+            return p.stdout.strip(), False
+        last = (p.stderr or "").strip().splitlines()[-1:] or [""]
+        last = last[0]
+        if "execution reverted" in last:
+            return last, True
+        if i < tries - 1:
+            time.sleep(delay)
+    sys.exit(f"STOP: {what}: no answer after {tries} tries {delay:g} s apart ({last.replace(rpc, '<redacted>')[:160]})")
+head = int(run("the head block", "block-number")[0].split()[0])
+ids, b = [], frm
+while b <= head:
+    e = min(b + chunk - 1, head)
+    out, rev = run(f"SubscriptionCreated logs {b}..{e}", "logs", "--from-block", str(b), "--to-block", str(e), "--address", co, topic, "--json")
+    if rev:
+        sys.exit(f"STOP: the logs {b}..{e} reverted")
+    for l in json.loads(out or "[]"):
+        if l["topics"][0].lower() == topic.lower() and int(l["data"][2:66], 16) == int(deployer, 16):
+            ids.append(int(l["topics"][1], 16))
+    b = e + 1
+for i in dict.fromkeys(ids):
+    out, rev = run(f"getSubscription({i})", "call", co, "getSubscription(uint256)(uint96,uint96,uint64,address,address[])", str(i))
+    if rev:
+        print(f"note the deployer's subscription {i} is cancelled", file=sys.stderr)
+        continue
+    lines = out.splitlines()
+    native, owner = int(lines[1].split()[0]), lines[3].strip()
+    consumers = lines[4].strip().strip("[]").replace(" ", "")
+    if owner.lower() == deployer.lower():
+        print(i, native, consumers or "-")
+PY2
+}
+
+# Finding 1 (2026-11-24): check draw and live draw refuse when any earlier live draw exists: the record says "draw", a live send's
+# forge record is on disk, the deployer owns a live subscription on the jar's coordinator created since the jar (the jar its consumer
+# or not), or code already sits where the last rehearsal put the badges or the check
+draw_none_earlier() {  # <read rpc>
+  local found="" f subs id native cons a
+  if python3 -c "import json,sys;sys.exit(0 if 'draw' in json.load(open(sys.argv[1])) else 1)" "$STATE"; then
+    found="$found
+  - $STATE holds \"draw\""
+  fi
+  for f in "$DRAW_DIR"/*-latest.json; do
+    if [ -e "$f" ]; then found="$found
+  - a live send's record: $f"; fi
+  done
+  subs="$(draw_chain_subs "$1")" || exit 1
+  if [ -n "$subs" ]; then
+    while read -r id native cons; do
+      case ",$(echo "$cons" | lower)," in *",$(echo "$TIPJAR" | lower),"*) a="the tip jar IS its consumer";; *) a="consumers $cons";; esac
+      found="$found
+  - the deployer owns subscription $id on $DRAW_CO: $native wei, $a"
+    done <<< "$subs"
+  fi
+  if [ -f "$DRAW_REHEARSED" ]; then
+    for a in "$(draw_rehearsed badges)" "$(draw_rehearsed check)"; do
+      f="$(rread "the code at $a" codesize "$a" --rpc-url "$1")" || stop "the code at $a could not be read"
+      [ "$f" = 0 ] || found="$found
+  - code at $a, where the last rehearsal put the badges or the check"
+    done
+  fi
+  [ -z "$found" ] || stop "an earlier live draw exists:$found
+Paste this output; a hand finish follows. (A live draw that stopped part way is finished by: bash script/mainnet.sh ethereum resume draw)"
+  echo "ok   no earlier live draw: no \"draw\" in $STATE, no record in $DRAW_DIR, no subscription of the deployer's on $DRAW_CO since block $DRAW_FROM"
 }
 
 # a forge run to a file (the fork), or to the terminal (live: the keystore asks for its password there)
@@ -609,23 +770,173 @@ print(ids[0])
 PY2
 }
 
-# the 5 sends, in three forge runs: human() (2), newSubscription() (1), fundSubscription(the receipt's id) (2)
-draw_send() {  # <rpc> <record dir> <out prefix or -> <signer args...>
-  local rpc="$1" dir="$2" out="$3" co o; shift 3
-  co="$(cast call "$TIPJAR" 'coordinator()(address)' --rpc-url "$rpc")"
+DRAW_FINISH="paste this output; finish it with  RPC_URL=https://rpc.flashbots.net/fast FUND_WEI=${FUND_WEI:-<the same>} bash script/mainnet.sh ethereum resume draw  (it sends only what the chain proves not sent)"
+
+# the three steps; each forge run sends, and each refuses in its own simulation (before sending) what the chain does not allow
+draw_step_human() {  # <send rpc> <record dir> <out prefix or -> <signer args...>: 2 sends, the badges and the check
+  local rpc="$1" dir="$2" out="$3" o; shift 3
   o="$out"; [ "$out" = - ] || o="$out-human.out"
   run_to "$o" forge script "$DRAW_SCRIPT" --sig 'human()' --rpc-url "$rpc" --sender "$DEPLOYER" "$@" --broadcast --slow -vv \
-    || stop "human() failed (above): nothing after it was sent"
-  o="$out"; [ "$out" = - ] || o="$out-new.out"
-  run_to "$o" forge script "$DRAW_SCRIPT" --sig 'newSubscription()' --rpc-url "$rpc" --sender "$DEPLOYER" "$@" --broadcast --slow -vv \
-    || stop "newSubscription() failed (above): the badges and the check are sent, nothing after them"
-  draw_sub="$(draw_sub_id "$dir/newSubscription-latest.json" "$co")" || exit 1
-  echo "ok   subscription $draw_sub created, owned by the deployer (from the receipt's log)"
-  o="$out"; [ "$out" = - ] || o="$out-fund.out"
-  run_to "$o" forge script "$DRAW_SCRIPT" --sig 'fundSubscription(uint256)' "$draw_sub" --rpc-url "$rpc" --sender "$DEPLOYER" "$@" \
-    --broadcast --slow -vv || stop "fundSubscription($draw_sub) failed (above): the subscription exists, unfunded or without the jar"
+    || stop "human() failed (above): $DRAW_FINISH"
   draw_badges="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['returns']['badges']['value'])" "$dir/human-latest.json")"
   draw_check="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['returns']['check']['value'])" "$dir/human-latest.json")"
+}
+draw_step_new() {  # <send rpc> <record dir> <out prefix or -> <signer args...>: 1 send, createSubscription
+  local rpc="$1" dir="$2" out="$3" o; shift 3
+  o="$out"; [ "$out" = - ] || o="$out-new.out"
+  run_to "$o" forge script "$DRAW_SCRIPT" --sig 'newSubscription()' --rpc-url "$rpc" --sender "$DEPLOYER" "$@" --broadcast --slow -vv \
+    || stop "newSubscription() failed (above): $DRAW_FINISH"
+  draw_sub="$(draw_sub_id "$dir/newSubscription-latest.json" "$DRAW_CO")" || stop "no subscription id in the receipt: $DRAW_FINISH"
+  echo "ok   subscription $draw_sub created, owned by the deployer (from the receipt's log)"
+}
+draw_step_fund() {  # <send rpc> <record dir> <out prefix or -> <signer args...>: 2 sends, FUND_WEI in and the jar its consumer
+  local rpc="$1" out="$3" o; shift 3
+  o="$out"; [ "$out" = - ] || o="$out-fund.out"
+  run_to "$o" forge script "$DRAW_SCRIPT" --sig 'fundSubscription(uint256)' "$draw_sub" --rpc-url "$rpc" --sender "$DEPLOYER" "$@" \
+    --broadcast --slow -vv || stop "fundSubscription($draw_sub) failed (above): $DRAW_FINISH"
+}
+
+# the 5 sends, in three forge runs: human() (2), newSubscription() (1), fundSubscription(the receipt's id) (2)
+draw_send() {  # <send rpc> <record dir> <out prefix or -> <signer args...>
+  draw_step_human "$@"
+  draw_step_new "$@"
+  draw_step_fund "$@"
+}
+
+# the code at an address against this build's runtime code, byte for byte outside its immutables (set by the constructor, read back by
+# the callers): prints built, none or other. The badge's artifact must be the build CRED_CODE came from
+draw_code() {  # <rpc> <address> <artifact json> [creation code the artifact must hold]
+  python3 - "$1" "$2" "$3" "${4:-}" "$DRAW_TRIES" "$DRAW_DELAY" <<'PY2'
+import json, os, subprocess, sys, time
+rpc, addr, art, creation, tries, delay = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]), float(sys.argv[6])
+if not os.path.exists(art):
+    sys.exit(f"STOP: no build artifact {art}")
+a = json.load(open(art))
+if creation and a["bytecode"]["object"].lower().removeprefix("0x") != creation.lower().removeprefix("0x"):
+    sys.exit(f"STOP: {art} is not the build CRED_CODE came from (run forge build in its repository)")
+for i in range(tries):
+    p = subprocess.run(["cast", "code", addr, "--rpc-url", rpc], capture_output=True, text=True)
+    if p.returncode == 0:
+        break
+    if i < tries - 1:
+        time.sleep(delay)
+else:
+    sys.exit(f"STOP: the code at {addr}: no answer after {tries} tries")
+live = p.stdout.strip().lower().removeprefix("0x")
+if not live:
+    print("none")
+    sys.exit(0)
+dep = a["deployedBytecode"]
+built = dep["object"].lower().removeprefix("0x")
+def masked(h):
+    b = list(h)
+    for refs in (dep.get("immutableReferences") or {}).values():
+        for r in refs:
+            b[2 * r["start"]: 2 * (r["start"] + r["length"])] = "0" * (2 * r["length"])
+    return "".join(b)
+print("built" if len(live) == len(built) and masked(live) == masked(built) else "other")
+PY2
+}
+
+# step 1 proven from the chain: "done" when the badges and the check sit at the rehearsed addresses with this build's code and read what
+# human() gives them, "todo" when neither has code; anything else stops
+draw_human_state() {  # <rpc> <badges> <check>
+  local kb kc
+  kb="$(draw_code "$1" "$2" "$CRED_ARTIFACT" "$CRED_CODE")" || exit 1
+  kc="$(draw_code "$1" "$3" "$CHECK_ARTIFACT")" || exit 1
+  case "$kb $kc" in
+    "none none") echo todo;;
+    "built built")
+      same "$(rread "the check's badges()" call "$3" 'badges()(address)' --rpc-url "$1")" "$2" || stop "the check at $3 reads other badges: a hand finish follows"
+      [ "$(rread "the check's credType()" call "$3" 'credType()(bytes32)' --rpc-url "$1")" = "$(cast keccak access0x1.human)" ] || stop "the check at $3 reads another credential: a hand finish follows"
+      same "$(rread "the check's addressBook()" call "$3" 'addressBook()(address)' --rpc-url "$1")" "$ZERO" || stop "the check at $3 reads an Address Book: a hand finish follows"
+      [ "$(rread "the badge's admin" call "$2" 'hasRole(bytes32,address)(bool)' 0x0000000000000000000000000000000000000000000000000000000000000000 "$SAFE" --rpc-url "$1")" = true ] \
+        || stop "the Safe is not the badges' admin at $2: a hand finish follows"
+      echo done;;
+    *) stop "the badges at $2: $kb, the check at $3: $kc (built = this build's code, none = no code): not the pair human() sends. Paste this output; a hand finish follows";;
+  esac
+}
+
+# the deployer's nonce, latest and pending equal, through the given node
+draw_nonce() {  # <rpc>
+  local latest pending
+  latest="$(rread "the deployer's nonce" nonce "$DEPLOYER" --rpc-url "$1")" || exit 1
+  pending="$(rread "the deployer's pending nonce" nonce "$DEPLOYER" --block pending --rpc-url "$1")" || exit 1
+  [ "$latest" = "$pending" ] || stop "deployer nonce is latest $latest / pending $pending: wait for the pending send, then run it again"
+  echo "$latest"
+}
+
+# The end, proven from the chain (retried while the node lags): the deployer's nonce moved by exactly 5 from the rehearsed one, the
+# deployer owns exactly one subscription on the coordinator since the jar, the one the receipt named, holding at least FUND_WEI, and
+# the jar is its one consumer
+draw_prove_end() {  # <read rpc> <rehearsed nonce>
+  local i n subs id native cons why=""
+  for i in $(seq 1 "$DRAW_TRIES"); do
+    why=""
+    n="$(rread "the deployer's nonce" nonce "$DEPLOYER" --rpc-url "$1")" || exit 1
+    subs="$(draw_chain_subs "$1")" || exit 1
+    read -r id native cons <<< "$subs"
+    if [ "$n" != "$(($2 + 5))" ]; then why="the deployer's nonce is $n, not $(($2 + 5)) (5 sends from $2)"
+    elif [ "$(echo "$subs" | grep -c .)" != 1 ]; then why="the deployer owns $(echo "$subs" | grep -c .) subscriptions since the jar, not 1"
+    elif [ -n "${draw_sub:-}" ] && [ "$id" != "$draw_sub" ]; then why="the chain's subscription is $id, the receipt's $draw_sub"
+    elif ! same "$cons" "$TIPJAR"; then why="the subscription's consumers are $cons, not the tip jar alone"
+    elif [ "$(python3 -c "import sys;print(int(int(sys.argv[1]) >= int(sys.argv[2])))" "$native" "$FUND_WEI")" != 1 ]; then why="the subscription holds $native wei, under FUND_WEI"
+    fi
+    [ -z "$why" ] && break
+    [ "$i" = "$DRAW_TRIES" ] || sleep "$DRAW_DELAY"
+  done
+  [ -z "$why" ] || stop "the draw's end is not on chain: $why. If the public node lags, $DRAW_FINISH; else a hand finish follows"
+  draw_sub="$id"
+  echo "ok   from the chain: 5 sends in all (nonce $2 to $n), one subscription $id of the deployer's, $native wei, the tip jar its one consumer"
+}
+
+# Finding 1: a stop part way, finished. Each step is skipped only when the chain proves it done, and sent only when the chain proves it
+# not sent: the deployer's nonce must count exactly the sends proven done (2 for human, 1 for newSubscription, 2 for fundSubscription).
+# Never decides from files alone, never sends a step twice; anything else stops for a hand finish.
+draw_resume() {  # <send rpc> <read rpc> <record dir> <out prefix or -> <rehearsed nonce> <badges> <check> <signer args...>
+  local srpc="$1" rrpc="$2" dir="$3" out="$4" n0="$5" b="$6" c="$7" s1 s2 s3 subs native cons want nonce left=""
+  shift 7
+  s1="$(draw_human_state "$rrpc" "$b" "$c")" || exit 1
+  subs="$(draw_chain_subs "$rrpc")" || exit 1
+  case "$(echo "$subs" | grep -c .)" in
+    0) s2=todo; s3=todo;;
+    1) s2=done; read -r draw_sub native cons <<< "$subs"
+       if [ "$native" != 0 ] && same "$cons" "$TIPJAR" \
+         && [ "$(python3 -c "import sys;print(int(int(sys.argv[1]) >= int(sys.argv[2])))" "$native" "$FUND_WEI")" = 1 ]; then s3=done
+       elif [ "$native" = 0 ] && [ "$cons" = - ]; then s3=todo
+       else stop "the deployer's subscription $draw_sub holds $native wei with consumers $cons: neither unfunded nor done. Paste this output; a hand finish follows"
+       fi
+       if [ -f "$dir/newSubscription-latest.json" ]; then
+         [ "$(draw_sub_id "$dir/newSubscription-latest.json" "$DRAW_CO")" = "$draw_sub" ] || stop "the record's subscription is not the chain's $draw_sub: a hand finish follows"
+       fi;;
+    *) stop "the deployer owns $(echo "$subs" | grep -c .) subscriptions on $DRAW_CO since the jar:
+$subs
+Paste this output; a hand finish follows";;
+  esac
+  [ "$s1" = todo ] && [ "$s2" = done ] && stop "a subscription exists but the badges and the check do not: a hand finish follows"
+  want="$n0"
+  [ "$s1" = done ] && want=$((want + 2))
+  [ "$s2" = done ] && want=$((want + 1))
+  [ "$s3" = done ] && want=$((want + 2))
+  nonce="$(draw_nonce "$srpc")" || exit 1
+  [ "$nonce" = "$want" ] || stop "the deployer's nonce is $nonce; the steps the chain proves done (human $s1, newSubscription $s2, fundSubscription $s3) put it at $want. If a node lags, run it again in a minute; otherwise paste this output: a hand finish follows"
+  echo "ok   from the chain: human() $s1, newSubscription() $s2, fundSubscription() $s3; the deployer's nonce $nonce agrees"
+  [ "$s1" = todo ] && left="$left human() (2 sends: the badges, the check);"
+  [ "$s2" = todo ] && left="$left newSubscription() (1 send);"
+  [ "$s3" = todo ] && left="$left fundSubscription() (2 sends: $(cast from-wei "$FUND_WEI") ETH in, the tip jar its consumer);"
+  if [ -n "$left" ] && [ "$out" = - ]; then
+    draw_ceiling "$(draw_rehearsed gas)" live "$([ "$s3" = todo ] && echo "$FUND_WEI" || echo 0)"
+    confirm "what is left of the draw:$left"
+  fi
+  if [ "$s1" = todo ]; then
+    EXPECT_BADGES="$b" EXPECT_CHECK="$c" draw_step_human "$srpc" "$dir" "$out" "$@"
+  else
+    draw_badges="$b"; draw_check="$c"; echo "ok   human() is on chain: skipped"
+  fi
+  if [ "$s2" = todo ]; then draw_step_new "$srpc" "$dir" "$out" "$@"; else echo "ok   newSubscription() is on chain ($draw_sub): skipped"; fi
+  if [ "$s3" = todo ]; then draw_step_fund "$srpc" "$dir" "$out" "$@"; else echo "ok   fundSubscription($draw_sub) is on chain: skipped"; fi
+  [ -n "$left" ] || echo "ok   nothing left to send"
+  draw_prove_end "$rrpc" "$n0"
 }
 
 # each of the 5 sends' gas, from the receipts in the three records; prints DRAW_GAS <total>
@@ -644,43 +955,47 @@ print(f"DRAW_GAS {total} {n}")
 PY2
 }
 
-# the Safe's batch from the chain's own state, through safeBatch(), as the Transaction Builder's file
+# the Safe's batch from the chain's own state, through safeBatch(), as the Transaction Builder's file: 4 calls with the pot, 3 without
 draw_safe_json() {  # <rpc> <badges> <check> <issuer> <subId>
   BADGES="$2" CHECK="$3" ISSUER="$4" SUB_ID="$5" forge script "$DRAW_SCRIPT" --sig 'safeBatch()' --rpc-url "$1" -vv \
-    > .forge/draw-safe.out 2>&1 || { cat .forge/draw-safe.out; stop "safeBatch() refused (above)"; }
-  python3 - .forge/draw-safe.out "$DRAW_SAFE_JSON" "$ID" <<'PY2'
+    > .forge/draw-safe.out 2>&1 || { redact < .forge/draw-safe.out; stop "safeBatch() refused (above)"; }
+  python3 - .forge/draw-safe.out "$DRAW_SAFE_JSON" "$ID" "$POT" <<'PY2'
 import json, re, sys, time
-out, path, cid = sys.argv[1:4]
+out, path, cid, pot = sys.argv[1:5]
 text = open(out).read()
 safe = re.search(r"^\s*SAFE (0x[0-9a-fA-F]{40})", text, re.M).group(1)
-calls = re.findall(r"^\s*CALL (\d) (0x[0-9a-fA-F]{40}) (\d+) (0x[0-9a-fA-F]*)", text, re.M)
-if [c[0] for c in calls] != ["0", "1", "2"]: sys.exit(f"STOP: safeBatch printed {len(calls)} calls, not 3 in order")
+n = int(re.search(r"^\s*CALLS (\d+)", text, re.M).group(1))
+calls = re.findall(r"^\s*CALL (\d+) (0x[0-9a-fA-F]{40}) (\d+) (0x[0-9a-fA-F]*)", text, re.M)
+want = 3 if int(pot, 16) == 0 else 4
+if n != want or [c[0] for c in calls] != [str(i) for i in range(want)]:
+    sys.exit(f"STOP: safeBatch printed {len(calls)} calls (CALLS {n}), not {want} in order")
 json.dump({"version": "1.0", "chainId": cid, "createdAt": int(time.time() * 1000),
-           "meta": {"name": "Mandate draw: issuer, human check, subscription", "description":
-                    "grantRole(ISSUER_ROLE, the KMS issuer) on the badges; setHuman(the check) and setSubscription(id, true) on the tip jar",
+           "meta": {"name": "Mandate draw: issuer, human check, subscription" + (", the pot's check" if want == 4 else ""), "description":
+                    "grantRole(ISSUER_ROLE, the KMS issuer) on the badges; setHuman(the check) and setSubscription(id, true) on the tip jar"
+                    + ("; setHuman(the check) on the pot" if want == 4 else ""),
                     "txBuilderVersion": "1.18.0", "createdFromSafeAddress": safe, "createdFromOwnerAddress": "", "checksum": ""},
            "transactions": [{"to": to, "value": v, "data": d, "contractMethod": None, "contractInputsValues": None} for _, to, v, d in calls]},
           open(path, "w"), indent=2)
-print(f"ok   the Safe's batch ({safe}): 3 calls written to {path}")
+print(f"ok   the Safe's batch ({safe}): {want} calls written to {path}")
 PY2
   rm -f .forge/draw-safe.out
 }
 
-draw_rehearsed() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$DRAW_REHEARSED" "$1"; }
+draw_rehearsed() { python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2], ''))" "$DRAW_REHEARSED" "$1"; }
 
 HUMAN_PKG="${HUMAN_PKG:-$HOME/Desktop/claude/fleet/packages/@access0x1/human}"
 DRAW_PROBE_SUBJECT=0x50000000000000000000000000000000000000bb  # a stand-in wallet the real key's voucher is for, on the fork only
 
-# setHuman is once for ever (TipJar: HumanAlreadySet): the Safe naming the check again is refused. Asked by eth_call from the Safe's
-# address, as script/unichain-sepolia.sh does for the pot (a broadcast from the Safe would need the Safe to hold gas)
-draw_once_on_fork() {  # <check>
+# setHuman is once for ever (TipJar and HumanRebate: HumanAlreadySet): the Safe naming the check again is refused. Asked by eth_call
+# from the Safe's address, as script/unichain-sepolia.sh does for the pot (a broadcast from the Safe would need the Safe to hold gas)
+draw_once_on_fork() {  # <target: the jar or the pot> <check> <what>
   local out want
   want="$(cast sig 'HumanAlreadySet()')"
-  if out="$(cast call "$TIPJAR" 'setHuman(address)' "$1" --from "$SAFE" --rpc-url "$local_rpc" 2>&1)"; then
-    stop "a second setHuman went through on the fork"
+  if out="$(cast call "$1" 'setHuman(address)' "$2" --from "$SAFE" --rpc-url "$local_rpc" 2>&1)"; then
+    stop "a second setHuman on $3 went through on the fork"
   fi
-  case "$out" in *"$want"*) echo "ok   a second setHuman is refused (HumanAlreadySet, $want), even naming the same check";;
-    *) stop "a second setHuman failed for another reason: $out";; esac
+  case "$out" in *"$want"*) echo "ok   a second setHuman on $3 is refused (HumanAlreadySet, $want), even naming the same check";;
+    *) stop "a second setHuman on $3 failed for another reason: $out";; esac
 }
 
 # G-D1's "a KMS voucher for chain 1 mints one badge": the server's own code (issueBadge with the real KMS key, World's answer stood in
@@ -705,8 +1020,9 @@ draw_kms_probe_on_fork() {  # <badges>
   echo "ok   the server's code signed with the KMS key ($ISSUER) for chain 1; a fork wallet claimed it and counts as human for the jar; the same voucher again was refused"
 }
 
-# why check draw's record no longer describes what live draw would send, or nothing when it still does
-draw_stale() {
+# why check draw's record no longer describes what live draw would send, or nothing when it still does; with "any-nonce" (resume draw)
+# the deployer's nonce is not compared: resume proves each step from the chain instead
+draw_stale() {  # [any-nonce]
   local commit n
   [ -f "$DRAW_REHEARSED" ] || { echo "no rehearsal on this machine yet"; return; }
   commit="$(draw_rehearsed commit)"
@@ -717,18 +1033,20 @@ draw_stale() {
   [ "$(cast keccak "$CRED_CODE")" = "$(draw_rehearsed credCodeHash)" ] || { echo "the badge's creation code is not the rehearsed one"; return; }
   same "$ISSUER" "$(draw_rehearsed issuer)" || { echo "the issuer is $ISSUER, the rehearsal's $(draw_rehearsed issuer)"; return; }
   [ "$FUND_WEI" = "$(draw_rehearsed fundWei)" ] || { echo "FUND_WEI is $FUND_WEI, the rehearsal funded $(draw_rehearsed fundWei)"; return; }
+  same "$POT" "$(draw_rehearsed pot)" || { echo "the pot is $POT, the rehearsal's $(draw_rehearsed pot)"; return; }
+  [ "${1:-}" = any-nonce ] && return
   n="$(nonce_now)" || { echo "the deployer has a send pending"; return; }
   [ "$n" = "$(draw_rehearsed nonce)" ] || echo "the deployer's nonce is $n, the rehearsal ran at $(draw_rehearsed nonce)"
 }
 
-# the most the 5 sends may cost: their fork gas at twice the live gas price, plus the subscription's balance
-draw_ceiling() {  # <gas> <check|live>
-  local wei price need
-  wei="$(cast balance "$DEPLOYER" --rpc-url "$RPC")"
-  price="$(cast gas-price --rpc-url "$RPC")"
-  need="$(python3 -c "print($1 * $price * 2 + $FUND_WEI)")"
+# the most the sends may cost: their fork gas at twice the live gas price, plus what goes into the subscription (read on the public node)
+draw_ceiling() {  # <gas> <check|live> [wei into the subscription, default FUND_WEI]
+  local wei price need fund="${3:-$FUND_WEI}"
+  wei="$(rread "the deployer's balance" balance "$DEPLOYER" --rpc-url "$READ_RPC")" || stop "the deployer's balance could not be read"
+  price="$(rread "the gas price" gas-price --rpc-url "$READ_RPC")" || stop "the gas price could not be read"
+  need="$(python3 -c "print($1 * $price * 2 + $fund)")"
   draw_need="$need"; draw_price="$price"
-  echo "ok   deployer holds $(cast from-wei "$wei") ETH; the draw's sends may cost up to $(cast from-wei "$need") ETH ($1 gas at twice $(cast from-wei "$price" gwei) gwei, plus $(cast from-wei "$FUND_WEI") ETH into the subscription)"
+  echo "ok   deployer holds $(cast from-wei "$wei") ETH; the draw's sends may cost up to $(cast from-wei "$need") ETH ($1 gas at twice $(cast from-wei "$price" gwei) gwei, plus $(cast from-wei "$fund") ETH into the subscription)"
   [ "$(python3 -c "print(int($wei >= $need))")" = 1 ] || {
     [ "$2" = live ] && stop "the deployer holds under $(cast from-wei "$need") ETH: send ETH to $DEPLOYER on Ethereum first"
     echo "NOTE the deployer holds under that: live draw refuses until it holds it (the fork gives itself gas)"
@@ -737,12 +1055,13 @@ draw_ceiling() {  # <gas> <check|live>
 
 write_draw_rehearsed() {  # <nonce> <gas> <txs> <subId on the fork>
   python3 - "$DRAW_REHEARSED" "$1" "$2" "$3" "$4" "$(git rev-parse HEAD)" "$(git -C "$ACCESS0X1_REPO" rev-parse HEAD)" "$ISSUER" \
-    "$(cast keccak "$CRED_CODE")" "$FUND_WEI" "$draw_badges" "$draw_check" "$draw_price" "$draw_need" "$(cast block-number --rpc-url "$RPC")" <<'PY2'
+    "$(cast keccak "$CRED_CODE")" "$FUND_WEI" "$draw_badges" "$draw_check" "$draw_price" "$draw_need" \
+    "$(rread "the head block" block-number --rpc-url "$READ_RPC")" "$POT" "$DRAW_FLOOR" <<'PY2'
 import json, sys
-out, nonce, gas, txs, sub, commit, acommit, issuer, codehash, fund, badges, check, price, need, block = sys.argv[1:16]
+out, nonce, gas, txs, sub, commit, acommit, issuer, codehash, fund, badges, check, price, need, block, pot, floor = sys.argv[1:18]
 n = int(nonce)
 json.dump({"chainId": 1, "rehearsedAtBlock": int(block), "commit": commit, "access0x1Commit": acommit, "issuer": issuer,
-           "credCodeHash": codehash, "fundWei": fund, "nonce": n, "transactions": int(txs),
+           "credCodeHash": codehash, "fundWei": fund, "floorWei": floor, "pot": pot, "nonce": n, "transactions": int(txs),
            "noncePlan": {"CredentialSbt": n, "HumanCheck": n + 1, "createSubscription": n + 2, "fundSubscriptionWithNative": n + 3,
                          "addConsumer": n + 4},
            "badges": badges, "check": check, "subIdOnFork": sub, "gas": int(gas), "gasPriceWei": price, "spendCeilingWei": need},
@@ -751,40 +1070,190 @@ print(f"ok   rehearsed at nonce {n}, commit {commit[:7]} (badge repository {acom
 PY2
 }
 
-# the live answers into deployments/1.mandate.json under "draw", after reading them back from the chain
-write_draw() {
-  python3 - "$DRAW_DIR" "$STATE" "$DRAW_REHEARSED" "$READ_RPC" "$draw_sub" <<'PY2'
-import json, subprocess, sys
-d, state_path, reh_path, rpc, sub = sys.argv[1:6]
-reh = json.load(open(reh_path)); state = json.load(open(state_path))
-h = json.load(open(f"{d}/human-latest.json"))["returns"]
-badges, check = h["badges"]["value"], h["check"]["value"]
-for k, v in (("badges", badges), ("check", check)):
-    if v.lower() != reh[k].lower(): sys.exit(f"STOP: the send returned {k} {v}, the rehearsal {reh[k]}; nothing written")
-def call(to, sig, *a):
-    p = subprocess.run(["cast", "call", to, sig, *a, "--rpc-url", rpc], capture_output=True, text=True)
-    if p.returncode: sys.exit(f"STOP: {sig} on {to}: {p.stderr.strip()[:200]}")
-    return p.stdout.strip()
-if call(check, "badges()(address)").lower() != badges.lower(): sys.exit("STOP: the check reads other badges")
-co = call(state["tipJar"], "coordinator()(address)")
-if state["tipJar"].lower() not in call(co, "getSubscription(uint256)(uint96,uint96,uint64,address,address[])", sub).lower():
-    sys.exit("STOP: the tip jar is not a consumer of the subscription")
+# Finding 2: the live answers into the record under "draw", each read through <read rpc> tried DRAW_TRIES times DRAW_DELAY s apart (a
+# lagging node is not a failure); after the last try it STOPS naming the step and every send's hash, and writes nothing. check draw
+# rehearses it against a copy of the record in .forge/ (DRAW_STATE_COPY), never the record itself
+write_draw() {  # <read rpc> <record dir> <state file> <badges> <check> <subId>
+  python3 - "$@" "$TIPJAR" "$DEPLOYER" "$ISSUER" "$FUND_WEI" "$DRAW_TRIES" "$DRAW_DELAY" <<'PY2'
+import json, os, subprocess, sys, time
+rpc, d, state_path, badges, check, sub, jar, deployer, issuer, fund, tries, delay = sys.argv[1:13]
+tries, delay = int(tries), float(delay)
+hashes = []
+def stop(step, why):
+    sys.exit((f"STOP: write_draw, {step}: {why}. Nothing was written to {state_path}. The sends: {' '.join(hashes) or 'none read'}. "
+              "Once the node answers, finish it with  RPC_URL=https://rpc.flashbots.net/fast FUND_WEI=<the same> bash script/mainnet.sh "
+              "ethereum resume draw  (it sends nothing that the chain proves sent, then writes this record); else paste this output: a "
+              "hand finish follows").replace(rpc, "<redacted>"))
+def read(step, *args):
+    last = ""
+    for i in range(tries):
+        p = subprocess.run(["cast", *args, "--rpc-url", rpc], capture_output=True, text=True)
+        if p.returncode == 0 and p.stdout.strip():
+            return p.stdout.strip()
+        last = ((p.stderr or "").strip().splitlines() or [""])[-1]
+        if i < tries - 1:
+            time.sleep(delay)
+    stop(step, f"no answer after {tries} tries {delay:g} s apart ({last[:160]})")
 txs = []
 for s in ("human", "newSubscription", "fundSubscription"):
-    for t in json.load(open(f"{d}/{s}-latest.json"))["transactions"]:
-        txs.append({"hash": t["hash"], "step": s, "function": t.get("function"), "address": t.get("contractAddress")})
-state["draw"] = {"badges": badges, "check": check, "subId": sub, "issuer": reh["issuer"], "fundWei": reh["fundWei"],
-                 "safeBatchSigned": False, "transactions": txs}
-json.dump(state, open(state_path, "w"), indent=2); open(state_path, "a").write("\n")
-print(f"wrote {state_path}: badges {badges}, check {check}, subscription {sub}; the Safe's batch is next (safe draw)")
+    path = f"{d}/{s}-latest.json"
+    if not os.path.exists(path):
+        stop(f"the record of {s}()", f"no {path}")
+    rec = json.load(open(path))
+    mined = {r["transactionHash"].lower(): r for r in rec.get("receipts", [])}
+    for t in rec["transactions"]:
+        h = (t.get("hash") or "").lower()
+        if h in mined:
+            txs.append({"hash": t["hash"], "step": s, "function": t.get("function"), "address": t.get("contractAddress")})
+            hashes.append(t["hash"])
+    if s == "human":
+        ret = rec["returns"]
+        if ret["badges"]["value"].lower() != badges.lower() or ret["check"]["value"].lower() != check.lower():
+            stop("the record of human()", f"it returned {ret['badges']['value']} and {ret['check']['value']}, not {badges} and {check}")
+if [t["step"] for t in txs] != ["human", "human", "newSubscription", "fundSubscription", "fundSubscription"]:
+    stop("the records", f"{len(txs)} mined sends ({', '.join(t['step'] for t in txs)}), not the draw's 5 in order")
+for t in txs:
+    st = read(f"the receipt of {t['hash']} ({t['step']})", "receipt", t["hash"], "status")
+    fr = read(f"the sender of {t['hash']} ({t['step']})", "receipt", t["hash"], "from")
+    if st.split()[0].lower() not in ("1", "0x1", "true") or fr.lower() != deployer.lower():  # cast 1.8.3 prints "true"
+        stop(f"the receipt of {t['hash']}", f"status {st}, from {fr}")
+for a, what in ((badges, "the badges"), (check, "the check")):
+    if read(f"the code at {what} {a}", "codesize", a) == "0":
+        stop(f"the code at {what}", f"no code at {a}")
+if read("the check's badges()", "call", check, "badges()(address)").lower() != badges.lower():
+    stop("the check's badges()", "the check reads other badges")
+co = read("the jar's coordinator()", "call", jar, "coordinator()(address)")
+lines = read(f"getSubscription({sub})", "call", co, "getSubscription(uint256)(uint96,uint96,uint64,address,address[])", sub).splitlines()
+native, owner, consumers = int(lines[1].split()[0]), lines[3].strip(), lines[4].strip().strip("[]").replace(" ", "").lower().split(",")
+if owner.lower() != deployer.lower() or consumers != [jar.lower()] or native < int(fund):
+    stop(f"getSubscription({sub})", f"owner {owner}, consumers {consumers}, {native} wei: not the deployer's, the jar alone, at least FUND_WEI")
+state = json.load(open(state_path))
+if "draw" in state:
+    stop("the record", f"{state_path} already holds \"draw\"")
+state["draw"] = {"badges": badges, "humanCheck": check, "subId": str(sub), "issuer": issuer, "fundWei": str(fund), "transactions": txs}
+tmp = state_path + ".tmp"
+with open(tmp, "w") as f:
+    json.dump(state, f, indent=2)
+    f.write("\n")
+os.replace(tmp, state_path)
+print(f"wrote {state_path}: badges {badges}, humanCheck {check}, subscription {sub}, {len(txs)} sends read back by hash; the Safe's batch is next (safe draw)")
 PY2
 }
 
-# both new contracts verified on Etherscan and Sourcify, each from its own repository; DRY=1 builds both payloads offline only
+# Finding 2, rehearsed on the fork: write_draw against a COPY of the record in .forge/, first through a node that never answers (it must
+# stop, name the step and the hashes, and write nothing), then through the fork; the copy is compared field by field, the record untouched
+draw_write_on_fork() {
+  local h0
+  h0="$(shasum -a 256 "$STATE" | awk '{print $1}')"
+  cp "$STATE" "$DRAW_STATE_COPY"
+  if ( DRAW_TRIES=2; DRAW_DELAY=0; write_draw http://127.0.0.1:9 "$DRAW_LOCAL" "$DRAW_STATE_COPY" "$draw_badges" "$draw_check" "$draw_sub" ) \
+    > .forge/draw-write.out 2>&1; then
+    cat .forge/draw-write.out; stop "write_draw wrote through a node that never answers"
+  fi
+  grep -q "STOP: write_draw, the receipt of 0x" .forge/draw-write.out && grep -q "The sends: 0x" .forge/draw-write.out \
+    || { cat .forge/draw-write.out; stop "write_draw's stop does not name the step and the hashes"; }
+  cmp -s "$STATE" "$DRAW_STATE_COPY" || stop "write_draw changed the copy although it stopped"
+  echo "ok   write_draw through a node that never answers: stopped after 2 tries naming the step and the 5 hashes, wrote nothing"
+  rm -f .forge/draw-write.out
+  write_draw "$local_rpc" "$DRAW_LOCAL" "$DRAW_STATE_COPY" "$draw_badges" "$draw_check" "$draw_sub" | sed "s#$DRAW_STATE_COPY#the copy#"
+  python3 - "$STATE" "$DRAW_STATE_COPY" "$DRAW_LOCAL" "$draw_badges" "$draw_check" "$draw_sub" "$ISSUER" "$FUND_WEI" <<'PY2'
+import json, sys
+orig_path, copy_path, d, badges, check, sub, issuer, fund = sys.argv[1:9]
+orig, copy = json.load(open(orig_path)), json.load(open(copy_path))
+draw = copy.pop("draw", None)
+bad = []
+if draw is None: sys.exit("STOP: the copy holds no \"draw\"")
+if copy != orig: bad.append("write_draw changed fields besides \"draw\"")
+want = {"badges": badges, "humanCheck": check, "subId": sub, "issuer": issuer, "fundWei": fund}
+if set(draw) != set(want) | {"transactions"}: bad.append(f"fields {sorted(draw)}")
+for k, v in want.items():
+    if str(draw.get(k, "")).lower() != str(v).lower(): bad.append(f"{k} is {draw.get(k)!r}, not {v}")
+sent = []
+for s in ("human", "newSubscription", "fundSubscription"):
+    rec = json.load(open(f"{d}/{s}-latest.json"))
+    sent += [(t["hash"], s) for t in rec["transactions"]]
+got = [(t["hash"], t["step"]) for t in draw.get("transactions", [])]
+if got != sent or len(got) != 5: bad.append(f"transactions {got} are not the fork's 5 sends {sent}")
+if bad: sys.exit("STOP: write_draw's record on the fork: " + "; ".join(bad))
+print(f"ok   write_draw on the fork, into a copy of the record: badges, humanCheck, subId, issuer, fundWei and the 5 hashes field by field; nothing else changed")
+PY2
+  [ "$(shasum -a 256 "$STATE" | awk '{print $1}')" = "$h0" ] || stop "check draw changed $STATE"
+  rm -f "$DRAW_STATE_COPY"
+  echo "ok   $STATE is untouched (sha256 ${h0:0:12})"
+}
+
+# Finding 4 (G-D2 "stays refundable"), the last step of check draw: the deployer cancels the live-path subscription to itself on the fork,
+# and its balance rises by exactly FUND_WEI less that send's gas (gasUsed x effectiveGasPrice from the receipt)
+draw_refund_on_fork() {  # <subId>
+  local before after rc
+  before="$(cast balance "$DEPLOYER" --rpc-url "$local_rpc")"
+  rc="$(cast send "$DRAW_CO" 'cancelSubscription(uint256,address)' "$1" "$DEPLOYER" --from "$DEPLOYER" --unlocked --rpc-url "$local_rpc" --json)" \
+    || stop "the deployer could not cancel subscription $1 on the fork"
+  after="$(cast balance "$DEPLOYER" --rpc-url "$local_rpc")"
+  echo "$rc" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+before, after, fund = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+if int(str(r["status"]), 0) != 1: sys.exit("STOP: cancelSubscription reverted on the fork")
+fee = int(str(r["gasUsed"]), 0) * int(str(r["effectiveGasPrice"]), 0)
+if after - before != fund - fee:
+    sys.exit(f"STOP: the deployer got {after - before} wei back, not FUND_WEI {fund} less the cancel gas {fee}")
+print(f"ok   refundable (G-D2): cancelSubscription returned {fund} wei to the deployer; its balance rose by {after - before} wei, FUND_WEI less the cancel send ({fee} wei)")
+' "$before" "$after" "$FUND_WEI"
+  if cast call "$DRAW_CO" 'getSubscription(uint256)(uint96,uint96,uint64,address,address[])' "$1" --rpc-url "$local_rpc" >/dev/null 2>&1; then
+    stop "subscription $1 is still alive after its cancel"
+  fi
+}
+
+# Finding 8: the draw read back from the chain (the public node) against the record: the jar's human(), subId(), payInNative(), the pot's
+# human() and the issuer's role. Before the Safe signs, each reads zero (WAIT); anything else that differs is a MISMATCH
+read_draw() {
+  local d_badges d_check d_issuer d_sub v bad=0 pending=0 role
+  python3 -c "import json,sys;sys.exit(0 if 'draw' in json.load(open(sys.argv[1])) else 1)" "$STATE" || stop "no draw in $STATE: live draw has not run"
+  read -r d_badges d_check d_issuer d_sub <<< "$(python3 -c "import json,sys;d=json.load(open(sys.argv[1]))['draw'];print(d['badges'], d['humanCheck'], d['issuer'], d['subId'])" "$STATE")"
+  TIPJAR="$(jget "$STATE" tipJar)"
+  POT="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('pot') or '$ZERO')" "$STATE")"
+  role="$(cast keccak ISSUER_ROLE)"
+  draw_is() {  # <what> <read> <want> <the zero it reads before the Safe's batch>
+    if same "$2" "$3"; then echo "ok   $1: $2"
+    elif same "$2" "$4"; then echo "WAIT $1: $2 (the Safe's batch is not applied yet; the record says $3)"; pending=1
+    else echo "MISMATCH $1: $2, the record says $3"; bad=1; fi
+  }
+  v="$(rread "the jar's human()" call "$TIPJAR" 'human()(address)' --rpc-url "$READ_RPC")" || exit 1
+  draw_is "the jar's human()" "$v" "$d_check" "$ZERO"
+  v="$(rread "the jar's subId()" call "$TIPJAR" 'subId()(uint256)' --rpc-url "$READ_RPC")" || exit 1
+  draw_is "the jar's subId()" "$(echo "$v" | awk '{print $1}')" "$d_sub" 0
+  v="$(rread "the jar's payInNative()" call "$TIPJAR" 'payInNative()(bool)' --rpc-url "$READ_RPC")" || exit 1
+  draw_is "the jar's payInNative()" "$v" true false
+  if ! same "$POT" "$ZERO"; then
+    v="$(rread "the pot's human()" call "$POT" 'human()(address)' --rpc-url "$READ_RPC")" || exit 1
+    draw_is "the pot's human()" "$v" "$d_check" "$ZERO"
+  fi
+  v="$(rread "the issuer's role" call "$d_badges" 'hasRole(bytes32,address)(bool)' "$role" "$d_issuer" --rpc-url "$READ_RPC")" || exit 1
+  draw_is "ISSUER_ROLE of $d_issuer on the badges $d_badges" "$v" true false
+  [ "$bad" = 0 ] || stop "the chain disagrees with $STATE (MISMATCH above)"
+  [ "$pending" = 0 ] || stop "the Safe's batch is not applied yet (WAIT above): bash script/mainnet.sh ethereum safe draw prints it"
+  echo "read draw done: the jar and the pot name the check, the jar names subscription $d_sub paid in ETH, the issuer holds the role"
+}
+
+# Sourcify's own answer for one address, asked again while it is still indexing (10 tries 6 s apart): prints the match or what it said
+sourcify_draw() {  # <address>
+  local i s=""
+  for i in $(seq 1 10); do
+    s="$(curl -sS --max-time 15 "https://sourcify.dev/server/v2/contract/1/$1" 2>/dev/null \
+      | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('match') or d.get('customCode') or d.get('message') or 'none')" 2>/dev/null || echo unreachable)"
+    case "$s" in exact_match|match) echo "$s"; return 0;; esac
+    [ "$i" = 10 ] || sleep 6
+  done
+  echo "$s"; return 1
+}
+
+# both new contracts verified on Etherscan AND on Sourcify, each from its own repository, each proven by the service's own answer (Finding
+# 6); DRY=1 builds both payloads offline only. Every tool's output goes through the same redaction (no RPC URL, no key)
 verify_draw() {  # [badges] [check]
-  local badges="${1:-}" check="${2:-}" one addr where what n=0 ok=0 failed="" url="https://api.etherscan.io/v2/api?chainid=1"
+  local badges="${1:-}" check="${2:-}" one addr where what n=0 ok=0 sok=0 s failed="" url="https://api.etherscan.io/v2/api?chainid=1"
   [ -n "$badges" ] || badges="$(python3 -c "import json;print(json.load(open('$STATE'))['draw']['badges'])")"
-  [ -n "$check" ] || check="$(python3 -c "import json;print(json.load(open('$STATE'))['draw']['check'])")"
+  [ -n "$check" ] || check="$(python3 -c "import json;print(json.load(open('$STATE'))['draw']['humanCheck'])")"
   if [ -z "${DRY:-}" ]; then
     local f="${ENV_FILE:-$HOME/.config/estate/etherscan.env}"
     [ -f "$f" ] || stop "no Etherscan key file at $f"
@@ -803,21 +1272,26 @@ verify_draw() {  # [badges] [check]
     fi
     echo "     verifying $what at $addr (from $where)"
     (cd "$where" && env -u FOUNDRY_CACHE_PATH -u FOUNDRY_BROADCAST forge verify-contract "$addr" "$what" --verifier sourcify --chain 1 --guess-constructor-args --rpc-url "$READ_RPC" \
-      --watch) > .forge/verify.out 2>&1 || tail -4 .forge/verify.out >&2
+      --watch) > .forge/verify.out 2>&1 || { redact < .forge/verify.out | tail -4 >&2; }
     (cd "$where" && env -u FOUNDRY_CACHE_PATH -u FOUNDRY_BROADCAST forge verify-contract "$addr" "$what" --verifier etherscan --verifier-url "$url" --chain 1 \
       --guess-constructor-args --rpc-url "$READ_RPC" --watch --retries 10 --delay 6) > .forge/verify.out 2>&1 \
-      || { sed -E "s/${ETHERSCAN_API_KEY:-nokey}/<key>/g" .forge/verify.out | tail -4 >&2; }
+      || { redact < .forge/verify.out | tail -4 >&2; }
     if printf 'url = "%s&module=contract&action=getsourcecode&address=%s&apikey=%s"\n' "$url" "$addr" "$ETHERSCAN_API_KEY" \
-      | curl -sS --max-time 15 -K - | python3 -c 'import json,sys;r=json.load(sys.stdin).get("result");sys.exit(0 if isinstance(r,list) and r and r[0].get("SourceCode") else 1)'; then
+      | curl -sS --max-time 15 -K - 2>/dev/null | python3 -c 'import json,sys;r=json.load(sys.stdin).get("result");sys.exit(0 if isinstance(r,list) and r and r[0].get("SourceCode") else 1)' 2>/dev/null; then
       ok=$((ok + 1)); echo "ok   verified on Etherscan: $addr ($what)"
     else
-      failed="$failed $addr"
+      failed="$failed Etherscan:$addr"
+    fi
+    if s="$(sourcify_draw "$addr")"; then
+      sok=$((sok + 1)); echo "ok   verified on Sourcify: $addr ($what, $s)"
+    else
+      failed="$failed Sourcify:$addr($s)"
     fi
   done
   rm -f .forge/verify.out
-  [ -n "${DRY:-}" ] && { echo "ok   $n contracts would be verified for the draw"; return 0; }
-  echo "verified on Etherscan $ok of $n"
-  [ "$ok" = "$n" ] || stop "not verified:$failed. Nothing needs resending; finish it with:  bash script/mainnet.sh ethereum verify draw"
+  [ -n "${DRY:-}" ] && { echo "ok   $n contracts would be verified for the draw (Etherscan and Sourcify)"; return 0; }
+  echo "verified on Etherscan $ok of $n, on Sourcify $sok of $n"
+  [ "$ok" = "$n" ] && [ "$sok" = "$n" ] || stop "not verified:$failed. Nothing needs resending; finish it with:  bash script/mainnet.sh ethereum verify draw"
 }
 
 case "${1:-}" in
@@ -882,14 +1356,26 @@ case "${1:-}" in
         draw_only
         clean script/EthereumDraw.s.sol
         clean_access0x1
+        on_chain "$READ_RPC"
         draw_env
-        draw_untouched "$RPC"
+        draw_none_earlier "$READ_RPC"
+        draw_untouched "$READ_RPC"
+        draw_floor
         n="$(nonce_now)"
         echo "ok   chain 1 (ethereum), deployer $DEPLOYER nonce $n (latest and pending)"
         fork_up
-        trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local/MainnetKit.s.sol broadcast/local/EthereumDraw.s.sol .forge/cache/local' EXIT
-        # 1. one whole day, simulated on the fork (time moves): the 5 sends, the Safe's batch impersonated, two badge holders, a
-        #    stranger refused, a tip, close, the coordinator's word, the winner's claim
+        trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local/MainnetKit.s.sol broadcast/local/EthereumDraw.s.sol .forge/cache/local "$DRAW_STATE_COPY"' EXIT
+        DRAW_SCAN_FROM="$fork_block"
+        # every fork run of the sends starts from this one state (anvil: a revert drops the snapshot, so a new one is taken each time)
+        snap="$(cast rpc evm_snapshot --rpc-url "$local_rpc" | tr -d '"')"
+        fork_again() {
+          [ "$(cast rpc evm_revert "$snap" --rpc-url "$local_rpc")" = true ] || stop "the fork did not go back to its first state"
+          snap="$(cast rpc evm_snapshot --rpc-url "$local_rpc" | tr -d '"')"
+          rm -rf "$DRAW_LOCAL"
+          [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$n" ] || stop "the fork's deployer nonce is not $n after going back"
+        }
+        # 1. one whole day, simulated on the fork (time moves): the 5 sends, the Safe's batch impersonated (4 calls: the pot too), two
+        #    badge holders, a stranger refused, a tip, close, the coordinator's word, the winner's claim
         FORK=true forge script "$DRAW_SCRIPT" --sig 'rehearseDraw()' --rpc-url "$local_rpc" --sender "$DEPLOYER" -vv \
           > .forge/draw-rehearse.out 2>&1 || { cat .forge/draw-rehearse.out; stop "the draw rehearsal failed on the fork"; }
         grep -E "REHEARSED:" .forge/draw-rehearse.out
@@ -897,17 +1383,33 @@ case "${1:-}" in
         sim_badges="$(awk '/REHEARSED: badges/{print $NF}' .forge/draw-rehearse.out)"
         sim_check="$(awk '/REHEARSED: check/{print $NF}' .forge/draw-rehearse.out)"
         rm -f .forge/draw-rehearse.out
-        # 2. the live path itself, broadcast on the fork exactly as live draw sends it (the id from the receipt, not the simulation)
-        draw_send "$local_rpc" "$DRAW_LOCAL" .forge/draw-fork --unlocked
+        # 2. a live draw that stops part way, finished by resume draw's own steps (Finding 1), each run from the fork's first state:
+        #    A stops after human(), B after newSubscription(); each must end with 5 sends in all and one subscription, and a resume
+        #    with everything on chain must send nothing
+        fork_again
+        EXPECT_BADGES="$sim_badges" EXPECT_CHECK="$sim_check" draw_step_human "$local_rpc" "$DRAW_LOCAL" .forge/draw-a --unlocked
+        echo "note fork run A: stopped after human() (2 sends); resume draw finishes it"
+        draw_resume "$local_rpc" "$local_rpc" "$DRAW_LOCAL" .forge/draw-a "$n" "$sim_badges" "$sim_check" --unlocked
+        fork_again
+        EXPECT_BADGES="$sim_badges" EXPECT_CHECK="$sim_check" draw_step_human "$local_rpc" "$DRAW_LOCAL" .forge/draw-b --unlocked
+        draw_step_new "$local_rpc" "$DRAW_LOCAL" .forge/draw-b --unlocked
+        echo "note fork run B: stopped after newSubscription() (3 sends); resume draw finishes it"
+        draw_resume "$local_rpc" "$local_rpc" "$DRAW_LOCAL" .forge/draw-b "$n" "$sim_badges" "$sim_check" --unlocked
+        echo "note fork run B again: resume draw with all 5 on chain"
+        draw_resume "$local_rpc" "$local_rpc" "$DRAW_LOCAL" .forge/draw-b "$n" "$sim_badges" "$sim_check" --unlocked
+        rm -f .forge/draw-a-*.out .forge/draw-b-*.out
+        fork_again
+        # 3. the live path itself, broadcast on the fork exactly as live draw sends it (the id from the receipt, not the simulation)
+        EXPECT_BADGES="$sim_badges" EXPECT_CHECK="$sim_check" draw_send "$local_rpc" "$DRAW_LOCAL" .forge/draw-fork --unlocked
         rm -f .forge/draw-fork-*.out
         same "$draw_badges" "$sim_badges" && same "$draw_check" "$sim_check" \
           || stop "the sends put the badges at $draw_badges and the check at $draw_check, the rehearsal at $sim_badges and $sim_check"
-        [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$((n + 5))" ] || stop "the deployer's nonce did not move by exactly 5 on the fork"
+        draw_prove_end "$local_rpc" "$n"
         draw_gas "$DRAW_LOCAL" > .forge/draw-gas.out || { cat .forge/draw-gas.out; stop "no gas from the fork's receipts"; }
         grep -v '^DRAW_GAS' .forge/draw-gas.out
         read -r gas txs <<< "$(awk '$1=="DRAW_GAS"{print $2, $3}' .forge/draw-gas.out)"; rm -f .forge/draw-gas.out
         [ "$txs" = 5 ] || stop "the fork's records hold $txs sends, not 5"
-        # 3. the Safe's batch: the very file safe draw prints, each call sent from the Safe's address on the fork
+        # 4. the Safe's batch: the very file safe draw prints, each call sent from the Safe's address on the fork
         draw_safe_json "$local_rpc" "$draw_badges" "$draw_check" "$ISSUER" "$draw_sub"
         cast rpc anvil_setBalance "$SAFE" 0xDE0B6B3A7640000 --rpc-url "$local_rpc" >/dev/null   # 1 ETH of gas, on the fork only
         while read -r to data; do
@@ -918,11 +1420,21 @@ case "${1:-}" in
         [ "$(cast call "$TIPJAR" 'payInNative()(bool)' --rpc-url "$local_rpc")" = true ] || stop "after the batch the jar does not pay in ETH"
         [ "$(cast call "$draw_badges" 'hasRole(bytes32,address)(bool)' "$(cast keccak ISSUER_ROLE)" "$ISSUER" --rpc-url "$local_rpc")" = true ] \
           || stop "after the batch the issuer does not hold ISSUER_ROLE"
-        echo "ok   the Safe's batch file, sent from the Safe on the fork: the jar names the check and subscription $draw_sub (in ETH), the issuer holds the role"
-        draw_once_on_fork "$draw_check"
+        if ! same "$POT" "$ZERO"; then
+          same "$(cast call "$POT" 'human()(address)' --rpc-url "$local_rpc")" "$draw_check" || stop "after the batch the pot does not name the check"
+          echo "ok   the Safe's batch file (4 calls), sent from the Safe on the fork: the jar and the pot name the check, the jar names subscription $draw_sub (in ETH), the issuer holds the role"
+        else
+          echo "ok   the Safe's batch file (3 calls, no pot), sent from the Safe on the fork: the jar names the check and subscription $draw_sub (in ETH), the issuer holds the role"
+        fi
+        draw_once_on_fork "$TIPJAR" "$draw_check" "the tip jar"
+        if ! same "$POT" "$ZERO"; then draw_once_on_fork "$POT" "$draw_check" "the pot"; fi
         draw_kms_probe_on_fork "$draw_badges"
+        # 5. the record live draw writes, written here into a copy (Finding 2)
+        draw_write_on_fork
         DRY=1 verify_draw "$draw_badges" "$draw_check"
         draw_ceiling "$gas" check
+        # 6. last on the fork: the subscription's ETH comes back to the deployer (Finding 4, G-D2 "stays refundable")
+        draw_refund_on_fork "$draw_sub"
         write_draw_rehearsed "$n" "$gas" "$txs" "$draw_sub"
         rm -f "$DRAW_SAFE_JSON"
         echo "check draw done: the draw passes on a fork of Ethereum from nonce $n. live draw sends 5 transactions from nonce $n"
@@ -985,9 +1497,13 @@ case "${1:-}" in
         draw_only
         clean script/EthereumDraw.s.sol
         clean_access0x1
+        draw_flashbots_only
         on_chain "$RPC"
+        on_chain "$READ_RPC"
         draw_env
-        draw_untouched "$RPC"
+        draw_none_earlier "$READ_RPC"
+        draw_untouched "$READ_RPC"
+        draw_floor
         why="$(draw_stale)"
         [ -z "$why" ] || stop "the draw's rehearsal is stale ($why): run  FUND_WEI=$FUND_WEI bash script/mainnet.sh ethereum check draw  first"
         n="$(nonce_now)"
@@ -997,16 +1513,18 @@ case "${1:-}" in
         confirm "the draw (5 transactions: CredentialSbt with the Safe as admin, HumanCheck, a VRF subscription created, funded with $(cast from-wei "$FUND_WEI") ETH, the tip jar added as its consumer)"
         EXPECT_BADGES="$(draw_rehearsed badges)" EXPECT_CHECK="$(draw_rehearsed check)" \
           draw_send "$RPC" "$DRAW_DIR" - --account "$ACCOUNT"
-        write_draw
+        draw_prove_end "$READ_RPC" "$n"
+        write_draw "$READ_RPC" "$DRAW_DIR" "$STATE" "$draw_badges" "$draw_check" "$draw_sub"
         verify_draw
         bash "$self" ethereum safe draw
-        echo "the draw's 5 sends are done. The Safe signs the batch in $DRAW_SAFE_JSON (Transaction Builder, import); then read back human() and subId()"
+        echo "the draw's 5 sends are done. The Safe signs the batch in $DRAW_SAFE_JSON (Transaction Builder, import); then: bash script/mainnet.sh ethereum read draw"
         ;;
       *) stop "live kit | live pool | live draw";;
     esac
     ;;
   read)
     [ -f "$STATE" ] || stop "no $STATE yet"
+    if [ "${2:-}" = draw ]; then draw_only; on_chain "$READ_RPC"; read_draw; exit 0; fi
     read_back "$RPC" "$(jget "$STATE" safe)" "$(jget "$STATE" source)" "$(jget "$STATE" hook)" "$(jget "$STATE" stats)" "$(jget "$STATE" pot)" "$(jget "$STATE" tipJar)" "$(jget "$STATE" floor)"
     ;;
   sourcify)
@@ -1030,10 +1548,35 @@ case "${1:-}" in
     on_chain "$READ_RPC"
     python3 -c "import json;json.load(open('$STATE'))['draw']" 2>/dev/null || stop "no draw in $STATE: live draw has not run"
     TIPJAR="$(jget "$STATE" tipJar)"; SAFE="$(jget "$STATE" safe)"
-    export TIPJAR SAFE
-    read -r d_badges d_check d_issuer d_sub <<< "$(python3 -c "import json;d=json.load(open('$STATE'))['draw'];print(d['badges'], d['check'], d['issuer'], d['subId'])")"
+    POT="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('pot') or '$ZERO')" "$STATE")"
+    export TIPJAR SAFE POT
+    read -r d_badges d_check d_issuer d_sub <<< "$(python3 -c "import json;d=json.load(open('$STATE'))['draw'];print(d['badges'], d['humanCheck'], d['issuer'], d['subId'])")"
     draw_safe_json "$READ_RPC" "$d_badges" "$d_check" "$d_issuer" "$d_sub"
     cat "$DRAW_SAFE_JSON"
     ;;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check draw | live draw | verify draw | safe draw" >&2; exit 2;;
+  resume)
+    [ "${2:-}" = draw ] || stop "resume draw"
+    draw_only
+    clean script/EthereumDraw.s.sol
+    clean_access0x1
+    draw_flashbots_only
+    on_chain "$RPC"
+    on_chain "$READ_RPC"
+    forge build >/dev/null
+    draw_env
+    if python3 -c "import json,sys;sys.exit(0 if 'draw' in json.load(open(sys.argv[1])) else 1)" "$STATE"; then
+      stop "$STATE holds \"draw\": the draw's sends are recorded, nothing to resume (bash script/mainnet.sh ethereum read draw)"
+    fi
+    draw_untouched "$READ_RPC"
+    draw_floor
+    why="$(draw_stale any-nonce)"
+    [ -z "$why" ] || stop "the draw's rehearsal does not describe this run ($why): paste this output; a hand finish follows"
+    [ -f "${ENV_FILE:-$HOME/.config/estate/etherscan.env}" ] || stop "no Etherscan key file: verification on Etherscan runs in this command"
+    draw_resume "$RPC" "$READ_RPC" "$DRAW_DIR" - "$(draw_rehearsed nonce)" "$(draw_rehearsed badges)" "$(draw_rehearsed check)" --account "$ACCOUNT"
+    write_draw "$READ_RPC" "$DRAW_DIR" "$STATE" "$draw_badges" "$draw_check" "$draw_sub"
+    verify_draw
+    bash "$self" ethereum safe draw
+    echo "the draw's 5 sends are on chain and recorded. The Safe signs the batch in $DRAW_SAFE_JSON; then: bash script/mainnet.sh ethereum read draw"
+    ;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac
