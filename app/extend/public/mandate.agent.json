@@ -8203,11 +8203,58 @@
       },
       {
         "type": "function",
+        "name": "MAX_HELD",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
         "name": "MAX_SLIP_BPS",
         "inputs": [],
         "outputs": [
           {
             "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "bookOf",
+        "inputs": [
+          {
+            "name": "id",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "putIn",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "tookOut",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "stopped",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "positions",
             "type": "uint256",
             "internalType": "uint256"
           }
@@ -8385,6 +8432,16 @@
                   },
                   {
                     "name": "tradeCap",
+                    "type": "uint104",
+                    "internalType": "uint104"
+                  },
+                  {
+                    "name": "tradeMax",
+                    "type": "uint104",
+                    "internalType": "uint104"
+                  },
+                  {
+                    "name": "lossCap",
                     "type": "uint104",
                     "internalType": "uint104"
                   },
@@ -8614,6 +8671,25 @@
       },
       {
         "type": "function",
+        "name": "lossOf",
+        "inputs": [
+          {
+            "name": "id",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
+      },
+      {
+        "type": "function",
         "name": "manager",
         "inputs": [],
         "outputs": [
@@ -8684,6 +8760,16 @@
               },
               {
                 "name": "tradeCap",
+                "type": "uint104",
+                "internalType": "uint104"
+              },
+              {
+                "name": "tradeMax",
+                "type": "uint104",
+                "internalType": "uint104"
+              },
+              {
+                "name": "lossCap",
                 "type": "uint104",
                 "internalType": "uint104"
               },
@@ -8797,6 +8883,19 @@
       },
       {
         "type": "function",
+        "name": "resume",
+        "inputs": [
+          {
+            "name": "id",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
         "name": "sell",
         "inputs": [
           {
@@ -8879,6 +8978,43 @@
         ],
         "outputs": [],
         "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
+        "name": "trip",
+        "inputs": [
+          {
+            "name": "id",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+      },
+      {
+        "type": "function",
+        "name": "unitsOf",
+        "inputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "view"
       },
       {
         "type": "event",
@@ -9080,6 +9216,16 @@
                 "internalType": "uint104"
               },
               {
+                "name": "tradeMax",
+                "type": "uint104",
+                "internalType": "uint104"
+              },
+              {
+                "name": "lossCap",
+                "type": "uint104",
+                "internalType": "uint104"
+              },
+              {
                 "name": "buffer",
                 "type": "uint128",
                 "internalType": "uint128"
@@ -9157,6 +9303,25 @@
       },
       {
         "type": "event",
+        "name": "Resumed",
+        "inputs": [
+          {
+            "name": "id",
+            "type": "uint256",
+            "indexed": true,
+            "internalType": "uint256"
+          },
+          {
+            "name": "worth",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          }
+        ],
+        "anonymous": false
+      },
+      {
+        "type": "event",
         "name": "Sold",
         "inputs": [
           {
@@ -9187,6 +9352,31 @@
         "anonymous": false
       },
       {
+        "type": "event",
+        "name": "Tripped",
+        "inputs": [
+          {
+            "name": "id",
+            "type": "uint256",
+            "indexed": true,
+            "internalType": "uint256"
+          },
+          {
+            "name": "loss",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          },
+          {
+            "name": "by",
+            "type": "address",
+            "indexed": false,
+            "internalType": "address"
+          }
+        ],
+        "anonymous": false
+      },
+      {
         "type": "error",
         "name": "Away",
         "inputs": []
@@ -9199,6 +9389,11 @@
       {
         "type": "error",
         "name": "Busy",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "LossOver",
         "inputs": []
       },
       {
@@ -9224,6 +9419,11 @@
       {
         "type": "error",
         "name": "NotForNative",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "NotOver",
         "inputs": []
       },
       {
@@ -9263,6 +9463,11 @@
       },
       {
         "type": "error",
+        "name": "OverTradeMax",
+        "inputs": []
+      },
+      {
+        "type": "error",
         "name": "SafeERC20FailedOperation",
         "inputs": [
           {
@@ -9279,7 +9484,17 @@
       },
       {
         "type": "error",
+        "name": "Stopped",
+        "inputs": []
+      },
+      {
+        "type": "error",
         "name": "TooLittle",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "TooMany",
         "inputs": []
       },
       {
