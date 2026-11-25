@@ -22,7 +22,7 @@ import { formatUnitsExact, parseUnitsExact } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { partRSentence, useDrawCheck, type DrawState, type PartRState } from "../use-partr";
 import { sendDrawCall, walletOrError, type Eip1193 } from "../wallet";
-import { RECEIPT_AGAIN_MS, UNLOCK_WORDS, WorldVerify } from "../components/world-verify";
+import { claimKey, RECEIPT_AGAIN_MS, UNLOCK_WORDS, WorldVerify } from "../components/world-verify";
 import { PageFrame, Source, WalletLine } from "../components/frame";
 
 /** What a person pays on Ethereum, said once, before the open page's first button. No gas figure (re-review of G-D4, 2026-11-24): the
@@ -158,10 +158,88 @@ export function drawTipApproval(rec: DrawRecord, coin: Address, amount: bigint, 
  *  the owner's lead, after four rounds of inference each opened a new hole): a final receipt for its own hash ("success" or "reverted"),
  *  or the person's own word after checking their wallet ("dropped"). Nothing is inferred from the account's nonce or the jar's state:
  *  anyone can tip, close or expire, and a private relay's send has no answer by hash and no honest "pending" count. */
-export type Sent = { hash: Hex; call: Built; result: "waiting" | "success" | "reverted" | "unknown" | "dropped"; block?: bigint };
+export type Sent = {
+  hash: Hex;
+  call: Built;
+  result: "waiting" | "success" | "reverted" | "unknown" | "dropped";
+  block?: bigint;
+  /** kept from before this page was loaded (a reload, or a return to the page): no watch of this page saw it */
+  back?: true;
+  /** Check again found nothing: the head block it read first, and that block's time */
+  seen?: { block: bigint; at: bigint };
+};
 
 /** A send whose hash has no final receipt yet, and that the person has not unlocked: it may still land, so nothing else is sent. */
 export const unresolved = (s: Sent | null): boolean => s !== null && (s.result === "waiting" || s.result === "unknown");
+
+/** A send kept for one wallet until it resolves: its hash, its call, and its block when one is known. */
+export type KeptSend = { hash: Hex; call: Built; block?: bigint };
+export type SendStore = { get(key: string): KeptSend | undefined; set(key: string, s: KeptSend): void; delete(key: string): unknown };
+type KeyValue = { getItem(key: string): string | null; setItem(key: string, value: string): void };
+const SENDS_KEY = "hook.drawSends";
+const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
+
+/** The page's unresolved sends, one per wallet (claimKey: chain and account), in memory and mirrored into `storage` (sessionStorage in the
+ *  page) as the badge panel's claimStore is: a send outlives a reload or a return to the page (sixth review of G-D4, 2026-11-24), and a
+ *  storage that is missing, blocked or broken changes nothing but that. */
+export function sendStore(storage: () => KeyValue | null | undefined = () => null): SendStore {
+  const mem = new Map<string, KeptSend>();
+  let loaded = false;
+  const box = (): KeyValue | null => {
+    try {
+      return storage() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const load = () => {
+    if (loaded) return;
+    loaded = true;
+    try {
+      const raw = box()?.getItem(SENDS_KEY);
+      const all = raw ? (JSON.parse(raw) as Record<string, { hash?: unknown; call?: Record<string, unknown>; block?: unknown }>) : {};
+      for (const [k, s] of Object.entries(all ?? {})) {
+        const call = s?.call;
+        if (!s || typeof s.hash !== "string" || !HASH_RE.test(s.hash) || !call || typeof call.name !== "string" || typeof call.to !== "string" || typeof call.data !== "string" || mem.has(k)) continue;
+        const built = { name: call.name, to: call.to, data: call.data, value: BigInt(String(call.value ?? "0")), suffix: typeof call.suffix === "string" ? call.suffix : null, words: typeof call.words === "string" ? call.words : "" } as Built;
+        mem.set(k, { hash: s.hash as Hex, call: built, ...(typeof s.block === "string" ? { block: BigInt(s.block) } : {}) });
+      }
+    } catch {
+      // a convenience only
+    }
+  };
+  const save = () => {
+    try {
+      const out = Object.fromEntries([...mem].map(([k, s]) => [k, { hash: s.hash, call: { ...s.call, value: s.call.value.toString() }, ...(s.block === undefined ? {} : { block: s.block.toString() }) }]));
+      box()?.setItem(SENDS_KEY, JSON.stringify(out));
+    } catch {
+      // a convenience only
+    }
+  };
+  return {
+    get(key) {
+      load();
+      return mem.get(key);
+    },
+    set(key, s) {
+      load();
+      mem.set(key, s);
+      save();
+    },
+    delete(key) {
+      load();
+      const had = mem.delete(key);
+      save();
+      return had;
+    },
+  };
+}
+
+/** The page's one store of unresolved sends: it outlives every DrawPage, and through sessionStorage a reload. */
+export const DRAW_SENDS = sendStore(() => (typeof sessionStorage === "undefined" ? null : sessionStorage));
+
+/** A block's time as the person reads it, in UTC. */
+const timeOf = (at: bigint): string => `${new Date(Number(at) * 1000).toISOString().slice(11, 16)} UTC`;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -235,7 +313,8 @@ export function SentLine({ sent, checkAgain, unlock, busy }: { sent: Sent; check
         {sent.result === "waiting" && "sent, waiting for the network…"}
         {sent.result === "success" && `done in block ${sent.block?.toString()}.`}
         {sent.result === "reverted" && `refused by the chain in block ${sent.block?.toString()}: nothing moved except the network fee.`}
-        {sent.result === "unknown" && "not seen yet after two minutes. It may still land, so nothing else can be sent from this page until it resolves."}
+        {sent.result === "unknown" &&
+          `${sent.seen ? `Still not seen at block ${sent.seen.block.toString()}, ${timeOf(sent.seen.at)}.` : sent.back ? "sent from this page before and not seen yet." : "not seen yet after two minutes."} It may still land, so nothing else can be sent from this page until it resolves.`}
         {sent.result === "dropped" && "unlocked on your word that you checked your wallet: the page lets you send again, and the jar above shows what landed."}{" "}
         <a href={`${DRAW_NETWORK.explorer}/tx/${sent.hash}`} target="_blank" rel="noreferrer">
           Open it on Etherscan
@@ -354,22 +433,56 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const [sent, setSentState] = useState<Sent | null>(null);
   // the last send, also kept in a ref so a send started from an older render still sees it
   const last = useRef<Sent | null>(null);
-  const setSent = (s: Sent | null) => {
+  // the page's wallet NOW, read at once by a flow that started for another one (a switch mid-flow never mixes two wallets)
+  const acct = useRef<string | null>(account);
+  acct.current = account;
+  const live = (who: string | null) => (who ?? "").toLowerCase() === (acct.current ?? "").toLowerCase();
+  const show = (s: Sent | null) => {
     last.current = s;
     setSentState(s);
+  };
+  // a send is kept for the wallet that sent it until it resolves (DRAW_SENDS: a reload, or leaving the page and coming back, keeps it), and
+  // shown only while that wallet is the page's
+  const setSent = (s: Sent | null, who: string | null) => {
+    if (who) {
+      const key = claimKey(rec.chainId, who);
+      if (s && unresolved(s)) DRAW_SENDS.set(key, { hash: s.hash, call: s.call, ...(s.block === undefined ? {} : { block: s.block }) });
+      else DRAW_SENDS.delete(key);
+    }
+    if (live(who)) show(s);
   };
   const locked = unresolved(sent);
   const code = builderCode();
 
-  const readAll = async (atLeast = 0n) => setReads(await readDraw(jar, account as Address | null, atLeast, eth));
+  // the jar and the wallet `who` (the page's wallet now, by default) at one block: nothing is read or kept for a wallet the page no longer has
+  const readAll = async (atLeast = 0n, who: string | null = acct.current) => {
+    if (!live(who)) return;
+    const r = await readDraw(jar, who as Address | null, atLeast, eth);
+    if (live(who)) setReads(r);
+  };
+  // the jar and the page's wallet now, again while the wallet changed during the read (the runner drops the read a change starts)
+  const readLive = async (atLeast = 0n) => {
+    for (;;) {
+      const who = acct.current;
+      await readAll(atLeast, who);
+      if (live(who)) return;
+    }
+  };
   const refresh = run(async () => {
     setPhase("reading");
     try {
-      await readAll();
+      await readLive();
     } finally {
       setPhase(null);
     }
   });
+
+  // A send of this wallet not seen resolve, kept from before (a reload, or leaving the page and coming back): shown as not seen, with Check
+  // again and the unlock, every send locked until its own receipt or the person's unlock. Another wallet's kept send is not this one's.
+  useEffect(() => {
+    const k = account ? DRAW_SENDS.get(claimKey(rec.chainId, account)) : undefined;
+    show(k ? { hash: k.hash, call: k.call, result: "unknown", back: true, ...(k.block === undefined ? {} : { block: k.block }) } : null);
+  }, [account]);
 
   // Read once the check passed, and again when the wallet changes.
   useEffect(() => {
@@ -378,28 +491,34 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   }, [on, account]);
 
   // the watch never ends at "waiting": a failed read goes on watching, and no receipt is "unknown" (the hash kept, every send locked until
-  // Check again finds a receipt for it, or the person unlocks it)
+  // Check again finds a receipt for it, or the person unlocks it). A wallet switch during the watch: the send stays the sender's, and the
+  // page reads again for the wallet it has now.
   const send = async (call: Built, ctx: DrawContext) => {
-    if (!account) throw new Error("Connect your wallet first.");
+    const who = account;
+    if (!who) throw new Error("Connect your wallet first.");
     setPhase("wallet");
     try {
-      const end = await sendWatched({ pending: last.current, provider: walletOrError(), rec, account: account as Address, call, ctx, reader: eth, onSent: (s) => { setPhase("network"); setSent(s); } });
-      setSent(end);
-      if (end.block !== undefined) await readAll(end.block);
+      const end = await sendWatched({ pending: last.current, provider: walletOrError(), rec, account: who as Address, call, ctx, reader: eth, onSent: (s) => { setPhase("network"); setSent(s, who); } });
+      setSent(end, who);
+      if (!live(who)) await readLive();
+      else if (end.block !== undefined) await readAll(end.block, who);
     } finally {
       setPhase(null);
     }
   };
 
-  // Check again: the same hash's receipt, read twice a few seconds apart; then the jar is read, at least at its block
+  // Check again: the head first, then the same hash's receipt, read twice a few seconds apart; nothing found is said at that block and its
+  // time; then the jar is read, at least at the receipt's block
   const recheck = run(async () => {
     const s = last.current;
+    const who = acct.current;
     if (!s) return;
     setPhase("reading");
     try {
+      const h = (await head(eth)).value;
       const now = await recheckSent(s, eth);
-      setSent(now);
-      await readAll(now.block ?? 0n);
+      setSent(unresolved(now) ? { ...now, seen: { block: h.number, at: h.timestamp } } : now, who);
+      await readAll(now.block ?? 0n, who);
     } finally {
       setPhase(null);
     }
@@ -407,12 +526,13 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // Unlock: I checked my wallet: the receipt is read first (a landed send is said as done), then the lock opens and the jar is read again
   const release = run(async () => {
     const s = last.current;
+    const who = acct.current;
     if (!s) return;
     setPhase("reading");
     try {
       const now = await releaseSent(s, eth);
-      setSent(now);
-      await readAll(now.block ?? 0n);
+      setSent(now, who);
+      await readAll(now.block ?? 0n, who);
     } finally {
       setPhase(null);
     }
@@ -479,7 +599,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         </div>
       )}
 
-      {on && <EnterPanel rec={rec} on={on} account={account} connect={connect} v={v} busy={busy} phase={phase} enter={enter} locked={locked} onDone={() => void readAll().catch(() => undefined)} />}
+      {on && <EnterPanel rec={rec} on={on} account={account} connect={connect} v={v} busy={busy} phase={phase} enter={enter} locked={locked} onDone={() => void readAll(0n, account).catch(() => undefined)} />}
 
       {on && reads && v && v.coins.length > 0 && coinIn && (
         <div className="panel stack">

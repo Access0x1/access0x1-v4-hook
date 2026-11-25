@@ -1180,16 +1180,19 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     },
   });
 
-  /** The draw page's panel, mounted afresh for an account (a store of its own, as a new WorldVerify keeps), all sharing one claim store. */
+  /** The draw page's panel, mounted afresh for an account (a store of its own, as a new WorldVerify keeps), all sharing one claim store. Each
+   *  mount has its own account now, as WorldVerify's ref is: the page's account while it is mounted, and nobody's once it unmounted (sixth
+   *  review of G-D4: a harness whose current() stayed live after unmount hid a panel that kept sending and writing for its old account). */
   const page = (o: { reader: unknown; claims: ReturnType<typeof claimStore>; wallet: unknown; f?: Parameters<typeof panelActions>[1]["f"] }) => {
     const ctl = { who: ME as string | null, done: 0 };
     const mount = (account: string | null, start: Partial<PanelState> = {}) => {
       let state: PanelState = { ...PANEL_START, ...start };
+      let mounted = true;
       const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
       const act = panelActions(store, {
         rec: ETH,
         account,
-        current: () => ctl.who,
+        current: () => (mounted ? ctl.who : null),
         reader: o.reader as never,
         connect: () => {},
         onDone: () => void ctl.done++,
@@ -1199,7 +1202,15 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
         claims: o.claims,
       });
       const unsubscribe = o.claims.subscribe?.(() => act.heldChanged());
-      return { act, get: () => state, html: () => draw(PanelView, { rec: ETH, account, s: state, act }), unmount: () => unsubscribe?.() };
+      return {
+        act,
+        get: () => state,
+        html: () => draw(PanelView, { rec: ETH, account, s: state, act }),
+        unmount: () => {
+          mounted = false;
+          unsubscribe?.();
+        },
+      };
     };
     return { ctl, mount };
   };
@@ -1290,11 +1301,18 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, x: string) => void kept.set(k, x) };
     const one = claimStore(() => storage);
     one.set(claimKey(1, ME), { tx: HASH, voucher: v });
-    // a claim still in the wallet (no hash yet) is not kept across a reload: the page cannot learn its hash after one
-    one.set(claimKey(1, B), { tx: null, voucher: v });
+    // a claim the wallet was asked for (no hash yet) is kept across a reload too: a wallet may keep its confirm open (sixth review); one
+    // whose voucher is still being read, or that ended, is not (those reads, and that answer, die with the page)
+    one.set(claimKey(1, B), { tx: null, voucher: v, asked: true });
+    const C = a(0xe4);
+    const D = a(0xe5);
+    one.set(claimKey(1, C), { tx: null, voucher: v });
+    one.set(claimKey(1, D), { tx: HASH, voucher: v, end: { status: "reverted", block: 60n } });
     const reloaded = claimStore(() => storage);
     expect(reloaded.get(claimKey(1, ME))).toEqual({ tx: HASH, voucher: v });
-    expect(reloaded.get(claimKey(1, B))).toBeUndefined();
+    expect(reloaded.get(claimKey(1, B))).toEqual({ tx: null, voucher: v, asked: true });
+    expect(reloaded.get(claimKey(1, C))).toBeUndefined();
+    expect(reloaded.get(claimKey(1, D))).toBeUndefined();
     reloaded.delete(claimKey(1, ME));
     expect(claimStore(() => storage).get(claimKey(1, ME))).toBeUndefined();
     // throwing storage, or storage that is not there: the store works in memory
@@ -1457,10 +1475,13 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     const claims = claimStore(() => null);
     let back: { act: ReturnType<typeof panelActions>; get: () => PanelState; html: () => string } | null = null;
     let mount: ((account: string | null, start?: Partial<PanelState>) => typeof back) | null = null;
+    let first: { unmount: () => void } = { unmount: () => {} };
     const refusing = {
       async request(r: { method: string }) {
         if (r.method === "eth_chainId") return "0x1";
         if (r.method === "eth_sendTransaction") {
+          // the page drops the first panel (a disconnect) and draws a new one for A while the wallet's confirm is open
+          first.unmount();
           back = mount!(ME);
           await back!.act.start();
           expect(back!.get().step).toBe("sending");
@@ -1471,9 +1492,9 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     };
     const t = page({ reader: chainFor({ counted: () => [], receipt: () => "none" }), claims, wallet: refusing });
     mount = t.mount;
-    const first = t.mount(ME, { voucher: v, step: "claim" });
-    first.unmount();
-    await first.act.claim();
+    const one = t.mount(ME, { voucher: v, step: "claim" });
+    first = one;
+    await one.act.claim();
     expect(back!.get()).toMatchObject({ step: "claim", tx: null, voucher: v });
     expect(claimOn(back!.html())).toBe(true);
     expect(claims.get(claimKey(1, ME))).toBeUndefined();

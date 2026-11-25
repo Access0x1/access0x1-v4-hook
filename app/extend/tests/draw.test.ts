@@ -1061,7 +1061,7 @@ describe("the watch survives a failed read, and an unseen send resolves only by 
     expect(html.indexOf(UNLOCK_WORDS)).toBeGreaterThan(html.indexOf("Unlock: I checked my wallet"));
     // the unlock re-reads the page (the jar, with the wallet's human check), whatever it found
     const src = stripComments(readOurs("screens/draw.tsx"));
-    expect(src).toMatch(/const release = run\(async \(\) => \{[\s\S]*?releaseSent\(s, eth\);\s*setSent\(now\);\s*await readAll\(now\.block \?\? 0n\);/);
+    expect(src).toMatch(/const release = run\(async \(\) => \{[\s\S]*?releaseSent\(s, eth\);\s*setSent\(now, who\);\s*await readAll\(now\.block \?\? 0n, who\);/);
   });
 
   it("the hash is recorded the moment the wallet returns it: no lookup comes between the send and the lock, so a stalled relay never loses it", async () => {
@@ -1103,7 +1103,7 @@ describe("the watch survives a failed read, and an unseen send resolves only by 
   it("the page sends through sendWatched with the last send and keeps what it returns; the jar-state guess is gone; the refusal names the unlock by its name", async () => {
     const src = stripComments(readOurs("screens/draw.tsx"));
     expect(src.match(/\bsendWatched\(\{/g)?.length).toBe(1);
-    expect(src).toMatch(/const end = await sendWatched\(\{ pending: last\.current, provider: walletOrError\(\), rec, account: account as Address, call, ctx, reader: eth, onSent: \(s\) => \{[^}]*setSent\(s\);[^}]*\} \}\);\s*setSent\(end\);/);
+    expect(src).toMatch(/const end = await sendWatched\(\{ pending: last\.current, provider: walletOrError\(\), rec, account: who as Address, call, ctx, reader: eth, onSent: \(s\) => \{[^}]*setSent\(s, who\);[^}]*\} \}\);\s*setSent\(end, who\);/);
     expect(src).toMatch(/const recheck = run\(async \(\) => \{\s*const s = last\.current;[\s\S]*?recheckSent\(s, eth\)/);
     expect(src).toMatch(/const release = run\(async \(\) => \{[\s\S]*?releaseSent\(s, eth\)[\s\S]*?readAll\(/);
     expect(src).toMatch(/<SentLine sent=\{sent\} checkAgain=\{recheck\} unlock=\{release\}/);
