@@ -316,13 +316,21 @@ export const NOT_SAVED_CLAIM_WORDS =
 /** After a send whose facts could not be saved (its hash in this page's memory only, twelfth review): never "will not ask your wallet", never
  *  "reload", which would forget the only copy of the hash. The page keeps watching its receipt from memory. */
 export const NOT_SAVED_AFTER_TAIL = "but this page could not save it. Keep this tab open until it is seen on the chain; do not reload or clear site data.";
-export const notSavedAfterWords = (hash: Hex, claim = false): string => `Your wallet sent this${claim ? " claim" : ""} (hash ${hash}), ${NOT_SAVED_AFTER_TAIL}`;
-/** Those words as drawn: the hash, with its link on Etherscan (only Ethereum's sends are said so). */
+export const notSavedAfterWords = (hash: Hex, claim = false, account?: string): string =>
+  `Your wallet sent this${claim ? " claim" : ""} (hash ${hash}${account ? `, from the wallet ${account}` : ""}), ${NOT_SAVED_AFTER_TAIL}`;
+/** Those words as drawn: the hash, the wallet that sent it (thirteenth review: said page-wide, whatever wallet is connected now), with its
+ *  link on Etherscan (only Ethereum's sends are said so). */
 const ETHERSCAN = DRAW_NETWORK.explorer;
-export function NotSavedAfter({ hash, claim = false }: { hash: Hex; claim?: boolean }) {
+export function NotSavedAfter({ hash, claim = false, account }: { hash: Hex; claim?: boolean; account?: string }) {
   return (
     <p role="alert" className="hint" data-kind="error">
-      Your wallet sent this{claim ? " claim" : ""} (hash <code>{hash}</code>,{" "}
+      Your wallet sent this{claim ? " claim" : ""} (hash <code>{hash}</code>
+      {account && (
+        <>
+          , from the wallet <code>{account}</code>
+        </>
+      )}
+      ,{" "}
       <a href={`${ETHERSCAN}/tx/${hash}`} target="_blank" rel="noreferrer">
         open it on Etherscan
       </a>
@@ -340,6 +348,13 @@ export const READY_WORDS = "Getting your wallet ready…";
 export const READY_CANCEL_MS = 10_000;
 /** Another tab (or an earlier visit) asked its wallet to switch networks for this send (its mirrored `switching` fact, twelfth review). */
 export const SWITCH_THERE_WORDS = "Another tab or an earlier visit of this page asked your wallet to switch networks for this: approve or reject it there. Nothing is sent meanwhile.";
+/** Another tab (or an earlier visit) holds a send whose wallet is not asked yet and is not switching networks (thirteenth review): it is
+ *  getting its wallet ready, never "waiting for your wallet to confirm". */
+export const READY_THERE_WORDS = "Another tab or an earlier visit is getting your wallet ready for a send. Wait for it there.";
+/** Inside the draw page, on a storage that cannot hold the ledger: why Verify is not offered (thirteenth review), never "reload". */
+export const VERIFY_HELD_WORDS = "Verify with World ID is not offered while site data for access0x1.com cannot be saved.";
+/** Inside the draw page, a claim refused for storage: claim words (it carries no value), never "real ETH" (thirteenth review). */
+export const CLAIM_NOT_SENT_WORDS = "Your claim was not sent: site data for access0x1.com cannot be saved, so this page will not ask your wallet to send the claim.";
 
 /** THE LAST GATE (twelfth review), shared by the jar sends and the badge claim, right before eth_sendTransaction: sends.ts lastGate, or
  *  nothing is sent and the words say exactly why (the entry is dropped: the wallet was never asked to send). `durable`: the storage must
@@ -349,6 +364,8 @@ export function passLastGate(sends: Ledger, id: string, o: { durable: boolean; c
   if (why === "ok") return;
   if (why === "unlocked") throw new Error(UNLOCKED_BEFORE_SEND);
   if (why === "other") throw new Error(HELD_WORDS);
+  // a record this page cannot read (thirteenth review): its own words, said with its Forget
+  if (why === "unread") throw new Error(UNREAD_WORDS);
   if (why === "unsaved") throw new Error(o.claim ? NOT_SAVED_CLAIM_WORDS : NOT_SAVED_WORDS);
   throw new Error(why === "gone" && o.claim ? WAITED_WORDS : STOPPED_BEFORE_SEND);
 }
@@ -845,8 +862,11 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     // the wallet changed (or the panel went) while the voucher was read: nothing is sent for the old account
     if (!mine()) return void sends.drop(id);
     if (stop) {
-      if (stop.human?.value) counted(stop.human, stop.words);
-      else set({ id: null, wait: null, voucher: stop.drop ? null : voucher, step: stop.drop ? "idle" : "claim", msg: stop.words });
+      // said only while the panel still shows THIS claim (thirteenth review: a claim cancelled meanwhile never writes over a newer one)
+      if (shows(id)) {
+        if (stop.human?.value) counted(stop.human, stop.words);
+        else set({ id: null, wait: null, voucher: stop.drop ? null : voucher, step: stop.drop ? "idle" : "claim", msg: stop.words });
+      }
       return void sends.drop(id);
     }
     let asked: ClaimEntry | undefined;
@@ -873,7 +893,9 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
         } catch (err) {
           // said here: the gate's own re-read may already have moved the panel off this claim (its drop told the panel)
           if (mine() && (store.get().id === id || store.get().id === null)) {
-            set({ id: null, wait: null, noRequest: false, tx: null, step: "claim", msg: problemOf(err) });
+            // a record this page cannot read: said with its Forget (thirteenth review), not a second time as an error
+            const words = problemOf(err);
+            set({ id: null, wait: null, noRequest: false, tx: null, step: "claim", msg: words === UNREAD_WORDS ? null : words, ...unreadNow() });
             const other = pendingNow();
             if (other) showHeld(other);
           }
@@ -1045,7 +1067,9 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
 
   /** on Ethereum, this claim's last write did not reach the storage: its hash lives in this page's memory only */
   const notSaved = (id: string | null) => realEth && !!id && sends.unsaved(id);
-  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, notSaved, now: clock };
+  /** on Ethereum, every pending send this page holds whose facts could not be saved, of any wallet (thirteenth review: page-wide) */
+  const notSavedAll = () => (realEth ? sends.unsavedSends(rec.chainId) : []);
+  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, notSaved, notSavedAll, now: clock };
 }
 
 /** The panel as drawn from its state. */
@@ -1065,10 +1089,12 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   const unread = s.unread !== null;
   // on Ethereum, a storage that cannot hold the ledger: said, and no claim offered (eleventh review)
   const unsaved = !!account && typeof act?.durable === "function" && !act.durable();
-  // a claim the wallet sent whose hash this page could not save: its own words (twelfth review), never "reload"
-  const after = s.tx !== null && typeof act?.notSaved === "function" && act.notSaved(s.id) ? s.tx : null;
-  // inside the draw page, the page says NOT_SAVED once for the whole page (twelfth review): the panel does not say it again
-  const notSavedHere = unsaved && !after && !inPage;
+  // every send this page holds whose facts could not be saved, of any wallet (thirteenth review: page-wide), never "reload"; inside the
+  // draw page the page says them, once
+  const afterAll = !inPage && typeof act?.notSavedAll === "function" ? act.notSavedAll() : [];
+  // inside the draw page, the page says NOT_SAVED once for the whole page (twelfth review): the panel does not say it again; never while a
+  // send's facts live in this page's memory only (thirteenth review)
+  const notSavedHere = unsaved && afterAll.length === 0 && !inPage;
   if (!verifyOpen(rec)) return <p data-world-verify="true">Verification is not open on {rec.chainName} yet: its record names no badges and human check.</p>;
   return (
     <div className="stack" data-world-verify="true">
@@ -1094,6 +1120,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           </button>
         </>
       )}
+      {inPage && !unread && !counted && !s.voucher && !watching && s.step !== "sending" && unsaved && <p className="hint">{VERIFY_HELD_WORDS}</p>}
       {!unread && !counted && !s.voucher && !watching && s.step !== "sending" && !unsaved && (
         <button type="button" data-primary="true" onClick={act.begin} disabled={s.step === "asking" || s.step === "world" || s.step === "verifying"}>
           {!account ? "Connect your wallet to verify" : s.step === "asking" ? "Asking the site…" : s.step === "verifying" ? "The site is checking your proof…" : "Verify with World ID"}
@@ -1101,7 +1128,11 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
       )}
       {!unread && !counted && s.voucher && !watching && (
         <button type="button" data-primary="true" onClick={act.claim} disabled={s.step === "sending" || s.step === "done" || unsaved}>
-          {s.step === "sending" ? "Waiting for your wallet and the network…" : "Claim my badge"}
+          {s.step === "sending"
+            ? s.tx === null && (s.wait === "ready" || s.wait === "switch" || s.wait === "reading" || s.wait === "switching")
+              ? READY_WORDS
+              : "Waiting for your wallet and the network…"
+            : "Claim my badge"}
         </button>
       )}
       {!counted && watching && (
@@ -1137,7 +1168,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           {CANCEL_SWITCH}
         </button>
       )}
-      {after && <NotSavedAfter hash={after} claim />}
+      {afterAll.map((e) => e.hash && <NotSavedAfter key={e.id} hash={e.hash} claim={e.kind === "claim"} account={e.account} />)}
       {notSavedHere && s.msg !== NOT_SAVED_CLAIM_WORDS && (
         <p role="alert" className="hint" data-kind="error">
           {NOT_SAVED_CLAIM_WORDS}
@@ -1163,8 +1194,14 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           .
         </p>
       )}
+      {/* inside the draw page a claim refused for storage is said in claim words, never the page's "real ETH" (thirteenth review) */}
+      {inPage && s.msg === NOT_SAVED_CLAIM_WORDS && (
+        <p role="alert" className="hint" data-kind="error">
+          {CLAIM_NOT_SENT_WORDS}
+        </p>
+      )}
       {s.msg &&
-        !(inPage && s.msg === NOT_SAVED_CLAIM_WORDS) &&
+        !(s.msg === NOT_SAVED_CLAIM_WORDS && (inPage || afterAll.length > 0)) &&
         (isGood(s.msg) ? (
           <p role="status" className="hint">
             {s.msg}

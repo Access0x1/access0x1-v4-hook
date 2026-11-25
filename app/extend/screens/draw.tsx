@@ -34,6 +34,7 @@ import {
   NotSavedAfter,
   OTHER_TAB_WORDS,
   READY_CANCEL_MS,
+  READY_THERE_WORDS,
   READY_WORDS,
   RECEIPT_AGAIN_MS,
   SWITCH_THERE_WORDS,
@@ -399,8 +400,10 @@ export function LostLine({
     <>
       <p role="status">
         {held === "elsewhere"
-          ? entry.askedAt === null && switchingThere
-            ? SWITCH_THERE_WORDS
+          ? entry.askedAt === null
+            ? switchingThere
+              ? SWITCH_THERE_WORDS
+              : READY_THERE_WORDS
             : OTHER_TAB_WORDS
           : inSwitch
             ? SWITCH_WORDS
@@ -629,10 +632,11 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // on Ethereum, a storage that cannot hold the ledger (site data blocked or full): the wallet is asked nothing, and the page says why
   // (eleventh review of G-D4)
   const unsaved = !!account && !SENDS.durable();
-  // a send the wallet made whose hash this page could not save (twelfth review): its own words, with the hash, never "reload"; the badge
-  // panel says the same for a claim, and then the page does not say NOT_SAVED a second time
-  const afterHash = sent && unresolved(sent) && SENDS.unsaved(sent.id) ? sent.hash : null;
-  const claimAfter = !!account && SENDS.pending(rec.chainId, account, "claim").some((e) => !!e.hash && SENDS.unsaved(e.id));
+  // every send this page holds whose facts could not be saved (twelfth review), PAGE-WIDE (thirteenth review): a tip or a claim, of any
+  // wallet, whatever wallet is connected now; each with its hash and wallet, never "reload"; while one exists the page says no NOT_SAVED
+  // (the badge panel inside the page leaves them to the page)
+  const unsavedAll = SENDS.unsavedSends(rec.chainId);
+  const afterAll = unsavedAll.filter((e) => !!e.hash);
   // every send button waits while a send of this wallet is pending anywhere in the ledger (this page's, another tab's, one it cannot follow)
   const locked = unresolved(sent) || (!!account && SENDS.locked(rec.chainId, account, "jar")) || unsaved;
   const code = builderCode();
@@ -737,7 +741,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const send = async (call: Built, ctx: DrawContext) => {
     const who = account;
     if (!who) throw new Error("Connect your wallet first.");
-    setPhase("wallet");
+    // the wallet is got ready first (its network, the jar read through it): "Confirm in your wallet…" only once it is asked to send
+    // (thirteenth review)
+    setPhase("ready");
     const asked: { id?: string } = {};
     // the person's unlock of this send while its wallet never answers ends the page's wait here; the flow itself goes on, so a hash that
     // comes after all is still written (and locks again)
@@ -764,6 +770,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     const beforeSend = () => {
       if (!asked.id) return;
       passLastGate(SENDS, asked.id, { durable: true, claim: false });
+      if (alive.current) setPhase("wallet");
     };
     const onSent = (s: Sent) => {
       if (hung.current?.id === asked.id) hung.current = null;
@@ -1029,18 +1036,15 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         </div>
       )}
 
-      {on && (sent || lost || unread || unsaved || problem || connectProblem) && (
+      {on && (sent || lost || unread || unsaved || afterAll.length > 0 || problem || connectProblem) && (
         <div className="panel stack">
-          {afterHash ? (
-            <NotSavedAfter hash={afterHash} />
-          ) : (
-            unsaved &&
-            !claimAfter &&
-            problem !== NOT_SAVED_WORDS && (
-              <p role="alert" className="hint" data-kind="error">
-                {NOT_SAVED_WORDS}
-              </p>
-            )
+          {afterAll.map((e) => (
+            <NotSavedAfter key={e.id} hash={e.hash!} claim={e.kind === "claim"} account={e.account} />
+          ))}
+          {unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS && (
+            <p role="alert" className="hint" data-kind="error">
+              {NOT_SAVED_WORDS}
+            </p>
           )}
           {unread && <UnreadLine forget={forgetUnread} busy={busy} />}
           {lost && (
@@ -1060,7 +1064,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
             />
           )}
           {sent && <SentLine sent={sent} checkAgain={recheck} unlock={release} busy={busy} />}
-          {(problem || connectProblem) && (
+          {/* never "reload" while a send's facts live in this page's memory only; an unreadable record is said once, with its Forget */}
+          {(problem || connectProblem) && !(problem === NOT_SAVED_WORDS && unsavedAll.length > 0) && !(problem === UNREAD_WORDS && unread) && (
             <p role="alert" className="hint" data-kind="error">
               {problem ?? connectProblem}
             </p>

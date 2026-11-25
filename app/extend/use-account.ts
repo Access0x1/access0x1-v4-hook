@@ -53,8 +53,10 @@ export const problemOf = (e: unknown): string => {
 };
 
 /** What the one button says while a request is open. */
-export type Phase = "reading" | "wallet" | "network" | null;
+export type Phase = "reading" | "ready" | "wallet" | "network" | null;
 export function busyLabel(phase: Phase): string | null {
+  // the wallet is got ready (its network, a read through it) and not asked to send yet: never "Confirm" (thirteenth review of G-D4)
+  if (phase === "ready") return "Getting your wallet ready…";
   if (phase === "wallet") return "Confirm in your wallet…";
   if (phase === "network") return "Waiting for the network…";
   if (phase === "reading") return "Reading your wallet…";

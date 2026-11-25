@@ -1200,7 +1200,9 @@ describe("the ninth review of G-D4 (2026-11-24): another tab's heartbeat is a hi
     const x = a.l.open(jar);
     w.disk.set(keyOf(x.id), "{spoiled");
     a.sync();
-    expect(a.l.unreadable()).toEqual([keyOf(x.id)]);
+    // the holder offers no Forget for it (thirteenth review), yet it is a record this page cannot read
+    expect(a.l.unreadable()).toEqual([]);
+    expect(a.l.unreadText(keyOf(x.id))).toBe("{spoiled");
     for (let i = 0; i < 6; i++) {
       w.advance(BEAT_MS);
       w.settle();
@@ -1208,6 +1210,7 @@ describe("the ninth review of G-D4 (2026-11-24): another tab's heartbeat is a hi
     a.l.hashed(x.id, H1);
     expect(w.disk.get(keyOf(x.id))).toBe("{spoiled");
     expect(a.l.locked(1301, B, "claim")).toBe(true);
+    expect(a.l.unsaved(x.id)).toBe(true);
   });
 
   it("the live heartbeat is a join across tabs: a holder's final 0 is never lost, whatever the grouping (the words-tests counterexample)", () => {
@@ -1399,11 +1402,15 @@ describe("the eleventh review of G-D4 (2026-11-25): a storage that cannot hold t
     disk.set(keyOf(x.id), junk);
     a.on(keyOf(x.id));
     b.on(keyOf(x.id));
-    expect(b.l.unreadable()).toEqual([keyOf(x.id)]);
+    // B read x before it spoiled: it holds that pending send's facts, so it offers no Forget either (thirteenth review)
+    expect(b.l.unreadable()).toEqual([]);
     expect(b.l.unreadText(keyOf(x.id))).toBe(junk);
     a.l.hashed(x.id, H1);
     a.l.answered(x.id);
-    a.l.forget(keyOf(x.id), junk);
+    // A holds x's facts, so it offers no Forget for that key (thirteenth review): a tab that never read x forgets it, and A puts x back
+    const d = mk("D");
+    d.l.fresh();
+    d.l.forget(keyOf(x.id), junk);
     a.l.fresh();
     expect(entryOf(disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id, hash: H1 });
     // B's 'storage' event never ran: its button still shows the old text
@@ -1658,7 +1665,10 @@ describe("the twelfth review of G-D4 (2026-11-25): one last gate before every se
     disk.set(keyOf(x), "{garbled");
     a.resume();
     a.fresh();
-    a.forget(keyOf(x), a.unreadText(keyOf(x))!);
+    // A holds x's promise, so it offers no Forget for that key (thirteenth review): another tab forgets it
+    const f = mk("F");
+    f.fresh();
+    f.forget(keyOf(x), f.unreadText(keyOf(x))!);
     expect(a.sendable(x)).toBe(true);
     a.asked(x);
     expect(entryOf(disk.get(keyOf(x))!)?.askedAt).not.toBeNull();
@@ -1778,5 +1788,153 @@ describe("the pages use the one ledger, over localStorage", () => {
       expect(src).not.toMatch(/DRAW_SENDS|HELD_CLAIMS|sendStore|claimStore|sessionStorage/);
       expect(src).toMatch(/from "\.\.\/sends"/);
     }
+  });
+});
+
+describe("the thirteenth review of G-D4 (2026-11-25): facts only in memory are page-wide, vanished records unlock, a spoiled own key keeps its facts, the gate's unreadable-record rule", () => {
+  const jar = { chainId: 1, account: A, kind: "jar" as const, call, asked: false };
+  /** One storage every tab reads at once, with a switch to make every write throw. */
+  const shared = () => {
+    const box = new Map<string, string>();
+    const o = { full: false };
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (o.full) throw new Error("QuotaExceededError");
+        box.set(k, x);
+      },
+      removeItem: (k: string) => void box.delete(k),
+    };
+    return { box, o, s };
+  };
+  const tab = (st: ReturnType<typeof shared>, name: string, now: () => number) => sendLedger(() => st.s, undefined, now, { tab: name, timer: () => () => {} });
+
+  it("human-step (wallet switch after an unsaved claim hash): every entry this page holds whose facts could not be saved is listed page-wide (unsavedSends), whatever wallet the page shows, until a write of it lands", () => {
+    let t = T0;
+    const st = shared();
+    const l = tab(st, "A", () => t);
+    const x = l.open({ chainId: 1, account: A, kind: "claim", voucher, asked: false }).id;
+    expect(l.lastGate(x, { durable: true })).toBe("ok");
+    st.o.full = true;
+    l.answered(x);
+    l.hashed(x, H1);
+    expect(l.unsaved(x)).toBe(true);
+    // not scoped to a wallet: the page reads it the same whichever wallet it shows now
+    expect(l.unsavedSends(1).map((e) => [e.id, e.account, e.hash, e.kind])).toEqual([[x, A.toLowerCase(), H1, "claim"]]);
+    expect(l.unsavedSends(1301)).toEqual([]);
+    st.o.full = false;
+    t += 1000;
+    l.fresh();
+    expect(l.unsavedSends(1)).toEqual([]);
+  });
+
+  it("ledger (vanished junk key): a full scan drops every unreadable key that no longer exists in storage, and forget() of a key that already vanished clears it (no dead button)", () => {
+    const t = T0;
+    const st = shared();
+    const a = tab(st, "A", () => t);
+    const b = tab(st, "B", () => t);
+    st.box.set("hook.sends.x", "{spoiled");
+    a.fresh();
+    b.fresh();
+    expect(b.locked(1, A, "jar")).toBe(true);
+    a.forget("hook.sends.x", a.unreadText("hook.sends.x")!);
+    expect(a.locked(1, A, "jar")).toBe(false);
+    // B never heard the removal: its next full scan finds the key gone
+    b.fresh();
+    expect(b.unreadable()).toEqual([]);
+    expect(b.locked(1, A, "jar")).toBe(false);
+    // the same, pressed in B before any scan: its own Forget of a vanished key clears it
+    const c = tab(st, "C", () => t);
+    st.box.set("hook.sends.y", "{spoiled");
+    c.fresh();
+    a.fresh();
+    a.forget("hook.sends.y", "{spoiled");
+    expect(c.unreadable()).toEqual(["hook.sends.y"]);
+    c.forget("hook.sends.y", "{spoiled");
+    expect(c.unreadable()).toEqual([]);
+    expect(c.locked(1, A, "jar")).toBe(false);
+  });
+
+  it("ledger (spoiled own key after ask): the hash is kept unsaved (said so), this tab offers no Forget for that key, and when another tab forgets it this tab's next write puts its facts back; its lock and gate hold the send pending throughout", () => {
+    let t = T0;
+    const st = shared();
+    const a = tab(st, "A", () => t);
+    const x = a.open(jar).id;
+    expect(a.lastGate(x, { durable: true })).toBe("ok");
+    st.box.set(keyOf(x), "{spoiled");
+    a.hashed(x, H1);
+    a.answered(x);
+    expect(a.unsaved(x)).toBe(true);
+    expect(a.unsavedSends(1).map((e) => e.hash)).toEqual([H1]);
+    a.fresh();
+    // no Forget here for a record whose facts this tab holds, and a press anyway removes nothing
+    expect(a.unreadable()).toEqual([]);
+    a.forget(keyOf(x), "{spoiled");
+    expect(st.box.get(keyOf(x))).toBe("{spoiled");
+    expect(a.locked(1, A, "jar")).toBe(true);
+    const y = a.open(jar).id;
+    expect(a.lastGate(y, { durable: true })).toBe("other");
+    // another tab, which never read x, may forget it; this tab's next write puts x back, with its hash
+    const c = tab(st, "C", () => t);
+    c.fresh();
+    expect(c.unreadable()).toEqual([keyOf(x)]);
+    c.forget(keyOf(x), "{spoiled");
+    t += 1000;
+    a.fresh();
+    expect(entryOf(st.box.get(keyOf(x))!)).toMatchObject({ id: x, hash: H1 });
+    expect(a.unsaved(x)).toBe(false);
+    c.fresh();
+    expect(c.locked(1, A, "jar")).toBe(true);
+    const z = c.open(jar).id;
+    expect(c.lastGate(z, { durable: true })).toBe("other");
+  });
+
+  it("words-tests (gate junk check): an unreadable key of ANOTHER entry appearing between open() and the gate stops the send, said as 'unread' (its Forget), never as another pending send; its own spoiled key is 'stopped'", () => {
+    const t = T0;
+    const st = shared();
+    const l = tab(st, "A", () => t);
+    const y = l.open({ ...jar }).id;
+    st.box.set("hook.sends.1-0-tabB", "{garbled");
+    expect(l.lastGate(y, { durable: true })).toBe("unread");
+    expect(l.get(y)?.status).toBe("refused");
+    expect(l.get(y)?.askedAt).toBeNull();
+    // another wallet's or network's record counts too: the gate cannot read whose it is
+    l.forget("hook.sends.1-0-tabB", "{garbled");
+    const z = l.open({ ...jar, account: B }).id;
+    st.box.set("hook.sends.other", "[1]");
+    expect(l.lastGate(z, { durable: true })).toBe("unread");
+  });
+
+  it("money-network nit: a gate stop for 'unsaved' drops the never-asked entry from storage too, so a reload finds nothing pending", () => {
+    const t = T0;
+    const st = shared();
+    const l = tab(st, "A", () => t);
+    const z = l.open(jar).id;
+    // a storage that silently stops keeping this entry's writes: the open's copy (pending, never asked) is all it holds
+    const keep = st.s.setItem;
+    st.s.setItem = (k: string, x: string) => (k === keyOf(z) ? undefined : keep(k, x));
+    expect(l.lastGate(z, { durable: true })).toBe("unsaved");
+    const left = st.box.get(keyOf(z));
+    expect(left === undefined || statusOf(entryOf(left)!) !== "pending").toBe(true);
+    expect(tab(st, "R", () => t).locked(1, A, "jar")).toBe(false);
+  });
+
+  it("money-network nit: the storage failure flag is sticky for the page life once any write failed (no write failed since the probe), a later open() included", () => {
+    const t = T0;
+    const st = shared();
+    const l = tab(st, "A", () => t);
+    const x = l.open(jar).id;
+    expect(l.durable()).toBe(true);
+    st.o.full = true;
+    l.switching(x, true);
+    expect(l.durable()).toBe(false);
+    st.o.full = false;
+    l.drop(x);
+    l.open(jar);
+    expect(l.durable()).toBe(false);
   });
 });

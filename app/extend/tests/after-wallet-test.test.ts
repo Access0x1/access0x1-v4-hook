@@ -83,6 +83,7 @@ describe("2. a wallet's error is said in words, never as [object Object]", () =>
 
 describe("3. an open request is said, and nothing can be pressed twice", () => {
   it("the button says what it waits for", () => {
+    expect(busyLabel("ready")).toBe("Getting your wallet ready…");
     expect(busyLabel("wallet")).toBe("Confirm in your wallet…");
     expect(busyLabel("network")).toBe("Waiting for the network…");
     expect(busyLabel("reading")).toBe("Reading your wallet…");

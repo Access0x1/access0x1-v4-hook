@@ -2399,4 +2399,57 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
       expect(verifyOn(html), rec.chainName).toBe(!says);
     }
   });
+
+  // ---- the thirteenth review of G-D4 (2026-11-25) ----
+
+  it("human-step nit (Cancel scoped to its own claim): a claim cancelled while its voucher read hung, whose read then fails, never writes its words onto the panel, not even for a moment, while a newer claim is in the wallet", async () => {
+    let t = 1_000_000;
+    const claims = memLedger(() => t);
+    let fail: (e: Error) => void = () => {};
+    let first = true;
+    const r = {
+      ...reader,
+      async getBlock() {
+        if (first) {
+          first = false;
+          await new Promise<void>((_, no) => (fail = no));
+        }
+        return { number: 50n, timestamp: NOW };
+      },
+    };
+    const asked: string[] = [];
+    const wallet = {
+      async request(q: { method: string }) {
+        asked.push(q.method);
+        if (q.method === "eth_chainId") return "0x1";
+        if (q.method === "eth_sendTransaction") return new Promise(() => {});
+        throw new Error(`unexpected ${q.method}`);
+      },
+    };
+    let state: PanelState = { ...PANEL_START, voucher: v as never, step: "claim" };
+    const said: unknown[] = [];
+    const store = {
+      get: () => state,
+      set: (p: Partial<PanelState>) => {
+        said.push(p.msg);
+        state = { ...state, ...p };
+      },
+    };
+    const act = panelActions(store, { rec: ETH, account: ME, reader: r as never, connect: () => {}, wallet: () => wallet as never, wait: () => new Promise(() => {}), claims, now: () => t });
+    claims.subscribe(() => act.heldChanged());
+    void act.claim();
+    await settle();
+    expect(state.wait).toBe("ready");
+    t += 10_000;
+    act.cancelSwitch();
+    expect(state.id).toBeNull();
+    void act.claim();
+    await settle();
+    expect(asked).toContain("eth_sendTransaction");
+    expect(state.wait).toBe("wallet");
+    fail(new Error("node down"));
+    await settle();
+    expect(said.filter((m) => typeof m === "string" && /could not be read/.test(m))).toEqual([]);
+    expect(state.wait).toBe("wallet");
+  });
 });
