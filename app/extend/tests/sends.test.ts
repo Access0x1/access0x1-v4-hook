@@ -1512,6 +1512,257 @@ describe("the eleventh review of G-D4 (2026-11-25): a storage that cannot hold t
   });
 });
 
+describe("the twelfth review of G-D4 (2026-11-25): one last gate before every send, tombstones never swallow a fact, the switch prompt mirrored", () => {
+  const jar = { chainId: 1, account: A, kind: "jar" as const, call, asked: false };
+  const DAY = 86_400_000;
+  /** One storage every tab reads at once (the reviewers' model), with a switch to make every write throw. */
+  const shared = () => {
+    const box = new Map<string, string>();
+    const o = { full: false, box };
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (o.full) throw new Error("QuotaExceededError");
+        box.set(k, x);
+      },
+      removeItem: (k: string) => void box.delete(k),
+    };
+    return { ...o, o, s };
+  };
+
+  it("ledger/money-network must-fix (double.ts): tip X unlocked on 'no request', tip Y opened, X's hash comes during Y's switch: the last gate sends nothing for Y, drops Y, and X stays pending with its hash", () => {
+    let t = T0;
+    const st = shared();
+    const l = sendLedger(() => st.s, undefined, () => t, { tab: "A", timer: () => () => {} });
+    const x = l.open(jar).id;
+    expect(l.lastGate(x, { durable: true })).toBe("ok");
+    t += ASK_UNLOCK_MS + 1000;
+    expect(l.unlock(x, null)?.status).toBe("unlocked");
+    expect(l.locked(1, A, "jar")).toBe(false);
+    const y = l.open(jar).id;
+    // tip 1's hidden popup is confirmed during tip 2's switch prompt: its hash reopens it
+    l.hashed(x, H1);
+    expect(l.get(x)).toMatchObject({ status: "pending", reopened: true, hash: H1 });
+    expect(l.sendable(y)).toBe(true);
+    expect(l.lastGate(y, { durable: true })).toBe("other");
+    expect(l.get(y)?.status).toBe("refused");
+    expect(l.get(y)?.askedAt).toBeNull();
+    expect(l.pending(1, A, "jar").map((e) => e.id)).toEqual([x]);
+  });
+
+  it("ledger (a): the last gate reads every key again: another tab's send whose 'storage' event never came here stops this one", () => {
+    let t = T0;
+    const st = shared();
+    const a = sendLedger(() => st.s, undefined, () => t, { tab: "A", timer: () => () => {} });
+    const b = sendLedger(() => st.s, undefined, () => t, { tab: "B", timer: () => () => {} });
+    const y = a.open(jar).id;
+    b.open({ ...jar, asked: true });
+    // A heard nothing of B's send (no listener): only the gate's own read of every key sees it
+    expect(a.lastGate(y, { durable: true })).toBe("other");
+    expect(a.get(y)?.status).toBe("refused");
+  });
+
+  it("money-network D-a: the storage fills between open() and the send (during the switch prompt): the last gate writes the ask, cannot read it back, sends nothing, drops the entry and says why", () => {
+    let t = T0;
+    const st = shared();
+    const l = sendLedger(() => st.s, undefined, () => t, { tab: "A", timer: () => () => {} });
+    const y = l.open(jar).id;
+    expect(l.durable()).toBe(true);
+    st.o.full = true;
+    t += 5000;
+    expect(l.sendable(y)).toBe(true);
+    expect(l.lastGate(y, { durable: true })).toBe("unsaved");
+    expect(l.durable()).toBe(false);
+    expect(l.get(y)?.status).toBe("refused");
+    // a storage that stops holding silently (the write does not throw, it is not kept): the read-back finds no ask
+    let t2 = T0;
+    const quiet = shared();
+    const m = sendLedger(() => quiet.s, undefined, () => t2, { tab: "A", timer: () => () => {} });
+    const z = m.open(jar).id;
+    const keep = quiet.s.setItem;
+    quiet.s.setItem = (k: string, x: string) => (k === keyOf(z) ? undefined : keep(k, x));
+    t2 += 1000;
+    expect(m.lastGate(z, { durable: true })).toBe("unsaved");
+    expect(m.durable()).toBe(false);
+    // a write that failed earlier (a heartbeat during the switch prompt), then the storage holds again: the ask reads back, but the ledger
+    // lost a fact meanwhile, so nothing is sent on Ethereum
+    let t3 = T0;
+    const gap = shared();
+    const g = sendLedger(() => gap.s, undefined, () => t3, { tab: "A", timer: () => () => {} });
+    const q = g.open(jar).id;
+    gap.o.full = true;
+    g.switching(q, true);
+    gap.o.full = false;
+    t3 += 1000;
+    expect(g.lastGate(q, { durable: true })).toBe("unsaved");
+    expect(entryOf(gap.box.get(keyOf(q))!)?.askedAt).not.toBeNull();
+    // on the test network (durable not asked) the same storage still lets it go, in memory
+    const free = shared();
+    const n = sendLedger(() => free.s, undefined, () => t2, { tab: "A", timer: () => () => {} });
+    const w2 = n.open(jar).id;
+    const keep2 = free.s.setItem;
+    free.s.setItem = (k: string, x: string) => (k === keyOf(w2) ? undefined : keep2(k, x));
+    expect(n.lastGate(w2, { durable: false })).toBe("ok");
+  });
+
+  it("the last gate's answers for its own entry: gone (pruned into a tombstone, or no longer here), stopped (dropped, cancelled, a key turned unreadable)", () => {
+    let t = T0;
+    const st = shared();
+    const l = sendLedger(() => st.s, undefined, () => t, { tab: "A", timer: () => () => {} });
+    const b = sendLedger(() => st.s, undefined, () => t, { tab: "B", timer: () => () => {} });
+    // stopped: cancelled
+    const c1 = l.open(jar).id;
+    l.drop(c1);
+    expect(l.lastGate(c1, { durable: true })).toBe("stopped");
+    // stopped: its key spoiled
+    const c2 = l.open(jar).id;
+    st.box.set(keyOf(c2), "{garbled");
+    expect(l.lastGate(c2, { durable: true })).toBe("stopped");
+    l.forget(keyOf(c2), "{garbled");
+    // gone: a day frozen, another tab prunes the read that never asked
+    const c3 = l.open(jar).id;
+    l.leave(true);
+    t += DAY + 60_000;
+    b.fresh();
+    expect(graveOf(st.box.get(keyOf(c3))!)).not.toBeNull();
+    expect(l.lastGate(c3, { durable: true })).toBe("gone");
+    expect(l.locked(1, A, "jar")).toBe(false);
+  });
+
+  it("ledger D-b (directed2.ts): an unasked open's tombstone kept in another tab's memory never swallows that entry's later ask: the entry comes back, and its wallet error then locks every page", () => {
+    let t = T0;
+    const disk = new Map<string, string>();
+    const mk = (n: string) => {
+      const s = {
+        get length() {
+          return disk.size;
+        },
+        key: (i: number) => [...disk.keys()][i] ?? null,
+        getItem: (k: string) => disk.get(k) ?? null,
+        setItem: (k: string, v: string) => void disk.set(k, v),
+        removeItem: (k: string) => void disk.delete(k),
+      };
+      return sendLedger(() => s, undefined, () => t, { tab: n, timer: () => () => {} });
+    };
+    const a = mk("A");
+    const b = mk("B");
+    const x = a.open(jar).id;
+    a.leave(true);
+    t += DAY + 1;
+    b.fresh();
+    expect(graveOf(disk.get(keyOf(x))!)).not.toBeNull();
+    disk.set(keyOf(x), "{garbled");
+    a.resume();
+    a.fresh();
+    a.forget(keyOf(x), a.unreadText(keyOf(x))!);
+    expect(a.sendable(x)).toBe(true);
+    a.asked(x);
+    expect(entryOf(disk.get(keyOf(x))!)?.askedAt).not.toBeNull();
+    // B's pull meets the ask it lacks: the entry comes back, merged, never rewritten as a tombstone
+    b.fresh();
+    expect(graveOf(disk.get(keyOf(x))!)).toBeNull();
+    expect(entryOf(disk.get(keyOf(x))!)?.askedAt).not.toBeNull();
+    a.errored(x);
+    b.fresh();
+    expect(mk("C").locked(1, A, "jar")).toBe(true);
+    expect(a.locked(1, A, "jar")).toBe(true);
+    expect(b.locked(1, A, "jar")).toBe(true);
+  });
+
+  it("a tombstone takes back a copy with a wallet error or a final receipt it lacks (merged), and keeps its ask, so an old copy with the same ask stays buried", () => {
+    let t = T0;
+    const st = shared();
+    const l = sendLedger(() => st.s, undefined, () => t, { tab: "A", timer: () => () => {} });
+    const b = sendLedger(() => st.s, undefined, () => t, { tab: "B", timer: () => () => {} });
+    // an unasked open pruned a day later: a copy with an error (no ask in it, as an older build wrote) comes back pending
+    const x = l.open(jar).id;
+    const copy = st.box.get(keyOf(x))!;
+    l.leave(false);
+    t += DAY + 1;
+    b.fresh();
+    expect(graveOf(st.box.get(keyOf(x))!)).not.toBeNull();
+    st.box.set(keyOf(x), copy.replace(/}$/, ',"erred":true}'));
+    b.fresh();
+    expect(b.get(x)).toMatchObject({ status: "pending", erred: true });
+    // a landed send pruned a day later: its tombstone keeps the ask; a stale copy with that same ask stays buried
+    const y = l.open({ ...jar, asked: true }).id;
+    l.hashed(y, H2);
+    l.resolve(y, "landed", { status: "success", block: 9n });
+    const old = st.box.get(keyOf(y))!;
+    t += DAY + 1;
+    b.fresh();
+    const g = graveOf(st.box.get(keyOf(y))!);
+    expect(g?.askedAt).toBe(entryOf(old)?.askedAt);
+    st.box.set(keyOf(y), old);
+    b.fresh();
+    expect(graveOf(st.box.get(keyOf(y))!)).not.toBeNull();
+    // an orphan's tombstone and a copy carrying an end it lacks: back, merged (resolved, so it locks nothing)
+    const z = l.open(jar).id;
+    const zc = entryOf(st.box.get(keyOf(z))!)!;
+    t += DAY + 1;
+    b.fresh();
+    expect(graveOf(st.box.get(keyOf(z))!)).not.toBeNull();
+    st.box.set(keyOf(z), textOf({ ...zc, end: { status: "success", block: 3n } }));
+    b.fresh();
+    expect(b.get(z)).toMatchObject({ status: "landed", hash: null });
+    expect(b.locked(1, A, "jar")).toBe(false);
+  });
+
+  it("unsaved(id): a hash whose write did not reach the storage lives in this page's memory only, and is said so until a later write of it lands", () => {
+    let t = T0;
+    const st = shared();
+    const l = sendLedger(() => st.s, undefined, () => t, { tab: "A", timer: () => () => {} });
+    const x = l.open(jar).id;
+    expect(l.lastGate(x, { durable: true })).toBe("ok");
+    expect(l.unsaved(x)).toBe(false);
+    st.o.full = true;
+    l.hashed(x, H1);
+    expect(l.unsaved(x)).toBe(true);
+    expect(l.get(x)?.hash).toBe(H1);
+    expect(entryOf(st.box.get(keyOf(x))!)?.hash).toBeNull();
+    st.o.full = false;
+    t += 1000;
+    l.fresh();
+    expect(entryOf(st.box.get(keyOf(x))!)?.hash).toBe(H1);
+    expect(l.unsaved(x)).toBe(false);
+  });
+
+  it("the switch prompt is mirrored: another tab with a current heartbeat reads it (switchingElsewhere), and no longer once the prompt ended", () => {
+    let t = T0;
+    const st = shared();
+    const a = sendLedger(() => st.s, undefined, () => t, { tab: "A", timer: () => () => {} });
+    const b = sendLedger(() => st.s, undefined, () => t, { tab: "B", timer: () => () => {} });
+    const x = a.open(jar).id;
+    b.fresh();
+    expect(b.switchingElsewhere(x)).toBe(false);
+    a.switching(x, true);
+    b.fresh();
+    expect(b.switchingElsewhere(x)).toBe(true);
+    expect(a.switchingElsewhere(x)).toBe(false);
+    a.switching(x, false);
+    b.fresh();
+    expect(b.switchingElsewhere(x)).toBe(false);
+    // a tab that went away with its prompt open (its heartbeat ended): no longer said as switching there
+    const y = a.open(jar).id;
+    a.switching(y, true);
+    b.fresh();
+    expect(b.switchingElsewhere(y)).toBe(true);
+    a.leave();
+    b.fresh();
+    expect(b.switchingElsewhere(y)).toBe(false);
+    // per tab, a 0 is final: the merge is a join over it too
+    const on = facts({ switching: { a: 1 } });
+    const off = facts({ switching: { a: 0 } });
+    expect(merge(on, off).switching).toEqual({ a: 0 });
+    expect(merge(off, on).switching).toEqual({ a: 0 });
+    expect(entryOf(textOf(on))?.switching).toEqual({ a: 1 });
+  });
+});
+
 describe("the pages use the one ledger, over localStorage", () => {
   it("SENDS is made over localStorage with a 'storage' listener for its own keys, a 'pagehide' that ends its heartbeats unless the page is kept in the back/forward cache, and a beat at once when the page is shown again; the old per-wallet stores are gone", () => {
     const sends = stripComments(readOurs("sends.ts"));

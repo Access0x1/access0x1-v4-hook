@@ -27,17 +27,21 @@ import {
   CANCEL_SWITCH,
   ERRED_WORDS,
   FORGET_UNLOCK,
+  HELD_WORDS,
   LOST_WORDS,
   NOT_SAVED_WORDS,
   NO_REQUEST_UNLOCK,
+  NotSavedAfter,
   OTHER_TAB_WORDS,
+  READY_CANCEL_MS,
+  READY_WORDS,
   RECEIPT_AGAIN_MS,
-  STOPPED_BEFORE_SEND,
+  SWITCH_THERE_WORDS,
   SWITCH_WORDS,
-  UNLOCKED_BEFORE_SEND,
   UNLOCK_WORDS,
   UNREAD_WORDS,
   WorldVerify,
+  passLastGate,
   keepSaid,
   saidFor,
   unlockWords,
@@ -207,9 +211,9 @@ export function sentOf(e: JarEntry): Sent | null {
   return e.end ? { ...base, result: e.end.status, block: e.end.block } : null;
 }
 
-/** Said when the ledger holds a send of this wallet that the page's own last send does not show (another tab's, one this page cannot
- *  follow, or a record it cannot read): the wallet is never asked. It names no cause it cannot know (eighth review of G-D4). */
-export const HELD_WORDS = "A send of this wallet has not resolved yet: nothing else is sent until it lands, is refused, or you unlock it.";
+/** Said when the ledger holds a send of this wallet that the page's own last send does not show (components/world-verify.tsx, shared with
+ *  the last gate's words since the twelfth review). */
+export { HELD_WORDS };
 
 /** A block's time as the person reads it, in UTC. */
 const timeOf = (at: bigint): string => `${new Date(Number(at) * 1000).toISOString().slice(11, 16)} UTC`;
@@ -364,6 +368,8 @@ export function LostLine({
   left = null,
   said = null,
   switching = false,
+  switchingThere = false,
+  ready = false,
   cancel,
   unlock,
   busy,
@@ -376,25 +382,35 @@ export function LostLine({
   said?: string | null;
   /** this page's wallet is asked to SWITCH to Ethereum for this send, no send asked yet (eleventh review): said so, with Cancel, no unlock */
   switching?: boolean;
+  /** another tab marks this send as asking its wallet to switch networks (twelfth review: its mirrored fact) */
+  switchingThere?: boolean;
+  /** this page's own send not asked yet has waited READY_CANCEL_MS: Cancel is offered (twelfth review) */
+  ready?: boolean;
   cancel?: () => void;
   unlock: () => void;
   busy: boolean;
 }) {
   const what = CALL_WORDS[entry.call.name] ?? entry.call.name;
-  const inSwitch = held === "here" && switching;
+  // this page's own send whose wallet is not asked to send yet: its switch prompt, or its wallet got ready (network and jar reads)
+  const notAsked = held === "here" && entry.askedAt === null;
+  const inSwitch = notAsked && switching;
   const offer = held === "here" ? waited : held === "none" && due;
   return (
     <>
       <p role="status">
         {held === "elsewhere"
-          ? OTHER_TAB_WORDS
+          ? entry.askedAt === null && switchingThere
+            ? SWITCH_THERE_WORDS
+            : OTHER_TAB_WORDS
           : inSwitch
             ? SWITCH_WORDS
-            : held === "here"
-              ? `Your wallet was asked to confirm this send (${what}): confirm or reject it there. Nothing else is sent meanwhile.`
-              : `${entry.erred ? ERRED_WORDS : LOST_WORDS} ${unlockWords(offer, left)}`}
+            : notAsked
+              ? READY_WORDS
+              : held === "here"
+                ? `Your wallet was asked to confirm this send (${what}): confirm or reject it there. Nothing else is sent meanwhile.`
+                : `${entry.erred ? ERRED_WORDS : LOST_WORDS} ${unlockWords(offer, left)}`}
       </p>
-      {inSwitch && cancel && (
+      {notAsked && (switching || ready) && cancel && (
         <button type="button" onClick={cancel}>
           {CANCEL_SWITCH}
         </button>
@@ -501,7 +517,7 @@ export function EnterPanel({
           <dd>{v.entered ? "yes" : "not yet"}</dd>
         </dl>
       )}
-      {needsHuman && <WorldVerify rec={rec} account={account} connect={connect} onDone={onDone} />}
+      {needsHuman && <WorldVerify rec={rec} account={account} connect={connect} onDone={onDone} inPage />}
       {/* the one primary action is Verify while the wallet is not counted, Enter once it is */}
       <button type="button" data-primary={needsHuman ? undefined : "true"} onClick={enter} disabled={!canEnter || locked} aria-busy={busy}>
         {busyLabel(phase) ?? "Enter today's draw"}
@@ -544,6 +560,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const hung = useRef<{ id: string; free: () => void } | null>(null);
   // the page's own request whose minute after the ask is over (its unlock is offered then), by its id
   const [waitedFor, setWaitedFor] = useState<string | null>(null);
+  // the page's own send not asked yet whose READY_CANCEL_MS are over (its Cancel is offered then), by its id
+  const [readyFor, setReadyFor] = useState<string | null>(null);
   // a second's tick while an unlock is counted down in words
   const [, tick] = useState(0);
   const show = (s: Sent | null) => {
@@ -611,6 +629,10 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // on Ethereum, a storage that cannot hold the ledger (site data blocked or full): the wallet is asked nothing, and the page says why
   // (eleventh review of G-D4)
   const unsaved = !!account && !SENDS.durable();
+  // a send the wallet made whose hash this page could not save (twelfth review): its own words, with the hash, never "reload"; the badge
+  // panel says the same for a claim, and then the page does not say NOT_SAVED a second time
+  const afterHash = sent && unresolved(sent) && SENDS.unsaved(sent.id) ? sent.hash : null;
+  const claimAfter = !!account && SENDS.pending(rec.chainId, account, "claim").some((e) => !!e.hash && SENDS.unsaved(e.id));
   // every send button waits while a send of this wallet is pending anywhere in the ledger (this page's, another tab's, one it cannot follow)
   const locked = unresolved(sent) || (!!account && SENDS.locked(rec.chainId, account, "jar")) || unsaved;
   const code = builderCode();
@@ -669,6 +691,14 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     return () => clearTimeout(t);
   }, [lost?.id, lostHere, lost?.askedAt]);
 
+  // the page's own send not asked yet (its wallet's network or the jar read through it hangs): Cancel READY_CANCEL_MS later (twelfth review)
+  useEffect(() => {
+    if (!lost || !lostHere || lost.askedAt !== null) return;
+    const id = lost.id;
+    const t = setTimeout(() => setReadyFor(id), READY_CANCEL_MS);
+    return () => clearTimeout(t);
+  }, [lost?.id, lostHere, lost?.askedAt]);
+
   // a send with no hash whose unlock is not offered yet: its words count the seconds down, drawn again each second until it is
   const lostLeft = lost && !lostHere ? SENDS.unlockAt(lost.id) : null;
   const counting = !!lost && !lostHere && !SENDS.unlockable(lost.id) && lostLeft !== null;
@@ -724,13 +754,16 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     // recorded: its askedAt and its unlock's minute start at the real ask (eleventh review). While the wallet is asked to switch network,
     // the page says so and offers Cancel.
     const onSwitch = () => {
-      if (asked.id) SENDS.switching(asked.id, true);
+      if (!asked.id) return;
+      // a send cancelled or unlocked meanwhile never asks the wallet even to switch: the last gate stops it, with its words
+      if (!SENDS.sendable(asked.id)) passLastGate(SENDS, asked.id, { durable: true, claim: false });
+      SENDS.switching(asked.id, true);
     };
+    // THE LAST GATE (twelfth review), shared with the badge claim: every key read again, this send still sendable, no other send of this
+    // wallet pending (a late hash for a send unlocked meanwhile), its ask written and read back from storage; else nothing is sent
     const beforeSend = () => {
       if (!asked.id) return;
-      SENDS.switching(asked.id, false);
-      if (!SENDS.sendable(asked.id)) throw new Error(SENDS.everUnlocked(asked.id) ? UNLOCKED_BEFORE_SEND : STOPPED_BEFORE_SEND);
-      SENDS.asked(asked.id);
+      passLastGate(SENDS, asked.id, { durable: true, claim: false });
     };
     const onSent = (s: Sent) => {
       if (hung.current?.id === asked.id) hung.current = null;
@@ -833,11 +866,12 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     if (unread) SENDS.forget(unread.key, unread.text);
     sync();
   };
-  // "Cancel" while the wallet is asked to switch to Ethereum: no send was asked, so the send is dropped and the page's wait ends; a switch
-  // that completes later sends nothing (beforeSend finds it ended)
+  // "Cancel" while the wallet is asked to switch to Ethereum (at once), or while it is got ready (READY_CANCEL_MS after it began: a wallet
+  // read that hangs, twelfth review): no send was asked, so the send is dropped and the page's wait ends; a wallet that answers later sends
+  // nothing (the last gate finds it ended)
   const cancelSwitch = () => {
     const e = lost;
-    if (!e || !SENDS.isSwitching(e.id)) return;
+    if (!e || !SENDS.isLive(e.id) || (!SENDS.isSwitching(e.id) && readyFor !== e.id)) return;
     const now = SENDS.get(e.id);
     if (!now || now.askedAt !== null || now.hash) return;
     SENDS.drop(e.id);
@@ -997,10 +1031,16 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
 
       {on && (sent || lost || unread || unsaved || problem || connectProblem) && (
         <div className="panel stack">
-          {unsaved && problem !== NOT_SAVED_WORDS && (
-            <p role="alert" className="hint" data-kind="error">
-              {NOT_SAVED_WORDS}
-            </p>
+          {afterHash ? (
+            <NotSavedAfter hash={afterHash} />
+          ) : (
+            unsaved &&
+            !claimAfter &&
+            problem !== NOT_SAVED_WORDS && (
+              <p role="alert" className="hint" data-kind="error">
+                {NOT_SAVED_WORDS}
+              </p>
+            )
           )}
           {unread && <UnreadLine forget={forgetUnread} busy={busy} />}
           {lost && (
@@ -1012,6 +1052,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               left={lostLeft === null ? null : lostLeft - Date.now()}
               said={saidFor(lost.id, lost.status === "pending")}
               switching={SENDS.isSwitching(lost.id)}
+              switchingThere={SENDS.switchingElsewhere(lost.id)}
+              ready={readyFor === lost.id}
               cancel={cancelSwitch}
               unlock={releaseLost}
               busy={busy}

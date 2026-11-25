@@ -302,13 +302,56 @@ export function walletSaid(e: unknown): string {
 /** Thrown right before eth_sendTransaction when the send's own entry was unlocked meanwhile (a long network switch): nothing goes out. Said
  *  only when an unlock fact exists (eleventh review). */
 export const UNLOCKED_BEFORE_SEND = "This send was unlocked before your wallet was asked to send it: nothing was sent.";
-/** A claim whose voucher read waited so long (a page frozen more than a day) that another tab pruned it: nothing goes out (eleventh review). */
-export const WAITED_WORDS = "This claim waited more than a day. Press Claim to start it again.";
+/** A claim whose entry is gone or was pruned into a tombstone while it waited (a page frozen more than a day): nothing goes out (eleventh
+ *  review; said only then, twelfth review, naming the button by its label). */
+export const WAITED_WORDS = "This claim waited more than a day. Press Claim my badge to start it again.";
 /** A draw send stopped right before eth_sendTransaction with no unlock fact (another tab pruned it, or it was cancelled): nothing goes out. */
 export const STOPPED_BEFORE_SEND = "This send was stopped before your wallet was asked to send it: nothing was sent.";
 /** On Ethereum, a storage that cannot hold the ledger of sends (eleventh review): the pages ask no wallet to send. */
 export const NOT_SAVED_WORDS =
   "This page cannot save what it sends here (site data for access0x1.com is blocked or full), so it will not ask your wallet to send real ETH. Allow site data and reload.";
+/** The same for the badge claim, which carries no value (twelfth review): never "real ETH". */
+export const NOT_SAVED_CLAIM_WORDS =
+  "This page cannot save what it sends here (site data for access0x1.com is blocked or full), so it will not ask your wallet to send the claim. Allow site data and reload.";
+/** After a send whose facts could not be saved (its hash in this page's memory only, twelfth review): never "will not ask your wallet", never
+ *  "reload", which would forget the only copy of the hash. The page keeps watching its receipt from memory. */
+export const NOT_SAVED_AFTER_TAIL = "but this page could not save it. Keep this tab open until it is seen on the chain; do not reload or clear site data.";
+export const notSavedAfterWords = (hash: Hex, claim = false): string => `Your wallet sent this${claim ? " claim" : ""} (hash ${hash}), ${NOT_SAVED_AFTER_TAIL}`;
+/** Those words as drawn: the hash, with its link on Etherscan (only Ethereum's sends are said so). */
+const ETHERSCAN = DRAW_NETWORK.explorer;
+export function NotSavedAfter({ hash, claim = false }: { hash: Hex; claim?: boolean }) {
+  return (
+    <p role="alert" className="hint" data-kind="error">
+      Your wallet sent this{claim ? " claim" : ""} (hash <code>{hash}</code>,{" "}
+      <a href={`${ETHERSCAN}/tx/${hash}`} target="_blank" rel="noreferrer">
+        open it on Etherscan
+      </a>
+      ), {NOT_SAVED_AFTER_TAIL}
+    </p>
+  );
+}
+/** Said when the ledger holds a send of this wallet that the page's own last send does not show (another tab's, one this page cannot
+ *  follow, a hash that came late to a send unlocked meanwhile, or a record it cannot read): the wallet is never asked. It names no cause it
+ *  cannot know (eighth review of G-D4). */
+export const HELD_WORDS = "A send of this wallet has not resolved yet: nothing else is sent until it lands, is refused, or you unlock it.";
+/** This page holds a send whose wallet is not asked yet (its network or the jar read through the wallet, or the voucher read, twelfth
+ *  review): never "asked to confirm". Cancel is offered READY_CANCEL_MS after it began (at once while the wallet is asked to switch). */
+export const READY_WORDS = "Getting your wallet ready…";
+export const READY_CANCEL_MS = 10_000;
+/** Another tab (or an earlier visit) asked its wallet to switch networks for this send (its mirrored `switching` fact, twelfth review). */
+export const SWITCH_THERE_WORDS = "Another tab or an earlier visit of this page asked your wallet to switch networks for this: approve or reject it there. Nothing is sent meanwhile.";
+
+/** THE LAST GATE (twelfth review), shared by the jar sends and the badge claim, right before eth_sendTransaction: sends.ts lastGate, or
+ *  nothing is sent and the words say exactly why (the entry is dropped: the wallet was never asked to send). `durable`: the storage must
+ *  hold the ledger (every send on Ethereum). */
+export function passLastGate(sends: Ledger, id: string, o: { durable: boolean; claim: boolean }): void {
+  const why = sends.lastGate(id, { durable: o.durable });
+  if (why === "ok") return;
+  if (why === "unlocked") throw new Error(UNLOCKED_BEFORE_SEND);
+  if (why === "other") throw new Error(HELD_WORDS);
+  if (why === "unsaved") throw new Error(o.claim ? NOT_SAVED_CLAIM_WORDS : NOT_SAVED_WORDS);
+  throw new Error(why === "gone" && o.claim ? WAITED_WORDS : STOPPED_BEFORE_SEND);
+}
 /** While the wallet is asked to SWITCH to Ethereum, before any send is asked (eleventh review): no unlock, only Cancel. */
 export const SWITCH_WORDS = "Your wallet is asked to switch to Ethereum: approve or reject it there, or press Cancel. Nothing is sent until it is on Ethereum.";
 /** The button beside SWITCH_WORDS: the send is dropped (its wallet was never asked to send it). */
@@ -364,7 +407,9 @@ type Step = "idle" | "asking" | "world" | "verifying" | "claim" | "sending" | "u
 /** What a claim with no hash waits on: its voucher read before the wallet is asked (here, or in another tab with a current heartbeat); this
  *  page's own wallet request; another tab's request (its heartbeat current); a voucher read whose heartbeat is stale or gone ("orphan"); a
  *  wallet that gave an error ("erred"); or a request whose heartbeat is stale or gone ("lost"). */
-export type Waiting = "reading" | "switch" | "wallet" | "elsewhere" | "orphan" | "erred" | "lost";
+export type Waiting = "reading" | "ready" | "switch" | "switching" | "wallet" | "elsewhere" | "orphan" | "erred" | "lost";
+/** What another tab's hold is said as, with no unlock offered here: its voucher read, its switch prompt, its wallet request. */
+const QUIET_WAITS: readonly Waiting[] = ["reading", "switching", "elsewhere"];
 
 export type PanelState = {
   human: Reading<boolean> | null;
@@ -388,6 +433,8 @@ export type PanelState = {
   unread: string | null;
   /** that record's text as the panel showed it: its unlock removes it only while it still holds this text */
   unreadText: string | null;
+  /** Cancel is offered for this page's claim not asked yet ("ready": READY_CANCEL_MS after it began) */
+  cancel: boolean;
 };
 export const PANEL_START: PanelState = {
   human: null,
@@ -404,6 +451,7 @@ export const PANEL_START: PanelState = {
   unlockAt: null,
   unread: null,
   unreadText: null,
+  cancel: false,
 };
 export type PanelStore = { get(): PanelState; set(patch: Partial<PanelState>): void };
 export type PanelDeps = {
@@ -428,6 +476,8 @@ export type PanelDeps = {
 
 /** The lost claims each panel's store is watching now: one watch per claim and panel. */
 const WATCHING = new WeakMap<PanelStore, Set<string>>();
+/** When each panel's store first showed a claim of its own as "ready" (not asked yet), by id: its Cancel READY_CANCEL_MS later. */
+const READY_SINCE = new WeakMap<PanelStore, Map<string, number>>();
 
 /** Everything the panel does, on its store. */
 export function panelActions(store: PanelStore, deps: PanelDeps) {
@@ -463,13 +513,13 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   const waitOf = (e: ClaimEntry): Waiting => {
     const here = sends.isLive(e.id);
     const there = sends.liveElsewhere(e.id);
-    if (e.askedAt === null) return here && sends.isSwitching(e.id) ? "switch" : here || there ? "reading" : "orphan";
+    if (e.askedAt === null) return here ? (sends.isSwitching(e.id) ? "switch" : "ready") : there ? (sends.switchingElsewhere(e.id) ? "switching" : "reading") : "orphan";
     return here ? "wallet" : there ? "elsewhere" : e.erred ? "erred" : "lost";
   };
   /** "Unlock: my wallet shows no request" is offered: for this tab's own request ASK_UNLOCK_MS after the ask; for any other only when the
    *  ledger says it may be (a stale heartbeat, and a minute past the ask, its last fact and its last heartbeat, all stored) */
   const noRequestOf = (e: ClaimEntry, wait: Waiting): boolean =>
-    wait === "wallet" ? clock() - (e.askedAt ?? clock()) >= ASK_UNLOCK_MS : wait === "reading" || wait === "switch" || wait === "elsewhere" ? false : sends.unlockable(e.id);
+    wait === "wallet" ? clock() - (e.askedAt ?? clock()) >= ASK_UNLOCK_MS : wait === "ready" || wait === "switch" || QUIET_WAITS.includes(wait) ? false : sends.unlockable(e.id);
   /** this account's pending claims, the one to show first: one whose hash came after its unlock, then one with a hash, then the latest (a
    *  voucher read no page holds any more included: it is said and unlocked as a lost ask, never left frozen) */
   const pendingNow = (): ClaimEntry | undefined => {
@@ -500,6 +550,22 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     });
   };
 
+  // this page's own claim not asked yet: when the panel first showed it so, and Cancel READY_CANCEL_MS later (drawn again then)
+  const readySince = (id: string): number => {
+    let m = READY_SINCE.get(store);
+    if (!m) READY_SINCE.set(store, (m = new Map()));
+    if (!m.has(id)) {
+      m.set(id, clock());
+      // the page's own timer (never deps.wait, which paces the claim's watch)
+      setTimeout(() => {
+        const now = entry(id);
+        if (now && now.status === "pending" && now.askedAt === null && !now.hash && sends.isLive(id) && shows(id) && store.get().wait === "ready") store.set({ cancel: true });
+      }, READY_CANCEL_MS);
+    }
+    return m.get(id)!;
+  };
+  const readyPassed = (id: string) => clock() - readySince(id) >= READY_CANCEL_MS;
+
   // a claim this account holds, shown as it is (never Verify or Claim beside it): its hash with Check again, or what it waits on
   const showHeld = (e: ClaimEntry) => {
     if (e.status !== "pending") return showEnded(e);
@@ -510,7 +576,10 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       return set({ ...base, tx: e.hash, step: "unseen", msg: e.reopened ? REOPENED_WORDS : BACK_WORDS, wait: null, noRequest: false });
     }
     const wait = waitOf(e);
-    if (wait === "reading" || wait === "switch") return set({ ...base, tx: null, step: "sending", msg: null, wait, noRequest: false, unlockAt: null });
+    // not asked yet: this page's own (Cancel at once while its wallet is asked to switch, else READY_CANCEL_MS after it began), or another
+    // tab's read or switch prompt (no unlock here)
+    if (wait === "ready" || wait === "switch" || wait === "reading" || wait === "switching")
+      return set({ ...base, tx: null, step: "sending", msg: null, wait, noRequest: false, unlockAt: null, cancel: wait === "switch" || (wait === "ready" && readyPassed(e.id)) });
     // this tab's request: the unlock ASK_UNLOCK_MS after the ask; another tab's with a current heartbeat: none here; a stale or gone one, or a
     // wallet error: when the ledger allows it (it tells then), and the chain is watched for it. A wallet error's own words, said beside it,
     // stay while that claim is pending, in this page life (a panel mounted again included: eleventh review).
@@ -688,7 +757,9 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       if (
         !e.hash &&
         s.tx === null &&
-        (s.wait !== waitOf(e) || (s.wait !== "wallet" && (s.noRequest !== noRequestOf(e, waitOf(e)) || (s.wait !== "reading" && s.wait !== "elsewhere" && s.unlockAt !== sends.unlockAt(e.id)))))
+        (s.wait !== waitOf(e) ||
+          (s.wait === "ready" && !s.cancel && readyPassed(e.id)) ||
+          (s.wait !== "wallet" && (s.noRequest !== noRequestOf(e, waitOf(e)) || (!QUIET_WAITS.includes(s.wait!) && s.unlockAt !== sends.unlockAt(e.id)))))
       )
         return showHeld(e);
       return;
@@ -766,9 +837,10 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     if (!durable()) {
       sends.drop(id);
       sends.shown(id);
-      return set({ id: null, wait: null, noRequest: false, step: "claim", msg: NOT_SAVED_WORDS });
+      return set({ id: null, wait: null, noRequest: false, step: "claim", msg: NOT_SAVED_CLAIM_WORDS });
     }
-    if (may(id)) store.set({ id, step: "sending", msg: null, wait: "reading", noRequest: false });
+    // this page's own claim, not asked yet: "Getting your wallet ready…", Cancel READY_CANCEL_MS later (twelfth review)
+    if (may(id)) showHeld(e);
     const stop = await voucherProblem(voucher, rec, reader, account);
     // the wallet changed (or the panel went) while the voucher was read: nothing is sent for the old account
     if (!mine()) return void sends.drop(id);
@@ -787,14 +859,26 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     // so its askedAt and its unlock's minute start at the real ask.
     const hooks = {
       onSwitch: () => {
+        // a claim cancelled, unlocked or pruned meanwhile never asks the wallet even to switch: the last gate stops it, with its words
+        if (!sends.sendable(id)) passLastGate(sends, id, { durable: realEth, claim: true });
         sends.switching(id, true);
         const now = entry(id);
         if (now && may(id)) showHeld(now);
       },
+      // THE LAST GATE (twelfth review): every key read again, this claim still sendable, no other claim of this wallet pending, its ask
+      // written and, on Ethereum, read back from storage; else nothing is sent and the claim is dropped
       beforeSend: () => {
-        sends.switching(id, false);
-        if (!sends.sendable(id)) throw new Error(sends.everUnlocked(id) ? UNLOCKED_BEFORE_SEND : WAITED_WORDS);
-        sends.asked(id);
+        try {
+          passLastGate(sends, id, { durable: realEth, claim: true });
+        } catch (err) {
+          // said here: the gate's own re-read may already have moved the panel off this claim (its drop told the panel)
+          if (mine() && (store.get().id === id || store.get().id === null)) {
+            set({ id: null, wait: null, noRequest: false, tx: null, step: "claim", msg: problemOf(err) });
+            const other = pendingNow();
+            if (other) showHeld(other);
+          }
+          throw err;
+        }
         asked = entry(id);
         if (asked && may(id)) showHeld(asked);
       },
@@ -936,9 +1020,12 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   // "Cancel" while the wallet is asked to SWITCH to Ethereum: no send was asked, so the claim is dropped; a switch that completes later
   // sends nothing (its re-check right before the send finds it ended)
   function cancelSwitch() {
-    const { id } = store.get();
+    const s = store.get();
+    const { id } = s;
     const e = entry(id);
-    if (!id || !e || !sends.isSwitching(id) || e.askedAt !== null || e.hash) return;
+    if (!id || !e || !sends.isLive(id) || e.askedAt !== null || e.hash) return;
+    // while the wallet is asked to switch, at once; while it is got ready, READY_CANCEL_MS after it began (twelfth review)
+    if (!sends.isSwitching(id) && !(s.wait === "ready" && (s.cancel || readyPassed(id)))) return;
     set({ id: null, wait: null, noRequest: false, tx: null, step: store.get().voucher ? "claim" : "idle", msg: null });
     sends.drop(id);
     sends.switching(id, false);
@@ -956,11 +1043,13 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     set({ open: false, req: null, step: "idle", msg: worldErrorWords("cancelled", s.held) });
   };
 
-  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, now: clock };
+  /** on Ethereum, this claim's last write did not reach the storage: its hash lives in this page's memory only */
+  const notSaved = (id: string | null) => realEth && !!id && sends.unsaved(id);
+  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, notSaved, now: clock };
 }
 
 /** The panel as drawn from its state. */
-export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawRecord; account: string | null; s: PanelState; act: ReturnType<typeof panelActions> }) {
+export function PanelView({ rec, account, s, act, inPage = false }: { rec: MandateRecord | DrawRecord; account: string | null; s: PanelState; act: ReturnType<typeof panelActions>; inPage?: boolean }) {
   const onDraw = isDrawRecord(rec);
   const explorer = onDraw ? DRAW_NETWORK.explorer : NETWORK.explorer;
   const explorerName = onDraw ? "Etherscan" : "the explorer";
@@ -976,6 +1065,10 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
   const unread = s.unread !== null;
   // on Ethereum, a storage that cannot hold the ledger: said, and no claim offered (eleventh review)
   const unsaved = !!account && typeof act?.durable === "function" && !act.durable();
+  // a claim the wallet sent whose hash this page could not save: its own words (twelfth review), never "reload"
+  const after = s.tx !== null && typeof act?.notSaved === "function" && act.notSaved(s.id) ? s.tx : null;
+  // inside the draw page, the page says NOT_SAVED once for the whole page (twelfth review): the panel does not say it again
+  const notSavedHere = unsaved && !after && !inPage;
   if (!verifyOpen(rec)) return <p data-world-verify="true">Verification is not open on {rec.chainName} yet: its record names no badges and human check.</p>;
   return (
     <div className="stack" data-world-verify="true">
@@ -1001,7 +1094,7 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
           </button>
         </>
       )}
-      {!unread && !counted && !s.voucher && !watching && s.step !== "sending" && (
+      {!unread && !counted && !s.voucher && !watching && s.step !== "sending" && !unsaved && (
         <button type="button" data-primary="true" onClick={act.begin} disabled={s.step === "asking" || s.step === "world" || s.step === "verifying"}>
           {!account ? "Connect your wallet to verify" : s.step === "asking" ? "Asking the site…" : s.step === "verifying" ? "The site is checking your proof…" : "Verify with World ID"}
         </button>
@@ -1026,23 +1119,28 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
         <p role="status" className="hint">
           {s.wait === "reading"
             ? READING_WORDS
-            : s.wait === "switch"
-              ? SWITCH_WORDS
-              : s.wait === "wallet"
+            : s.wait === "ready"
+              ? READY_WORDS
+              : s.wait === "switch"
+                ? SWITCH_WORDS
+                : s.wait === "switching"
+                  ? SWITCH_THERE_WORDS
+                  : s.wait === "wallet"
                 ? IN_WALLET_WORDS
                 : s.wait === "elsewhere"
                   ? OTHER_TAB_WORDS
                   : `${s.wait === "orphan" ? ORPHAN_WORDS : s.wait === "erred" ? ERRED_WORDS : LOST_WORDS}${tail}`}
         </p>
       )}
-      {!counted && s.step === "sending" && s.tx === null && s.wait === "switch" && (
+      {!counted && s.step === "sending" && s.tx === null && (s.wait === "switch" || (s.wait === "ready" && s.cancel)) && (
         <button type="button" onClick={act.cancelSwitch}>
           {CANCEL_SWITCH}
         </button>
       )}
-      {unsaved && s.msg !== NOT_SAVED_WORDS && (
+      {after && <NotSavedAfter hash={after} claim />}
+      {notSavedHere && s.msg !== NOT_SAVED_CLAIM_WORDS && (
         <p role="alert" className="hint" data-kind="error">
-          {NOT_SAVED_WORDS}
+          {NOT_SAVED_CLAIM_WORDS}
         </p>
       )}
       {!counted && asked && s.noRequest && (
@@ -1066,6 +1164,7 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
         </p>
       )}
       {s.msg &&
+        !(inPage && s.msg === NOT_SAVED_CLAIM_WORDS) &&
         (isGood(s.msg) ? (
           <p role="status" className="hint">
             {s.msg}
@@ -1094,7 +1193,8 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
   );
 }
 
-export function WorldVerify({ rec, account, connect, onDone }: { rec: MandateRecord | DrawRecord; account: string | null; connect: () => void; onDone?: () => void }) {
+/** `inPage`: drawn inside the draw page, which says NOT_SAVED once for the whole page. */
+export function WorldVerify({ rec, account, connect, onDone, inPage = false }: { rec: MandateRecord | DrawRecord; account: string | null; connect: () => void; onDone?: () => void; inPage?: boolean }) {
   // each network's own reads: Ethereum's for the draw, Unichain Sepolia's for the pot
   const onDraw = isDrawRecord(rec);
   const reader = onDraw ? drawClient() : lensClient();
@@ -1142,5 +1242,5 @@ export function WorldVerify({ rec, account, connect, onDone }: { rec: MandateRec
     return () => clearTimeout(t);
   });
 
-  return <PanelView rec={rec} account={account} s={store.get()} act={act} />;
+  return <PanelView rec={rec} account={account} s={store.get()} act={act} inPage={inPage} />;
 }

@@ -47,6 +47,19 @@ import { draw, DEPLOYED, readOurs, stripComments } from "./helpers";
 import raw from "../../deployment.json";
 import { a, BADGES, drawRecord, goodDrawRead, HUMAN, JAR, OTHER, partRRecord, readyFor, SAFE, VRF } from "./partr-fixture";
 
+// a browser's localStorage, which holds what it is given (twelfth review of G-D4: on Ethereum the panel offers no Verify, and the pages
+// send nothing, over a storage that cannot hold the ledger of sends); the ledger reads it lazily, at its first use
+const KEPT = new Map<string, string>();
+(globalThis as { localStorage?: unknown }).localStorage ??= {
+  get length() {
+    return KEPT.size;
+  },
+  key: (i: number) => [...KEPT.keys()][i] ?? null,
+  getItem: (k: string) => KEPT.get(k) ?? null,
+  setItem: (k: string, x: string) => void KEPT.set(k, x),
+  removeItem: (k: string) => void KEPT.delete(k),
+};
+
 const USDC = a(0x0b);
 const ME = a(0xe1);
 const SOMEONE = a(0xe2);

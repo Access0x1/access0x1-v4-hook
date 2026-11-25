@@ -28,6 +28,8 @@ import {
   UNLOCKED_BEFORE_SEND,
   IN_WALLET_WORDS,
   NOT_SAVED_WORDS,
+  NOT_SAVED_CLAIM_WORDS,
+  STOPPED_BEFORE_SEND,
   SWITCH_WORDS,
   WAITED_WORDS,
   potProofVoucher,
@@ -49,6 +51,19 @@ import { sendClaim, sendDrawClaim } from "../wallet";
 import { ASK_UNLOCK_MS, LIVE_MS, sendLedger, type Ledger } from "../sends";
 import { draw, readOurs, stripComments } from "./helpers";
 import { a, BADGES, drawRecord, HUMAN, OTHER, partRRecord } from "./partr-fixture";
+
+// a browser's localStorage, which holds what it is given (twelfth review of G-D4: on Ethereum the panel offers no Verify, and the pages
+// send nothing, over a storage that cannot hold the ledger of sends); the ledger reads it lazily, at its first use
+const KEPT = new Map<string, string>();
+(globalThis as { localStorage?: unknown }).localStorage ??= {
+  get length() {
+    return KEPT.size;
+  },
+  key: (i: number) => [...KEPT.keys()][i] ?? null,
+  getItem: (k: string) => KEPT.get(k) ?? null,
+  setItem: (k: string, x: string) => void KEPT.set(k, x),
+  removeItem: (k: string) => void KEPT.delete(k),
+};
 
 const REC = partRRecord();
 /** A ledger over a storage of its own that holds what it is given (eleventh review of G-D4: on Ethereum the panel claims only over a
@@ -651,7 +666,7 @@ describe("the panel shows the site's refusal of World's proof, which IDKit drops
     expect(src).toMatch(/handleVerify=\{act\.handleVerify\}/);
     expect(src).toMatch(/onError=\{act\.onWorldError\}/);
     expect(src).toMatch(/onSuccess=\{act\.onWorldSuccess\}/);
-    expect(src).toMatch(/<PanelView rec=\{rec\} account=\{account\} s=\{store\.get\(\)\} act=\{act\} \/>/);
+    expect(src).toMatch(/<PanelView rec=\{rec\} account=\{account\} s=\{store\.get\(\)\} act=\{act\} inPage=\{inPage\} \/>/);
   });
 });
 
@@ -1317,9 +1332,12 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
       expect(html).toContain("Check again");
       expect(verifyOn(html)).toBe(false);
       expect(claimOn(html)).toBe(false);
-      // Verify or Claim pressed anyway (an old render): the held claim comes back, the wallet is not asked again
+      // Verify or Claim pressed anyway (an old render): the held claim comes back, the wallet is not asked again (not even read: the
+      // press-time check, before the last gate)
+      const askedBefore = w.asked.length;
       await back.act.begin();
       await back.act.claim();
+      expect(w.asked.slice(askedBefore)).toEqual([]);
       expect(back.get()).toMatchObject({ step: "unseen", tx: HASH });
       expect(w.asked.filter((m) => m === "eth_sendTransaction")).toHaveLength(1);
       expect(site.seen).toEqual([]);
@@ -2091,7 +2109,8 @@ describe("the proof's POST has a time limit", () => {
     };
     let state: PanelState = { ...PANEL_START };
     const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
-    const act = panelActions(store, { rec: ETH, account: ME, reader: {} as never, connect: () => {}, f: f as never, proofWaitMs: 20 });
+    // a ledger over a storage that holds it (twelfth review: on Ethereum no Verify is offered beside the NOT_SAVED words)
+    const act = panelActions(store, { rec: ETH, account: ME, reader: {} as never, connect: () => {}, f: f as never, proofWaitMs: 20, claims: memLedger() });
     await act.begin();
     expect(state.step).toBe("world");
     const verifying = act.handleVerify({ p: 1 } as never);
@@ -2117,7 +2136,7 @@ describe("the proof's POST has a time limit", () => {
 
   it("beside the panel's unlock, plain words: a wallet that sped up or cancelled the claim is checked first, and unlocking lets you send again", () => {
     const s: PanelState = { ...PANEL_START, step: "unseen", tx: `0x${"55".repeat(32)}`, voucher: null };
-    const act = panelActions({ get: () => s, set: () => {} }, { rec: ETH, account: ME, reader: {} as never, connect: () => {} });
+    const act = panelActions({ get: () => s, set: () => {} }, { rec: ETH, account: ME, reader: {} as never, connect: () => {}, claims: memLedger() });
     const html = draw(PanelView, { rec: ETH, account: ME, s, act });
     expect(html).toContain(UNLOCK_WORDS);
     expect(html.indexOf(UNLOCK_WORDS)).toBeGreaterThan(html.indexOf("Unlock: I checked my wallet"));
@@ -2177,16 +2196,20 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
     for (const storage of bad) {
       const w = sender("0x1");
       const p = on(ETH, sendLedger(storage as never), w);
-      expect(p.html()).toContain(NOT_SAVED_WORDS);
+      // the claim carries no value: its own words, never "real ETH" (twelfth review)
+      expect(p.html()).toContain(NOT_SAVED_CLAIM_WORDS);
+      expect(p.html()).not.toContain("real ETH. Allow");
       expect(claimOn(p.html())).toBe(false);
       await p.act.claim();
       expect(w.asked).not.toContain("eth_sendTransaction");
       expect(w.asked).toEqual([]);
-      expect(p.get()).toMatchObject({ step: "claim", id: null, msg: NOT_SAVED_WORDS });
+      expect(p.get()).toMatchObject({ step: "claim", id: null, msg: NOT_SAVED_CLAIM_WORDS });
+      // said once, not twice (the message and the standing line are the same words)
+      expect(p.html().split(NOT_SAVED_CLAIM_WORDS).length - 1).toBe(1);
     }
     const w = sender("0x515");
     const p = on(REC, sendLedger(bad[0] as never), w, potVoucher);
-    expect(p.html()).not.toContain(NOT_SAVED_WORDS);
+    expect(p.html()).not.toContain(NOT_SAVED_CLAIM_WORDS);
     void p.act.claim();
     for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
     expect(w.asked).toContain("eth_sendTransaction");
@@ -2194,9 +2217,12 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
     expect(NOT_SAVED_WORDS).toBe(
       "This page cannot save what it sends here (site data for access0x1.com is blocked or full), so it will not ask your wallet to send real ETH. Allow site data and reload.",
     );
+    expect(NOT_SAVED_CLAIM_WORDS).toBe(
+      "This page cannot save what it sends here (site data for access0x1.com is blocked or full), so it will not ask your wallet to send the claim. Allow site data and reload.",
+    );
   });
 
-  it("ledger D3, the claim opened on a storage that then fills (its hash cannot be saved): the words stand beside the pending claim, which stays locked", async () => {
+  it("ledger D3, the claim opened on a storage that then fills (its hash cannot be saved): its own words (the wallet sent it, keep the tab open, never 'reload') stand beside the pending claim, which stays locked", async () => {
     const box = new Map<string, string>();
     let full = false;
     const storage = {
@@ -2231,8 +2257,9 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
     expect(claims.durable()).toBe(false);
     expect(claims.locked(1, ME, "claim")).toBe(true);
     const html = p.html();
-    expect(html).toContain(NOT_SAVED_WORDS);
-    expect(html).toContain(`0x${"55".repeat(32)}`);
+    expect(html).toContain(`Your wallet sent this claim (hash <code>0x${"55".repeat(32)}</code>`);
+    expect(html).toContain("but this page could not save it. Keep this tab open until it is seen on the chain; do not reload or clear site data.");
+    expect(html).not.toMatch(/Allow site data|will not ask your wallet|real ETH/);
     expect(claimOn(html)).toBe(false);
   });
 
@@ -2284,7 +2311,92 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
     expect(w.asked).not.toContain("eth_sendTransaction");
     expect(p.get()).toMatchObject({ step: "claim", id: null, msg: WAITED_WORDS });
     expect(p.html()).not.toContain(UNLOCKED_BEFORE_SEND);
-    expect(WAITED_WORDS).toBe("This claim waited more than a day. Press Claim to start it again.");
+    expect(WAITED_WORDS).toBe("This claim waited more than a day. Press Claim my badge to start it again.");
     expect(claimOn(p.html())).toBe(true);
+  });
+  // ---- the twelfth review of G-D4 (2026-11-25) ----
+
+  /** A wallet on Unichain Sepolia whose switch to Ethereum is held open until approved. */
+  const switcher = () => {
+    const ctl = { asked: [] as string[], chain: "0x515", approve: () => {} };
+    return {
+      ctl,
+      async request(r: { method: string }) {
+        ctl.asked.push(r.method);
+        if (r.method === "eth_chainId") return ctl.chain;
+        if (r.method === "wallet_switchEthereumChain") return new Promise<null>((ok) => (ctl.approve = () => ((ctl.chain = "0x1"), ok(null))));
+        if (r.method === "eth_sendTransaction") return `0x${"55".repeat(32)}`;
+        throw new Error(`unexpected ${r.method}`);
+      },
+    };
+  };
+  const settle = async () => {
+    for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+  const fillable = () => {
+    const box = new Map<string, string>();
+    const ctl = { full: false, box };
+    const storage = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (ctl.full) throw new Error("QuotaExceededError");
+        box.set(k, x);
+      },
+      removeItem: (k: string) => void box.delete(k),
+    };
+    return { ctl, storage };
+  };
+
+  it("money-network: the storage fills during the claim's switch prompt: approved, the claim is not sent, it is dropped, and the panel says it cannot save the claim", async () => {
+    const st = fillable();
+    const claims = sendLedger(() => st.storage);
+    const w = switcher();
+    const p = on(ETH, claims, w);
+    void p.act.claim();
+    await settle();
+    expect(p.get()).toMatchObject({ wait: "switch" });
+    st.ctl.full = true;
+    w.ctl.approve();
+    await settle();
+    expect(w.ctl.asked).not.toContain("eth_sendTransaction");
+    expect(p.get()).toMatchObject({ step: "claim", id: null, msg: NOT_SAVED_CLAIM_WORDS });
+    expect(claims.pending(1, ME, "claim")).toEqual([]);
+    expect(claimOn(p.html())).toBe(false);
+  });
+
+  it("words-tests nit: a claim stopped right before the send whose key turned unreadable meanwhile says it was stopped, never that it waited a day (that is said only for a claim gone or pruned)", async () => {
+    const st = fillable();
+    const claims = sendLedger(() => st.storage);
+    const w = switcher();
+    const p = on(ETH, claims, w);
+    void p.act.claim();
+    await settle();
+    const id = p.get().id!;
+    st.ctl.box.set(`hook.sends.${id}`, "{garbled");
+    w.ctl.approve();
+    await settle();
+    expect(w.ctl.asked).not.toContain("eth_sendTransaction");
+    expect(p.get().msg).toBe(STOPPED_BEFORE_SEND);
+    expect(p.html()).not.toContain(WAITED_WORDS);
+  });
+
+  it("words-tests nit: on Ethereum, Verify is not offered beside the claim's NOT_SAVED words; on 1301 it is", () => {
+    const quota = { length: 0, key: () => null, getItem: () => null, setItem: () => void (() => { throw new Error("QuotaExceededError"); })(), removeItem: () => {} };
+    const verifyOn = (html: string) => /<button[^>]*data-primary="true"(?![^>]*disabled)[^>]*>Verify with World ID</.test(html);
+    for (const [rec, says] of [
+      [ETH, true],
+      [REC, false],
+    ] as const) {
+      const claims = sendLedger(() => quota as never);
+      const s: PanelState = { ...PANEL_START };
+      const act = panelActions({ get: () => s, set: () => {} }, { rec, account: ME, reader: reader as never, connect: () => {}, claims });
+      const html = draw(PanelView, { rec, account: ME, s, act });
+      expect(html.includes(NOT_SAVED_CLAIM_WORDS), rec.chainName).toBe(says);
+      expect(verifyOn(html), rec.chainName).toBe(!says);
+    }
   });
 });

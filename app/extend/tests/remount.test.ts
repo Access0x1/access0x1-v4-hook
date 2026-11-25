@@ -287,9 +287,11 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     expect(html).toMatch(/sent earlier and not seen yet/);
     expect(offered(html, ENTER)).toBe(false);
     expect(offered(html, "Tip")).toBe(false);
-    // pressed anyway (an old render): refused, the wallet never asked
+    // pressed anyway (an old render): refused, the wallet never asked (not even read: the press-time check, before the last gate)
+    const askedBefore = w.asked.length;
     press(page, "Tip");
     await elapse();
+    expect(w.asked.slice(askedBefore)).toEqual([]);
     expect(w.sends).toBe(1);
     expect(page.html()).toMatch(/has not been seen on Ethereum yet/);
     // Check again, nothing found: says so, at the block and time it read, still locked
@@ -365,9 +367,11 @@ describe("a send the draw page has not seen resolve stays locked across a reload
       expect(html).toContain(P.NOT_SAVED_WORDS);
       expect(offered(html, "Tip")).toBe(false);
       expect(offered(html, ENTER)).toBe(false);
-      // pressed anyway (an old render): refused, the wallet never asked
+      // pressed anyway (an old render): refused, the wallet never asked (not even read: the press-time check, before the last gate)
+      const askedBefore = w.asked.length;
       press(page, "Tip");
       await elapse();
+      expect(w.asked.slice(askedBefore)).toEqual([]);
       expect(w.sends).toBe(0);
       expect(w.asked).not.toContain("wallet_switchEthereumChain");
       page.unmount();
@@ -398,7 +402,7 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     }
   });
 
-  it("ledger D3: the Tip asked on a storage that fills before its hash is saved: the words stand beside the pending send and every send stays locked; a reload shows the words and that send, never a free Tip", async () => {
+  it("ledger D3: the Tip asked on a storage that fills before its hash is saved: its own words stand beside the pending send and every send stays locked; a reload shows the words and that send, never a free Tip", async () => {
     let full = false;
     vi.stubGlobal("localStorage", {
       get length() {
@@ -419,7 +423,9 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     const first = await tipped();
     let html = first.html();
     expect(html).toContain(HASH);
-    expect(html).toContain("This page cannot save what it sends here");
+    // twelfth review: beside a hash only this page's memory holds, never "reload" (it would forget that hash)
+    expect(html).toContain("but this page could not save it. Keep this tab open until it is seen on the chain; do not reload or clear site data.");
+    expect(html).not.toContain("This page cannot save what it sends here");
     expect(offered(html, "Tip")).toBe(false);
     expect(keptFor(A)).toHaveLength(1);
     first.unmount();
@@ -579,9 +585,11 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     expect(html).not.toMatch(/can no longer follow|before this page was reloaded/i);
     expect(html).not.toContain("Unlock: my wallet shows no request");
     expect(offered(html, "Tip")).toBe(false);
-    // Tip pressed anyway (an old render): refused, the wallet never asked
+    // Tip pressed anyway (an old render): refused, the wallet never asked (not even read: the press-time check, before the last gate)
+    const askedBefore = w.asked.length;
     press(two, "Tip");
     await elapse();
+    expect(w.asked.slice(askedBefore)).toEqual([]);
     expect(w.sends).toBe(1);
     expect(two.html()).toMatch(/A send of this wallet has not resolved yet/);
     // tab 1 goes away (its page is closed or reloaded): its heartbeat ends at once, which is a hint for words only
@@ -1117,7 +1125,8 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
     expect(claimOn(html)).toBe(false);
     // the claim is held from before those reads: the new panel shows it, never Verify, and Verify pressed anyway asks the site nothing
     expect(verifyOn(html)).toBe(false);
-    expect(html).toMatch(/being read on the chain before your wallet is asked/);
+    // this page life holds the claim, not asked yet (twelfth review): its own words, never "asked to confirm"
+    expect(html).toContain("Getting your wallet ready…");
     await back.act().begin();
     expect(site).toHaveLength(1);
     free();
@@ -1183,8 +1192,11 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
       });
     void p1.act().claim();
     // no wait: tab 2's 'storage' event has not run yet
+    const askedBefore = w.asked.length;
     await p2.act().claim();
     await elapse();
+    // tab 1's claim waits on its voucher read, so any wallet request now is tab 2's: there is none (the press-time re-read, before the gate)
+    expect(w.asked.slice(askedBefore)).toEqual([]);
     expect(p2.m.html()).toMatch(/being read on the chain before your wallet is asked/);
     free();
     await elapse(2000);
@@ -1239,9 +1251,11 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
     expect(offered(html, ENTER)).toBe(false);
     expect(html).not.toContain("Unlock: my wallet shows no request");
     expect(keptFor(A)).toHaveLength(1);
-    // pressed anyway (an old render): refused, the wallet never asked
+    // pressed anyway (an old render): refused, the wallet never asked (not even read: the press-time check, before the last gate)
+    const askedBefore = w.asked.length;
     press(page, "Tip");
     await elapse();
+    expect(w.asked.slice(askedBefore)).toEqual([]);
     expect(w.sends).toBe(1);
     await elapse(61_000);
     html = page.html();
@@ -1582,5 +1596,322 @@ describe("the tenth review of G-D4 (2026-11-25), on the pages as mounted", () =>
     await elapse(31_000);
     html = page.html();
     expect(offered(html, NO_REQUEST)).toBe(true);
+  });
+});
+
+describe("the twelfth review of G-D4 (2026-11-25), on the pages as mounted: one last gate before every send", () => {
+  const NO_REQUEST = "Unlock: my wallet shows no request";
+  const AFTER = "but this page could not save it. Keep this tab open until it is seen on the chain; do not reload or clear site data.";
+  const BEFORE = "This page cannot save what it sends here";
+  /** The wallet's network and its switch to Ethereum, held open until approved. */
+  const onNetwork = () => {
+    const base = w.request.bind(w);
+    const ctl = { chain: "0x1", approve: () => {} };
+    w.request = async (r: { method: string; params?: unknown[] }) => {
+      if (r.method === "eth_chainId") return (w.asked.push(r.method), ctl.chain);
+      if (r.method === "wallet_switchEthereumChain") {
+        w.asked.push(r.method);
+        return new Promise<null>((ok) => (ctl.approve = () => ((ctl.chain = "0x1"), ok(null))));
+      }
+      return base(r);
+    };
+    return ctl;
+  };
+  /** A localStorage that tells every tab, and can be made to throw on every write (site data full). */
+  const fillable = () => {
+    const ctl = { full: false };
+    const told = (k: string) =>
+      queueMicrotask(() => {
+        for (const f of [...tabs]) f({ key: k });
+      });
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return kept.size;
+      },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (ctl.full) throw new Error("QuotaExceededError");
+        kept.set(k, x);
+        told(k);
+      },
+      removeItem: (k: string) => {
+        kept.delete(k);
+        told(k);
+      },
+    });
+    return ctl;
+  };
+  async function tipPage(o: { alive?: boolean } = {}) {
+    const P = await load(o);
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    return { P, page };
+  }
+  const lostLine = (P: Awaited<ReturnType<typeof load>>, page: Mounted) => elements(page.tree()).find((e) => e.type === P.LostLine)!.props as { unlock: () => void; cancel: () => void };
+  const count = (html: string, words: string) => html.split(words).length - 1;
+
+  it("money-network must-fix: tip X unlocked on 'no request', then its late hash comes during tip Y's switch prompt: Y is never sent, the page says a send is held, and X is shown with its hash", async () => {
+    let late: (h: Hex) => void = () => {};
+    w.onSend = () => new Promise<Hex>((ok) => (late = ok));
+    const net = onNetwork();
+    const { P, page } = await tipPage();
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    await elapse(61_000);
+    expect(offered(page.html(), NO_REQUEST)).toBe(true);
+    lostLine(P, page).unlock();
+    await elapse();
+    expect(offered(page.html(), "Tip")).toBe(true);
+    // tip Y: the wallet is on another network now, so its switch prompt opens
+    net.chain = "0x515";
+    press(page, "Tip");
+    await elapse();
+    expect(page.html()).toContain(P.SWITCH_WORDS);
+    // tip X's hidden popup is confirmed meanwhile: its hash comes
+    late(HASH);
+    await elapse();
+    net.approve();
+    await elapse();
+    expect(w.sends).toBe(1);
+    const html = page.html();
+    expect(html).toContain(P.HELD_WORDS);
+    expect(html).toContain(HASH);
+    expect(offered(html, "Tip")).toBe(false);
+    expect(keptFor(A).map((e) => e.hash)).toEqual([HASH]);
+  });
+
+  it("money-network: the storage fills during the switch prompt (heartbeats fail): approved, the Tip is not sent, its entry is dropped, and the page says it cannot save", async () => {
+    const st = fillable();
+    const net = onNetwork();
+    const { P, page } = await tipPage();
+    net.chain = "0x515";
+    press(page, "Tip");
+    await elapse();
+    expect(page.html()).toContain(P.SWITCH_WORDS);
+    st.full = true;
+    await elapse(10_000);
+    net.approve();
+    await elapse();
+    expect(w.sends).toBe(0);
+    const html = page.html();
+    expect(count(html, P.NOT_SAVED_WORDS)).toBe(1);
+    expect(offered(html, "Tip")).toBe(false);
+    expect(P.SENDS.list(1, A, "jar").every((e) => e.status !== "pending")).toBe(true);
+  });
+
+  it("words-tests: the storage fills after the wallet gave the hash: the page says the wallet sent it, with the hash and its Etherscan link, to keep the tab open, never 'reload' or 'will not ask your wallet'; it keeps watching from memory and says when it lands", async () => {
+    const st = fillable();
+    w.onSend = async () => {
+      st.full = true;
+      return HASH;
+    };
+    const { P, page } = await tipPage();
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    let html = page.html();
+    expect(html).toContain(`Your wallet sent this (hash <code>${HASH}</code>`);
+    expect(html).toContain(`https://etherscan.io/tx/${HASH}`);
+    expect(html).toContain(AFTER);
+    expect(html).not.toMatch(/reload\.|Allow site data|will not ask your wallet/);
+    expect(count(html, AFTER)).toBe(1);
+    expect(offered(html, "Tip")).toBe(false);
+    expect(P.notSavedAfterWords(HASH)).toBe(`Your wallet sent this (hash ${HASH}), ${AFTER}`);
+    // the watch goes on from this page's memory
+    c.receipts.set(HASH, { status: "success", blockNumber: 91n });
+    await elapse(4000);
+    html = page.html();
+    expect(html).toContain("done in block 91");
+    expect(html).not.toContain(AFTER);
+  });
+
+  it("human-step: a wallet already on Ethereum whose jar read hangs before the ask: the page says it is getting the wallet ready (never 'asked to confirm'), offers Cancel after 10 s, and a read that answers after the Cancel sends nothing", async () => {
+    const { P, page } = await tipPage();
+    const base = w.request.bind(w);
+    const hung: (() => void)[] = [];
+    let hang = true;
+    w.request = async (r: { method: string; params?: unknown[] }) => {
+      if (r.method === "eth_call" && hang) await new Promise<void>((ok) => hung.push(ok));
+      return base(r);
+    };
+    press(page, "Tip");
+    await elapse();
+    let html = page.html();
+    expect(html).toContain(P.READY_WORDS);
+    expect(html).not.toMatch(/asked to confirm/);
+    expect(offered(html, "Cancel")).toBe(false);
+    expect(html).not.toContain(NO_REQUEST);
+    await elapse(5000);
+    expect(offered(page.html(), "Cancel")).toBe(false);
+    await elapse(5000);
+    html = page.html();
+    expect(offered(html, "Cancel")).toBe(true);
+    expect(html).not.toContain(NO_REQUEST);
+    lostLine(P, page).cancel();
+    await elapse();
+    expect(offered(page.html(), "Tip")).toBe(true);
+    hang = false;
+    for (const ok of hung.splice(0)) ok();
+    await elapse(5000);
+    expect(w.sends).toBe(0);
+    expect(keptFor(A)).toEqual([]);
+    expect(offered(page.html(), "Tip")).toBe(true);
+  });
+
+  it("human-step: a wallet on another network whose first network read hangs: Cancel after 10 s, and the read that answers later asks the wallet nothing, not even to switch", async () => {
+    const net = onNetwork();
+    const { P, page } = await tipPage();
+    net.chain = "0x515";
+    const inner = w.request;
+    const hung: (() => void)[] = [];
+    let hang = true;
+    w.request = async (r: { method: string; params?: unknown[] }) => {
+      if (r.method === "eth_chainId" && hang) await new Promise<void>((ok) => hung.push(ok));
+      return inner(r);
+    };
+    press(page, "Tip");
+    await elapse(10_000);
+    expect(page.html()).toContain(P.READY_WORDS);
+    lostLine(P, page).cancel();
+    await elapse();
+    hang = false;
+    for (const ok of hung.splice(0)) ok();
+    await elapse(5000);
+    expect(w.asked).not.toContain("wallet_switchEthereumChain");
+    expect(w.sends).toBe(0);
+    expect(offered(page.html(), "Tip")).toBe(true);
+  });
+
+  it("human-step: the badge claim whose wallet read hangs before the ask (a wallet on another network): 'Getting your wallet ready…', Cancel after 10 s, and the late answer asks nothing, not even to switch", async () => {
+    c.humans.clear();
+    const net = onNetwork();
+    net.chain = "0x515";
+    const base = w.request;
+    const hung: (() => void)[] = [];
+    let hang = true;
+    w.request = async (r: { method: string; params?: unknown[] }) => {
+      if (r.method === "eth_chainId" && hang) await new Promise<void>((ok) => hung.push(ok));
+      return base(r);
+    };
+    const P = await load();
+    const m = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {} });
+    await elapse();
+    const act = () => (m.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    void act().claim();
+    await elapse();
+    let html = m.html();
+    expect(html).toContain(P.READY_WORDS);
+    expect(html).not.toMatch(/asked to confirm|being read on the chain/);
+    expect(offered(html, "Cancel")).toBe(false);
+    await elapse(10_000);
+    html = m.html();
+    expect(offered(html, "Cancel")).toBe(true);
+    act().cancelSwitch();
+    await elapse();
+    expect(offered(m.html(), "Claim my badge")).toBe(true);
+    hang = false;
+    for (const ok of hung.splice(0)) ok();
+    await elapse(5000);
+    expect(w.sends).toBe(0);
+    expect(w.asked).not.toContain("wallet_switchEthereumChain");
+    expect(keptFor(A)).toEqual([]);
+  });
+
+  it("words-tests nit: the badge claim's hash could not be saved on the draw page: the panel says so beside the hash, and the page does not say NOT_SAVED a second time", async () => {
+    c.humans.clear();
+    const st = fillable();
+    w.onSend = async () => {
+      st.full = true;
+      return CLAIM_HASH;
+    };
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    // the page's own panel, mounted as the page mounts it (inPage): its state and effects run here
+    const m = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {}, inPage: true });
+    await elapse();
+    const act = () => (m.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    void act().claim();
+    await elapse();
+    expect(w.sends).toBe(1);
+    const panel = m.html();
+    expect(panel).toContain(`Your wallet sent this claim (hash <code>${CLAIM_HASH}</code>`);
+    expect(count(panel, AFTER)).toBe(1);
+    expect(panel).not.toContain(BEFORE);
+    // the page around it says no NOT_SAVED of its own beside the claim's words
+    const html = page.html();
+    expect(html).toContain("data-world-verify");
+    expect(html).not.toContain(BEFORE);
+    expect(count(html, AFTER)).toBe(0);
+  });
+
+  it("human-step nit: another tab sees the switch prompt as a switch prompt (the mirrored fact), never 'being read on the chain' or 'waiting for your wallet to confirm'", async () => {
+    const net = onNetwork();
+    const t1 = await tipPage();
+    // the second tab, open on the same wallet before the first tab's Tip
+    const t2 = await tipPage({ alive: true });
+    net.chain = "0x515";
+    press(t1.page, "Tip");
+    await elapse();
+    expect(t1.page.html()).toContain(t1.P.SWITCH_WORDS);
+    let html = t2.page.html();
+    expect(html).toContain(t2.P.SWITCH_THERE_WORDS);
+    expect(html).not.toContain(t2.P.OTHER_TAB_WORDS);
+    expect(offered(html, "Cancel")).toBe(false);
+    // the switch approved: the wallet is asked to send, and the other tab says another tab waits for its confirm
+    w.onSend = () => new Promise<Hex>(() => {});
+    net.approve();
+    await elapse();
+    html = t2.page.html();
+    expect(html).toContain(t2.P.OTHER_TAB_WORDS);
+    expect(html).not.toContain(t2.P.SWITCH_THERE_WORDS);
+  });
+
+  it("human-step nit: the badge panel in another tab says the same while the first tab's claim waits on the switch", async () => {
+    c.humans.clear();
+    const net = onNetwork();
+    net.chain = "0x515";
+    const P1 = await load();
+    const m1 = mount(P1.WorldVerify, { rec: REC, account: A, connect: () => {} });
+    await elapse();
+    const act1 = () => (m1.tree() as { props: { act: ReturnType<typeof P1.panelActions> } }).props.act;
+    await act1().begin();
+    await elapse();
+    void act1().claim();
+    await elapse();
+    expect(m1.html()).toContain(P1.SWITCH_WORDS);
+    const P2 = await load({ alive: true });
+    const m2 = mount(P2.WorldVerify, { rec: REC, account: A, connect: () => {} });
+    await elapse();
+    const html = m2.html();
+    expect(html).toContain(P2.SWITCH_THERE_WORDS);
+    expect(html).not.toMatch(/being read on the chain/);
+  });
+
+  it("words-tests nit: on a storage that cannot hold the ledger, the draw page says NOT_SAVED once for an uncounted wallet (not again in its badge panel), and Verify is not offered beside it", async () => {
+    c.humans.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("SecurityError");
+      },
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    });
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    const html = page.html();
+    expect(html).toContain("data-world-verify");
+    expect(count(html, BEFORE)).toBe(1);
+    expect(offered(html, "Verify with World ID")).toBe(false);
   });
 });

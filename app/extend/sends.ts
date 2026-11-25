@@ -55,6 +55,16 @@
 //    must read back its own entry; any later write that fails turns it false. On Ethereum the pages ask no wallet to send then.
 //  - A COPY OLDER THAN THE TOMBSTONE HORIZON (30 days, eleventh review) whose key is gone is never written back by a page that does not hold
 //    its promise (a page frozen with an old copy): it stays in that page's memory only.
+//  - THE LAST GATE (twelfth review, 2026-11-25): `lastGate(id)`, run by every page right before eth_sendTransaction, after any network
+//    switch and wallet read: (a) every key read again; (b) its own entry still pending, not unlocked, not dropped, no hash; (c) no other
+//    entry of the same wallet, network and kind pending (a hash that came late to a send unlocked meanwhile, another tab's send) and no record
+//    this page cannot read; (d) its ask written, and, where the storage must hold the ledger (Ethereum), read back from storage. Any failure
+//    drops the entry (the wallet was never asked to send) and answers why.
+//  - A TOMBSTONE NEVER SWALLOWS A FACT IT LACKS (twelfth review): it keeps askedAt and erred too, and a copy carrying an ask, a hash, an
+//    error or an end the tombstone does not hold brings the entry back, merged.
+//  - THE SWITCH PROMPT IS A FACT TOO (`switching`, per tab: 1 while that tab's wallet is asked to switch networks for the entry, 0 once that
+//    ended, final), mirrored so another tab says the wallet is asked to switch, never that the send is read on the chain (a hint for words).
+//  - A WRITE THAT DID NOT REACH THE STORAGE is remembered per entry (`unsaved(id)`): its facts (a hash) live in this page's memory only.
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -82,6 +92,8 @@ type Common = {
   erred?: true;
   unlock?: Unlock;
   live?: Live;
+  /** each tab's switch-network prompt for this entry: 1 while its wallet is asked to switch, 0 once that ended (final for its tab) */
+  switching?: Live;
   /** the last change (ms), for the 24-hour prune and the unlock's wait */
   at: number;
 };
@@ -89,8 +101,11 @@ export type JarFacts = Common & { kind: "jar"; call: Built };
 export type ClaimFacts = Common & { kind: "claim"; voucher: Voucher };
 /** An entry as it is stored: facts only. */
 export type SendFacts = JarFacts | ClaimFacts;
-/** A pruned entry, kept 30 days under its key: what resolved it, and when it was pruned. */
-export type Grave = { id: string; chainId: number; account: string; hash: Hex | null; end?: SendEnd; refused?: true; unlock?: Unlock; gone: number };
+/** A pruned entry, kept 30 days under its key: what resolved it, its ask and a wallet error (twelfth review: a copy with a fact the
+ *  tombstone lacks brings the entry back), and when it was pruned. */
+export type Grave = { id: string; chainId: number; account: string; hash: Hex | null; askedAt?: number; erred?: true; end?: SendEnd; refused?: true; unlock?: Unlock; gone: number };
+/** Why the last gate stopped a send (the entry is dropped), or "ok": its ask written (and read back where the storage must hold it). */
+export type GateAnswer = "ok" | "unlocked" | "gone" | "stopped" | "other" | "unsaved";
 /** What a page reads besides the facts: derived, never stored. */
 type Derived = {
   status: SendStatus;
@@ -161,9 +176,18 @@ export type Ledger = {
   durable(): boolean;
   /** this entry holds an unlock fact (in memory, in the promise this tab holds, or in its tombstone) */
   everUnlocked(id: string | null | undefined): boolean;
-  /** this page's own memory: the wallet is asked to SWITCH network for this entry (no send asked yet); the page is told */
+  /** the wallet is asked to SWITCH network for this entry (no send asked yet): this page's memory, and mirrored as the entry's
+   *  `switching` fact for other tabs' words; the page is told */
   switching(id: string, on: boolean): void;
   isSwitching(id: string | null | undefined): boolean;
+  /** another tab, with a current heartbeat, marks this entry as asking its wallet to switch networks (a hint for words only) */
+  switchingElsewhere(id: string | null | undefined): boolean;
+  /** THE LAST GATE, right before eth_sendTransaction (twelfth review): every key read again; this entry still sendable; no other entry of
+   *  its wallet, network and kind pending and no record this page cannot read; then its ask written and, with `durable`, read back from
+   *  storage. Any failure drops the entry (its wallet was never asked to send) and answers why. */
+  lastGate(id: string, o: { durable: boolean }): GateAnswer;
+  /** this tab's last write of this entry did not reach the storage: its facts (a hash) are in this page's memory only */
+  unsaved(id: string | null | undefined): boolean;
   /** the page goes away (pagehide): its timers stop; `persisted` (the back/forward cache) writes nothing, else every heartbeat of this
    *  tab ends, final */
   leave(persisted?: boolean): void;
@@ -231,7 +255,8 @@ export function merge<T extends SendFacts>(base: T, other: SendFacts): T {
   // the latest press; two in one millisecond: the one that saw no hash (or the smaller hash), so the pick is the same in every order
   const unlock = !base.unlock ? other.unlock : !other.unlock ? base.unlock : laterUnlock(base.unlock, other.unlock);
   const live = mergeLive(base.live, other.live);
-  const { end: _e, refused: _r, erred: _x, unlock: _u, live: _l, ...rest } = base;
+  const switching = mergeLive(base.switching, other.switching);
+  const { end: _e, refused: _r, erred: _x, unlock: _u, live: _l, switching: _w, ...rest } = base;
   return {
     ...rest,
     hash: base.hash ?? other.hash,
@@ -242,6 +267,7 @@ export function merge<T extends SendFacts>(base: T, other: SendFacts): T {
     ...(erred ? { erred: true as const } : {}),
     ...(unlock ? { unlock } : {}),
     ...(live ? { live } : {}),
+    ...(switching ? { switching } : {}),
   } as T;
 }
 
@@ -253,6 +279,7 @@ export function textOf(f: SendFacts): string {
   if (f.erred) x.erred = true;
   if (f.unlock) x.unlock = { at: f.unlock.at, sawHash: f.unlock.sawHash };
   if (f.live) x.live = Object.fromEntries(Object.entries(f.live).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  if (f.switching) x.switching = Object.fromEntries(Object.entries(f.switching).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   if (f.kind === "jar") x.call = { name: f.call.name, to: f.call.to, data: f.call.data, value: f.call.value.toString(), suffix: f.call.suffix, words: f.call.words };
   else x.voucher = f.voucher;
   return JSON.stringify(x);
@@ -283,6 +310,8 @@ export function entryOf(text: string): SendFacts | null {
   if (u0 !== undefined && (!u0 || typeof u0.at !== "number" || !isHash(u0.sawHash))) return null;
   const live = liveOf(x.live);
   if (live === null) return null;
+  const switching = x.switching === undefined ? undefined : liveOf(x.switching);
+  if (switching === null) return null;
   const common: Common = {
     id,
     chainId,
@@ -295,6 +324,7 @@ export function entryOf(text: string): SendFacts | null {
     ...(x.erred === true ? { erred: true as const } : {}),
     ...(u0 ? { unlock: { at: u0.at as number, sawHash: u0.sawHash as Hex | null } } : {}),
     ...(live ? { live } : {}),
+    ...(switching ? { switching } : {}),
   };
   if (kind === "jar") {
     const c = x.call as Record<string, unknown> | undefined;
@@ -327,6 +357,8 @@ function liveOf(l: unknown): Live | undefined | null {
 /** A tombstone's text, in one fixed order. */
 export function graveText(g: Grave): string {
   const x: Record<string, unknown> = { id: g.id, chainId: g.chainId, account: g.account, hash: g.hash };
+  if (g.askedAt !== undefined) x.askedAt = g.askedAt;
+  if (g.erred) x.erred = true;
   if (g.end) x.end = { status: g.end.status, block: g.end.block.toString() };
   if (g.refused) x.refused = true;
   if (g.unlock) x.unlock = { at: g.unlock.at, sawHash: g.unlock.sawHash };
@@ -349,6 +381,8 @@ export function graveOf(text: string): Grave | null {
   const e0 = x.end as { status?: unknown; block?: unknown } | undefined;
   if (e0 !== undefined && (!e0 || (e0.status !== "success" && e0.status !== "reverted") || typeof e0.block !== "string" || !UINT_RE.test(e0.block))) return null;
   if (x.refused !== undefined && x.refused !== true) return null;
+  if (x.erred !== undefined && x.erred !== true) return null;
+  if (x.askedAt !== undefined && typeof x.askedAt !== "number") return null;
   const u0 = x.unlock as { at?: unknown; sawHash?: unknown } | undefined;
   if (u0 !== undefined && (!u0 || typeof u0.at !== "number" || !isHash(u0.sawHash))) return null;
   return {
@@ -356,6 +390,8 @@ export function graveOf(text: string): Grave | null {
     chainId,
     account: account.toLowerCase(),
     hash: hash as Hex | null,
+    ...(typeof x.askedAt === "number" ? { askedAt: x.askedAt } : {}),
+    ...(x.erred === true ? { erred: true as const } : {}),
     ...(e0 ? { end: { status: e0.status as "success" | "reverted", block: BigInt(e0.block as string) } } : {}),
     ...(x.refused === true ? { refused: true as const } : {}),
     ...(u0 ? { unlock: { at: u0.at as number, sawHash: u0.sawHash as Hex | null } } : {}),
@@ -369,6 +405,8 @@ const graveFrom = (f: SendFacts, gone: number): Grave => ({
   chainId: f.chainId,
   account: f.account,
   hash: f.hash,
+  ...(f.askedAt !== null ? { askedAt: f.askedAt } : {}),
+  ...(f.erred ? { erred: true as const } : {}),
   ...(f.end ? { end: f.end } : {}),
   ...(f.refused ? { refused: true as const } : {}),
   ...(f.unlock ? { unlock: f.unlock } : {}),
@@ -379,14 +417,29 @@ const mergeGraves = (a: Grave, b: Grave): Grave => {
   const f = merge(asFacts(a), asFacts(b));
   return graveFrom(f, Math.max(a.gone, b.gone));
 };
-const asFacts = (g: Grave, over?: SendFacts): SendFacts =>
-  ({ ...(over ?? { kind: "jar", call: {} }), id: g.id, chainId: g.chainId, account: g.account, hash: g.hash, askedAt: over?.askedAt ?? null, at: over?.at ?? 0, ...(g.end ? { end: g.end } : {}), ...(g.refused ? { refused: true } : {}), ...(g.unlock ? { unlock: g.unlock } : {}), live: undefined }) as SendFacts;
-/** A copy of an entry merged into its tombstone: the entry back, pending, only when it holds a hash the tombstone did not resolve (the
- *  wallet sent it after all); else the tombstone, with every fact kept. */
+const asFacts = (g: Grave, over?: SendFacts): SendFacts => {
+  const { live: _l, switching: _w, erred: _x, ...base } = (over ?? { kind: "jar", call: {} }) as SendFacts;
+  return {
+    ...base,
+    id: g.id,
+    chainId: g.chainId,
+    account: g.account,
+    hash: g.hash,
+    askedAt: g.askedAt ?? null,
+    at: over?.at ?? 0,
+    ...(g.erred ? { erred: true } : {}),
+    ...(g.end ? { end: g.end } : {}),
+    ...(g.refused ? { refused: true } : {}),
+    ...(g.unlock ? { unlock: g.unlock } : {}),
+  } as SendFacts;
+};
+/** A copy of an entry merged into its tombstone. A tombstone never swallows a fact it lacks (twelfth review): a copy that carries an ask, a
+ *  hash, a wallet error or an end the tombstone does not hold brings the entry back, merged (a pruned read that asked the wallet after all,
+ *  or a send the wallet made after all); else the tombstone, with every fact kept. */
 function intoGrave(f: SendFacts, g: Grave): { back: SendFacts } | { grave: Grave } {
-  const { live: _l, ...stripped } = asFacts(g, f);
-  const m = merge(f, stripped as SendFacts);
-  if (m.hash !== null && statusOf(m) === "pending") return { back: m };
+  const m = merge(f, asFacts(g, f));
+  const lacks = (f.askedAt !== null && g.askedAt === undefined) || (f.hash !== null && g.hash === null) || (!!f.erred && !g.erred) || (!!f.end && !g.end);
+  if (lacks) return { back: m };
   return { grave: graveFrom(m, g.gone) };
 }
 
@@ -446,6 +499,8 @@ export function sendLedger(
   const shownHere = new Set<string>();
   /** entries whose wallet this tab asked to switch network, no send asked yet */
   const switchingHere = new Set<string>();
+  /** entries whose last write by this tab did not reach the storage: their facts are in this page's memory only */
+  const failed = new Set<string>();
   /** the storage holds the ledger (null: not probed yet) */
   let holds: boolean | null = null;
   const fns = new Set<() => void>();
@@ -498,9 +553,11 @@ export function sendLedger(
     if (junk.has(keyOf(f.id))) return;
     try {
       s.setItem(keyOf(f.id), textOf(f));
+      failed.delete(f.id);
     } catch {
       // kept in memory; the storage no longer holds the ledger
       holds = false;
+      failed.add(f.id);
     }
   };
   const putGrave = (s: KeyValue, g: Grave) => {
@@ -508,8 +565,10 @@ export function sendLedger(
     if (junk.has(keyOf(g.id))) return;
     try {
       s.setItem(keyOf(g.id), graveText(g));
+      failed.delete(g.id);
     } catch {
       holds = false;
+      failed.add(g.id);
     }
   };
   // whether the storage holds what it is given: a write, a read and a remove of the probe key
@@ -522,6 +581,18 @@ export function sendLedger(
       const back = s.getItem(PROBE_KEY) === token;
       s.removeItem?.(PROBE_KEY);
       return back;
+    } catch {
+      return false;
+    }
+  };
+  // the stored copy of an entry holds its ask (the last gate's read-back on Ethereum)
+  const askedBack = (id: string): boolean => {
+    const s = box();
+    if (!s) return false;
+    try {
+      const t = s.getItem(keyOf(id));
+      const e = t === null ? null : entryOf(t);
+      return !!e && e.id === id && e.askedAt !== null && !e.hash;
     } catch {
       return false;
     }
@@ -755,6 +826,7 @@ export function sendLedger(
         if (holding.has(id)) held.set(id, next);
         const s = box();
         if (s) putGrave(s, into.grave);
+        else failed.add(id);
         if (!o2.quiet) tell();
         return undefined;
       }
@@ -765,6 +837,7 @@ export function sendLedger(
     if (holding.has(id)) held.set(id, next);
     const s = box();
     if (s) put(s, next);
+    else failed.add(id);
     watchExpiry();
     if (!o2.quiet) tell();
     return view(next);
@@ -847,6 +920,7 @@ export function sendLedger(
       mem.set(f.id, f);
       const s = box();
       if (s) put(s, f);
+      else failed.add(f.id);
       // checked again: the entry reads back as written, or the storage does not hold the ledger
       holds = readsBack(f);
       hold(f.id);
@@ -975,9 +1049,39 @@ export function sendLedger(
       if (on === switchingHere.has(id)) return;
       if (on) switchingHere.add(id);
       else switchingHere.delete(id);
+      // mirrored for other tabs' words (twelfth review): 1 while asked, 0 once that ended, final for this tab
+      write(id, (f) => ({ ...f, switching: { ...(f.switching ?? {}), [tab]: on ? 1 : 0 } }), { quiet: true });
       tell();
     },
     isSwitching: (id) => !!id && switchingHere.has(id),
+    switchingElsewhere(id) {
+      load();
+      const f = id ? mem.get(id) : undefined;
+      return !!f && elsewhere(f) && Object.entries(f.switching ?? {}).some(([k, on]) => k !== tab && on === 1);
+    },
+    lastGate(id, o) {
+      ledger.switching(id, false);
+      // (a) every key read from storage again: another tab's write whose 'storage' event has not run yet counts too
+      ledger.fresh();
+      const stop = (why: GateAnswer): GateAnswer => {
+        ledger.drop(id);
+        return why;
+      };
+      // (b) its own entry: still pending by its own facts, not unlocked, not dropped, no hash
+      if (!ledger.sendable(id) || !mem.has(id)) return stop(ledger.everUnlocked(id) ? "unlocked" : graves.has(id) || !mem.has(id) ? "gone" : "stopped");
+      // (c) no other entry of this wallet, network and kind pending (a late hash for a send unlocked meanwhile, another tab's send), and no
+      // record this page cannot read
+      const own = mem.get(id)!;
+      if (junk.size > 0 || list(own.chainId, own.account, own.kind).some((e) => e.id !== id && e.status === "pending")) return stop("other");
+      // (d) its ask written; where the storage must hold the ledger, read back from storage
+      ledger.asked(id);
+      if (o.durable && !(holds === true && askedBack(id))) {
+        holds = false;
+        return stop("unsaved");
+      }
+      return "ok";
+    },
+    unsaved: (id) => !!id && failed.has(id),
     leave(persisted = false) {
       paused = true;
       for (const [id, stop] of [...holding]) {
