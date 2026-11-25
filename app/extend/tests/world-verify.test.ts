@@ -24,9 +24,8 @@ import {
   NO_ANSWER_WORDS,
   UNLOCK_WORDS,
   claimEnd,
-  claimKey,
-  claimStore,
   drawProofVoucher,
+  startPotVerify,
   startDrawVerify,
   verifyProblem,
   voucherFits,
@@ -35,6 +34,7 @@ import {
 } from "../components/world-verify";
 import { HUMAN_REQUEST_PATH, HUMAN_VOUCHER_PATH, checkHumanOf, humanRequest, humanVoucher, nonceUsedOf } from "../lens";
 import { sendClaim, sendDrawClaim } from "../wallet";
+import { sendLedger, type Ledger } from "../sends";
 import { draw, readOurs, stripComments } from "./helpers";
 import { a, BADGES, drawRecord, HUMAN, OTHER, partRRecord } from "./partr-fixture";
 
@@ -284,6 +284,20 @@ describe("the draw's human step on Ethereum", () => {
     expect((await startDrawVerify(ME, ETH, r.f)).kind).toBe("problem");
   });
 
+  it("a request answer that names no network (an older site) is refused in words that never say 'chain undefined', on both paths", async () => {
+    const drawn = await startDrawVerify(ME, ETH, site([{ status: 400, body: { ok: false, reason: "bad-proof" } }, { status: 200, body: requestBody({ chainId: undefined }) }]).f);
+    const pot = await startPotVerify(ME, partRRecord(), site([{ status: 400, body: { ok: false, reason: "bad-proof" } }, { status: 200, body: requestBody({ chainId: undefined }) }]).f);
+    for (const got of [drawn, pot]) {
+      expect(got.kind).toBe("problem");
+      const words = got.kind === "problem" ? got.words : "";
+      expect(words).not.toMatch(/undefined/);
+      expect(words).toMatch(/did not say which network it verifies for[^:]*: nothing was asked\./);
+    }
+    // one that names another network still says which
+    const other = await startDrawVerify(ME, ETH, site([{ status: 400, body: { ok: false, reason: "bad-proof" } }, { status: 200, body: requestBody({ chainId: 1301 }) }]).f);
+    expect(other).toMatchObject({ kind: "problem", words: expect.stringMatching(/verifies for chain 1301/) });
+  });
+
   it("World's proof goes back with chainId 1, and its voucher is held to chain 1 and the record's badges too", async () => {
     const ok = site([{ status: 200, body: voucherBody({ again: false }) }]);
     expect((await drawProofVoucher(ME, { p: 1 }, ETH, ok.f)).again).toBe(false);
@@ -362,7 +376,7 @@ describe("the panel's reads, receipts and links follow the record's network", ()
     for (const [all, through] of [
       // the panel's own reads take `reader`; voucherProblem's take `c`, which the panel passes as `reader` (pinned below)
       [/\bhead\(/g, /\bhead\((reader|c)\)/g],
-      [/\bnonceUsedOf\(/g, /\bnonceUsedOf\([^;]*, c\)/g],
+      [/\bnonceUsedOf\(/g, /\bnonceUsedOf\([^;]*, (reader|c)\)/g],
       [/\bcheckHumanOf\(/g, /\bcheckHumanOf\(check, account as Address, [^;]*, (reader|c)\)/g],
       [/\breceiptOf\(/g, /\breceiptOf\(hash, reader\)/g],
       [/\bvoucherProblem\(voucher,/g, /\bvoucherProblem\(voucher, rec, reader, account\)/g],
@@ -827,7 +841,7 @@ describe("a wallet switch during Verify or the claim watch never puts the first 
     const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
     const ctl = { who: ME as string, done: 0, waits: 0, onWait: (_n: number) => {} };
     const w = walletOf();
-    const claims = new Map();
+    const claims = sendLedger();
     const actsFor = (account: string) =>
       panelActions(store, {
         rec: ETH,
@@ -838,7 +852,11 @@ describe("a wallet switch during Verify or the claim watch never puts the first 
         onDone: () => void ctl.done++,
         f: o.f,
         wallet: () => w.provider as never,
-        wait: async () => ctl.onWait(++ctl.waits),
+        // the claim watch's waits (the 60-second timer of the "no request" unlock is not one of them)
+        wait: async (ms) => {
+          if (ms > 10_000) return;
+          ctl.onWait(++ctl.waits);
+        },
         claims: o.noClaims ? undefined : claims,
       });
     // the component's effect on a new account: act.start (the store starts again, a claim this account sent comes back, its check is read)
@@ -1032,7 +1050,7 @@ describe("a wallet switch during Verify or the claim watch never puts the first 
   it("the component tells the actions which account the panel has now, read at once from a ref", () => {
     const src = stripComments(readOurs("components/world-verify.tsx"));
     expect(src).toMatch(/now\.current = account;/);
-    expect(src).toMatch(/panelActions\(store, \{ rec, account, current: \(\) => now\.current, reader, connect, onDone, claims: HELD_CLAIMS \}\)/);
+    expect(src).toMatch(/panelActions\(store, \{ rec, account, current: \(\) => now\.current, reader, connect, onDone, claims: SENDS \}\)/);
     // the effect on a new account is act.start, with no store write of its own
     expect(src).toMatch(/useEffect\(\(\) => \{\s*void act\.start\(\);\s*\}, \[account\]\);/);
     expect(src).not.toMatch(/\.catch\(\(\) => store\.set/);
@@ -1163,6 +1181,13 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   const claimOn = (html: string) => /<button[^>]*data-primary="true"(?![^>]*disabled)[^>]*>Claim my badge</.test(html);
   const notFound = () => Object.assign(new Error("not found"), { name: "TransactionReceiptNotFoundError" });
 
+  /** A claim of A sent before this panel mounted (another panel's, which is gone): its entry, with its hash, no wallet request open. */
+  const heldBefore = (l: Ledger, hash: Hex) => {
+    const e = l.open({ chainId: 1, account: ME, kind: "claim", voucher: v, asked: true });
+    l.answered(e.id);
+    return l.hashed(e, hash);
+  };
+
   /** Ethereum for two wallets: whom the check counts, and A's claim's receipt (none, done, or refused). */
   const chainFor = (o: { counted: () => string[]; receipt: () => "none" | "success" | "reverted" }) => ({
     async getBlock() {
@@ -1183,7 +1208,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   /** The draw page's panel, mounted afresh for an account (a store of its own, as a new WorldVerify keeps), all sharing one claim store. Each
    *  mount has its own account now, as WorldVerify's ref is: the page's account while it is mounted, and nobody's once it unmounted (sixth
    *  review of G-D4: a harness whose current() stayed live after unmount hid a panel that kept sending and writing for its old account). */
-  const page = (o: { reader: unknown; claims: ReturnType<typeof claimStore>; wallet: unknown; f?: Parameters<typeof panelActions>[1]["f"] }) => {
+  const page = (o: { reader: unknown; claims: Ledger; wallet: unknown; f?: Parameters<typeof panelActions>[1]["f"] }) => {
     const ctl = { who: ME as string | null, done: 0 };
     const mount = (account: string | null, start: Partial<PanelState> = {}) => {
       let state: PanelState = { ...PANEL_START, ...start };
@@ -1218,7 +1243,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   for (const away of ["the wallet disconnects", "the wallet switches to B, which the jar counts (the draw page unmounts the panel)"] as const) {
     it(`A's claim is not seen; ${away}, then A comes back: a NEW panel shows A's claim with Check again, never Verify or Claim, and no second claim goes`, async () => {
       const w = walletOf();
-      const claims = claimStore(() => null);
+      const claims = sendLedger();
       const site = siteSays([{ status: 200, body: v }, { status: 200, body: v }]);
       const t = page({ reader: chainFor({ counted: () => [B], receipt: () => "none" }), claims, wallet: w.provider, f: site.f });
       const first = t.mount(ME, { voucher: v, step: "claim" });
@@ -1251,8 +1276,8 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   }
 
   it("A's claim landed while A was away: back on A the panel reads it and shows the real state (counted, done), never 'press Check again' with no button", async () => {
-    const claims = claimStore(() => null);
-    claims.set(claimKey(1, ME), { tx: HASH, voucher: v });
+    const claims = sendLedger();
+    heldBefore(claims, HASH);
     const t = page({ reader: chainFor({ counted: () => [ME], receipt: () => "success" }), claims, wallet: walletOf().provider });
     const back = t.mount(ME);
     await back.act.start();
@@ -1260,13 +1285,13 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     expect(back.get().human?.value).toBe(true);
     expect(back.html()).toContain("yes: this wallet counts as a verified human");
     expect(back.html()).not.toMatch(/Check again/);
-    expect(claims.get(claimKey(1, ME))).toBeUndefined();
+    expect(claims.locked(1, ME)).toBe(false);
     expect(t.ctl.done).toBe(1);
   });
 
   it("A's claim was refused while A was away: its voucher is dropped and Verify comes back, in the chain's words", async () => {
-    const claims = claimStore(() => null);
-    claims.set(claimKey(1, ME), { tx: HASH, voucher: v });
+    const claims = sendLedger();
+    heldBefore(claims, HASH);
     const t = page({ reader: chainFor({ counted: () => [], receipt: () => "reverted" }), claims, wallet: walletOf().provider });
     const back = t.mount(ME);
     await back.act.start();
@@ -1277,8 +1302,8 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
 
   it("whenever the panel's words say 'Check again', the Check again button is there", async () => {
     for (const [counted, receipt] of [[[], "none"], [[ME], "none"], [[ME], "success"], [[], "success"]] as const) {
-      const claims = claimStore(() => null);
-      claims.set(claimKey(1, ME), { tx: HASH, voucher: v });
+      const claims = sendLedger();
+      heldBefore(claims, HASH);
       const t = page({ reader: chainFor({ counted: () => [...counted], receipt: () => receipt }), claims, wallet: walletOf().provider });
       const back = t.mount(ME);
       await back.act.start();
@@ -1287,62 +1312,133 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     }
   });
 
-  it("the store is keyed by chain and account: A's claim on Ethereum is not A's on Unichain Sepolia, nor B's", () => {
-    const claims = claimStore(() => null);
-    claims.set(claimKey(1, ME), { tx: HASH, voucher: v });
-    expect(claimKey(1, ME)).toBe(claimKey(1, ME.toLowerCase()));
-    expect(claims.get(claimKey(1, ME.toUpperCase().replace("0X", "0x")))).toEqual({ tx: HASH, voucher: v });
-    expect(claims.get(claimKey(1301, ME))).toBeUndefined();
-    expect(claims.get(claimKey(1, B))).toBeUndefined();
+  it("the ledger is kept per chain and account: A's claim on Ethereum is not A's on Unichain Sepolia, nor B's", () => {
+    const claims = sendLedger();
+    heldBefore(claims, HASH);
+    expect(claims.pending(1, ME.toUpperCase().replace("0X", "0x"))).toMatchObject([{ hash: HASH, voucher: v }]);
+    expect(claims.locked(1301, ME)).toBe(false);
+    expect(claims.locked(1, B)).toBe(false);
   });
 
-  it("sessionStorage is a convenience: a reload (a new store over the same storage) still holds the claim; a storage that throws changes nothing in the page", () => {
-    const kept = new Map<string, string>();
-    const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, x: string) => void kept.set(k, x) };
-    const one = claimStore(() => storage);
-    one.set(claimKey(1, ME), { tx: HASH, voucher: v });
-    // a claim the wallet was asked for (no hash yet) is kept across a reload too: a wallet may keep its confirm open (sixth review); one
-    // whose voucher is still being read, or that ended, is not (those reads, and that answer, die with the page)
-    one.set(claimKey(1, B), { tx: null, voucher: v, asked: true });
-    const C = a(0xe4);
-    const D = a(0xe5);
-    one.set(claimKey(1, C), { tx: null, voucher: v });
-    one.set(claimKey(1, D), { tx: HASH, voucher: v, end: { status: "reverted", block: 60n } });
-    const reloaded = claimStore(() => storage);
-    expect(reloaded.get(claimKey(1, ME))).toEqual({ tx: HASH, voucher: v });
-    expect(reloaded.get(claimKey(1, B))).toEqual({ tx: null, voucher: v, asked: true });
-    expect(reloaded.get(claimKey(1, C))).toBeUndefined();
-    expect(reloaded.get(claimKey(1, D))).toBeUndefined();
-    reloaded.delete(claimKey(1, ME));
-    expect(claimStore(() => storage).get(claimKey(1, ME))).toBeUndefined();
-    // throwing storage, or storage that is not there: the store works in memory
-    for (const bad of [
-      () => {
-        throw new Error("SecurityError: sessionStorage is not allowed");
-      },
-      () => ({
-        getItem: () => {
-          throw new Error("blocked");
-        },
-        setItem: () => {
-          throw new Error("QuotaExceededError");
-        },
-      }),
-      () => ({ getItem: () => "{not json", setItem: () => {} }),
-      () => null,
-    ]) {
-      const s = claimStore(bad as never);
-      s.set(claimKey(1, ME), { tx: HASH, voucher: v });
-      expect(s.get(claimKey(1, ME))).toEqual({ tx: HASH, voucher: v });
-    }
-  });
-
-  it("the component keeps its claims in the module's store, which outlives the component (not a ref)", () => {
+  it("the component keeps its claims in the one ledger, which outlives the component (not a ref), and hears every change of it", () => {
     const src = stripComments(readOurs("components/world-verify.tsx"));
-    expect(src).toMatch(/export const HELD_CLAIMS = claimStore\(/);
-    expect(src).toMatch(/sessionStorage/);
+    expect(src).toMatch(/import \{[^}]*\bSENDS\b[^}]*\} from "\.\.\/sends"/);
     expect(src).not.toMatch(/useRef\(new Map/);
-    expect(src).toMatch(/useEffect\(\(\) => HELD_CLAIMS\.subscribe\(\(\) => act\.heldChanged\(\)\), \[account\]\);/);
+    expect(src).toMatch(/useEffect\(\(\) => SENDS\.subscribe\(\(\) => act\.heldChanged\(\)\), \[account\]\);/);
+  });
+
+  // ---- the seventh review of G-D4 (2026-11-24) ----
+
+  it("the judges' path (1301) after a reload, with a claim the wallet was asked for that has landed: the check is read first, and the panel says this wallet counts", async () => {
+    const box = new Map<string, string>();
+    const storage = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, x: string) => void box.set(k, x) };
+    const pot = { ok: true as const, again: true, step: { to: BADGES, data: claimData() } };
+    sendLedger(() => storage).open({ chainId: REC.chainId, account: ME, kind: "claim", voucher: pot, asked: true });
+    // the reload: a new ledger over the same storage, no wallet request this page can follow
+    const claims = sendLedger(() => storage);
+    expect(claims.locked(REC.chainId, ME)).toBe(true);
+    const chain = chainOf({ human: true });
+    const w = walletOf();
+    const site = siteSays([]);
+    let state: PanelState = { ...PANEL_START };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    let done = 0;
+    // no wait ever ends here: what is shown comes from start()'s own first read, never from the watch after it
+    const act = panelActions(store, { rec: REC, account: ME, reader: chain.c as never, connect: () => {}, onDone: () => void done++, f: site.f, wallet: () => w.provider as never, wait: () => new Promise(() => {}), claims });
+    await act.start();
+    const html = draw(PanelView, { rec: REC, account: ME, s: state, act });
+    expect(state.human?.value).toBe(true);
+    expect(state.step).toBe("done");
+    expect(html).toContain("yes: this wallet counts as a verified human");
+    expect(html).not.toMatch(/Waiting for your wallet|cannot follow that request/);
+    expect(claims.locked(REC.chainId, ME)).toBe(false);
+    expect(done).toBe(1);
+    expect(chain.reads).not.toContain("isNonceUsed");
+    expect(w.asked).toEqual([]);
+    expect(site.seen).toEqual([]);
+  });
+
+  it("two claim flows on one panel (no subscription to repair it): claim #1's late refusal touches only claim #1, and never says nothing was sent while claim #2 is out", async () => {
+    const claims = sendLedger();
+    const answers: { ok: (h: Hex) => void; no: (e: unknown) => void }[] = [];
+    const wallet = {
+      async request(r: { method: string }) {
+        if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_sendTransaction") return new Promise<Hex>((ok, no) => answers.push({ ok, no }));
+        throw new Error(`unexpected ${r.method}`);
+      },
+    };
+    let state: PanelState = { ...PANEL_START, voucher: v, step: "claim" };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: () => wallet as never, wait: async () => {}, claims });
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    };
+    void act.claim();
+    await flush();
+    await act.unlock();
+    expect(state.step).toBe("claim");
+    void act.claim();
+    await flush();
+    answers[1]!.ok(HASH);
+    await flush();
+    answers[0]!.no(Object.assign(new Error("User rejected the request."), { code: 4001 }));
+    await flush();
+    expect(state.tx).toBe(HASH);
+    expect(state.msg ?? "").not.toMatch(/Nothing was sent|declined/);
+    expect(claimOn(draw(PanelView, { rec: ETH, account: ME, s: state, act }))).toBe(false);
+    expect(claims.pending(1, ME)).toMatchObject([{ hash: HASH }]);
+  });
+
+  it("'Unlock: my wallet shows no request' while the wallet answers during its reads: the hash is kept and shown, never unlocked", async () => {
+    for (const at of ["isHuman", "isNonceUsed"] as const) {
+      const claims = sendLedger();
+      let answer: (h: Hex) => void = () => {};
+      const wallet = {
+        async request(r: { method: string }) {
+          if (r.method === "eth_chainId") return "0x1";
+          if (r.method === "eth_sendTransaction") return new Promise<Hex>((res) => (answer = res));
+          throw new Error(`unexpected ${r.method}`);
+        },
+      };
+      let holding = false;
+      let free: () => void = () => {};
+      const reader = {
+        async getBlock() {
+          return { number: 50n, timestamp: NOW };
+        },
+        async readContract(q: { functionName: string }) {
+          if (holding && q.functionName === at) {
+            holding = false;
+            await new Promise<void>((r) => (free = r));
+          }
+          return false;
+        },
+        async getTransactionReceipt() {
+          throw notFound();
+        },
+      };
+      let state: PanelState = { ...PANEL_START, voucher: v, step: "claim" };
+      const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+      const act = panelActions(store, { rec: ETH, account: ME, reader: reader as never, connect: () => {}, wallet: () => wallet as never, wait: async () => {}, claims });
+      const flush = async () => {
+        for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+      };
+      void act.claim();
+      await flush();
+      expect(state, at).toMatchObject({ step: "sending", tx: null, noRequest: true });
+      holding = true;
+      const unlocking = act.unlock();
+      await flush();
+      answer(HASH);
+      await flush();
+      free();
+      await unlocking;
+      await flush();
+      expect(state.tx, at).toBe(HASH);
+      expect(claimOn(draw(PanelView, { rec: ETH, account: ME, s: state, act })), at).toBe(false);
+      expect(claims.pending(1, ME), at).toMatchObject([{ hash: HASH }]);
+    }
   });
 
   /** A wallet whose confirm window is open until `during` has run (the switches happen inside it), then returns the hash. */
@@ -1367,7 +1463,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   };
 
   it("A to B to A while the wallet's confirm is open (one panel, as the 1301 page or a B the jar does not count keeps it): Verify stays disabled for A through its claim watch, and no second claim goes", async () => {
-    const claims = claimStore(() => null);
+    const claims = sendLedger();
     const reader = chainFor({ counted: () => [], receipt: () => "none" });
     let state: PanelState = { ...PANEL_START, voucher: v, step: "claim" };
     const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
@@ -1444,7 +1540,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   });
 
   it("A to B (counted: the panel unmounts) to A while the wallet's confirm is open: A's new panel waits on the wallet, then shows the hash with Check again once the wallet returns it", async () => {
-    const claims = claimStore(() => null);
+    const claims = sendLedger();
     let w: ReturnType<typeof popupWallet> | null = null;
     const t = page({ reader: chainFor({ counted: () => [B], receipt: () => "none" }), claims, wallet: { request: (r: { method: string }) => w!.provider.request(r) } });
     const first = t.mount(ME, { voucher: v, step: "claim" });
@@ -1472,7 +1568,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   });
 
   it("the wallet refuses the claim while A's new panel waits on it: Claim comes back on the new panel, with nothing held", async () => {
-    const claims = claimStore(() => null);
+    const claims = sendLedger();
     let back: { act: ReturnType<typeof panelActions>; get: () => PanelState; html: () => string } | null = null;
     let mount: ((account: string | null, start?: Partial<PanelState>) => typeof back) | null = null;
     let first: { unmount: () => void } = { unmount: () => {} };
@@ -1497,7 +1593,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     await one.act.claim();
     expect(back!.get()).toMatchObject({ step: "claim", tx: null, voucher: v });
     expect(claimOn(back!.html())).toBe(true);
-    expect(claims.get(claimKey(1, ME))).toBeUndefined();
+    expect(claims.locked(1, ME)).toBe(false);
   });
 });
 

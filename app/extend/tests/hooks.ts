@@ -1,9 +1,13 @@
 // A COMPONENT, MOUNTED AND UNMOUNTED, WITH NO DOM (sixth review of G-D4, 2026-11-24): the app has no DOM library and may not add one, so a
-// component that keeps state across a mount (the draw page's send lock, the badge panel's held claim) is run here as React runs it: its own
+// component that keeps state across a mount (the draw page's send lock, the badge panel's held claim) is run here with its own hooks: its
 // function called with a small hooks dispatcher (useState, useRef, useMemo, useCallback, useEffect), its effects run after each render when
-// their deps change, a state change rendering it again, and unmount running every cleanup. What it returns is the element tree React would
-// draw; `html()` draws that tree with the server renderer (its children have no effects to run). Nothing here is a mock of our code: the
-// component, its hooks and its effects are the real ones.
+// their deps change (every cleanup of that render first, then every setup, as React commits them), a state change rendering it again, and
+// unmount running every cleanup. Nothing here is a mock of our code: the component, its hooks and its effects are the real ones.
+//
+// WHAT IT DOES NOT RUN (seventh review of G-D4, 2026-11-24): only the ONE component given is run with hooks. The child components in the tree
+// it returns are not: `html()` draws them with the server renderer, with no state kept and no effects run, so a panel inside a mounted page
+// is always drawn as it first renders. A test of a child's own state or effects mounts that child itself (as remount.test.ts mounts
+// WorldVerify), and a page test reads the child's props (elements()) rather than its drawn state.
 
 import * as React from "react";
 import { renderToStaticMarkup } from "./helpers";
@@ -96,9 +100,14 @@ export function mount<P extends object>(component: (props: P) => unknown, props:
     } finally {
       internals.H = before;
     }
+    // every cleanup of the effects that changed, then every setup, in order
     for (const p of pending) {
       const s = slots[p.k] as Effect;
       s.cleanup?.();
+      s.cleanup = undefined;
+    }
+    for (const p of pending) {
+      const s = slots[p.k] as Effect;
       s.deps = p.deps;
       const c = p.fn();
       s.cleanup = typeof c === "function" ? (c as () => void) : undefined;
