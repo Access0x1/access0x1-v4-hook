@@ -49,7 +49,12 @@
 //    as its own entry with its old status as facts (pending, with or without a hash, its askedAt kept; an unlock as that unlock; a refusal
 //    with no hash as that refusal), and the blob is removed; an entry with a final receipt is done, and a blob or entry that cannot be read
 //    is removed with it. It never locks another wallet.
-//  - A storage that is missing, blocked or broken changes nothing but that: the ledger works in memory.
+//  - A storage that is missing, blocked or broken changes nothing but that: the ledger works in memory, and says so (eleventh review):
+//    `durable()` is false when the storage cannot hold it (the localStorage getter throws, setItem throws, or a write does not read back),
+//    probed once per page life with a write, read and remove of a probe key outside hook.sends., and checked again by every open(), which
+//    must read back its own entry; any later write that fails turns it false. On Ethereum the pages ask no wallet to send then.
+//  - A COPY OLDER THAN THE TOMBSTONE HORIZON (30 days, eleventh review) whose key is gone is never written back by a page that does not hold
+//    its promise (a page frozen with an old copy): it stays in that page's memory only.
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -146,8 +151,19 @@ export type Ledger = {
   shown(id: string | null | undefined): void;
   /** the keys under hook.sends. this page cannot read */
   unreadable(): string[];
-  /** the person's unlock of a record this page cannot read: that key only is removed */
-  forget(key: string): void;
+  /** the text of a key this page cannot read, as it read it (what the page shows the person) */
+  unreadText(key: string): string | null;
+  /** the person's unlock of a record this page cannot read, pressed where the page showed `shown`: that key is read again at the press and
+   *  removed only while it still holds exactly that text; otherwise nothing is done (the record changed) and the page is told */
+  forget(key: string, shown: string): void;
+  /** the storage holds the ledger: false when it is missing or blocked, a write throws, or a write does not read back (probed at the start
+   *  of the page life, checked again by every open(), turned false by any write that fails) */
+  durable(): boolean;
+  /** this entry holds an unlock fact (in memory, in the promise this tab holds, or in its tombstone) */
+  everUnlocked(id: string | null | undefined): boolean;
+  /** this page's own memory: the wallet is asked to SWITCH network for this entry (no send asked yet); the page is told */
+  switching(id: string, on: boolean): void;
+  isSwitching(id: string | null | undefined): boolean;
   /** the page goes away (pagehide): its timers stop; `persisted` (the back/forward cache) writes nothing, else every heartbeat of this
    *  tab ends, final */
   leave(persisted?: boolean): void;
@@ -163,6 +179,8 @@ export const SENDS_PREFIX = "hook.sends.";
 /** The seventh build's ledger, one blob under one key: read once in its old shape, then removed. */
 export const LEGACY_KEY = "hook.sends";
 export const keyOf = (id: string): string => `${SENDS_PREFIX}${id}`;
+/** The key a page life writes, reads and removes once to learn whether the storage holds what it is given (outside hook.sends.). */
+export const PROBE_KEY = "hook.probe";
 /** How long a heartbeat holds (90 s: a hidden tab's timers may run once a minute), and how often the tab holding a promise writes it. */
 export const LIVE_MS = 90_000;
 export const BEAT_MS = 5000;
@@ -372,16 +390,16 @@ function intoGrave(f: SendFacts, g: Grave): { back: SendFacts } | { grave: Grave
   return { grave: graveFrom(m, g.gone) };
 }
 
-/** The person's own "no" in the wallet: EIP-1193's 4001, CAIP's 5000 (both viem's UserRejectedRequestError), or that error, also as a cause.
- *  Any other error after the wallet was asked does not say whether it sent. */
-export function isRefusal(e: unknown): boolean {
-  let x: unknown = e;
-  for (let i = 0; i < 8 && x && typeof x === "object"; i++) {
-    const o = x as { code?: unknown; name?: unknown; cause?: unknown };
-    if (o.code === 4001 || o.code === 5000 || o.name === "UserRejectedRequestError") return true;
-    x = o.cause;
-  }
-  return false;
+/** The person's own "no" in the wallet: EIP-1193's 4001, CAIP's 5000 (both viem's UserRejectedRequestError), or that error, found on the
+ *  error or under its cause, data.originalError or data.cause (a wallet's wrapping), at most REFUSAL_DEPTH levels down (eleventh review). By
+ *  code or name only, never by message. Any other error after the wallet was asked does not say whether it sent. */
+const REFUSAL_DEPTH = 5;
+export function isRefusal(e: unknown, depth = 0): boolean {
+  if (depth > REFUSAL_DEPTH || !e || typeof e !== "object") return false;
+  const o = e as { code?: unknown; name?: unknown; cause?: unknown; data?: { originalError?: unknown; cause?: unknown } | null };
+  if (o.code === 4001 || o.code === 5000 || o.name === "UserRejectedRequestError") return true;
+  const d = o.data && typeof o.data === "object" ? o.data : null;
+  return [o.cause, d?.originalError, d?.cause].some((x) => isRefusal(x, depth + 1));
 }
 
 /** An entry as a page reads it: its facts and what is derived from them. */
@@ -426,6 +444,10 @@ export function sendLedger(
   const unlockedHere = new Set<string>();
   /** resolved entries this tab showed: in no list of this tab any more */
   const shownHere = new Set<string>();
+  /** entries whose wallet this tab asked to switch network, no send asked yet */
+  const switchingHere = new Set<string>();
+  /** the storage holds the ledger (null: not probed yet) */
+  let holds: boolean | null = null;
   const fns = new Set<() => void>();
   let loaded = false;
   let expiry: (() => void) | null = null;
@@ -477,7 +499,8 @@ export function sendLedger(
     try {
       s.setItem(keyOf(f.id), textOf(f));
     } catch {
-      // a convenience only
+      // kept in memory; the storage no longer holds the ledger
+      holds = false;
     }
   };
   const putGrave = (s: KeyValue, g: Grave) => {
@@ -486,7 +509,31 @@ export function sendLedger(
     try {
       s.setItem(keyOf(g.id), graveText(g));
     } catch {
-      // a convenience only
+      holds = false;
+    }
+  };
+  // whether the storage holds what it is given: a write, a read and a remove of the probe key
+  const probe = (): boolean => {
+    const s = box();
+    if (!s) return false;
+    const token = `${tab}:${now()}`;
+    try {
+      s.setItem(PROBE_KEY, token);
+      const back = s.getItem(PROBE_KEY) === token;
+      s.removeItem?.(PROBE_KEY);
+      return back;
+    } catch {
+      return false;
+    }
+  };
+  // an entry this tab just wrote reads back as written
+  const readsBack = (f: SendFacts): boolean => {
+    const s = box();
+    if (!s) return false;
+    try {
+      return s.getItem(keyOf(f.id)) === textOf(f);
+    } catch {
+      return false;
     }
   };
   const remove = (s: KeyValue, key: string) => {
@@ -643,8 +690,10 @@ export function sendLedger(
     for (const [id, f] of [...mem]) {
       const key = keyOf(id);
       if ((only && key !== only) || seenKeys.has(key)) continue;
-      if (keep(f)) put(s, f);
-      else {
+      if (keep(f)) {
+        // a copy older than the tombstone horizon is written back only by the page that holds its promise; else it stays here only
+        if (holding.has(id) || f.at >= now() - GRAVE_MS) put(s, f);
+      } else {
         mem.delete(id);
         changed = true;
       }
@@ -686,6 +735,7 @@ export function sendLedger(
   const load = () => {
     if (loaded) return;
     loaded = true;
+    holds = probe();
     pull();
     watchExpiry();
   };
@@ -797,6 +847,8 @@ export function sendLedger(
       mem.set(f.id, f);
       const s = box();
       if (s) put(s, f);
+      // checked again: the entry reads back as written, or the storage does not hold the ledger
+      holds = readsBack(f);
       hold(f.id);
       tell();
       return view(mem.get(f.id)!);
@@ -890,14 +942,42 @@ export function sendLedger(
       load();
       return [...junk.keys()];
     },
-    forget(key) {
+    unreadText(key) {
       load();
-      if (!junk.has(key)) return;
+      return junk.get(key) ?? null;
+    },
+    forget(key, shown) {
+      load();
+      if (!junk.has(key)) return void tell();
       const s = box();
+      // the key read again at the press: removed only while it still holds the text the page showed (eleventh review)
+      let stored: string | null = null;
+      try {
+        stored = s ? s.getItem(key) : (junk.get(key) ?? null);
+      } catch {
+        return void tell();
+      }
+      if (stored === null || stored !== shown) return void tell();
       if (s) remove(s, key);
       junk.delete(key);
       tell();
     },
+    durable() {
+      load();
+      return holds === true;
+    },
+    everUnlocked(id) {
+      if (!id) return false;
+      load();
+      return !!(mem.get(id)?.unlock ?? held.get(id)?.unlock ?? graves.get(id)?.unlock);
+    },
+    switching(id, on) {
+      if (on === switchingHere.has(id)) return;
+      if (on) switchingHere.add(id);
+      else switchingHere.delete(id);
+      tell();
+    },
+    isSwitching: (id) => !!id && switchingHere.has(id),
     leave(persisted = false) {
       paused = true;
       for (const [id, stop] of [...holding]) {

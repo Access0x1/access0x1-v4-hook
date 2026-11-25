@@ -134,8 +134,9 @@ export async function batchOutcome(provider: Eip1193, id: string): Promise<{ ok:
 // between refuses it. `beforeSend` runs after that read and right before the wallet is asked: the ledger's last word (a send unlocked
 // during a long network switch throws there, and nothing goes out).
 
-/** Options of a send: `beforeSend`, called right before eth_sendTransaction (it may throw: then nothing is sent). */
-export type SendHooks = { beforeSend?: () => void };
+/** Options of a send: `beforeSend`, called right before eth_sendTransaction (it may throw: then nothing is sent); `onSwitch`, called when
+ *  the wallet is about to be asked to switch to Ethereum (no send is asked yet: eleventh review of G-D4). */
+export type SendHooks = { beforeSend?: () => void; onSwitch?: () => void };
 
 async function pinnedSend(provider: Eip1193, net: { chainId: number; chainName: string }, tx: Record<string, unknown>, o: SendHooks = {}): Promise<Hex> {
   const current = await chainOf(provider);
@@ -203,10 +204,11 @@ export async function sendStockBatch(provider: Eip1193, rec: StockRecord, from: 
 // with chainId 0x1 in it, so a wallet that moved to another chain in between refuses it. Before a jar call is sent, the jar's human() and subId() are read once more through the WALLET'S OWN network
 // (eth_call): the page's "ready" came from the page's reader, which in a fork build is not the chain the wallet sends on.
 
-/** Moves the wallet to Ethereum, or throws having sent nothing. */
-async function onEthereum(provider: Eip1193): Promise<void> {
+/** Moves the wallet to Ethereum, or throws having sent nothing. `onSwitch` is told right before the switch is asked. */
+async function onEthereum(provider: Eip1193, o: SendHooks = {}): Promise<void> {
   const refuse = () => new Error(`Switch your wallet to ${DRAW_NETWORK.chainName} (chain ${DRAW_NETWORK.chainId}) and try again: nothing was sent.`);
   if ((await chainOf(provider)) === DRAW_NETWORK.chainId) return;
+  o.onSwitch?.();
   try {
     await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: toHex(DRAW_NETWORK.chainId) }] });
   } catch {
@@ -249,7 +251,7 @@ async function sendGiving(provider: Eip1193, tx: Record<string, unknown>, o: Sen
 
 export async function sendDrawCall(provider: Eip1193, rec: DrawRecord, from: Address, call: Built, ctx: DrawContext = {}, o: SendHooks = {}): Promise<Hex> {
   assertDrawCall(rec, call, ctx);
-  await onEthereum(provider);
+  await onEthereum(provider, o);
   await jarSetOnWallet(provider, rec);
   return sendGiving(provider, { from, to: call.to, data: call.data, value: toHex(call.value) }, o);
 }
@@ -257,7 +259,7 @@ export async function sendDrawCall(provider: Eip1193, rec: DrawRecord, from: Add
 /** The World badge claim for the draw: to Ethereum's badges in the draw record, from this wallet, no value; then Ethereum, then the wallet. */
 export async function sendDrawClaim(provider: Eip1193, rec: DrawRecord, from: Address, call: { to: string; data: Hex }, o: SendHooks = {}): Promise<Hex> {
   assertClaimCall(rec, call, from);
-  await onEthereum(provider);
+  await onEthereum(provider, o);
   return sendGiving(provider, { from, to: getAddress(call.to), data: call.data, value: "0x0" }, o);
 }
 

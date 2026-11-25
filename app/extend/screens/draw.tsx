@@ -24,16 +24,22 @@ import { partRSentence, useDrawCheck, type DrawState, type PartRState } from "..
 import { sendDrawCall, tracked, walletOrError, type Eip1193 } from "../wallet";
 import {
   ASK_UNLOCK_MS,
+  CANCEL_SWITCH,
   ERRED_WORDS,
   FORGET_UNLOCK,
   LOST_WORDS,
+  NOT_SAVED_WORDS,
   NO_REQUEST_UNLOCK,
   OTHER_TAB_WORDS,
   RECEIPT_AGAIN_MS,
+  STOPPED_BEFORE_SEND,
+  SWITCH_WORDS,
   UNLOCKED_BEFORE_SEND,
   UNLOCK_WORDS,
   UNREAD_WORDS,
   WorldVerify,
+  keepSaid,
+  saidFor,
   unlockWords,
   walletSaid,
 } from "../components/world-verify";
@@ -264,11 +270,13 @@ export async function drawSend(o: {
   ctx: DrawContext;
   onAsk?: () => void;
   beforeSend?: () => void;
+  onSwitch?: () => void;
 }): Promise<Hex> {
   if (unresolved(o.pending)) throw new Error(`Your last send ${o.pending?.hash} has not been seen on Ethereum yet: nothing else is sent until it lands or is refused. Press Check again, or Unlock: I checked my wallet.`);
-  // the wallet is asked now: the page's ledger entry is made here (and may still refuse), before the wallet sees anything
+  // the page's ledger entry is made here (and may still refuse), before the wallet sees anything; the wallet's ask is recorded right
+  // before eth_sendTransaction (beforeSend), after any network switch (onSwitch: eleventh review)
   o.onAsk?.();
-  return sendDrawCall(o.provider, o.rec, o.account, o.call, o.ctx, { beforeSend: o.beforeSend });
+  return sendDrawCall(o.provider, o.rec, o.account, o.call, o.ctx, { beforeSend: o.beforeSend, onSwitch: o.onSwitch });
 }
 
 /** A send of the page, from the button to the watch's end: `onAsk` makes its ledger entry (its id) as the wallet is asked; `onSent` gets the
@@ -284,6 +292,7 @@ export async function sendWatched(
     reader: Reader;
     onAsk?: () => string;
     beforeSend?: () => void;
+    onSwitch?: () => void;
     onSent: (s: Sent) => void;
     watch?: { wait?: (ms: number) => Promise<void>; tries?: number };
   },
@@ -354,6 +363,8 @@ export function LostLine({
   due = false,
   left = null,
   said = null,
+  switching = false,
+  cancel,
   unlock,
   busy,
 }: {
@@ -363,20 +374,31 @@ export function LostLine({
   due?: boolean;
   left?: number | null;
   said?: string | null;
+  /** this page's wallet is asked to SWITCH to Ethereum for this send, no send asked yet (eleventh review): said so, with Cancel, no unlock */
+  switching?: boolean;
+  cancel?: () => void;
   unlock: () => void;
   busy: boolean;
 }) {
   const what = CALL_WORDS[entry.call.name] ?? entry.call.name;
+  const inSwitch = held === "here" && switching;
   const offer = held === "here" ? waited : held === "none" && due;
   return (
     <>
       <p role="status">
         {held === "elsewhere"
           ? OTHER_TAB_WORDS
-          : held === "here"
-            ? `Your wallet was asked to confirm this send (${what}): confirm or reject it there. Nothing else is sent meanwhile.`
-            : `${entry.erred ? ERRED_WORDS : LOST_WORDS} ${unlockWords(offer, left)}`}
+          : inSwitch
+            ? SWITCH_WORDS
+            : held === "here"
+              ? `Your wallet was asked to confirm this send (${what}): confirm or reject it there. Nothing else is sent meanwhile.`
+              : `${entry.erred ? ERRED_WORDS : LOST_WORDS} ${unlockWords(offer, left)}`}
       </p>
+      {inSwitch && cancel && (
+        <button type="button" onClick={cancel}>
+          {CANCEL_SWITCH}
+        </button>
+      )}
       {entry.erred && said && (
         <p className="hint" data-kind="error">
           {said}
@@ -515,20 +537,22 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const [, ledgerChanged] = useState(0);
   // a send of this wallet with no hash (its wallet promise here, in another tab, or held by no page)
   const [lost, setLost] = useState<JarEntry | null>(null);
-  // a record of an earlier send this page cannot read (its key)
-  const [unread, setUnread] = useState<string | null>(null);
+  // a record of an earlier send this page cannot read (its key, and its text as the page showed it)
+  const [unread, setUnread] = useState<{ key: string; text: string } | null>(null);
   // the page's own send whose wallet has not answered: the person's unlock ends the page's wait for it (the wallet's answer, if one ever
   // comes, still writes its hash, which locks again)
   const hung = useRef<{ id: string; free: () => void } | null>(null);
   // the page's own request whose minute after the ask is over (its unlock is offered then), by its id
   const [waitedFor, setWaitedFor] = useState<string | null>(null);
-  // the wallet's own words for a send it gave an error on after it was asked (that send's id): said beside ERRED_WORDS, never "nothing sent"
-  const [said, setSaid] = useState<{ id: string; words: string } | null>(null);
   // a second's tick while an unlock is counted down in words
   const [, tick] = useState(0);
   const show = (s: Sent | null) => {
     last.current = s;
     setSentState(s);
+  };
+  const unreadNow = () => {
+    const key = SENDS.unreadable()[0];
+    setUnread(key === undefined ? null : { key, text: SENDS.unreadText(key) ?? "" });
   };
   // A send lives in the ledger of sends (SENDS: every tab, a reload, leaving the page and coming back) by its OWN id until its own final
   // receipt or the person's unlock of it, and is shown only while its wallet is the page's. A flow writes only its own entry: an orphaned
@@ -558,7 +582,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     if (!who) {
       show(null);
       setLost(null);
-      setUnread(SENDS.unreadable()[0] ?? null);
+      unreadNow();
       return;
     }
     const list = SENDS.list(rec.chainId, who, "jar") as JarEntry[];
@@ -574,7 +598,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     if (next && (!unresolved(last.current) || (next.reopened && last.current?.id !== next.id))) show(sentOf(next));
     // a send with no hash, wherever its wallet promise is: LostLine says where (this tab, another tab, or no page)
     setLost(pending.find((e) => !e.hash) ?? null);
-    setUnread(SENDS.unreadable()[0] ?? null);
+    unreadNow();
     if (!last.current && pending.length === 0) {
       const end = list.filter((e) => e.status === "landed" || e.status === "refused").at(-1);
       const said = end ? sentOf(end) : null;
@@ -584,8 +608,11 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       }
     }
   };
+  // on Ethereum, a storage that cannot hold the ledger (site data blocked or full): the wallet is asked nothing, and the page says why
+  // (eleventh review of G-D4)
+  const unsaved = !!account && !SENDS.durable();
   // every send button waits while a send of this wallet is pending anywhere in the ledger (this page's, another tab's, one it cannot follow)
-  const locked = unresolved(sent) || (!!account && SENDS.locked(rec.chainId, account, "jar"));
+  const locked = unresolved(sent) || (!!account && SENDS.locked(rec.chainId, account, "jar")) || unsaved;
   const code = builderCode();
 
   // the jar and the wallet `who` (the page's wallet now, by default) at one block: nothing is read or kept for a wallet the page no longer has
@@ -631,15 +658,16 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   }, []);
 
   // the page's own request (this tab holds it): its unlock is offered ASK_UNLOCK_MS after the ask, so the page is drawn again then
+  // (counted from the eth_sendTransaction ask: no clock runs while the wallet is only asked to switch network, eleventh review)
   const lostHere = !!lost && SENDS.isLive(lost.id);
   useEffect(() => {
-    if (!lost || !lostHere) return;
+    if (!lost || !lostHere || lost.askedAt === null) return;
     const id = lost.id;
-    const left = ASK_UNLOCK_MS - (Date.now() - (lost.askedAt ?? Date.now()));
+    const left = ASK_UNLOCK_MS - (Date.now() - lost.askedAt);
     if (left <= 0) return void setWaitedFor(id);
     const t = setTimeout(() => setWaitedFor(id), left);
     return () => clearTimeout(t);
-  }, [lost?.id, lostHere]);
+  }, [lost?.id, lostHere, lost?.askedAt]);
 
   // a send with no hash whose unlock is not offered yet: its words count the seconds down, drawn again each second until it is
   const lostLeft = lost && !lostHere ? SENDS.unlockAt(lost.id) : null;
@@ -665,7 +693,16 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     // storage read again first: another tab's send whose 'storage' event has not run yet still refuses this one
     SENDS.fresh();
     if (SENDS.locked(rec.chainId, who, "jar")) throw new Error(HELD_WORDS);
-    return SENDS.open({ chainId: rec.chainId, account: who, kind: "jar", call, asked: true }).id;
+    // no send asked yet: the wallet's ask is recorded right before eth_sendTransaction (beforeSend)
+    const id = SENDS.open({ chainId: rec.chainId, account: who, kind: "jar", call, asked: false }).id;
+    // real ETH only over a storage that holds the ledger (eleventh review): open() reads its own entry back, and one that did not hold (or
+    // a storage blocked, full or missing) is dropped with the wallet asked nothing
+    if (!SENDS.durable()) {
+      SENDS.drop(id);
+      SENDS.shown(id);
+      throw new Error(NOT_SAVED_WORDS);
+    }
+    return id;
   };
   const send = async (call: Built, ctx: DrawContext) => {
     const who = account;
@@ -683,9 +720,17 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       return asked.id;
     };
     // right before eth_sendTransaction (after the network switch and the jar's reads): this send's own entry, read from storage, must still
-    // be pending by its own facts; an unlock pressed meanwhile (here or in another tab) sends nothing
+    // be pending by its own facts; an unlock (here or in another tab) or a Cancel meanwhile sends nothing. Only then is the wallet's ask
+    // recorded: its askedAt and its unlock's minute start at the real ask (eleventh review). While the wallet is asked to switch network,
+    // the page says so and offers Cancel.
+    const onSwitch = () => {
+      if (asked.id) SENDS.switching(asked.id, true);
+    };
     const beforeSend = () => {
-      if (asked.id && !SENDS.sendable(asked.id)) throw new Error(UNLOCKED_BEFORE_SEND);
+      if (!asked.id) return;
+      SENDS.switching(asked.id, false);
+      if (!SENDS.sendable(asked.id)) throw new Error(SENDS.everUnlocked(asked.id) ? UNLOCKED_BEFORE_SEND : STOPPED_BEFORE_SEND);
+      SENDS.asked(asked.id);
     };
     const onSent = (s: Sent) => {
       if (hung.current?.id === asked.id) hung.current = null;
@@ -697,7 +742,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     const flow = (async () => {
       try {
         w = tracked(walletOrError());
-        const end = await sendWatched({ pending: last.current, provider: w.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, beforeSend, onSent });
+        const end = await sendWatched({ pending: last.current, provider: w.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, beforeSend, onSwitch, onSent });
         setSent(end, who);
         if (!alive.current) return;
         if (!live(who)) await readLive();
@@ -708,7 +753,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         // with ERRED_WORDS and the wallet's own words, never with problemOf's "nothing was sent" (tenth review of G-D4)
         if (asked.id && !SENDS.get(asked.id)?.hash) {
           if (w?.asked() && !isRefusal(e)) {
-            if (alive.current && live(who)) setSaid({ id: asked.id, words: walletSaid(e) });
+            keepSaid(asked.id, walletSaid(e));
             SENDS.errored(asked.id);
             return;
           }
@@ -716,7 +761,10 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         }
         throw e;
       } finally {
-        if (asked.id) SENDS.answered(asked.id);
+        if (asked.id) {
+          SENDS.switching(asked.id, false);
+          SENDS.answered(asked.id);
+        }
         if (hung.current?.id === asked.id) hung.current = null;
         // a flow the page stopped waiting for ends its own phase when it ends
         if (gone && alive.current) setPhase(null);
@@ -778,9 +826,24 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     sync();
     void readAll(0n, who).catch(() => undefined);
   };
-  // "Unlock: forget that record": a record this page cannot read is removed, that key only
+  // "Unlock: forget that record": storage read first (another tab's write whose 'storage' event has not run), then that key removed only
+  // while it still holds the text the page showed (eleventh review)
   const forgetUnread = () => {
-    if (unread) SENDS.forget(unread);
+    SENDS.fresh();
+    if (unread) SENDS.forget(unread.key, unread.text);
+    sync();
+  };
+  // "Cancel" while the wallet is asked to switch to Ethereum: no send was asked, so the send is dropped and the page's wait ends; a switch
+  // that completes later sends nothing (beforeSend finds it ended)
+  const cancelSwitch = () => {
+    const e = lost;
+    if (!e || !SENDS.isSwitching(e.id)) return;
+    const now = SENDS.get(e.id);
+    if (!now || now.askedAt !== null || now.hash) return;
+    SENDS.drop(e.id);
+    SENDS.switching(e.id, false);
+    SENDS.shown(e.id);
+    if (hung.current?.id === e.id) hung.current.free();
     sync();
   };
 
@@ -932,8 +995,13 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         </div>
       )}
 
-      {on && (sent || lost || unread || problem || connectProblem) && (
+      {on && (sent || lost || unread || unsaved || problem || connectProblem) && (
         <div className="panel stack">
+          {unsaved && problem !== NOT_SAVED_WORDS && (
+            <p role="alert" className="hint" data-kind="error">
+              {NOT_SAVED_WORDS}
+            </p>
+          )}
           {unread && <UnreadLine forget={forgetUnread} busy={busy} />}
           {lost && (
             <LostLine
@@ -942,7 +1010,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               waited={waitedFor === lost.id}
               due={SENDS.unlockable(lost.id)}
               left={lostLeft === null ? null : lostLeft - Date.now()}
-              said={said?.id === lost.id ? said.words : null}
+              said={saidFor(lost.id, lost.status === "pending")}
+              switching={SENDS.isSwitching(lost.id)}
+              cancel={cancelSwitch}
               unlock={releaseLost}
               busy={busy}
             />

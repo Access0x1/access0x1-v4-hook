@@ -26,6 +26,11 @@ import {
   ORPHAN_WORDS,
   OTHER_TAB_WORDS,
   UNLOCKED_BEFORE_SEND,
+  IN_WALLET_WORDS,
+  NOT_SAVED_WORDS,
+  SWITCH_WORDS,
+  WAITED_WORDS,
+  potProofVoucher,
   unlockWords,
   walletSaid,
   NO_ANSWER_WORDS,
@@ -46,6 +51,21 @@ import { draw, readOurs, stripComments } from "./helpers";
 import { a, BADGES, drawRecord, HUMAN, OTHER, partRRecord } from "./partr-fixture";
 
 const REC = partRRecord();
+/** A ledger over a storage of its own that holds what it is given (eleventh review of G-D4: on Ethereum the panel claims only over a
+ *  storage that holds the ledger; one with no storage refuses, as the page does). */
+const memLedger = (now?: () => number) => {
+  const box = new Map<string, string>();
+  const storage = {
+    get length() {
+      return box.size;
+    },
+    key: (i: number) => [...box.keys()][i] ?? null,
+    getItem: (k: string) => box.get(k) ?? null,
+    setItem: (k: string, x: string) => void box.set(k, x),
+    removeItem: (k: string) => void box.delete(k),
+  };
+  return sendLedger(() => storage, undefined, now);
+};
 const ME = a(0xe1);
 const ISSUER: Address = getAddress("0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a"); // access0x1.com ISSUER_ADDRESS
 const SIG: Hex = `0x${"ab".repeat(65)}`;
@@ -517,6 +537,7 @@ function panel(rec: Parameters<typeof panelActions>[1]["rec"], o: { account?: st
     f: o.f,
     wallet: () => (o.wallet ?? { request: async () => Promise.reject(new Error("no wallet in this test")) }) as never,
     wait: async () => {},
+    claims: memLedger(),
   });
   return { act, get: () => state, done: () => done, html: () => draw(PanelView, { rec, account: o.account === undefined ? ME : o.account, s: state, act }) };
 }
@@ -870,7 +891,7 @@ describe("a wallet switch during Verify or the claim watch never puts the first 
     const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
     const ctl = { who: ME as string, done: 0, waits: 0, onWait: (_n: number) => {} };
     const w = walletOf();
-    const claims = sendLedger();
+    const claims = memLedger();
     const actsFor = (account: string) =>
       panelActions(store, {
         rec: ETH,
@@ -886,7 +907,8 @@ describe("a wallet switch during Verify or the claim watch never puts the first 
           if (ms > 10_000) return;
           ctl.onWait(++ctl.waits);
         },
-        claims: o.noClaims ? undefined : claims,
+        // none shared: each panel a ledger of its own (over a storage of its own: on Ethereum one with none asks nothing)
+        claims: o.noClaims ? memLedger() : claims,
       });
     // the component's effect on a new account: act.start (the store starts again, a claim this account sent comes back, its check is read)
     const switchTo = async (account: string) => {
@@ -1272,7 +1294,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   for (const away of ["the wallet disconnects", "the wallet switches to B, which the jar counts (the draw page unmounts the panel)"] as const) {
     it(`A's claim is not seen; ${away}, then A comes back: a NEW panel shows A's claim with Check again, never Verify or Claim, and no second claim goes`, async () => {
       const w = walletOf();
-      const claims = sendLedger();
+      const claims = memLedger();
       const site = siteSays([{ status: 200, body: v }, { status: 200, body: v }]);
       const t = page({ reader: chainFor({ counted: () => [B], receipt: () => "none" }), claims, wallet: w.provider, f: site.f });
       const first = t.mount(ME, { voucher: v, step: "claim" });
@@ -1305,7 +1327,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   }
 
   it("A's claim landed while A was away: back on A the panel reads it and shows the real state (counted, done), never 'press Check again' with no button", async () => {
-    const claims = sendLedger();
+    const claims = memLedger();
     heldBefore(claims, HASH);
     const t = page({ reader: chainFor({ counted: () => [ME], receipt: () => "success" }), claims, wallet: walletOf().provider });
     const back = t.mount(ME);
@@ -1319,7 +1341,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   });
 
   it("A's claim was refused while A was away: its voucher is dropped and Verify comes back, in the chain's words", async () => {
-    const claims = sendLedger();
+    const claims = memLedger();
     heldBefore(claims, HASH);
     const t = page({ reader: chainFor({ counted: () => [], receipt: () => "reverted" }), claims, wallet: walletOf().provider });
     const back = t.mount(ME);
@@ -1331,7 +1353,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
 
   it("whenever the panel's words say 'Check again', the Check again button is there", async () => {
     for (const [counted, receipt] of [[[], "none"], [[ME], "none"], [[ME], "success"], [[], "success"]] as const) {
-      const claims = sendLedger();
+      const claims = memLedger();
       heldBefore(claims, HASH);
       const t = page({ reader: chainFor({ counted: () => [...counted], receipt: () => receipt }), claims, wallet: walletOf().provider });
       const back = t.mount(ME);
@@ -1342,7 +1364,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   });
 
   it("the ledger is kept per chain and account: A's claim on Ethereum is not A's on Unichain Sepolia, nor B's", () => {
-    const claims = sendLedger();
+    const claims = memLedger();
     heldBefore(claims, HASH);
     expect(claims.pending(1, ME.toUpperCase().replace("0X", "0x"))).toMatchObject([{ hash: HASH, voucher: v }]);
     expect(claims.locked(1301, ME)).toBe(false);
@@ -1468,7 +1490,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
 
   it("claim #1's late refusal in the wallet while claim #2 still waits there with no hash (no subscription): #2 stays held, never ended by #1's refusal", async () => {
     let t = 1_700_000_000_000;
-    const claims = sendLedger(undefined, undefined, () => t);
+    const claims = memLedger(() => t);
     const answers: { ok: (h: Hex) => void; no: (e: unknown) => void }[] = [];
     const wallet = {
       async request(r: { method: string }) {
@@ -1501,7 +1523,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
 
   it("two claim flows on one panel (no subscription to repair it): claim #1's late refusal touches only claim #1, and never says nothing was sent while claim #2 is out", async () => {
     let t = 1_700_000_000_000;
-    const claims = sendLedger(undefined, undefined, () => t);
+    const claims = memLedger(() => t);
     const answers: { ok: (h: Hex) => void; no: (e: unknown) => void }[] = [];
     const wallet = {
       async request(r: { method: string }) {
@@ -1536,7 +1558,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
 
   it("'Unlock: my wallet shows no request' while the wallet answers during its reads: the hash is kept and shown, never unlocked", async () => {
     for (const at of ["isHuman", "isNonceUsed"] as const) {
-      const claims = sendLedger();
+      const claims = memLedger();
       let answer: (h: Hex) => void = () => {};
       const wallet = {
         async request(r: { method: string }) {
@@ -1607,7 +1629,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   };
 
   it("A to B to A while the wallet's confirm is open (one panel, as the 1301 page or a B the jar does not count keeps it): Verify stays disabled for A through its claim watch, and no second claim goes", async () => {
-    const claims = sendLedger();
+    const claims = memLedger();
     const reader = chainFor({ counted: () => [], receipt: () => "none" });
     let state: PanelState = { ...PANEL_START, voucher: v, step: "claim" };
     const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
@@ -1670,6 +1692,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
         connect: () => {},
         wallet: () => w.provider as never,
         wait: async () => void ctl.watch.push(`${state.step} verify:${verifyOn(draw(PanelView, { rec: ETH, account: ME, s: state, act: actsFor(ME) }))}`),
+        claims: memLedger(),
       });
     const w = popupWallet(async () => {
       ctl.who = B;
@@ -1684,7 +1707,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   });
 
   it("A to B (counted: the panel unmounts) to A while the wallet's confirm is open: A's new panel waits on the wallet, then shows the hash with Check again once the wallet returns it", async () => {
-    const claims = sendLedger();
+    const claims = memLedger();
     let w: ReturnType<typeof popupWallet> | null = null;
     const t = page({ reader: chainFor({ counted: () => [B], receipt: () => "none" }), claims, wallet: { request: (r: { method: string }) => w!.provider.request(r) } });
     const first = t.mount(ME, { voucher: v, step: "claim" });
@@ -1712,7 +1735,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   });
 
   it("the wallet refuses the claim while A's new panel waits on it: Claim comes back on the new panel, with nothing held", async () => {
-    const claims = sendLedger();
+    const claims = memLedger();
     let back: { act: ReturnType<typeof panelActions>; get: () => PanelState; html: () => string } | null = null;
     let mount: ((account: string | null, start?: Partial<PanelState>) => typeof back) | null = null;
     let first: { unmount: () => void } = { unmount: () => {} };
@@ -1963,7 +1986,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     }
   });
 
-  it("money-network nit: an unlock pressed during a long network switch (the claim's entry asked, the wallet's switch prompt still open) stops that claim: it is never sent", async () => {
+  it("words-tests nit (eleventh review): while the wallet is asked to SWITCH to Ethereum the panel says so, not 'confirm', offers no 'no request' unlock however long, and its Cancel drops the claim: a late switch then sends nothing", async () => {
     const T = twoTabs();
     const claims = T.mk("A");
     const asked: string[] = [];
@@ -1981,15 +2004,50 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     const p = panelOn(ETH, wallet, claims, T.now);
     const flow = p.act.claim();
     await flush();
-    expect(p.get()).toMatchObject({ step: "sending", wait: "wallet", tx: null });
-    T.go(ASK_UNLOCK_MS + 1);
-    await p.act.unlock();
-    expect(p.get()).toMatchObject({ step: "claim", id: null });
+    expect(p.get()).toMatchObject({ step: "sending", wait: "switch", tx: null, noRequest: false });
+    expect(claims.get(p.get().id)?.askedAt).toBeNull();
+    T.go(90_000);
+    p.act.heldChanged();
+    let html = p.html();
+    expect(html).toContain(SWITCH_WORDS);
+    expect(html).not.toContain(IN_WALLET_WORDS);
+    expect(html).not.toContain("Unlock: my wallet shows no request");
+    expect(html).toMatch(/<button[^>]*>Cancel<\/button>/);
+    p.act.cancelSwitch();
+    expect(p.get()).toMatchObject({ step: "claim", id: null, wait: null });
+    expect(claimOn(p.html())).toBe(true);
     approve();
     await flow;
     expect(asked).not.toContain("eth_sendTransaction");
     expect(claims.locked(1, ME, "claim")).toBe(false);
-    expect(UNLOCKED_BEFORE_SEND).toMatch(/nothing was sent/);
+    html = p.html();
+    expect(html).not.toContain(UNLOCKED_BEFORE_SEND);
+  });
+
+  it("the switch done, the wallet is asked to send: only then is the claim's askedAt set, and its 'no request' unlock counted 60 s from that ask", async () => {
+    const T = twoTabs();
+    const claims = T.mk("A");
+    let chain = "0x515";
+    let approve: () => void = () => {};
+    const wallet = {
+      async request(r: { method: string }) {
+        if (r.method === "eth_chainId") return chain;
+        if (r.method === "wallet_switchEthereumChain") return new Promise<null>((ok) => (approve = () => ((chain = "0x1"), ok(null))));
+        if (r.method === "eth_sendTransaction") return new Promise<Hex>(() => {});
+        throw new Error(`unexpected ${r.method}`);
+      },
+    };
+    const p = panelOn(ETH, wallet, claims, T.now);
+    void p.act.claim();
+    await flush();
+    T.go(90_000);
+    const at = T.now();
+    approve();
+    await flush();
+    expect(p.get()).toMatchObject({ step: "sending", wait: "wallet", tx: null });
+    expect(claims.get(p.get().id)?.askedAt).toBe(at);
+    expect(p.html()).toContain(IN_WALLET_WORDS.replace("'", "&#x27;"));
+    expect(claims.unlockAt(p.get().id)).toBe(at + ASK_UNLOCK_MS);
   });
 
   it("the legacy blob '{}' locks nothing on the judges' path (1301): Verify is offered and the site is asked", async () => {
@@ -2065,5 +2123,168 @@ describe("the proof's POST has a time limit", () => {
     expect(html.indexOf(UNLOCK_WORDS)).toBeGreaterThan(html.indexOf("Unlock: I checked my wallet"));
     // and no Verify beside a claim that is not seen, even with no voucher held
     expect(verifyOn(html)).toBe(false);
+  });
+});
+
+// ---- the eleventh review of G-D4 (2026-11-25) ----
+
+describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that cannot hold the ledger, the 1301 voucher's claim target, a read pruned by another tab", () => {
+  const ETH = drawRecord();
+  const NOW = 1_800_000_000n;
+  const v = { ok: true as const, again: true, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData({ deadline: NOW + 3600n }) } };
+  const potVoucher = { ok: true as const, again: true, step: { to: BADGES, data: claimData({ deadline: NOW + 3600n }) } };
+  const claimOn = (html: string) => /<button[^>]*data-primary="true"(?![^>]*disabled)[^>]*>Claim my badge</.test(html);
+  const reader = {
+    async getBlock() {
+      return { number: 50n, timestamp: NOW };
+    },
+    async readContract(q: { functionName: string }) {
+      if (q.functionName === "isNonceUsed" || q.functionName === "isHuman") return false;
+      throw new Error(`not read here: ${q.functionName}`);
+    },
+    async getTransactionReceipt() {
+      throw Object.assign(new Error("not found"), { name: "TransactionReceiptNotFoundError" });
+    },
+  };
+  const sender = (chain: string) => {
+    const asked: string[] = [];
+    return {
+      asked,
+      async request(r: { method: string }) {
+        asked.push(r.method);
+        if (r.method === "eth_chainId") return chain;
+        if (r.method === "eth_sendTransaction") return `0x${"55".repeat(32)}`;
+        throw new Error(`unexpected ${r.method}`);
+      },
+    };
+  };
+  const on = (rec: typeof ETH | typeof REC, claims: Ledger, wallet: unknown, voucher: unknown = v, r: unknown = reader) => {
+    let state: PanelState = { ...PANEL_START, voucher: voucher as never, step: "claim" };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const act = panelActions(store, { rec, account: ME, reader: r as never, connect: () => {}, wallet: () => wallet as never, wait: () => new Promise(() => {}), claims });
+    claims.subscribe(() => act.heldChanged());
+    return { act, get: () => state, html: () => draw(PanelView, { rec, account: ME, s: state, act }) };
+  };
+
+  it("ledger D3, the badge claim on Ethereum: a storage that cannot hold the ledger (setItem throws, the getter throws, none) asks the wallet nothing, sends nothing and says why; on 1301 (the judges' path) the claim goes on in memory", async () => {
+    const bad = [
+      () => ({ length: 0, key: () => null, getItem: () => null, setItem: () => void (() => { throw new Error("QuotaExceededError"); })(), removeItem: () => {} }),
+      () => {
+        throw new Error("SecurityError");
+      },
+      () => null,
+    ];
+    for (const storage of bad) {
+      const w = sender("0x1");
+      const p = on(ETH, sendLedger(storage as never), w);
+      expect(p.html()).toContain(NOT_SAVED_WORDS);
+      expect(claimOn(p.html())).toBe(false);
+      await p.act.claim();
+      expect(w.asked).not.toContain("eth_sendTransaction");
+      expect(w.asked).toEqual([]);
+      expect(p.get()).toMatchObject({ step: "claim", id: null, msg: NOT_SAVED_WORDS });
+    }
+    const w = sender("0x515");
+    const p = on(REC, sendLedger(bad[0] as never), w, potVoucher);
+    expect(p.html()).not.toContain(NOT_SAVED_WORDS);
+    void p.act.claim();
+    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(w.asked).toContain("eth_sendTransaction");
+    expect(p.get().tx).toBe(`0x${"55".repeat(32)}`);
+    expect(NOT_SAVED_WORDS).toBe(
+      "This page cannot save what it sends here (site data for access0x1.com is blocked or full), so it will not ask your wallet to send real ETH. Allow site data and reload.",
+    );
+  });
+
+  it("ledger D3, the claim opened on a storage that then fills (its hash cannot be saved): the words stand beside the pending claim, which stays locked", async () => {
+    const box = new Map<string, string>();
+    let full = false;
+    const storage = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (full) throw new Error("QuotaExceededError");
+        box.set(k, x);
+      },
+      removeItem: (k: string) => void box.delete(k),
+    };
+    const claims = sendLedger(() => storage);
+    const w = {
+      asked: [] as string[],
+      async request(r: { method: string }) {
+        this.asked.push(r.method);
+        if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_sendTransaction") {
+          full = true;
+          return `0x${"55".repeat(32)}`;
+        }
+        throw new Error(`unexpected ${r.method}`);
+      },
+    };
+    const p = on(ETH, claims, w);
+    void p.act.claim();
+    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(w.asked).toContain("eth_sendTransaction");
+    expect(claims.durable()).toBe(false);
+    expect(claims.locked(1, ME, "claim")).toBe(true);
+    const html = p.html();
+    expect(html).toContain(NOT_SAVED_WORDS);
+    expect(html).toContain(`0x${"55".repeat(32)}`);
+    expect(claimOn(html)).toBe(false);
+  });
+
+  it("money-network/words-tests nit: the 1301 voucher (potFits) is refused when its claim goes to anything but the record's badges, as the draw's is", async () => {
+    const elsewhere = { ...potVoucher, step: { ...potVoucher.step, to: OTHER } };
+    const first = siteSays([{ status: 200, body: elsewhere }]);
+    expect(await startPotVerify(ME, REC, first.f)).toEqual({ kind: "problem", words: expect.stringMatching(/another network or other badges/) });
+    const good = siteSays([{ status: 200, body: potVoucher }]);
+    expect(await startPotVerify(ME, REC, good.f)).toMatchObject({ kind: "voucher" });
+    const proof = siteSays([{ status: 200, body: elsewhere }]);
+    await expect(potProofVoucher(ME, { p: 1 }, REC, proof.f)).rejects.toThrow(/another network or other badges/);
+    const none = siteSays([{ status: 200, body: potVoucher }]);
+    expect(await startPotVerify(ME, partRRecord({ badges: null }), none.f)).toMatchObject({ kind: "problem" });
+  });
+
+  it("ledger/words-tests F2b: a held voucher read pruned by another tab after a frozen day: the later ask sends nothing and says the claim waited more than a day, never 'This send was unlocked'", async () => {
+    const box = new Map<string, string>();
+    let t = 1_700_000_000_000;
+    const storage = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+      removeItem: (k: string) => void box.delete(k),
+    };
+    const la = sendLedger(() => storage, undefined, () => t, { tab: "A", timer: () => () => {} });
+    const lb = sendLedger(() => storage, undefined, () => t, { tab: "B", timer: () => () => {} });
+    let wake: () => void = () => {};
+    const frozen = {
+      ...reader,
+      async getBlock() {
+        await new Promise<void>((r) => (wake = r));
+        return { number: 50n, timestamp: NOW };
+      },
+    };
+    const w = sender("0x1");
+    const p = on(ETH, la, w, v, frozen);
+    const flow = p.act.claim();
+    await new Promise((r) => setTimeout(r, 0));
+    const id = p.get().id!;
+    expect(la.get(id)).toMatchObject({ status: "pending", askedAt: null });
+    // A's page sleeps a day with the read open; tab B prunes the read
+    t += 86_400_000 + 60_000;
+    lb.fresh();
+    wake();
+    await flow;
+    expect(w.asked).not.toContain("eth_sendTransaction");
+    expect(p.get()).toMatchObject({ step: "claim", id: null, msg: WAITED_WORDS });
+    expect(p.html()).not.toContain(UNLOCKED_BEFORE_SEND);
+    expect(WAITED_WORDS).toBe("This claim waited more than a day. Press Claim to start it again.");
+    expect(claimOn(p.html())).toBe(true);
   });
 });

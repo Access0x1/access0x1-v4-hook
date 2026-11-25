@@ -301,9 +301,9 @@ describe("one key per entry: a save writes only the entries that changed", () =>
     l.hashed(e.id, H1);
     l.resolve(e.id, "landed", { status: "success", block: 3n });
     expect(box.get(`${SENDS_PREFIX}spoiled`)).toBe("{not json");
-    l.forget(`${SENDS_PREFIX}other`);
+    l.forget(`${SENDS_PREFIX}other`, "{not json");
     expect(box.has(`${SENDS_PREFIX}spoiled`)).toBe(true);
-    l.forget(`${SENDS_PREFIX}spoiled`);
+    l.forget(`${SENDS_PREFIX}spoiled`, "{not json");
     expect(box.has(`${SENDS_PREFIX}spoiled`)).toBe(false);
     expect(box.has(keyOf(e.id))).toBe(true);
     expect(l.locked(1, A)).toBe(false);
@@ -1255,7 +1255,7 @@ describe("the tenth review of G-D4 (2026-11-25): stored facts only, junk never o
     expect(w.disk.get(keyOf(x.id))).toBe(junk);
     expect(b.l.unreadable()).toEqual([keyOf(x.id)]);
     expect(b.l.locked(1, A, "jar")).toBe(true);
-    b.l.forget(keyOf(x.id));
+    b.l.forget(keyOf(x.id), junk);
     expect(w.disk.has(keyOf(x.id))).toBe(false);
   });
 
@@ -1319,6 +1319,196 @@ describe("the tenth review of G-D4 (2026-11-25): stored facts only, junk never o
     a.l.resolve(y.id, "refused");
     expect(a.l.sendable(y.id)).toBe(false);
     expect(a.l.sendable("nothing")).toBe(false);
+  });
+});
+
+describe("the eleventh review of G-D4 (2026-11-25): a storage that cannot hold the ledger is said, forget re-reads, old copies stay here", () => {
+  const jar = { chainId: 1, account: A, kind: "jar" as const, call, asked: true };
+  const DAY = 86_400_000;
+
+  it("ledger D3: durable() says whether the storage holds the ledger: false when setItem throws, when the localStorage getter throws, when a write does not read back, or with none; true over a working storage", () => {
+    expect(sendLedger(() => storageOf().s).durable()).toBe(true);
+    const quota = { ...storageOf().s, setItem: () => void (() => { throw new Error("QuotaExceededError"); })() };
+    expect(sendLedger(() => quota).durable()).toBe(false);
+    expect(
+      sendLedger(() => {
+        throw new Error("SecurityError");
+      }).durable(),
+    ).toBe(false);
+    const forgetful = { ...storageOf().s, setItem: () => {} };
+    expect(sendLedger(() => forgetful).durable()).toBe(false);
+    expect(sendLedger().durable()).toBe(false);
+    expect(sendLedger(() => null).durable()).toBe(false);
+  });
+
+  it("ledger D3: open() re-checks by reading back its own entry, and a later put (hashed, asked) that fails turns durable() false; the send stays locked in this page's memory", () => {
+    // the probe key holds, an entry silently does not (a storage that drops what it is given): open's own entry does not read back
+    const { box, s } = storageOf();
+    const tight = { ...s, setItem: (k: string, x: string) => void (k.startsWith(SENDS_PREFIX) ? undefined : box.set(k, x)) };
+    const l = sendLedger(() => tight);
+    expect(l.durable()).toBe(true);
+    const e = l.open(jar);
+    expect(l.durable()).toBe(false);
+    expect(l.locked(1, A, "jar")).toBe(true);
+    // the open fits, the hash does not
+    const two = storageOf();
+    let full = false;
+    const later = { ...two.s, setItem: (k: string, x: string) => (full ? (() => { throw new Error("QuotaExceededError"); })() : void two.box.set(k, x)) };
+    const m = sendLedger(() => later);
+    const x = m.open(jar);
+    expect(m.durable()).toBe(true);
+    full = true;
+    m.hashed(x.id, H1);
+    expect(m.durable()).toBe(false);
+    expect(m.get(x.id)).toMatchObject({ status: "pending", hash: H1 });
+    expect(m.locked(1, A, "jar")).toBe(true);
+    expect(e.id).not.toBe(x.id);
+  });
+
+  it("ledger d1b: forget re-reads the key at the press: tab B's stale button, after tab A wrote a readable pending send with its hash back under that key, removes nothing, and a new page stays locked", () => {
+    // the reviewers' d1b: one storage every tab reads at once, each tab's 'storage' events queued until delivered
+    const disk = new Map<string, string>();
+    const t = T0;
+    const tabs: { q: string[]; on: (k?: string | null) => void; l: Ledger }[] = [];
+    const mk = (name: string) => {
+      const me = { q: [] as string[], on: (_k?: string | null) => {} } as (typeof tabs)[number];
+      const s = {
+        get length() {
+          return disk.size;
+        },
+        key: (i: number) => [...disk.keys()][i] ?? null,
+        getItem: (k: string) => disk.get(k) ?? null,
+        setItem(k: string, v: string) {
+          disk.set(k, v);
+          for (const x of tabs) if (x !== me) x.q.push(k);
+        },
+        removeItem(k: string) {
+          disk.delete(k);
+          for (const x of tabs) if (x !== me) x.q.push(k);
+        },
+      };
+      me.l = sendLedger(() => s, (f) => (me.on = f), () => t, { tab: name, timer: () => () => {} });
+      tabs.push(me);
+      return me;
+    };
+    const a = mk("A");
+    const b = mk("B");
+    const x = a.l.open(jar);
+    b.on(keyOf(x.id));
+    const junk = "{garbled";
+    disk.set(keyOf(x.id), junk);
+    a.on(keyOf(x.id));
+    b.on(keyOf(x.id));
+    expect(b.l.unreadable()).toEqual([keyOf(x.id)]);
+    expect(b.l.unreadText(keyOf(x.id))).toBe(junk);
+    a.l.hashed(x.id, H1);
+    a.l.answered(x.id);
+    a.l.forget(keyOf(x.id), junk);
+    a.l.fresh();
+    expect(entryOf(disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id, hash: H1 });
+    // B's 'storage' event never ran: its button still shows the old text
+    b.q.length = 0;
+    b.l.forget(keyOf(x.id), junk);
+    expect(entryOf(disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id, hash: H1 });
+    a.l.leave();
+    const c = mk("C");
+    c.l.fresh();
+    expect(c.l.locked(1, A, "jar")).toBe(true);
+    expect(c.l.pending(1, A, "jar").map((e) => e.hash)).toEqual([H1]);
+  });
+
+  it("forget removes a key only while it still holds the exact text the page showed: another unreadable text in its place stays, and a press with that text removes it", () => {
+    const { box, s } = storageOf(new Map([[`${SENDS_PREFIX}spoiled`, "{one"]]));
+    const l = sendLedger(() => s);
+    expect(l.unreadText(`${SENDS_PREFIX}spoiled`)).toBe("{one");
+    box.set(`${SENDS_PREFIX}spoiled`, "{two");
+    l.forget(`${SENDS_PREFIX}spoiled`, "{one");
+    expect(box.get(`${SENDS_PREFIX}spoiled`)).toBe("{two");
+    expect(l.locked(1, A)).toBe(true);
+    l.fresh();
+    expect(l.unreadText(`${SENDS_PREFIX}spoiled`)).toBe("{two");
+    l.forget(`${SENDS_PREFIX}spoiled`, "{two");
+    expect(box.has(`${SENDS_PREFIX}spoiled`)).toBe(false);
+    expect(l.locked(1, A)).toBe(false);
+  });
+
+  it("human-step nit: isRefusal walks error.cause, data.originalError and data.cause (5 deep) for 4001, 5000 or UserRejectedRequestError; never a message", () => {
+    expect(isRefusal({ code: -32603, message: "x", data: { originalError: { code: 4001, message: "User rejected" } } })).toBe(true);
+    expect(isRefusal({ code: -32603, data: { cause: { code: 5000 } } })).toBe(true);
+    expect(isRefusal({ cause: { data: { originalError: { name: "UserRejectedRequestError" } } } })).toBe(true);
+    expect(isRefusal({ cause: { cause: { cause: { cause: { cause: { code: 4001 } } } } } })).toBe(true);
+    expect(isRefusal({ cause: { cause: { cause: { cause: { cause: { cause: { code: 4001 } } } } } } })).toBe(false);
+    expect(isRefusal({ code: -32603, data: { originalError: { message: "User rejected the request." } } })).toBe(false);
+    expect(isRefusal({ data: null, cause: undefined })).toBe(false);
+  });
+
+  it("ledger/words-tests F2b: a held voucher read pruned by another tab after a frozen day: it may not be sent, and no unlock fact exists, so nobody says it was unlocked", () => {
+    const w = world();
+    const a = w.tab("A");
+    const b = w.tab("B");
+    const x = a.l.open({ chainId: 1, account: A, kind: "claim", voucher, asked: false });
+    w.settle();
+    w.stopTimers();
+    w.advance(DAY + 60_000);
+    b.l.fresh();
+    w.settle();
+    expect(graveOf(w.disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id });
+    expect(a.l.sendable(x.id)).toBe(false);
+    expect(a.l.everUnlocked(x.id)).toBe(false);
+    // an unlock fact makes it true
+    const y = a.l.open(jar);
+    w.advance(ASK_UNLOCK_MS + 1);
+    expect(a.l.unlock(y.id, null)?.status).toBe("unlocked");
+    expect(a.l.sendable(y.id)).toBe(false);
+    expect(a.l.everUnlocked(y.id)).toBe(true);
+  });
+
+  it("ledger e: a page frozen with a copy older than the tombstone horizon (30 days) never writes it back when its key is gone; it stays in that page's memory only; a copy it still holds the promise of is written", () => {
+    let t = T0;
+    const { box, s } = storageOf();
+    const l = sendLedger(() => s, undefined, () => t, { tab: "A", timer: () => () => {} });
+    const x = l.open(jar);
+    l.hashed(x.id, H1);
+    l.answered(x.id);
+    t += 31 * DAY;
+    box.delete(keyOf(x.id));
+    l.fresh();
+    expect(box.has(keyOf(x.id))).toBe(false);
+    expect(l.get(x.id)).toMatchObject({ status: "pending", hash: H1 });
+    expect(l.locked(1, A, "jar")).toBe(true);
+    // under the horizon it is written back (a key lost outright), and so is one this page still holds
+    const y = l.open(jar);
+    l.hashed(y.id, H2);
+    l.answered(y.id);
+    t += 29 * DAY;
+    box.delete(keyOf(y.id));
+    l.fresh();
+    expect(entryOf(box.get(keyOf(y.id)) ?? "")).toMatchObject({ hash: H2 });
+    // a promise this page still holds (its hash in, its watch not ended; its timers stopped a month)
+    const z = l.open(jar);
+    l.hashed(z.id, H1);
+    t += 31 * DAY;
+    box.delete(keyOf(z.id));
+    l.fresh();
+    expect(entryOf(box.get(keyOf(z.id)) ?? "")).toMatchObject({ id: z.id });
+  });
+
+  it("money-network nit: switching(id) is this page's own memory of a wallet asked to SWITCH (no send asked yet): said by isSwitching, told to the page", () => {
+    const w = world();
+    const a = w.tab("A");
+    const x = a.l.open({ ...jar, asked: false });
+    const told = a.told;
+    a.l.switching(x.id, true);
+    expect(a.l.isSwitching(x.id)).toBe(true);
+    expect(a.told).toBeGreaterThan(told);
+    expect(a.l.get(x.id)?.askedAt).toBeNull();
+    expect(a.l.unlockAt(x.id)).toBeNull();
+    w.advance(10 * ASK_UNLOCK_MS);
+    expect(a.l.unlockable(x.id)).toBe(false);
+    a.l.switching(x.id, false);
+    expect(a.l.isSwitching(x.id)).toBe(false);
+    a.l.asked(x.id);
+    expect(a.l.unlockAt(x.id)).toBe(w.now() + ASK_UNLOCK_MS);
   });
 });
 
