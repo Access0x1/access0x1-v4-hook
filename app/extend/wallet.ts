@@ -136,12 +136,12 @@ export async function batchOutcome(provider: Eip1193, id: string): Promise<{ ok:
 
 /** Options of a send: `beforeSend`, called right before eth_sendTransaction (it may throw: then nothing is sent); `onSwitch`, called when
  *  the wallet is about to be asked to switch to Ethereum (no send is asked yet: eleventh review of G-D4). */
-export type SendHooks = { beforeSend?: () => void; onSwitch?: () => void };
+export type SendHooks = { beforeSend?: () => void | Promise<void>; onSwitch?: () => void };
 
 async function pinnedSend(provider: Eip1193, net: { chainId: number; chainName: string }, tx: Record<string, unknown>, o: SendHooks = {}): Promise<Hex> {
   const current = await chainOf(provider);
   if (current !== net.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${net.chainName} (chain ${net.chainId}) first: nothing was sent.`);
-  o.beforeSend?.();
+  await o.beforeSend?.();
   return (await provider.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: toHex(net.chainId) }] })) as Hex;
 }
 

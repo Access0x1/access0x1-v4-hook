@@ -31,7 +31,6 @@ import {
   LOST_WORDS,
   NOT_SAVED_WORDS,
   NO_REQUEST_UNLOCK,
-  NotSavedAfter,
   OTHER_TAB_WORDS,
   READY_CANCEL_MS,
   READY_THERE_WORDS,
@@ -41,8 +40,13 @@ import {
   SWITCH_WORDS,
   UNLOCK_WORDS,
   UNREAD_WORDS,
+  UnsavedLines,
   WorldVerify,
+  onWatchChange,
   passLastGate,
+  pinAccount,
+  recheckById,
+  watchingSend,
   keepSaid,
   saidFor,
   unlockWords,
@@ -305,11 +309,23 @@ export async function sendWatched(
   const asked: { id?: string } = {};
   const hash = await drawSend({ ...o, onAsk: () => void (asked.id = o.onAsk?.()) });
   const first: Sent = { ...(asked.id ? { id: asked.id } : {}), hash, call: o.call, result: "waiting" };
-  o.onSent(first);
-  return watchSent(first, o.reader, o.watch);
+  // its receipt is watched from here (fourteenth review: an unsaved line says keep this tab open only while a watch runs)
+  if (first.id) watchingSend(first.id, true);
+  const unmark = () => {
+    if (first.id) watchingSend(first.id, false);
+  };
+  try {
+    o.onSent(first);
+  } catch (e) {
+    unmark();
+    throw e;
+  }
+  return watchSent(first, o.reader, o.watch).finally(unmark);
 }
 
 const CALL_WORDS: Partial<Record<Built["name"], string>> = { approve: "Approval", tip: "Tip", enter: "Entry", close: "Close", expire: "Expire", claimPrize: "Claim" };
+/** The button each send is pressed with, to press again (fourteenth review: the account pin's words). */
+const BUTTON_WORDS: Partial<Record<Built["name"], string>> = { approve: "Approve", tip: "Tip", enter: "Enter today's draw", close: "Close it", expire: "Expire", claimPrize: "Claim" };
 
 /** A send unlocked on the person's word whose hash the wallet gave after all: said first, as its own sentence. */
 const REOPENED_LINE = "Your wallet sent it after all: it was unlocked on your word, and then your wallet gave its hash.";
@@ -567,6 +583,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const [readyFor, setReadyFor] = useState<string | null>(null);
   // a second's tick while an unlock is counted down in words
   const [, tick] = useState(0);
+  // "Check again" of an unsaved send by its id (fourteenth review): the one read now, and those it found no receipt for
+  const [checkingSaved, setCheckingSaved] = useState<string | null>(null);
+  const [savedNone, setSavedNone] = useState<ReadonlySet<string>>(new Set());
   const show = (s: Sent | null) => {
     last.current = s;
     setSentState(s);
@@ -636,6 +655,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // wallet, whatever wallet is connected now; each with its hash and wallet, never "reload"; while one exists the page says no NOT_SAVED
   // (the badge panel inside the page leaves them to the page)
   const unsavedAll = SENDS.unsavedSends(rec.chainId);
+  // a hash in memory only: never "reload" beside it; a send with no hash yet is said with its own words, "do not reload until it is answered"
+  // (fourteenth review)
   const afterAll = unsavedAll.filter((e) => !!e.hash);
   // every send button waits while a send of this wallet is pending anywhere in the ledger (this page's, another tab's, one it cannot follow)
   const locked = unresolved(sent) || (!!account && SENDS.locked(rec.chainId, account, "jar")) || unsaved;
@@ -677,9 +698,12 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       sync();
       ledgerChanged((n) => n + 1);
     });
+    // a watch that starts or gives up changes the unsaved lines' words (fourteenth review)
+    const stopWatch = onWatchChange(() => ledgerChanged((n) => n + 1));
     return () => {
       alive.current = false;
       stop();
+      stopWatch();
     };
   }, []);
 
@@ -767,8 +791,10 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     };
     // THE LAST GATE (twelfth review), shared with the badge claim: every key read again, this send still sendable, no other send of this
     // wallet pending (a late hash for a send unlocked meanwhile), its ask written and read back from storage; else nothing is sent
-    const beforeSend = () => {
+    // THE ACCOUNT PIN (fourteenth review) first: the wallet's account read again; anything but this send's account sends nothing
+    const beforeSend = async () => {
       if (!asked.id) return;
+      await pinAccount(w!.provider, who, SENDS, asked.id, BUTTON_WORDS[call.name] ?? call.name);
       passLastGate(SENDS, asked.id, { durable: true, claim: false });
       if (alive.current) setPhase("wallet");
     };
@@ -865,6 +891,19 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     }
     sync();
     void readAll(0n, who).catch(() => undefined);
+  };
+  // "Check again" of an unsaved send by its id, whatever wallet is connected (fourteenth review): its receipt read twice, 3 s apart
+  const checkSaved = (id: string) => {
+    if (checkingSaved) return;
+    setCheckingSaved(id);
+    void recheckById(SENDS, id, eth)
+      .then(
+        (done) => setSavedNone((was) => new Set([...was].filter((x) => x !== id).concat(done ? [] : [id]))),
+        () => setSavedNone((was) => new Set([...was, id])),
+      )
+      .finally(() => {
+        if (alive.current) setCheckingSaved(null);
+      });
   };
   // "Unlock: forget that record": storage read first (another tab's write whose 'storage' event has not run), then that key removed only
   // while it still holds the text the page showed (eleventh review)
@@ -1036,12 +1075,17 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         </div>
       )}
 
-      {on && (sent || lost || unread || unsaved || afterAll.length > 0 || problem || connectProblem) && (
+      {on && (sent || lost || unread || unsaved || unsavedAll.length > 0 || problem || connectProblem) && (
         <div className="panel stack">
-          {afterAll.map((e) => (
-            <NotSavedAfter key={e.id} hash={e.hash!} claim={e.kind === "claim"} account={e.account} />
-          ))}
-          {unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS && (
+          <UnsavedLines
+            sends={unsavedAll}
+            connected={account}
+            checkAgain={checkSaved}
+            checking={checkingSaved}
+            none={savedNone}
+            ownCheck={(id) => !!sent && sent.id === id && sent.result === "unknown"}
+          />
+          {unsaved && afterAll.length === 0 && problem !== NOT_SAVED_WORDS && (
             <p role="alert" className="hint" data-kind="error">
               {NOT_SAVED_WORDS}
             </p>
@@ -1064,8 +1108,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
             />
           )}
           {sent && <SentLine sent={sent} checkAgain={recheck} unlock={release} busy={busy} />}
-          {/* never "reload" while a send's facts live in this page's memory only; an unreadable record is said once, with its Forget */}
-          {(problem || connectProblem) && !(problem === NOT_SAVED_WORDS && unsavedAll.length > 0) && !(problem === UNREAD_WORDS && unread) && (
+          {/* never "reload" while a send's hash lives in this page's memory only; an unreadable record is said by its own line, with its Forget
+              (fourteenth review: gone with the record once it is forgotten) */}
+          {(problem || connectProblem) && !(problem === NOT_SAVED_WORDS && afterAll.length > 0) && problem !== UNREAD_WORDS && (
             <p role="alert" className="hint" data-kind="error">
               {problem ?? connectProblem}
             </p>

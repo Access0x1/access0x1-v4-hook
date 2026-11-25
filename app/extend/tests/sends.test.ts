@@ -1209,7 +1209,9 @@ describe("the ninth review of G-D4 (2026-11-24): another tab's heartbeat is a hi
     }
     a.l.hashed(x.id, H1);
     expect(w.disk.get(keyOf(x.id))).toBe("{spoiled");
-    expect(a.l.locked(1301, B, "claim")).toBe(true);
+    // its own send: it locks its own wallet, network and kind, and no other (fourteenth review: this tab knows what it is)
+    expect(a.l.locked(x.chainId, x.account, x.kind)).toBe(true);
+    expect(a.l.locked(1301, B, "claim")).toBe(false);
     expect(a.l.unsaved(x.id)).toBe(true);
   });
 
@@ -1402,8 +1404,8 @@ describe("the eleventh review of G-D4 (2026-11-25): a storage that cannot hold t
     disk.set(keyOf(x.id), junk);
     a.on(keyOf(x.id));
     b.on(keyOf(x.id));
-    // B read x before it spoiled: it holds that pending send's facts, so it offers no Forget either (thirteenth review)
-    expect(b.l.unreadable()).toEqual([]);
+    // B only read x before it spoiled: a copy it wrote no fact of is not its own (fourteenth review), so it offers the Forget
+    expect(b.l.unreadable()).toEqual([keyOf(x.id)]);
     expect(b.l.unreadText(keyOf(x.id))).toBe(junk);
     a.l.hashed(x.id, H1);
     a.l.answered(x.id);
@@ -1907,6 +1909,12 @@ describe("the thirteenth review of G-D4 (2026-11-25): facts only in memory are p
     const z = l.open({ ...jar, account: B }).id;
     st.box.set("hook.sends.other", "[1]");
     expect(l.lastGate(z, { durable: true })).toBe("unread");
+    // its own key spoiled between open() and the gate: that send is stopped (never 'other'), and its record is then offered for Forget
+    l.forget("hook.sends.other", "[1]");
+    const o = l.open({ ...jar }).id;
+    st.box.set(keyOf(o), "{garbled");
+    expect(l.lastGate(o, { durable: true })).toBe("stopped");
+    expect(l.unreadable()).toEqual([keyOf(o)]);
   });
 
   it("money-network nit: a gate stop for 'unsaved' drops the never-asked entry from storage too, so a reload finds nothing pending", () => {
@@ -1936,5 +1944,103 @@ describe("the thirteenth review of G-D4 (2026-11-25): facts only in memory are p
     l.drop(x);
     l.open(jar);
     expect(l.durable()).toBe(false);
+  });
+});
+
+describe("the fourteenth review of G-D4 (2026-11-25): a copy only read from another tab is not this tab's, an own spoiled key locks only its own send", () => {
+  const X = A;
+  const Y = B;
+  const DAY = 86_400_000;
+  const jarOf = (account: string) => ({ chainId: 1, account, kind: "jar" as const, call, asked: false });
+  /** One storage every tab reads at once. */
+  const shared = () => {
+    const box = new Map<string, string>();
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+      removeItem: (k: string) => void box.delete(k),
+    };
+    return { box, s };
+  };
+  const tab = (st: ReturnType<typeof shared>, name: string, now: () => number) => sendLedger(() => st.s, undefined, now, { tab: name, timer: () => () => {} });
+
+  it("money-network (mirrored copy spoiled → Forget offered): a tab that only READ another tab's pending tip lists its spoiled key as unreadable, its Forget removes it and unlocks, and a claim of another wallet is never told HELD ('other')", () => {
+    let t = T0;
+    const st = shared();
+    const S = tab(st, "S", () => t);
+    const T = tab(st, "T", () => t);
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    S.hashed(x, H1);
+    T.fresh();
+    expect(T.pending(1, X, "jar").map((e) => e.hash)).toEqual([H1]);
+    st.box.set(keyOf(x), "{spoiled");
+    T.fresh();
+    // T never wrote a fact of x: the record is like any other it cannot read, said with its Forget, and its mirrored copy is gone
+    expect(T.unreadable()).toEqual([keyOf(x)]);
+    expect(T.pending(1, X, "jar")).toEqual([]);
+    const y = T.open({ chainId: 1, account: Y, kind: "claim", voucher, asked: false }).id;
+    expect(T.lastGate(y, { durable: true })).toBe("unread");
+    T.forget(keyOf(x), "{spoiled");
+    expect(st.box.has(keyOf(x))).toBe(false);
+    expect(T.unreadable()).toEqual([]);
+    expect(T.locked(1, Y, "jar")).toBe(false);
+    expect(T.locked(1, Y, "claim")).toBe(false);
+    const z = T.open({ chainId: 1, account: Y, kind: "claim", voucher, asked: false }).id;
+    expect(T.lastGate(z, { durable: true })).toBe("ok");
+    // the tab that wrote x's facts puts them back on its next read: x is X's again, everywhere
+    t += 1000;
+    S.fresh();
+    expect(entryOf(st.box.get(keyOf(x))!)).toMatchObject({ id: x, hash: H1 });
+    T.fresh();
+    expect(T.pending(1, X, "jar").map((e) => e.hash)).toEqual([H1]);
+  });
+
+  it("ledger J1 (a never-asked copy read from another tab, its holder gone, then spoiled): the reading tab offers Forget, and once forgotten nothing locks it, a day or a month later", () => {
+    let t = T0;
+    const st = shared();
+    const A1 = tab(st, "A", () => t);
+    const B1 = tab(st, "B", () => t);
+    const x = A1.open(jarOf(X)).id;
+    B1.fresh();
+    A1.leave(false);
+    st.box.set(keyOf(x), "{spoiled");
+    B1.fresh();
+    expect(B1.unreadable()).toEqual([keyOf(x)]);
+    B1.forget(keyOf(x), "{spoiled");
+    expect(st.box.has(keyOf(x))).toBe(false);
+    for (const later of [DAY, 31 * DAY]) {
+      t = T0 + later;
+      B1.fresh();
+      expect(B1.locked(1, X, "jar")).toBe(false);
+      expect(B1.locked(1, Y, "jar")).toBe(false);
+      expect(B1.locked(1301, Y, "claim")).toBe(false);
+    }
+  });
+
+  it("words-tests (own spoiled key): a send this tab opened whose key spoiled locks only its own wallet and kind, said as unsaved page-wide; another wallet's claim passes the gate, never 'other'", () => {
+    const t = T0;
+    const st = shared();
+    const l = tab(st, "A", () => t);
+    const x = l.open(jarOf(X)).id;
+    expect(l.lastGate(x, { durable: true })).toBe("ok");
+    st.box.set(keyOf(x), "{spoiled");
+    l.fresh();
+    expect(l.unreadable()).toEqual([]);
+    expect(l.locked(1, X, "jar")).toBe(true);
+    expect(l.locked(1, Y, "jar")).toBe(false);
+    expect(l.locked(1, Y, "claim")).toBe(false);
+    expect(l.locked(1, X, "claim")).toBe(false);
+    // its facts are in this page's memory only: said page-wide
+    expect(l.unsaved(x)).toBe(true);
+    expect(l.unsavedSends(1).map((e) => e.id)).toEqual([x]);
+    const y = l.open({ chainId: 1, account: Y, kind: "claim", voucher, asked: false }).id;
+    expect(l.lastGate(y, { durable: true })).toBe("ok");
+    const z = l.open(jarOf(X)).id;
+    expect(l.lastGate(z, { durable: true })).toBe("other");
   });
 });

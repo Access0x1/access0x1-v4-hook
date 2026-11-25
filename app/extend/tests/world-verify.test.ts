@@ -585,6 +585,7 @@ const walletOf = () => {
       async request(r: { method: string }) {
         asked.push(r.method);
         if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "eth_sendTransaction") return `0x${"55".repeat(32)}`;
         throw new Error(`unexpected ${r.method}`);
       },
@@ -1513,6 +1514,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     const wallet = {
       async request(r: { method: string }) {
         if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "eth_sendTransaction") return new Promise<Hex>((ok, no) => answers.push({ ok, no }));
         throw new Error(`unexpected ${r.method}`);
       },
@@ -1546,6 +1548,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     const wallet = {
       async request(r: { method: string }) {
         if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "eth_sendTransaction") return new Promise<Hex>((ok, no) => answers.push({ ok, no }));
         throw new Error(`unexpected ${r.method}`);
       },
@@ -1581,6 +1584,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
       const wallet = {
         async request(r: { method: string }) {
           if (r.method === "eth_chainId") return "0x1";
+          if (r.method === "eth_accounts") return [ME];
           if (r.method === "eth_sendTransaction") return new Promise<Hex>((res) => (answer = res));
           throw new Error(`unexpected ${r.method}`);
         },
@@ -1634,6 +1638,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
         async request(r: { method: string }) {
           asked.push(r.method);
           if (r.method === "eth_chainId") return "0x1";
+          if (r.method === "eth_accounts") return [ME];
           if (r.method === "eth_sendTransaction") {
             // a second claim is refused here, so a break that sends one ends in a failed count, never a loop
             if (asked.filter((m) => m === "eth_sendTransaction").length > 1) throw new Error("a second claim was sent");
@@ -1760,6 +1765,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     const refusing = {
       async request(r: { method: string }) {
         if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "eth_sendTransaction") {
           // the page drops the first panel (a disconnect) and draws a new one for A while the wallet's confirm is open
           first.unmount();
@@ -1812,6 +1818,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     const wallet = {
       async request(r: { method: string }) {
         if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "eth_sendTransaction") return new Promise<Hex>(() => {});
         throw new Error(`unexpected ${r.method}`);
       },
@@ -1844,6 +1851,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
       const wallet = {
         async request(r: { method: string }) {
           if (r.method === "eth_chainId") return "0x1";
+          if (r.method === "eth_accounts") return [ME];
           if (r.method === "eth_sendTransaction") throw Object.assign(new Error("Internal JSON-RPC error."), { code });
           throw new Error(`unexpected ${r.method}`);
         },
@@ -1933,6 +1941,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
         const wallet = {
           async request(r: { method: string }) {
             if (r.method === "eth_chainId") return chain;
+            if (r.method === "eth_accounts") return [ME];
             if (r.method === "eth_sendTransaction") throw error;
             throw new Error(`unexpected ${r.method}`);
           },
@@ -1990,6 +1999,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
         async request(r: { method: string }) {
           asked.push(r.method);
           if (r.method === "eth_chainId") return chain;
+          if (r.method === "eth_accounts") return [ME];
           if (r.method === "wallet_switchEthereumChain") throw { code: 4001, message: "User rejected the request." };
           throw new Error(`unexpected ${r.method}`);
         },
@@ -2014,6 +2024,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
       async request(r: { method: string }) {
         asked.push(r.method);
         if (r.method === "eth_chainId") return chain;
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "wallet_switchEthereumChain") return new Promise<null>((ok) => (approve = () => ((chain = "0x1"), ok(null))));
         if (r.method === "eth_sendTransaction") return HASH;
         throw new Error(`unexpected ${r.method}`);
@@ -2050,6 +2061,7 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     const wallet = {
       async request(r: { method: string }) {
         if (r.method === "eth_chainId") return chain;
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "wallet_switchEthereumChain") return new Promise<null>((ok) => (approve = () => ((chain = "0x1"), ok(null))));
         if (r.method === "eth_sendTransaction") return new Promise<Hex>(() => {});
         throw new Error(`unexpected ${r.method}`);
@@ -2172,6 +2184,7 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
       async request(r: { method: string }) {
         asked.push(r.method);
         if (r.method === "eth_chainId") return chain;
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "eth_sendTransaction") return `0x${"55".repeat(32)}`;
         throw new Error(`unexpected ${r.method}`);
       },
@@ -2243,6 +2256,7 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
       async request(r: { method: string }) {
         this.asked.push(r.method);
         if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "eth_sendTransaction") {
           full = true;
           return `0x${"55".repeat(32)}`;
@@ -2257,7 +2271,7 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
     expect(claims.durable()).toBe(false);
     expect(claims.locked(1, ME, "claim")).toBe(true);
     const html = p.html();
-    expect(html).toContain(`Your wallet sent this claim (hash <code>0x${"55".repeat(32)}</code>`);
+    expect(html).toContain(`sent this badge claim (hash <code>0x${"55".repeat(32)}</code>`);
     expect(html).toContain("but this page could not save it. Keep this tab open until it is seen on the chain; do not reload or clear site data.");
     expect(html).not.toMatch(/Allow site data|will not ask your wallet|real ETH/);
     expect(claimOn(html)).toBe(false);
@@ -2324,6 +2338,7 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
       async request(r: { method: string }) {
         ctl.asked.push(r.method);
         if (r.method === "eth_chainId") return ctl.chain;
+        if (r.method === "eth_accounts") return [ME];
         if (r.method === "wallet_switchEthereumChain") return new Promise<null>((ok) => (ctl.approve = () => ((ctl.chain = "0x1"), ok(null))));
         if (r.method === "eth_sendTransaction") return `0x${"55".repeat(32)}`;
         throw new Error(`unexpected ${r.method}`);
@@ -2422,6 +2437,7 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
       async request(q: { method: string }) {
         asked.push(q.method);
         if (q.method === "eth_chainId") return "0x1";
+        if (q.method === "eth_accounts") return [ME];
         if (q.method === "eth_sendTransaction") return new Promise(() => {});
         throw new Error(`unexpected ${q.method}`);
       },

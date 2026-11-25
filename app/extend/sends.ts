@@ -69,6 +69,10 @@
 //    that turned unreadable counts as one that did not reach the storage; a key whose id this tab holds the facts of a pending send for is
 //    never offered for Forget here (its facts go back once it is forgotten elsewhere); a full read drops every unreadable key no longer in
 //    storage; the storage failure flag is sticky for the page life; a gate stop leaves no pending copy of the never-asked entry in storage.
+//  - FOURTEENTH REVIEW (2026-11-25): "holds the facts of" means facts THIS TAB WROTE (`wrote`): an entry it opened, or one it wrote an ask,
+//    a hash, an unlock, an error or an end of. A copy only READ from another tab is not this tab's: when its key spoils, the copy is dropped
+//    here and the key is listed by unreadable() with its Forget, like any record this page cannot read. A key of this tab's own send that
+//    spoils locks only that send's wallet, network and kind (this tab knows what it is), and its facts count as not saved (`unsaved`).
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -509,6 +513,8 @@ export function sendLedger(
   const switchingHere = new Set<string>();
   /** entries whose last write by this tab did not reach the storage: their facts are in this page's memory only */
   const failed = new Set<string>();
+  /** entries this tab wrote a fact of (opened, asked, hashed, unlocked, erred, ended): its own, never a copy it only read */
+  const wrote = new Set<string>();
   /** the storage holds the ledger (null: not probed yet) */
   let holds: boolean | null = null;
   const fns = new Set<() => void>();
@@ -556,12 +562,13 @@ export function sendLedger(
     const v = viewOf(f);
     return v.status === "unlocked" && holding.has(f.id) && !unlockedHere.has(f.id) ? { ...v, status: "pending" } : v;
   };
-  /** an unreadable key whose id this tab holds the facts of a pending send for (or whose promise it holds): never forgotten from here */
+  /** an unreadable key of a pending send whose facts THIS TAB WROTE (fourteenth review: never a copy it only read), or whose promise it
+   *  holds: never forgotten from here */
   const ownKey = (key: string): boolean => {
     if (!key.startsWith(SENDS_PREFIX)) return false;
     const id = key.slice(SENDS_PREFIX.length);
     const f = mem.get(id) ?? held.get(id);
-    return holding.has(id) || (!!f && statusOf(f) === "pending");
+    return holding.has(id) || (wrote.has(id) && !!f && statusOf(f) === "pending");
   };
   const put = (s: KeyValue, f: SendFacts) => {
     // a key this page cannot read is never written over (a heartbeat included): the facts did not reach the storage (thirteenth review)
@@ -720,6 +727,17 @@ export function sendLedger(
       if (!id || keyOf(id) !== key) {
         if (junk.get(key) !== raw) changed = true;
         junk.set(key, raw);
+        // the key of an entry this page holds (fourteenth review): this tab's own send keeps its facts, in memory only (its write onto the
+        // unreadable key is refused and counts as not saved); a copy only read from another tab is that record, now unreadable: dropped
+        // here, so it never locks unsaid and its Forget frees it
+        const jid = key.startsWith(SENDS_PREFIX) ? key.slice(SENDS_PREFIX.length) : null;
+        if (jid && mem.has(jid)) {
+          if (ownKey(key)) put(s, mem.get(jid)!);
+          else {
+            mem.delete(jid);
+            changed = true;
+          }
+        }
         continue;
       }
       if (junk.delete(key)) changed = true;
@@ -918,7 +936,8 @@ export function sendLedger(
   const ledger: Ledger = {
     list,
     pending: (chainId, account, kind) => list(chainId, account, kind).filter((e) => e.status === "pending"),
-    locked: (chainId, account, kind) => list(chainId, account, kind).some((e) => e.status === "pending") || junk.size > 0,
+    // a record this page cannot read locks every wallet; this tab's own send whose key spoiled locks only its own (it is in the list)
+    locked: (chainId, account, kind) => list(chainId, account, kind).some((e) => e.status === "pending") || ledger.unreadable().length > 0,
     get(id) {
       load();
       const f = id ? mem.get(id) : undefined;
@@ -935,6 +954,7 @@ export function sendLedger(
       const common = { id: newId(), chainId: op.chainId, account: op.account.toLowerCase(), hash: null, askedAt: op.asked ? t : null, at: t };
       const f: SendFacts = op.kind === "jar" ? { ...common, kind: "jar", call: op.call } : { ...common, kind: "claim", voucher: op.voucher };
       mem.set(f.id, f);
+      wrote.add(f.id);
       const s = box();
       if (s) put(s, f);
       else failed.add(f.id);
@@ -946,11 +966,13 @@ export function sendLedger(
       return view(mem.get(f.id)!);
     },
     asked(id) {
+      wrote.add(id);
       write(id, (f) => (f.askedAt === null ? { ...f, askedAt: now() } : f));
       hold(id);
     },
     answered: (id) => release(id),
     errored(id) {
+      wrote.add(id);
       write(id, (f) => ({ ...f, erred: true }), { quiet: true });
       release(id);
       tell();
@@ -982,10 +1004,12 @@ export function sendLedger(
     hashed(e, hash) {
       const id = typeof e === "string" ? e : e.id;
       const base = typeof e === "object" && "kind" in e ? factsOf(e as SendEntry) : undefined;
+      wrote.add(id);
       return write(id, (f) => (f.hash ? f : { ...f, hash, askedAt: f.askedAt ?? now() }), { base });
     },
     resolve(id, status, end) {
       if (!id) return;
+      wrote.add(id);
       if (end) write(id, (f) => (f.end ? f : { ...f, end }));
       else if (status === "refused") write(id, (f) => (f.hash ? f : { ...f, refused: true }));
     },
@@ -1016,6 +1040,7 @@ export function sendLedger(
         return view(f);
       }
       unlockedHere.add(id);
+      wrote.add(id);
       return write(id, (x) => ({ ...x, unlock: { at: Math.max(now(), (x.unlock?.at ?? 0) + 1), sawHash: saw } }));
     },
     drop(id) {
@@ -1105,11 +1130,12 @@ export function sendLedger(
       };
       // (b) its own entry: still pending by its own facts, not unlocked, not dropped, no hash
       if (!ledger.sendable(id) || !mem.has(id)) return stop(ledger.everUnlocked(id) ? "unlocked" : graves.has(id) || !mem.has(id) ? "gone" : "stopped");
-      // (c) no other entry of this wallet, network and kind pending (a late hash for a send unlocked meanwhile, another tab's send), and no
-      // record this page cannot read ("unread", said with its Forget; one whose send this tab holds is that send, pending: "other")
+      // (c) no other entry of this wallet, network and kind pending (a late hash for a send unlocked meanwhile, another tab's send, this
+      // tab's own send whose key spoiled), and no record this page cannot read ("unread", said with its Forget; fourteenth review: this
+      // tab's own spoiled send is in the list above, and locks only its own wallet and kind)
       const own = mem.get(id)!;
       if (list(own.chainId, own.account, own.kind).some((e) => e.id !== id && e.status === "pending")) return stop("other");
-      if (junk.size > 0) return stop(ledger.unreadable().length > 0 ? "unread" : "other");
+      if (ledger.unreadable().length > 0) return stop("unread");
       // (d) its ask written; where the storage must hold the ledger, read back from storage
       ledger.asked(id);
       if (o.durable && !(holds === true && askedBack(id))) {

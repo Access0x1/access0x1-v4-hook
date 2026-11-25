@@ -57,7 +57,7 @@ import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
 import { DRAW_NETWORK, NETWORK, type DrawRecord, type MandateRecord } from "../deployment";
 import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
-import { ASK_UNLOCK_MS, SENDS, isRefusal, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type Voucher } from "../sends";
+import { ASK_UNLOCK_MS, SENDS, isRefusal, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type Voucher } from "../sends";
 import { problemOf } from "../use-account";
 import { sendClaim, sendDrawClaim, tracked, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
@@ -314,29 +314,160 @@ export const NOT_SAVED_WORDS =
 export const NOT_SAVED_CLAIM_WORDS =
   "This page cannot save what it sends here (site data for access0x1.com is blocked or full), so it will not ask your wallet to send the claim. Allow site data and reload.";
 /** After a send whose facts could not be saved (its hash in this page's memory only, twelfth review): never "will not ask your wallet", never
- *  "reload", which would forget the only copy of the hash. The page keeps watching its receipt from memory. */
+ *  "reload", which would forget the only copy of the hash. While a watch of this page reads its receipt: keep this tab open. */
 export const NOT_SAVED_AFTER_TAIL = "but this page could not save it. Keep this tab open until it is seen on the chain; do not reload or clear site data.";
-export const notSavedAfterWords = (hash: Hex, claim = false, account?: string): string =>
-  `Your wallet sent this${claim ? " claim" : ""} (hash ${hash}${account ? `, from the wallet ${account}` : ""}), ${NOT_SAVED_AFTER_TAIL}`;
-/** Those words as drawn: the hash, the wallet that sent it (thirteenth review: said page-wide, whatever wallet is connected now), with its
- *  link on Etherscan (only Ethereum's sends are said so). */
+/** The same once no watch runs for it (fourteenth review: the watch gave up, or it is not the connected wallet's send): its own Check again. */
+export const NOT_SAVED_CHECK_TAIL = "but this page could not save it. Press Check again to read it on the chain; do not reload or clear site data until it is seen.";
+/** Each send by name (fourteenth review: a line said page-wide names the send, never a bare "this"). */
+const SEND_NAMES: Record<string, string> = { approve: "approval", tip: "tip", enter: "entry", close: "close", expire: "expire", claimPrize: "prize claim" };
+export const sendName = (e: Pick<SendEntry, "kind"> & { call?: { name: string } }): string => (e.kind === "claim" ? "badge claim" : (SEND_NAMES[e.call?.name ?? ""] ?? e.call?.name ?? "send"));
+export const notSavedAfterWords = (hash: Hex, what: string, account: string, watched = true): string =>
+  `The wallet ${account} sent this ${what} (hash ${hash}), ${watched ? NOT_SAVED_AFTER_TAIL : NOT_SAVED_CHECK_TAIL}`;
+/** Those words as drawn: the wallet that sent it and the send's name (said page-wide, whatever wallet is connected now), its hash with its
+ *  link on Etherscan (only Ethereum's sends are said so); with no watch running, "Check again" for THAT send (`checkAgain`: drawn here
+ *  unless the page already offers it beside the same send, `own`). */
 const ETHERSCAN = DRAW_NETWORK.explorer;
-export function NotSavedAfter({ hash, claim = false, account }: { hash: Hex; claim?: boolean; account?: string }) {
+export function NotSavedAfter({
+  hash,
+  what,
+  account,
+  watched,
+  checkAgain,
+  own = false,
+  busy = false,
+  none = false,
+}: {
+  hash: Hex;
+  what: string;
+  account: string;
+  watched: boolean;
+  checkAgain?: () => void;
+  own?: boolean;
+  busy?: boolean;
+  /** Check again found no receipt yet */
+  none?: boolean;
+}) {
+  return (
+    <>
+      <p role="alert" className="hint" data-kind="error">
+        The wallet <code>{account}</code> sent this {what} (hash <code>{hash}</code>,{" "}
+        <a href={`${ETHERSCAN}/tx/${hash}`} target="_blank" rel="noreferrer">
+          open it on Etherscan
+        </a>
+        ), {watched ? NOT_SAVED_AFTER_TAIL : NOT_SAVED_CHECK_TAIL}
+        {!watched && none && " Not seen on the chain yet."}
+      </p>
+      {!watched && !own && checkAgain && (
+        <button type="button" onClick={checkAgain} disabled={busy}>
+          Check again
+        </button>
+      )}
+    </>
+  );
+}
+/** A send held only in this page's memory with no hash (fourteenth review): its wallet still asked, said page-wide for every wallet; "switch
+ *  back" only while another wallet is connected. */
+export const unsavedAskWords = (account: string, here: boolean): string =>
+  `A send from wallet ${account} is waiting in your wallet, and this page could not save it. Answer it in your wallet${here ? "" : ` (switch back to ${account} to see it here)`}; do not reload until it is answered.`;
+export function UnsavedAskLine({ account, here }: { account: string; here: boolean }) {
   return (
     <p role="alert" className="hint" data-kind="error">
-      Your wallet sent this{claim ? " claim" : ""} (hash <code>{hash}</code>
-      {account && (
-        <>
-          , from the wallet <code>{account}</code>
-        </>
-      )}
-      ,{" "}
-      <a href={`${ETHERSCAN}/tx/${hash}`} target="_blank" rel="noreferrer">
-        open it on Etherscan
-      </a>
-      ), {NOT_SAVED_AFTER_TAIL}
+      {unsavedAskWords(account, here)}
     </p>
   );
+}
+/** The page-wide lines of every send this page holds whose facts could not be saved: a hash with its Check again once no watch runs, or no
+ *  hash yet (fourteenth review). */
+export function UnsavedLines({
+  sends,
+  connected,
+  checkAgain,
+  checking,
+  none,
+  ownCheck,
+}: {
+  sends: SendEntry[];
+  connected: string | null;
+  checkAgain: (id: string) => void;
+  checking: string | null;
+  none: ReadonlySet<string>;
+  ownCheck?: (id: string) => boolean;
+}) {
+  return (
+    <>
+      {sends.map((e) =>
+        e.hash ? (
+          <NotSavedAfter
+            key={e.id}
+            hash={e.hash}
+            what={sendName(e)}
+            account={e.account}
+            watched={isWatched(e.id)}
+            checkAgain={() => checkAgain(e.id)}
+            own={!!ownCheck?.(e.id)}
+            busy={checking !== null}
+            none={none.has(e.id)}
+          />
+        ) : (
+          <UnsavedAskLine key={e.id} account={e.account} here={!!connected && connected.toLowerCase() === e.account} />
+        ),
+      )}
+    </>
+  );
+}
+/** The watches of this page life that read a send's receipt now, by entry id: while one runs, its unsaved line says keep this tab open. */
+const WATCHED = new Set<string>();
+const WATCH_FNS = new Set<() => void>();
+export function watchingSend(id: string, on: boolean): void {
+  if (on) WATCHED.add(id);
+  else WATCHED.delete(id);
+  for (const f of [...WATCH_FNS]) {
+    try {
+      f();
+    } catch {
+      // one listener's failure is its own
+    }
+  }
+}
+export const isWatched = (id: string): boolean => WATCHED.has(id);
+export const onWatchChange = (fn: () => void): (() => void) => {
+  WATCH_FNS.add(fn);
+  return () => void WATCH_FNS.delete(fn);
+};
+/** "Check again" for one send by its id, page-wide (fourteenth review): its hash's receipt read twice, RECEIPT_AGAIN_MS apart; a final
+ *  receipt ends that send (its own fact), none keeps it. Answers whether it is resolved. */
+export async function recheckById(sends: Ledger, id: string, reader: Reader, wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<boolean> {
+  const e = sends.get(id);
+  const hash = e?.hash;
+  if (!e || !hash || e.status !== "pending") return true;
+  let r = await receiptOf(hash, reader);
+  if (!r) {
+    await wait(RECEIPT_AGAIN_MS);
+    r = await receiptOf(hash, reader);
+  }
+  if (!r) return false;
+  sends.resolve(id, r.status === "success" ? "landed" : "refused", { status: r.status, block: r.block });
+  return true;
+}
+/** THE ACCOUNT PIN (fourteenth review), right before eth_sendTransaction, before the last gate: the wallet's account read again
+ *  (eth_accounts); anything but this send's own account (another one, none, or no answer) sends nothing, and the send is dropped (its
+ *  wallet was never asked to send). `button`: the button to press again. */
+export const movedWords = (to: string | null, account: string, button: string): string =>
+  to
+    ? `Your wallet moved to ${to} before the send was asked, so nothing was sent. Press ${button} again.`
+    : `Your wallet did not show the account ${account} before the send was asked, so nothing was sent. Press ${button} again.`;
+export async function pinAccount(provider: Eip1193, account: string, sends: Ledger, id: string, button: string): Promise<void> {
+  let to: string | null = null;
+  try {
+    const got = (await provider.request({ method: "eth_accounts" })) as unknown;
+    to = Array.isArray(got) && typeof got[0] === "string" ? got[0] : null;
+  } catch {
+    to = null;
+  }
+  if (to !== null && to.toLowerCase() === account.toLowerCase()) return;
+  sends.drop(id);
+  sends.shown(id);
+  throw new Error(movedWords(to, account, button));
 }
 /** Said when the ledger holds a send of this wallet that the page's own last send does not show (another tab's, one this page cannot
  *  follow, a hash that came late to a send unlocked meanwhile, or a record it cannot read): the wallet is never asked. It names no cause it
@@ -350,7 +481,7 @@ export const READY_CANCEL_MS = 10_000;
 export const SWITCH_THERE_WORDS = "Another tab or an earlier visit of this page asked your wallet to switch networks for this: approve or reject it there. Nothing is sent meanwhile.";
 /** Another tab (or an earlier visit) holds a send whose wallet is not asked yet and is not switching networks (thirteenth review): it is
  *  getting its wallet ready, never "waiting for your wallet to confirm". */
-export const READY_THERE_WORDS = "Another tab or an earlier visit is getting your wallet ready for a send. Wait for it there.";
+export const READY_THERE_WORDS = "Another tab or an earlier visit is getting your wallet ready for a send. Wait for it there, or press Cancel there if it does not move on.";
 /** Inside the draw page, on a storage that cannot hold the ledger: why Verify is not offered (thirteenth review), never "reload". */
 export const VERIFY_HELD_WORDS = "Verify with World ID is not offered while site data for access0x1.com cannot be saved.";
 /** Inside the draw page, a claim refused for storage: claim words (it carries no value), never "real ETH" (thirteenth review). */
@@ -452,6 +583,9 @@ export type PanelState = {
   unreadText: string | null;
   /** Cancel is offered for this page's claim not asked yet ("ready": READY_CANCEL_MS after it began) */
   cancel: boolean;
+  /** an unsaved send whose Check again runs now, and those it found no receipt for (fourteenth review) */
+  unsavedChecking?: string | null;
+  unsavedNone?: string[];
 };
 export const PANEL_START: PanelState = {
   human: null,
@@ -885,10 +1019,12 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
         const now = entry(id);
         if (now && may(id)) showHeld(now);
       },
+      // THE ACCOUNT PIN (fourteenth review): the wallet's account read again, and anything but this claim's account sends nothing; then
       // THE LAST GATE (twelfth review): every key read again, this claim still sendable, no other claim of this wallet pending, its ask
       // written and, on Ethereum, read back from storage; else nothing is sent and the claim is dropped
-      beforeSend: () => {
+      beforeSend: async () => {
         try {
+          await pinAccount(w!.provider, account, sends, id, "Claim my badge");
           passLastGate(sends, id, { durable: realEth, claim: true });
         } catch (err) {
           // said here: the gate's own re-read may already have moved the panel off this claim (its drop told the panel)
@@ -934,18 +1070,24 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     const reopening = !before || before.status === "unlocked";
     if (may(id)) store.set({ id, tx: hash, step: "sending", voucher, wait: null, noRequest: false, open: false, req: null, msg: reopening ? REOPENED_WORDS : null });
     sends.hashed(before ?? asked ?? e, hash);
-    for (let i = 0; i < 60; i++) {
-      await wait(2000);
-      if (!mine()) return;
-      const now = entry(id);
-      if (now && now.status !== "pending") return;
-      let got: Awaited<ReturnType<typeof receiptOf>> = null;
-      try {
-        got = await receiptOf(hash, reader);
-      } catch {
-        continue;
+    // this claim's receipt is watched (fourteenth review: its unsaved line says keep this tab open only while a watch runs)
+    watchingSend(id, true);
+    try {
+      for (let i = 0; i < 60; i++) {
+        await wait(2000);
+        if (!mine()) return;
+        const now = entry(id);
+        if (now && now.status !== "pending") return;
+        let got: Awaited<ReturnType<typeof receiptOf>> = null;
+        try {
+          got = await receiptOf(hash, reader);
+        } catch {
+          continue;
+        }
+        if (got) return settle(id, got);
       }
-      if (got) return settle(id, got);
+    } finally {
+      watchingSend(id, false);
     }
     // not seen: the hash is kept (written with the step, so 'unseen' never stands without it) and the same claim is not offered while it
     // may still land
@@ -1069,7 +1211,20 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   const notSaved = (id: string | null) => realEth && !!id && sends.unsaved(id);
   /** on Ethereum, every pending send this page holds whose facts could not be saved, of any wallet (thirteenth review: page-wide) */
   const notSavedAll = () => (realEth ? sends.unsavedSends(rec.chainId) : []);
-  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, notSaved, notSavedAll, now: clock };
+  /** "Check again" of one unsaved send by its id (fourteenth review), any wallet connected: its receipt read twice, a few seconds apart */
+  async function checkSaved(id: string) {
+    const none = new Set(store.get().unsavedNone ?? []);
+    store.set({ unsavedChecking: id });
+    try {
+      if (await recheckById(sends, id, reader, wait)) none.delete(id);
+      else none.add(id);
+    } catch {
+      none.add(id);
+    } finally {
+      store.set({ unsavedChecking: null, unsavedNone: [...none] });
+    }
+  }
+  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, notSaved, notSavedAll, checkSaved, now: clock };
 }
 
 /** The panel as drawn from its state. */
@@ -1092,9 +1247,11 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   // every send this page holds whose facts could not be saved, of any wallet (thirteenth review: page-wide), never "reload"; inside the
   // draw page the page says them, once
   const afterAll = !inPage && typeof act?.notSavedAll === "function" ? act.notSavedAll() : [];
+  // a hash in this page's memory only: no "reload" beside it (fourteenth review: a send with no hash yet is said with its own words)
+  const hashedAll = afterAll.filter((e) => !!e.hash);
   // inside the draw page, the page says NOT_SAVED once for the whole page (twelfth review): the panel does not say it again; never while a
-  // send's facts live in this page's memory only (thirteenth review)
-  const notSavedHere = unsaved && afterAll.length === 0 && !inPage;
+  // send's hash lives in this page's memory only (thirteenth review)
+  const notSavedHere = unsaved && hashedAll.length === 0 && !inPage;
   if (!verifyOpen(rec)) return <p data-world-verify="true">Verification is not open on {rec.chainName} yet: its record names no badges and human check.</p>;
   return (
     <div className="stack" data-world-verify="true">
@@ -1112,7 +1269,8 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           <Source r={s.human} />
         </>
       )}
-      {unread && (
+      {/* inside the draw page the page says the record once, with its Forget (fourteenth review) */}
+      {unread && !inPage && (
         <>
           <p role="status">{UNREAD_WORDS}</p>
           <button type="button" onClick={act.forgetUnread}>
@@ -1129,9 +1287,11 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
       {!unread && !counted && s.voucher && !watching && (
         <button type="button" data-primary="true" onClick={act.claim} disabled={s.step === "sending" || s.step === "done" || unsaved}>
           {s.step === "sending"
-            ? s.tx === null && (s.wait === "ready" || s.wait === "switch" || s.wait === "reading" || s.wait === "switching")
+            ? s.tx === null && (s.wait === "ready" || s.wait === "switch")
               ? READY_WORDS
-              : "Waiting for your wallet and the network…"
+              : s.tx === null && (s.wait === "reading" || s.wait === "switching")
+                ? "Waiting for the other tab…"
+                : "Waiting for your wallet and the network…"
             : "Claim my badge"}
         </button>
       )}
@@ -1168,7 +1328,14 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           {CANCEL_SWITCH}
         </button>
       )}
-      {afterAll.map((e) => e.hash && <NotSavedAfter key={e.id} hash={e.hash} claim={e.kind === "claim"} account={e.account} />)}
+      <UnsavedLines
+        sends={afterAll}
+        connected={account}
+        checkAgain={(id) => void act.checkSaved(id)}
+        checking={s.unsavedChecking ?? null}
+        none={new Set(s.unsavedNone ?? [])}
+        ownCheck={(id) => s.id === id && watching}
+      />
       {notSavedHere && s.msg !== NOT_SAVED_CLAIM_WORDS && (
         <p role="alert" className="hint" data-kind="error">
           {NOT_SAVED_CLAIM_WORDS}
@@ -1201,7 +1368,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
         </p>
       )}
       {s.msg &&
-        !(s.msg === NOT_SAVED_CLAIM_WORDS && (inPage || afterAll.length > 0)) &&
+        !(s.msg === NOT_SAVED_CLAIM_WORDS && (inPage || hashedAll.length > 0)) &&
         (isGood(s.msg) ? (
           <p role="status" className="hint">
             {s.msg}
