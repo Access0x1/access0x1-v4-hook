@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CREDENTIAL_ABI, HUMAN_CRED_TYPE, PARTR_ABI } from "../calls";
 import { a, BADGES, drawRecord, goodDrawRead, HUMAN, readyFor } from "./partr-fixture";
 import { elements, mount, textOf } from "./hooks";
+import { SENDS_PREFIX, entryOf, statusOf } from "../sends";
 
 /** Ethereum as both pages read it; `gen` is the page's life: a reader made before a reload never answers again (that page is gone). */
 const chain = vi.hoisted(() => ({ gen: 0, impl: null as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> }));
@@ -80,6 +81,8 @@ let kept: Map<string, string>;
 let site: string[];
 /** every page life's 'storage' listener: localStorage.setItem tells them, as a browser tells every other tab */
 let tabs: ((e: { key: string | null }) => void)[];
+/** every page life's 'pagehide' listener: a reload runs them, as a browser does when the page goes away */
+let hides: (() => void)[];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -163,20 +166,32 @@ beforeEach(() => {
   kept = new Map();
   site = [];
   tabs = [];
+  hides = [];
   vi.stubGlobal("ethereum", w);
+  const told = (k: string) =>
+    queueMicrotask(() => {
+      for (const f of [...tabs]) f({ key: k });
+    });
   vi.stubGlobal("localStorage", {
+    get length() {
+      return kept.size;
+    },
+    key: (i: number) => [...kept.keys()][i] ?? null,
     getItem: (k: string) => kept.get(k) ?? null,
     setItem: (k: string, x: string) => {
       kept.set(k, x);
-      queueMicrotask(() => {
-        for (const f of [...tabs]) f({ key: k });
-      });
+      told(k);
+    },
+    removeItem: (k: string) => {
+      kept.delete(k);
+      told(k);
     },
   });
   // per tab, and never what holds a send: a new tab starts with none
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("addEventListener", (type: string, f: (e: { key: string | null }) => void) => {
     if (type === "storage") tabs.push(f);
+    if (type === "pagehide") hides.push(f as () => void);
   });
   vi.stubGlobal("fetch", async (url: string) => {
     site.push(url);
@@ -200,14 +215,22 @@ async function elapse(ms = 0) {
   }
 }
 
-/** A page load (a reload, or another tab): every module of ours afresh (localStorage is what carries over), the stand-ins above kept. */
-async function load() {
-  chain.gen++;
+/** A page load (another tab, or the first page): every module of ours afresh (localStorage is what carries over), the stand-ins above kept.
+ *  The pages loaded before stay open (their ledgers hear every change), but their reads of Ethereum never answer again; with `alive`
+ *  they do (two tabs both reading). */
+async function load(o: { alive?: boolean } = {}) {
+  if (!o.alive) chain.gen++;
   vi.resetModules();
   const page = await import("../screens/draw");
   const panel = await import("../components/world-verify");
   const sends = await import("../sends");
   return { ...page, ...panel, ...sends };
+}
+/** A reload: the page before goes away (its 'pagehide', and it hears no more 'storage' events), then the page loads again. */
+async function reload() {
+  for (const f of hides.splice(0)) f();
+  tabs.length = 0;
+  return load();
 }
 
 type Mounted = ReturnType<typeof mount>;
@@ -220,11 +243,13 @@ const ENTER = "Enter today&#x27;s draw";
 const type = (m: Mounted, text: string) => (elements(m.tree()).find((e) => e.type === "input")!.props.onChange as (e: unknown) => void)({ target: { value: text } });
 const press = (m: Mounted, label: string) => (elements(m.tree()).find((e) => e.type === "button" && textOf(e.props.children) === label)!.props.onClick as () => void)();
 const lineOf = (m: Mounted, SentLine: unknown) => elements(m.tree()).find((e) => e.type === SentLine)?.props as { checkAgain: () => void; unlock: () => void } | undefined;
-/** The pending entries localStorage holds for a wallet on Ethereum, each read from its own text. */
+/** The pending entries localStorage holds for a wallet on Ethereum, each read from its own key (the status derived from its facts). */
 const keptFor = (who: string) =>
-  Object.values(JSON.parse(kept.get("hook.sends") ?? "{}") as Record<string, string>)
-    .map((t) => JSON.parse(t) as { account: string; chainId: number; hash: string | null; status: string; kind: string })
-    .filter((e) => e.chainId === 1 && e.account === who.toLowerCase() && e.status === "pending");
+  [...kept.entries()]
+    .filter(([k]) => k.startsWith(SENDS_PREFIX))
+    .map(([, t]) => entryOf(t))
+    .filter((e) => e !== null && e.chainId === 1 && e.account === who.toLowerCase() && statusOf(e) === "pending")
+    .map((e) => ({ ...e!, status: statusOf(e!) }));
 const kept1 = (who: string, hash: string = HASH) => keptFor(who).some((e) => e.hash === hash);
 
 describe("a send the draw page has not seen resolve stays locked across a reload and a return to the page", () => {
@@ -248,7 +273,7 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     expect(kept1(A)).toBe(true);
     // the person reloads while the watch runs: that page and its watch are gone
     first.unmount();
-    const P = await load();
+    const P = await reload();
     const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
     await elapse();
     type(page, "0.01");
@@ -286,7 +311,7 @@ describe("a send the draw page has not seen resolve stays locked across a reload
   it("the person's Unlock ends it, and a reload after the unlock shows no lock", async () => {
     const first = await tipped();
     first.unmount();
-    let P = await load();
+    let P = await reload();
     const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
     await elapse();
     lineOf(page, P.SentLine)!.unlock();
@@ -294,7 +319,7 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     expect(page.html()).toContain("unlocked on your word");
     expect(kept1(A)).toBeFalsy();
     page.unmount();
-    P = await load();
+    P = await reload();
     const again = mount(P.DrawPage, { rec: REC, given: GIVEN });
     await elapse();
     expect(again.html()).not.toContain(HASH);
@@ -305,7 +330,7 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     const first = await tipped();
     first.unmount();
     w.account = B;
-    const P = await load();
+    const P = await reload();
     const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
     await elapse();
     expect(page.html()).not.toContain(HASH);
@@ -371,7 +396,7 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     expect(offered(back.html(), "Tip")).toBe(false);
     // a reload: H2 is still locked
     back.unmount();
-    const R = await load();
+    const R = await reload();
     const again = mount(R.DrawPage, { rec: REC, given: GIVEN });
     await elapse();
     expect(again.html()).toContain(H2);
@@ -398,7 +423,7 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     expect(kept1(A, H2)).toBe(true);
     expect(kept1(A, HASH)).toBe(false);
     back.unmount();
-    const R = await load();
+    const R = await reload();
     const again = mount(R.DrawPage, { rec: REC, given: GIVEN });
     await elapse();
     expect(again.html()).toContain(H2);
@@ -436,10 +461,10 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     expect(keptFor(A)).toEqual([]);
     expect(offered(page.html(), "Tip")).toBe(true);
     page.unmount();
-    const R = await load();
+    const R = await reload();
     const again = mount(R.DrawPage, { rec: REC, given: GIVEN });
     await elapse();
-    expect(again.html()).not.toMatch(/cannot follow that request/);
+    expect(again.html()).not.toMatch(/can no longer follow a request/);
     expect(offered(again.html(), ENTER)).toBe(true);
   });
 
@@ -462,7 +487,7 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     expect(offered(page.html(), ENTER)).toBe(false);
   });
 
-  it("a send the wallet was asked for in another tab (no hash here): locked, said plainly, unlocked only on the person's word; a hash that arrives after that unlock locks again and says the wallet sent it", async () => {
+  it("a send the wallet was asked for in another tab, still open there: this tab says so, offers no unlock and asks nothing; once that tab is gone, it says the request cannot be followed and offers the unlock; a hash after that unlock locks again and says the wallet sent it", async () => {
     let answer: (h: Hex) => void = () => {};
     w.onSend = () => new Promise<Hex>((r) => (answer = r));
     const T1 = await load();
@@ -473,22 +498,30 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     press(one, "Tip");
     await elapse();
     expect(w.sends).toBe(1);
-    // tab 2: the wallet's request is not this page's to follow
-    const T2 = await load();
+    // tab 2, while tab 1 waits for the wallet (its heartbeat goes on)
+    const T2 = await load({ alive: true });
     const two = mount(T2.DrawPage, { rec: REC, given: GIVEN });
     await elapse();
     type(two, "0.01");
-    await elapse();
+    await elapse(30_000);
     let html = two.html();
-    expect(html).toMatch(/This page cannot follow that request/);
+    expect(html).toContain("Another tab of this page is waiting for your wallet to confirm this. Finish it there.");
+    expect(html).not.toMatch(/can no longer follow|before this page was reloaded/i);
+    expect(html).not.toContain("Unlock: my wallet shows no request");
     expect(offered(html, "Tip")).toBe(false);
-    expect(offered(html, "Unlock: my wallet shows no request")).toBe(true);
-    expect(html).toContain("check its activity first");
     // Tip pressed anyway (an old render): refused, the wallet never asked
     press(two, "Tip");
     await elapse();
     expect(w.sends).toBe(1);
     expect(two.html()).toMatch(/A send of this wallet has not resolved yet/);
+    // tab 1 goes away (its page is closed or reloaded): its heartbeat ends at once
+    T1.SENDS.leave();
+    await elapse();
+    html = two.html();
+    expect(html).toContain("This page can no longer follow a request your wallet was asked for. Reject it in your wallet; if you already confirmed it, wait until your wallet shows it done.");
+    expect(html).not.toMatch(/Another tab of this page is waiting/);
+    expect(offered(html, "Unlock: my wallet shows no request")).toBe(true);
+    expect(html).toContain("check its activity first");
     (elements(two.tree()).find((e) => e.type === T2.LostLine)!.props as { unlock: () => void }).unlock();
     await elapse();
     expect(offered(two.html(), "Tip")).toBe(true);
@@ -500,6 +533,168 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     expect(html).toMatch(/your wallet sent it after all/i);
     expect(offered(html, "Tip")).toBe(false);
     expect(kept1(A)).toBe(true);
+  });
+
+  // ---- the eighth review of G-D4 (2026-11-24): a merge of facts, a heartbeat, "shown" per tab ----
+
+  it("leaving the page during the wallet's confirm and coming back in the same tab: the page says the wallet was asked, offers the unlock 60 s after the ask, and the unlock frees every button; a hash after it locks again", async () => {
+    let answer: (h: Hex) => void = () => {};
+    w.onSend = () => new Promise<Hex>((r) => (answer = r));
+    const P = await load();
+    const left = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(left, "0.01");
+    await elapse();
+    press(left, "Tip");
+    await elapse();
+    left.unmount();
+    const back = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(back, "0.01");
+    await elapse();
+    let html = back.html();
+    expect(html).toContain("Your wallet was asked to confirm this send (Tip): confirm or reject it there. Nothing else is sent meanwhile.");
+    expect(html).not.toContain("Unlock: my wallet shows no request");
+    expect(offered(html, "Tip")).toBe(false);
+    await elapse(60_000);
+    html = back.html();
+    expect(offered(html, "Unlock: my wallet shows no request")).toBe(true);
+    (elements(back.tree()).find((e) => e.type === P.LostLine)!.props as { unlock: () => void }).unlock();
+    await elapse();
+    expect(offered(back.html(), "Tip")).toBe(true);
+    expect(offered(back.html(), ENTER)).toBe(true);
+    answer(HASH);
+    await elapse();
+    html = back.html();
+    expect(html).toContain(HASH);
+    expect(html).toMatch(/your wallet sent it after all/i);
+    expect(offered(html, "Tip")).toBe(false);
+  });
+
+  it("the page's own request unlocked after 60 s, then the wallet gives its hash after all: locked again and said; when its watch ends the page is no longer busy", async () => {
+    let answer: (h: Hex) => void = () => {};
+    w.onSend = () => new Promise<Hex>((r) => (answer = r));
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    press(page, "Tip");
+    await elapse(61_000);
+    (elements(page.tree()).find((e) => e.type === P.LostLine)!.props as { unlock: () => void }).unlock();
+    await elapse();
+    expect(offered(page.html(), "Tip")).toBe(true);
+    answer(HASH);
+    await elapse();
+    let html = page.html();
+    expect(html).toContain(HASH);
+    expect(html).toMatch(/your wallet sent it after all/i);
+    expect(offered(html, "Tip")).toBe(false);
+    c.receipts.set(HASH, { status: "success", blockNumber: 91n });
+    await elapse(4000);
+    html = page.html();
+    expect(html).toContain("done in block 91");
+    expect(html).not.toMatch(/Waiting for the network|Confirm in your wallet/);
+    expect(offered(html, ENTER)).toBe(true);
+  });
+
+  it("the page's own wallet request that never answers: the page offers the same unlock 60 s after the ask, and the unlock frees the page it was pressed on", async () => {
+    w.onSend = () => new Promise<Hex>(() => {});
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    press(page, "Tip");
+    await elapse(1000);
+    expect(page.html()).not.toContain("Unlock: my wallet shows no request");
+    await elapse(60_000);
+    expect(offered(page.html(), "Unlock: my wallet shows no request")).toBe(true);
+    (elements(page.tree()).find((e) => e.type === P.LostLine)!.props as { unlock: () => void }).unlock();
+    await elapse();
+    const html = page.html();
+    expect(offered(html, "Tip")).toBe(true);
+    expect(html).not.toContain("Confirm in your wallet");
+    expect(keptFor(A)).toEqual([]);
+  });
+
+  it("the draw page in another tab learns how a send ended: tab 1's watch sees the receipt, tab 2 leaves 'not seen yet' and its buttons open", async () => {
+    const T1 = await load();
+    const one = mount(T1.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(one, "0.01");
+    await elapse();
+    press(one, "Tip");
+    await elapse();
+    const T2 = await load({ alive: true });
+    const two = mount(T2.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(two, "0.01");
+    await elapse();
+    expect(two.html()).toMatch(/sent from this page before and not seen yet/);
+    expect(offered(two.html(), "Tip")).toBe(false);
+    c.receipts.set(HASH, { status: "success", blockNumber: 91n });
+    await elapse(6000);
+    expect(one.html()).toContain("done in block 91");
+    const html = two.html();
+    expect(html).toContain("done in block 91");
+    expect(html).not.toMatch(/not seen yet/);
+    expect(offered(html, "Tip")).toBe(true);
+  });
+
+  it("LostLine's unlock pressed from the render before the hash came: nothing is unlocked; the hash is shown and every send stays locked, also after a reload", async () => {
+    const T1 = await load();
+    const call = { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never;
+    const e = T1.SENDS.open({ chainId: 1, account: A, kind: "jar", call, asked: true });
+    T1.SENDS.leave();
+    const T2 = await load({ alive: true });
+    const two = mount(T2.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(two, "0.01");
+    await elapse();
+    const stale = elements(two.tree()).find((x) => x.type === T2.LostLine)!.props as { unlock: () => void };
+    expect(offered(two.html(), "Unlock: my wallet shows no request")).toBe(true);
+    // the wallet answers tab 1, and tab 2's old render is pressed
+    T1.SENDS.hashed(e.id, HASH);
+    stale.unlock();
+    await elapse();
+    const html = two.html();
+    expect(html).toContain(HASH);
+    expect(offered(html, "Tip")).toBe(false);
+    expect(kept1(A)).toBe(true);
+    const R = await reload();
+    const again = mount(R.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    expect(again.html()).toContain(HASH);
+    expect(offered(again.html(), ENTER)).toBe(false);
+  });
+
+  it("a record of an earlier send this page cannot read: every send locked, said, and its own unlock removes that key only", async () => {
+    kept.set(`${SENDS_PREFIX}spoiled`, "{not json");
+    kept.set(`${SENDS_PREFIX}fine`, "x");
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    let html = page.html();
+    expect(html).toMatch(/a record of an earlier send this page cannot read/);
+    expect(offered(html, "Tip")).toBe(false);
+    expect(offered(html, ENTER)).toBe(false);
+    expect(offered(html, "Unlock: forget that record")).toBe(true);
+    const forget = () => (elements(page.tree()).find((e) => e.type === P.UnreadLine)!.props as { forget: () => void }).forget();
+    forget();
+    await elapse();
+    html = page.html();
+    expect(kept.has(`${SENDS_PREFIX}fine`)).toBe(true);
+    expect(html).toMatch(/a record of an earlier send this page cannot read/);
+    forget();
+    await elapse();
+    html = page.html();
+    expect(kept.has(`${SENDS_PREFIX}spoiled`)).toBe(false);
+    expect(kept.has(`${SENDS_PREFIX}fine`)).toBe(false);
+    expect(html).not.toMatch(/cannot read/);
+    expect(offered(html, "Tip")).toBe(true);
   });
 
   it("a wallet switch during the watch: when it ends the page reads again for the wallet it has now, never the first wallet's figures", async () => {
@@ -555,7 +750,7 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
   const verifyOn = (html: string) => offered(html, "Verify with World ID");
   const NO_REQUEST = "Unlock: my wallet shows no request";
   const LOST =
-    "Before this page was reloaded your wallet was asked to confirm a claim. This page cannot follow that request any more: reject it in your wallet. If you already confirmed it, wait until your wallet shows it done.";
+    "This page can no longer follow a request your wallet was asked for. Reject it in your wallet; if you already confirmed it, wait until your wallet shows it done.";
   beforeEach(() => {
     c.humans.clear();
     w.onSend = async () => CLAIM_HASH;
@@ -672,7 +867,7 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
     void p.act().claim();
     await elapse(1000);
     p.m.unmount();
-    P = await load();
+    P = await reload();
     const back = await panelFor(P, A);
     const html = back.m.html();
     // the old page's wallet request cannot be followed here: said so, never "confirm it"; the unlock at once, with its words beside it
@@ -693,7 +888,7 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
     void p.act().claim();
     await elapse(1000);
     p.m.unmount();
-    P = await load();
+    P = await reload();
     const back = await panelFor(P, A);
     expect(back.m.html()).toContain(LOST);
     // the person confirms the old request in the wallet now; the panel watches that voucher's own number, and the check
@@ -744,6 +939,8 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
     expect(html).not.toMatch(/Nothing was sent|declined/);
     expect(claimOn(html)).toBe(false);
     expect(kept1(A, CLAIM_HASH)).toBe(true);
+    // #1's refusal is a fact of #1 only: #2's own facts hold no refusal
+    expect(keptFor(A).find((e) => e.hash === CLAIM_HASH)?.refused).toBeUndefined();
     void p.act().claim();
     await elapse();
     expect(w.sends).toBe(2);
@@ -809,7 +1006,7 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
     p.m.unmount();
     const back = await panelFor(P, A);
     const html = back.m.html();
-    expect(html).not.toMatch(/still asking|asked to confirm|cannot follow that request/);
+    expect(html).not.toMatch(/still asking|asked to confirm|can no longer follow a request/);
     expect(html).not.toContain(NO_REQUEST);
     expect(claimOn(html)).toBe(false);
     // the claim is held from before those reads: the new panel shows it, never Verify, and Verify pressed anyway asks the site nothing
@@ -822,6 +1019,107 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
     // the unmounted panel's claim stops there: nothing is sent, and Claim comes back on the new panel
     expect(w.sends).toBe(0);
     expect(claimOn(back.m.html())).toBe(true);
+  });
+
+  // ---- the eighth review of G-D4 (2026-11-24): the claim across tabs ----
+
+  it("a claim open in the wallet from another tab: this panel says another tab is waiting, offers no unlock, and asks nothing; when that tab goes away it says the request cannot be followed and offers the unlock", async () => {
+    w.onSend = () => new Promise(() => {});
+    const T1 = await load();
+    const p1 = await panelFor(T1, A);
+    await p1.act().begin();
+    await elapse();
+    void p1.act().claim();
+    await elapse(1000);
+    expect(w.sends).toBe(1);
+    const T2 = await load({ alive: true });
+    const p2 = await panelFor(T2, A);
+    await elapse(30_000);
+    let html = p2.m.html();
+    expect(html).toContain("Another tab of this page is waiting for your wallet to confirm this. Finish it there.");
+    expect(html).not.toContain(NO_REQUEST);
+    expect(html).not.toMatch(/can no longer follow|reloaded/);
+    expect(claimOn(html)).toBe(false);
+    expect(verifyOn(html)).toBe(false);
+    await p2.act().begin();
+    await p2.act().claim();
+    await elapse();
+    expect(w.sends).toBe(1);
+    expect(site).toHaveLength(1);
+    // the asking tab still says its own wait, and was never unlocked from the other tab
+    expect(p1.m.html()).toMatch(/Your wallet was asked to confirm this wallet&#x27;s claim/);
+    expect(p1.m.html()).not.toMatch(/Unlocked on your word/);
+    T1.SENDS.leave();
+    await elapse();
+    html = p2.m.html();
+    expect(html).toContain(LOST);
+    expect(offered(html, NO_REQUEST)).toBe(true);
+  });
+
+  it("two tabs press Claim while the first tab's voucher is still read: the second sees that claim at once and asks nothing", async () => {
+    let free: () => void = () => {};
+    const T1 = await load();
+    const p1 = await panelFor(T1, A);
+    await p1.act().begin();
+    await elapse();
+    const T2 = await load({ alive: true });
+    const p2 = await panelFor(T2, A);
+    await p2.act().begin();
+    await elapse();
+    expect(claimOn(p1.m.html())).toBe(true);
+    expect(claimOn(p2.m.html())).toBe(true);
+    c.onBlock = () =>
+      new Promise<void>((r) => {
+        c.onBlock = undefined;
+        free = r;
+      });
+    void p1.act().claim();
+    // no wait: tab 2's 'storage' event has not run yet
+    await p2.act().claim();
+    await elapse();
+    expect(p2.m.html()).toMatch(/being read on the chain before your wallet is asked/);
+    free();
+    await elapse(2000);
+    expect(w.sends).toBe(1);
+  });
+
+  it("a claim whose voucher read no page holds any more (its tab went away before the wallet was asked): it holds nothing, and Claim comes back", async () => {
+    const T1 = await load();
+    const p1 = await panelFor(T1, A);
+    await p1.act().begin();
+    await elapse();
+    c.onBlock = () =>
+      new Promise<void>(() => {
+        c.onBlock = undefined;
+      });
+    void p1.act().claim();
+    await elapse();
+    T1.SENDS.leave();
+    const T2 = await load({ alive: true });
+    const p2 = await panelFor(T2, A);
+    await p2.act().begin();
+    await elapse();
+    const html = p2.m.html();
+    expect(html).not.toMatch(/being read on the chain|can no longer follow|Another tab/);
+    expect(claimOn(html)).toBe(true);
+  });
+
+  it("a record of an earlier send this page cannot read: the panel says so, asks nothing, and its own unlock removes that key only", async () => {
+    kept.set(`${SENDS_PREFIX}spoiled`, "{not json");
+    const P = await load();
+    const p = await panelFor(P, A);
+    let html = p.m.html();
+    expect(html).toMatch(/a record of an earlier send this page cannot read/);
+    expect(verifyOn(html)).toBe(false);
+    await p.act().begin();
+    await elapse();
+    expect(site).toHaveLength(0);
+    p.act().forgetUnread();
+    await elapse();
+    html = p.m.html();
+    expect(kept.has(`${SENDS_PREFIX}spoiled`)).toBe(false);
+    expect(html).not.toMatch(/cannot read/);
+    expect(verifyOn(html)).toBe(true);
   });
 
   it("the unmounted panel's last receipt read sees the claim refused: the panel mounted again shows the refusal, not 'not seen yet'", async () => {

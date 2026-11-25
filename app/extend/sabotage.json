@@ -2195,12 +2195,12 @@
   {
     "id": "S109",
     "file": "extend/screens/draw.tsx",
-    "from": "      setSent(end, who);\n      if (!alive.current) return;",
-    "to": "      if (!alive.current) return;",
+    "from": "        setSent(end, who);\n        if (!alive.current) return;",
+    "to": "        if (!alive.current) return;",
     "tests": [
       "extend/tests/draw.test.ts"
     ],
-    "note": "fourth review of G-D4, 2026-11-24: the page keeps the first Sent, not the watch's end (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends)"
+    "note": "fourth review of G-D4, 2026-11-24: the page keeps the first Sent, not the watch's end (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends) (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "WV35",
@@ -2345,12 +2345,12 @@
   {
     "id": "S115",
     "file": "extend/screens/draw.tsx",
-    "from": "          <p className=\"hint\">{UNLOCK_WORDS}</p>\n",
-    "to": "",
+    "from": "            Unlock: I checked my wallet\n          </button>\n          <p className=\"hint\">{UNLOCK_WORDS}</p>",
+    "to": "            Unlock: I checked my wallet\n          </button>",
     "tests": [
       "extend/tests/draw.test.ts"
     ],
-    "note": "fifth review of G-D4, 2026-11-24: the unlock with no words beside it about a sped-up or cancelled send"
+    "note": "fifth review of G-D4, 2026-11-24: the unlock with no words beside it about a sped-up or cancelled send (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "S116",
@@ -2467,34 +2467,36 @@
   {
     "id": "WV59",
     "file": "extend/components/world-verify.tsx",
-    "from": "{!counted && !s.voucher && !watching && s.step !== \"sending\" && (",
-    "to": "{!counted && !s.voucher && (",
+    "from": "{!unread && !counted && !s.voucher && !watching && s.step !== \"sending\" && (",
+    "to": "{!unread && !counted && !s.voucher && (",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "fifth review of G-D4, 2026-11-24: Verify shown beside a claim that is not seen or still in the wallet"
+    "note": "fifth review of G-D4, 2026-11-24: Verify shown beside a claim that is not seen or still in the wallet (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "WV60",
     "file": "extend/sends.ts",
-    "from": "    try {\n      const kept: Record<string, string> = Object.fromEntries(junk);\n      for (const [id, e] of mem) if (e.askedAt !== null) kept[id] = out(e);\n      box()?.setItem(SENDS_KEY, JSON.stringify(kept));\n    } catch {\n      // a convenience only\n    }",
-    "to": "    const kept: Record<string, string> = Object.fromEntries(junk);\n    for (const [id, e] of mem) if (e.askedAt !== null) kept[id] = out(e);\n    box()?.setItem(SENDS_KEY, JSON.stringify(kept));",
+    "from": "    try {\n      s.setItem(keyOf(f.id), textOf(f));\n    } catch {",
+    "to": "    {\n      s.setItem(keyOf(f.id), textOf(f));\n    } if (false) {",
     "tests": [
       "extend/tests/sends.test.ts",
-      "extend/tests/remount.test.ts"
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "fifth review of G-D4, 2026-11-24: a storage that throws breaks the claim store (sessionStorage is a convenience only) (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends)"
+    "note": "fifth review of G-D4, 2026-11-24: a storage that throws breaks the claim store (sessionStorage is a convenience only) (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends) (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "WV61",
     "file": "extend/sends.ts",
-    "from": "e.chainId === chainId && e.account === who && (!kind",
-    "to": "e.account === who && (!kind",
+    "from": "f.chainId === chainId && f.account === who && (!kind",
+    "to": "f.account === who && (!kind",
     "tests": [
       "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "fifth review of G-D4, 2026-11-24: held claims keyed by account only: one network's claim blocks or shows on another (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends)"
+    "note": "fifth review of G-D4, 2026-11-24: held claims keyed by account only: one network's claim blocks or shows on another (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends) (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "S118",
@@ -2529,24 +2531,26 @@
   {
     "id": "S121",
     "file": "extend/sends.ts",
-    "from": "e.chainId === chainId && e.account === who && (!kind",
-    "to": "e.chainId === chainId && (!kind",
+    "from": "f.chainId === chainId && f.account === who && (!kind",
+    "to": "f.chainId === chainId && (!kind",
     "tests": [
       "extend/tests/sends.test.ts",
-      "extend/tests/remount.test.ts"
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "sixth review of G-D4, 2026-11-24: one wallet's kept send locks another wallet (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends)"
+    "note": "sixth review of G-D4, 2026-11-24: one wallet's kept send locks another wallet (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends) (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "S122",
     "file": "extend/sends.ts",
-    "from": "    try {\n      raw = box()?.getItem(SENDS_KEY);\n    } catch {\n      return;\n    }",
-    "to": "    raw = box()?.getItem(SENDS_KEY);",
+    "from": "      try {\n        raw = s.getItem(key);\n      } catch {\n        seen.add(key);\n        continue;\n      }",
+    "to": "      raw = s.getItem(key);",
     "tests": [
       "extend/tests/sends.test.ts",
-      "extend/tests/remount.test.ts"
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "sixth review of G-D4, 2026-11-24: a sessionStorage that throws breaks the send's lock (storage is a convenience only) (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends)"
+    "note": "sixth review of G-D4, 2026-11-24: a sessionStorage that throws breaks the send's lock (storage is a convenience only) (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends) (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "S123",
@@ -2571,12 +2575,12 @@
   {
     "id": "S125",
     "file": "extend/screens/draw.tsx",
-    "from": "      if (!live(who)) await readLive();\n      else if",
-    "to": "      if (false) await readLive();\n      else if",
+    "from": "        if (!live(who)) await readLive();\n        else if",
+    "to": "        if (false) await readLive();\n        else if",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "sixth review of G-D4, 2026-11-24: a wallet switch during the watch leaves the first wallet's figures on the page"
+    "note": "sixth review of G-D4, 2026-11-24: a wallet switch during the watch leaves the first wallet's figures on the page (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "S126",
@@ -2601,23 +2605,24 @@
   {
     "id": "WV63",
     "file": "extend/sends.ts",
-    "from": "for (const [id, e] of mem) if (e.askedAt !== null) kept[id] = out(e);",
-    "to": "for (const [id, e] of mem) if (e.askedAt !== null && e.hash !== null) kept[id] = out(e);",
+    "from": "    const s = box();\n    if (s) put(s, next);",
+    "to": "    const s = box();\n    void s;",
     "tests": [
+      "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
-      "extend/tests/sends.test.ts"
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "sixth review of G-D4, 2026-11-24: a claim the wallet was asked for is lost on a reload (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends)"
+    "note": "sixth review of G-D4, 2026-11-24: a claim the wallet was asked for is lost on a reload (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends) (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "WV64",
     "file": "extend/components/world-verify.tsx",
-    "from": "if (e.askedAt === null) return set({ ...base, tx: null, step: \"sending\", msg: null, wait: \"reading\", noRequest: false });",
-    "to": "if (e.askedAt === null) return set({ ...base, tx: null, step: \"sending\", msg: null, wait: \"wallet\", noRequest: false });",
+    "from": "(e.askedAt === null ? \"reading\" :",
+    "to": "(e.askedAt === null ? \"wallet\" :",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "sixth review of G-D4, 2026-11-24: a remounted panel says the wallet is asking while the voucher is still being read (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends)"
+    "note": "sixth review of G-D4, 2026-11-24: a remounted panel says the wallet is asking while the voucher is still being read (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends) (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "WV65",
@@ -2682,44 +2687,50 @@
   {
     "id": "SL1",
     "file": "extend/sends.ts",
-    "from": "    resolve(id, status, end) {\n      const e = ledger.get(id);",
-    "to": "    resolve(id, status, end) {\n      const e = ledger.get(id) && list(ledger.get(id)!.chainId, ledger.get(id)!.account).at(-1);",
+    "from": "    resolve(id, status, end) {\n      if (!id) return;",
+    "to": "    resolve(id, status, end) {\n      if (!id) return;\n      id = ledger.pending(ledger.get(id)?.chainId ?? 0, ledger.get(id)?.account ?? \"\").at(-1)?.id ?? id;",
     "tests": [
+      "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
-      "extend/tests/sends.test.ts"
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: a send is resolved by WALLET, not by its own id: a left page's watch of H1 ends H2's lock"
+    "note": "seventh review of G-D4, 2026-11-24: a send is resolved by WALLET, not by its own id: a left page's watch of H1 ends H2's lock (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "SL2",
     "file": "extend/sends.ts",
-    "from": "      write({ ...open, hash, status: \"pending\",",
-    "to": "      write({ ...open, hash, status: cur.status,",
+    "from": "  if (f.unlock && f.unlock.sawHash === f.hash) return \"unlocked\";",
+    "to": "  if (f.unlock) return \"unlocked\";",
     "tests": [
+      "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
-      "extend/tests/sends.test.ts"
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: a hash that arrives after the person's unlock is forgotten: the real send is never held again"
+    "note": "seventh review of G-D4, 2026-11-24: a hash that arrives after the person's unlock is forgotten: the real send is never held again (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "SL3",
     "file": "extend/sends.ts",
-    "from": "      if (!e || e.id !== id) {\n        junk.set(id, text);",
-    "to": "      if (!e || e.id !== id) {\n        void text;",
+    "from": "        junk.set(key, raw);\n        continue;",
+    "to": "        remove(s, key);\n        continue;",
     "tests": [
-      "extend/tests/sends.test.ts"
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: an entry that cannot be read is erased by the next save, its raw text lost"
+    "note": "seventh review of G-D4, 2026-11-24: an entry that cannot be read is erased by the next save, its raw text lost (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "SL4",
     "file": "extend/sends.ts",
-    "from": "        junk.set(id, text);\n        continue;",
-    "to": "        junk.set(id, text);\n        break;",
+    "from": "        junk.set(key, raw);\n        continue;",
+    "to": "        junk.set(key, raw);\n        break;",
     "tests": [
-      "extend/tests/sends.test.ts"
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: one bad entry in storage drops every entry after it"
+    "note": "seventh review of G-D4, 2026-11-24: one bad entry in storage drops every entry after it (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "SL5",
@@ -2735,54 +2746,62 @@
   {
     "id": "SL6",
     "file": "extend/sends.ts",
-    "from": "      if (!e || e.key === null || e.key === undefined || e.key === SENDS_KEY) changed();",
-    "to": "      void changed;",
+    "from": "    on.call(globalThis, \"storage\", (e) => changed(e?.key ?? null));",
+    "to": "    void changed;",
     "tests": [
-      "extend/tests/remount.test.ts"
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: another tab's send never reaches this tab live (no 'storage' listener)"
+    "note": "seventh review of G-D4, 2026-11-24: another tab's send never reaches this tab live (no 'storage' listener) (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "SL7",
     "file": "extend/sends.ts",
-    "from": "  const save = () => {\n    pull();",
-    "to": "  const save = () => {",
+    "from": "    load();\n    pull(keyOf(id));\n    const cur = mem.get(id) ?? o2.base ?? held.get(id);",
+    "to": "    load();\n    const cur = mem.get(id) ?? o2.base ?? held.get(id);",
     "tests": [
-      "extend/tests/sends.test.ts"
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: a save writes only this tab's memory over the mirror: another tab's newer send is erased"
+    "note": "seventh review of G-D4, 2026-11-24: a save writes only this tab's memory over the mirror: another tab's newer send is erased (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "SL8",
     "file": "extend/sends.ts",
-    "from": "const stale = (e: SendEntry) => e.status !== \"pending\" && e.at < now() - DAY_MS;",
-    "to": "const stale = (e: SendEntry) => e.at < now() - DAY_MS;",
+    "from": "const stale = (f: SendFacts) => statusOf(f) !== \"pending\" && f.at < now() - DAY_MS;",
+    "to": "const stale = (f: SendFacts) => f.at < now() - DAY_MS;",
     "tests": [
-      "extend/tests/sends.test.ts"
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: a pending send older than a day is pruned: a real send forgotten"
+    "note": "seventh review of G-D4, 2026-11-24: a pending send older than a day is pruned: a real send forgotten (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "SL9",
     "file": "extend/sends.ts",
-    "from": "&& !e.shown && !stale(e)",
-    "to": "&& !stale(e)",
+    "from": "      .filter((e) => !(shownHere.has(e.id) && e.status !== \"pending\"))\n",
+    "to": "",
     "tests": [
       "extend/tests/sends.test.ts",
-      "extend/tests/remount.test.ts"
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: a resolved send a page showed stays in the lists"
+    "note": "seventh review of G-D4, 2026-11-24: a resolved send a page showed stays in the lists (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "SL10",
     "file": "extend/sends.ts",
-    "from": "isLive: (id) => !!id && live.has(id),",
-    "to": "isLive: (id) => !!id,",
+    "from": "    isLive: (id) => !!id && holding.has(id),",
+    "to": "    isLive: (id) => !!id,",
     "tests": [
       "extend/tests/sends.test.ts",
-      "extend/tests/remount.test.ts"
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: a new tab or a reload thinks it holds the wallet's request: it says 'confirm it there' and never watches"
+    "note": "seventh review of G-D4, 2026-11-24: a new tab or a reload thinks it holds the wallet's request: it says 'confirm it there' and never watches (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "WV71",
@@ -2801,19 +2820,20 @@
     "from": "      sends.resolve(id, \"refused\");\n      if (here) sends.shown(id);",
     "to": "      sends.resolve(pendingNow()?.id ?? id, \"refused\");\n      if (here) sends.shown(id);",
     "tests": [
-      "extend/tests/remount.test.ts"
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
     ],
     "note": "seventh review of G-D4, 2026-11-24: claim #1's late refusal ends claim #2's entry"
   },
   {
     "id": "WV73",
     "file": "extend/components/world-verify.tsx",
-    "from": "noRequest: !live || clock() - e.askedAt >= ASK_UNLOCK_MS",
-    "to": "noRequest: true",
+    "from": "noRequest: wait === \"lost\" || (wait === \"wallet\" && clock() - (e.askedAt ?? clock()) >= ASK_UNLOCK_MS) });",
+    "to": "noRequest: true });",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: the 'no request' unlock is offered the instant this page's wallet is asked"
+    "note": "seventh review of G-D4, 2026-11-24: the 'no request' unlock is offered the instant this page's wallet is asked (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "WV74",
@@ -2828,12 +2848,12 @@
   {
     "id": "WV75",
     "file": "extend/components/world-verify.tsx",
-    "from": "wait: live ? \"wallet\" : \"lost\"",
-    "to": "wait: \"wallet\"",
+    "from": "sends.isLive(e.id) ? \"wallet\" : sends.liveElsewhere(e.id) ? \"elsewhere\" : \"lost\");",
+    "to": "\"wallet\");",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: after a reload the panel says to confirm a request it can never follow"
+    "note": "seventh review of G-D4, 2026-11-24: after a reload the panel says to confirm a request it can never follow (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
   },
   {
     "id": "WV76",
@@ -2864,16 +2884,6 @@
       "extend/tests/world-verify.test.ts"
     ],
     "note": "seventh review of G-D4, 2026-11-24: the judges' path after a reload: a landed claim is shown as waiting on the wallet, not 'counts'"
-  },
-  {
-    "id": "WV79",
-    "file": "extend/components/world-verify.tsx",
-    "from": "    if (now && (now.hash || now.status !== \"pending\")) return showHeld(now);\n",
-    "to": "",
-    "tests": [
-      "extend/tests/world-verify.test.ts"
-    ],
-    "note": "seventh review of G-D4, 2026-11-24: 'Unlock: my wallet shows no request' unlocks a claim whose hash arrived during its reads"
   },
   {
     "id": "WV80",
@@ -2958,11 +2968,649 @@
   {
     "id": "S131",
     "file": "extend/screens/draw.tsx",
-    "from": "    SENDS.resolve(e.id, \"unlocked\");\n    SENDS.shown(e.id);\n    setLost(null);",
-    "to": "    setLost(null);",
+    "from": "    const after = SENDS.unlock(e.id, null);",
+    "to": "    const after = SENDS.get(e.id);",
     "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "seventh review of G-D4, 2026-11-24: 'Unlock: my wallet shows no request' on the draw page does not unlock that send (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
+  },
+  {
+    "id": "SL11",
+    "file": "extend/sends.ts",
+    "from": "    hash: base.hash ?? other.hash,",
+    "to": "    hash: base.hash,",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the merge keeps only the stored copy's hash: a hash this tab holds is lost by a stale stored copy"
+  },
+  {
+    "id": "SL12",
+    "file": "extend/sends.ts",
+    "from": "    hash: base.hash ?? other.hash,",
+    "to": "    hash: other.hash ?? base.hash,",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: two hashes for one entry: this tab's replaces the first one stored (the first is kept)"
+  },
+  {
+    "id": "SL13",
+    "file": "extend/sends.ts",
+    "from": "  const end = base.end ?? other.end;",
+    "to": "  const end = base.end;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a final receipt in this tab's copy is lost by a stored copy without it"
+  },
+  {
+    "id": "SL14",
+    "file": "extend/sends.ts",
+    "from": "  const refused = base.refused || other.refused;",
+    "to": "  const refused = base.refused;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the wallet's refusal in this tab's copy is lost by a stored copy without it"
+  },
+  {
+    "id": "SL15",
+    "file": "extend/sends.ts",
+    "from": "  if (a.at !== b.at) return b.at > a.at ? b : a;",
+    "to": "  if (a.at !== b.at) return a;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the unlock: the stored press wins over a later one, so the order of writes decides"
+  },
+  {
+    "id": "SL16",
+    "file": "extend/sends.ts",
+    "from": "  return (b.sawHash ?? \"\") < (a.sawHash ?? \"\") ? b : a;",
+    "to": "  return b;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: two presses in one millisecond: the order of the merge decides, so two tabs can disagree for good"
+  },
+  {
+    "id": "SL17",
+    "file": "extend/sends.ts",
+    "from": "  const askedAt = base.askedAt === null ? other.askedAt : other.askedAt === null ? base.askedAt : Math.min(base.askedAt, other.askedAt);",
+    "to": "  const askedAt = base.askedAt;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: askedAt from the stored copy only: a null there erases when the wallet was asked"
+  },
+  {
+    "id": "SL18",
+    "file": "extend/sends.ts",
+    "from": "  if (a.tab === b.tab && (a.until === 0 || b.until === 0)) return { tab: a.tab, until: 0 };\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a cleared heartbeat is not final: a stale copy's 'until' makes a settled request live again"
+  },
+  {
+    "id": "SL19",
+    "file": "extend/sends.ts",
+    "from": "  return b.until > a.until ? b : a;",
+    "to": "  return a;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the heartbeat: the stored one wins over a later beat, so a live request reads as gone"
+  },
+  {
+    "id": "SL20",
+    "file": "extend/sends.ts",
+    "from": "    at: Math.max(base.at, other.at),",
+    "to": "    at: base.at,",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the last change's time from the stored copy only: the 24-hour prune is decided by an old copy"
+  },
+  {
+    "id": "SL21",
+    "file": "extend/sends.ts",
+    "from": "  if (f.end) return f.end.status === \"success\" ? \"landed\" : \"refused\";",
+    "to": "  if (f.end) return \"landed\";",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a receipt that says the chain refused the send reads as landed"
+  },
+  {
+    "id": "SL22",
+    "file": "extend/sends.ts",
+    "from": "  if (f.refused && !f.hash) return \"refused\";",
+    "to": "  if (f.refused) return \"refused\";",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a refusal beside a hash ends the send: a real send forgotten"
+  },
+  {
+    "id": "SL23",
+    "file": "extend/sends.ts",
+    "from": "  if (f.end) return f.end.status",
+    "to": "  if (f.end && !f.unlock) return f.end.status",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: an unlock before the receipt hides the receipt: a send that landed reads as unlocked"
+  },
+  {
+    "id": "SL24",
+    "file": "extend/sends.ts",
+    "from": "      if (text !== textOf(e)) put(s, m);",
+    "to": "      if (false) put(s, m);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a tab that knows a fact the stored copy lacks never writes it back: the tabs never agree"
+  },
+  {
+    "id": "SL25",
+    "file": "extend/sends.ts",
+    "from": "      if (keep(f)) put(s, f);",
+    "to": "      if (false) put(s, f);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: an entry storage lacks is never written back: a pending send removed by a stale tab is gone"
+  },
+  {
+    "id": "SL26",
+    "file": "extend/sends.ts",
+    "from": "(f.hash !== null || f.at >= now() - DAY_MS)",
+    "to": "(f.at >= now() - DAY_MS)",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a hash older than a day that storage lacks is not brought back: a real send forgotten after a prune"
+  },
+  {
+    "id": "SL27",
+    "file": "extend/sends.ts",
+    "from": "|| junk.size > 0,",
+    "to": ",",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a record this page cannot read is no lock: a pending send whose text is spoiled unlocks the page"
+  },
+  {
+    "id": "SL28",
+    "file": "extend/sends.ts",
+    "from": "    if (s) put(s, next);",
+    "to": "    if (s) for (const x of mem.values()) put(s, x);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a save writes every entry of this tab's memory, not only the one that changed"
+  },
+  {
+    "id": "SL29",
+    "file": "extend/sends.ts",
+    "from": "      if (f.hash !== saw || statusOf(f) !== \"pending\") {",
+    "to": "      if (statusOf(f) !== \"pending\") {",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: an unlock pressed where no hash was shown is written though the entry has a hash by then"
+  },
+  {
+    "id": "SL30",
+    "file": "extend/sends.ts",
+    "from": "      load();\n      pull(keyOf(id));\n      const f = mem.get(id);",
+    "to": "      load();\n      const f = mem.get(id);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: an unlock is decided on this tab's memory, not on its key read again at the press"
+  },
+  {
+    "id": "SL31",
+    "file": "extend/sends.ts",
+    "from": "      if (pull()) tell();",
+    "to": "      void pull;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: fresh() reads nothing: another tab's send whose event has not run does not lock this one"
+  },
+  {
+    "id": "SL32",
+    "file": "extend/sends.ts",
+    "from": "      setLive(id, now() + LIVE_MS);",
+    "to": "      setLive(id, now());",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the heartbeat is already over when written: another tab never sees the request as live"
+  },
+  {
+    "id": "SL33",
+    "file": "extend/sends.ts",
+    "from": "        stop = timer(beat, BEAT_MS);",
+    "to": "        stop = () => {};",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the heartbeat is never written again: a request still open reads as gone after 15 s"
+  },
+  {
+    "id": "SL34",
+    "file": "extend/sends.ts",
+    "from": "    stop();\n    setLive(id, 0);\n    holding.delete(id);",
+    "to": "    stop();\n    holding.delete(id);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a settled request's heartbeat is not cleared: another tab says it is waiting for 15 s more"
+  },
+  {
+    "id": "SL35",
+    "file": "extend/sends.ts",
+    "from": "        holding.set(id, () => {});\n        setLive(id, 0);",
+    "to": "        holding.set(id, () => {});",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the page going away leaves its heartbeats on: another tab says it is waiting for a page that is gone"
+  },
+  {
+    "id": "SL36",
+    "file": "extend/sends.ts",
+    "from": "        expiry = null;\n        tell();",
+    "to": "        expiry = null;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: another tab's heartbeat runs out and nobody is told: the page goes on saying another tab is waiting"
+  },
+  {
+    "id": "SL37",
+    "file": "extend/sends.ts",
+    "from": "  if (typeof on === \"function\") on.call(globalThis, \"pagehide\", () => SENDS.leave());",
+    "to": "  void on;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the page's 'pagehide' is not heard: its heartbeats outlive it"
+  },
+  {
+    "id": "SL38",
+    "file": "extend/sends.ts",
+    "from": "      hold(f.id);\n      tell();",
+    "to": "      if (op.asked) hold(f.id);\n      tell();",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a claim's voucher read has no heartbeat: a second tab cannot tell it is live"
+  },
+  {
+    "id": "SL39",
+    "file": "extend/sends.ts",
+    "from": "const ours = (key: string) => key === LEGACY_KEY || key.startsWith(SENDS_PREFIX);",
+    "to": "const ours = (key: string) => key.startsWith(SENDS_PREFIX);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the seventh review's one blob is not read at all: a pending send in it no longer locks"
+  },
+  {
+    "id": "S132",
+    "file": "extend/screens/draw.tsx",
+    "from": "{held === \"elsewhere\" ? OTHER_TAB_WORDS :",
+    "to": "{held === \"elsewhere\" ? LOST_WORDS :",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: another tab still waiting is told as a request no page can follow (reject it in your wallet)"
+  },
+  {
+    "id": "S133",
+    "file": "extend/screens/draw.tsx",
+    "from": "  const offer = held === \"none\" || (held === \"here\" && waited);",
+    "to": "  const offer = true;",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the unlock is offered beside another tab's open request, and at once for the page's own"
+  },
+  {
+    "id": "S134",
+    "file": "extend/screens/draw.tsx",
+    "from": "    const t = setTimeout(() => setWaitedFor(id), left);",
+    "to": "    const t = setTimeout(() => undefined, left);",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the draw page's own hung wallet request never gets its 60 s unlock"
+  },
+  {
+    "id": "S135",
+    "file": "extend/screens/draw.tsx",
+    "from": "      if (hung.current?.id === e.id) hung.current.free();\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the unlock of the page's own hung request leaves the page waiting for the wallet: every button stays busy"
+  },
+  {
+    "id": "S136",
+    "file": "extend/screens/draw.tsx",
+    "from": "disabled={busy && held !== \"here\"}",
+    "to": "disabled={busy}",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the unlock of the page's own hung request is disabled by that very request"
+  },
+  {
+    "id": "S137",
+    "file": "extend/screens/draw.tsx",
+    "from": "    setLost(pending.find((e) => !e.hash) ?? null);",
+    "to": "    setLost(pending.find((e) => !e.hash && !SENDS.isLive(e.id)) ?? null);",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: back on the page while its wallet request is open: no line and no unlock, every button locked"
+  },
+  {
+    "id": "S138",
+    "file": "extend/screens/draw.tsx",
+    "from": "          {unread && <UnreadLine forget={forgetUnread} busy={busy} />}\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a record this page cannot read locks the page with no words and no unlock"
+  },
+  {
+    "id": "S139",
+    "file": "extend/screens/draw.tsx",
+    "from": "    if (unread) SENDS.forget(unread);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the unlock of a record this page cannot read removes nothing"
+  },
+  {
+    "id": "S140",
+    "file": "extend/screens/draw.tsx",
+    "from": "    SENDS.fresh();\n    if (SENDS.locked(rec.chainId, who, \"jar\")) throw",
+    "to": "    if (SENDS.locked(rec.chainId, who, \"jar\")) throw",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a send is asked without storage read again: another tab's send whose event has not run does not refuse it"
+  },
+  {
+    "id": "S141",
+    "file": "extend/screens/draw.tsx",
+    "from": "      if ((await Promise.race([flow, freed])) === \"freed\") {",
+    "to": "      if ((await flow) === \"freed\") {",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the page waits on a wallet request the person unlocked: every button stays busy"
+  },
+  {
+    "id": "S143",
+    "file": "extend/screens/draw.tsx",
+    "from": "held={lostHere ? \"here\" : SENDS.liveElsewhere(lost.id) ? \"elsewhere\" : \"none\"}",
+    "to": "held={lostHere ? \"here\" : \"none\"}",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: another tab's open request (its heartbeat current) is said as one no page holds, with the unlock"
+  },
+  {
+    "id": "WV84",
+    "file": "extend/components/world-verify.tsx",
+    "from": "s.wait === \"elsewhere\" ? OTHER_TAB_WORDS : LOST_WORDS}",
+    "to": "s.wait === \"elsewhere\" ? LOST_WORDS : LOST_WORDS}",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: 'Unlock: my wallet shows no request' on the draw page does not unlock that send"
+    "note": "eighth review of G-D4, 2026-11-24: another tab's open claim is told as a request no page can follow (reject it in your wallet)"
+  },
+  {
+    "id": "WV85",
+    "file": "extend/components/world-verify.tsx",
+    "from": "sends.liveElsewhere(e.id) ? \"elsewhere\" : \"lost\");",
+    "to": "\"lost\");",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: another tab's open claim gets the 'no request' unlock at once, and its unlock flips that tab"
+  },
+  {
+    "id": "WV86",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      if (!e.hash && s.tx === null && s.wait !== waitOf(e)) return showHeld(e);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: what a claim waits on changes (another tab's heartbeat ends) and the panel never says so"
+  },
+  {
+    "id": "WV87",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    sends.fresh();\n    if (sends.unreadable().length) return set({ unread: sends.unreadable()[0]! });\n    // a claim of this wallet is held",
+    "to": "    if (sends.unreadable().length) return set({ unread: sends.unreadable()[0]! });\n    // a claim of this wallet is held",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: Claim asked without storage read again: two tabs pressing at once both send a claim"
+  },
+  {
+    "id": "WV88",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    if (sends.unreadable().length) return set({ unread: sends.unreadable()[0]! });\n    const held = pendingNow();",
+    "to": "    const held = pendingNow();",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: Verify asks the site while a record this page cannot read is held"
+  },
+  {
+    "id": "WV89",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      {unread && (",
+    "to": "      {false && (",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a record this page cannot read: the panel says nothing and offers no unlock"
+  },
+  {
+    "id": "WV90",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    if (unread) sends.forget(unread);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the panel's unlock of a record it cannot read removes nothing"
+  },
+  {
+    "id": "WV91",
+    "file": "extend/components/world-verify.tsx",
+    "from": "(isGood(s.msg) ? (",
+    "to": "(false ? (",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: good outcomes (the badge in, the claim landed, back, unlocked) are drawn as error alerts"
+  },
+  {
+    "id": "WV92",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    if (after && after.kind === \"claim\" && after.status !== \"unlocked\") return after.end ? ended(id, after.end) : showHeld(after);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: 'no request' pressed while a hash or an end is on its way: the panel says unlocked and offers Claim beside a hashed or landed claim"
+  },
+  {
+    "id": "WV93",
+    "file": "extend/components/world-verify.tsx",
+    "from": ".filter((e) => e.askedAt !== null || sends.isLive(e.id) || sends.liveElsewhere(e.id));",
+    "to": ";",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a claim whose voucher read died with its page holds the wallet for good: Claim never comes back"
+  },
+  {
+    "id": "WV94",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      set({ ...PANEL_START, unread });\n      try {\n        await readCheck();",
+    "to": "      set({ ...PANEL_START });\n      try {\n        await readCheck();",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a panel that mounts over a record it cannot read does not say so"
+  },
+  {
+    "id": "SL40",
+    "file": "extend/sends.ts",
+    "from": "    const cur = mem.get(id) ?? o2.base ?? held.get(id);",
+    "to": "    const cur = mem.get(id) ?? o2.base;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a hash for a send this tab holds, pruned meanwhile by another tab, finds nothing to write onto: the real send is forgotten"
+  },
+  {
+    "id": "SL41",
+    "file": "extend/sends.ts",
+    "from": "      if (holding.has(e.id)) held.set(e.id, m);\n      if (stale(m)) {",
+    "to": "      if (stale(m)) {",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: the facts this tab keeps aside for a send it holds miss another tab's unlock: a hash after it is not said as reopened"
+  },
+  {
+    "id": "SL42",
+    "file": "extend/sends.ts",
+    "from": "  const keep = (f: SendFacts) => statusOf(f) === \"pending\"",
+    "to": "  const keep = (f: SendFacts) => holding.has(f.id) || statusOf(f) === \"pending\"",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a holder writes back what another tab pruned, and is answered by another removal, for good"
+  },
+  {
+    "id": "S144",
+    "file": "extend/screens/draw.tsx",
+    "from": "        if (gone && alive.current) setPhase(null);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "eighth review of G-D4, 2026-11-24: a late hash after the person's unlock of the page's own request leaves the page saying it waits for the network"
   }
 ]

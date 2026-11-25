@@ -259,19 +259,27 @@ const UNSEEN_WORDS =
   "Your claim is not seen yet after two minutes. It may still land: press Check again, which reads the check and the claim, or Unlock: I checked my wallet, which reads them first too.";
 /** A claim this wallet sent before the panel last showed it, shown again (read first) when it comes back: never a second claim while it may
  *  land. Said only beside the Check again button. */
-const BACK_WORDS = "This wallet's claim was sent before and is not seen yet: press Check again. No second claim is sent while it may still land.";
+export const BACK_WORDS = "This wallet's claim was sent before and is not seen yet: press Check again. No second claim is sent while it may still land.";
 /** A claim the person unlocked whose hash the wallet gave after all (seventh review of G-D4, 2026-11-24): held again, said plainly. */
 export const REOPENED_WORDS =
   "Your wallet sent it after all: this claim was unlocked on your word, and then your wallet gave its hash. It is held again until it is seen: press Check again. No second claim is sent while it may still land.";
 /** The normal wait while this page's own wallet request is open: a status, never an error. */
 export const IN_WALLET_WORDS = "Your wallet was asked to confirm this wallet's claim: confirm or reject it there. No second claim is sent meanwhile.";
-/** A claim the wallet was asked for before a reload, or from another tab: this page holds no promise of the wallet's answer any more. */
+/** A send the wallet was asked for that no page holds the wallet's promise for any more (no heartbeat anywhere): the panel's and the draw
+ *  page's words. It names no cause (a reload, a closed tab) it cannot know (eighth review of G-D4, 2026-11-24). */
 export const LOST_WORDS =
-  "Before this page was reloaded your wallet was asked to confirm a claim. This page cannot follow that request any more: reject it in your wallet. If you already confirmed it, wait until your wallet shows it done.";
+  "This page can no longer follow a request your wallet was asked for. Reject it in your wallet; if you already confirmed it, wait until your wallet shows it done.";
+/** A send whose wallet promise another tab of this page still holds (its heartbeat is current): no unlock here. */
+export const OTHER_TAB_WORDS = "Another tab of this page is waiting for your wallet to confirm this. Finish it there.";
+/** A key of the ledger this page cannot read (a spoiled text, or an older page's one blob): it counts as a lock until its own unlock. */
+export const UNREAD_WORDS =
+  "This browser holds a record of an earlier send this page cannot read, so nothing is sent from this page until you unlock it: check your wallet's activity first.";
+/** The unlock of that record: it removes that record only. */
+export const FORGET_UNLOCK = "Unlock: forget that record";
 /** A claim whose voucher is being read on the chain, before the wallet is asked, seen by a panel that mounted again meanwhile. */
 const READING_WORDS = "This wallet's claim is being read on the chain before your wallet is asked: no second claim is sent meanwhile.";
 /** A claim with no hash here, found landed by the voucher's own number on the chain (the check read with it is shown as it is). */
-const NUMBER_USED_WORDS = "Your claim landed: this voucher's number is used on the chain. Nothing more to send.";
+export const NUMBER_USED_WORDS = "Your claim landed: this voucher's number is used on the chain. Nothing more to send.";
 /** The unlock of a claim the wallet was asked for and gave no hash for. */
 export const NO_REQUEST_UNLOCK = "Unlock: my wallet shows no request";
 /** In the page life that asked the wallet, its "no request" unlock waits this long after the ask: the wallet's own window may still come. */
@@ -285,16 +293,18 @@ export const NO_ANSWER_WORDS =
   "The site did not answer within 30 seconds. Press Verify with World ID to try again: the site is asked first whether it already counts this wallet.";
 /** World's window closed after the site got the proof (handleVerify began): no more than the time limit is promised. */
 export const CHECKING_WORDS = "World's window is closed and the site is checking your proof. If it has not answered within 30 seconds, this panel says so and you can try again.";
-const UNLOCKED_WORDS = "Unlocked on your word that you checked your wallet. Claim reads the voucher on the chain again before anything is sent.";
+export const UNLOCKED_WORDS = "Unlocked on your word that you checked your wallet. Claim reads the voucher on the chain again before anything is sent.";
+/** Words that tell a good outcome or a plain state, drawn as a status, never as an error alert. */
+const isGood = (msg: string): boolean => msg.startsWith("Your badge is in") || [NUMBER_USED_WORDS, REOPENED_WORDS, BACK_WORDS, UNLOCKED_WORDS].includes(msg);
 /** Said beside every "Unlock: I checked my wallet", the badge panel's and the draw page's. */
 export const UNLOCK_WORDS = "If your wallet sped up or cancelled this send, check its activity first: unlocking lets you send again.";
 /** How long Check again waits between its two receipt reads (a load-balanced node can answer from a backend a block behind). */
 export const RECEIPT_AGAIN_MS = 3000;
 
 type Step = "idle" | "asking" | "world" | "verifying" | "claim" | "sending" | "unseen" | "checking" | "done";
-/** What a claim with no hash waits on: its voucher read before the wallet is asked; this page's own wallet request; or a request this page
- *  cannot follow (made before a reload, or in another tab). */
-export type Waiting = "reading" | "wallet" | "lost";
+/** What a claim with no hash waits on: its voucher read before the wallet is asked; this page's own wallet request; another tab's request
+ *  (its heartbeat current); or a request no page holds any more. */
+export type Waiting = "reading" | "wallet" | "elsewhere" | "lost";
 
 export type PanelState = {
   human: Reading<boolean> | null;
@@ -312,8 +322,10 @@ export type PanelState = {
   wait: Waiting | null;
   /** "Unlock: my wallet shows no request" is offered */
   noRequest: boolean;
+  /** a record of an earlier send this page cannot read (its key): nothing is asked until its own unlock */
+  unread: string | null;
 };
-export const PANEL_START: PanelState = { human: null, req: null, open: false, voucher: null, step: "idle", msg: null, tx: null, held: null, id: null, wait: null, noRequest: false };
+export const PANEL_START: PanelState = { human: null, req: null, open: false, voucher: null, step: "idle", msg: null, tx: null, held: null, id: null, wait: null, noRequest: false, unread: null };
 export type PanelStore = { get(): PanelState; set(patch: Partial<PanelState>): void };
 export type PanelDeps = {
   rec: MandateRecord | DrawRecord;
@@ -359,10 +371,13 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     const e = sends.get(id);
     return e?.kind === "claim" && account && e.chainId === rec.chainId && e.account === account.toLowerCase() ? e : undefined;
   };
-  /** this account's pending claims, the one to show first: one whose hash came after its unlock, then one with a hash, then the latest */
+  /** what a claim with no hash waits on: its voucher read, this tab's wallet request, another tab's, or none any more */
+  const waitOf = (e: ClaimEntry): Waiting => (e.askedAt === null ? "reading" : sends.isLive(e.id) ? "wallet" : sends.liveElsewhere(e.id) ? "elsewhere" : "lost");
+  /** this account's pending claims, the one to show first: one whose hash came after its unlock, then one with a hash, then the latest. A
+   *  claim whose voucher read no page holds any more never asked the wallet (askedAt is written before it is asked): it holds nothing. */
   const pendingNow = (): ClaimEntry | undefined => {
     if (!account) return undefined;
-    const all = sends.pending(rec.chainId, account, "claim") as ClaimEntry[];
+    const all = (sends.pending(rec.chainId, account, "claim") as ClaimEntry[]).filter((e) => e.askedAt !== null || sends.isLive(e.id) || sends.liveElsewhere(e.id));
     return all.find((e) => e.reopened) ?? [...all].reverse().find((e) => e.hash) ?? all.at(-1);
   };
   // a flow writes the panel only while the panel shows ITS claim (or, for its hash and watch, shows no claim at all and is not done)
@@ -397,11 +412,13 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       if (s.id === e.id && s.tx === e.hash && (!e.reopened || s.msg === REOPENED_WORDS)) return;
       return set({ ...base, tx: e.hash, step: "unseen", msg: e.reopened ? REOPENED_WORDS : BACK_WORDS, wait: null, noRequest: false });
     }
-    if (e.askedAt === null) return set({ ...base, tx: null, step: "sending", msg: null, wait: "reading", noRequest: false });
-    const live = sends.isLive(e.id);
-    set({ ...base, tx: null, step: "sending", msg: null, wait: live ? "wallet" : "lost", noRequest: !live || clock() - e.askedAt >= ASK_UNLOCK_MS });
-    if (live) armUnlock(e);
-    else void watchLost(e.id);
+    const wait = waitOf(e);
+    if (wait === "reading") return set({ ...base, tx: null, step: "sending", msg: null, wait, noRequest: false });
+    // this tab's request: the unlock ASK_UNLOCK_MS after the ask; another tab's: none here (the ledger tells when its heartbeat ends); no
+    // page's: at once, and the chain is watched for it
+    set({ ...base, tx: null, step: "sending", msg: null, wait, noRequest: wait === "lost" || (wait === "wallet" && clock() - (e.askedAt ?? clock()) >= ASK_UNLOCK_MS) });
+    if (wait === "wallet") armUnlock(e);
+    else if (wait === "lost") void watchLost(e.id);
   };
 
   // a claim that ended elsewhere (another panel's flow, another tab): its final receipt, or the refusal or unlock, shown here
@@ -505,6 +522,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   // hash with Check again; still with no hash, what it waits on. Never Verify or a second claim beside it. With none, a claim that ended
   // while no panel showed it is shown; else the check is read; a failed read is said only for this account.
   async function start() {
+    sends.fresh();
+    const unread = sends.unreadable()[0] ?? null;
     const p = pendingNow();
     if (!p) {
       const ends = account ? (sends.list(rec.chainId, account, "claim") as ClaimEntry[]).filter((e) => e.end) : [];
@@ -513,7 +532,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
         set({ ...PANEL_START, id: last.id, tx: last.hash, voucher: last.voucher, step: "checking" });
         return ended(last.id, last.end);
       }
-      set({ ...PANEL_START });
+      set({ ...PANEL_START, unread });
       try {
         await readCheck();
       } catch {
@@ -522,7 +541,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       return;
     }
     if (!p.hash) {
-      set({ ...PANEL_START });
+      set({ ...PANEL_START, unread });
       showHeld(p);
       try {
         const f = await factsOf(p);
@@ -535,7 +554,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       }
       return;
     }
-    set({ ...PANEL_START, id: p.id, tx: p.hash, voucher: p.voucher, step: "checking" });
+    set({ ...PANEL_START, unread, id: p.id, tx: p.hash, voucher: p.voucher, step: "checking" });
     try {
       const open = await resolve(p.id, p.hash);
       if (open && shows(p.id)) set({ human: open.human, step: "unseen", msg: p.reopened ? REOPENED_WORDS : BACK_WORDS });
@@ -548,6 +567,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   // own entry; with none shown, a pending claim of this account comes in
   function heldChanged() {
     if (!account || !mine()) return;
+    const unread = sends.unreadable()[0] ?? null;
+    if (store.get().unread !== unread) set({ unread });
     const s = store.get();
     if (s.id) {
       const e = entry(s.id);
@@ -562,7 +583,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       const other = pendingNow();
       if (other && other.id !== e.id && other.reopened) return showHeld(other);
       if (e.hash && (s.tx !== e.hash || (e.reopened && s.msg !== REOPENED_WORDS))) return showHeld(e);
-      if (!e.hash && e.askedAt !== null && s.wait === "reading") return showHeld(e);
+      // what it waits on changed (the wallet asked; another tab's heartbeat ended)
+      if (!e.hash && s.tx === null && s.wait !== waitOf(e)) return showHeld(e);
       return;
     }
     const p = pendingNow();
@@ -571,6 +593,10 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
 
   async function begin() {
     if (!account) return connect();
+    // storage read again first: another tab's claim whose 'storage' event has not run yet is held too; a record this page cannot read
+    // asks nothing
+    sends.fresh();
+    if (sends.unreadable().length) return set({ unread: sends.unreadable()[0]! });
     const held = pendingNow();
     if (held) return showHeld(held);
     set({ step: "asking", msg: null, held: null, req: null, open: false });
@@ -621,7 +647,9 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   async function claim() {
     const { voucher } = store.get();
     if (!voucher || !account) return;
-    // a claim of this wallet is held (read, in the wallet, or not seen yet): it is shown, never a second one
+    sends.fresh();
+    if (sends.unreadable().length) return set({ unread: sends.unreadable()[0]! });
+    // a claim of this wallet is held (read, in the wallet, or not seen yet, in this tab or another): it is shown, never a second one
     const held = pendingNow();
     if (held) return showHeld(held);
     // this claim's own entry, from before the reads to its end: a panel mounted again meanwhile, or a second press, sends nothing
@@ -723,7 +751,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     }
     if (!shows(id)) return;
     set({ id: null, wait: null, noRequest: false, step: store.get().voucher ? "claim" : "idle", tx: null, msg: UNLOCKED_WORDS });
-    sends.resolve(id, "unlocked");
+    // the unlock of the hash the panel showed
+    sends.unlock(id, hash);
     sends.shown(id);
   }
 
@@ -743,14 +772,22 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     } catch {
       // not read: the person's word still unlocks
     }
-    const now = entry(id);
-    if (now && (now.hash || now.status !== "pending")) return showHeld(now);
     if (!shows(id)) return;
     if (stop?.human?.value) return counted(stop.human, stop.words, id);
+    // the unlock of a claim the panel showed with no hash: its entry is read from storage at the press, and a hash or an end there by now
+    // (another tab's, though this panel never heard of it) is kept and shown, never unlocked
+    const after = sends.unlock(id, null);
+    if (after && after.kind === "claim" && after.status !== "unlocked") return after.end ? ended(id, after.end) : showHeld(after);
     if (stop?.drop) set({ id: null, wait: null, noRequest: false, voucher: null, step: "idle", tx: null, msg: stop.words });
     else set({ id: null, wait: null, noRequest: false, step: voucher ? "claim" : "idle", tx: null, msg: stop ? stop.words : UNLOCKED_WORDS });
-    sends.resolve(id, "unlocked");
     sends.shown(id);
+  }
+
+  // "Unlock: forget that record": a record of the ledger this page cannot read is removed, that key only
+  function forgetUnread() {
+    const { unread } = store.get();
+    if (unread) sends.forget(unread);
+    set({ unread: sends.unreadable()[0] ?? null });
   }
 
   // World's window closed by hand (X, backdrop, Escape: IDKit calls only onOpenChange(false)) while its step is open: back to Verify, or
@@ -764,7 +801,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     set({ open: false, req: null, step: "idle", msg: worldErrorWords("cancelled", s.held) });
   };
 
-  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen };
+  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread };
 }
 
 /** The panel as drawn from its state. */
@@ -777,6 +814,8 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
   // the wallet was asked for this claim and has given no hash: the person may say it shows no request (at once for a request this page
   // cannot follow, ASK_UNLOCK_MS after its own)
   const asked = s.step === "sending" && s.tx === null && (s.wait === "wallet" || s.wait === "lost");
+  // a record this page cannot read: nothing is offered but its own unlock
+  const unread = s.unread !== null;
   if (!verifyOpen(rec)) return <p data-world-verify="true">Verification is not open on {rec.chainName} yet: its record names no badges and human check.</p>;
   return (
     <div className="stack" data-world-verify="true">
@@ -794,12 +833,20 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
           <Source r={s.human} />
         </>
       )}
-      {!counted && !s.voucher && !watching && s.step !== "sending" && (
+      {unread && (
+        <>
+          <p role="status">{UNREAD_WORDS}</p>
+          <button type="button" onClick={act.forgetUnread}>
+            {FORGET_UNLOCK}
+          </button>
+        </>
+      )}
+      {!unread && !counted && !s.voucher && !watching && s.step !== "sending" && (
         <button type="button" data-primary="true" onClick={act.begin} disabled={s.step === "asking" || s.step === "world" || s.step === "verifying"}>
           {!account ? "Connect your wallet to verify" : s.step === "asking" ? "Asking the site…" : s.step === "verifying" ? "The site is checking your proof…" : "Verify with World ID"}
         </button>
       )}
-      {!counted && s.voucher && !watching && (
+      {!unread && !counted && s.voucher && !watching && (
         <button type="button" data-primary="true" onClick={act.claim} disabled={s.step === "sending" || s.step === "done"}>
           {s.step === "sending" ? "Waiting for your wallet and the network…" : "Claim my badge"}
         </button>
@@ -817,7 +864,7 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
       )}
       {!counted && s.step === "sending" && s.tx === null && s.wait && (
         <p role="status" className="hint">
-          {s.wait === "reading" ? READING_WORDS : s.wait === "wallet" ? IN_WALLET_WORDS : LOST_WORDS}
+          {s.wait === "reading" ? READING_WORDS : s.wait === "wallet" ? IN_WALLET_WORDS : s.wait === "elsewhere" ? OTHER_TAB_WORDS : LOST_WORDS}
         </p>
       )}
       {!counted && asked && s.noRequest && (
@@ -840,11 +887,16 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
           .
         </p>
       )}
-      {s.msg && (
-        <p role="alert" className="hint" data-kind="error">
-          {s.msg}
-        </p>
-      )}
+      {s.msg &&
+        (isGood(s.msg) ? (
+          <p role="status" className="hint">
+            {s.msg}
+          </p>
+        ) : (
+          <p role="alert" className="hint" data-kind="error">
+            {s.msg}
+          </p>
+        ))}
       {s.req && (
         <IDKitRequestWidget
           open={s.open}

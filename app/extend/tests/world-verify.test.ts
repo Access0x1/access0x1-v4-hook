@@ -182,6 +182,18 @@ describe("the content policy lets World's widget reach its bridge, and nothing m
 });
 
 describe("the panel as the server draws it", () => {
+  it("good outcomes are a status, never an error alert: the badge in, the claim landed, held again, back, unlocked; a refusal is an alert", async () => {
+    const { NUMBER_USED_WORDS, REOPENED_WORDS, BACK_WORDS, UNLOCKED_WORDS, PANEL_START: start } = await import("../components/world-verify");
+    const act = {} as never;
+    const good = [`Your badge is in: the check on Ethereum counts this wallet as a verified human. Nothing more to send.`, NUMBER_USED_WORDS, REOPENED_WORDS, BACK_WORDS, UNLOCKED_WORDS];
+    for (const msg of good) {
+      const html = draw(PanelView, { rec: REC, account: ME, s: { ...start, msg }, act });
+      expect(html, msg).toMatch(/<p role="status"[^>]*>[^<]*/);
+      expect(html, msg).not.toContain('role="alert"');
+    }
+    const bad = draw(PanelView, { rec: REC, account: ME, s: { ...start, msg: "World did not accept that proof." }, act });
+    expect(bad).toMatch(/<p role="alert" class="hint" data-kind="error">World did not accept that proof\.<\/p>/);
+  });
   it("no wallet: one button that connects; says what World answers and who pays; no proof, voucher or transaction yet", () => {
     const html = draw(WorldVerify, { rec: REC, account: null, connect: () => {} });
     expect(html).toContain('data-world-verify="true"');
@@ -1331,7 +1343,14 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
 
   it("the judges' path (1301) after a reload, with a claim the wallet was asked for that has landed: the check is read first, and the panel says this wallet counts", async () => {
     const box = new Map<string, string>();
-    const storage = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, x: string) => void box.set(k, x) };
+    const storage = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+    };
     const pot = { ok: true as const, again: true, step: { to: BADGES, data: claimData() } };
     sendLedger(() => storage).open({ chainId: REC.chainId, account: ME, kind: "claim", voucher: pot, asked: true });
     // the reload: a new ledger over the same storage, no wallet request this page can follow
@@ -1356,6 +1375,100 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     expect(chain.reads).not.toContain("isNonceUsed");
     expect(w.asked).toEqual([]);
     expect(site.seen).toEqual([]);
+  });
+
+  // ---- the eighth review of G-D4 (2026-11-24) ----
+
+  it("'Unlock: my wallet shows no request' pressed while another tab's hash is on its way (this panel never heard of it, no subscription): the entry is read again at the press, and the claim is held with its hash, never unlocked", async () => {
+    const box = new Map<string, string>();
+    const storage = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+    };
+    const there = sendLedger(() => storage);
+    const e = there.open({ chainId: 1, account: ME, kind: "claim", voucher: v, asked: true });
+    there.leave();
+    const claims = sendLedger(() => storage);
+    let state: PanelState = { ...PANEL_START };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const wallet = () => {
+      throw new Error("never asked");
+    };
+    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: wallet as never, wait: () => new Promise(() => {}), claims });
+    await act.start();
+    expect(state).toMatchObject({ id: e.id, wait: "lost", noRequest: true });
+    // the other tab's wallet answers: its write is in storage, and this panel has heard nothing
+    there.hashed(e.id, HASH);
+    await act.unlock();
+    expect(state).toMatchObject({ id: e.id, tx: HASH, step: "unseen" });
+    expect(claimOn(draw(PanelView, { rec: ETH, account: ME, s: state, act }))).toBe(false);
+    expect(claims.get(e.id)).toMatchObject({ status: "pending", hash: HASH });
+    expect(claims.get(e.id)?.unlock).toBeUndefined();
+  });
+
+  it("'Unlock: my wallet shows no request' pressed after the claim landed in another tab (this panel never heard of it, no subscription): the panel shows it landed, never 'unlocked on your word'", async () => {
+    const box = new Map<string, string>();
+    const storage = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+    };
+    const there = sendLedger(() => storage);
+    const e = there.open({ chainId: 1, account: ME, kind: "claim", voucher: v, asked: true });
+    there.leave();
+    const claims = sendLedger(() => storage);
+    let state: PanelState = { ...PANEL_START };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const wallet = () => {
+      throw new Error("never asked");
+    };
+    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: wallet as never, wait: () => new Promise(() => {}), claims });
+    await act.start();
+    expect(state).toMatchObject({ id: e.id, wait: "lost", noRequest: true });
+    there.hashed(e.id, HASH);
+    there.resolve(e.id, "landed", { status: "success", block: 61n });
+    await act.unlock();
+    expect(state.msg ?? "").not.toMatch(/Unlocked on your word/);
+    expect(state.step).toBe("done");
+    expect(claims.get(e.id)).toMatchObject({ status: "landed" });
+    expect(claims.get(e.id)?.unlock).toBeUndefined();
+  });
+
+  it("claim #1's late refusal in the wallet while claim #2 still waits there with no hash (no subscription): #2 stays held, never ended by #1's refusal", async () => {
+    const claims = sendLedger();
+    const answers: { ok: (h: Hex) => void; no: (e: unknown) => void }[] = [];
+    const wallet = {
+      async request(r: { method: string }) {
+        if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_sendTransaction") return new Promise<Hex>((ok, no) => answers.push({ ok, no }));
+        throw new Error(`unexpected ${r.method}`);
+      },
+    };
+    let state: PanelState = { ...PANEL_START, voucher: v, step: "claim" };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: () => wallet as never, wait: async () => {}, claims });
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    };
+    void act.claim();
+    await flush();
+    await act.unlock();
+    void act.claim();
+    await flush();
+    expect(answers).toHaveLength(2);
+    const second = claims.pending(1, ME).at(-1)!;
+    answers[0]!.no(Object.assign(new Error("User rejected the request."), { code: 4001 }));
+    await flush();
+    expect(claims.get(second.id)).toMatchObject({ status: "pending", hash: null });
+    expect(claims.get(second.id)?.refused).toBeUndefined();
+    expect(claimOn(draw(PanelView, { rec: ETH, account: ME, s: state, act }))).toBe(false);
   });
 
   it("two claim flows on one panel (no subscription to repair it): claim #1's late refusal touches only claim #1, and never says nothing was sent while claim #2 is out", async () => {

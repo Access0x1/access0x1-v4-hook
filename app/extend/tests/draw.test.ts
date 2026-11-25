@@ -1103,9 +1103,12 @@ describe("the watch survives a failed read, and an unseen send resolves only by 
   it("the page sends through sendWatched with the last send and keeps what it returns; the jar-state guess is gone; the refusal names the unlock by its name", async () => {
     const src = stripComments(readOurs("screens/draw.tsx"));
     expect(src.match(/\bsendWatched\(\{/g)?.length).toBe(1);
-    expect(src).toMatch(/const end = await sendWatched\(\{ pending: last\.current, provider: walletOrError\(\), rec, account: who as Address, call, ctx, reader: eth, onAsk: \(\) => \(asked\.id = ask\(who, call\)\), onSent: \(s\) => \{[^}]*setSent\(s, who\);[^}]*\} \}\);\s*setSent\(end, who\);/);
+    expect(src).toMatch(
+      /const onAsk = \(\) => \{\s*asked\.id = ask\(who, call\);[\s\S]*?const onSent = \(s: Sent\) => \{[^}]*setSent\(s, who\);[^}]*\};[\s\S]*?const end = await sendWatched\(\{ pending: last\.current, provider: walletOrError\(\), rec, account: who as Address, call, ctx, reader: eth, onAsk, onSent \}\);\s*setSent\(end, who\);/,
+    );
     // the ledger entry is made as the wallet is asked, and a send still pending anywhere in the ledger refuses it with the wallet never asked
-    expect(src).toMatch(/const ask = \(who: string, call: Built\): string => \{\s*if \(SENDS\.locked\(rec\.chainId, who, "jar"\)\) throw new Error\(HELD_WORDS\);/);
+    // (storage read again first: another tab's send whose 'storage' event has not run yet refuses it too)
+    expect(src).toMatch(/const ask = \(who: string, call: Built\): string => \{\s*SENDS\.fresh\(\);\s*if \(SENDS\.locked\(rec\.chainId, who, "jar"\)\) throw new Error\(HELD_WORDS\);/);
     expect(src).toMatch(/const recheck = run\(async \(\) => \{\s*const s = last\.current;[\s\S]*?recheckSent\(s, eth\)/);
     expect(src).toMatch(/const release = run\(async \(\) => \{[\s\S]*?releaseSent\(s, eth\)[\s\S]*?readAll\(/);
     expect(src).toMatch(/<SentLine sent=\{sent\} checkAgain=\{recheck\} unlock=\{release\}/);
