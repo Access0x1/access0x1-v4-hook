@@ -29,9 +29,13 @@
 //
 // A WALLET SWITCH MID-FLOW (third review of G-D4, 2026-11-24): the component keeps one store for every account, so each flow is tied to the
 // account it started for. Every write to the store, and onDone, goes through a guard that drops it once the panel's account (deps.current,
-// read at once from a ref) is another one; the claim watch stops then too, and no claim is sent for the old account. A claim that was sent
-// is kept per account (deps.claims, its hash, nonce and voucher), so that wallet coming back sees it with Check again, never a second
-// claim (fourth review of G-D4, 2026-11-24). CLOSING WORLD'S WINDOW (its X, the backdrop, Escape): IDKit 4.6.0 calls only
+// read at once from a ref) is another one; the claim watch stops then too, and no claim is sent for the old account. A CLAIM IS KEPT
+// OUTSIDE THE PANEL (fifth review of G-D4, 2026-11-24): HELD_CLAIMS, one store for the page's life (and the tab's, through sessionStorage
+// when it works), keyed by chain and account. It holds the claim from the moment the wallet is asked (no hash yet) to its final receipt or
+// the person's unlock, so a panel that unmounts (a disconnect, a switch to a wallet the jar counts) and mounts again for that wallet shows
+// that claim, read first, never Verify or a second claim. No claim is called replaced: nothing is inferred from the wallet's nonce; only a
+// receipt for the claim's own hash (read twice, a few seconds apart, before "not seen"), the check counting the wallet, or the person's
+// unlock ends it. The proof's POST waits PROOF_WAIT_MS at most. CLOSING WORLD'S WINDOW (its X, the backdrop, Escape): IDKit 4.6.0 calls only
 // onOpenChange(false) there, never onError, so setOpen(false) while the step is still "world" brings Verify back (or Claim, when the site's
 // voucher already came back). Once handleVerify began (IDKit's "Transmitting verification to host app") the step is "verifying": the site
 // has the proof, so a close says the site is checking it, Verify stays disabled, and the site's answer decides (Claim, or its words).
@@ -45,9 +49,9 @@ import { getAddress, isAddress, type Address, type Hex } from "viem";
 import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
 import { DRAW_NETWORK, NETWORK, type DrawRecord, type MandateRecord } from "../deployment";
-import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, minedNonceOf, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
+import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
 import { problemOf } from "../use-account";
-import { sendClaim, sendDrawClaim, walletOrError, type Eip1193, type WalletSent } from "../wallet";
+import { sendClaim, sendDrawClaim, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
 
 type Request = { ok: true; app_id: `app_${string}`; action: string; signal: string; rp_context: RpContext; chainId: number };
@@ -245,13 +249,22 @@ export function worldErrorWords(code: string | undefined, held: string | null): 
 
 const UNSEEN_WORDS =
   "Your claim is not seen yet after two minutes. It may still land: press Check again, which reads the check and the claim, or Unlock: I checked my wallet, which reads them first too.";
-/** A claim this wallet sent before the wallet changed, shown again when it comes back: never a second claim while it may land. */
-const BACK_WORDS = "This wallet's claim was sent before the wallet changed and is not seen yet: press Check again. No second claim is sent while it may still land.";
-/** World's window closed after the site got the proof (handleVerify began). */
-export const CHECKING_WORDS = "World's window is closed and the site is checking your proof: this panel goes on by itself when the site answers.";
+/** A claim this wallet sent before the panel last showed it, shown again (read first) when it comes back: never a second claim while it may
+ *  land. Said only beside the Check again button. */
+const BACK_WORDS = "This wallet's claim was sent before and is not seen yet: press Check again. No second claim is sent while it may still land.";
+/** A claim the wallet is still asking the person to confirm, seen by a panel that mounted again meanwhile. */
+const IN_WALLET_WORDS = "Your wallet is still asking you to confirm this wallet's claim: confirm or reject it there. No second claim is sent meanwhile.";
+/** How long the panel waits for the site's answer to World's proof. */
+export const PROOF_WAIT_MS = 30_000;
+export const NO_ANSWER_WORDS =
+  "The site did not answer within 30 seconds. Press Verify with World ID to try again: the site is asked first whether it already counts this wallet.";
+/** World's window closed after the site got the proof (handleVerify began): no more than the time limit is promised. */
+export const CHECKING_WORDS = "World's window is closed and the site is checking your proof. If it has not answered within 30 seconds, this panel says so and you can try again.";
 const UNLOCKED_WORDS = "Unlocked on your word that you checked your wallet. Claim reads the voucher on the chain again before anything is sent.";
-const REPLACED_CLAIM_WORDS =
-  "Your wallet replaced this claim (sped up or cancelled), and the check does not count this wallet: Claim reads the voucher on the chain again before anything is sent.";
+/** Said beside every "Unlock: I checked my wallet", the badge panel's and the draw page's. */
+export const UNLOCK_WORDS = "If your wallet sped up or cancelled this send, check its activity first: unlocking lets you send again.";
+/** How long Check again waits between its two receipt reads (a load-balanced node can answer from a backend a block behind). */
+export const RECEIPT_AGAIN_MS = 3000;
 
 type Step = "idle" | "asking" | "world" | "verifying" | "claim" | "sending" | "unseen" | "checking" | "done";
 
@@ -263,14 +276,84 @@ export type PanelState = {
   step: Step;
   msg: string | null;
   tx: Hex | null;
-  /** the nonce the claim was sent at (null when the wallet did not say): its hash can never land once the wallet's mined nonce is past it */
-  nonce: bigint | null;
   /** the site's words for a refused proof, held for onError (World's widget drops the error it was thrown) */
   held: string | null;
 };
-export const PANEL_START: PanelState = { human: null, req: null, open: false, voucher: null, step: "idle", msg: null, tx: null, nonce: null, held: null };
-/** A claim one account sent and has not seen resolved, kept across wallet switches (the component's ref). */
-export type HeldClaim = { tx: Hex; nonce: bigint | null; voucher: Voucher | null };
+export const PANEL_START: PanelState = { human: null, req: null, open: false, voucher: null, step: "idle", msg: null, tx: null, held: null };
+/** A claim one account started and has not seen resolved: tx null while the wallet is asked, then its hash. */
+export type HeldClaim = { tx: Hex | null; voucher: Voucher | null };
+/** Held claims by claimKey; a Map will do in a test. `subscribe` tells each panel when one changes. */
+export type ClaimStore = { get(key: string): HeldClaim | undefined; set(key: string, c: HeldClaim): void; delete(key: string): unknown; subscribe?(fn: (key: string) => void): () => void };
+/** The key of one wallet's claim on one network. */
+export const claimKey = (chainId: number, account: string): string => `${chainId}:${account.toLowerCase()}`;
+
+type KeyValue = { getItem(key: string): string | null; setItem(key: string, value: string): void };
+const STORAGE_KEY = "mandate.heldClaims";
+
+/** A store of held claims, in memory, mirrored into `storage` (sessionStorage in the page) as a convenience: a storage that is missing,
+ *  blocked or broken changes nothing but that. A claim still in the wallet (no hash) is not mirrored: after a reload the page cannot learn
+ *  its hash. */
+export function claimStore(storage: () => KeyValue | null | undefined = () => null): Required<ClaimStore> {
+  const mem = new Map<string, HeldClaim>();
+  const fns = new Set<(key: string) => void>();
+  let loaded = false;
+  const box = (): KeyValue | null => {
+    try {
+      return storage() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const load = () => {
+    if (loaded) return;
+    loaded = true;
+    try {
+      const raw = box()?.getItem(STORAGE_KEY);
+      const all = raw ? (JSON.parse(raw) as Record<string, { tx?: unknown; voucher?: unknown }>) : {};
+      for (const [k, c] of Object.entries(all ?? {})) {
+        if (c && typeof c.tx === "string" && /^0x[0-9a-fA-F]{64}$/.test(c.tx) && !mem.has(k)) mem.set(k, { tx: c.tx as Hex, voucher: (c.voucher as Voucher | null) ?? null });
+      }
+    } catch {
+      // a convenience only
+    }
+  };
+  const save = () => {
+    try {
+      box()?.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries([...mem].filter(([, c]) => c.tx !== null))));
+    } catch {
+      // a convenience only
+    }
+  };
+  const tell = (key: string) => {
+    for (const f of [...fns]) f(key);
+  };
+  return {
+    get(key) {
+      load();
+      return mem.get(key);
+    },
+    set(key, c) {
+      load();
+      mem.set(key, c);
+      save();
+      tell(key);
+    },
+    delete(key) {
+      load();
+      const had = mem.delete(key);
+      save();
+      tell(key);
+      return had;
+    },
+    subscribe(fn) {
+      fns.add(fn);
+      return () => void fns.delete(fn);
+    },
+  };
+}
+
+/** The page's one store of held claims: it outlives every panel (a disconnect or a counted wallet unmounts the draw page's panel). */
+export const HELD_CLAIMS = claimStore(() => (typeof sessionStorage === "undefined" ? null : sessionStorage));
 export type PanelStore = { get(): PanelState; set(patch: Partial<PanelState>): void };
 export type PanelDeps = {
   rec: MandateRecord | DrawRecord;
@@ -284,8 +367,10 @@ export type PanelDeps = {
   f?: Fetcher;
   wallet?: () => Eip1193;
   wait?: (ms: number) => Promise<void>;
-  /** each account's sent claim not yet resolved, by lower-case address; it outlives the store's reset on a switch */
-  claims?: Map<string, HeldClaim>;
+  /** each account's claim not yet resolved, by claimKey (the component's is HELD_CLAIMS, which outlives the panel) */
+  claims?: ClaimStore;
+  /** how long the site's answer to World's proof is waited for (PROOF_WAIT_MS) */
+  proofWaitMs?: number;
 };
 
 /** Everything the panel does, on its store. */
@@ -302,8 +387,26 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   const done = () => {
     if (mine()) onDone?.();
   };
-  const key = (account ?? "").toLowerCase();
+  const key = claimKey(rec.chainId, account ?? "");
+  const heldNow = () => (account ? deps.claims?.get(key) : undefined);
   const forget = () => void deps.claims?.delete(key);
+
+  // the receipt of this claim's own hash, read once more RECEIPT_AGAIN_MS later before it is said as not seen
+  const receiptTwice = async (hash: Hex) => {
+    const r = await receiptOf(hash, reader);
+    if (r) return r;
+    await wait(RECEIPT_AGAIN_MS);
+    return receiptOf(hash, reader);
+  };
+
+  // a claim this account holds, shown as it is (never Verify or Claim beside it): its hash with Check again, or the wallet still asking
+  const showHeld = (held: HeldClaim) => {
+    if (held.tx) {
+      if (store.get().tx === held.tx) return;
+      return set({ tx: held.tx, voucher: held.voucher, step: "unseen", msg: BACK_WORDS, open: false, req: null });
+    }
+    set({ tx: null, voucher: held.voucher, step: "sending", msg: IN_WALLET_WORDS, open: false, req: null });
+  };
 
   const readCheck = async (atLeast = 0n) => {
     if (!account || !verifyOpen(rec)) return;
@@ -313,7 +416,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
 
   const counted = (human: Reading<boolean>, msg: string | null) => {
     forget();
-    set({ human, voucher: null, step: "done", msg, tx: null, nonce: null });
+    set({ human, voucher: null, step: "done", msg, tx: null });
     done();
   };
 
@@ -322,7 +425,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     const end = claimEnd(got);
     forget();
     if (end.clearVoucher) set({ voucher: null });
-    if (end.step !== "done") return set({ step: end.step, msg: end.msg, tx: null, nonce: null });
+    if (end.step !== "done") return set({ step: end.step, msg: end.msg, tx: null });
     try {
       await readCheck(got.block);
     } catch {
@@ -332,11 +435,23 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     set({ step: "done", msg: null });
   };
 
-  // the component's effect on a new account: the store starts again, a claim this account sent and has not seen resolved comes back with
-  // its hash and nonce (Check again, never a second claim), and the check is read; a failed read is said only for this account
+  // the component's effect on a new account: the store starts again; a claim this account holds comes back READ (the check, then its
+  // receipt twice): landed or refused while away, it says so; still not seen, its hash with Check again; still in the wallet, it waits
+  // there. Never Verify or a second claim beside it. With none, the check is read; a failed read is said only for this account.
   async function start() {
-    const held = deps.claims?.get(key);
-    set({ ...PANEL_START, ...(held ? { tx: held.tx, nonce: held.nonce, voucher: held.voucher, step: "unseen" as const, msg: BACK_WORDS } : {}) });
+    const held = heldNow();
+    if (held && !held.tx) return set({ ...PANEL_START, voucher: held.voucher, step: "sending", msg: IN_WALLET_WORDS });
+    if (held?.tx) {
+      set({ ...PANEL_START, tx: held.tx, voucher: held.voucher, step: "checking" });
+      try {
+        const open = await resolve(held.tx);
+        if (open) set({ human: open.human, step: "unseen", msg: BACK_WORDS });
+      } catch {
+        set({ step: "unseen", msg: `${rec.chainName} could not be read just now, and this wallet's claim is not seen yet: press Check again in a moment.` });
+      }
+      return;
+    }
+    set({ ...PANEL_START });
     try {
       await readCheck();
     } catch {
@@ -344,8 +459,19 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     }
   }
 
+  // HELD_CLAIMS changed (another panel's flow for this account, or this one's): a hash this panel does not show yet comes in with Check
+  // again; a claim the wallet refused while this panel waited on it brings Claim back
+  function heldChanged() {
+    const held = heldNow();
+    const s = store.get();
+    if (held?.tx && s.tx !== held.tx) return showHeld(held);
+    if (!held && s.step === "sending" && s.tx === null && s.msg === IN_WALLET_WORDS) set({ step: s.voucher ? "claim" : "idle", msg: null });
+  }
+
   async function begin() {
     if (!account) return connect();
+    const held = heldNow();
+    if (held) return showHeld(held);
     set({ step: "asking", msg: null, held: null, req: null, open: false });
     try {
       const s = isDrawRecord(rec) ? await startDrawVerify(account, rec, deps.f) : await startPotVerify(account, rec, deps.f);
@@ -362,14 +488,20 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   async function handleVerify(proof: IDKitResult) {
     // the site has the proof from here on: Verify stays disabled, and a close says the site is checking it
     set({ step: "verifying", msg: null });
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const v = isDrawRecord(rec) ? await drawProofVoucher(account as string, proof, rec, deps.f) : await potProofVoucher(account as string, proof, rec, deps.f);
+      const asked = isDrawRecord(rec) ? drawProofVoucher(account as string, proof, rec, deps.f) : potProofVoucher(account as string, proof, rec, deps.f);
+      // the site's answer, or NO_ANSWER_WORDS after PROOF_WAIT_MS (an answer after that is dropped)
+      const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new SiteSaid(NO_ANSWER_WORDS)), deps.proofWaitMs ?? PROOF_WAIT_MS)));
+      const v = await Promise.race([asked, late]);
       // World's window still open: onWorldSuccess moves on; closed while the site checked the proof: the voucher goes to Claim now
       set(store.get().open ? { voucher: v } : { voucher: v, step: "claim", msg: null });
     } catch (e) {
       const words = e instanceof SiteSaid ? e.message : "Could not reach the site. Try again in a moment.";
       set({ held: words, msg: words, step: "idle" });
       throw e;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -388,24 +520,31 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   async function claim() {
     const { voucher } = store.get();
     if (!voucher || !account) return;
+    // a claim of this wallet is in the wallet or not seen yet: it is shown, never a second one
+    const held = heldNow();
+    if (held) return showHeld(held);
+    // held from before the reads to the end: a panel mounted again meanwhile, or a second press, sends nothing
+    deps.claims?.set(key, { tx: null, voucher });
     set({ step: "sending", msg: null });
     const stop = await voucherProblem(voucher, rec, reader, account);
     // the wallet changed while the voucher was read: nothing is sent for the old account
-    if (!mine()) return;
+    if (!mine()) return void forget();
     if (stop) {
+      forget();
       if (stop.human?.value) return counted(stop.human, stop.words);
       return set({ voucher: stop.drop ? null : voucher, step: stop.drop ? "idle" : "claim", msg: stop.words });
     }
-    let sent: WalletSent;
+    let hash: Hex;
     try {
-      sent = isDrawRecord(rec) ? await sendDrawClaim(wallet(), rec, account as Address, voucher.step) : { hash: await sendClaim(wallet(), rec, account as Address, voucher.step), nonce: null };
+      hash = isDrawRecord(rec) ? await sendDrawClaim(wallet(), rec, account as Address, voucher.step) : await sendClaim(wallet(), rec, account as Address, voucher.step);
     } catch (e) {
+      forget();
       return set({ step: "claim", msg: problemOf(e) });
     }
-    const { hash, nonce } = sent;
-    // kept for this account whatever happens next: this wallet coming back sees this claim, never a second one
-    deps.claims?.set(key, { tx: hash, nonce, voucher });
-    set({ tx: hash, nonce });
+    // the hash the moment the wallet returns it, with the step and the voucher (a store reset by a switch meanwhile shows the claim, never
+    // Verify); then held for this account whatever happens next, so this wallet coming back sees this claim, never a second one
+    set({ tx: hash, step: "sending", voucher, msg: null, open: false, req: null });
+    deps.claims?.set(key, { tx: hash, voucher });
     for (let i = 0; i < 60; i++) {
       await wait(2000);
       if (!mine()) return;
@@ -417,64 +556,58 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       }
       if (got) return settle(got);
     }
-    // not seen: the hash and its nonce are kept (written with the step, so 'unseen' never stands without them) and the same claim is not
-    // offered while it may still land
-    set({ step: "unseen", msg: UNSEEN_WORDS, tx: hash, nonce });
+    // not seen: the hash is kept (written with the step, so 'unseen' never stands without it) and the same claim is not offered while it
+    // may still land
+    set({ step: "unseen", msg: UNSEEN_WORDS, tx: hash, voucher });
   }
 
   // the claim's state: the check first (a claim that landed, or a wallet's sped-up claim under a new hash, counts the wallet), then the
-  // receipt, then the wallet's mined nonce (past the claim's with no receipt: replaced, and Claim comes back, read again before any send);
-  // null when none of them resolved it, with the reading and the block
-  async function resolve(hash: Hex, nonce: bigint | null): Promise<{ human: Reading<boolean>; block: bigint } | null> {
+  // claim's own receipt, read twice; null when none of them resolved it, with the reading and the block. Nothing else ends a claim.
+  async function resolve(hash: Hex): Promise<{ human: Reading<boolean>; block: bigint } | null> {
     const h = (await head(reader)).value.number;
     const human = await checkHumanOf(check, account as Address, h, reader);
     if (human.value) {
       counted(human, null);
       return null;
     }
-    const got = await receiptOf(hash, reader);
+    const got = await receiptTwice(hash);
     if (got) {
       await settle(got);
-      return null;
-    }
-    if (nonce !== null && (await minedNonceOf(account as Address, h, reader)) > nonce) {
-      const late = await receiptOf(hash, reader);
-      if (late) {
-        await settle(late);
-        return null;
-      }
-      forget();
-      set({ human, tx: null, nonce: null, step: store.get().voucher ? "claim" : "idle", msg: REPLACED_CLAIM_WORDS });
       return null;
     }
     return { human, block: h };
   }
 
   async function checkAgain() {
-    const { tx: hash, nonce } = store.get();
+    const { tx: hash } = store.get();
     if (!hash || !account) return;
     set({ step: "checking", msg: null });
     try {
-      const open = await resolve(hash, nonce);
+      const open = await resolve(hash);
       if (open) set({ human: open.human, step: "unseen", msg: `Still not seen at block ${open.block.toString()}, and the check does not count this wallet yet. Press Check again in a while.` });
     } catch {
       set({ step: "unseen", msg: `${rec.chainName} could not be read just now. Press Check again in a moment.` });
     }
   }
 
-  // "Unlock: I checked my wallet": the check, the receipt and the nonce are read first (a claim that landed is said as it landed); only
-  // when none of them resolves it, or the read fails, does Claim come back on the person's word, in words that never say it failed
+  // "Unlock: I checked my wallet": the check and the receipt are read first (a claim that landed is said as it landed, and the reading
+  // shown); only when neither resolves it, or the read fails, does Claim come back on the person's word, in words that claim neither done
+  // nor failed
   async function unlock() {
-    const { tx: hash, nonce } = store.get();
+    const { tx: hash } = store.get();
     if (!account) return;
     set({ step: "checking", msg: null });
     try {
-      if (hash && (await resolve(hash, nonce)) === null) return;
+      if (hash) {
+        const open = await resolve(hash);
+        if (open === null) return;
+        set({ human: open.human });
+      }
     } catch {
       // not read: the person's word still unlocks
     }
     forget();
-    set({ step: store.get().voucher ? "claim" : "idle", tx: null, nonce: null, msg: UNLOCKED_WORDS });
+    set({ step: store.get().voucher ? "claim" : "idle", tx: null, msg: UNLOCKED_WORDS });
   }
 
   // World's window closed by hand (X, backdrop, Escape: IDKit calls only onOpenChange(false)) while its step is open: back to Verify, or
@@ -488,7 +621,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     set({ open: false, req: null, step: "idle", msg: worldErrorWords("cancelled", s.held) });
   };
 
-  return { start, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen };
+  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen };
 }
 
 /** The panel as drawn from its state. */
@@ -515,7 +648,7 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
           <Source r={s.human} />
         </>
       )}
-      {!counted && !s.voucher && (
+      {!counted && !s.voucher && !watching && s.step !== "sending" && (
         <button type="button" data-primary="true" onClick={act.begin} disabled={s.step === "asking" || s.step === "world" || s.step === "verifying"}>
           {!account ? "Connect your wallet to verify" : s.step === "asking" ? "Asking the site…" : s.step === "verifying" ? "The site is checking your proof…" : "Verify with World ID"}
         </button>
@@ -533,6 +666,7 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
           <button type="button" onClick={act.unlock} disabled={s.step === "checking"}>
             Unlock: I checked my wallet
           </button>
+          <p className="hint">{UNLOCK_WORDS}</p>
         </>
       )}
       {s.voucher?.again && !counted && (
@@ -591,15 +725,16 @@ export function WorldVerify({ rec, account, connect, onDone }: { rec: MandateRec
     }),
     [],
   );
-  // each account's sent claim, kept across switches (a wallet coming back sees its own claim, never a second one)
-  const claims = useRef(new Map<string, HeldClaim>()).current;
-  const act = panelActions(store, { rec, account, current: () => now.current, reader, connect, onDone, claims });
+  // each account's claim lives in HELD_CLAIMS, outside this component: a panel mounted again for that wallet sees it, never a second one
+  const act = panelActions(store, { rec, account, current: () => now.current, reader, connect, onDone, claims: HELD_CLAIMS });
 
   // A wallet the check already counts sees that, not a Verify button; every write of it goes through the actions' guard.
   useEffect(() => {
     void act.start();
     // only a new wallet starts a new read
   }, [account]);
+  // a claim of this wallet that another panel's flow (one that unmounted) got a hash for, or that its wallet refused, shows here too
+  useEffect(() => HELD_CLAIMS.subscribe(() => act.heldChanged()), [account]);
 
   return <PanelView rec={rec} account={account} s={store.get()} act={act} />;
 }

@@ -494,8 +494,8 @@
   {
     "id": "Q4",
     "file": "extend/record.ts",
-    "from": "hasCoordinator === rec.tipJar.draw,",
-    "to": "true,",
+    "from": "\"tipJar.coordinator() matches draw\",\n      hasCoordinator === rec.tipJar.draw,",
+    "to": "\"tipJar.coordinator() matches draw\",\n      true,",
     "tests": [
       "extend/tests/partr-record.test.ts"
     ],
@@ -544,8 +544,8 @@
   {
     "id": "Q9",
     "file": "extend/lens.ts",
-    "from": "      if (notThatContract(e)) return null;\n      throw e;",
-    "to": "      return null;",
+    "from": "    if (!address || code[n] !== true) return null;\n    try {\n      const values = await Promise.all(fns.map((functionName) => c.readContract({ address, abi, functionName, blockNumber: block })));\n      return Object.fromEntries(fns.map((f, i) => [f, values[i]])) as T;\n    } catch (e) {\n      if (notThatContract(e)) return null;\n      throw e;",
+    "to": "    if (!address || code[n] !== true) return null;\n    try {\n      const values = await Promise.all(fns.map((functionName) => c.readContract({ address, abi, functionName, blockNumber: block })));\n      return Object.fromEntries(fns.map((f, i) => [f, values[i]])) as T;\n    } catch (e) {\n      return null;",
     "tests": [
       "extend/tests/partr-record.test.ts"
     ],
@@ -564,8 +564,8 @@
   {
     "id": "Q11",
     "file": "extend/deployment.ts",
-    "from": "typeof j.draw !== \"boolean\")",
-    "to": "false)",
+    "from": "typeof j.draw !== \"boolean\") throw new Error(\"deployment.json mandate.tipJar",
+    "to": "false) throw new Error(\"deployment.json mandate.tipJar",
     "tests": [
       "extend/tests/partr-record.test.ts"
     ],
@@ -634,12 +634,22 @@
   {
     "id": "S6",
     "file": "extend/calls.ts",
-    "from": "if (value !== 0n) throw new NotOurCall(`${name} carries no value.`)",
-    "to": "if (false) throw new NotOurCall(`${name} carries no value.`)",
+    "from": "  if (value !== 0n) throw new NotOurCall(`${name} carries no value.`);\n}",
+    "to": "  if (false) throw new NotOurCall(`${name} carries no value.`);\n}",
     "tests": [
       "extend/tests/partr-calls.test.ts"
     ],
     "note": "collect, enter, close, expire, claim or sell with value"
+  },
+  {
+    "id": "S6b",
+    "file": "extend/calls.ts",
+    "from": "  const none = () => {\n    if (value !== 0n) throw new NotOurCall(`${name} carries no value.`);",
+    "to": "  const none = () => {\n    if (false) throw new NotOurCall(`${name} carries no value.`);",
+    "tests": [
+      "extend/tests/partr-calls.test.ts"
+    ],
+    "note": "collect or sell with value (the part R calls' own rule, beside the jar's in S6)"
   },
   {
     "id": "S7",
@@ -754,7 +764,7 @@
   {
     "id": "S18",
     "file": "extend/calls.ts",
-    "from": "if (getAddress(args[2] as string) === ZERO) throw",
+    "from": "if (name === \"claimPrize\" && getAddress(args[2] as string) === ZERO) throw",
     "to": "if (false) throw",
     "tests": [
       "extend/tests/partr-calls.test.ts"
@@ -774,8 +784,8 @@
   {
     "id": "S20",
     "file": "extend/calls.ts",
-    "from": "functionName: \"enter\" }), 0n, code, \"tipJar\")",
-    "to": "functionName: \"enter\" }), 1n, code, \"tipJar\")",
+    "from": "functionName: \"enter\" }), 0n, code)",
+    "to": "functionName: \"enter\" }), 1n, code)",
     "tests": [
       "extend/tests/partr-calls.test.ts"
     ],
@@ -784,8 +794,8 @@
   {
     "id": "S21",
     "file": "extend/calls.ts",
-    "from": "if (to === ZERO) throw new NotOurCall(\"The network's own coin needs no approval.\");",
-    "to": "",
+    "from": "if (value !== 0n) throw new NotOurCall(\"Our calls carry no native value, except a JOIN paid in ETH.\");\n    if (to === ZERO) throw new NotOurCall(\"The network's own coin needs no approval.\");",
+    "to": "if (value !== 0n) throw new NotOurCall(\"Our calls carry no native value, except a JOIN paid in ETH.\");",
     "tests": [
       "extend/tests/partr-calls.test.ts",
       "extend/tests/calls.test.ts"
@@ -915,8 +925,8 @@
   {
     "id": "S34",
     "file": "extend/use-partr.ts",
-    "from": "checking: false, problem: problemOf(e) }",
-    "to": "checking: false, problem: null }",
+    "from": "return { ...startOf(rec), checking: false, problem: problemOf(e) };",
+    "to": "return { ...startOf(rec), checking: false, problem: null };",
     "tests": [
       "extend/tests/human.test.ts"
     ],
@@ -1154,7 +1164,7 @@
   },
   {
     "id": "S58",
-    "file": "extend/components/donate-panel.tsx",
+    "file": "extend/shares.ts",
     "from": "(text.trim() === \"\" ? 0n :",
     "to": "(text.trim() === \"\" ? null :",
     "tests": [
@@ -1375,8 +1385,8 @@
   {
     "id": "S80",
     "file": "extend/components/floor-sale-panel.tsx",
-    "from": "if (!s.quoted) return \"Reading the quote\u2026\";",
-    "to": "if (false) return \"Reading the quote\u2026\";",
+    "from": "if (!s.quoted) return \"Reading the quote…\";",
+    "to": "if (false) return \"Reading the quote…\";",
     "tests": [
       "extend/tests/floor-sale.test.ts"
     ],
@@ -1675,7 +1685,7 @@
   {
     "id": "WV1",
     "file": "extend/calls.ts",
-    "from": " && !rec.badgesTest;",
+    "from": " && rec.badgesTest !== true;",
     "to": ";",
     "tests": [
       "extend/tests/world-verify.test.ts"
@@ -1775,12 +1785,22 @@
   {
     "id": "WV11",
     "file": "extend/wallet.ts",
-    "from": "  assertClaimCall(rec, call, from);\n",
-    "to": "",
+    "from": "  assertClaimCall(rec, call, from);\n  const current = await chainOf(provider);",
+    "to": "  const current = await chainOf(provider);",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
     "note": "the wallet asked to send a claim nobody checked"
+  },
+  {
+    "id": "WV11b",
+    "file": "extend/wallet.ts",
+    "from": "  assertClaimCall(rec, call, from);\n  await onEthereum(provider);",
+    "to": "  await onEthereum(provider);",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "the wallet asked to send a draw claim nobody checked"
   },
   {
     "id": "WV12",
@@ -1825,8 +1845,8 @@
   {
     "id": "WV16",
     "file": "extend/lens.ts",
-    "from": "postSite(HUMAN_REQUEST_PATH, { wallet }, f)",
-    "to": "postSite(HUMAN_REQUEST_PATH, {}, f)",
+    "from": "postSite(HUMAN_REQUEST_PATH, { wallet, ",
+    "to": "postSite(HUMAN_REQUEST_PATH, { ",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
@@ -1895,8 +1915,8 @@
   {
     "id": "WV23",
     "file": "extend/components/world-verify.tsx",
-    "from": "set({ step: \"unseen\", msg: UNSEEN_WORDS, tx: hash, nonce });",
-    "to": "set({ step: \"claim\", msg: UNSEEN_WORDS, tx: hash, nonce });",
+    "from": "set({ step: \"unseen\", msg: UNSEEN_WORDS, tx: hash, voucher });",
+    "to": "set({ step: \"claim\", msg: UNSEEN_WORDS, tx: hash, voucher });",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
@@ -2085,7 +2105,7 @@
   {
     "id": "S97",
     "file": "extend/screens/draw.tsx",
-    "from": "    const now = await recheckSent(s, c);\n    if (!unresolved(now)) return now;",
+    "from": "    const now = await recheckSent(s, c, o);\n    if (!unresolved(now)) return now;",
     "to": "",
     "tests": [
       "extend/tests/draw.test.ts"
@@ -2173,66 +2193,6 @@
     "note": "third review of G-D4, 2026-11-24: a voucher that arrives after the window was closed leaves the step idle with the close words"
   },
   {
-    "id": "S103",
-    "file": "extend/screens/draw.tsx",
-    "from": "  if ((await minedNonceOf(s.from, at, c)) <= s.nonce) return s;",
-    "to": "  if ((await minedNonceOf(s.from, at, c)) < s.nonce) return s;",
-    "tests": [
-      "extend/tests/draw.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: a send still pending at its own nonce (someone else closed or expired the day) is called replaced and unlocked"
-  },
-  {
-    "id": "S104",
-    "file": "extend/screens/draw.tsx",
-    "from": "  const late = await receiptOf(s.hash, c);\n  if (late) return { ...s, result: late.status, block: late.block };\n",
-    "to": "",
-    "tests": [
-      "extend/tests/draw.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: the hash that mined between the receipt read and the nonce read is called replaced, not done in its block"
-  },
-  {
-    "id": "S105",
-    "file": "extend/screens/draw.tsx",
-    "from": "  if (s.nonce === undefined || !s.from) return s;",
-    "to": "  if (s.nonce === undefined || !s.from) return { ...s, result: \"replaced\" };",
-    "tests": [
-      "extend/tests/draw.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: a send with no nonce recorded is unlocked without a receipt"
-  },
-  {
-    "id": "S106",
-    "file": "extend/screens/draw.tsx",
-    "from": "`${REPLACED_WORDS}, read at block",
-    "to": "`done: ${REPLACED_WORDS}, read at block",
-    "tests": [
-      "extend/tests/draw.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: a replaced send is said as done"
-  },
-  {
-    "id": "S107",
-    "file": "extend/screens/draw.tsx",
-    "from": "from: o.account, ...(nonce === null ? {} : { nonce }) };",
-    "to": "from: o.account };",
-    "tests": [
-      "extend/tests/draw.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: the send's nonce is dropped between the button and Check again"
-  },
-  {
-    "id": "S108",
-    "file": "extend/screens/draw.tsx",
-    "from": "result: \"waiting\", from: o.account, ",
-    "to": "result: \"waiting\", ",
-    "tests": [
-      "extend/tests/draw.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: the sending account is dropped, so Check again cannot read its nonce"
-  },
-  {
     "id": "S109",
     "file": "extend/screens/draw.tsx",
     "from": "      setSent(end);\n      if (end.block",
@@ -2243,51 +2203,10 @@
     "note": "fourth review of G-D4, 2026-11-24: the page keeps the first Sent, not the watch's end"
   },
   {
-    "id": "S110",
-    "file": "extend/wallet.ts",
-    "from": "    if (t && typeof t.nonce === \"string\") return { hash, nonce: BigInt(t.nonce) };\n",
-    "to": "",
-    "tests": [
-      "extend/tests/draw.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: the wallet's own transaction by hash is not asked for its nonce"
-  },
-  {
-    "id": "S111",
-    "file": "extend/wallet.ts",
-    "from": "params: [from, \"pending\"]",
-    "to": "params: [from, \"latest\"]",
-    "tests": [
-      "extend/tests/draw.test.ts",
-      "extend/tests/world-verify.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: the nonce before the send is read at latest, not pending"
-  },
-  {
-    "id": "S112",
-    "file": "extend/wallet.ts",
-    "from": "  return { hash, nonce: before };",
-    "to": "  return { hash, nonce: null };",
-    "tests": [
-      "extend/tests/draw.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: the pending nonce read before the send is thrown away"
-  },
-  {
-    "id": "S113",
-    "file": "extend/lens.ts",
-    "from": "c.getTransactionCount({ address: account, blockNumber: block })",
-    "to": "c.getTransactionCount({ address: account })",
-    "tests": [
-      "extend/tests/draw.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: the mined nonce is read at whatever block, not the head the check names"
-  },
-  {
     "id": "WV35",
     "file": "extend/components/world-verify.tsx",
-    "from": "    set({ step: \"verifying\", msg: null });\n    try {\n      const v = isDrawRecord",
-    "to": "    try {\n      const v = isDrawRecord",
+    "from": "    set({ step: \"verifying\", msg: null });\n    let timer",
+    "to": "    let timer",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
@@ -2346,7 +2265,7 @@
   {
     "id": "WV42",
     "file": "extend/components/world-verify.tsx",
-    "from": "    if (!mine()) return;\n    if (stop) {",
+    "from": "    if (!mine()) return void forget();\n    if (stop) {",
     "to": "    if (stop) {",
     "tests": [
       "extend/tests/world-verify.test.ts"
@@ -2356,7 +2275,7 @@
   {
     "id": "WV43",
     "file": "extend/components/world-verify.tsx",
-    "from": "    deps.claims?.set(key, { tx: hash, nonce, voucher });\n",
+    "from": "    deps.claims?.set(key, { tx: hash, voucher });\n",
     "to": "",
     "tests": [
       "extend/tests/world-verify.test.ts"
@@ -2366,8 +2285,8 @@
   {
     "id": "WV44",
     "file": "extend/components/world-verify.tsx",
-    "from": "set({ step: \"unseen\", msg: UNSEEN_WORDS, tx: hash, nonce });",
-    "to": "set({ step: \"unseen\", msg: UNSEEN_WORDS });",
+    "from": "set({ step: \"unseen\", msg: UNSEEN_WORDS, tx: hash, voucher });",
+    "to": "set({ step: \"unseen\", msg: UNSEEN_WORDS, voucher });",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
@@ -2382,16 +2301,6 @@
       "extend/tests/world-verify.test.ts"
     ],
     "note": "fourth review of G-D4, 2026-11-24: wallet A's failed first read writes into B's panel"
-  },
-  {
-    "id": "WV46",
-    "file": "extend/components/world-verify.tsx",
-    "from": "(await minedNonceOf(account as Address, h, reader)) > nonce",
-    "to": "(await minedNonceOf(account as Address, h, reader)) >= nonce",
-    "tests": [
-      "extend/tests/world-verify.test.ts"
-    ],
-    "note": "fourth review of G-D4, 2026-11-24: a claim pending at its own nonce is called replaced"
   },
   {
     "id": "WV47",
@@ -2416,11 +2325,172 @@
   {
     "id": "WV49",
     "file": "extend/components/world-verify.tsx",
-    "from": "      if (hash && (await resolve(hash, nonce)) === null) return;\n",
+    "from": "      if (hash) {\n        const open = await resolve(hash);\n        if (open === null) return;\n        set({ human: open.human });\n      }\n",
     "to": "",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
     "note": "fourth review of G-D4, 2026-11-24: the panel's unlock opens without reading the check and the receipt first"
+  },
+  {
+    "id": "S114",
+    "file": "extend/screens/draw.tsx",
+    "from": "  if (!r) {\n    await (o.wait ?? sleep)(RECEIPT_AGAIN_MS);\n    r = await receiptOf(s.hash, c);\n  }\n",
+    "to": "",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: Check again says 'not seen' after one receipt read: a lagging backend hides a mined send"
+  },
+  {
+    "id": "S115",
+    "file": "extend/screens/draw.tsx",
+    "from": "          <p className=\"hint\">{UNLOCK_WORDS}</p>\n",
+    "to": "",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: the unlock with no words beside it about a sped-up or cancelled send"
+  },
+  {
+    "id": "S116",
+    "file": "extend/screens/draw.tsx",
+    "from": "  o.onSent(first);\n  return watchSent(first, o.reader, o.watch);",
+    "to": "  const end = await watchSent(first, o.reader, o.watch);\n  o.onSent(first);\n  return end;",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: the hash recorded only after the watch, so the lock is not on while it runs"
+  },
+  {
+    "id": "S117",
+    "file": "extend/wallet.ts",
+    "from": "  return (await provider.request({ method: \"eth_sendTransaction\", params: [tx] })) as Hex;",
+    "to": "  const hash = (await provider.request({ method: \"eth_sendTransaction\", params: [tx] })) as Hex;\n  await provider.request({ method: \"eth_getTransactionByHash\", params: [hash] });\n  return hash;",
+    "tests": [
+      "extend/tests/draw.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: a lookup between the wallet's hash and the page's lock (a stalled relay loses the send)"
+  },
+  {
+    "id": "WV50",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    if (r) return r;\n    await wait(RECEIPT_AGAIN_MS);\n    return receiptOf(hash, reader);",
+    "to": "    return r;",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: the panel says a claim is not seen after one receipt read"
+  },
+  {
+    "id": "WV51",
+    "file": "extend/components/world-verify.tsx",
+    "from": "onDone, claims: HELD_CLAIMS });",
+    "to": "onDone, claims: new Map() });",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: the component's claims back in its own lifetime: an unmount forgets them"
+  },
+  {
+    "id": "WV52",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    const held = heldNow();\n    if (held) return showHeld(held);\n    // held from before",
+    "to": "    // held from before",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: Claim sends a second claim while this wallet's claim is held"
+  },
+  {
+    "id": "WV53",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    deps.claims?.set(key, { tx: null, voucher });\n",
+    "to": "",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: the claim is not held while the wallet's confirm is open"
+  },
+  {
+    "id": "WV54",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    set({ tx: hash, step: \"sending\", voucher, msg: null, open: false, req: null });",
+    "to": "    set({ tx: hash });",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: the hash written without its step and voucher: a reset store shows Verify during the watch"
+  },
+  {
+    "id": "WV55",
+    "file": "extend/components/world-verify.tsx",
+    "from": "        const open = await resolve(held.tx);\n        if (open) set({ human: open.human, step: \"unseen\", msg: BACK_WORDS });",
+    "to": "        set({ step: \"unseen\", msg: BACK_WORDS });",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: a held claim shown unread on return: one that landed while away says 'press Check again'"
+  },
+  {
+    "id": "WV56",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    if (held?.tx && s.tx !== held.tx) return showHeld(held);\n    if (!held",
+    "to": "    if (!held",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: a remounted panel never learns the hash its wallet returned to the old panel"
+  },
+  {
+    "id": "WV57",
+    "file": "extend/components/world-verify.tsx",
+    "from": "const v = await Promise.race([asked, late]);",
+    "to": "const v = await asked;",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: the proof's POST waited for with no time limit"
+  },
+  {
+    "id": "WV58",
+    "file": "extend/components/world-verify.tsx",
+    "from": "\"World's window is closed and the site is checking your proof. If it has not answered within 30 seconds, this panel says so and you can try again.\"",
+    "to": "\"World's window is closed and the site is checking your proof: this panel goes on by itself when the site answers.\"",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: CHECKING_WORDS promises the panel goes on by itself"
+  },
+  {
+    "id": "WV59",
+    "file": "extend/components/world-verify.tsx",
+    "from": "{!counted && !s.voucher && !watching && s.step !== \"sending\" && (",
+    "to": "{!counted && !s.voucher && (",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: Verify shown beside a claim that is not seen or still in the wallet"
+  },
+  {
+    "id": "WV60",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    try {\n      box()?.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries([...mem].filter(([, c]) => c.tx !== null))));\n    } catch {\n      // a convenience only\n    }",
+    "to": "    box()?.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries([...mem].filter(([, c]) => c.tx !== null))));",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: a storage that throws breaks the claim store (sessionStorage is a convenience only)"
+  },
+  {
+    "id": "WV61",
+    "file": "extend/components/world-verify.tsx",
+    "from": "`${chainId}:${account.toLowerCase()}`",
+    "to": "account.toLowerCase()",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifth review of G-D4, 2026-11-24: held claims keyed by account only: one network's claim blocks or shows on another"
   }
 ]

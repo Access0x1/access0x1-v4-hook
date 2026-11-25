@@ -229,38 +229,23 @@ async function jarSetOnWallet(provider: Eip1193, rec: DrawRecord): Promise<void>
 
 export const connectToDraw = (provider: Eip1193, rec: DrawRecord): Promise<Address> => connectTo(provider, rec, DRAW_NETWORK);
 
-/** A send on Ethereum and the nonce it went at (fourth review of G-D4, 2026-11-24): the wallet's own transaction by hash, else the
- *  account's pending nonce read just before eth_sendTransaction; null when the wallet answered neither, and then only a receipt for the
- *  hash or the person's unlock resolves it. */
-export type WalletSent = { hash: Hex; nonce: bigint | null };
-
-async function sendNoting(provider: Eip1193, from: Address, tx: Record<string, unknown>): Promise<WalletSent> {
-  let before: bigint | null = null;
-  try {
-    before = BigInt((await provider.request({ method: "eth_getTransactionCount", params: [from, "pending"] })) as string);
-  } catch {
-    before = null;
-  }
-  const hash = (await provider.request({ method: "eth_sendTransaction", params: [tx] })) as Hex;
-  try {
-    const t = (await provider.request({ method: "eth_getTransactionByHash", params: [hash] })) as { nonce?: unknown } | null;
-    if (t && typeof t.nonce === "string") return { hash, nonce: BigInt(t.nonce) };
-  } catch {
-    // no answer: the pending nonce read just before the send stands
-  }
-  return { hash, nonce: before };
+/** A send on Ethereum, as the wallet answered it: the hash, returned the moment eth_sendTransaction gives it, with no lookup after it (fifth
+ *  review of G-D4, 2026-11-24): a wallet that sends through a private relay has no answer by hash and no honest "pending" count, so the
+ *  page guesses nothing from either. Only a final receipt for the hash, or the person's own unlock, resolves it. */
+async function sendGiving(provider: Eip1193, tx: Record<string, unknown>): Promise<Hex> {
+  return (await provider.request({ method: "eth_sendTransaction", params: [tx] })) as Hex;
 }
 
-export async function sendDrawCall(provider: Eip1193, rec: DrawRecord, from: Address, call: Built, ctx: DrawContext = {}): Promise<WalletSent> {
+export async function sendDrawCall(provider: Eip1193, rec: DrawRecord, from: Address, call: Built, ctx: DrawContext = {}): Promise<Hex> {
   assertDrawCall(rec, call, ctx);
   await onEthereum(provider);
   await jarSetOnWallet(provider, rec);
-  return sendNoting(provider, from, { from, to: call.to, data: call.data, value: toHex(call.value), chainId: toHex(DRAW_NETWORK.chainId) });
+  return sendGiving(provider, { from, to: call.to, data: call.data, value: toHex(call.value), chainId: toHex(DRAW_NETWORK.chainId) });
 }
 
 /** The World badge claim for the draw: to Ethereum's badges in the draw record, from this wallet, no value; then Ethereum, then the wallet. */
-export async function sendDrawClaim(provider: Eip1193, rec: DrawRecord, from: Address, call: { to: string; data: Hex }): Promise<WalletSent> {
+export async function sendDrawClaim(provider: Eip1193, rec: DrawRecord, from: Address, call: { to: string; data: Hex }): Promise<Hex> {
   assertClaimCall(rec, call, from);
   await onEthereum(provider);
-  return sendNoting(provider, from, { from, to: getAddress(call.to), data: call.data, value: "0x0", chainId: toHex(DRAW_NETWORK.chainId) });
+  return sendGiving(provider, { from, to: getAddress(call.to), data: call.data, value: "0x0", chainId: toHex(DRAW_NETWORK.chainId) });
 }

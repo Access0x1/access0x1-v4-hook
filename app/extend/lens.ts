@@ -31,7 +31,7 @@ import { permitDomainSeparator, type PermitDomain } from "./sign";
 
 export type Reading<T> = { value: T; unit: string; call: string; block: bigint };
 
-export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getBlock" | "getBlockNumber" | "simulateContract" | "getBalance" | "getTransactionReceipt" | "getTransactionCount">;
+export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getBlock" | "getBlockNumber" | "simulateContract" | "getBalance" | "getTransactionReceipt">;
 
 /** One client per network, each made once, on first use, by the one line below that makes a client. */
 const clients = new Map<number, Reader>();
@@ -464,12 +464,6 @@ export async function drawOf(jar: Address, account: Address | null, block: bigin
     "TipJar.today(), subId(), coins(), nextToClose(), open(coin), dayOf(day), prizeOf(day,coin), claimed(day,coin), isHuman(account), entered(day,account)",
     block,
   );
-}
-
-/** The account's mined nonce at `block` (eth_getTransactionCount): how many of its sends the chain holds by then. A send made at nonce N
- *  whose hash has no receipt while this is past N can never land: the wallet replaced it (sped up or cancelled). */
-export async function minedNonceOf(account: Address, block: bigint, c: Reader = drawClient()): Promise<bigint> {
-  return BigInt(await c.getTransactionCount({ address: account, blockNumber: block }));
 }
 
 /** The draw record's jar as Ethereum has it at one block (record.ts checkDraw): its code, its coordinator, its human check, its VRF
