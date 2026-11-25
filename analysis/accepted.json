@@ -3151,23 +3151,9 @@
  },
  {
   "tool": "slither",
-  "rule": "reentrancy-benign",
-  "file": "src/helpers/AgentFloat.sol",
-  "code": "(shares, back0, back1) = door.joinOne(key, cashIs0, got, minShares, f.owner, deadline);",
-  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
- },
- {
-  "tool": "slither",
   "rule": "reentrancy-events",
   "file": "src/helpers/AgentFloat.sol",
   "code": "hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);",
-  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
- },
- {
-  "tool": "slither",
-  "rule": "reentrancy-events",
-  "file": "src/helpers/AgentFloat.sol",
-  "code": "(shares, back0, back1) = door.joinOne(key, cashIs0, got, minShares, f.owner, deadline);",
   "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
  },
  {
@@ -4478,5 +4464,369 @@
   "file": "src/helpers/StockGate.sol",
   "code": "try IERC20Permit(token).permit(msg.sender, address(this), amountIn, permit.deadline, permit.v, permit.r, permit.s) {}",
   "reason": "enterWithPermit holds the `once` guard for the whole call (a token that calls back is refused with Busy, test_enterWithPermit_cannotBeEnteredAgainFromInside, mutation stockgate-permit-reentry red); the permit only sets the caller's own allowance to this contract, and the Entered event after it records what the entry did; nothing between the permit and the event can be re-ordered by a callback"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 n = _min(units[bytes32(uint256(uint160(coin)))], IERC20(coin).balanceOf(w.owner));",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 gateFloor = gate.minOut(tokenIn, tokenOut, amountIn, gate.SWAP_MAX_AGE());",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 band = gate.bandBps();",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 n = _min(units[bytes32(pid)], w.hook.balanceOf(w.owner, pid));",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "(sqrtP, oldest) = gate.price(key.currency0, key.currency1);",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (sqrtP == 0 || block.timestamp - oldest > gate.SWAP_MAX_AGE()) revert NoPrice();",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "book = w.hook.bookOf(pid);",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "supply = w.hook.totalSupply(uint256(PoolId.unwrap(pid)));",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 capBps = w.hook.settingsOf(pid).feeCapBps;",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "(bool live, uint256 ratio) = w.hook.ratioOf(key);",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (sqrtP == 0 || block.timestamp - oldest > gate.SWAP_MAX_AGE()) revert NoPrice();",
+  "reason": "deliberate: a position without a live Chainlink price cannot be marked, so the whole mark stops (NoPrice) and the float's priced actions with it; skipping the position would hide a loss"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (!live) revert NoPrice();",
+  "reason": "deliberate: a position without a live Chainlink price cannot be marked, so the whole mark stops (NoPrice) and the float's priced actions with it; skipping the position would hide a loss"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (IERC20(coin).balanceOf(owner) != 0) continue;",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (hook.balanceOf(owner, pid) != 0) continue;",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (IERC20(coin).balanceOf(owner) != 0) continue;",
+  "reason": "deliberate: prune drops only a position whose mark is already 0 (a mark counts the lower of the float's units and the owner's balance), so dropping it cannot move the loss. A crumb sent to the owner keeps a position in the book; a full book then refuses a ninth position (TooMany), as it did before prune, until the owner moves the crumb out; it raises a mark by at most the crumb's worth and never touches the owner's funds"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (hook.balanceOf(owner, pid) != 0) continue;",
+  "reason": "deliberate: prune drops only a position whose mark is already 0 (a mark counts the lower of the float's units and the owner's balance), so dropping it cannot move the loss. A crumb sent to the owner keeps a position in the book; a full book then refuses a ninth position (TooMany), as it did before prune, until the owner moves the crumb out; it raises a mark by at most the crumb's worth and never touches the owner's funds"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (sqrtP == 0 || block.timestamp - oldest > gate.SWAP_MAX_AGE()) revert NoPrice();",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "emit Tripped(id, loss, msg.sender);",
+  "reason": "the event reports the loss or worth the marks just gave (FloatBook views at Chainlink's price), so it follows them; trip and resume run under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "emit Resumed(id, worth);",
+  "reason": "the event reports the loss or worth the marks just gave (FloatBook views at Chainlink's price), so it follows them; trip and resume run under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "FloatBook.prune(_floats[id].owner, hook, _coinsHeld[id], _poolsHeld[id], unitsOf[id], MAX_HELD);",
+  "reason": "FloatBook is a library linked into AgentFloat and called by delegatecall: it runs on AgentFloat's own storage, it is not an outside contract; its only outside calls are balanceOf views, and every caller is under the float's `once` lock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "FloatBook.dropCoin(_coinsHeld[id], Currency.unwrap(coin));",
+  "reason": "FloatBook is a library linked into AgentFloat and called by delegatecall: it runs on AgentFloat's own storage, it is not an outside contract; its only outside calls are balanceOf views, and every caller is under the float's `once` lock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "FloatBook.dropPool(_poolsHeld[id], PoolId.unwrap(pid));",
+  "reason": "FloatBook is a library linked into AgentFloat and called by delegatecall: it runs on AgentFloat's own storage, it is not an outside contract; its only outside calls are balanceOf views, and every caller is under the float's `once` lock"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "FloatBook.prune(_floats[id].owner, hook, _coinsHeld[id], _poolsHeld[id], unitsOf[id], MAX_HELD);",
+  "reason": "prune's return (the positions left) is not needed: `_room` counts the two lists itself on the next line and reverts TooMany if the book is still full"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (amountIn == 0) return 0;",
+  "reason": "a zero shortcut on an amount worked out here, not a balance anyone can move: nothing is worth nothing"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (coinPart == 0) return cashPart;",
+  "reason": "a zero shortcut on an amount worked out here, not a balance anyone can move: nothing is worth nothing"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(shares, back0, back1) = _joinOne(f, key, cashIs0, got, minShares, deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "amountOut = gate.swap(cash, coin, got, floor > minOut ? floor : minOut, f.owner, deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, f.owner, deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "return FloatBook.coinOut(gate, coin, f.terms.cash, amount, own, up);",
+  "reason": "both values of the library's pair are returned to the caller as they are; nothing is dropped"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "FloatBook.prune(_floats[id].owner, hook, _coinsHeld[id], _poolsHeld[id], unitsOf[id], MAX_HELD);",
+  "reason": "prune's return (the positions left) is not needed: `_room` counts the two lists itself on the next line and reverts TooMany if the book is still full"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "return FloatBook.poolOut(gate, f.terms.cash, f.owner, key, shares, own, up);",
+  "reason": "both values of the library's pair are returned to the caller as they are; nothing is dropped"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (hook.balanceOf(owner, pid) != 0) continue;",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 band = gate.bandBps();",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 gateFloor = gate.minOut(tokenIn, tokenOut, amountIn, gate.SWAP_MAX_AGE());",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 n = _min(units[bytes32(uint256(uint160(coin)))], IERC20(coin).balanceOf(w.owner));",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "supply = w.hook.totalSupply(uint256(PoolId.unwrap(pid)));",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (sqrtP == 0 || block.timestamp - oldest > gate.SWAP_MAX_AGE()) revert NoPrice();",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "(sqrtP, oldest) = gate.price(key.currency0, key.currency1);",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "book = w.hook.bookOf(pid);",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 n = _min(units[bytes32(pid)], w.hook.balanceOf(w.owner, pid));",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (IERC20(coin).balanceOf(owner) != 0) continue;",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 capBps = w.hook.settingsOf(pid).feeCapBps;",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "(bool live, uint256 ratio) = w.hook.ratioOf(key);",
+  "reason": "the loops run over the float's book, at most MAX_HELD = 8 positions (AgentFloat._room refuses a ninth, TooMany); every call is a view to the gate or the hook fixed at the float's construction, or to a coin the owner allowed; the float holds none of the owner's coins, so a coin whose call reverts stops the float's agent, never the owner's own use of the coins"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-benign",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(shares, back0, back1) = _joinOne(f, key, cashIs0, got, minShares, deadline);",
+  "reason": "under the float's `once` lock (Busy on any re-entry, sabotaged: float-a-call-inside-a-call); the calls go to the gate, the door and the hook fixed at construction and to the owner's own tokens, and the float holds nothing between calls, so a re-entry finds nothing to take"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "(shares, back0, back1) = _joinOne(f, key, cashIs0, got, minShares, deadline);",
+  "reason": "the event records what the call did, so it follows the call; under the float's `once` lock (Busy on any re-entry)"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (sqrtP == 0 || block.timestamp - oldest > gate.SWAP_MAX_AGE()) revert NoPrice();",
+  "reason": "periods, burst windows, the expiry and the feed's age: a validator's few seconds of drift change nothing material (slither marks any comparison near a time-derived value)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (IERC20(coin).balanceOf(owner) != 0) continue;",
+  "reason": "balanceOf is a view, called by STATICCALL: the coin cannot write state or call back in it; prune runs under AgentFloat's `once` lock"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "if (hook.balanceOf(owner, pid) != 0) continue;",
+  "reason": "balanceOf is a view, called by STATICCALL: the coin cannot write state or call back in it; prune runs under AgentFloat's `once` lock"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/FloatBook.sol",
+  "code": "uint256 private constant BPS = 10_000;",
+  "reason": "a named constant (basis points) written with digit separators"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "_guard(id, f);",
+  "reason": "_guard reverts when the float is stopped or the loss is over the cap, and keeps the loss in transient `_lossBefore`, which `_hold` reads at the end of the trade; the returned copy is for callers that want it inline"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/AgentFloat.sol",
+  "code": "FloatBook.prune(_floats[id].owner, hook, _coinsHeld[id], _poolsHeld[id], unitsOf[id], MAX_HELD);",
+  "reason": "prune's return (the positions left) is not needed: `_room` counts the two lists itself on the next line and reverts TooMany if the book is still full"
  }
 ]
