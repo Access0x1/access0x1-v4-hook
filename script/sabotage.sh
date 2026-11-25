@@ -970,6 +970,48 @@ mutate book-pool-skips-idle0 $FB $'        a0 += FullMath.mulDiv(book.idle0, sha
 mutate book-pool-skips-idle1 $FB $'        a1 += FullMath.mulDiv(book.idle1, shares, supply);\n' '' "$AT"
 mutate book-keeps-the-gates-band $FB \
   'return band == 0 ? gateFloor : FullMath.mulDiv(gateFloor, BPS, BPS - band);' 'return gateFloor;' "$AT"
+# the cold review of the limits (plan 11 G2, 2026-11-24): trip and resume run once, the owner's own part shows its loss,
+# one trade cannot end over the cap, a mark counts a pending curator fee, units are what arrived, a full book prunes
+mutate float-trip-inside-a-call $AF 'function trip(uint256 id) external once {' 'function trip(uint256 id) external {' "$AT"
+mutate float-resume-inside-a-call $AF 'function resume(uint256 id) external once {' 'function resume(uint256 id) external {' "$AT"
+mutate float-own-part-books-nothing $AF $'        if (worthOwn > back) _books[id].putIn += worthOwn - back;\n' '' "$AT"
+mutate float-sale-own-part-skipped $AF \
+  '_out(id, f, own, got, cashOut, worthAll, worthOwn);' '_out(id, f, 0, got, cashOut, worthAll, worthOwn);' "$AT"
+mutate float-leave-own-part-skipped $AF \
+  '_out(id, f, _own(id, PoolId.unwrap(key.toId()), shares), shares, cashOut, worthAll, worthOwn);' \
+  '_out(id, f, 0, shares, cashOut, worthAll, worthOwn);' "$AT"
+mutate float-trade-may-end-over-the-cap $AF \
+  $'        if (worthIn > worthOut && _lossBefore + (worthIn - worthOut) > f.terms.lossCap) revert LossOver();\n' '' "$AT"
+mutate float-trade-check-forgets-the-loss-before $AF '_lossBefore + (worthIn - worthOut)' '(worthIn - worthOut)' "$AT"
+mutate float-guard-keeps-no-loss $AF $'        _lossBefore = loss;\n' '' "$AT"
+mutate float-buy-unheld $AF $'        _hold(f, got, worth);\n' '' "$AT"
+mutate float-join-unheld $AF $'        _hold(f, kept, worth);\n' '' "$AT"
+mutate float-sale-unheld $AF \
+  '_out(id, f, own, got, cashOut, worthAll, worthOwn);' '_out(id, f, own, got, cashOut, 0, worthOwn);' "$AT"
+mutate float-leave-unheld $AF \
+  '_left(id, f, key, shares, cashOut, worthAll, worthOwn);' '_left(id, f, key, shares, cashOut, 0, worthOwn);' "$AT"
+mutate float-buy-books-the-routes-word $AF \
+  'uint256 units = _min(amountOut, coin.balanceOf(f.owner) - had);' 'uint256 units = amountOut;' "$AT"
+# Not a mutation: joinPool booking the lower of the door's shares and the owner's share increase. The door is the gate's own,
+# fixed at deploy, and mints exactly the shares it returns to the owner, so the two never differ (2026-11-24, the check stays
+# as a defence; the buy's twin is pinned by a fee-on-transfer coin).
+mutate float-full-book-never-prunes $AF \
+  $'        FloatBook.prune(_floats[id].owner, hook, _coinsHeld[id], _poolsHeld[id], unitsOf[id], MAX_HELD);\n' '' "$AT"
+mutate book-sale-worth-rounds-down $FB \
+  'if (up) return FullMath.mulDivRoundingUp(gateFloor + 1, BPS, BPS - band);' \
+  'if (up) return FullMath.mulDiv(gateFloor, BPS, BPS - band);' "$AT"
+mutate book-leave-worth-rounds-down $FB \
+  $'up ? _amountsUp(w, sqrtP, key, shares) : _amounts(w, sqrtP, key, shares);\n        bool cashIs0 = key.currency0 == w.cash;\n        (uint256 cashPart, uint256 coinPart) = cashIs0 ? (a0, a1) : (a1, a0);\n        if (coinPart == 0) return cashPart;\n        return cashPart + _fair(w.gate, cashIs0 ? key.currency1 : key.currency0, w.cash, coinPart, up);' \
+  $'_amounts(w, sqrtP, key, shares);\n        bool cashIs0 = key.currency0 == w.cash;\n        (uint256 cashPart, uint256 coinPart) = cashIs0 ? (a0, a1) : (a1, a0);\n        if (coinPart == 0) return cashPart;\n        return cashPart + _fair(w.gate, cashIs0 ? key.currency1 : key.currency0, w.cash, coinPart, false);' "$AT"
+# Not a mutation: the pool amounts' own rounding up alone (`_amountsUp` for `_amounts`, the coin part still rounded up). It
+# moves a leave's worth by a unit or two that a test outside the book cannot read apart from the coin part's rounding; the
+# row above rounds the whole pool worth down and is red (2026-11-24).
+mutate book-skips-the-pending-fee $FB \
+  $'        if (ratio > hwm) supply += FullMath.mulDiv(FullMath.mulDiv(supply, capBps, BPS), ratio - hwm, ratio);\n' '' "$AT"
+mutate book-prune-drops-held-coins $FB $'            if (IERC20(coin).balanceOf(owner) != 0) continue;\n' '' "$AT"
+mutate book-prune-drops-held-pools $FB $'            if (hook.balanceOf(owner, pid) != 0) continue;\n' '' "$AT"
+mutate book-prune-keeps-coin-units $FB $'            units[bytes32(uint256(uint160(coin)))] = 0;\n' '' "$AT"
+mutate book-prune-keeps-pool-units $FB $'            units[bytes32(pid)] = 0;\n' '' "$AT"
 # Not a mutation: FloatBook's own freshness check in _chainlink (`block.timestamp - oldest > gate.SWAP_MAX_AGE()`). A pool's
 # coin part is then marked through StockGate's minOut, which refuses the same stale price with an error of the same name and
 # selector (NoPrice), so the outcome is the same; a pool with no coin part left has nothing to mark at a stale price (2026-11-24,

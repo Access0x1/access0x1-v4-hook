@@ -18,6 +18,7 @@ import {StockDoor} from "../src/helpers/StockDoor.sol";
 import {StockGate, IChainlinkFeed} from "../src/helpers/StockGate.sol";
 import {AgentFloat} from "../src/helpers/AgentFloat.sol";
 import {MockFeed, MockStock} from "./mocks/StockMocks.sol";
+import {IMandatePlugin} from "../src/libraries/Plugins.sol";
 
 /// A dollar token that is also the agent: while it is being moved it calls `pay` again, as the agent.
 contract ReenterCash is MockERC20("Reenter", "RE", 6) {
@@ -52,6 +53,79 @@ contract FeeCash is MockERC20("Fee", "FEE", 6) {
         uint256 fee = amount / 100;
         _burn(from, fee);
         return super.transferFrom(from, to, amount - fee);
+    }
+}
+
+/// A coin that keeps 1% of every plain transfer, except the PoolManager's: a route's output reaches StockGate whole,
+/// and the owner gets 1% less than the route paid.
+contract FeeStock is MockERC20("Fee Stock", "FST", 18) {
+    address public immutable pm;
+
+    constructor(address pm_) {
+        pm = pm_;
+    }
+
+    function transfer(address to, uint256 amount) public override returns (bool) {
+        if (msg.sender == pm) return super.transfer(to, amount);
+        uint256 fee = amount / 100;
+        _burn(msg.sender, fee);
+        return super.transfer(to, amount - fee);
+    }
+}
+
+/// A dollar token that is also the agent: while `pay` moves it, it calls `trip` (or `resume`) and keeps the error.
+contract TripCash is MockERC20("Trip", "TR", 6) {
+    AgentFloat public f;
+    uint256 public id;
+    address public to;
+    bool public armed;
+    bool public resumeIt;
+    bytes4 public inner;
+
+    function aim(AgentFloat f_, uint256 id_, address to_) external {
+        f = f_;
+        id = id_;
+        to = to_;
+    }
+
+    function go(bool resume_) external {
+        armed = true;
+        resumeIt = resume_;
+        inner = 0;
+        f.pay(id, to, 1e6, 0);
+    }
+
+    function transferFrom(address from, address to_, uint256 amount) public override returns (bool) {
+        if (armed) {
+            armed = false;
+            if (resumeIt) {
+                try f.resume(id) {}
+                catch (bytes memory r) {
+                    inner = bytes4(r);
+                }
+            } else {
+                try f.trip(id) {}
+                catch (bytes memory r) {
+                    inner = bytes4(r);
+                }
+            }
+        }
+        return super.transferFrom(from, to_, amount);
+    }
+}
+
+/// A pool plug-in that tries to trip a float while the hook is in the middle of an action (a curator's hostile choice).
+contract TripsFloat is IMandatePlugin {
+    AgentFloat public f;
+    uint256 public id;
+
+    function aim(AgentFloat f_, uint256 id_) external {
+        f = f_;
+        id = id_;
+    }
+
+    function onMandate(PoolId, uint8, address, address, uint256) external {
+        if (address(f) != address(0)) try f.trip(id) {} catch {}
     }
 }
 
@@ -931,7 +1005,9 @@ contract AgentFloatTest is Fixture {
 
         _walk(fTsla, 400e8, 300e8); // TSLA falls a quarter, in prints the gate accepts: about $500 lost
         // the loss is what the buy took less its coins at Chainlink's full price (the owner's earlier 10 TSLA count 0)
-        assertApproxEqAbs(float_.lossOf(id), putIn - units * 300 / 1e12, 1e6);
+        // one-sided: the mark rounds down, so the loss is never under the fall worked out here
+        assertGe(float_.lossOf(id), putIn - units * 300 / 1e12, "the loss is under the fall");
+        assertLe(float_.lossOf(id), putIn - units * 300 / 1e12 + 1e6);
         assertGt(float_.lossOf(id), 300e6);
         vm.startPrank(agent);
         vm.expectRevert(AgentFloat.LossOver.selector);
@@ -1051,6 +1127,10 @@ contract AgentFloatTest is Fixture {
         Store.Book memory b = hook.bookOf(mid);
         assertGt(b.idle0, 0, "no idle0 to count");
         assertGt(b.idle1, 0, "no idle1 to count");
+        // the owner's slice of idle is more than the tolerance below, so a mark that skips idle cannot pass
+        uint256 supply = hook.totalSupply(uint256(PoolId.unwrap(mid)));
+        assertGt(uint256(b.idle0) * shares / supply, 10, "the owner's idle0 slice is within the tolerance");
+        assertGt(uint256(b.idle1) * shares / supply, 10, "the owner's idle1 slice is within the tolerance");
         (uint256 putIn, uint256 tookOut,,) = float_.bookOf(id);
         uint256 loss = float_.lossOf(id);
         assertGt(loss, 0);
@@ -1062,7 +1142,9 @@ contract AgentFloatTest is Fixture {
         hook.exit(mkey, shares, 0, 0, owner, block.timestamp);
         uint256 coinOut = nvda.balanceOf(owner) - coin0;
         uint256 paid = usdg.balanceOf(owner) - cash0 + _fair(c(nvda), coinOut);
-        assertApproxEqAbs(worth, paid, 10, "the mark is not what the exit pays");
+        // one-sided: the mark rounds down, never above what the exit pays
+        assertLe(worth, paid, "the mark is above what the exit pays");
+        assertLe(paid - worth, 10, "the mark is further than 10 units under what the exit pays");
     }
 
     /// `amount` of `coin` in dollars at Chainlink's price: StockGate's floor with its band given back.
@@ -1239,6 +1321,640 @@ contract AgentFloatTest is Fixture {
         if (loss > 300e6) vm.expectRevert(AgentFloat.LossOver.selector);
         vm.prank(agent);
         float_.sell(id, c(tsla), 1e17, 0, block.timestamp);
+    }
+
+    // ---- the cold review of the limits (plan 11 G2, 2026-11-24) ----
+
+    /// A float like `_float`, with its own slip (at or over StockGate's 2% band, the gate's own floor is the one that holds).
+    function _floatSlip(uint104 tradeMax, uint104 lossCap, uint104 tradeCap, uint16 slip) internal returns (uint256 id) {
+        AgentFloat.Terms memory t = _terms();
+        t.tradeMax = tradeMax;
+        t.lossCap = lossCap;
+        t.tradeCap = tradeCap;
+        t.slipBps = slip;
+        vm.startPrank(owner);
+        id = float_.open(t);
+        float_.setCoin(id, c(tsla), true);
+        float_.setCoin(id, c(nvda), true);
+        float_.setPayee(id, api, true);
+        vm.stopPrank();
+    }
+
+    /// `amount` raw units of an 18-decimal coin at a Chainlink answer of 8 decimals, in 6-decimal dollars, rounded down.
+    function _at(uint256 amount, int256 answer) internal pure returns (uint256) {
+        return amount * uint256(answer) / 1e20;
+    }
+
+    function _stopped(uint256 id) internal view returns (bool stopped) {
+        (,, stopped,) = float_.bookOf(id);
+    }
+
+    /// D1: a pool plug-in, told by the hook in the middle of leavePool's share move, tries to trip the float while the
+    /// owner's shares sit in the float and the leave's dollars are not yet booked. The stop reads only a settled book.
+    function test_D1_aPluginInsideALeave_cannotTripTheFloat() public {
+        TripsFloat plug = new TripsFloat();
+        PoolKey memory pkey = usdgIs0
+            ? PoolKey(c(usdg), c(nvda), 500, SPACING, IHooks(address(hook)))
+            : PoolKey(c(nvda), c(usdg), 500, SPACING, IHooks(address(hook)));
+        Store.Settings memory s = _settings();
+        s.source = address(gate);
+        s.plugin = address(plug);
+        _openPool(pkey, s, 1200);
+        vm.prank(alice);
+        hook.join(pkey, 1e20, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        uint256 id = _float(TRADE, 300e6, TRADE);
+        plug.aim(float_, id);
+        vm.prank(owner);
+        hook.approve(address(float_), uint256(PoolId.unwrap(pkey.toId())), type(uint256).max);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(id, pkey, 2_000e6, 1, block.timestamp);
+        uint256 before = usdg.balanceOf(owner);
+        vm.prank(agent);
+        uint256 cashOut = float_.leavePool(id, pkey, shares, 0, block.timestamp);
+        assertEq(usdg.balanceOf(owner), before + cashOut);
+        assertFalse(_stopped(id), "a plug-in tripped the float inside a leave");
+        assertLe(float_.lossOf(id), 300e6);
+    }
+
+    /// D1: trip and resume take the float's lock, so a dollar token that is the agent cannot trip or resume mid-call.
+    function test_D1_tripAndResume_refuseACallInsideACall() public {
+        TripCash cash = new TripCash();
+        AgentFloat.Terms memory t = _terms();
+        t.agent = address(cash);
+        t.cash = Currency.wrap(address(cash));
+        cash.mint(owner, 10_000e6);
+        vm.startPrank(owner);
+        cash.approve(address(float_), type(uint256).max);
+        uint256 id = float_.open(t);
+        float_.setPayee(id, api, true);
+        vm.stopPrank();
+        cash.aim(float_, id, api);
+        cash.go(false); // trip from inside pay
+        assertEq(cash.inner(), AgentFloat.Busy.selector, "trip ran inside a call");
+        cash.go(true); // resume from inside pay (the token is not the owner, so only the lock can answer first)
+        assertEq(cash.inner(), AgentFloat.Busy.selector, "resume ran inside a call");
+    }
+
+    /// D2: selling the owner's own earlier coins at the gate's floor loses against Chainlink, and the book sees it.
+    function test_D2_sellingTheOwnersOwnCoinsAtTheFloor_showsTheLoss() public {
+        uint256 id = _floatSlip(TRADE, LOSS, TRADE, 300);
+        fTsla.set(406e8, block.timestamp); // the route still pays about $400 less its fee: 98.2% of Chainlink
+        uint256 cash0 = usdg.balanceOf(owner);
+        vm.prank(agent);
+        float_.sell(id, c(tsla), 10e18, 0, block.timestamp); // the owner's 10, none of them the float's
+        uint256 back = usdg.balanceOf(owner) - cash0;
+        uint256 shortfall = _at(10e18, 406e8) - back;
+        assertGt(shortfall, 50e6);
+        (uint256 putIn, uint256 tookOut,,) = float_.bookOf(id);
+        assertEq(tookOut, 0, "the owner's own coins earned the book credit");
+        assertGe(float_.lossOf(id), shortfall, "the owner's own sale hid its loss");
+        assertLe(float_.lossOf(id), shortfall + 2);
+        assertEq(putIn, float_.lossOf(id));
+    }
+
+    /// D2: leaving the owner's own shares (joined by another float of the same wallet) at the floor shows the loss.
+    function test_D2_leavingTheOwnersOwnShares_showsTheLoss() public {
+        uint256 other = _float(TRADE, LOSS, TRADE);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(other, mkey, 1_000e6, 1, block.timestamp);
+        uint256 id = _floatSlip(TRADE, LOSS, TRADE, 300);
+        fNvda.set(1816e7, block.timestamp); // the coin part sells at about 98.8% of Chainlink
+        vm.prank(agent);
+        float_.leavePool(id, mkey, shares, 0, block.timestamp);
+        (uint256 putIn, uint256 tookOut,,) = float_.bookOf(id);
+        assertEq(tookOut, 0, "the owner's own shares earned the book credit");
+        assertGt(float_.lossOf(id), 1e6, "the owner's own leave hid its loss");
+        assertEq(putIn, float_.lossOf(id));
+    }
+
+    /// D3: a buy filled under Chainlink cannot carry the loss past the cap in one trade.
+    function test_D3_aBuyAtTheFloor_overTheCap_reverts_andUnderItPasses() public {
+        fTsla.set(394e8, block.timestamp); // the route sells TSLA at about $400 while Chainlink says $394
+        uint256 tight = _floatSlip(TRADE, 10e6, TRADE, 300);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.LossOver.selector);
+        float_.buy(tight, c(tsla), 1_000e6, 0, block.timestamp);
+        assertEq(usdg.balanceOf(owner), 10_000e6);
+        uint256 room = _floatSlip(TRADE, 30e6, TRADE, 300);
+        uint256 coin0 = tsla.balanceOf(owner);
+        vm.prank(agent);
+        float_.buy(room, c(tsla), 1_000e6, 0, block.timestamp);
+        uint256 units = tsla.balanceOf(owner) - coin0;
+        assertGe(float_.lossOf(room), 1_000e6 - _at(units, 394e8));
+        assertGt(float_.lossOf(room), 10e6);
+        assertLe(float_.lossOf(room), 30e6);
+    }
+
+    /// D3: a sale and a leave are held the same way: one trade that would end over the cap does not run.
+    function test_D3_aSaleAndALeave_thatWouldEndOverTheCap_revert() public {
+        uint256 id = _floatSlip(TRADE, 40e6, TRADE, 300);
+        fTsla.set(406e8, block.timestamp);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.LossOver.selector); // the owner's 10 TSLA at 98.2% of Chainlink: about $72
+        float_.sell(id, c(tsla), 10e18, 0, block.timestamp);
+        assertEq(tsla.balanceOf(owner), 10e18);
+
+        uint256 other = _float(TRADE, LOSS, TRADE);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(other, mkey, 4_000e6, 1, block.timestamp);
+        uint256 leaver = _floatSlip(TRADE, 5e6, TRADE, 300);
+        fNvda.set(1816e7, block.timestamp);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.LossOver.selector);
+        float_.leavePool(leaver, mkey, shares, 0, block.timestamp);
+        assertEq(_midShares(owner), shares);
+    }
+
+    /// D3: a trade's own check adds its shortfall to the loss the guard read before it. A buy whose own shortfall is under
+    /// the cap, but over the room the first buy left, does not run; on a fresh float the same buy runs.
+    function test_D3_aTradeIsHeldWithTheLossBeforeIt() public {
+        fTsla.set(394e8, block.timestamp); // the route sells TSLA at about $400 while Chainlink says $394
+        uint104 cap = 30e6;
+        uint256 id = _floatSlip(TRADE, cap, TRADE, 300);
+        vm.prank(agent);
+        float_.buy(id, c(tsla), 1_000e6, 0, block.timestamp);
+        uint256 before = float_.lossOf(id);
+        assertGt(before, 0);
+        assertLt(before, cap);
+        // a buy whose own shortfall is about halfway between the room left and the whole cap
+        uint256 x = 1_000e6 * ((cap - before + cap) / 2) / before;
+        uint256 snap = vm.snapshotState();
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.LossOver.selector);
+        float_.buy(id, c(tsla), x, 0, block.timestamp);
+        vm.revertToState(snap);
+        uint256 fresh = _floatSlip(TRADE, cap, TRADE, 300);
+        vm.prank(agent);
+        float_.buy(fresh, c(tsla), x, 0, block.timestamp);
+        assertGt(float_.lossOf(fresh), cap - before, "the probe's own shortfall is not over the room");
+    }
+
+    /// D3: a join is held too: the dollars kept in the pool against the shares' worth at Chainlink.
+    function test_D3_aJoinThatWouldEndOverTheCap_reverts() public {
+        // the swap part of a one-sided join pays the pool's fee, so the shares are worth a little less than the dollars
+        uint256 tight = _floatSlip(TRADE, 1, TRADE, 300);
+        uint256 cash0 = usdg.balanceOf(owner);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.LossOver.selector);
+        float_.joinPool(tight, mkey, 2_000e6, 1, block.timestamp);
+        assertEq(usdg.balanceOf(owner), cash0);
+        uint256 room = _floatSlip(TRADE, LOSS, TRADE, 300);
+        vm.prank(agent);
+        float_.joinPool(room, mkey, 2_000e6, 1, block.timestamp);
+        assertGt(float_.lossOf(room), 1, "the join's shortfall is not over the tight cap");
+    }
+
+    /// D3: a sale's worth is rounded up. With the cap one unit under ceil(the true worth) less the dollars back, the sale
+    /// of the owner's own coins does not run; a few units more and it runs.
+    function test_D3_aSalesWorth_isRoundedUp() public {
+        fTsla.set(406e8, block.timestamp);
+        uint256 amount = 10e18 - 1; // amount x 406e8 is not a whole number of dollar units
+        uint256 snap = vm.snapshotState();
+        uint256 probe = _floatSlip(TRADE, LOSS, TRADE, 300);
+        uint256 cash0 = usdg.balanceOf(owner);
+        vm.prank(agent);
+        float_.sell(probe, c(tsla), amount, 0, block.timestamp);
+        uint256 back = usdg.balanceOf(owner) - cash0;
+        vm.revertToState(snap);
+        uint256 ceilTrue = (amount * 406e8 + 1e20 - 1) / 1e20;
+        assertGt(ceilTrue, back + 1);
+        uint104 cap = uint104(ceilTrue - back - 1);
+        snap = vm.snapshotState();
+        uint256 id = _floatSlip(TRADE, cap, TRADE, 300);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.LossOver.selector);
+        float_.sell(id, c(tsla), amount, 0, block.timestamp);
+        vm.revertToState(snap);
+        id = _floatSlip(TRADE, cap + 3, TRADE, 300);
+        vm.prank(agent);
+        float_.sell(id, c(tsla), amount, 0, block.timestamp);
+    }
+
+    /// D3: a leave's worth is rounded up: with the cap at the shortfall against the down-rounded mark (read from the float
+    /// that joined the shares, once its owner resumes it), the leave of those shares does not run.
+    function test_D3_aLeavesWorth_isRoundedUp() public {
+        uint256 other = _float(TRADE, LOSS, TRADE);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(other, mkey, 4_000e6, 1, block.timestamp);
+        fNvda.set(1816e7, block.timestamp);
+        vm.prank(owner);
+        float_.resume(other); // the book starts again at what its one position (these shares) is worth, rounded down
+        (uint256 worthDown,,,) = float_.bookOf(other);
+        uint256 snap = vm.snapshotState();
+        uint256 probe = _floatSlip(TRADE, LOSS, TRADE, 300);
+        uint256 cash0 = usdg.balanceOf(owner);
+        vm.prank(agent);
+        float_.leavePool(probe, mkey, shares, 0, block.timestamp);
+        uint256 back = usdg.balanceOf(owner) - cash0;
+        vm.revertToState(snap);
+        assertGt(worthDown, back);
+        uint256 id = _floatSlip(TRADE, uint104(worthDown - back), TRADE, 300);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.LossOver.selector);
+        float_.leavePool(id, mkey, shares, 0, block.timestamp);
+    }
+
+    /// A join into a pool whose price is older than the pool allows is refused by the float itself, even when the float
+    /// holds nothing to mark.
+    function test_join_refusesAPriceOlderThanThePoolAllows() public {
+        uint256 id = _float(TRADE, LOSS, TRADE);
+        vm.warp(NOW + 2 hours);
+        fUsdg.set(1e8, block.timestamp);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.NoPrice.selector);
+        float_.joinPool(id, mkey, 2_000e6, 1, block.timestamp);
+    }
+
+    /// A pool with no curator fee needs no fresh ratio to be marked, and the hook's exit needs no price: the float's own
+    /// age check is what refuses a leave on a price older than the pool allows.
+    function test_leave_aPoolWithNoCuratorFee_refusesAPriceOlderThanThePoolAllows() public {
+        PoolKey memory pkey = usdgIs0
+            ? PoolKey(c(usdg), c(nvda), 500, SPACING, IHooks(address(hook)))
+            : PoolKey(c(nvda), c(usdg), 500, SPACING, IHooks(address(hook)));
+        Store.Settings memory st = _settings();
+        st.source = address(gate);
+        st.feeCapBps = 0;
+        _openPool(pkey, st, 1200);
+        vm.prank(alice);
+        hook.join(pkey, 1e20, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        uint256 id = _float(TRADE, LOSS, TRADE);
+        vm.prank(owner);
+        hook.approve(address(float_), uint256(PoolId.unwrap(pkey.toId())), type(uint256).max);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(id, pkey, 2_000e6, 1, block.timestamp);
+        vm.warp(NOW + 2 hours);
+        fUsdg.set(1e8, block.timestamp);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.NoPrice.selector);
+        float_.leavePool(id, pkey, shares, 0, block.timestamp);
+    }
+
+    /// D4: a pool position is marked at most at what its exit pays when a curator fee is pending. Fees are collected
+    /// while Chainlink is too old for the pool (an exit then skips SETTLE UP), so the pool's ratio stands above its mark.
+    function test_D4_aPendingCuratorFee_theMarkIsAtMostWhatTheExitPays() public {
+        uint256 id = _float(TRADE, LOSS, TRADE);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(id, mkey, 2_000e6, 1, block.timestamp);
+        for (uint256 i; i < 10; ++i) {
+            _dump(mkey, c(usdg), 20_000e6);
+            _dump(mkey, c(nvda), 110e18);
+        }
+        vm.warp(NOW + 2 hours); // past the pool's one-hour age: alice's exit collects the fees and settles nothing
+        vm.prank(alice);
+        hook.exit(mkey, 1e15, 0, 0, alice, block.timestamp);
+        fUsdg.set(1e8, block.timestamp);
+        fTsla.set(400e8, block.timestamp);
+        fNvda.set(180e8, block.timestamp);
+        _toChainlink(mkey);
+        (bool live, uint256 ratio) = hook.ratioOf(mkey);
+        assertTrue(live);
+        emit log_named_uint("ratio over the high-water mark, 1e18", ratio - hook.bookOf(mid).marks.hwm);
+        assertGt(ratio, hook.bookOf(mid).marks.hwm, "no curator fee pending");
+        (uint256 putIn, uint256 tookOut,,) = float_.bookOf(id);
+        uint256 loss = float_.lossOf(id);
+        assertGt(loss, 0);
+        uint256 worth = putIn - tookOut - loss;
+
+        uint256 cash0 = usdg.balanceOf(owner);
+        uint256 coin0 = nvda.balanceOf(owner);
+        vm.prank(owner);
+        hook.exit(mkey, shares, 0, 0, owner, block.timestamp);
+        uint256 paid = usdg.balanceOf(owner) - cash0 + _at(nvda.balanceOf(owner) - coin0, 180e8);
+        assertLe(worth, paid, "the mark is above what the exit pays");
+    }
+
+    /// D5: a coin that takes a fee on its way to the owner is booked at what arrived, not at the route's output.
+    function test_D5_aFeeCoin_booksWhatArrived() public {
+        FeeStock fs = new FeeStock(address(manager));
+        MockFeed f = _feed(100e8);
+        vm.prank(safe);
+        gate.addCoin(c(fs), IChainlinkFeed(address(f)), 0);
+        fs.mint(address(this), 1e36);
+        fs.approve(address(liq), type(uint256).max);
+        PoolKey memory k = _hookless(c(fs));
+        _seed(k, 1e22);
+        vm.startPrank(safe);
+        _route(c(fs), k);
+        _route(c(usdg), k);
+        vm.stopPrank();
+        fs.mint(owner, 1_000e18); // the owner's own, earlier: min(units, balance) cannot catch the fee
+        uint256 id = _float(TRADE, LOSS, TRADE);
+        vm.prank(owner);
+        float_.setCoin(id, c(fs), true);
+        uint256 coin0 = fs.balanceOf(owner);
+        vm.prank(agent);
+        uint256 out = float_.buy(id, c(fs), 1_000e6, 0, block.timestamp);
+        uint256 arrived = fs.balanceOf(owner) - coin0;
+        assertLt(arrived, out, "the coin took no fee");
+        assertEq(float_.unitsOf(id, bytes32(uint256(uint160(address(fs))))), arrived);
+        assertGe(float_.lossOf(id), 1_000e6 - _at(arrived, 100e8), "the fee hid in the book");
+    }
+
+    /// D5: a join books the shares that reached the owner (the same as the door's here; the lower of the two counts).
+    function test_D5_aJoin_booksTheSharesThatReachedTheOwner() public {
+        uint256 id = _float(TRADE, LOSS, TRADE);
+        uint256 s0 = _midShares(owner);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(id, mkey, 1_000e6, 1, block.timestamp);
+        assertEq(float_.unitsOf(id, PoolId.unwrap(mid)), _midShares(owner) - s0);
+        assertEq(float_.unitsOf(id, PoolId.unwrap(mid)), shares);
+    }
+
+    /// D6: eight positions the owner moved out of the wallet no longer hold places: a ninth buy passes, and the loss,
+    /// which already counted them as gone, does not move.
+    function test_D6_eightPositionsMovedOut_aNinthBuyPasses() public {
+        uint256 id = _float(20_000e6, LOSS, 20_000e6);
+        vm.prank(agent);
+        float_.buy(id, c(tsla), 100e6, 0, block.timestamp);
+        MockStock[] memory s = new MockStock[](7);
+        for (uint256 i; i < 7; ++i) {
+            s[i] = _listedStock(i);
+            vm.prank(owner);
+            float_.setCoin(id, c(s[i]), true);
+            vm.prank(agent);
+            float_.buy(id, c(s[i]), 100e6, 0, block.timestamp);
+        }
+        vm.startPrank(owner);
+        tsla.transfer(dumper, tsla.balanceOf(owner));
+        for (uint256 i; i < 7; ++i) {
+            s[i].transfer(dumper, s[i].balanceOf(owner));
+        }
+        vm.stopPrank();
+        uint256 lossBefore = float_.lossOf(id);
+        assertGt(lossBefore, 790e6);
+        MockStock ninth = _listedStock(7);
+        vm.prank(owner);
+        float_.setCoin(id, c(ninth), true);
+        vm.prank(agent);
+        float_.buy(id, c(ninth), 100e6, 0, block.timestamp);
+        (,,, uint256 positions) = float_.bookOf(id);
+        assertEq(positions, 1);
+        assertEq(float_.unitsOf(id, bytes32(uint256(uint160(address(tsla))))), 0);
+        assertGe(float_.lossOf(id), lossBefore);
+        assertLe(float_.lossOf(id), lossBefore + 1e6);
+    }
+
+    /// A full book drops only the positions the owner holds none of: a coin moved out frees its place and the pool still
+    /// held keeps its own; then the pool's shares moved out free the pool's place, its units set to 0.
+    function test_D6_aFullBook_prunesOnlyWhatTheOwnerHoldsNoneOf() public {
+        uint256 id = _float(20_000e6, LOSS, 20_000e6);
+        vm.startPrank(agent);
+        float_.joinPool(id, mkey, 100e6, 1, block.timestamp);
+        float_.buy(id, c(tsla), 100e6, 0, block.timestamp);
+        vm.stopPrank();
+        MockStock[] memory s = new MockStock[](8);
+        for (uint256 i; i < 8; ++i) {
+            s[i] = _listedStock(i);
+            vm.prank(owner);
+            float_.setCoin(id, c(s[i]), true);
+        }
+        for (uint256 i; i < 6; ++i) {
+            vm.prank(agent);
+            float_.buy(id, c(s[i]), 100e6, 0, block.timestamp);
+        }
+        (,,, uint256 positions) = float_.bookOf(id);
+        assertEq(positions, 8);
+        vm.startPrank(owner);
+        tsla.transfer(dumper, tsla.balanceOf(owner));
+        vm.stopPrank();
+        vm.prank(agent);
+        float_.buy(id, c(s[6]), 100e6, 0, block.timestamp);
+        (,,, positions) = float_.bookOf(id);
+        assertEq(positions, 8, "a held position was dropped, or none was");
+        assertEq(float_.unitsOf(id, bytes32(uint256(uint160(address(tsla))))), 0);
+        assertGt(float_.unitsOf(id, PoolId.unwrap(mid)), 0, "the held pool lost its units");
+        vm.startPrank(owner);
+        hook.transfer(dumper, uint256(PoolId.unwrap(mid)), hook.balanceOf(owner, uint256(PoolId.unwrap(mid))));
+        vm.stopPrank();
+        vm.prank(agent);
+        float_.buy(id, c(s[7]), 100e6, 0, block.timestamp);
+        (,,, positions) = float_.bookOf(id);
+        assertEq(positions, 8);
+        assertEq(float_.unitsOf(id, PoolId.unwrap(mid)), 0, "a pool moved out kept its units");
+    }
+
+    /// The per-trade line on a join and a leave, and at the line on a sale: at it passes, one unit over reverts.
+    function test_tradeMax_atAndOverTheLine_onJoinLeaveAndSell() public {
+        // a join counts the dollars that stayed in the pool
+        uint256 snap = vm.snapshotState();
+        uint256 a = _float(TRADE, LOSS, TRADE);
+        vm.prank(agent);
+        float_.joinPool(a, mkey, 1_000e6, 1, block.timestamp);
+        (uint256 kept,,,) = float_.bookOf(a);
+        vm.revertToState(snap);
+        uint256 over = _float(uint104(kept - 1), LOSS, TRADE);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.OverTradeMax.selector);
+        float_.joinPool(over, mkey, 1_000e6, 1, block.timestamp);
+        uint256 atLine = _float(uint104(kept), LOSS, TRADE);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(atLine, mkey, 1_000e6, 1, block.timestamp);
+        (, uint256 tradeLeft,) = float_.left(atLine);
+        assertEq(tradeLeft, TRADE - kept);
+
+        // a leave counts the dollars that came out
+        snap = vm.snapshotState();
+        uint256 m = _float(TRADE, LOSS, TRADE);
+        uint256 cash0 = usdg.balanceOf(owner);
+        vm.prank(agent);
+        float_.leavePool(m, mkey, shares, 0, block.timestamp);
+        uint256 out = usdg.balanceOf(owner) - cash0;
+        vm.revertToState(snap);
+        over = _float(uint104(out - 1), LOSS, TRADE);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.OverTradeMax.selector);
+        float_.leavePool(over, mkey, shares, 0, block.timestamp);
+        atLine = _float(uint104(out), LOSS, TRADE);
+        vm.prank(agent);
+        float_.leavePool(atLine, mkey, shares, 0, block.timestamp);
+        assertEq(usdg.balanceOf(owner) - cash0, out);
+
+        // a sale counts the dollars that came back
+        snap = vm.snapshotState();
+        m = _float(TRADE, LOSS, TRADE);
+        cash0 = usdg.balanceOf(owner);
+        vm.prank(agent);
+        float_.sell(m, c(tsla), 2e18, 0, block.timestamp);
+        out = usdg.balanceOf(owner) - cash0;
+        vm.revertToState(snap);
+        over = _float(uint104(out - 1), LOSS, TRADE);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.OverTradeMax.selector);
+        float_.sell(over, c(tsla), 2e18, 0, block.timestamp);
+        atLine = _float(uint104(out), LOSS, TRADE);
+        vm.prank(agent);
+        float_.sell(atLine, c(tsla), 2e18, 0, block.timestamp);
+        assertEq(usdg.balanceOf(owner) - cash0, out);
+    }
+
+    /// resume restarts the book: what was brought back before counts no more, and a fall of the cap and a dollar from
+    /// the restart stops trading.
+    function test_resume_resetsWhatWasBroughtBack() public {
+        uint256 id = _float(TRADE, 300e6, TRADE);
+        vm.startPrank(agent);
+        float_.buy(id, c(tsla), 2_000e6, 0, block.timestamp);
+        float_.sell(id, c(tsla), 1e18, 0, block.timestamp); // the float's own: the book takes it back
+        vm.stopPrank();
+        (, uint256 tookOut,,) = float_.bookOf(id);
+        assertGt(tookOut, 0);
+        _walk(fTsla, 400e8, 300e8);
+        vm.prank(dumper);
+        float_.trip(id);
+        vm.prank(owner);
+        float_.resume(id);
+        uint256 putIn;
+        bool stopped;
+        (putIn, tookOut, stopped,) = float_.bookOf(id);
+        assertEq(tookOut, 0, "resume kept what was brought back");
+        assertFalse(stopped);
+        uint256 units = float_.unitsOf(id, bytes32(uint256(uint160(address(tsla)))));
+        assertLe(putIn, _at(units, 300e8));
+        assertGe(putIn + 2, _at(units, 300e8));
+        assertEq(float_.lossOf(id), 0);
+        // a price at which the positions are worth the cap and a dollar less than at the restart
+        int256 p = int256((putIn - 301e6) * 1e20 / units);
+        _walk(fTsla, 300e8, p);
+        assertGt(float_.lossOf(id), 300e6);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.LossOver.selector);
+        float_.sell(id, c(tsla), 1e17, 0, block.timestamp);
+    }
+
+    /// The line itself: a loss exactly at the cap still trades and cannot be tripped; one unit over cannot trade and
+    /// can be tripped.
+    function test_lossStop_exactlyAtTheCap_andOneUnitOver() public {
+        uint256 snap = vm.snapshotState();
+        uint256 id = _float(TRADE, 300e6, TRADE);
+        vm.prank(agent);
+        float_.buy(id, c(tsla), 2_000e6, 0, block.timestamp);
+        _walk(fTsla, 400e8, 300e8);
+        uint256 line = float_.lossOf(id);
+        vm.revertToState(snap);
+
+        snap = vm.snapshotState();
+        id = _float(TRADE, uint104(line), TRADE);
+        vm.prank(agent);
+        float_.buy(id, c(tsla), 2_000e6, 0, block.timestamp);
+        _walk(fTsla, 400e8, 300e8);
+        assertEq(float_.lossOf(id), line);
+        vm.prank(dumper);
+        vm.expectRevert(AgentFloat.NotOver.selector);
+        float_.trip(id);
+        vm.prank(agent);
+        float_.sell(id, c(tsla), 1e17, 0, block.timestamp); // at the line a trade runs (this one sells above Chainlink)
+        vm.revertToState(snap);
+
+        id = _float(TRADE, uint104(line - 1), TRADE);
+        vm.prank(agent);
+        float_.buy(id, c(tsla), 2_000e6, 0, block.timestamp);
+        _walk(fTsla, 400e8, 300e8);
+        assertEq(float_.lossOf(id), line);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.LossOver.selector);
+        float_.sell(id, c(tsla), 1e17, 0, block.timestamp);
+        vm.prank(dumper);
+        float_.trip(id);
+        assertTrue(_stopped(id));
+    }
+
+    /// Paying is not trading: it runs while the loss is over the cap and while the stop is tripped.
+    function test_pay_runsOverTheCap_andWhileStopped() public {
+        uint256 id = _floatSlip(TRADE, 300e6, TRADE, SLIP);
+        vm.prank(agent);
+        float_.buy(id, c(tsla), 2_000e6, 0, block.timestamp);
+        _walk(fTsla, 400e8, 300e8);
+        assertGt(float_.lossOf(id), 300e6);
+        vm.prank(agent);
+        float_.pay(id, api, 1e6, 0);
+        vm.prank(dumper);
+        float_.trip(id);
+        vm.prank(agent);
+        float_.pay(id, api, 2e6, 0);
+        assertEq(usdg.balanceOf(api), 3e6);
+    }
+
+    /// After close no trade of any kind runs.
+    function test_close_endsEveryTrade() public {
+        uint256 id = _float(TRADE, LOSS, TRADE);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(id, mkey, 1_000e6, 1, block.timestamp);
+        vm.prank(owner);
+        float_.close(id);
+        vm.startPrank(agent);
+        vm.expectRevert(AgentFloat.Over.selector);
+        float_.buy(id, c(tsla), 10e6, 0, block.timestamp);
+        vm.expectRevert(AgentFloat.Over.selector);
+        float_.sell(id, c(tsla), 1e17, 0, block.timestamp);
+        vm.expectRevert(AgentFloat.Over.selector);
+        float_.joinPool(id, mkey, 10e6, 1, block.timestamp);
+        vm.expectRevert(AgentFloat.Over.selector);
+        float_.leavePool(id, mkey, shares, 0, block.timestamp);
+        vm.stopPrank();
+    }
+
+    /// A held POOL position with no fresh price stops trading: probed with a buy, which never asks the pool's price.
+    function test_lossStop_aHeldPoolWithNoFreshPrice_stopsABuy() public {
+        uint256 id = _float(TRADE, 300e6, TRADE);
+        vm.prank(agent);
+        float_.joinPool(id, mkey, 1_000e6, 1, block.timestamp);
+        vm.warp(NOW + 5 hours); // NVDA past its four-hour print limit; the dollar and TSLA fresh
+        fUsdg.set(1e8, block.timestamp);
+        fTsla.set(400e8, block.timestamp);
+        vm.prank(agent);
+        vm.expectRevert(AgentFloat.NoPrice.selector);
+        float_.buy(id, c(tsla), 10e6, 0, block.timestamp);
+    }
+
+    /// A held COIN with no fresh price stops a buy of another coin too (the coin test above probes with a join).
+    function test_lossStop_aHeldCoinWithNoFreshPrice_stopsABuy() public {
+        uint256 id = _float(TRADE, 300e6, TRADE);
+        vm.prank(agent);
+        float_.buy(id, c(tsla), 1_000e6, 0, block.timestamp);
+        vm.warp(NOW + 5 hours);
+        fUsdg.set(1e8, block.timestamp);
+        fNvda.set(180e8, block.timestamp);
+        vm.prank(agent);
+        vm.expectRevert(StockGate.NoPrice.selector);
+        float_.buy(id, c(nvda), 10e6, 0, block.timestamp);
+    }
+
+    /// Any buy, any part of it sold back, any move of Chainlink's price up or down: the loss is worked out here, in
+    /// integer maths from the feed's answer and the amounts that moved, and a probe trade (one that itself loses nothing
+    /// against Chainlink) reverts LossOver exactly when that loss is over the cap.
+    /// forge-config: default.fuzz.runs = 10000
+    function testFuzz_lossStop_aProbeRevertsIffTheLossWorkedOutHereIsOver(uint256 buyAmt, uint256 sellBps, int256 moveBps)
+        public
+    {
+        buyAmt = bound(buyAmt, 100e6, 4_000e6);
+        sellBps = bound(sellBps, 0, 10_000);
+        moveBps = bound(moveBps, -5_000, 5_000);
+        uint256 id = _float(TRADE, 300e6, 20_000e6);
+        uint256 coin0 = tsla.balanceOf(owner);
+        vm.prank(agent);
+        float_.buy(id, c(tsla), buyAmt, 0, block.timestamp);
+        uint256 units = tsla.balanceOf(owner) - coin0;
+        uint256 sold = units * sellBps / 10_000;
+        uint256 back;
+        if (sold != 0) {
+            uint256 cash0 = usdg.balanceOf(owner);
+            vm.prank(agent);
+            float_.sell(id, c(tsla), sold, 0, block.timestamp);
+            back = usdg.balanceOf(owner) - cash0;
+        }
+        int256 p = 400e8 * (10_000 + moveBps) / 10_000;
+        _walk(fTsla, 400e8, p);
+        uint256 held = _at(units - sold, p);
+        uint256 loss = buyAmt > back + held ? buyAmt - back - held : 0;
+        // the contract's own figure errs toward a larger loss, by at most the gate's two roundings
+        assertGe(float_.lossOf(id), loss);
+        assertLe(float_.lossOf(id), loss + 2);
+        vm.assume(loss > 300e6 || loss + 2 <= 300e6);
+        bool over = loss > 300e6;
+        vm.prank(agent);
+        if (over) vm.expectRevert(AgentFloat.LossOver.selector);
+        // the probe buys after a rise and sells after a fall, so it fills above Chainlink's price
+        if (moveBps >= 0) float_.buy(id, c(tsla), 1_000, 0, block.timestamp);
+        else float_.sell(id, c(tsla), 1e12, 0, block.timestamp);
     }
 
     /// One more listed stock, its own $100 feed, a seeded hookless pool against the dollar and a route each way.

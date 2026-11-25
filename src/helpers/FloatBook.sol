@@ -7,6 +7,8 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {Store} from "../libraries/Store.sol";
@@ -17,7 +19,7 @@ import {StockGate} from "./StockGate.sol";
 /// @title FloatBook
 /// @notice What an AgentFloat's positions are worth in its dollars at Chainlink's price: the marks its loss stop reads.
 /// @dev A library linked into AgentFloat (called by delegatecall, so it reads AgentFloat's own storage) to keep AgentFloat
-///      under EIP-170. It holds nothing and writes nothing.
+///      under EIP-170. It holds nothing; it writes only the book AgentFloat hands it (`prune`, `dropCoin`, `dropPool`).
 library FloatBook {
     using StateLibrary for IPoolManager;
 
@@ -46,31 +48,124 @@ library FloatBook {
     ///         rounding and every lower-of errs toward a smaller worth, so the stop errs toward stopping.
     /// @dev Reverts (StockGate's `NoPrice`, or this library's) while a held position has no fresh price.
     function worth(
-        Where memory w,
+        StockGate gate,
+        Currency cash,
+        address owner,
         address[] storage coins,
         PoolKey[] storage pools,
         mapping(bytes32 => uint256) storage units
     ) external view returns (uint256 sum) {
+        Where memory w = _at(gate, cash, owner);
         for (uint256 i; i < coins.length; ++i) {
             address coin = coins[i];
             uint256 n = _min(units[bytes32(uint256(uint160(coin)))], IERC20(coin).balanceOf(w.owner));
-            if (n != 0) sum += _fair(w.gate, Currency.wrap(coin), w.cash, n);
+            if (n != 0) sum += _fair(w.gate, Currency.wrap(coin), w.cash, n, false);
         }
         for (uint256 i; i < pools.length; ++i) {
             PoolKey memory key = pools[i];
             uint256 pid = uint256(PoolId.unwrap(key.toId()));
             uint256 n = _min(units[bytes32(pid)], w.hook.balanceOf(w.owner, pid));
-            if (n != 0) sum += _poolWorth(w, key, n);
+            if (n != 0) sum += _poolWorth(w, key, n, false);
         }
     }
 
+    /// @notice What `amountIn` of `coin` is worth in `cash` at Chainlink's price (rounded down, or with `up` rounded up),
+    ///         and what `own` of them (the owner's own, beyond the float's units) are worth, rounded up.
+    function coinOut(StockGate gate, Currency coin, Currency cash, uint256 amountIn, uint256 own, bool up)
+        external
+        view
+        returns (uint256 all, uint256 ownWorth)
+    {
+        all = _fair(gate, coin, cash, amountIn, up);
+        if (own != 0) ownWorth = own == amountIn && up ? all : _fair(gate, coin, cash, own, true);
+    }
+
+    /// @notice What `shares` of `key`'s pool are worth in `w.cash` as an exit would pay were the pool at Chainlink's
+    ///         price, the curator fee it would mint first counted (rounded down, or with `up` rounded up), and what `own`
+    ///         of them are worth, rounded up.
+    function poolOut(
+        StockGate gate,
+        Currency cash,
+        address owner,
+        PoolKey memory key,
+        uint256 shares,
+        uint256 own,
+        bool up
+    ) external view returns (uint256 all, uint256 ownWorth) {
+        if (shares == 0) return (0, 0);
+        Where memory w = _at(gate, cash, owner);
+        all = _poolWorth(w, key, shares, up);
+        if (own != 0) ownWorth = own == shares && up ? all : _poolWorth(w, key, own, true);
+    }
+
+    /// @notice Drop `coin` from a book's list of coins.
+    function dropCoin(address[] storage list, address coin) external {
+        uint256 n = list.length;
+        for (uint256 i; i < n; ++i) {
+            if (list[i] == coin) {
+                list[i] = list[n - 1];
+                list.pop();
+                return;
+            }
+        }
+    }
+
+    /// @notice Drop the pool `pid` from a book's list of pools.
+    function dropPool(PoolKey[] storage list, bytes32 pid) external {
+        uint256 n = list.length;
+        for (uint256 i; i < n; ++i) {
+            if (PoolId.unwrap(list[i].toId()) == pid) {
+                list[i] = list[n - 1];
+                list.pop();
+                return;
+            }
+        }
+    }
+
+    /// @notice PRUNE a full book (`max` positions or more; under that it does nothing): every position the owner holds
+    ///         none of is dropped and its units set to 0. Its mark is already 0 (a mark counts the lower of the units and
+    ///         the owner's balance), so the loss does not move.
+    /// @return held the positions left
+    function prune(
+        address owner,
+        Mandate hook,
+        address[] storage coins,
+        PoolKey[] storage pools,
+        mapping(bytes32 => uint256) storage units,
+        uint256 max
+    ) external returns (uint256 held) {
+        held = coins.length + pools.length;
+        if (held < max) return held;
+        for (uint256 i = coins.length; i != 0; --i) {
+            address coin = coins[i - 1];
+            if (IERC20(coin).balanceOf(owner) != 0) continue;
+            units[bytes32(uint256(uint160(coin)))] = 0;
+            coins[i - 1] = coins[coins.length - 1];
+            coins.pop();
+        }
+        for (uint256 i = pools.length; i != 0; --i) {
+            uint256 pid = uint256(PoolId.unwrap(pools[i - 1].toId()));
+            if (hook.balanceOf(owner, pid) != 0) continue;
+            units[bytes32(pid)] = 0;
+            pools[i - 1] = pools[pools.length - 1];
+            pools.pop();
+        }
+        held = coins.length + pools.length;
+    }
+
+    /// @dev Where a float's positions are: the gate's own hook and PoolManager, the float's dollars and owner.
+    function _at(StockGate gate, Currency cash, address owner) private view returns (Where memory) {
+        return Where({hook: gate.hook(), manager: gate.manager(), gate: gate, cash: cash, owner: owner});
+    }
+
     /// @dev `shares` of `key`'s pool in dollars: the cash part as it is, the coin part at Chainlink's price.
-    function _poolWorth(Where memory w, PoolKey memory key, uint256 shares) private view returns (uint256) {
-        (uint256 a0, uint256 a1) = _amounts(w, _chainlink(w.gate, key), key.toId(), shares);
+    function _poolWorth(Where memory w, PoolKey memory key, uint256 shares, bool up) private view returns (uint256) {
+        uint160 sqrtP = _chainlink(w.gate, key);
+        (uint256 a0, uint256 a1) = up ? _amountsUp(w, sqrtP, key, shares) : _amounts(w, sqrtP, key, shares);
         bool cashIs0 = key.currency0 == w.cash;
         (uint256 cashPart, uint256 coinPart) = cashIs0 ? (a0, a1) : (a1, a0);
         if (coinPart == 0) return cashPart;
-        return cashPart + _fair(w.gate, cashIs0 ? key.currency1 : key.currency0, w.cash, coinPart);
+        return cashPart + _fair(w.gate, cashIs0 ? key.currency1 : key.currency0, w.cash, coinPart, up);
     }
 
     /// @dev Chainlink's price for the pair as a pool's sqrtPriceX96. Reverts `NoPrice` without a live one.
@@ -81,17 +176,62 @@ library FloatBook {
     }
 
     /// @dev The two amounts an exit of `shares` would pay were the pool at `sqrtP` (Chainlink's price): their slice of the
-    ///      range and of idle, each rounded down.
-    function _amounts(Where memory w, uint160 sqrtP, PoolId pid, uint256 shares)
+    ///      range and of idle, each rounded down, over the supply the exit's SETTLE UP would leave.
+    function _amounts(Where memory w, uint160 sqrtP, PoolKey memory key, uint256 shares)
         private
         view
         returns (uint256 a0, uint256 a1)
     {
-        uint256 supply = w.hook.totalSupply(uint256(PoolId.unwrap(pid)));
-        Store.Book memory book = w.hook.bookOf(pid);
+        PoolId pid = key.toId();
+        (Store.Book memory book, uint256 supply) = _book(w, key, pid);
         (a0, a1) = Range.amountsAt(sqrtP, book.lower, book.upper, _slice(w, pid, book, shares, supply));
         a0 += FullMath.mulDiv(book.idle0, shares, supply);
         a1 += FullMath.mulDiv(book.idle1, shares, supply);
+    }
+
+    /// @dev The same two amounts, every step rounded up: the most an exit of `shares` could pay at Chainlink's price.
+    function _amountsUp(Where memory w, uint160 sqrtP, PoolKey memory key, uint256 shares)
+        private
+        view
+        returns (uint256 a0, uint256 a1)
+    {
+        PoolId pid = key.toId();
+        (Store.Book memory book, uint256 supply) = _book(w, key, pid);
+        uint128 range = w.manager.getPositionLiquidity(
+            pid, keccak256(abi.encodePacked(address(w.hook), book.lower, book.upper, bytes32(0)))
+        );
+        uint128 l = SafeCast.toUint128(FullMath.mulDivRoundingUp(range, shares, supply));
+        uint160 a = TickMath.getSqrtPriceAtTick(book.lower);
+        uint160 b = TickMath.getSqrtPriceAtTick(book.upper);
+        if (sqrtP <= a) {
+            a0 = SqrtPriceMath.getAmount0Delta(a, b, l, true);
+        } else if (sqrtP < b) {
+            a0 = SqrtPriceMath.getAmount0Delta(sqrtP, b, l, true);
+            a1 = SqrtPriceMath.getAmount1Delta(a, sqrtP, l, true);
+        } else {
+            a1 = SqrtPriceMath.getAmount1Delta(a, b, l, true);
+        }
+        a0 += FullMath.mulDivRoundingUp(book.idle0, shares, supply);
+        a1 += FullMath.mulDivRoundingUp(book.idle1, shares, supply);
+    }
+
+    /// @dev The pool's book, and its share supply plus the curator fee shares an exit's SETTLE UP would mint first at
+    ///      Chainlink's ratio (FeeBook's formula: supply x feeCapBps / 10,000 x (ratio - hwm) / ratio, rounded down as
+    ///      the mint is). A clawback burns and a vest is a transfer: neither lowers what a holder is paid, so neither
+    ///      enters. Reverts `NoPrice` when the fee needs a ratio and the pool has no live price.
+    function _book(Where memory w, PoolKey memory key, PoolId pid)
+        private
+        view
+        returns (Store.Book memory book, uint256 supply)
+    {
+        book = w.hook.bookOf(pid);
+        supply = w.hook.totalSupply(uint256(PoolId.unwrap(pid)));
+        uint256 capBps = w.hook.settingsOf(pid).feeCapBps;
+        if (capBps == 0) return (book, supply);
+        (bool live, uint256 ratio) = w.hook.ratioOf(key);
+        if (!live) revert NoPrice();
+        uint256 hwm = book.marks.hwm;
+        if (ratio > hwm) supply += FullMath.mulDiv(FullMath.mulDiv(supply, capBps, BPS), ratio - hwm, ratio);
     }
 
     /// @dev `shares`' slice of the hook's range liquidity, rounded down.
@@ -106,10 +246,18 @@ library FloatBook {
         return SafeCast.toUint128(FullMath.mulDiv(range, shares, supply));
     }
 
-    /// @dev `amountIn` of `tokenIn` in `tokenOut` at Chainlink's price: StockGate's floor with its band given back.
-    function _fair(StockGate gate, Currency tokenIn, Currency tokenOut, uint256 amountIn) private view returns (uint256) {
+    /// @dev `amountIn` of `tokenIn` in `tokenOut` at Chainlink's price: StockGate's floor with its band given back. StockGate
+    ///      rounds its price down and then its band down; `up` gives the floor back one unit higher and rounds up, which
+    ///      is at least the exact worth rounded up.
+    function _fair(StockGate gate, Currency tokenIn, Currency tokenOut, uint256 amountIn, bool up)
+        private
+        view
+        returns (uint256)
+    {
+        if (amountIn == 0) return 0;
         uint256 gateFloor = gate.minOut(tokenIn, tokenOut, amountIn, gate.SWAP_MAX_AGE());
         uint256 band = gate.bandBps();
+        if (up) return FullMath.mulDivRoundingUp(gateFloor + 1, BPS, BPS - band);
         return band == 0 ? gateFloor : FullMath.mulDiv(gateFloor, BPS, BPS - band);
     }
 

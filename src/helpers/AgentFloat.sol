@@ -131,6 +131,10 @@ contract AgentFloat {
     ///         trades bought and that still count in its book.
     mapping(uint256 => mapping(bytes32 => uint256)) public unitsOf;
     bool private _busy;
+    /// @dev The loss the guard read before the trade that is running: the trade's own check adds its shortfall to it,
+    ///      so the book is marked once per trade. Transient: it lives for one transaction, and `once` keeps a second
+    ///      trade from starting inside the first.
+    uint256 private transient _lossBefore;
 
     event Opened(uint256 indexed id, address indexed owner, address indexed agent, Terms terms);
     event Closed(uint256 indexed id);
@@ -180,8 +184,7 @@ contract AgentFloat {
     error Busy();
 
     modifier once() {
-        if (_busy) revert Busy();
-        _busy = true;
+        _enter();
         _;
         _busy = false;
     }
@@ -235,7 +238,7 @@ contract AgentFloat {
 
     /// @notice TRIP the loss stop. Anyone may (a keeper, the owner's app, a watcher), once the book shows a loss over the
     ///         cap; the stop then stays, even if prices come back, until the owner resumes.
-    function trip(uint256 id) external {
+    function trip(uint256 id) external once {
         Float storage f = _floats[id];
         Book storage b = _books[id];
         if (b.stopped) revert Stopped();
@@ -247,7 +250,7 @@ contract AgentFloat {
 
     /// @notice RESUME: the stop is lifted and the book starts again at what its positions are worth now, so the loss is
     ///         counted from here.
-    function resume(uint256 id) external {
+    function resume(uint256 id) external once {
         _ownerOnly(id);
         uint256 worth = _worth(id, _floats[id]);
         _books[id] = Book({putIn: worth, tookOut: 0, stopped: false});
@@ -284,14 +287,9 @@ contract AgentFloat {
         _count(id, f, 0, got);
         uint256 floor = _floor(f.terms.slipBps, cash, coin, got);
         IERC20(Currency.unwrap(cash)).forceApprove(address(gate), got);
+        uint256 had = coin.balanceOf(f.owner);
         amountOut = gate.swap(cash, coin, got, floor > minOut ? floor : minOut, f.owner, deadline);
-        _books[id].putIn += got;
-        bytes32 k = _coinKey(coin);
-        if (unitsOf[id][k] == 0 && amountOut != 0) {
-            _room(id);
-            _coinsHeld[id].push(Currency.unwrap(coin));
-        }
-        unitsOf[id][k] += amountOut;
+        _bought(id, f, coin, got, amountOut, had);
         emit Bought(id, coin, got, amountOut);
     }
 
@@ -311,6 +309,7 @@ contract AgentFloat {
         IERC20(Currency.unwrap(coin)).forceApprove(address(gate), got);
         cashOut = gate.swap(coin, cash, got, floor > minCash ? floor : minCash, f.owner, deadline);
         _count(id, f, 0, cashOut);
+        _sold(id, f, coin, got, cashOut);
         if (_credit(id, _coinKey(coin), got, cashOut)) _dropCoin(id, coin);
         emit Sold(id, coin, got, cashOut);
     }
@@ -332,13 +331,14 @@ contract AgentFloat {
         IERC20(Currency.unwrap(cash)).forceApprove(address(door), got);
         uint256 back0;
         uint256 back1;
-        (shares, back0, back1) = door.joinOne(key, cashIs0, got, minShares, f.owner, deadline);
+        (shares, back0, back1) = _joinOne(f, key, cashIs0, got, minShares, deadline);
         _send(key.currency0, f.owner, back0);
         _send(key.currency1, f.owner, back1);
         _keepBuffer(f);
         emit Joined(id, key.toId(), got, shares);
         got -= cashIs0 ? back0 : back1; // the dollars that stayed in the pool
         _count(id, f, 0, got);
+        _joined(f, key, got, shares);
         _books[id].putIn += got;
         _addPool(id, key, shares);
     }
@@ -357,14 +357,29 @@ contract AgentFloat {
         _near(key, f.terms.slipBps);
         if (shares == 0) revert NothingIn();
         _guard(id, f);
+        (uint256 worthAll, uint256 worthOwn) = _leaveWorth(id, f, key, shares);
         hook.transferFrom(f.owner, address(this), uint256(PoolId.unwrap(key.toId())), shares);
         cashOut = _exitToCash(f, key, shares, cashIs0 ? key.currency1 : key.currency0, deadline);
         if (cashOut < minCash) revert TooLittle();
         IERC20 cashToken = IERC20(Currency.unwrap(cash));
         cashToken.safeTransfer(f.owner, cashOut);
-        _count(id, f, 0, cashOut);
-        if (_credit(id, PoolId.unwrap(key.toId()), shares, cashOut)) _dropPool(id, key.toId());
+        _left(id, f, key, shares, cashOut, worthAll, worthOwn);
         emit Left(id, key.toId(), shares, cashOut);
+    }
+
+    /// @dev A leave's booking: the trade cap, the leave's own check and the owner's own part (`_out`), the credit.
+    function _left(
+        uint256 id,
+        Float storage f,
+        PoolKey calldata key,
+        uint256 shares,
+        uint256 cashOut,
+        uint256 worthAll,
+        uint256 worthOwn
+    ) private {
+        _count(id, f, 0, cashOut);
+        _out(id, f, _own(id, PoolId.unwrap(key.toId()), shares), shares, cashOut, worthAll, worthOwn);
+        if (_credit(id, PoolId.unwrap(key.toId()), shares, cashOut)) _dropPool(id, key.toId());
     }
 
     /// @dev Exits `shares` of `key` (already held here) and sells the `coin` part to dollars through StockGate under the
@@ -434,7 +449,7 @@ contract AgentFloat {
     /// @notice The float's trading loss now, in dollars: what its trades put in, less what they brought back and what the
     ///         positions they opened are worth at Chainlink's price. Reverts `NoPrice` while a held position has no fresh price.
     function lossOf(uint256 id) external view returns (uint256) {
-        return _loss(id, _floats[id]);
+        return _lossNow(id, _floats[id]);
     }
 
     /// @notice The loss book: dollars put in and brought back, whether the stop is tripped, and the positions it holds.
@@ -444,6 +459,11 @@ contract AgentFloat {
     }
 
     // ---------------------------------------------------------------- inside
+
+    function _enter() private {
+        if (_busy) revert Busy();
+        _busy = true;
+    }
 
     function _ownerOnly(uint256 id) private view {
         if (_floats[id].owner != msg.sender || msg.sender == address(0)) revert NotOwner();
@@ -520,26 +540,134 @@ contract AgentFloat {
         if (ratio * BPS > WAD * (BPS + slipBps) || ratio * BPS < WAD * (BPS - slipBps)) revert Away();
     }
 
-    /// @dev No trade while the stop is tripped or the book shows a loss over the cap.
-    function _guard(uint256 id, Float storage f) private view {
+    /// @dev No trade while the stop is tripped or the book shows a loss over the cap. Returns the loss it read, which the
+    ///      trade's own check (`_hold`) also reads: the book is marked once per trade.
+    function _guard(uint256 id, Float storage f) private returns (uint256) {
         if (_books[id].stopped) revert Stopped();
         if (_loss(id, f) > f.terms.lossCap) revert LossOver();
+        return _lossBefore;
     }
 
-    function _loss(uint256 id, Float storage f) private view returns (uint256) {
+    /// @dev The loss now, kept for the running trade's own check.
+    function _loss(uint256 id, Float storage f) private returns (uint256 loss) {
+        loss = _lossNow(id, f);
+        _lossBefore = loss;
+    }
+
+    function _lossNow(uint256 id, Float storage f) private view returns (uint256) {
         Book memory b = _books[id];
         uint256 back = b.tookOut + _worth(id, f);
         return b.putIn > back ? b.putIn - back : 0;
     }
 
+    /// @dev One trade cannot end over the cap: `worthIn` went in and `worthOut` came out, both at Chainlink's price and
+    ///      rounded toward a larger shortfall; the loss the guard read plus that shortfall must stay within `lossCap`.
+    function _hold(Float storage f, uint256 worthIn, uint256 worthOut) private view {
+        if (worthIn > worthOut && _lossBefore + (worthIn - worthOut) > f.terms.lossCap) revert LossOver();
+    }
+
+    /// @dev A buy's own check (the dollars in against the units that reached the owner, at Chainlink), and its booking.
+    ///      The units booked are the lower of the route's output and the owner's balance increase over `had`: a coin
+    ///      that takes a fee on its way counts after the fee.
+    function _bought(uint256 id, Float storage f, Currency coin, uint256 got, uint256 amountOut, uint256 had) private {
+        uint256 units = _min(amountOut, coin.balanceOf(f.owner) - had);
+        (uint256 worth,) = _coinOut(f, coin, units, 0, false);
+        _hold(f, got, worth);
+        _books[id].putIn += got;
+        bytes32 k = _coinKey(coin);
+        if (unitsOf[id][k] == 0 && units != 0) {
+            _room(id);
+            _coinsHeld[id].push(Currency.unwrap(coin));
+        }
+        unitsOf[id][k] += units;
+    }
+
+    /// @dev A sale's own check and the owner's own part of it (`_out`), its worth at Chainlink rounded up.
+    function _sold(uint256 id, Float storage f, Currency coin, uint256 got, uint256 cashOut) private {
+        uint256 own = _own(id, _coinKey(coin), got);
+        (uint256 worthAll, uint256 worthOwn) = _coinOut(f, coin, got, own, true);
+        _out(id, f, own, got, cashOut, worthAll, worthOwn);
+    }
+
+    /// @dev What `shares` of `key` (all of them, and the owner's own part beyond the float's units) are worth at
+    ///      Chainlink's price before a leave, rounded up.
+    function _leaveWorth(uint256 id, Float storage f, PoolKey calldata key, uint256 shares)
+        private
+        view
+        returns (uint256 worthAll, uint256 worthOwn)
+    {
+        return _poolOut(f, key, shares, _own(id, PoolId.unwrap(key.toId()), shares), true);
+    }
+
+    /// @dev A sale or a leave of `amountIn` (units or shares) that brought `cashOut` back: the trade's own check, and the
+    ///      part beyond the float's own units (the owner's own) books its shortfall against Chainlink into putIn. That
+    ///      part earns no credit either way (`_credit`).
+    function _out(
+        uint256 id,
+        Float storage f,
+        uint256 own,
+        uint256 amountIn,
+        uint256 cashOut,
+        uint256 worthAll,
+        uint256 worthOwn
+    ) private {
+        _hold(f, worthAll, cashOut);
+        if (own == 0) return;
+        uint256 back = FullMath.mulDiv(cashOut, own, amountIn);
+        if (worthOwn > back) _books[id].putIn += worthOwn - back;
+    }
+
+    /// @dev The door's one-sided join for the owner. The shares booked are the lower of the door's word and what reached
+    ///      the owner.
+    function _joinOne(
+        Float storage f,
+        PoolKey calldata key,
+        bool cashIs0,
+        uint256 got,
+        uint256 minShares,
+        uint256 deadline
+    ) private returns (uint256 shares, uint256 back0, uint256 back1) {
+        uint256 had = _sharesOf(f.owner, key);
+        (shares, back0, back1) = door.joinOne(key, cashIs0, got, minShares, f.owner, deadline);
+        shares = _min(shares, _sharesOf(f.owner, key) - had);
+    }
+
+    /// @dev A join's own check: the dollars kept in the pool against the shares that reached the owner, at Chainlink.
+    function _joined(Float storage f, PoolKey calldata key, uint256 kept, uint256 shares) private view {
+        (uint256 worth,) = _poolOut(f, key, shares, 0, false);
+        _hold(f, kept, worth);
+    }
+
+    /// @dev The part of `amount` beyond the float's own units of `k`: the owner's own.
+    function _own(uint256 id, bytes32 k, uint256 amount) private view returns (uint256) {
+        return amount - _min(amount, unitsOf[id][k]);
+    }
+
+    function _sharesOf(address who, PoolKey calldata key) private view returns (uint256) {
+        return hook.balanceOf(who, uint256(PoolId.unwrap(key.toId())));
+    }
+
+    /// @dev `amount` of `coin`, and `own` of them, at Chainlink's price (`FloatBook.coinOut`).
+    function _coinOut(Float storage f, Currency coin, uint256 amount, uint256 own, bool up)
+        private
+        view
+        returns (uint256, uint256)
+    {
+        return FloatBook.coinOut(gate, coin, f.terms.cash, amount, own, up);
+    }
+
+    /// @dev `shares` of `key`, and `own` of them, at Chainlink's price (`FloatBook.poolOut`).
+    function _poolOut(Float storage f, PoolKey calldata key, uint256 shares, uint256 own, bool up)
+        private
+        view
+        returns (uint256, uint256)
+    {
+        return FloatBook.poolOut(gate, f.terms.cash, f.owner, key, shares, own, up);
+    }
+
     /// @dev What the book's positions are worth now, marked by the linked FloatBook (Chainlink's price, never a pool's).
     function _worth(uint256 id, Float storage f) private view returns (uint256) {
-        return FloatBook.worth(
-            FloatBook.Where({hook: hook, manager: manager, gate: gate, cash: f.terms.cash, owner: f.owner}),
-            _coinsHeld[id],
-            _poolsHeld[id],
-            unitsOf[id]
-        );
+        return FloatBook.worth(gate, f.terms.cash, f.owner, _coinsHeld[id], _poolsHeld[id], unitsOf[id]);
     }
 
     /// @dev Book the dollars a sale or a leave brought back, counting only the part that came from units the float itself
@@ -561,32 +689,18 @@ contract AgentFloat {
         unitsOf[id][k] += shares;
     }
 
-    function _room(uint256 id) private view {
+    /// @dev Room for one more position: a full book first drops the positions the owner holds none of.
+    function _room(uint256 id) private {
+        FloatBook.prune(_floats[id].owner, hook, _coinsHeld[id], _poolsHeld[id], unitsOf[id], MAX_HELD);
         if (_coinsHeld[id].length + _poolsHeld[id].length >= MAX_HELD) revert TooMany();
     }
 
     function _dropCoin(uint256 id, Currency coin) private {
-        address[] storage list = _coinsHeld[id];
-        uint256 n = list.length;
-        for (uint256 i; i < n; ++i) {
-            if (list[i] == Currency.unwrap(coin)) {
-                list[i] = list[n - 1];
-                list.pop();
-                return;
-            }
-        }
+        FloatBook.dropCoin(_coinsHeld[id], Currency.unwrap(coin));
     }
 
     function _dropPool(uint256 id, PoolId pid) private {
-        PoolKey[] storage list = _poolsHeld[id];
-        uint256 n = list.length;
-        for (uint256 i; i < n; ++i) {
-            if (PoolId.unwrap(list[i].toId()) == PoolId.unwrap(pid)) {
-                list[i] = list[n - 1];
-                list.pop();
-                return;
-            }
-        }
+        FloatBook.dropPool(_poolsHeld[id], PoolId.unwrap(pid));
     }
 
     function _coinKey(Currency coin) private pure returns (bytes32) {
