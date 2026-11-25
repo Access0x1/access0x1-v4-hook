@@ -20,12 +20,12 @@
   },
   "dependencies": {
     "@access0x1/react": "0.1.2",
-    "@coinbase/cdp-sdk": "1.60.0",
-    "@x402/core": "2.28.0",
-    "@x402/evm": "2.28.0",
-    "@x402/fetch": "2.28.0",
-    "@x402/next": "2.28.0",
-    "@x402/svm": "2.28.0",
+    "@coinbase/cdp-sdk": "1.62.0",
+    "@x402/core": "2.32.0",
+    "@x402/evm": "2.32.0",
+    "@x402/fetch": "2.32.0",
+    "@x402/next": "2.32.0",
+    "@x402/svm": "2.32.0",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -46,6 +46,10 @@
     },
     "@solana/accounts": {
       "typescript": "$typescript"
+    },
+    "@coinbase/cdp-sdk": {
+      ".": "1.62.0",
+      "zod": "4.6.7"
     }
   }
 }
