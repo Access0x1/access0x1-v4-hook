@@ -1,0 +1,150 @@
+// THE LEDGER'S PROPERTY CHECK (sixteenth review of G-D4, 2026-11-25): the reviewer's prop.ts, run as a test over the real sendLedger. Tabs
+// are ledgers over one shared synchronous localStorage; storage events per tab are queued, delivered late, out of order, or lost; timers
+// per tab (a frozen tab fires none); 24 h jumps; spoiled keys; Forget and Repair pressed. Invariants: a send truly pending (its gate
+// passed, not refused, not ended, not unlocked on the hash it has) is pending (or an unreadable record) in every awake tab (I1/I3, I4);
+// no gate passes beside a send of the same wallet and kind truly pending (G); a write carries its own id only (I2); a spoiled key keeps
+// its text until its own Forget or Repair (I5); every pending send with no hash that no tab here holds has a way out (I6: its unlock time,
+// or, for a kept copy, its Repair). No network.
+/* eslint-disable */
+import { describe, expect, it } from "vitest";
+import { SENDS_PREFIX, entryOf, graveOf, keyOf, sendLedger } from "../sends";
+
+const ACCTS = ["0x00000000000000000000000000000000000000e1", "0x00000000000000000000000000000000000000e3"];
+const call = { name: "tip", to: ACCTS[0], data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" };
+const voucher = { ok: true, again: true, step: { to: ACCTS[0], data: "0xabcd" } };
+const DAY = 86_400_000;
+function rng(seed: number) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+type Truth = { lostUnsaved?: boolean; id: string; acct: string; kind: string; holder: any; gated: boolean; open: boolean; hash: string | null; end: boolean; refused: boolean; erred: boolean; unlock: { saw: string | null } | null; lost: boolean };
+type Found = Map<string, { len: number; trace: string[]; seed: number }>;
+/** The harness: `runs` seeded runs of `steps` steps each; `allow`: corrupt and freeze (reload and a full disk left out); `repair`: the person also presses Repair on a kept copy. Answers each invariant broken, with its shortest trace. */
+function property(o: { runs: number; steps: number; allow: string[]; repair: boolean }): Found {
+const ALLOW = o.allow;
+const STEPS = o.steps;
+const found: Found = new Map();
+function runOne(seed: number) {
+  const r = rng(seed); const pick = <T,>(a: T[]): T => a[Math.floor(r() * a.length)];
+  let t = 1_700_000_000_000; let full = false; let hashN = 0; let tabN = 0;
+  const disk = new Map<string, string>(); const corrupt = new Map<string, string>();
+  const trace: string[] = []; const truths: Truth[] = [];
+  type Tab = { name: string; l: any; alive: boolean; frozen: boolean; q: string[]; on: (k?: string | null) => void; timers: { at: number; fn: () => void; dead: boolean }[] };
+  const tabs: Tab[] = [];
+  let curWriter: Tab | null = null;
+  const fail = (inv: string, why: string) => { const tr = [...trace, `!! ${inv}: ${why}`]; const prev = found.get(inv); if (!prev || tr.length < prev.len) found.set(inv, { len: tr.length, trace: tr, seed }); throw new Error("stop"); };
+  const mkTab = (): Tab => {
+    const me: Tab = { name: `T${tabN++}`, l: null, alive: true, frozen: false, q: [], on: () => {}, timers: [] };
+    const s = {
+      get length() { return disk.size; }, key: (i: number) => [...disk.keys()][i] ?? null, getItem: (k: string) => disk.get(k) ?? null,
+      setItem(k: string, v: string) {
+        if (full) throw new Error("QuotaExceeded");
+        if (k.startsWith(SENDS_PREFIX)) { // I2: a write carries its own id only
+          const id = k.slice(SENDS_PREFIX.length); const e = entryOf(v) ?? graveOf(v);
+          if (!e || e.id !== id) fail("I2-foreign-write", `${me.name} wrote ${k} with ${v.slice(0, 60)}`);
+          if (corrupt.has(k) && !forgetting) fail("I5-unreadable-overwritten", `${me.name} wrote over unreadable ${k} :: ${String(new Error().stack).split("\n").slice(2, 9).map((x) => x.trim().replace(/\(.*\//, "(")).join(" < ")}`);
+        }
+        disk.set(k, v); for (const o of tabs) if (o !== me && o.alive) o.q.push(k);
+      },
+      removeItem(k: string) { if (corrupt.has(k) && !forgetting) fail("I5-unreadable-erased", `${me.name} removed unreadable ${k}`); disk.delete(k); for (const o of tabs) if (o !== me && o.alive) o.q.push(k); },
+    };
+    const timer = (fn: () => void, ms: number) => { const x = { at: t + ms, fn, dead: false }; me.timers.push(x); return () => void (x.dead = true); };
+    me.l = sendLedger(() => s, (f: any) => (me.on = f), () => t, { tab: me.name, timer });
+    tabs.push(me); return me;
+  };
+  let forgetting = false;
+  const advance = (ms: number) => { const end = t + ms; for (;;) { let best: any = null, bt: Tab | null = null; for (const tb of tabs) if (tb.alive && !tb.frozen) for (const x of tb.timers) if (!x.dead && x.at <= end && (!best || x.at < best.at)) { best = x; bt = tb; } if (!best) break; t = Math.max(t, best.at, end - 20_000); best.dead = true; best.fn(); } t = end; };
+  const live = () => tabs.filter((x) => x.alive);
+  const awake = () => tabs.filter((x) => x.alive && !x.frozen);
+  const trulyPending = (z: Truth) => z.gated && !z.refused && !z.end && !(z.unlock && z.unlock.saw === z.hash) && !((z as any).saws ?? []).includes(z.hash);
+  // the true hash is in no readable stored copy (its write was refused, or a spoil destroyed it): it lives only in its writer's memory
+  const onlyInMemory = (z: Truth) => { if (!z.hash) return false; const t = disk.get(keyOf(z.id)); const e = t ? entryOf(t) : null; return !e || e.hash !== z.hash; };
+  const syncCheck = () => {
+    for (const tb of awake()) tb.l.fresh();
+    for (const tb of awake()) tb.l.fresh();
+    for (const z of truths) {
+      if (!trulyPending(z)) continue;
+      for (const tb of awake()) {
+        const e = tb.l.get(z.id); const k = keyOf(z.id);
+        const junkHere = tb.l.unreadable().includes(k);
+        const ok = (e && e.status === "pending") || junkHere;
+        if (!ok) {
+          const holderUnsaved = z.lostUnsaved || (z.holder.alive && z.holder.l.unsaved(z.id)) ;
+          const frozenSpoiled = (z as any).spoiledHash && (z.holder.frozen || !z.holder.alive) && onlyInMemory(z);
+          const inv = z.hash ? "I1/I3-hashed-not-pending" : "I4-asked-not-pending";
+          fail(`${inv}${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${tb.name} sees ${z.id.slice(-4)} as ${e ? `${e.status} hash=${e.hash?.slice(0, 6)}` : "absent"}; truth hash=${z.hash?.slice(0, 6)} unlockSaw=${z.unlock ? z.unlock.saw?.slice(0, 6) ?? "null" : "-"}`);
+        }
+      }
+    }
+    // I6: a way out: every pending hashless entry not held here has an unlock time; every junk key is listed or known
+    for (const tb of awake()) for (const a of ACCTS) for (const kd of ["jar", "claim"]) for (const e of tb.l.pending(1, a, kd)) {
+      if (!e.hash && !tb.l.isLive(e.id) && tb.l.unlockAt(e.id) === null && !tb.l.kept(e.id)) fail("I6-no-way-out", `${tb.name} ${e.id.slice(-4)}`);
+    }
+  };
+  const ops: Record<string, () => void> = {
+    open() { const tb = pick(awake()); if (!tb) return; const acct = pick(ACCTS), kind = pick(["jar", "claim"]);
+      const e = tb.l.open(kind === "jar" ? { chainId: 1, account: acct, kind, call, asked: false } : { chainId: 1, account: acct, kind, voucher, asked: false });
+      truths.push({ id: e.id, acct, kind, holder: tb, gated: false, open: false, hash: null, end: false, refused: false, erred: false, unlock: null, lost: false });
+      trace.push(`${tb.name}.open(${acct.slice(-2)},${kind}) -> ${e.id.slice(-4)}`); },
+    gate() { const c = truths.filter((z) => !z.gated && z.holder.alive && !z.holder.frozen && !z.refused); if (!c.length) return; const z = pick(c);
+      const g = z.holder.l.lastGate(z.id, { durable: true }); trace.push(`${z.holder.name}.lastGate(${z.id.slice(-4)}) = ${g}`);
+      if (g !== "ok") { z.refused = true; return; }
+      for (const o of truths) if (o !== z && o.acct === z.acct && o.kind === z.kind && trulyPending(o))
+        fail(`G-gate-passed-beside-pending${corrupt.size ? "+corrupt" : ""}${(o.lostUnsaved || (o.holder.alive && o.holder.l.unsaved(o.id)) ) ? "+holderUnsaved" : ""}${(o as any).spoiledHash && (o.holder.frozen || !o.holder.alive) && onlyInMemory(o) ? "+frozenHolderSpoiled" : ""}`, `${z.id.slice(-4)} ok while ${o.id.slice(-4)} truly pending (hash=${o.hash?.slice(0, 6)} unlockSaw=${o.unlock ? o.unlock.saw?.slice(0, 6) ?? "null" : "-"})`);
+      z.gated = true; z.open = true; },
+    hash() { const c = truths.filter((z) => z.open && z.holder.alive && !z.holder.frozen); if (!c.length) return; const z = pick(c);
+      z.hash = "0x" + (++hashN).toString(16).padStart(64, "a"); z.holder.l.hashed(z.id, z.hash); z.holder.l.answered(z.id); z.open = false;
+      trace.push(`${z.holder.name}.hashed(${z.id.slice(-4)}, H${hashN}) + answered`); },
+    refuse() { const c = truths.filter((z) => z.open && z.holder.alive && !z.holder.frozen); if (!c.length) return; const z = pick(c);
+      z.holder.l.resolve(z.id, "refused"); z.holder.l.answered(z.id); z.open = false; z.refused = true; trace.push(`${z.holder.name}.refused(${z.id.slice(-4)})`); },
+    erred() { const c = truths.filter((z) => z.open && z.holder.alive && !z.holder.frozen); if (!c.length) return; const z = pick(c);
+      z.holder.l.errored(z.id); z.open = false; z.erred = true; trace.push(`${z.holder.name}.errored(${z.id.slice(-4)})`); },
+    receipt() { const tb = pick(awake()); if (!tb) return; const c = truths.filter((z) => z.hash && !z.end && tb.l.get(z.id)?.hash === z.hash); if (!c.length) return; const z = pick(c);
+      tb.l.resolve(z.id, "landed", { status: "success", block: 9n }); z.end = true; trace.push(`${tb.name}.resolve(${z.id.slice(-4)}, landed)`); },
+    unlock() { const tb = pick(awake()); if (!tb) return; const c = truths.filter((z) => { const e = tb.l.get(z.id); return e && e.status === "pending" && (e.hash || tb.l.unlockable(z.id)); }); if (!c.length) return; const z = pick(c);
+      const saw = tb.l.get(z.id).hash ?? null; const res = tb.l.unlock(z.id, saw);
+      if (res && res.status === "unlocked" && res.unlock && res.unlock.sawHash === saw) { z.unlock = { saw }; ((z as any).saws ??= []).push(saw); }
+      trace.push(`${tb.name}.unlock(${z.id.slice(-4)}, ${saw ? saw.slice(0, 6) : "null"}) -> ${res?.status}`); },
+    shown() { const tb = pick(awake()); if (!tb || !truths.length) return; const z = pick(truths); tb.l.shown(z.id); trace.push(`${tb.name}.shown(${z.id.slice(-4)})`); },
+    fresh() { const tb = pick(awake()); if (!tb) return; tb.l.fresh(); trace.push(`${tb.name}.fresh()`); },
+    deliver() { const tb = pick(awake().filter((x) => x.q.length)); if (!tb) return; const i = Math.floor(r() * tb.q.length); const [k] = tb.q.splice(i, 1); tb.on(k); trace.push(`${tb.name} hears ${k.slice(-4)}`); },
+    lose() { const tb = pick(live().filter((x) => x.q.length)); if (!tb) return; tb.q.splice(Math.floor(r() * tb.q.length), 1); trace.push(`${tb.name} loses an event`); },
+    reload() { const tb = pick(awake()); if (!tb) return; for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.l.leave(false); tb.alive = false; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} reloads as ${n.name}`); },
+    freeze() { const tb = pick(awake()); if (!tb || awake().length < 2) return; tb.l.leave(true); tb.frozen = true; trace.push(`${tb.name} frozen (bfcache)`); },
+    thaw() { const tb = pick(live().filter((x) => x.frozen)); if (!tb) return; tb.frozen = false; tb.l.resume(); trace.push(`${tb.name} shown again`); },
+    tick() { const ms = Math.floor(r() * 120_000); advance(ms); trace.push(`+${Math.round(ms / 1000)}s`); },
+    day() { advance(DAY + 1000); trace.push(`+24h`); },
+    corrupt() { const ks = [...disk.keys()].filter((k) => k.startsWith(SENDS_PREFIX) && !corrupt.has(k)); if (!ks.length) return; const k = pick(ks); const v = `{bad${k.slice(-4)}`; { const was = entryOf(disk.get(k) ?? ""); const z = truths.find((q) => keyOf(q.id) === k); if (z && was && z.hash && was.hash === z.hash) (z as any).spoiledHash = true; } disk.set(k, v); corrupt.set(k, v); for (const o of tabs) if (o.alive && r() < 0.5) o.q.push(k); trace.push(`disk: ${k.slice(-4)} spoiled`); },
+    forget() { const tb = pick(awake()); if (!tb) return; const u: string[] = tb.l.unreadable(); if (!u.length) return; const k = pick(u); const txt = tb.l.unreadText(k); forgetting = true; try { tb.l.forget(k, txt); } finally { forgetting = false; } if (!disk.has(k) || disk.get(k) !== corrupt.get(k)) { corrupt.delete(k); const z = truths.find((q) => keyOf(q.id) === k); if (z) z.unlock = { saw: z.hash }; } trace.push(`${tb.name}.forget(${k.slice(-4)})`); },
+    repair() { const tb = pick(awake()); if (!tb) return; const c = truths.filter((z) => tb.l.kept(z.id)); if (!c.length) return; const z = pick(c); const k = keyOf(z.id); const txt = tb.l.unreadText(k); forgetting = true; try { tb.l.repair(z.id, txt); } finally { forgetting = false; } if (!disk.has(k) || disk.get(k) !== corrupt.get(k)) corrupt.delete(k); trace.push(`${tb.name}.repair(${k.slice(-4)})`); },
+    fullOn() { full = true; trace.push("disk full"); }, fullOff() { full = false; trace.push("disk has room"); },
+    check() { syncCheck(); trace.push("sync+check"); },
+  };
+  const weights: [string, number][] = [["open", 8], ["gate", 8], ["hash", 5], ["refuse", 1], ["erred", 1], ["receipt", 2], ["unlock", 4], ["shown", 2], ["fresh", 3], ["deliver", 6], ["lose", 2], ["reload", 1], ["freeze", 1], ["thaw", 1], ["tick", 5], ["day", 1], ["corrupt", 1], ["forget", 2], ["repair", o.repair ? 2 : 0], ["fullOn", 0.5], ["fullOff", 1], ["check", 3]];
+  const W2 = weights.filter(([n]) => ALLOW.includes("all") || ALLOW.includes(n) || !["corrupt", "fullOn", "reload", "freeze"].includes(n));
+  const tot = W2.reduce((a, [, w]) => a + w, 0);
+  mkTab(); mkTab();
+  try {
+    for (let i = 0; i < STEPS; i++) {
+      let x = r() * tot, op = W2[0][0]; for (const [n, w] of W2) { if ((x -= w) < 0) { op = n; break; } }
+      ops[op]();
+      // I5 after every step: a spoiled key keeps its text until a Forget of it
+      for (const [k, v] of corrupt) if (disk.get(k) !== v) fail("I5-unreadable-changed", `${k.slice(-4)} now ${String(disk.get(k)).slice(0, 40)}`);
+    }
+    full = false; syncCheck();
+  } catch (e: any) { if (e.message !== "stop") { const prev = found.get("CRASH"); const tr = [...trace, String(e.stack).split("\n").slice(0, 3).join(" | ")]; if (!prev || tr.length < prev.len) found.set("CRASH", { len: tr.length, trace: tr, seed }); } }
+}
+for (let s = 1; s <= o.runs; s++) runOne(s * 7919);
+return found;
+}
+
+
+describe("the ledger's property check (sixteenth review of G-D4): seeded, corrupt + freeze", () => {
+  it("ledger (prop.ts, 4000 seeded runs of 80 steps, spoiled keys and frozen tabs, Forget pressed): no invariant is broken", () => {
+    const found = property({ runs: 4000, steps: 80, allow: ["corrupt", "freeze"], repair: false });
+    expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
+  }, 120_000);
+
+  it("ledger (prop.ts with Repair pressed too, 2000 seeded runs): only the documented limit breaks: a hash held only in its writer's memory (its own write refused, or its one stored copy spoiled while that writer is frozen)", () => {
+    const found = property({ runs: 2000, steps: 80, allow: ["corrupt", "freeze"], repair: true });
+    const other = [...found].filter(([k]) => !/\+holderUnsaved|\+frozenHolderSpoiled/.test(k) || !/^(I1\/I3|I4|G-)/.test(k));
+    expect(other.map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
+  }, 120_000);
+});

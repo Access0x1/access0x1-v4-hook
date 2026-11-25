@@ -2477,11 +2477,13 @@ describe("the fifteenth review of G-D4 (2026-11-25): an unsaved send's words by 
   const of = (name: string) => ({ ...base, kind: "jar" as const, call: { name } });
   const claimE = { ...base, kind: "claim" as const };
 
-  it("words-tests/human-step (hashless unsaved line worded by state): not asked yet → being prepared, finish or cancel, never 'waiting'", async () => {
+  it("money-network/words-tests nit (a never-asked unsaved send: the gate can never send it, sixteenth review): said as stopped, nothing sent, cancel a network prompt; never 'finish', 'being prepared' or 'waiting'", async () => {
     const { unsavedAskWords } = await import("../components/world-verify");
     const w = unsavedAskWords({ ...tip, askedAt: null }, { here: false, held: true });
-    expect(w).toBe(`A tip from wallet ${X} is being prepared in your wallet and this page could not save it. Finish or cancel it in your wallet; do not reload until it is done.`);
-    expect(w).not.toMatch(/waiting|Answer it/);
+    expect(w).toBe(
+      `A tip from wallet ${X} was stopped before your wallet was asked to send it, because this page could not save it. Nothing was sent; if your wallet shows a network prompt, cancel it.`,
+    );
+    expect(w).not.toMatch(/waiting|Answer it|[Ff]inish|being prepared/);
   });
 
   it("words-tests/human-step (hashless unsaved line worded by state): asked, the wallet's promise held here → waiting in your wallet, answer it; 'switch back' only for another wallet", async () => {
@@ -2498,7 +2500,9 @@ describe("the fifteenth review of G-D4 (2026-11-25): an unsaved send's words by 
     const { unsavedAskWords } = await import("../components/world-verify");
     const said = walletSaid(new Error("insufficient funds for gas"));
     const early = unsavedAskWords({ ...tip, askedAt: 5, erred: true }, { here: false, held: false, said, offered: false, left: 30_000 });
-    expect(early).toBe(`A tip from wallet ${X} could not be saved by this page. ${ERRED_WORDS} Your wallet said: insufficient funds for gas If your wallet shows nothing, an unlock appears here in 30 s.`);
+    // sixteenth review: the wallet's quoted reason ends its sentence before the next one
+    expect(early).toBe(`A tip from wallet ${X} was asked, and this page could not save it. ${ERRED_WORDS} Your wallet said: insufficient funds for gas. If your wallet shows nothing, an unlock appears here in 30 s.`);
+    expect(unsavedAskWords({ ...tip, askedAt: 5, erred: true }, { here: false, held: false, said: "Your wallet said: no.", offered: true })).toContain("Your wallet said: no. If your wallet");
     const late = unsavedAskWords({ ...tip, askedAt: 5, erred: true }, { here: true, held: false, said, offered: true, left: 0 });
     expect(late).toContain("If your wallet shows nothing, you can unlock it.");
     for (const x of [early, late]) expect(x).not.toMatch(/waiting|Answer it|answer it/);
@@ -2518,7 +2522,7 @@ describe("the fifteenth review of G-D4 (2026-11-25): an unsaved send's words by 
     expect(say({ ...of("enter"), askedAt: 5 })).toMatch(/^An entry from wallet/);
     expect(say({ ...of("close"), askedAt: 5 })).toMatch(/^A close from wallet/);
     expect(say({ ...claimE, askedAt: 5 })).toMatch(/^A badge claim from wallet/);
-    expect(say({ ...claimE, askedAt: null })).toMatch(/^A badge claim from wallet .* is being prepared/);
+    expect(say({ ...claimE, askedAt: null })).toMatch(/^A badge claim from wallet .* was stopped before your wallet was asked/);
   });
 
   it("words-tests (page-wide lines): the hashless line's unlock is drawn only where the ledger offers it (60 s rule) and the page does not already offer it beside the same send; a hashed line whose receipt read failed says so", async () => {
@@ -2536,8 +2540,64 @@ describe("the fifteenth review of G-D4 (2026-11-25): an unsaved send's words by 
     expect(failed).not.toContain("Not seen on the chain yet.");
     expect(failed).not.toContain(CHECKED_UNLOCK);
     expect(draw(UnsavedLines, { ...props, sends: [hashed] as never[], none: new Set(["x"]), ledger: ledger(false) })).toContain("Not seen on the chain yet.");
-    // a kept copy with a hash: its unlock where the ledger offers it
-    expect(draw(UnsavedLines, { ...props, sends: [hashed] as never[], ledger: ledger(true) })).toContain(`>${CHECKED_UNLOCK}</button>`);
+  });
+
+  it("words-tests (sixteenth review, every page-wide unlock carries UNLOCK_WORDS and is drawn only where the ledger offers it): with no hash on the 60 s rule; with a hash only once its own Check again found no receipt (read twice), never while a watch runs or the read failed; a kept copy never, only its Repair", async () => {
+    const { UnsavedLines, NO_REQUEST_UNLOCK, CHECKED_UNLOCK, UNLOCK_WORDS, REPAIR_UNLOCK, REPAIR_WORDS, watchingSend } = await import("../components/world-verify");
+    const ledger = (o: { offer?: boolean; kept?: boolean } = {}) => ({
+      isLive: () => false,
+      unlockable: () => !!o.offer,
+      unlockAt: () => (o.offer ? 0 : 60_000),
+      kept: () => !!o.kept,
+      unreadText: () => (o.kept ? "{spoiled" : null),
+    });
+    const repaired: [string, string][] = [];
+    const props = { connected: null, checkAgain: () => {}, checking: null, none: new Set<string>(), unlock: () => {}, repair: (id: string, t: string) => void repaired.push([id, t]), now: () => 0 };
+    const words = (html: string) => html.split(UNLOCK_WORDS.replace(/'/g, "&#x27;")).length - 1;
+    const hashless = { ...tip, askedAt: 5, erred: true as const };
+    let html = draw(UnsavedLines, { ...props, sends: [hashless] as never[], ledger: ledger({ offer: true }) });
+    expect(html).toContain(`>${NO_REQUEST_UNLOCK}</button>`);
+    expect(words(html)).toBe(1);
+    html = draw(UnsavedLines, { ...props, sends: [hashless] as never[], ledger: ledger({ offer: false }) });
+    expect(html).not.toContain(NO_REQUEST_UNLOCK);
+    expect(words(html)).toBe(0);
+    const H = `0x${"44".repeat(32)}` as Hex;
+    const hashed = { ...tip, askedAt: 5, hash: H };
+    // before its own Check again found nothing: no unlock, whatever the ledger says
+    expect(draw(UnsavedLines, { ...props, sends: [hashed] as never[], ledger: ledger({ offer: true }) })).not.toContain(CHECKED_UNLOCK);
+    html = draw(UnsavedLines, { ...props, sends: [hashed] as never[], none: new Set(["x"]), ledger: ledger() });
+    expect(html).toContain(`>${CHECKED_UNLOCK}</button>`);
+    expect(words(html)).toBe(1);
+    expect(draw(UnsavedLines, { ...props, sends: [hashed] as never[], none: new Set(["x"]), ledger: ledger(), ownUnlock: () => true })).not.toContain(CHECKED_UNLOCK);
+    watchingSend("x", true);
+    expect(draw(UnsavedLines, { ...props, sends: [hashed] as never[], none: new Set(["x"]), ledger: ledger() })).not.toContain(CHECKED_UNLOCK);
+    watchingSend("x", false);
+    // a kept copy: never an unlock, its Repair with its words (drawn even where the page offers the unlock beside the same send)
+    for (const [e, own] of [[hashed, false], [hashless, false], [hashed, true], [hashless, true]] as const) {
+      html = draw(UnsavedLines, { ...props, sends: [e] as never[], none: new Set(["x"]), ledger: ledger({ offer: true, kept: true }), ownUnlock: () => own });
+      expect(html).not.toContain(CHECKED_UNLOCK);
+      expect(html).not.toContain(NO_REQUEST_UNLOCK);
+      expect(html).not.toContain("you can unlock it");
+      expect(html).toContain(`>${REPAIR_UNLOCK}</button>`);
+      expect(html).toContain(REPAIR_WORDS);
+    }
+  });
+
+  it("human-step nit (the panel's own unlock of a kept claim, sixteenth review): a claim whose key is spoiled and only read here is never offered 'Unlock: I checked my wallet' or the no-request unlock by the panel; it says to repair the record first", async () => {
+    const { PanelView, PANEL_START: start, REPAIR_FIRST_WORDS, NO_REQUEST_UNLOCK, CHECKED_UNLOCK } = await import("../components/world-verify");
+    const H = `0x${"44".repeat(32)}` as Hex;
+    const act = (kept: boolean) => ({ ledger: { kept: () => kept } }) as never;
+    const watching = { ...start, id: "x", tx: H, step: "unseen" as const, msg: null };
+    expect(draw(PanelView, { rec: REC, account: ME, s: watching, act: act(false) })).toContain(`>${CHECKED_UNLOCK}</button>`);
+    let html = draw(PanelView, { rec: REC, account: ME, s: watching, act: act(true) });
+    expect(html).not.toContain(CHECKED_UNLOCK);
+    expect(html).toContain(REPAIR_FIRST_WORDS);
+    const lost = { ...start, id: "x", tx: null, step: "sending" as const, wait: "lost" as const, noRequest: true, unlockAt: 0 };
+    expect(draw(PanelView, { rec: REC, account: ME, s: lost, act: act(false) })).toContain(`>${NO_REQUEST_UNLOCK}</button>`);
+    html = draw(PanelView, { rec: REC, account: ME, s: lost, act: act(true) });
+    expect(html).not.toContain(NO_REQUEST_UNLOCK);
+    expect(html).not.toMatch(/you can unlock it|an unlock appears/);
+    expect(html).toContain(REPAIR_FIRST_WORDS);
   });
 
   it("ledger nit (a page frozen for days asks nothing): the last gate's 'waited' is said 'This page waited too long; press <button> again.'", async () => {

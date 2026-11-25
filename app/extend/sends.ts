@@ -80,6 +80,11 @@
 //    but not these facts, which are written back at once. A read copy with neither a hash nor an ask is dropped as before. A Forget of any
 //    key whose facts this tab holds writes them back at once. The last gate refuses an entry opened more than a day ago in this page life
 //    ("waited": a page frozen for days asks nothing).
+//  - SIXTEENTH REVIEW (2026-11-25): A KEPT COPY NEVER OFFERS AN UNLOCK WHILE ITS KEY IS SPOILED (its writer's heartbeats and hash cannot
+//    land on that key, so its stored facts are frozen and the 60 s rule would free the wallet beside a live request): `unlockable` and
+//    `unlockAt` say no, and `unlock` writes nothing. Its way out is `repair(id, shown)`: the spoiled text is removed only while it still
+//    equals what the page showed (as forget re-reads it), and this tab's kept facts are written back at once, as a change (its `at` now),
+//    so the live writer's next heartbeat and its hash land again; then the normal rules apply.
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -160,10 +165,11 @@ export type Ledger = {
   liveElsewhere(id: string | null | undefined): boolean;
   /** a pending entry with no hash whose "no request" unlock may be offered now: in the tab that holds it, ASK_UNLOCK_MS after the ask; else
    *  once no other tab's heartbeat is ahead and ASK_UNLOCK_MS has passed since its askedAt, its last change and the last heartbeat stored
-   *  in it (stored facts only: a reload never restarts the minute); the same rule for a `kept` copy with a hash (fifteenth review) */
+   *  in it (stored facts only: a reload never restarts the minute); never for a `kept` copy while its key is spoiled (sixteenth review:
+   *  its writer's heartbeats cannot reach that key, so its stored facts are frozen; `repair` first) */
   unlockable(id: string | null | undefined): boolean;
-  /** when that unlock may be offered (ms, the ledger's clock), from stored facts only; null for an entry with a hash, resolved, or a voucher
-   *  read this tab still holds */
+  /** when that unlock may be offered (ms, the ledger's clock), from stored facts only; null for an entry with a hash, resolved, a voucher
+   *  read this tab still holds, or a `kept` copy (sixteenth review: repaired first) */
   unlockAt(id: string | null | undefined): number | null;
   /** this entry may still go to the wallet now: read from storage first, pending by its own facts (no unlock in any tab, no end, no
    *  refusal) and no hash. Asked right before eth_sendTransaction: an unlock pressed meanwhile (a long network switch) stops the send. */
@@ -205,8 +211,12 @@ export type Ledger = {
   /** this tab's last write of this entry did not reach the storage: its facts (a hash) are in this page's memory only */
   unsaved(id: string | null | undefined): boolean;
   /** a copy only read from another tab, with a hash or an ask, whose key spoiled: its facts are held in this page's memory (fifteenth
-   *  review), said page-wide, unlocked on the 60 s rule */
+   *  review), said page-wide; never unlocked while its key is spoiled, only repaired (sixteenth review) */
   kept(id: string | null | undefined): boolean;
+  /** "Repair that record" of a `kept` copy (sixteenth review): its key read again at the press and its spoiled text removed only while it
+   *  still holds exactly `shown`; then this tab's kept facts are written back at once (a change: its `at` now), so the writer's heartbeats
+   *  and hash land again. Anything else does nothing and the page is told. */
+  repair(id: string, shown: string): void;
   /** every pending entry of this network this page holds whose last write did not reach the storage, of any wallet and kind (thirteenth
    *  review: said page-wide, whatever wallet the page shows now), oldest first */
   unsavedSends(chainId: number): SendEntry[];
@@ -565,7 +575,7 @@ export function sendLedger(
   /** that time in this tab, for an entry pending as this tab shows it: for the request it holds, ASK_UNLOCK_MS after the ask (a voucher read it
    *  holds: never) */
   const unlockTime = (f: SendFacts): number | null =>
-    (f.hash && !isKept(f.id)) || view(f).status !== "pending" ? null : holding.has(f.id) ? (f.askedAt === null ? null : f.askedAt + ASK_UNLOCK_MS) : unlockAt(f);
+    f.hash || isKept(f.id) || view(f).status !== "pending" ? null : holding.has(f.id) ? (f.askedAt === null ? null : f.askedAt + ASK_UNLOCK_MS) : unlockAt(f);
   const unlockableNow = (f: SendFacts): boolean => {
     const at = unlockTime(f);
     if (at === null) return false;
@@ -748,13 +758,15 @@ export function sendLedger(
         junk.set(key, raw);
         // the key of an entry this page holds (fourteenth review): this tab's own send keeps its facts, in memory only (its write onto the
         // unreadable key is refused and counts as not saved); a copy only read from another tab with a hash or an ask is kept too
-        // (fifteenth review: a known hash is never thrown away), not saved, locking only its own wallet; one with neither is that record,
-        // now unreadable: dropped here, so it never locks unsaid and its Forget frees it
+        // (fifteenth review: a known hash is never thrown away), not saved, locking only its own wallet, while it is pending or ended by
+        // its final receipt (sixteenth review: a copy unlocked elsewhere is not final, its writer may still hold a hash this tab cannot
+        // hear of, so it is that record, unreadable); one with neither is that record, now unreadable: dropped here, so it never locks
+        // unsaid and its Forget frees it
         const jid = key.startsWith(SENDS_PREFIX) ? key.slice(SENDS_PREFIX.length) : null;
         if (jid && mem.has(jid)) {
           const f = mem.get(jid)!;
           if (ownKey(key)) put(s, f);
-          else if (keptRead.has(jid) || (!wrote.has(jid) && (f.hash !== null || f.askedAt !== null))) {
+          else if ((keptRead.has(jid) || !wrote.has(jid)) && (f.hash !== null || f.askedAt !== null) && (statusOf(f) === "pending" || !!f.end)) {
             keptRead.add(jid);
             put(s, f);
           } else {
@@ -1047,6 +1059,12 @@ export function sendLedger(
       pull(keyOf(id));
       const f = mem.get(id);
       if (!f) return undefined;
+      // a kept copy whose key is still spoiled is never unlocked (sixteenth review): its writer may still hold the request, and its
+      // heartbeats cannot reach that key; it is repaired first
+      if (isKept(id)) {
+        tell();
+        return view(f);
+      }
       // already unlocked on what this press saw (another tab's press): the person's word here too
       if (f.hash === saw && statusOf(f) === "unlocked") {
         unlockedHere.add(id);
@@ -1060,8 +1078,7 @@ export function sendLedger(
       }
       // a request with no hash: only once its unlock may be offered, in the tab that holds it too (ASK_UNLOCK_MS after its ask): a stale or
       // early button unlocks nothing
-      // a kept copy's unlock, with its hash too, follows the same rule (fifteenth review)
-      if ((saw === null || isKept(id)) && (!offered || !unlockableNow(f))) {
+      if (saw === null && (!offered || !unlockableNow(f))) {
         tell();
         return view(f);
       }
@@ -1182,6 +1199,31 @@ export function sendLedger(
     kept(id) {
       load();
       return !!id && isKept(id);
+    },
+    repair(id, shown) {
+      load();
+      const key = keyOf(id);
+      if (!isKept(id)) return void tell();
+      const s = box();
+      // the key read again at the press: its spoiled text removed only while it still holds the text the page showed (as forget)
+      let stored: string | null = null;
+      try {
+        stored = s ? s.getItem(key) : (junk.get(key) ?? null);
+      } catch {
+        return void tell();
+      }
+      if (stored !== null && stored !== shown) return void tell();
+      if (s && stored !== null) remove(s, key);
+      junk.delete(key);
+      // this tab's kept facts written back at once, as a change (its `at` now): the writer's next heartbeat and hash land on them, and the
+      // 60 s rule runs from the repair (written as they are, never through a read that could drop an old copy)
+      const f = mem.get(id)!;
+      const back: SendFacts = { ...f, at: Math.max(now(), f.at) };
+      mem.set(id, back);
+      if (s) put(s, back);
+      else failed.add(id);
+      watchExpiry();
+      tell();
     },
     unsavedSends(chainId) {
       load();

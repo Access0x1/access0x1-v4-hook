@@ -42,6 +42,7 @@ import {
   UNREAD_WORDS,
   UnsavedLines,
   WorldVerify,
+  claimShown,
   onWatchChange,
   passLastGate,
   pinAccount,
@@ -267,9 +268,10 @@ export async function releaseSent(s: Sent, c: Reader = drawClient(), o: { wait?:
   return { ...s, result: "dropped" };
 }
 
-/** Every jar send of this page, real ETH on Ethereum: refused, with the wallet never asked, while the last send is unresolved. `beforeSend`
- *  runs right before eth_sendTransaction, after the network switch and the jar's reads (tenth review: an unlock pressed during a long
- *  switch stops the send there). */
+/** Every jar send of this page, real ETH on Ethereum: refused, with the wallet never asked, while the last send is unresolved. `prepare`
+ *  (the account pin) runs after the network switch and the jar's reads, then the chain is read again, then `gate` (the last gate) runs
+ *  synchronously as the very last step before eth_sendTransaction (sixteenth review: an unlock pressed during any wallet round trip stops
+ *  the send there). */
 export async function drawSend(o: {
   pending: Sent | null;
   provider: Eip1193;
@@ -278,14 +280,15 @@ export async function drawSend(o: {
   call: Built;
   ctx: DrawContext;
   onAsk?: () => void;
-  beforeSend?: () => void;
+  prepare?: () => Promise<void>;
+  gate?: () => void;
   onSwitch?: () => void;
 }): Promise<Hex> {
   if (unresolved(o.pending)) throw new Error(`Your last send ${o.pending?.hash} has not been seen on Ethereum yet: nothing else is sent until it lands or is refused. Press Check again, or Unlock: I checked my wallet.`);
-  // the page's ledger entry is made here (and may still refuse), before the wallet sees anything; the wallet's ask is recorded right
-  // before eth_sendTransaction (beforeSend), after any network switch (onSwitch: eleventh review)
+  // the page's ledger entry is made here (and may still refuse), before the wallet sees anything; the wallet's ask is recorded by the last
+  // gate right before eth_sendTransaction (gate), after any network switch (onSwitch: eleventh review) and the account pin (prepare)
   o.onAsk?.();
-  return sendDrawCall(o.provider, o.rec, o.account, o.call, o.ctx, { beforeSend: o.beforeSend, onSwitch: o.onSwitch });
+  return sendDrawCall(o.provider, o.rec, o.account, o.call, o.ctx, { prepare: o.prepare, gate: o.gate, onSwitch: o.onSwitch });
 }
 
 /** A send of the page, from the button to the watch's end: `onAsk` makes its ledger entry (its id) as the wallet is asked; `onSent` gets the
@@ -300,7 +303,8 @@ export async function sendWatched(
     ctx: DrawContext;
     reader: Reader;
     onAsk?: () => string;
-    beforeSend?: () => void;
+    prepare?: () => Promise<void>;
+    gate?: () => void;
     onSwitch?: () => void;
     onSent: (s: Sent) => void;
     watch?: { wait?: (ms: number) => Promise<void>; tries?: number };
@@ -628,7 +632,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       return;
     }
     const list = SENDS.list(rec.chainId, who, "jar") as JarEntry[];
-    const pending = list.filter((e) => e.status === "pending");
+    // a kept copy whose key is spoiled (sixteenth review) is said only by the page-wide line, with its repair: never by SentLine or
+    // LostLine, whose unlock it may not have (it still locks every send of its wallet)
+    const pending = list.filter((e) => e.status === "pending" && !SENDS.kept(e.id));
     const cur = last.current;
     const own = cur?.id ? list.find((e) => e.id === cur.id) : undefined;
     if (cur && unresolved(cur) && own && own.status !== "pending") {
@@ -751,7 +757,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     // storage read again first: another tab's send whose 'storage' event has not run yet still refuses this one
     SENDS.fresh();
     if (SENDS.locked(rec.chainId, who, "jar")) throw new Error(HELD_WORDS);
-    // no send asked yet: the wallet's ask is recorded right before eth_sendTransaction (beforeSend)
+    // no send asked yet: the wallet's ask is recorded by the last gate right before eth_sendTransaction (gate)
     const id = SENDS.open({ chainId: rec.chainId, account: who, kind: "jar", call, asked: false }).id;
     // real ETH only over a storage that holds the ledger (eleventh review): open() reads its own entry back, and one that did not hold (or
     // a storage blocked, full or missing) is dropped with the wallet asked nothing
@@ -789,12 +795,17 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       if (!SENDS.sendable(asked.id)) passLastGate(SENDS, asked.id, { durable: true, claim: false, button: BUTTON_WORDS[call.name] ?? call.name });
       SENDS.switching(asked.id, true);
     };
+    // THE ACCOUNT PIN (fourteenth review) first: the wallet's account read again; anything but this send's account sends nothing. Then
+    // the chain is read again (wallet.ts pinnedSend), and then, SYNCHRONOUSLY with no await before eth_sendTransaction (sixteenth review),
     // THE LAST GATE (twelfth review), shared with the badge claim: every key read again, this send still sendable, no other send of this
-    // wallet pending (a late hash for a send unlocked meanwhile), its ask written and read back from storage; else nothing is sent
-    // THE ACCOUNT PIN (fourteenth review) first: the wallet's account read again; anything but this send's account sends nothing
-    const beforeSend = async () => {
+    // wallet pending (a late hash for a send unlocked meanwhile), its ask written and read back from storage; else nothing is sent.
+    // "Confirm in your wallet…" only once the gate passed: never for a send a later read stops.
+    const prepare = async () => {
       if (!asked.id) return;
       await pinAccount(w!.provider, who, SENDS, asked.id, BUTTON_WORDS[call.name] ?? call.name);
+    };
+    const gate = () => {
+      if (!asked.id) return;
       passLastGate(SENDS, asked.id, { durable: true, claim: false, button: BUTTON_WORDS[call.name] ?? call.name });
       if (alive.current) setPhase("wallet");
     };
@@ -808,7 +819,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     const flow = (async () => {
       try {
         w = tracked(walletOrError());
-        const end = await sendWatched({ pending: last.current, provider: w.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, beforeSend, onSwitch, onSent });
+        const end = await sendWatched({ pending: last.current, provider: w.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, prepare, gate, onSwitch, onSent });
         setSent(end, who);
         if (!alive.current) return;
         if (!live(who)) await readLive();
@@ -939,14 +950,18 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // the badge panel is drawn inside the page (EnterPanel's needsHuman): it offers Check again and the unlock of the connected wallet's own
   // claim, so the page-wide line does not offer them a second time (fifteenth review)
   const panelHere = on && !!account && v !== null && v.human === false;
-  const panelClaim = (id: string) => {
-    const e = SENDS.get(id);
-    return panelHere && !!e && e.kind === "claim" && e.account === (account ?? "").toLowerCase();
-  };
-  // "Unlock" of one unsaved send by its id, offered on the 60 s rule (fifteenth review): its hash, or none, as the line showed it
+  // only for the claim the panel SHOWS (sixteenth review): a second pending claim of the connected wallet gets them page-wide
+  const panelClaim = (id: string) => panelHere && !!account && claimShown(SENDS, rec.chainId, account)?.id === id;
+  // "Unlock" of one unsaved send by its id, where the line offers it (sixteenth review): its hash, or none, as the line showed it; the
+  // ledger reads its key again at the press
   const unlockSaved = (id: string, hash: Hex | null) => {
     const after = SENDS.unlock(id, hash);
     if (after?.status === "unlocked") SENDS.shown(id);
+    sync();
+  };
+  // "Repair that record" of a kept copy (sixteenth review): removed only while its key still holds the text the line showed
+  const repairSaved = (id: string, shown: string) => {
+    SENDS.repair(id, shown);
     sync();
   };
   const todayDay = v?.days[0] ?? null;
@@ -1109,6 +1124,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
             ledger={SENDS}
             unlock={unlockSaved}
             ownUnlock={(id) => lost?.id === id || sent?.id === id || panelClaim(id)}
+            repair={repairSaved}
           />
           {unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS && (
             <p role="alert" className="hint" data-kind="error">

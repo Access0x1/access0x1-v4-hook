@@ -1129,7 +1129,7 @@ describe("the watch survives a failed read, and an unseen send resolves only by 
     const src = stripComments(readOurs("screens/draw.tsx"));
     expect(src.match(/\bsendWatched\(\{/g)?.length).toBe(1);
     expect(src).toMatch(
-      /const onAsk = \(\) => \{\s*asked\.id = ask\(who, call\);[\s\S]*?const onSent = \(s: Sent\) => \{[^}]*setSent\(s, who\);[^}]*\};[\s\S]*?const end = await sendWatched\(\{ pending: last\.current, provider: w\.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, beforeSend, onSwitch, onSent \}\);\s*setSent\(end, who\);/,
+      /const onAsk = \(\) => \{\s*asked\.id = ask\(who, call\);[\s\S]*?const onSent = \(s: Sent\) => \{[^}]*setSent\(s, who\);[^}]*\};[\s\S]*?const end = await sendWatched\(\{ pending: last\.current, provider: w\.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, prepare, gate, onSwitch, onSent \}\);\s*setSent\(end, who\);/,
     );
     // the ledger entry is made as the wallet is asked, and a send still pending anywhere in the ledger refuses it with the wallet never asked
     // (storage read again first: another tab's send whose 'storage' event has not run yet refuses it too)

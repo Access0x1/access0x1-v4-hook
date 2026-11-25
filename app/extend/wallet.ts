@@ -130,14 +130,18 @@ export async function batchOutcome(provider: Eip1193, id: string): Promise<{ ok:
 
 // THE CHAIN PIN (tenth review of G-D4, 2026-11-25): every eth_sendTransaction of the app goes through `pinnedSend`. The wallet's
 // eth_chainId is read and must be the record's network (a 1301 page whose wallet the draw page, same origin, moved to Ethereum sends
-// nothing, and says which network the wallet is on), and the transaction carries that chainId. `beforeSend` (the account pin and the
-// ledger's last gate: a send unlocked during a long network switch throws there, and nothing goes out) is a wallet round trip, so the
-// chain is read AGAIN after it (fifteenth review): that read is the LAST thing before eth_sendTransaction, and a wallet that moved to
-// another network meanwhile (during eth_accounts) is asked nothing, with the same words.
+// nothing, and says which network the wallet is on), and the transaction carries that chainId.
+// THE LAST GATE IS THE LAST STEP, WITH NO AWAIT AFTER IT (sixteenth review): the hooks are split. `prepare` (the account pin: eth_accounts)
+// is a wallet round trip, so the chain is read AGAIN after it (fifteenth review); only then runs `gate` (the ledger's last gate, which writes
+// the ask), SYNCHRONOUSLY, and eth_sendTransaction is called in the same step, with no await between them. So an unlock, or a second send
+// of the same wallet, made during ANY wallet round trip (the switch, the jar's reads, eth_accounts, the chain reads) is seen by the gate,
+// and nothing goes out; and the ask is never written for a send that a later read stops.
 
-/** Options of a send: `beforeSend`, called right before eth_sendTransaction (it may throw: then nothing is sent); `onSwitch`, called when
- *  the wallet is about to be asked to switch to Ethereum (no send is asked yet: eleventh review of G-D4). */
-export type SendHooks = { beforeSend?: () => void | Promise<void>; onSwitch?: () => void };
+/** Options of a send: `prepare`, awaited after the network and jar reads (the account pin; it may throw: then nothing is sent), after
+ *  which the chain is read again; `gate`, SYNCHRONOUS, the very last step before eth_sendTransaction (the ledger's last gate; it may
+ *  throw: then nothing is sent); `onSwitch`, called when the wallet is about to be asked to switch to Ethereum (no send is asked yet:
+ *  eleventh review of G-D4). */
+export type SendHooks = { prepare?: () => Promise<void>; gate?: () => void; onSwitch?: () => void };
 
 async function pinnedSend(provider: Eip1193, net: { chainId: number; chainName: string }, tx: Record<string, unknown>, o: SendHooks = {}): Promise<Hex> {
   const onNet = async () => {
@@ -145,12 +149,15 @@ async function pinnedSend(provider: Eip1193, net: { chainId: number; chainName: 
     if (current !== net.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${net.chainName} (chain ${net.chainId}) first: nothing was sent.`);
   };
   await onNet();
-  if (o.beforeSend) {
-    await o.beforeSend();
-    // the chain read again after the account pin and the gate (fifteenth review): the last read before the wallet is asked to send
+  if (o.prepare) {
+    await o.prepare();
+    // the chain read again after the account pin (fifteenth review): the last wallet read before the gate
     await onNet();
   }
-  return (await provider.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: toHex(net.chainId) }] })) as Hex;
+  // the last gate, then the ask, in one synchronous step (sixteenth review): nothing awaited between them
+  o.gate?.();
+  const asked = provider.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: toHex(net.chainId) }] });
+  return (await asked) as Hex;
 }
 
 /** Sends one of our calls. It is checked against extend/calls.json and the network first; anything else never reaches the wallet. The value
@@ -210,7 +217,7 @@ export async function sendStockBatch(provider: Eip1193, rec: StockRecord, from: 
 // against the draw record) BEFORE the wallet is asked anything; then the wallet is asked to switch to Ethereum (wallet_switchEthereumChain
 // 0x1, never added), the network is read again, and only then is the call sent (the network read once more right before it: pinnedSend),
 // with chainId 0x1 in it, so a wallet that moved to another chain in between refuses it (and the network is read once more after
-// beforeSend, the last read before the send). Before a jar call is sent, the jar's human() and subId() are read once more through the WALLET'S OWN network
+// the account pin, `prepare`; then the last gate, `gate`, with no await before the send). Before a jar call is sent, the jar's human() and subId() are read once more through the WALLET'S OWN network
 // (eth_call): the page's "ready" came from the page's reader, which in a fork build is not the chain the wallet sends on.
 
 /** Moves the wallet to Ethereum, or throws having sent nothing. `onSwitch` is told right before the switch is asked. */

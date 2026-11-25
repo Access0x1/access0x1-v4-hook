@@ -2748,7 +2748,7 @@ describe("the fifteenth review of G-D4 (2026-11-25), on the pages as mounted: th
     w.to(B);
     await elapse();
     let html = page.html();
-    expect(html).toContain(`A tip from wallet ${a} could not be saved by this page. ${P.ERRED_WORDS} Your wallet said: Internal JSON-RPC error.`);
+    expect(html).toContain(`A tip from wallet ${a} was asked, and this page could not save it. ${P.ERRED_WORDS} Your wallet said: Internal JSON-RPC error. If your wallet`);
     expect(html).not.toMatch(/is waiting in your wallet|Answer it in your wallet|Allow site data and reload/);
     expect(offered(html, P.NO_REQUEST_UNLOCK)).toBe(false);
     await elapse(61_000);
@@ -2762,7 +2762,7 @@ describe("the fifteenth review of G-D4 (2026-11-25), on the pages as mounted: th
     expect(page.html()).not.toContain(`A tip from wallet ${a}`);
   });
 
-  it("words-tests (unsaved entry never asked → 'being prepared', never 'waiting'): the Tip's switch prompt is open when the storage fills: the page says the tip is being prepared, to finish or cancel it, no reload advice; approved, nothing is sent", async () => {
+  it("words-tests (unsaved entry never asked → stopped, never 'waiting' or 'finish'; sixteenth review): the Tip's switch prompt is open when the storage fills: the page says the tip was stopped, nothing was sent, cancel a network prompt, no reload advice; approved with the same account, the STORAGE GATE stops it (the account pin passed), nothing is sent", async () => {
     const st = fillable();
     const net = onNetwork();
     const { P, page } = await tipPage();
@@ -2776,11 +2776,20 @@ describe("the fifteenth review of G-D4 (2026-11-25), on the pages as mounted: th
     w.to(B);
     await elapse();
     const html = page.html();
-    expect(html).toContain(`A tip from wallet ${a} is being prepared in your wallet and this page could not save it. Finish or cancel it in your wallet; do not reload until it is done.`);
-    expect(html).not.toMatch(/is waiting in your wallet|Allow site data and reload/);
+    expect(html).toContain(
+      `A tip from wallet ${a} was stopped before your wallet was asked to send it, because this page could not save it. Nothing was sent; if your wallet shows a network prompt, cancel it.`,
+    );
+    expect(html).not.toMatch(/is waiting in your wallet|Allow site data and reload|[Ff]inish or cancel|being prepared/);
+    // back to A: the account pin passes, so what stops it is the last gate's own storage check
+    w.to(A);
+    await elapse();
     net.approve();
     await elapse();
+    expect(w.asked).toContain("eth_accounts");
+    expect(w.asked.at(-1)).toBe("eth_chainId");
     expect(w.sends).toBe(0);
+    expect(page.html()).not.toMatch(/did not show the account|Your wallet moved to/);
+    expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
   });
 
   it("human-step/words-tests nit (inside the draw page one unsaved badge claim gets ONE Check again): once its watch gave up, the panel's Check again is the only one", async () => {
@@ -2839,5 +2848,239 @@ describe("the fifteenth review of G-D4 (2026-11-25), on the pages as mounted: th
     expect(w.sends).toBe(0);
     expect(page.html()).toContain("This page waited too long; press Tip again.");
     expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
+  });
+});
+
+describe("the sixteenth review of G-D4 (2026-11-25), on the pages as mounted: the gate last with no await after it, a kept copy repaired never unlocked, every page-wide unlock once and with its words", () => {
+  const fillable = () => {
+    const ctl = { full: false };
+    const told = (k: string) =>
+      queueMicrotask(() => {
+        for (const f of [...tabs]) f({ key: k });
+      });
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return kept.size;
+      },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (ctl.full) throw new Error("QuotaExceededError");
+        kept.set(k, x);
+        told(k);
+      },
+      removeItem: (k: string) => {
+        kept.delete(k);
+        told(k);
+      },
+    });
+    return ctl;
+  };
+  async function tipPage() {
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    return { P, page };
+  }
+  async function claimPanel() {
+    c.humans.clear();
+    const P = await load();
+    const m = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {} });
+    await elapse();
+    const act = () => (m.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    return { P, m, act };
+  }
+  const esc = (t: string) => t.replace(/'/g, "&#x27;");
+  const count = (html: string, words: string) => html.split(esc(words)).length - 1;
+  const buttons = (html: string, label: string) => html.split(`>${esc(label)}</button>`).length - 1;
+  const a = A.toLowerCase();
+  const CLAIM_HASH2: Hex = `0x${"77".repeat(32)}`;
+
+  it("words-tests nit (busy label, a later read stops the send): the wallet moves network during eth_accounts; while the chain read after it runs, the Enter button never says 'Confirm in your wallet…'; nothing is sent and the ask is never written", async () => {
+    const { P, page } = await tipPage();
+    const base = w.request.bind(w);
+    let pinned = 0;
+    let during = "";
+    w.request = async (r: { method: string; params?: unknown[] }) => {
+      if (r.method === "eth_accounts") pinned++;
+      if (r.method === "eth_chainId" && pinned > 0) {
+        w.asked.push(r.method);
+        await elapse();
+        during = page.html();
+        return "0x515";
+      }
+      return base(r);
+    };
+    press(page, "Tip");
+    await elapse(2000);
+    expect(pinned).toBe(1);
+    expect(during).not.toBe("");
+    expect(during).not.toContain("Confirm in your wallet");
+    expect(w.sends).toBe(0);
+    expect(page.html()).toContain("Your wallet is on chain 1301.");
+    const mine = [...kept.entries()].filter(([k]) => k.startsWith(SENDS_PREFIX)).map(([, t]) => entryOf(t)).filter((e) => e?.account === a);
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.every((e) => e!.askedAt === null)).toBe(true);
+    expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
+  });
+
+  it("money-network/words-tests (the call order on the draw page): the Tip asks [..., eth_accounts, eth_chainId, eth_sendTransaction], and its entry's ask is written only right before the send", async () => {
+    const { P, page } = await tipPage();
+    const base = w.request.bind(w);
+    let askedAtSend: number | null | undefined;
+    let askedAtLastRead: number | null | undefined;
+    let pinned = false;
+    w.request = async (r: { method: string; params?: unknown[] }) => {
+      if (r.method === "eth_accounts") pinned = true;
+      // the chain read after the account pin: the gate has not run, so the ask is not written yet
+      if (r.method === "eth_chainId" && pinned) askedAtLastRead = P.SENDS.pending(1, A, "jar")[0]?.askedAt;
+      if (r.method === "eth_sendTransaction") askedAtSend = P.SENDS.pending(1, A, "jar")[0]?.askedAt;
+      return base(r);
+    };
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    expect(w.asked.slice(-3)).toEqual(["eth_accounts", "eth_chainId", "eth_sendTransaction"]);
+    expect(askedAtLastRead).toBeNull();
+    expect(typeof askedAtSend).toBe("number");
+  });
+
+  it("money-network (the call order of the badge claim, mounted): [..., eth_accounts, eth_chainId, eth_sendTransaction], its ask not written at the last chain read", async () => {
+    const { P, act } = await claimPanel();
+    const base = w.request.bind(w);
+    let askedAtLastRead: number | null | undefined;
+    let pinned = false;
+    w.request = async (r: { method: string; params?: unknown[] }) => {
+      if (r.method === "eth_accounts") pinned = true;
+      if (r.method === "eth_chainId" && pinned) askedAtLastRead = P.SENDS.pending(1, A, "claim")[0]?.askedAt;
+      return base(r);
+    };
+    void act().claim();
+    await elapse();
+    expect(w.sends).toBe(1);
+    expect(w.asked.slice(-3)).toEqual(["eth_accounts", "eth_chainId", "eth_sendTransaction"]);
+    expect(askedAtLastRead).toBeNull();
+    expect(typeof P.SENDS.pending(1, A, "claim")[0]?.askedAt).toBe("number");
+  });
+
+  it("words-tests (page-wide unlock drawn once, draw page): wallet A's Tip errs while the storage is full; 61 s later LostLine offers the unlock and the page-wide line does not draw a second; with wallet B connected the page-wide line draws it, once, with UNLOCK_WORDS", async () => {
+    const st = fillable();
+    w.onSend = async () => {
+      st.full = true;
+      throw Object.assign(new Error("Internal JSON-RPC error."), { code: -32603 });
+    };
+    const { P, page } = await tipPage();
+    press(page, "Tip");
+    await elapse(61_000);
+    let html = page.html();
+    expect(html).toContain(`A tip from wallet ${a} was asked, and this page could not save it.`);
+    expect(buttons(html, P.NO_REQUEST_UNLOCK)).toBe(1);
+    expect(count(html, P.UNLOCK_WORDS)).toBe(1);
+    w.to(B);
+    await elapse();
+    html = page.html();
+    expect(buttons(html, P.NO_REQUEST_UNLOCK)).toBe(1);
+    expect(count(html, P.UNLOCK_WORDS)).toBe(1);
+  });
+
+  it("words-tests (page-wide Check again and unlock drawn once, draw page): a Tip with a hash whose watch gave up: SentLine offers Check again and its unlock, the page-wide line neither", async () => {
+    const st = fillable();
+    w.onSend = async () => {
+      st.full = true;
+      return HASH;
+    };
+    const { P, page } = await tipPage();
+    press(page, "Tip");
+    await elapse(125_000);
+    const html = page.html();
+    expect(html).toContain(`sent this tip (hash <code>${HASH}</code>`);
+    expect(buttons(html, "Check again")).toBe(1);
+    expect(buttons(html, P.CHECKED_UNLOCK)).toBe(1);
+  });
+
+  it("human-step nit (a SECOND pending unsaved claim of the connected wallet inside the draw page): the panel shows one claim; the page-wide line draws Check again for the other, and after it found no receipt (read twice, 3 s apart) its unlock, once, with UNLOCK_WORDS; never for the claim the panel shows", async () => {
+    c.humans.clear();
+    const st = fillable();
+    const P = await load();
+    const L = P.SENDS;
+    const c1 = L.open({ chainId: 1, account: A, kind: "claim", voucher: VOUCHER as never, asked: false }).id;
+    expect(L.lastGate(c1, { durable: true })).toBe("ok");
+    const c2 = L.open({ chainId: 1, account: A, kind: "claim", voucher: VOUCHER as never, asked: false }).id;
+    L.asked(c2);
+    st.full = true;
+    L.hashed(c1, CLAIM_HASH);
+    vi.advanceTimersByTime(10);
+    L.hashed(c2, CLAIM_HASH2);
+    L.answered(c1);
+    L.answered(c2);
+    expect(P.claimShown(L, 1, A)?.id).toBe(c2);
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    let html = page.html();
+    expect(html).toContain(`sent this badge claim (hash <code>${CLAIM_HASH}</code>`);
+    expect(html).toContain(`sent this badge claim (hash <code>${CLAIM_HASH2}</code>`);
+    expect(buttons(html, "Check again")).toBe(1);
+    expect(buttons(html, P.CHECKED_UNLOCK)).toBe(0);
+    const lines = elements(page.tree()).find((e) => e.type === P.UnsavedLines)!.props as { checkAgain: (id: string) => void; ownCheck: (id: string) => boolean };
+    expect(lines.ownCheck(c1)).toBe(false);
+    expect(lines.ownCheck(c2)).toBe(true);
+    lines.checkAgain(c1);
+    await elapse(4000);
+    html = page.html();
+    expect(html).toContain("Not seen on the chain yet.");
+    expect(buttons(html, P.CHECKED_UNLOCK)).toBe(1);
+    expect(count(html, P.UNLOCK_WORDS)).toBe(1);
+  });
+
+  it("words-tests (page-wide unlock drawn once, the panel's own page): a claim the wallet errs on while the storage is full; 61 s later the panel offers its unlock and its page-wide line does not draw a second", async () => {
+    const st = fillable();
+    w.onSend = async () => {
+      st.full = true;
+      throw Object.assign(new Error("Internal JSON-RPC error."), { code: -32603 });
+    };
+    const { P, m, act } = await claimPanel();
+    void act().claim();
+    await elapse(61_000);
+    const html = m.html();
+    expect(html).toContain(`A badge claim from wallet ${a} was asked, and this page could not save it.`);
+    expect(buttons(html, P.NO_REQUEST_UNLOCK)).toBe(1);
+    expect(count(html, P.UNLOCK_WORDS)).toBe(1);
+  });
+
+  it("ledger/words-tests (kept-unlock on the page: a copy only read here, its key spoiled, its writer still live): the page offers no unlock however long, only 'Repair that record' with its words; repaired, the writer's facts land again", async () => {
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: A, kind: "jar", call: { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never, asked: false }).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    P.SENDS.fresh();
+    kept.set(`${SENDS_PREFIX}${x}`, "{spoiled");
+    P.SENDS.fresh();
+    expect(P.SENDS.kept(x)).toBe(true);
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse(200_000);
+    let html = page.html();
+    expect(html).toContain(`A tip from wallet ${a} was asked by another tab or an earlier visit, and this page could not save it.`);
+    expect(buttons(html, P.NO_REQUEST_UNLOCK)).toBe(0);
+    expect(buttons(html, P.CHECKED_UNLOCK)).toBe(0);
+    expect(html).not.toContain("you can unlock it");
+    expect(html).not.toContain("an unlock appears");
+    expect(buttons(html, P.REPAIR_UNLOCK)).toBe(1);
+    expect(count(html, P.REPAIR_WORDS)).toBe(1);
+    // the writer sends after all: its hash is refused on the spoiled key
+    S.hashed(x, HASH);
+    const lines = elements(page.tree()).find((e) => e.type === P.UnsavedLines)!.props as { repair: (id: string, shown: string) => void };
+    lines.repair(x, "{spoiled");
+    await elapse();
+    expect(kept.get(`${SENDS_PREFIX}${x}`)).not.toBe("{spoiled");
+    S.fresh();
+    expect(entryOf(kept.get(`${SENDS_PREFIX}${x}`) ?? "")).toMatchObject({ id: x, hash: HASH });
+    P.SENDS.fresh();
+    await elapse();
+    expect(P.SENDS.get(x)).toMatchObject({ hash: HASH, status: "pending" });
+    expect(buttons(page.html(), P.REPAIR_UNLOCK)).toBe(0);
   });
 });

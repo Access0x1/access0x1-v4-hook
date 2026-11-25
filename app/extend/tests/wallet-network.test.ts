@@ -122,7 +122,7 @@ describe("the chain pin (tenth review of G-D4, 2026-11-25): every send carries i
     await expect(sendDrawCall(provider, rec, ME, buildEnter(rec, null), { draw: readyFor(rec) })).rejects.toThrow(/Your wallet is on chain 1301\. Switch it to Ethereum \(chain 1\) first: nothing was sent/);
     expect(calls).not.toContain("eth_sendTransaction");
   });
-  it("beforeSend runs after that read and right before the wallet is asked: a throw there (an unlock during a long network switch) sends nothing", async () => {
+  it("the gate runs after that read and right before the wallet is asked: a throw there (an unlock during a long network switch) sends nothing", async () => {
     const { drawRecord, readyFor } = await import("./partr-fixture");
     const { sendDrawCall } = await import("../wallet");
     const w = fakeWallet({ chain: "0x1" });
@@ -131,18 +131,18 @@ describe("the chain pin (tenth review of G-D4, 2026-11-25): every send carries i
     const provider = { request: async (r: { method: string; params?: unknown[] }) => (order.push(r.method), r.method === "eth_call" ? jarAnswer(r) : w.provider.request(r as never)) } as unknown as Eip1193;
     await expect(
       sendDrawCall(provider, rec, ME, buildEnter(rec, null), { draw: readyFor(rec) }, {
-        beforeSend: () => {
-          order.push("beforeSend");
+        gate: () => {
+          order.push("gate");
           throw new Error("unlocked meanwhile: nothing was sent.");
         },
       }),
     ).rejects.toThrow(/unlocked meanwhile/);
-    expect(order.slice(-2)).toEqual(["eth_chainId", "beforeSend"]);
+    expect(order.slice(-2)).toEqual(["eth_chainId", "gate"]);
     expect(w.calls).not.toContain("eth_sendTransaction");
   });
 });
 
-describe("the chain read last (fifteenth review of G-D4, 2026-11-25): beforeSend is a wallet round trip, so the chain is read again after it", () => {
+describe("the chain read again (fifteenth review of G-D4, 2026-11-25): the account pin (prepare) is a wallet round trip, so the chain is read again after it", () => {
   for (const kind of ["draw tip", "badge claim"] as const) {
     it(`money-network (wallet moves chain during eth_accounts → nothing sent): the ${kind}`, async () => {
       const { drawRecord, readyFor } = await import("./partr-fixture");
@@ -165,25 +165,184 @@ describe("the chain read last (fifteenth review of G-D4, 2026-11-25): beforeSend
           throw new Error(`unexpected ${r.method}`);
         },
       } as unknown as Eip1193;
-      const beforeSend = async () => void (await provider.request({ method: "eth_accounts" }));
+      const prepare = async () => void (await provider.request({ method: "eth_accounts" }));
       const sent =
         kind === "draw tip"
-          ? sendDrawCall(provider, rec, ME, buildTip(rec as never, { coin: "0x0000000000000000000000000000000000000000", amount: 10n ** 16n }, null), { draw: readyFor(rec) }, { beforeSend })
-          : sendDrawClaim(provider, rec, ME, await claimFor(rec.badges!), { beforeSend });
+          ? sendDrawCall(provider, rec, ME, buildTip(rec as never, { coin: "0x0000000000000000000000000000000000000000", amount: 10n ** 16n }, null), { draw: readyFor(rec) }, { prepare })
+          : sendDrawClaim(provider, rec, ME, await claimFor(rec.badges!), { prepare });
       await expect(sent).rejects.toThrow(/Your wallet is on chain 1301\. Switch it to Ethereum \(chain 1\) first: nothing was sent/);
       expect(order).not.toContain("eth_sendTransaction");
       expect(order.slice(-2)).toEqual(["eth_accounts", "eth_chainId"]);
     });
   }
-  it("money-network: on the same network after beforeSend, eth_chainId is the last thing read before eth_sendTransaction", async () => {
+  it("money-network: on the same network after the account pin, eth_chainId is the last wallet read, then the gate, then eth_sendTransaction", async () => {
     const { drawRecord, readyFor } = await import("./partr-fixture");
     const { sendDrawCall } = await import("../wallet");
     const w = fakeWallet({ chain: "0x1" });
     const rec = drawRecord();
     const order: string[] = [];
     const provider = { request: async (r: { method: string; params?: unknown[] }) => (order.push(r.method), r.method === "eth_call" ? jarAnswer(r) : w.provider.request(r as never)) } as unknown as Eip1193;
-    await sendDrawCall(provider, rec, ME, buildEnter(rec, null), { draw: readyFor(rec) }, { beforeSend: async () => void order.push("beforeSend") });
-    expect(order.slice(-3)).toEqual(["beforeSend", "eth_chainId", "eth_sendTransaction"]);
+    await sendDrawCall(provider, rec, ME, buildEnter(rec, null), { draw: readyFor(rec) }, { prepare: async () => void order.push("prepare"), gate: () => void order.push("gate") });
+    expect(order.slice(-4)).toEqual(["prepare", "eth_chainId", "gate", "eth_sendTransaction"]);
+  });
+});
+
+describe("the last gate is the last step, with no await after it (sixteenth review of G-D4, 2026-11-25)", () => {
+  /** One storage every tab reads at once, and a clock the test moves. */
+  const world = async () => {
+    const { sendLedger } = await import("../sends");
+    const box = new Map<string, string>();
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+      removeItem: (k: string) => void box.delete(k),
+    };
+    const clock = { t: 1_700_000_000_000 };
+    const tab = (name: string) => sendLedger(() => s, undefined, () => clock.t, { tab: name, timer: () => () => {} });
+    return { box, clock, tab };
+  };
+  /** A wallet on Ethereum whose chain reads after the account pin can be held (`hold`), answering when the test says. */
+  const walletOf = () => {
+    const order: string[] = [];
+    const ctl = { chain: "0x1", accounts: 0, hold: null as null | (() => Promise<void>) };
+    const provider = {
+      request: async (r: { method: string; params?: unknown[] }) => {
+        order.push(r.method);
+        if (r.method === "eth_chainId") {
+          if (ctl.accounts > 0 && ctl.hold) {
+            const h = ctl.hold;
+            ctl.hold = null;
+            await h();
+          }
+          return ctl.chain;
+        }
+        if (r.method === "eth_call") return jarAnswer(r);
+        if (r.method === "eth_accounts") return (ctl.accounts++, [ME]);
+        if (r.method === "eth_sendTransaction") return `0x${"11".repeat(32)}`;
+        throw new Error(`unexpected ${r.method}`);
+      },
+    } as unknown as Eip1193;
+    return { order, ctl, provider };
+  };
+  const tipOf = async () => {
+    const { drawRecord } = await import("./partr-fixture");
+    const { buildTip } = await import("../calls");
+    const rec = drawRecord();
+    return { rec, call: buildTip(rec as never, { coin: "0x0000000000000000000000000000000000000000", amount: 10n ** 16n }, null) };
+  };
+  /** The draw page's and the badge panel's hooks over a ledger: the account pin, then the last gate (with "gate" in the order). */
+  const hooksOf = async (l: import("../sends").Ledger, id: string, provider: Eip1193, order: string[], claim: boolean) => {
+    const { pinAccount, passLastGate } = await import("../components/world-verify");
+    return {
+      prepare: () => pinAccount(provider, ME, l, id, claim ? "Claim my badge" : "Tip"),
+      gate: () => {
+        order.push("gate");
+        passLastGate(l, id, { durable: true, claim, button: claim ? "Claim my badge" : "Tip" });
+      },
+    };
+  };
+
+  for (const kind of ["draw tip", "badge claim"] as const) {
+    it(`money-network (the call order, the ${kind}): [..., eth_accounts, eth_chainId, gate, eth_sendTransaction], the ask written only by the gate`, async () => {
+      const { readyFor } = await import("./partr-fixture");
+      const { sendDrawCall, sendDrawClaim } = await import("../wallet");
+      const { tab } = await world();
+      const { rec, call } = await tipOf();
+      const S = tab("S");
+      const { order, provider } = walletOf();
+      const id =
+        kind === "draw tip"
+          ? S.open({ chainId: 1, account: ME, kind: "jar", call, asked: false }).id
+          : S.open({ chainId: 1, account: ME, kind: "claim", voucher: { ok: true, again: false, step: (await claimFor(rec.badges!)) as never }, asked: false }).id;
+      const o = await hooksOf(S, id, provider, order, kind === "badge claim");
+      const hash = kind === "draw tip" ? await sendDrawCall(provider, rec, ME, call, { draw: readyFor(rec) }, o) : await sendDrawClaim(provider, rec, ME, await claimFor(rec.badges!), o);
+      expect(hash).toBe(`0x${"11".repeat(32)}`);
+      expect(order.slice(-4)).toEqual(["eth_accounts", "eth_chainId", "gate", "eth_sendTransaction"]);
+      expect(S.get(id)?.askedAt).not.toBeNull();
+    });
+  }
+
+  it("money-network/ledger (an unlock pressed during the second chain read → nothing sent): the holder is suspended in that read; another tab's unlock 95 s later is seen by the gate, which runs after it", async () => {
+    const { readyFor } = await import("./partr-fixture");
+    const { sendDrawCall } = await import("../wallet");
+    const { UNLOCKED_BEFORE_SEND } = await import("../components/world-verify");
+    const { tab, clock } = await world();
+    const { rec, call } = await tipOf();
+    const S = tab("S");
+    const T = tab("T");
+    const { order, ctl, provider } = walletOf();
+    const x = S.open({ chainId: 1, account: ME, kind: "jar", call, asked: false }).id;
+    const seen: string[] = [];
+    ctl.hold = async () => {
+      // the page is suspended in this read: the ask is not written yet, so the holder itself offers no unlock
+      expect(S.get(x)?.askedAt).toBeNull();
+      expect(S.unlockable(x)).toBe(false);
+      clock.t += 95_000;
+      T.fresh();
+      seen.push(`T unlockable ${T.unlockable(x)}`);
+      seen.push(`T unlock ${T.unlock(x, null)?.status}`);
+    };
+    const o = await hooksOf(S, x, provider, order, false);
+    await expect(sendDrawCall(provider, rec, ME, call, { draw: readyFor(rec) }, o)).rejects.toThrow(UNLOCKED_BEFORE_SEND);
+    expect(seen).toEqual(["T unlockable true", "T unlock unlocked"]);
+    expect(order).not.toContain("eth_sendTransaction");
+    expect(order.slice(-3)).toEqual(["eth_accounts", "eth_chainId", "gate"]);
+  });
+
+  it("money-network/ledger (a second tip of the same wallet during the second chain read → only one passes the gate)", async () => {
+    const { readyFor } = await import("./partr-fixture");
+    const { sendDrawCall } = await import("../wallet");
+    const { tab } = await world();
+    const { rec, call } = await tipOf();
+    const S = tab("S");
+    const T = tab("T");
+    const { order, ctl, provider } = walletOf();
+    const x = S.open({ chainId: 1, account: ME, kind: "jar", call, asked: false }).id;
+    const gates: string[] = [];
+    ctl.hold = async () => {
+      const y = T.open({ chainId: 1, account: ME, kind: "jar", call, asked: false }).id;
+      gates.push(T.lastGate(y, { durable: true }));
+    };
+    const o = await hooksOf(S, x, provider, order, false);
+    await sendDrawCall(provider, rec, ME, call, { draw: readyFor(rec) }, { ...o, gate: () => (o.gate(), void gates.push("ok")) });
+    expect(gates).toEqual(["other", "ok"]);
+    expect(order.filter((m) => m === "eth_sendTransaction")).toHaveLength(1);
+  });
+
+  it("money-network (no await between the gate and the send): eth_sendTransaction is asked in the gate's own step: a microtask the gate queues has not run when the wallet is asked", async () => {
+    const { readyFor } = await import("./partr-fixture");
+    const { sendDrawCall } = await import("../wallet");
+    const { rec, call } = await tipOf();
+    const { order, provider } = walletOf();
+    let late = false;
+    let gated = false;
+    let lateAtSend: boolean | null = null;
+    const asking = { request: (r: { method: string; params?: unknown[] }) => (r.method === "eth_sendTransaction" && (lateAtSend = late), provider.request(r as never)) } as unknown as Eip1193;
+    await sendDrawCall(asking, rec, ME, call, { draw: readyFor(rec) }, { prepare: async () => void (await provider.request({ method: "eth_accounts" })), gate: () => ((gated = true), queueMicrotask(() => (late = true))) });
+    expect(order.at(-1)).toBe("eth_sendTransaction");
+    expect(gated).toBe(true);
+    expect(lateAtSend).toBe(false);
+  });
+
+  it("words-tests nit (the ask is never written for a send a later read stops): the wallet moves network during eth_accounts; the entry is dropped with no ask, nothing sent", async () => {
+    const { readyFor } = await import("./partr-fixture");
+    const { sendDrawCall } = await import("../wallet");
+    const { tab, box } = await world();
+    const { rec, call } = await tipOf();
+    const S = tab("S");
+    const { order, ctl, provider } = walletOf();
+    const x = S.open({ chainId: 1, account: ME, kind: "jar", call, asked: false }).id;
+    ctl.hold = async () => void (ctl.chain = "0x515");
+    const o = await hooksOf(S, x, provider, order, false);
+    await expect(sendDrawCall(provider, rec, ME, call, { draw: readyFor(rec) }, o)).rejects.toThrow(/Your wallet is on chain 1301/);
+    expect(order).not.toContain("gate");
+    expect(order).not.toContain("eth_sendTransaction");
+    expect(S.get(x)?.askedAt).toBeNull();
+    expect([...box.values()].some((t) => t.includes('"askedAt":1'))).toBe(false);
   });
 });
 

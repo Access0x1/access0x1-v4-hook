@@ -57,7 +57,7 @@ import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
 import { DRAW_NETWORK, NETWORK, type DrawRecord, type MandateRecord } from "../deployment";
 import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
-import { ASK_UNLOCK_MS, SENDS, isRefusal, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type Voucher } from "../sends";
+import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, isRefusal, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type Voucher } from "../sends";
 import { problemOf } from "../use-account";
 import { sendClaim, sendDrawClaim, tracked, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
@@ -338,6 +338,7 @@ export function NotSavedAfter({
   none = false,
   failed = false,
   unlock,
+  repair,
 }: {
   hash: Hex;
   what: string;
@@ -350,8 +351,11 @@ export function NotSavedAfter({
   none?: boolean;
   /** Check again could not read the chain (fifteenth review: never "not seen") */
   failed?: boolean;
-  /** the unlock of THAT send, drawn only while it is offered (a copy only read from another tab, its key spoiled: fifteenth review) */
+  /** the unlock of THAT send, drawn only while it is offered (sixteenth review: after its own Check again read the receipt twice and found
+   *  none, and never for a kept copy whose key is spoiled), with UNLOCK_WORDS beside it */
   unlock?: () => void;
+  /** "Repair that record" of a kept copy whose key is spoiled (sixteenth review), with REPAIR_WORDS beside it */
+  repair?: () => void;
 }) {
   return (
     <>
@@ -369,10 +373,27 @@ export function NotSavedAfter({
         </button>
       )}
       {unlock && (
-        <button type="button" onClick={unlock} disabled={busy}>
-          {CHECKED_UNLOCK}
-        </button>
+        <>
+          <button type="button" onClick={unlock} disabled={busy}>
+            {CHECKED_UNLOCK}
+          </button>
+          <p className="hint">{UNLOCK_WORDS}</p>
+        </>
       )}
+      {repair && <RepairLine repair={repair} busy={busy} />}
+    </>
+  );
+}
+/** A kept copy whose key is spoiled (sixteenth review): never an unlock, only its repair, which writes back what this page knows of it. */
+export const REPAIR_UNLOCK = "Repair that record";
+export const REPAIR_WORDS = "The record of this send could not be read: repairing writes back what this page knows of it.";
+function RepairLine({ repair, busy }: { repair: () => void; busy: boolean }) {
+  return (
+    <>
+      <button type="button" onClick={repair} disabled={busy}>
+        {REPAIR_UNLOCK}
+      </button>
+      <p className="hint">{REPAIR_WORDS}</p>
     </>
   );
 }
@@ -388,36 +409,49 @@ const article = (what: string) => (/^[aeiou]/i.test(what) ? "An" : "A");
  *  here, the LOST words and the unlock). Never "waiting" or "answer it" for a request that ended. */
 export function unsavedAskWords(
   e: Pick<SendEntry, "kind" | "account" | "askedAt"> & { erred?: true; call?: { name: string } },
-  o: { here: boolean; held: boolean; said?: string | null; offered?: boolean; left?: number | null },
+  o: { here: boolean; held: boolean; said?: string | null; offered?: boolean; left?: number | null; kept?: boolean },
 ): string {
   const what = sendName(e);
   const a = `${article(what)} ${what} from wallet ${e.account}`;
-  if (e.askedAt === null) return `${a} is being prepared in your wallet and this page could not save it. Finish or cancel it in your wallet; do not reload until it is done.`;
-  const unlock = unlockWords(!!o.offered, o.left ?? null);
-  if (e.erred) return `${a} could not be saved by this page. ${ERRED_WORDS}${o.said ? ` ${o.said}` : ""} ${unlock}`;
+  // never asked (sixteenth review): the last gate can never send an entry whose write failed (the storage is marked as not holding the
+  // ledger for the page life), so it is said as stopped, never "finish" or "being prepared"
+  if (e.askedAt === null)
+    return `${a} was stopped before your wallet was asked to send it, because this page could not save it. Nothing was sent; if your wallet shows a network prompt, cancel it.`;
+  // a kept copy whose key is spoiled (sixteenth review): no unlock is offered, its record is repaired first (said beside its button)
+  const unlock = o.kept ? "" : ` ${unlockWords(!!o.offered, o.left ?? null)}`;
+  // the wallet's own reason, quoted, ends its sentence before the next one (sixteenth review)
+  const said = o.said ? ` ${/[.!?…"”]$/.test(o.said) ? o.said : `${o.said}.`}` : "";
+  if (e.erred) return `${a} was asked, and this page could not save it. ${ERRED_WORDS}${said}${unlock}`;
   if (o.held)
     return `${a} is waiting in your wallet, and this page could not save it. Answer it in your wallet${o.here ? "" : ` (switch back to ${e.account} to see it here)`}; do not reload until it is answered.`;
-  return `${a} was asked by another tab or an earlier visit, and this page could not save it. ${LOST_WORDS} ${unlock}`;
+  return `${a} was asked by another tab or an earlier visit, and this page could not save it. ${LOST_WORDS}${unlock}`;
 }
-export function UnsavedAskLine({ words, unlock, busy = false }: { words: string; unlock?: () => void; busy?: boolean }) {
+export function UnsavedAskLine({ words, unlock, repair, busy = false }: { words: string; unlock?: () => void; repair?: () => void; busy?: boolean }) {
   return (
     <>
       <p role="alert" className="hint" data-kind="error">
         {words}
       </p>
       {unlock && (
-        <button type="button" onClick={unlock} disabled={busy}>
-          {NO_REQUEST_UNLOCK}
-        </button>
+        <>
+          <button type="button" onClick={unlock} disabled={busy}>
+            {NO_REQUEST_UNLOCK}
+          </button>
+          <p className="hint">{UNLOCK_WORDS}</p>
+        </>
       )}
+      {repair && <RepairLine repair={repair} busy={busy} />}
     </>
   );
 }
-/** What the unsaved lines read of the ledger: who holds a send's promise, and its unlock on the 60 s rule of stored facts. */
-type LineLedger = Pick<Ledger, "isLive" | "unlockable" | "unlockAt">;
+/** What the unsaved lines read of the ledger: who holds a send's promise, its unlock on the 60 s rule of stored facts, and whether it is a
+ *  kept copy whose key is spoiled (with that key's text as shown, for its repair). */
+type LineLedger = Pick<Ledger, "isLive" | "unlockable" | "unlockAt"> & Partial<Pick<Ledger, "kept" | "unreadText">>;
 /** The page-wide lines of every send this page holds whose facts could not be saved: a hash with its Check again once no watch runs, or no
- *  hash yet, said by its state (fourteenth and fifteenth reviews); the unlock of THAT send where the ledger offers it (60 s rule), unless the
- *  page already offers it beside the same send (`ownUnlock`). */
+ *  hash yet, said by its state (fourteenth and fifteenth reviews). The unlock of THAT send, with UNLOCK_WORDS beside it (sixteenth review),
+ *  is drawn only where the ledger offers it: with no hash, on the 60 s rule (`unlockable`); with a hash, once its own Check again read the
+ *  receipt twice, 3 s apart, and found none (as SentLine's release), no watch running; and never where the page already offers it beside
+ *  the same send (`ownUnlock`). A kept copy whose key is spoiled gets no unlock, only "Repair that record" (drawn here only). */
 export function UnsavedLines({
   sends,
   connected,
@@ -429,6 +463,7 @@ export function UnsavedLines({
   ledger,
   unlock,
   ownUnlock,
+  repair,
   now = Date.now,
 }: {
   sends: SendEntry[];
@@ -441,10 +476,19 @@ export function UnsavedLines({
   ledger?: LineLedger;
   unlock?: (id: string, hash: Hex | null) => void;
   ownUnlock?: (id: string) => boolean;
+  /** "Repair that record" of a kept copy, with the spoiled text as this line showed it */
+  repair?: (id: string, shown: string) => void;
   now?: () => number;
 }) {
-  const offered = (id: string) => !!ledger && !!unlock && ledger.unlockable(id);
-  const drawn = (id: string) => offered(id) && !ownUnlock?.(id);
+  const kept = (id: string) => !!ledger?.kept?.(id);
+  const offered = (id: string, hash: Hex | null) =>
+    !!ledger && !!unlock && !kept(id) && (hash === null ? ledger.unlockable(id) : none.has(id) && !failed?.has(id) && !isWatched(id));
+  const drawn = (id: string, hash: Hex | null) => offered(id, hash) && !ownUnlock?.(id);
+  // the spoiled text as drawn now: the repair removes it only while it still holds exactly this
+  const repairOf = (id: string) => {
+    const shown = kept(id) && repair ? (ledger?.unreadText?.(`${SENDS_PREFIX}${id}`) ?? null) : null;
+    return shown === null ? undefined : () => repair!(id, shown);
+  };
   return (
     <>
       {sends.map((e) => {
@@ -462,7 +506,8 @@ export function UnsavedLines({
               busy={checking !== null}
               none={none.has(e.id)}
               failed={!!failed?.has(e.id)}
-              unlock={drawn(e.id) ? () => unlock!(e.id, hash) : undefined}
+              unlock={drawn(e.id, hash) ? () => unlock!(e.id, hash) : undefined}
+              repair={repairOf(e.id)}
             />
           );
         }
@@ -471,10 +516,11 @@ export function UnsavedLines({
           here: !!connected && connected.toLowerCase() === e.account,
           held: !!ledger?.isLive(e.id),
           said: saidFor(e.id, true),
-          offered: offered(e.id),
+          offered: offered(e.id, null),
           left: at === null ? null : at - now(),
+          kept: kept(e.id),
         });
-        return <UnsavedAskLine key={e.id} words={words} unlock={drawn(e.id) ? () => unlock!(e.id, null) : undefined} busy={checking !== null} />;
+        return <UnsavedAskLine key={e.id} words={words} unlock={drawn(e.id, null) ? () => unlock!(e.id, null) : undefined} repair={repairOf(e.id)} busy={checking !== null} />;
       })}
     </>
   );
@@ -614,6 +660,8 @@ export const CHECKING_WORDS = "World's window is closed and the site is checking
 export const UNLOCKED_WORDS = "Unlocked on your word that you checked your wallet. Claim reads the voucher on the chain again before anything is sent.";
 /** Words that tell a good outcome or a plain state, drawn as a status, never as an error alert. */
 const isGood = (msg: string): boolean => msg.startsWith("Your badge is in") || [NUMBER_USED_WORDS, REOPENED_WORDS, BACK_WORDS, UNLOCKED_WORDS].includes(msg);
+/** Said where a kept claim's unlock would be (sixteenth review): its record is repaired first, by the page-wide line's button. */
+export const REPAIR_FIRST_WORDS = "This page cannot read the record of this send: press Repair that record first.";
 /** Said beside every "Unlock: I checked my wallet", the badge panel's and the draw page's. */
 export const UNLOCK_WORDS = "If your wallet sped up or cancelled this send, check its activity first: unlocking lets you send again.";
 /** How long Check again waits between its two receipt reads (a load-balanced node can answer from a backend a block behind). */
@@ -695,6 +743,13 @@ export type PanelDeps = {
   now?: () => number;
 };
 
+/** The claim of a wallet the panel shows first (sixteenth review: the draw page leaves Check again and the unlock to the panel only for
+ *  THIS claim): one whose hash came after its unlock, then the latest with a hash, then the latest. */
+export function claimShown(sends: Pick<Ledger, "pending">, chainId: number, account: string): ClaimEntry | undefined {
+  const all = sends.pending(chainId, account, "claim") as ClaimEntry[];
+  return all.find((e) => e.reopened) ?? [...all].reverse().find((e) => e.hash) ?? all.at(-1);
+}
+
 /** The lost claims each panel's store is watching now: one watch per claim and panel. */
 const WATCHING = new WeakMap<PanelStore, Set<string>>();
 /** When each panel's store first showed a claim of its own as "ready" (not asked yet), by id: its Cancel READY_CANCEL_MS later. */
@@ -743,11 +798,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     wait === "wallet" ? clock() - (e.askedAt ?? clock()) >= ASK_UNLOCK_MS : wait === "ready" || wait === "switch" || QUIET_WAITS.includes(wait) ? false : sends.unlockable(e.id);
   /** this account's pending claims, the one to show first: one whose hash came after its unlock, then one with a hash, then the latest (a
    *  voucher read no page holds any more included: it is said and unlocked as a lost ask, never left frozen) */
-  const pendingNow = (): ClaimEntry | undefined => {
-    if (!account) return undefined;
-    const all = sends.pending(rec.chainId, account, "claim") as ClaimEntry[];
-    return all.find((e) => e.reopened) ?? [...all].reverse().find((e) => e.hash) ?? all.at(-1);
-  };
+  const pendingNow = (): ClaimEntry | undefined => (account ? claimShown(sends, rec.chainId, account) : undefined);
   // a flow writes the panel only while the panel shows ITS claim (or, for its hash and watch, shows no claim at all and is not done)
   const shows = (id: string | null) => mine() && store.get().id === id;
   const may = (id: string) => shows(id) || (mine() && store.get().id === null && store.get().step !== "done" && !(pendingNow() && pendingNow()!.id !== id));
@@ -1075,6 +1126,16 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     }
     let asked: ClaimEntry | undefined;
     let hash: Hex;
+    // a stop of the account pin or the last gate, said here: the gate's own re-read may already have moved the panel off this claim (its
+    // drop told the panel)
+    const stopped = (err: unknown) => {
+      if (!(mine() && (store.get().id === id || store.get().id === null))) return;
+      // a record this page cannot read: said with its Forget (thirteenth review), not a second time as an error
+      const words = problemOf(err);
+      set({ id: null, wait: null, noRequest: false, tx: null, step: "claim", msg: words === UNREAD_WORDS ? null : words, ...unreadNow() });
+      const other = pendingNow();
+      if (other) showHeld(other);
+    };
     // whether the wallet was ever asked to send: an error before it sent nothing
     let w: ReturnType<typeof tracked<Eip1193>> | null = null;
     // while the wallet is asked to SWITCH to Ethereum, no send is asked: said so, with Cancel, never an unlock (eleventh review). Right
@@ -1090,21 +1151,22 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
         if (now && may(id)) showHeld(now);
       },
       // THE ACCOUNT PIN (fourteenth review): the wallet's account read again, and anything but this claim's account sends nothing; then
+      // the chain is read again (wallet.ts pinnedSend); then, SYNCHRONOUSLY with no await before eth_sendTransaction (sixteenth review),
       // THE LAST GATE (twelfth review): every key read again, this claim still sendable, no other claim of this wallet pending, its ask
       // written and, on Ethereum, read back from storage; else nothing is sent and the claim is dropped
-      beforeSend: async () => {
+      prepare: async () => {
         try {
           await pinAccount(w!.provider, account, sends, id, "Claim my badge");
+        } catch (err) {
+          stopped(err);
+          throw err;
+        }
+      },
+      gate: () => {
+        try {
           passLastGate(sends, id, { durable: realEth, claim: true, button: "Claim my badge" });
         } catch (err) {
-          // said here: the gate's own re-read may already have moved the panel off this claim (its drop told the panel)
-          if (mine() && (store.get().id === id || store.get().id === null)) {
-            // a record this page cannot read: said with its Forget (thirteenth review), not a second time as an error
-            const words = problemOf(err);
-            set({ id: null, wait: null, noRequest: false, tx: null, step: "claim", msg: words === UNREAD_WORDS ? null : words, ...unreadNow() });
-            const other = pendingNow();
-            if (other) showHeld(other);
-          }
+          stopped(err);
           throw err;
         }
         asked = entry(id);
@@ -1297,13 +1359,19 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       store.set({ unsavedChecking: null, unsavedNone: [...none], unsavedFailed: [...failed] });
     }
   }
-  /** the unlock of one unsaved send by its id, offered on the 60 s rule (fifteenth review): its hash, or none, as the line showed it */
+  /** the unlock of one unsaved send by its id, where the line offers it (sixteenth review): its hash, or none, as the line showed it; the
+   *  ledger reads its key again at the press */
   function unlockSaved(id: string, hash: Hex | null) {
     const after = sends.unlock(id, hash);
     if (after?.status === "unlocked") sends.shown(id);
     heldChanged();
   }
-  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, notSaved, notSavedAll, checkSaved, unlockSaved, ledger: sends, now: clock };
+  /** "Repair that record" of a kept copy (sixteenth review): removed only while its key still holds the text the line showed */
+  function repairSaved(id: string, shown: string) {
+    sends.repair(id, shown);
+    heldChanged();
+  }
+  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, notSaved, notSavedAll, checkSaved, unlockSaved, repairSaved, ledger: sends, now: clock };
 }
 
 /** The panel as drawn from its state. */
@@ -1316,9 +1384,12 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   // the wallet was asked for this claim (or may have been) and has given no hash: the person may say it shows no request (ASK_UNLOCK_MS
   // after its own; for any other, when the ledger allows it, never at once)
   const asked = s.step === "sending" && s.tx === null && (s.wait === "wallet" || s.wait === "lost" || s.wait === "orphan" || s.wait === "erred");
+  // a kept copy of this claim whose key is spoiled (sixteenth review): never an unlock here, its record is repaired first (the page-wide
+  // line draws "Repair that record")
+  const keptHere = !!s.id && typeof act?.ledger?.kept === "function" && act.ledger.kept(s.id);
   // the words of a lost, orphaned or erred claim end with when its unlock appears, counted down, or "you can unlock it" once it is drawn
   const now = typeof act?.now === "function" ? act.now() : Date.now();
-  const tail = ` ${unlockWords(s.noRequest, s.unlockAt === null ? null : s.unlockAt - now)}`;
+  const tail = keptHere ? ` ${REPAIR_FIRST_WORDS}` : ` ${unlockWords(s.noRequest, s.unlockAt === null ? null : s.unlockAt - now)}`;
   // a record this page cannot read: nothing is offered but its own unlock
   const unread = s.unread !== null;
   // on Ethereum, a storage that cannot hold the ledger: said, and no claim offered (eleventh review)
@@ -1377,10 +1448,16 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           <button type="button" data-primary="true" onClick={act.checkAgain} disabled={s.step === "checking"}>
             {s.step === "checking" ? "Checking…" : "Check again"}
           </button>
-          <button type="button" onClick={act.unlock} disabled={s.step === "checking"}>
-            Unlock: I checked my wallet
-          </button>
-          <p className="hint">{UNLOCK_WORDS}</p>
+          {keptHere ? (
+            <p className="hint">{REPAIR_FIRST_WORDS}</p>
+          ) : (
+            <>
+              <button type="button" onClick={act.unlock} disabled={s.step === "checking"}>
+                Unlock: I checked my wallet
+              </button>
+              <p className="hint">{UNLOCK_WORDS}</p>
+            </>
+          )}
         </>
       )}
       {!counted && s.step === "sending" && s.tx === null && s.wait && (
@@ -1416,6 +1493,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
         ledger={act?.ledger}
         unlock={typeof act?.unlockSaved === "function" ? act.unlockSaved : undefined}
         ownUnlock={(id) => s.id === id}
+        repair={typeof act?.repairSaved === "function" ? act.repairSaved : undefined}
         now={typeof act?.now === "function" ? act.now : Date.now}
       />
       {notSavedHere && s.msg !== NOT_SAVED_CLAIM_WORDS && (
@@ -1423,7 +1501,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           {NOT_SAVED_CLAIM_WORDS}
         </p>
       )}
-      {!counted && asked && s.noRequest && (
+      {!counted && asked && s.noRequest && !keptHere && (
         <>
           <button type="button" onClick={act.unlock}>
             {NO_REQUEST_UNLOCK}

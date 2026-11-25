@@ -2098,22 +2098,22 @@ describe("the fifteenth review of G-D4 (2026-11-25): a mirrored copy's known fac
     expect(T.unsavedSends(1)).toEqual([]);
   });
 
-  it("words-tests (spoiled key of a mirrored hashed send → the unlock of that send frees it, on the 60 s rule): never while the writer's heartbeat is current or within a minute of its facts", () => {
-    const { T, x, at } = spoiledMirror();
-    expect(T.unlockable(x)).toBe(false);
-    T.unlock(x, H1);
-    expect(T.get(x)?.status).toBe("pending");
-    // the writer's one heartbeat runs LIVE_MS; the minute after its last fact is over before that
-    at(LIVE_MS - 1);
-    expect(T.unlockable(x)).toBe(false);
-    at(LIVE_MS + 1);
-    expect(T.unlockable(x)).toBe(true);
-    expect(T.unlockAt(x)).toBe(T0 + ASK_UNLOCK_MS);
-    // a press that saw another hash unlocks nothing
-    T.unlock(x, H2);
-    expect(T.get(x)?.status).toBe("pending");
-    T.unlock(x, H1);
-    expect(T.get(x)?.status).toBe("unlocked");
+  it("words-tests (spoiled key of a mirrored hashed send → no unlock while its key is spoiled, sixteenth review): never unlockable, a press unlocks nothing, however long; Repair writes its facts back, then its own unlock (the hash it shows) frees it", () => {
+    const { st, T, x, at } = spoiledMirror();
+    for (const ms of [0, LIVE_MS + 1, 10 * LIVE_MS]) {
+      at(ms);
+      expect(T.unlockable(x)).toBe(false);
+      expect(T.unlockAt(x)).toBeNull();
+      expect(T.unlock(x, H1)?.status).toBe("pending");
+    }
+    // a press that saw another hash unlocks nothing either
+    expect(T.unlock(x, H2)?.status).toBe("pending");
+    expect(T.locked(1, X, "jar")).toBe(true);
+    T.repair(x, "{spoiled");
+    expect(T.kept(x)).toBe(false);
+    expect(entryOf(st.box.get(keyOf(x)) ?? "")).toMatchObject({ id: x, hash: H1 });
+    expect(T.unlock(x, H2)?.status).toBe("pending");
+    expect(T.unlock(x, H1)?.status).toBe("unlocked");
     expect(T.locked(1, X, "jar")).toBe(false);
     expect(T.unreadable()).toEqual([]);
   });
@@ -2135,8 +2135,17 @@ describe("the fifteenth review of G-D4 (2026-11-25): a mirrored copy's known fac
     expect(T.unreadable()).toEqual([keyOf(n)]);
     expect(T.locked(1, X, "jar")).toBe(true);
     expect(T.unsavedSends(1).map((e) => [e.id, e.hash, e.askedAt])).toEqual([[x, null, T0]]);
+    // sixteenth review: never unlockable while its key is spoiled; repaired, the 60 s rule runs from the repair
     expect(T.unlockable(x)).toBe(false);
     t = T0 + ASK_UNLOCK_MS;
+    expect(T.unlockable(x)).toBe(false);
+    expect(T.unlock(x, null)?.status).toBe("pending");
+    T.repair(x, "{spoiled-x");
+    expect(T.kept(x)).toBe(false);
+    expect(T.unsavedSends(1)).toEqual([]);
+    expect(T.unlockAt(x)).toBe(T0 + 2 * ASK_UNLOCK_MS);
+    expect(T.unlockable(x)).toBe(false);
+    t = T0 + 2 * ASK_UNLOCK_MS;
     expect(T.unlockable(x)).toBe(true);
     expect(T.unlock(x, null)?.status).toBe("unlocked");
     expect(T.unreadable()).toEqual([keyOf(n)]);
@@ -2156,5 +2165,159 @@ describe("the fifteenth review of G-D4 (2026-11-25): a mirrored copy's known fac
     const z = l.open(jarOf(X)).id;
     t += DAY - 1;
     expect(l.lastGate(z, { durable: true })).toBe("ok");
+  });
+});
+
+describe("the sixteenth review of G-D4 (2026-11-25): a kept copy never offers an unlock while its key is spoiled; Repair writes its facts back", () => {
+  const X = A;
+  const Y = B;
+  const jarOf = (account: string) => ({ chainId: 1, account, kind: "jar" as const, call, asked: false });
+  /** One storage every tab reads at once, one clock, and timers that run as the clock moves (S beats every 5 s while it holds a request). */
+  const live = () => {
+    const box = new Map<string, string>();
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+      removeItem: (k: string) => void box.delete(k),
+    };
+    let t = T0;
+    const timers: { at: number; fn: () => void; dead: boolean }[] = [];
+    const timer = (fn: () => void, ms: number) => {
+      const x = { at: t + ms, fn, dead: false };
+      timers.push(x);
+      return () => void (x.dead = true);
+    };
+    const advance = (ms: number) => {
+      const end = t + ms;
+      for (;;) {
+        const due = timers.filter((x) => !x.dead && x.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        t = due.at;
+        due.dead = true;
+        due.fn();
+      }
+      t = end;
+    };
+    const tab = (name: string) => sendLedger(() => s, undefined, () => t, { tab: name, timer });
+    return { box, tab, advance, now: () => t };
+  };
+
+  it("ledger (kept-unlock.ts: S live, T kept, 95 s): T offers no unlock and its gate for X does not pass while S's send is pending; after Repair, S's beat and hash reach storage and T sees them", () => {
+    const w = live();
+    const S = w.tab("S");
+    const T = w.tab("T");
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    w.advance(3000);
+    T.fresh();
+    w.box.set(keyOf(x), "{spoiled");
+    w.advance(1000);
+    T.fresh();
+    expect(T.kept(x)).toBe(true);
+    expect(T.unreadable()).toEqual([]);
+    // 95 s: S still holds the wallet's promise; its beats are refused on the spoiled key, so T's stored facts are frozen
+    w.advance(95_000);
+    T.fresh();
+    expect(S.isLive(x)).toBe(true);
+    expect(w.box.get(keyOf(x))).toBe("{spoiled");
+    expect(T.unlockable(x)).toBe(false);
+    expect(T.unlockAt(x)).toBeNull();
+    expect(T.unlock(x, null)?.status).toBe("pending");
+    // the person approves in S's wallet prompt: real ETH goes out, its hash refused on the spoiled key
+    S.hashed(x, H1);
+    S.answered(x);
+    expect(S.unsaved(x)).toBe(true);
+    const y = T.open(jarOf(X)).id;
+    expect(T.lastGate(y, { durable: true })).toBe("other");
+    // another wallet is not locked by it
+    const z = T.open(jarOf(Y)).id;
+    expect(T.lastGate(z, { durable: true })).toBe("ok");
+    // Repair: T's kept facts written back at once; S's next read lands its hash; T sees it
+    T.repair(x, "{spoiled");
+    expect(T.kept(x)).toBe(false);
+    S.fresh();
+    expect(entryOf(w.box.get(keyOf(x)) ?? "")).toMatchObject({ id: x, hash: H1 });
+    expect(S.unsaved(x)).toBe(false);
+    T.fresh();
+    expect(T.get(x)).toMatchObject({ hash: H1, status: "pending" });
+    expect(T.unlockable(x)).toBe(false);
+  });
+
+  it("ledger (after Repair, a live writer's heartbeat lands again): S still holds its request; its next beat reaches storage and T reads it as live, so no unlock is offered while it beats", () => {
+    const w = live();
+    const S = w.tab("S");
+    const T = w.tab("T");
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    T.fresh();
+    w.box.set(keyOf(x), "{spoiled");
+    w.advance(95_000);
+    T.fresh();
+    expect(T.kept(x)).toBe(true);
+    T.repair(x, "{spoiled");
+    w.advance(BEAT_MS + 1);
+    T.fresh();
+    expect(T.liveElsewhere(x)).toBe(true);
+    w.advance(ASK_UNLOCK_MS + LIVE_MS);
+    T.fresh();
+    expect(S.isLive(x)).toBe(true);
+    expect(T.unlockable(x)).toBe(false);
+  });
+
+  it("ledger (Repair re-reads the key): a key whose text changed since the line was drawn is left as it is; a key no longer kept is not touched", () => {
+    const w = live();
+    const S = w.tab("S");
+    const T = w.tab("T");
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    T.fresh();
+    w.box.set(keyOf(x), "{spoiled");
+    T.fresh();
+    w.box.set(keyOf(x), "{spoiled-again");
+    T.repair(x, "{spoiled");
+    expect(w.box.get(keyOf(x))).toBe("{spoiled-again");
+    expect(T.kept(x)).toBe(true);
+    T.fresh();
+    T.repair(x, "{spoiled-again");
+    expect(entryOf(w.box.get(keyOf(x)) ?? "")).toMatchObject({ id: x });
+    const before = w.box.get(keyOf(x));
+    w.advance(1000);
+    T.repair(x, before!);
+    expect(w.box.get(keyOf(x))).toBe(before);
+  });
+
+  it("ledger (a read copy unlocked elsewhere is not final): its key spoils; this tab does not keep it (its writer may hold a hash it cannot hear of): the record is listed unreadable, with its Forget, and locks", () => {
+    const w = live();
+    const S = w.tab("S");
+    const T = w.tab("T");
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    w.advance(ASK_UNLOCK_MS);
+    expect(S.unlock(x, null)?.status).toBe("unlocked");
+    T.fresh();
+    expect(T.get(x)?.status).toBe("unlocked");
+    w.box.set(keyOf(x), "{spoiled");
+    T.fresh();
+    expect(T.kept(x)).toBe(false);
+    expect(T.unreadable()).toEqual([keyOf(x)]);
+    expect(T.locked(1, Y, "jar")).toBe(true);
+    // a copy ended by its final receipt is final: kept, it locks nothing
+    const S2 = w.tab("S2");
+    const T2 = w.tab("T2");
+    w.box.clear();
+    const z = S2.open(jarOf(Y)).id;
+    expect(S2.lastGate(z, { durable: true })).toBe("ok");
+    S2.hashed(z, H2);
+    S2.resolve(z, "landed", { status: "success", block: 9n });
+    T2.fresh();
+    w.box.set(keyOf(z), "{spoiled-z");
+    T2.fresh();
+    expect(T2.kept(z)).toBe(true);
+    expect(T2.unreadable()).toEqual([]);
+    expect(T2.locked(1, Y, "jar")).toBe(false);
   });
 });
