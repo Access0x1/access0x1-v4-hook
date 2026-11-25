@@ -1,8 +1,8 @@
 {
   "chainId": 5042,
   "chain": "arc",
-  "rehearsedAtCommit": "2ae96280c6af41d00608e84916b7c2b2858a8103",
-  "rehearsedAtBlock": 32678065,
+  "rehearsedAtCommit": "f32ea5c0b03756a942a643e9ee63cbdedf4d350b",
+  "rehearsedAtBlock": 33009220,
   "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
   "nonceKit": 45,
   "nonceKitEnd": 59,

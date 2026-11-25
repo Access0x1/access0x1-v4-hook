@@ -1,8 +1,8 @@
 {
   "chainId": 130,
   "chain": "unichain",
-  "rehearsedAtCommit": "2ae96280c6af41d00608e84916b7c2b2858a8103",
-  "rehearsedAtBlock": 64659882,
+  "rehearsedAtCommit": "f32ea5c0b03756a942a643e9ee63cbdedf4d350b",
+  "rehearsedAtBlock": 64827770,
   "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
   "nonceKit": 40,
   "nonceKitEnd": 54,
@@ -71,5 +71,5 @@
       "buildHash": "0x6fc9a609542b7d271424e08cffb7da05a6636ba2d1337db11b0069d98697c67e"
     }
   },
-  "poolGas": 708300
+  "poolGas": 706672
 }
