@@ -586,6 +586,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // "Check again" of an unsaved send by its id (fourteenth review): the one read now, and those it found no receipt for
   const [checkingSaved, setCheckingSaved] = useState<string | null>(null);
   const [savedNone, setSavedNone] = useState<ReadonlySet<string>>(new Set());
+  // those whose receipt read failed (fifteenth review: "could not read the chain", never "not seen")
+  const [savedFailed, setSavedFailed] = useState<ReadonlySet<string>>(new Set());
   const show = (s: Sent | null) => {
     last.current = s;
     setSentState(s);
@@ -655,9 +657,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // wallet, whatever wallet is connected now; each with its hash and wallet, never "reload"; while one exists the page says no NOT_SAVED
   // (the badge panel inside the page leaves them to the page)
   const unsavedAll = SENDS.unsavedSends(rec.chainId);
-  // a hash in memory only: never "reload" beside it; a send with no hash yet is said with its own words, "do not reload until it is answered"
-  // (fourteenth review)
-  const afterAll = unsavedAll.filter((e) => !!e.hash);
+  // never "reload" while ANY of them exists, with a hash or none yet (fifteenth review): a reload would lose this page's hold on it
   // every send button waits while a send of this wallet is pending anywhere in the ledger (this page's, another tab's, one it cannot follow)
   const locked = unresolved(sent) || (!!account && SENDS.locked(rec.chainId, account, "jar")) || unsaved;
   const code = builderCode();
@@ -786,7 +786,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     const onSwitch = () => {
       if (!asked.id) return;
       // a send cancelled or unlocked meanwhile never asks the wallet even to switch: the last gate stops it, with its words
-      if (!SENDS.sendable(asked.id)) passLastGate(SENDS, asked.id, { durable: true, claim: false });
+      if (!SENDS.sendable(asked.id)) passLastGate(SENDS, asked.id, { durable: true, claim: false, button: BUTTON_WORDS[call.name] ?? call.name });
       SENDS.switching(asked.id, true);
     };
     // THE LAST GATE (twelfth review), shared with the badge claim: every key read again, this send still sendable, no other send of this
@@ -795,7 +795,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     const beforeSend = async () => {
       if (!asked.id) return;
       await pinAccount(w!.provider, who, SENDS, asked.id, BUTTON_WORDS[call.name] ?? call.name);
-      passLastGate(SENDS, asked.id, { durable: true, claim: false });
+      passLastGate(SENDS, asked.id, { durable: true, claim: false, button: BUTTON_WORDS[call.name] ?? call.name });
       if (alive.current) setPhase("wallet");
     };
     const onSent = (s: Sent) => {
@@ -896,10 +896,18 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const checkSaved = (id: string) => {
     if (checkingSaved) return;
     setCheckingSaved(id);
+    const without = (was: ReadonlySet<string>) => [...was].filter((x) => x !== id);
     void recheckById(SENDS, id, eth)
       .then(
-        (done) => setSavedNone((was) => new Set([...was].filter((x) => x !== id).concat(done ? [] : [id]))),
-        () => setSavedNone((was) => new Set([...was, id])),
+        (done) => {
+          setSavedNone((was) => new Set(without(was).concat(done ? [] : [id])));
+          setSavedFailed((was) => new Set(without(was)));
+        },
+        // the receipt could not be read: said so, never "not seen" (fifteenth review)
+        () => {
+          setSavedNone((was) => new Set(without(was)));
+          setSavedFailed((was) => new Set([...without(was), id]));
+        },
       )
       .finally(() => {
         if (alive.current) setCheckingSaved(null);
@@ -928,6 +936,19 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   };
 
   const v = reads?.draw.value ?? null;
+  // the badge panel is drawn inside the page (EnterPanel's needsHuman): it offers Check again and the unlock of the connected wallet's own
+  // claim, so the page-wide line does not offer them a second time (fifteenth review)
+  const panelHere = on && !!account && v !== null && v.human === false;
+  const panelClaim = (id: string) => {
+    const e = SENDS.get(id);
+    return panelHere && !!e && e.kind === "claim" && e.account === (account ?? "").toLowerCase();
+  };
+  // "Unlock" of one unsaved send by its id, offered on the 60 s rule (fifteenth review): its hash, or none, as the line showed it
+  const unlockSaved = (id: string, hash: Hex | null) => {
+    const after = SENDS.unlock(id, hash);
+    if (after?.status === "unlocked") SENDS.shown(id);
+    sync();
+  };
   const todayDay = v?.days[0] ?? null;
   const coinIn = v && reads ? (reads.coins[coinAt] ?? null) : null;
   const coinAddress = v ? (v.coins[coinAt] ?? null) : null;
@@ -1083,9 +1104,13 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
             checkAgain={checkSaved}
             checking={checkingSaved}
             none={savedNone}
-            ownCheck={(id) => !!sent && sent.id === id && sent.result === "unknown"}
+            failed={savedFailed}
+            ownCheck={(id) => (!!sent && sent.id === id && sent.result === "unknown") || panelClaim(id)}
+            ledger={SENDS}
+            unlock={unlockSaved}
+            ownUnlock={(id) => lost?.id === id || sent?.id === id || panelClaim(id)}
           />
-          {unsaved && afterAll.length === 0 && problem !== NOT_SAVED_WORDS && (
+          {unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS && (
             <p role="alert" className="hint" data-kind="error">
               {NOT_SAVED_WORDS}
             </p>
@@ -1110,7 +1135,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
           {sent && <SentLine sent={sent} checkAgain={recheck} unlock={release} busy={busy} />}
           {/* never "reload" while a send's hash lives in this page's memory only; an unreadable record is said by its own line, with its Forget
               (fourteenth review: gone with the record once it is forgotten) */}
-          {(problem || connectProblem) && !(problem === NOT_SAVED_WORDS && afterAll.length > 0) && problem !== UNREAD_WORDS && (
+          {(problem || connectProblem) && !(problem === NOT_SAVED_WORDS && unsavedAll.length > 0) && problem !== UNREAD_WORDS && (
             <p role="alert" className="hint" data-kind="error">
               {problem ?? connectProblem}
             </p>

@@ -73,6 +73,13 @@
 //    a hash, an unlock, an error or an end of. A copy only READ from another tab is not this tab's: when its key spoils, the copy is dropped
 //    here and the key is listed by unreadable() with its Forget, like any record this page cannot read. A key of this tab's own send that
 //    spoils locks only that send's wallet, network and kind (this tab knows what it is), and its facts count as not saved (`unsaved`).
+//  - FIFTEENTH REVIEW (2026-11-25): a copy only READ from another tab that carries a hash or an ask (`kept`) is never dropped when its key
+//    spoils: this tab keeps its facts in memory (a known hash is never thrown away), it stays pending, locks only its own wallet, network
+//    and kind, and counts as not saved (said page-wide with its hash, its Check again and its unlock). Its unlock follows the 60 s rule of
+//    stored facts (`unlockable`), with or without a hash. The Forget of that key (pressed in another tab, or a stale button) removes the key
+//    but not these facts, which are written back at once. A read copy with neither a hash nor an ask is dropped as before. A Forget of any
+//    key whose facts this tab holds writes them back at once. The last gate refuses an entry opened more than a day ago in this page life
+//    ("waited": a page frozen for days asks nothing).
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -113,7 +120,7 @@ export type SendFacts = JarFacts | ClaimFacts;
  *  tombstone lacks brings the entry back), and when it was pruned. */
 export type Grave = { id: string; chainId: number; account: string; hash: Hex | null; askedAt?: number; erred?: true; end?: SendEnd; refused?: true; unlock?: Unlock; gone: number };
 /** Why the last gate stopped a send (the entry is dropped), or "ok": its ask written (and read back where the storage must hold it). */
-export type GateAnswer = "ok" | "unlocked" | "gone" | "stopped" | "other" | "unsaved" | "unread";
+export type GateAnswer = "ok" | "unlocked" | "gone" | "stopped" | "other" | "unsaved" | "unread" | "waited";
 /** What a page reads besides the facts: derived, never stored. */
 type Derived = {
   status: SendStatus;
@@ -153,7 +160,7 @@ export type Ledger = {
   liveElsewhere(id: string | null | undefined): boolean;
   /** a pending entry with no hash whose "no request" unlock may be offered now: in the tab that holds it, ASK_UNLOCK_MS after the ask; else
    *  once no other tab's heartbeat is ahead and ASK_UNLOCK_MS has passed since its askedAt, its last change and the last heartbeat stored
-   *  in it (stored facts only: a reload never restarts the minute) */
+   *  in it (stored facts only: a reload never restarts the minute); the same rule for a `kept` copy with a hash (fifteenth review) */
   unlockable(id: string | null | undefined): boolean;
   /** when that unlock may be offered (ms, the ledger's clock), from stored facts only; null for an entry with a hash, resolved, or a voucher
    *  read this tab still holds */
@@ -197,6 +204,9 @@ export type Ledger = {
   lastGate(id: string, o: { durable: boolean }): GateAnswer;
   /** this tab's last write of this entry did not reach the storage: its facts (a hash) are in this page's memory only */
   unsaved(id: string | null | undefined): boolean;
+  /** a copy only read from another tab, with a hash or an ask, whose key spoiled: its facts are held in this page's memory (fifteenth
+   *  review), said page-wide, unlocked on the 60 s rule */
+  kept(id: string | null | undefined): boolean;
   /** every pending entry of this network this page holds whose last write did not reach the storage, of any wallet and kind (thirteenth
    *  review: said page-wide, whatever wallet the page shows now), oldest first */
   unsavedSends(chainId: number): SendEntry[];
@@ -515,6 +525,10 @@ export function sendLedger(
   const failed = new Set<string>();
   /** entries this tab wrote a fact of (opened, asked, hashed, unlocked, erred, ended): its own, never a copy it only read */
   const wrote = new Set<string>();
+  /** copies only read from another tab, with a hash or an ask, kept here when their key spoiled (fifteenth review) */
+  const keptRead = new Set<string>();
+  /** when this page life opened each entry it opened (its own clock): the last gate refuses one opened more than a day ago */
+  const openedAt = new Map<string, number>();
   /** the storage holds the ledger (null: not probed yet) */
   let holds: boolean | null = null;
   const fns = new Set<() => void>();
@@ -551,7 +565,7 @@ export function sendLedger(
   /** that time in this tab, for an entry pending as this tab shows it: for the request it holds, ASK_UNLOCK_MS after the ask (a voucher read it
    *  holds: never) */
   const unlockTime = (f: SendFacts): number | null =>
-    f.hash || view(f).status !== "pending" ? null : holding.has(f.id) ? (f.askedAt === null ? null : f.askedAt + ASK_UNLOCK_MS) : unlockAt(f);
+    (f.hash && !isKept(f.id)) || view(f).status !== "pending" ? null : holding.has(f.id) ? (f.askedAt === null ? null : f.askedAt + ASK_UNLOCK_MS) : unlockAt(f);
   const unlockableNow = (f: SendFacts): boolean => {
     const at = unlockTime(f);
     if (at === null) return false;
@@ -570,6 +584,11 @@ export function sendLedger(
     const f = mem.get(id) ?? held.get(id);
     return holding.has(id) || (wrote.has(id) && !!f && statusOf(f) === "pending");
   };
+  /** a copy only read from another tab, with a hash or an ask, whose key spoiled: its facts held here (fifteenth review) */
+  const isKept = (id: string): boolean => keptRead.has(id) && mem.has(id) && junk.has(keyOf(id));
+  /** an unreadable key this tab knows the send of: its own pending send, or a kept copy (pending: it locks only its own wallet, network and
+   *  kind; ended here by its own receipt or the person's unlock: it locks nothing here), never listed as unreadable here */
+  const knownKey = (key: string): boolean => ownKey(key) || (key.startsWith(SENDS_PREFIX) && isKept(key.slice(SENDS_PREFIX.length)));
   const put = (s: KeyValue, f: SendFacts) => {
     // a key this page cannot read is never written over (a heartbeat included): the facts did not reach the storage (thirteenth review)
     if (junk.has(keyOf(f.id))) return void failed.add(f.id);
@@ -728,12 +747,17 @@ export function sendLedger(
         if (junk.get(key) !== raw) changed = true;
         junk.set(key, raw);
         // the key of an entry this page holds (fourteenth review): this tab's own send keeps its facts, in memory only (its write onto the
-        // unreadable key is refused and counts as not saved); a copy only read from another tab is that record, now unreadable: dropped
-        // here, so it never locks unsaid and its Forget frees it
+        // unreadable key is refused and counts as not saved); a copy only read from another tab with a hash or an ask is kept too
+        // (fifteenth review: a known hash is never thrown away), not saved, locking only its own wallet; one with neither is that record,
+        // now unreadable: dropped here, so it never locks unsaid and its Forget frees it
         const jid = key.startsWith(SENDS_PREFIX) ? key.slice(SENDS_PREFIX.length) : null;
         if (jid && mem.has(jid)) {
-          if (ownKey(key)) put(s, mem.get(jid)!);
-          else {
+          const f = mem.get(jid)!;
+          if (ownKey(key)) put(s, f);
+          else if (keptRead.has(jid) || (!wrote.has(jid) && (f.hash !== null || f.askedAt !== null))) {
+            keptRead.add(jid);
+            put(s, f);
+          } else {
             mem.delete(jid);
             changed = true;
           }
@@ -822,7 +846,7 @@ export function sendLedger(
     const t = now();
     let next = Infinity;
     for (const f of mem.values()) {
-      if (f.hash || statusOf(f) !== "pending" || holding.has(f.id)) continue;
+      if ((f.hash && !isKept(f.id)) || statusOf(f) !== "pending" || holding.has(f.id)) continue;
       for (const [k, until] of Object.entries(f.live ?? {})) if (k !== tab && until > t) next = Math.min(next, until);
       const at = unlockAt(f);
       if (at > t) next = Math.min(next, at);
@@ -955,6 +979,7 @@ export function sendLedger(
       const f: SendFacts = op.kind === "jar" ? { ...common, kind: "jar", call: op.call } : { ...common, kind: "claim", voucher: op.voucher };
       mem.set(f.id, f);
       wrote.add(f.id);
+      openedAt.set(f.id, t);
       const s = box();
       if (s) put(s, f);
       else failed.add(f.id);
@@ -1035,7 +1060,8 @@ export function sendLedger(
       }
       // a request with no hash: only once its unlock may be offered, in the tab that holds it too (ASK_UNLOCK_MS after its ask): a stale or
       // early button unlocks nothing
-      if (saw === null && (!offered || !unlockableNow(f))) {
+      // a kept copy's unlock, with its hash too, follows the same rule (fifteenth review)
+      if ((saw === null || isKept(id)) && (!offered || !unlockableNow(f))) {
         tell();
         return view(f);
       }
@@ -1057,7 +1083,7 @@ export function sendLedger(
     },
     unreadable() {
       load();
-      return [...junk.keys()].filter((k) => !ownKey(k));
+      return [...junk.keys()].filter((k) => !knownKey(k));
     },
     unreadText(key) {
       load();
@@ -1083,6 +1109,11 @@ export function sendLedger(
       if (stored !== shown) return void tell();
       if (s) remove(s, key);
       junk.delete(key);
+      // facts this tab holds of that key's send (a kept copy, or one resolved here) are written back at once: never forgotten here
+      // (fifteenth review)
+      const fid = key.startsWith(SENDS_PREFIX) ? key.slice(SENDS_PREFIX.length) : null;
+      const known = fid ? mem.get(fid) : undefined;
+      if (s && known) put(s, known);
       tell();
     },
     durable() {
@@ -1130,6 +1161,9 @@ export function sendLedger(
       };
       // (b) its own entry: still pending by its own facts, not unlocked, not dropped, no hash
       if (!ledger.sendable(id) || !mem.has(id)) return stop(ledger.everUnlocked(id) ? "unlocked" : graves.has(id) || !mem.has(id) ? "gone" : "stopped");
+      // opened more than a day ago in this page life (fifteenth review): a page frozen for days asks nothing
+      const began = openedAt.get(id);
+      if (began !== undefined && now() - began > DAY_MS) return stop("waited");
       // (c) no other entry of this wallet, network and kind pending (a late hash for a send unlocked meanwhile, another tab's send, this
       // tab's own send whose key spoiled), and no record this page cannot read ("unread", said with its Forget; fourteenth review: this
       // tab's own spoiled send is in the list above, and locks only its own wallet and kind)
@@ -1145,6 +1179,10 @@ export function sendLedger(
       return "ok";
     },
     unsaved: (id) => !!id && failed.has(id),
+    kept(id) {
+      load();
+      return !!id && isKept(id);
+    },
     unsavedSends(chainId) {
       load();
       const out: SendEntry[] = [];

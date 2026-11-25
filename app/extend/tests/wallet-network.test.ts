@@ -142,6 +142,59 @@ describe("the chain pin (tenth review of G-D4, 2026-11-25): every send carries i
   });
 });
 
+describe("the chain read last (fifteenth review of G-D4, 2026-11-25): beforeSend is a wallet round trip, so the chain is read again after it", () => {
+  for (const kind of ["draw tip", "badge claim"] as const) {
+    it(`money-network (wallet moves chain during eth_accounts → nothing sent): the ${kind}`, async () => {
+      const { drawRecord, readyFor } = await import("./partr-fixture");
+      const { sendDrawCall, sendDrawClaim } = await import("../wallet");
+      const { buildTip } = await import("../calls");
+      const rec = drawRecord();
+      const order: string[] = [];
+      let chain = "0x1";
+      const provider = {
+        request: async (r: { method: string; params?: unknown[] }) => {
+          order.push(r.method);
+          if (r.method === "eth_chainId") return chain;
+          if (r.method === "eth_call") return jarAnswer(r);
+          if (r.method === "eth_accounts") {
+            // the account pin's read: the wallet answers the same account while it moves to another network
+            chain = "0x515";
+            return [ME];
+          }
+          if (r.method === "eth_sendTransaction") return `0x${"11".repeat(32)}`;
+          throw new Error(`unexpected ${r.method}`);
+        },
+      } as unknown as Eip1193;
+      const beforeSend = async () => void (await provider.request({ method: "eth_accounts" }));
+      const sent =
+        kind === "draw tip"
+          ? sendDrawCall(provider, rec, ME, buildTip(rec as never, { coin: "0x0000000000000000000000000000000000000000", amount: 10n ** 16n }, null), { draw: readyFor(rec) }, { beforeSend })
+          : sendDrawClaim(provider, rec, ME, await claimFor(rec.badges!), { beforeSend });
+      await expect(sent).rejects.toThrow(/Your wallet is on chain 1301\. Switch it to Ethereum \(chain 1\) first: nothing was sent/);
+      expect(order).not.toContain("eth_sendTransaction");
+      expect(order.slice(-2)).toEqual(["eth_accounts", "eth_chainId"]);
+    });
+  }
+  it("money-network: on the same network after beforeSend, eth_chainId is the last thing read before eth_sendTransaction", async () => {
+    const { drawRecord, readyFor } = await import("./partr-fixture");
+    const { sendDrawCall } = await import("../wallet");
+    const w = fakeWallet({ chain: "0x1" });
+    const rec = drawRecord();
+    const order: string[] = [];
+    const provider = { request: async (r: { method: string; params?: unknown[] }) => (order.push(r.method), r.method === "eth_call" ? jarAnswer(r) : w.provider.request(r as never)) } as unknown as Eip1193;
+    await sendDrawCall(provider, rec, ME, buildEnter(rec, null), { draw: readyFor(rec) }, { beforeSend: async () => void order.push("beforeSend") });
+    expect(order.slice(-3)).toEqual(["beforeSend", "eth_chainId", "eth_sendTransaction"]);
+  });
+});
+
+/** A badge claim from ME to the record's badges, as the site would build it. */
+async function claimFor(badges: string): Promise<{ to: string; data: `0x${string}` }> {
+  const { CREDENTIAL_ABI, HUMAN_CRED_TYPE } = await import("../calls");
+  const { encodeFunctionData, getAddress } = await import("viem");
+  const issuer = getAddress("0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a");
+  const data = encodeFunctionData({ abi: CREDENTIAL_ABI, functionName: "claim", args: [issuer, getAddress(ME), HUMAN_CRED_TYPE, 1, 0n, 7n, 1_800_003_600n, `0x${"ab".repeat(65)}`] });
+  return { to: badges, data };
+}
 /** The jar's human() and subId() as a wallet's own node answers them: both set. */
 async function jarAnswer(r: { params?: unknown[] }): Promise<unknown> {
   const { HUMAN } = await import("./partr-fixture");

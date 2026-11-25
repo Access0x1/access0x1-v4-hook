@@ -2304,7 +2304,7 @@ describe("the fourteenth review of G-D4 (2026-11-25), on the pages as mounted: e
   const keyOfHash = (hash: string) => [...kept.keys()].find((k) => k.startsWith(SENDS_PREFIX) && entryOf(kept.get(k)!)?.hash === hash)!;
   const TIP_CALL = { name: "tip", to: REC.tipJar!.address, data: "0x", value: 0n, suffix: null, words: "" };
 
-  it("money-network (mirrored copy spoiled → Forget offered): tab 2, connected as another wallet, only read tab 1's pending Tip; its key spoils: tab 2 says the unreadable record with its Forget, and the Forget frees it", async () => {
+  it("money-network/words-tests (spoiled key of a mirrored hashed send → hash still shown, same wallet still locked, Forget does not free it; its receipt read twice frees it): tab 2, connected as another wallet, only read tab 1's pending Tip", async () => {
     const t1 = await tipPage();
     press(t1.page, "Tip");
     await elapse();
@@ -2312,24 +2312,43 @@ describe("the fourteenth review of G-D4 (2026-11-25), on the pages as mounted: e
     const t2 = await tipPage({ alive: true });
     w.to(B);
     await elapse();
-    expect(offered(t2.page.html(), "Tip")).toBe(true);
     const key = keyOfHash(HASH);
+    const a = A.toLowerCase();
     write(key, "{spoiled");
     await elapse();
     let html = t2.page.html();
-    expect(count(html, t2.P.UNREAD_WORDS)).toBe(1);
-    expect(offered(html, t2.P.FORGET_UNLOCK)).toBe(true);
-    expect(offered(html, "Tip")).toBe(false);
-    (elements(t2.page.tree()).find((e) => e.type === t2.P.UnreadLine)!.props as { forget: () => void }).forget();
-    await elapse();
-    html = t2.page.html();
+    // the hash tab 2 knew is never thrown away: said page-wide, with its Etherscan link and its own Check again; no unreadable record
     expect(html).not.toContain(esc(t2.P.UNREAD_WORDS));
+    expect(html).toContain(`The wallet <code>${a}</code> sent this tip (hash <code>${HASH}</code>`);
+    expect(html).toContain(`/tx/${HASH}`);
+    expect(offered(html, "Check again")).toBe(true);
+    // it locks only A's sends: B's Tip is offered
     expect(offered(html, "Tip")).toBe(true);
-    // the tab that sent it put its facts back: A's Tip is held again everywhere
+    expect(t2.P.SENDS.locked(1, A, "jar")).toBe(true);
+    // Check again with no receipt yet: not seen, still held
+    const lines = () => elements(t2.page.tree()).find((e) => e.type === t2.P.UnsavedLines)!.props as { sends: { id: string }[]; checkAgain: (id: string) => void };
+    lines().checkAgain(lines().sends[0]!.id);
+    await elapse(4000);
+    expect(t2.page.html()).toContain("Not seen on the chain yet.");
+    expect(t2.P.SENDS.locked(1, A, "jar")).toBe(true);
+    // a Forget of that key (another tab's, or a stale button) removes the key, never tab 2's facts: written back at once, A still locked
+    t2.P.SENDS.forget(key, "{spoiled");
+    await elapse();
     expect(kept1(A)).toBe(true);
+    expect(t2.P.SENDS.locked(1, A, "jar")).toBe(true);
+    // spoiled again, then its receipt read twice: it lands, and A is free
+    write(key, "{spoiled again");
+    await elapse();
+    expect(t2.page.html()).toContain(`sent this tip (hash <code>${HASH}</code>`);
+    c.receipts.set(HASH, { status: "success", blockNumber: 95n });
+    lines().checkAgain(lines().sends[0]!.id);
+    await elapse(4000);
+    html = t2.page.html();
+    expect(html).not.toContain("could not save it");
+    expect(t2.P.SENDS.locked(1, A, "jar")).toBe(false);
   });
 
-  it("money-network/human-step/words-tests (hashless unsaved X → Y sees words): wallet A's Tip is open in the wallet when the storage fills; switched to B, the page says that send waits in A's wallet, unsaved, and not to reload until it is answered", async () => {
+  it("money-network/human-step/words-tests (hashless unsaved X → Y sees words): wallet A's Tip is open in the wallet when the storage fills; switched to B, the page says that tip waits in A's wallet, unsaved, and not to reload until it is answered, and never the reload advice (fifteenth review)", async () => {
     const st = fillable();
     w.onSend = () => new Promise<Hex>(() => {});
     const { P, page } = await tipPage();
@@ -2342,10 +2361,11 @@ describe("the fourteenth review of G-D4 (2026-11-25), on the pages as mounted: e
     await elapse();
     const html = page.html();
     const a = A.toLowerCase();
-    expect(html).toContain(`A send from wallet ${a} is waiting in your wallet, and this page could not save it. Answer it in your wallet (switch back to ${a} to see it here); do not reload until it is answered.`);
+    expect(html).toContain(`A tip from wallet ${a} is waiting in your wallet, and this page could not save it. Answer it in your wallet (switch back to ${a} to see it here); do not reload until it is answered.`);
     expect(offered(html, "Tip")).toBe(false);
-    // no hash only in memory: the reload advice stays, said once, beside "do not reload until it is answered"
-    expect(count(html, P.NOT_SAVED_WORDS)).toBe(1);
+    // a reload would lose the page's hold on the wallet's answer: no reload advice while any unsaved send exists (fifteenth review)
+    expect(count(html, P.NOT_SAVED_WORDS)).toBe(0);
+    expect(html).not.toMatch(/Allow site data and reload/);
     expect(P.SENDS.unsavedSends(1).map((e) => e.hash)).toEqual([null]);
   });
 
@@ -2488,10 +2508,11 @@ describe("the fourteenth review of G-D4 (2026-11-25), on the pages as mounted: e
       words: () => "sent earlier and not seen yet",
     },
     {
-      name: "A's send read here, its key then spoiled",
+      // fifteenth review: a read copy with a hash or an ask is kept (it locks only A); one with neither is an unreadable record
+      name: "A's send read here (no hash, no ask yet), its key then spoiled",
       set: async (P) => {
         const t = Date.now();
-        kept.set(`${SENDS_PREFIX}read-a`, P.textOf({ id: "read-a", kind: "jar", chainId: 1, account: A.toLowerCase(), hash: HASH, askedAt: t, at: t, call: TIP_CALL as never }));
+        kept.set(`${SENDS_PREFIX}read-a`, P.textOf({ id: "read-a", kind: "jar", chainId: 1, account: A.toLowerCase(), hash: null, askedAt: null, at: t, call: TIP_CALL as never }));
         P.SENDS.fresh();
         write(`${SENDS_PREFIX}read-a`, "{spoiled");
         await elapse();
@@ -2575,5 +2596,248 @@ describe("the fourteenth review of G-D4 (2026-11-25), on the pages as mounted: e
   it("words-tests nit: READY_THERE_WORDS name the Cancel the other tab offers", async () => {
     const P = await load();
     expect(P.READY_THERE_WORDS).toMatch(/press Cancel there/);
+  });
+});
+
+describe("the fifteenth review of G-D4 (2026-11-25), on the pages as mounted: the chain read last, no reload advice beside an unsaved send, its words by its state, the account pin's empty answers", () => {
+  /** The wallet's network as the test moves it; wallet_switchEthereumChain waits for `approve`. */
+  const onNetwork = () => {
+    const base = w.request.bind(w);
+    const ctl = { chain: "0x1", approve: () => {}, onAccounts: () => {} };
+    w.request = async (r: { method: string; params?: unknown[] }) => {
+      if (r.method === "eth_chainId") return (w.asked.push(r.method), ctl.chain);
+      if (r.method === "eth_accounts") ctl.onAccounts();
+      if (r.method === "wallet_switchEthereumChain") {
+        w.asked.push(r.method);
+        return new Promise<null>((ok) => (ctl.approve = () => ((ctl.chain = "0x1"), ok(null))));
+      }
+      return base(r);
+    };
+    return ctl;
+  };
+  const fillable = () => {
+    const ctl = { full: false };
+    const told = (k: string) =>
+      queueMicrotask(() => {
+        for (const f of [...tabs]) f({ key: k });
+      });
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return kept.size;
+      },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (ctl.full) throw new Error("QuotaExceededError");
+        kept.set(k, x);
+        told(k);
+      },
+      removeItem: (k: string) => {
+        kept.delete(k);
+        told(k);
+      },
+    });
+    return ctl;
+  };
+  async function tipPage() {
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    return { P, page };
+  }
+  async function claimPanel(o: { inPage?: boolean } = {}) {
+    c.humans.clear();
+    const P = await load();
+    const m = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {}, inPage: o.inPage });
+    await elapse();
+    const act = () => (m.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    return { P, m, act };
+  }
+  const esc = (t: string) => t.replace(/'/g, "&#x27;");
+  const count = (html: string, words: string) => html.split(esc(words)).length - 1;
+  const buttons = (html: string, label: string) => html.split(`>${label}</button>`).length - 1;
+  const a = A.toLowerCase();
+  const MOVED_CHAIN = "Your wallet is on chain 1301. Switch it to Ethereum (chain 1) first: nothing was sent.";
+
+  it("money-network/words-tests (wallet moves chain during eth_accounts → nothing sent): the Tip: the wallet answers the account while it moves to 1301; the chain read after the pin is the last read, nothing is sent, the Tip is dropped", async () => {
+    const net = onNetwork();
+    const { P, page } = await tipPage();
+    net.onAccounts = () => void (net.chain = "0x515");
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(0);
+    expect(w.asked).not.toContain("eth_sendTransaction");
+    expect(w.asked.slice(-2)).toEqual(["eth_accounts", "eth_chainId"]);
+    expect(page.html()).toContain(MOVED_CHAIN);
+    expect(keptFor(A)).toEqual([]);
+    expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
+  });
+
+  it("money-network/words-tests (wallet moves chain during eth_accounts → nothing sent): the badge claim: nothing sent, the claim dropped, said with the network words", async () => {
+    const net = onNetwork();
+    const { P, m, act } = await claimPanel();
+    net.onAccounts = () => void (net.chain = "0x515");
+    await act().claim();
+    await elapse();
+    expect(w.sends).toBe(0);
+    expect(m.html()).toContain(MOVED_CHAIN);
+    expect(keptFor(A)).toEqual([]);
+    expect(P.SENDS.pending(1, A, "claim")).toEqual([]);
+  });
+
+  // the account pin's failed or empty eth_accounts (words-tests 7): an error, no account, a locked wallet (EIP-1193 4100)
+  const EMPTY: { name: string; answer: () => Promise<unknown> }[] = [
+    { name: "eth_accounts throws", answer: async () => Promise.reject(new Error("Internal JSON-RPC error.")) },
+    { name: "eth_accounts answers []", answer: async () => [] },
+    { name: "a locked wallet (4100)", answer: async () => Promise.reject(Object.assign(new Error("The requested account has not been authorized."), { code: 4100 })) },
+  ];
+  for (const e of EMPTY) {
+    it(`words-tests (account pin, ${e.name} → nothing sent): the Tip is dropped, said with the account and the button`, async () => {
+      const { P, page } = await tipPage();
+      const base = w.request.bind(w);
+      w.request = async (r: { method: string; params?: unknown[] }) => (r.method === "eth_accounts" ? (w.asked.push(r.method), e.answer()) : base(r));
+      press(page, "Tip");
+      await elapse();
+      expect(w.sends).toBe(0);
+      expect(page.html()).toMatch(/did not show the account 0x[0-9a-fA-F]{40} before the send was asked, so nothing was sent\. Press Tip again\./);
+      expect(keptFor(A)).toEqual([]);
+      expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
+    });
+    it(`words-tests (account pin, ${e.name} → nothing sent): the badge claim is dropped, said with the account and the button`, async () => {
+      const { P, m, act } = await claimPanel();
+      const base = w.request.bind(w);
+      w.request = async (r: { method: string; params?: unknown[] }) => (r.method === "eth_accounts" ? (w.asked.push(r.method), e.answer()) : base(r));
+      await act().claim();
+      await elapse();
+      expect(w.sends).toBe(0);
+      expect(m.html()).toMatch(/did not show the account 0x[0-9a-fA-F]{40} before the send was asked, so nothing was sent\. Press Claim my badge again\./);
+      expect(keptFor(A)).toEqual([]);
+      expect(P.SENDS.pending(1, A, "claim")).toEqual([]);
+    });
+  }
+
+  it("human-step/ledger (hashless unsaved claim, the panel on its own page): its words name the badge claim, and the reload advice is never beside them", async () => {
+    const st = fillable();
+    w.onSend = () => new Promise<Hex>(() => {});
+    const { P, m, act } = await claimPanel();
+    void act().claim();
+    await elapse();
+    expect(w.sends).toBe(1);
+    st.full = true;
+    await elapse(62_000);
+    const html = m.html();
+    expect(html).toContain(`A badge claim from wallet ${a} is waiting in your wallet, and this page could not save it.`);
+    expect(count(html, P.NOT_SAVED_CLAIM_WORDS)).toBe(0);
+    expect(html).not.toMatch(/Allow site data and reload/);
+  });
+
+  it("money-network/ledger (erred unsaved send → ERRED words, never 'waiting'): the wallet errs after the Tip was asked while the storage is full; switched to B, the page says the wallet's error and its reason, that it cannot tell, and the unlock on the 60 s rule, never 'waiting' or 'answer it'", async () => {
+    const st = fillable();
+    w.onSend = async () => {
+      st.full = true;
+      throw Object.assign(new Error("Internal JSON-RPC error."), { code: -32603 });
+    };
+    const { P, page } = await tipPage();
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    w.to(B);
+    await elapse();
+    let html = page.html();
+    expect(html).toContain(`A tip from wallet ${a} could not be saved by this page. ${P.ERRED_WORDS} Your wallet said: Internal JSON-RPC error.`);
+    expect(html).not.toMatch(/is waiting in your wallet|Answer it in your wallet|Allow site data and reload/);
+    expect(offered(html, P.NO_REQUEST_UNLOCK)).toBe(false);
+    await elapse(61_000);
+    html = page.html();
+    expect(html).toContain("If your wallet shows nothing, you can unlock it.");
+    expect(offered(html, P.NO_REQUEST_UNLOCK)).toBe(true);
+    const lines = elements(page.tree()).find((e) => e.type === P.UnsavedLines)!.props as { sends: { id: string }[]; unlock: (id: string, hash: null) => void };
+    lines.unlock(lines.sends[0]!.id, null);
+    await elapse();
+    expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
+    expect(page.html()).not.toContain(`A tip from wallet ${a}`);
+  });
+
+  it("words-tests (unsaved entry never asked → 'being prepared', never 'waiting'): the Tip's switch prompt is open when the storage fills: the page says the tip is being prepared, to finish or cancel it, no reload advice; approved, nothing is sent", async () => {
+    const st = fillable();
+    const net = onNetwork();
+    const { P, page } = await tipPage();
+    net.chain = "0x515";
+    press(page, "Tip");
+    await elapse();
+    expect(page.html()).toContain(P.SWITCH_WORDS);
+    st.full = true;
+    await elapse(6000);
+    // the page is drawn again (the wallet's switch to B), so the heartbeat's failed write is read
+    w.to(B);
+    await elapse();
+    const html = page.html();
+    expect(html).toContain(`A tip from wallet ${a} is being prepared in your wallet and this page could not save it. Finish or cancel it in your wallet; do not reload until it is done.`);
+    expect(html).not.toMatch(/is waiting in your wallet|Allow site data and reload/);
+    net.approve();
+    await elapse();
+    expect(w.sends).toBe(0);
+  });
+
+  it("human-step/words-tests nit (inside the draw page one unsaved badge claim gets ONE Check again): once its watch gave up, the panel's Check again is the only one", async () => {
+    c.humans.clear();
+    const st = fillable();
+    w.onSend = async () => {
+      st.full = true;
+      return CLAIM_HASH;
+    };
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    const m = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {}, inPage: true });
+    await elapse();
+    const act = () => (m.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    void act().claim();
+    await elapse(125_000);
+    // the page's line (its own panel here is drawn without its effects: `m` is that panel, mounted as the page mounts it)
+    const html = page.html();
+    expect(html).toContain(`sent this badge claim (hash <code>${CLAIM_HASH}</code>`);
+    expect(buttons(m.html(), "Check again")).toBe(1);
+    expect(buttons(html, "Check again") + buttons(m.html(), "Check again")).toBe(1);
+  });
+
+  it("words-tests nit (page-wide Check again, receipt read failed → 'could not read the chain'): never 'Not seen on the chain yet'", async () => {
+    const st = fillable();
+    w.onSend = async () => {
+      st.full = true;
+      return HASH;
+    };
+    const { P, page } = await tipPage();
+    press(page, "Tip");
+    await elapse();
+    w.to(B);
+    await elapse(125_000);
+    c.onReceipt = () => Promise.reject(new Error("node down"));
+    const lines = elements(page.tree()).find((e) => e.type === P.UnsavedLines)!.props as { sends: { id: string }[]; checkAgain: (id: string) => void };
+    lines.checkAgain(lines.sends[0]!.id);
+    await elapse(4000);
+    const html = page.html();
+    expect(html).toContain(P.CHECK_FAILED_WORDS);
+    expect(html).not.toContain("Not seen on the chain yet.");
+  });
+
+  it("ledger nit (a page frozen for days asks nothing): a Tip whose switch prompt is answered more than a day after it was opened in this page life sends nothing: 'This page waited too long; press Tip again.'", async () => {
+    const net = onNetwork();
+    const { P, page } = await tipPage();
+    net.chain = "0x515";
+    press(page, "Tip");
+    await elapse();
+    vi.setSystemTime(Date.now() + 86_400_000 + 1000);
+    net.approve();
+    await elapse();
+    expect(w.sends).toBe(0);
+    expect(page.html()).toContain("This page waited too long; press Tip again.");
+    expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
   });
 });

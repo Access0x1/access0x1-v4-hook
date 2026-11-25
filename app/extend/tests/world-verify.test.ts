@@ -2469,3 +2469,107 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
     expect(state.wait).toBe("wallet");
   });
 });
+
+describe("the fifteenth review of G-D4 (2026-11-25): an unsaved send's words by its state, the page-wide line's unlock and failed read, the account pin's empty answers, a page that waited too long", () => {
+  const X = "0x00000000000000000000000000000000000000e1";
+  const base = { id: "x", chainId: 1, account: X, hash: null, at: 1, status: "pending" as const };
+  const tip = { ...base, kind: "jar" as const, call: { name: "tip" } };
+  const of = (name: string) => ({ ...base, kind: "jar" as const, call: { name } });
+  const claimE = { ...base, kind: "claim" as const };
+
+  it("words-tests/human-step (hashless unsaved line worded by state): not asked yet → being prepared, finish or cancel, never 'waiting'", async () => {
+    const { unsavedAskWords } = await import("../components/world-verify");
+    const w = unsavedAskWords({ ...tip, askedAt: null }, { here: false, held: true });
+    expect(w).toBe(`A tip from wallet ${X} is being prepared in your wallet and this page could not save it. Finish or cancel it in your wallet; do not reload until it is done.`);
+    expect(w).not.toMatch(/waiting|Answer it/);
+  });
+
+  it("words-tests/human-step (hashless unsaved line worded by state): asked, the wallet's promise held here → waiting in your wallet, answer it; 'switch back' only for another wallet", async () => {
+    const { unsavedAskWords } = await import("../components/world-verify");
+    expect(unsavedAskWords({ ...tip, askedAt: 5 }, { here: false, held: true })).toBe(
+      `A tip from wallet ${X} is waiting in your wallet, and this page could not save it. Answer it in your wallet (switch back to ${X} to see it here); do not reload until it is answered.`,
+    );
+    expect(unsavedAskWords({ ...tip, askedAt: 5 }, { here: true, held: true })).toBe(
+      `A tip from wallet ${X} is waiting in your wallet, and this page could not save it. Answer it in your wallet; do not reload until it is answered.`,
+    );
+  });
+
+  it("ledger/money-network (hashless unsaved line worded by state): erred → the ERRED words, the wallet's own reason quoted, the unlock as the way out; never 'waiting' or 'answer it'", async () => {
+    const { unsavedAskWords } = await import("../components/world-verify");
+    const said = walletSaid(new Error("insufficient funds for gas"));
+    const early = unsavedAskWords({ ...tip, askedAt: 5, erred: true }, { here: false, held: false, said, offered: false, left: 30_000 });
+    expect(early).toBe(`A tip from wallet ${X} could not be saved by this page. ${ERRED_WORDS} Your wallet said: insufficient funds for gas If your wallet shows nothing, an unlock appears here in 30 s.`);
+    const late = unsavedAskWords({ ...tip, askedAt: 5, erred: true }, { here: true, held: false, said, offered: true, left: 0 });
+    expect(late).toContain("If your wallet shows nothing, you can unlock it.");
+    for (const x of [early, late]) expect(x).not.toMatch(/waiting|Answer it|answer it/);
+  });
+
+  it("words-tests (hashless unsaved line worded by state): asked by another tab or an earlier visit (a copy only read here) → the LOST words and the unlock", async () => {
+    const { unsavedAskWords } = await import("../components/world-verify");
+    const x = unsavedAskWords({ ...tip, askedAt: 5 }, { here: false, held: false, offered: false, left: null });
+    expect(x).toBe(`A tip from wallet ${X} was asked by another tab or an earlier visit, and this page could not save it. ${LOST_WORDS} If your wallet shows nothing, an unlock appears here in a moment.`);
+    expect(x).not.toMatch(/is waiting|Answer it/);
+  });
+
+  it("human-step nit (the hashless unsaved line names the kind): tip, entry, close, badge claim; 'send' only for a call the page has no name for", async () => {
+    const { unsavedAskWords } = await import("../components/world-verify");
+    const say = (e: Parameters<typeof unsavedAskWords>[0]) => unsavedAskWords(e, { here: true, held: true });
+    expect(say({ ...of("tip"), askedAt: 5 })).toMatch(/^A tip from wallet/);
+    expect(say({ ...of("enter"), askedAt: 5 })).toMatch(/^An entry from wallet/);
+    expect(say({ ...of("close"), askedAt: 5 })).toMatch(/^A close from wallet/);
+    expect(say({ ...claimE, askedAt: 5 })).toMatch(/^A badge claim from wallet/);
+    expect(say({ ...claimE, askedAt: null })).toMatch(/^A badge claim from wallet .* is being prepared/);
+  });
+
+  it("words-tests (page-wide lines): the hashless line's unlock is drawn only where the ledger offers it (60 s rule) and the page does not already offer it beside the same send; a hashed line whose receipt read failed says so", async () => {
+    const { UnsavedLines, NO_REQUEST_UNLOCK, CHECK_FAILED_WORDS, CHECKED_UNLOCK } = await import("../components/world-verify");
+    const e = { ...tip, askedAt: 5, erred: true as const };
+    const ledger = (offer: boolean) => ({ isLive: () => false, unlockable: () => offer, unlockAt: () => (offer ? 0 : 60_000) });
+    const props = { sends: [e] as never[], connected: null, checkAgain: () => {}, checking: null, none: new Set<string>(), unlock: () => {}, now: () => 0 };
+    expect(draw(UnsavedLines, { ...props, ledger: ledger(false) })).not.toContain(NO_REQUEST_UNLOCK);
+    expect(draw(UnsavedLines, { ...props, ledger: ledger(true) })).toContain(`>${NO_REQUEST_UNLOCK}</button>`);
+    expect(draw(UnsavedLines, { ...props, ledger: ledger(true), ownUnlock: () => true })).not.toContain(NO_REQUEST_UNLOCK);
+    const H = `0x${"44".repeat(32)}` as Hex;
+    const hashed = { ...tip, askedAt: 5, hash: H };
+    const failed = draw(UnsavedLines, { ...props, sends: [hashed] as never[], failed: new Set(["x"]), none: new Set(["x"]), ledger: ledger(false) });
+    expect(failed).toContain(CHECK_FAILED_WORDS);
+    expect(failed).not.toContain("Not seen on the chain yet.");
+    expect(failed).not.toContain(CHECKED_UNLOCK);
+    expect(draw(UnsavedLines, { ...props, sends: [hashed] as never[], none: new Set(["x"]), ledger: ledger(false) })).toContain("Not seen on the chain yet.");
+    // a kept copy with a hash: its unlock where the ledger offers it
+    expect(draw(UnsavedLines, { ...props, sends: [hashed] as never[], ledger: ledger(true) })).toContain(`>${CHECKED_UNLOCK}</button>`);
+  });
+
+  it("ledger nit (a page frozen for days asks nothing): the last gate's 'waited' is said 'This page waited too long; press <button> again.'", async () => {
+    const { passLastGate } = await import("../components/world-verify");
+    let t = 1_000;
+    const l = sendLedger(() => null, undefined, () => t, { timer: () => () => {} });
+    const x = l.open({ chainId: 1, account: X, kind: "jar", call: { name: "tip", to: X, data: "0x", value: 1n, suffix: null, words: "" } as never, asked: false }).id;
+    t += 86_400_001;
+    expect(() => passLastGate(l, x, { durable: false, claim: false, button: "Tip" })).toThrow("This page waited too long; press Tip again.");
+    const y = l.open({ chainId: 1, account: X, kind: "claim", voucher: { ok: true, again: false, step: { to: X, data: "0x" } }, asked: false }).id;
+    t += 86_400_001;
+    expect(() => passLastGate(l, y, { durable: false, claim: true })).toThrow("This page waited too long; press Claim my badge again.");
+  });
+
+  it("words-tests (account pin, failed or empty eth_accounts → nothing sent): an error, [] and a locked wallet (4100) each drop the send and say the account was not shown; only this account passes", async () => {
+    const { pinAccount, movedWords } = await import("../components/world-verify");
+    const answers: [string, () => Promise<unknown>][] = [
+      ["throws", async () => Promise.reject(new Error("boom"))],
+      ["[]", async () => []],
+      ["locked (4100)", async () => Promise.reject(Object.assign(new Error("not authorized"), { code: 4100 }))],
+      ["not an array", async () => ({ 0: X })],
+    ];
+    for (const [name, answer] of answers) {
+      const l = sendLedger();
+      const id = l.open({ chainId: 1, account: X, kind: "jar", call: { name: "tip" } as never, asked: false }).id;
+      const provider = { request: async () => answer() } as never;
+      await expect(pinAccount(provider, X, l, id, "Tip"), name).rejects.toThrow(movedWords(null, X, "Tip"));
+      expect(l.get(id)?.status, name).toBe("refused");
+    }
+    const l = sendLedger();
+    const id = l.open({ chainId: 1, account: X, kind: "jar", call: { name: "tip" } as never, asked: false }).id;
+    await expect(pinAccount({ request: async () => [X.toUpperCase().replace("0X", "0x")] } as never, X, l, id, "Tip")).resolves.toBeUndefined();
+    expect(l.get(id)?.status).toBe("pending");
+  });
+});

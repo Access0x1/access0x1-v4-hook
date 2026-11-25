@@ -1404,9 +1404,13 @@ describe("the eleventh review of G-D4 (2026-11-25): a storage that cannot hold t
     disk.set(keyOf(x.id), junk);
     a.on(keyOf(x.id));
     b.on(keyOf(x.id));
-    // B only read x before it spoiled: a copy it wrote no fact of is not its own (fourteenth review), so it offers the Forget
-    expect(b.l.unreadable()).toEqual([keyOf(x.id)]);
+    // B only read x before it spoiled, with its ask: it keeps that copy's facts (fifteenth review), so it locks only A's sends, offers
+    // no Forget, and holds x pending
+    expect(b.l.unreadable()).toEqual([]);
+    expect(b.l.kept(x.id)).toBe(true);
     expect(b.l.unreadText(keyOf(x.id))).toBe(junk);
+    expect(b.l.locked(1, A, "jar")).toBe(true);
+    expect(b.l.locked(1, B, "jar")).toBe(false);
     a.l.hashed(x.id, H1);
     a.l.answered(x.id);
     // A holds x's facts, so it offers no Forget for that key (thirteenth review): a tab that never read x forgets it, and A puts x back
@@ -1968,8 +1972,8 @@ describe("the fourteenth review of G-D4 (2026-11-25): a copy only read from anot
   };
   const tab = (st: ReturnType<typeof shared>, name: string, now: () => number) => sendLedger(() => st.s, undefined, now, { tab: name, timer: () => () => {} });
 
-  it("money-network (mirrored copy spoiled → Forget offered): a tab that only READ another tab's pending tip lists its spoiled key as unreadable, its Forget removes it and unlocks, and a claim of another wallet is never told HELD ('other')", () => {
-    let t = T0;
+  it("words-tests (spoiled key of a mirrored hashed send → kept): a tab that only READ another tab's pending hashed tip keeps that hash when its key spoils (fifteenth review): pending, locking only its own wallet, said as unsaved; another wallet's claim passes the gate", () => {
+    const t = T0;
     const st = shared();
     const S = tab(st, "S", () => t);
     const T = tab(st, "T", () => t);
@@ -1980,24 +1984,17 @@ describe("the fourteenth review of G-D4 (2026-11-25): a copy only read from anot
     expect(T.pending(1, X, "jar").map((e) => e.hash)).toEqual([H1]);
     st.box.set(keyOf(x), "{spoiled");
     T.fresh();
-    // T never wrote a fact of x: the record is like any other it cannot read, said with its Forget, and its mirrored copy is gone
-    expect(T.unreadable()).toEqual([keyOf(x)]);
-    expect(T.pending(1, X, "jar")).toEqual([]);
-    const y = T.open({ chainId: 1, account: Y, kind: "claim", voucher, asked: false }).id;
-    expect(T.lastGate(y, { durable: true })).toBe("unread");
-    T.forget(keyOf(x), "{spoiled");
-    expect(st.box.has(keyOf(x))).toBe(false);
     expect(T.unreadable()).toEqual([]);
+    expect(T.kept(x)).toBe(true);
+    expect(T.pending(1, X, "jar").map((e) => e.hash)).toEqual([H1]);
+    expect(T.unsavedSends(1).map((e) => [e.id, e.hash])).toEqual([[x, H1]]);
+    expect(T.locked(1, X, "jar")).toBe(true);
     expect(T.locked(1, Y, "jar")).toBe(false);
     expect(T.locked(1, Y, "claim")).toBe(false);
-    const z = T.open({ chainId: 1, account: Y, kind: "claim", voucher, asked: false }).id;
-    expect(T.lastGate(z, { durable: true })).toBe("ok");
-    // the tab that wrote x's facts puts them back on its next read: x is X's again, everywhere
-    t += 1000;
-    S.fresh();
-    expect(entryOf(st.box.get(keyOf(x))!)).toMatchObject({ id: x, hash: H1 });
-    T.fresh();
-    expect(T.pending(1, X, "jar").map((e) => e.hash)).toEqual([H1]);
+    const y = T.open({ chainId: 1, account: Y, kind: "claim", voucher, asked: false }).id;
+    expect(T.lastGate(y, { durable: true })).toBe("ok");
+    const z = T.open(jarOf(X)).id;
+    expect(T.lastGate(z, { durable: true })).toBe("other");
   });
 
   it("ledger J1 (a never-asked copy read from another tab, its holder gone, then spoiled): the reading tab offers Forget, and once forgotten nothing locks it, a day or a month later", () => {
@@ -2042,5 +2039,122 @@ describe("the fourteenth review of G-D4 (2026-11-25): a copy only read from anot
     expect(l.lastGate(y, { durable: true })).toBe("ok");
     const z = l.open(jarOf(X)).id;
     expect(l.lastGate(z, { durable: true })).toBe("other");
+  });
+});
+
+describe("the fifteenth review of G-D4 (2026-11-25): a mirrored copy's known facts are kept when its key spoils; a page frozen a day asks nothing", () => {
+  const X = A;
+  const Y = B;
+  const DAY = 86_400_000;
+  const jarOf = (account: string) => ({ chainId: 1, account, kind: "jar" as const, call, asked: false });
+  const shared = () => {
+    const box = new Map<string, string>();
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+      removeItem: (k: string) => void box.delete(k),
+    };
+    return { box, s };
+  };
+  const tab = (st: ReturnType<typeof shared>, name: string, now: () => number) => sendLedger(() => st.s, undefined, now, { tab: name, timer: () => () => {} });
+  /** S sends X's tip with hash H1 and is then frozen (it hears nothing); T only read it; then the key spoils and T reads it again */
+  const spoiledMirror = () => {
+    let t = T0;
+    const st = shared();
+    const S = tab(st, "S", () => t);
+    const T = tab(st, "T", () => t);
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    S.hashed(x, H1);
+    T.fresh();
+    st.box.set(keyOf(x), "{spoiled");
+    T.fresh();
+    return { st, S, T, x, at: (ms: number) => void (t = T0 + ms) };
+  };
+
+  it("words-tests/money-network (spoiled key of a mirrored hashed send → hash still shown, same wallet still locked, Forget does not free it): another tab's Forget (or a stale button) removes the key, and T writes the send's facts back at once", () => {
+    const { st, T, x } = spoiledMirror();
+    expect(T.get(x)).toMatchObject({ hash: H1, status: "pending" });
+    T.forget(keyOf(x), "{spoiled");
+    expect(entryOf(st.box.get(keyOf(x)) ?? "")).toMatchObject({ id: x, hash: H1 });
+    expect(T.locked(1, X, "jar")).toBe(true);
+    expect(T.pending(1, X, "jar").map((e) => e.hash)).toEqual([H1]);
+    // a tab that never read it, after a reload, still finds it pending: nothing forgot the hash
+    const C = tab(st, "C", () => T0);
+    C.fresh();
+    expect(C.pending(1, X, "jar").map((e) => e.hash)).toEqual([H1]);
+  });
+
+  it("words-tests (spoiled key of a mirrored hashed send → its receipt read frees it): the final receipt ends it here, and the key locks nothing here", () => {
+    const { T, x } = spoiledMirror();
+    T.resolve(x, "landed", { status: "success", block: 9n });
+    expect(T.get(x)?.status).toBe("landed");
+    expect(T.locked(1, X, "jar")).toBe(false);
+    expect(T.unreadable()).toEqual([]);
+    expect(T.unsavedSends(1)).toEqual([]);
+  });
+
+  it("words-tests (spoiled key of a mirrored hashed send → the unlock of that send frees it, on the 60 s rule): never while the writer's heartbeat is current or within a minute of its facts", () => {
+    const { T, x, at } = spoiledMirror();
+    expect(T.unlockable(x)).toBe(false);
+    T.unlock(x, H1);
+    expect(T.get(x)?.status).toBe("pending");
+    // the writer's one heartbeat runs LIVE_MS; the minute after its last fact is over before that
+    at(LIVE_MS - 1);
+    expect(T.unlockable(x)).toBe(false);
+    at(LIVE_MS + 1);
+    expect(T.unlockable(x)).toBe(true);
+    expect(T.unlockAt(x)).toBe(T0 + ASK_UNLOCK_MS);
+    // a press that saw another hash unlocks nothing
+    T.unlock(x, H2);
+    expect(T.get(x)?.status).toBe("pending");
+    T.unlock(x, H1);
+    expect(T.get(x)?.status).toBe("unlocked");
+    expect(T.locked(1, X, "jar")).toBe(false);
+    expect(T.unreadable()).toEqual([]);
+  });
+
+  it("ledger (a mirrored ask with no hash, its key spoiled): kept, pending, its no-request unlock on the 60 s rule; a mirrored copy with neither a hash nor an ask is dropped as before", () => {
+    let t = T0;
+    const st = shared();
+    const S = tab(st, "S", () => t);
+    const T = tab(st, "T", () => t);
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    const n = S.open(jarOf(Y)).id;
+    S.leave(false);
+    T.fresh();
+    st.box.set(keyOf(x), "{spoiled-x");
+    st.box.set(keyOf(n), "{spoiled-n");
+    T.fresh();
+    expect(T.kept(x)).toBe(true);
+    expect(T.unreadable()).toEqual([keyOf(n)]);
+    expect(T.locked(1, X, "jar")).toBe(true);
+    expect(T.unsavedSends(1).map((e) => [e.id, e.hash, e.askedAt])).toEqual([[x, null, T0]]);
+    expect(T.unlockable(x)).toBe(false);
+    t = T0 + ASK_UNLOCK_MS;
+    expect(T.unlockable(x)).toBe(true);
+    expect(T.unlock(x, null)?.status).toBe("unlocked");
+    expect(T.unreadable()).toEqual([keyOf(n)]);
+  });
+
+  it("ledger nit (a page frozen for days asks nothing): the last gate refuses an entry this page life opened more than a day ago ('waited'), and drops it", () => {
+    let t = T0;
+    const st = shared();
+    const l = tab(st, "A", () => t);
+    const x = l.open(jarOf(X)).id;
+    t = T0 + DAY + 1;
+    expect(l.lastGate(x, { durable: true })).toBe("waited");
+    expect(l.pending(1, X, "jar")).toEqual([]);
+    const y = l.open(jarOf(X)).id;
+    t += DAY + 1;
+    expect(l.lastGate(y, { durable: true })).toBe("waited");
+    const z = l.open(jarOf(X)).id;
+    t += DAY - 1;
+    expect(l.lastGate(z, { durable: true })).toBe("ok");
   });
 });

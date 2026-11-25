@@ -3678,14 +3678,14 @@
   {
     "id": "SL49",
     "file": "extend/sends.ts",
-    "from": "      if (saw === null && (!offered || !unlockableNow(f))) {",
+    "from": "      if ((saw === null || isKept(id)) && (!offered || !unlockableNow(f))) {",
     "to": "      if (false) {",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "ninth review of G-D4, 2026-11-24: a stale button unlocks another tab's ask before its unlock may be offered (re-pointed in the tenth review of G-D4, 2026-11-25)"
+    "note": "ninth review of G-D4, 2026-11-24: a stale button unlocks another tab's ask before its unlock may be offered (re-pointed in the tenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL50",
@@ -4160,15 +4160,15 @@
   {
     "id": "WL2",
     "file": "extend/wallet.ts",
-    "from": "  if (current !== net.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${net.chainName} (chain ${net.chainId}) first: nothing was sent.`);\n  await o.beforeSend?.();",
-    "to": "  await o.beforeSend?.();",
+    "from": "  await onNet();\n  if (o.beforeSend) {",
+    "to": "  if (o.beforeSend) {",
     "tests": [
       "extend/tests/wallet-network.test.ts",
       "extend/tests/world-verify.test.ts",
       "extend/tests/draw.test.ts",
       "extend/tests/stock-join.test.ts"
     ],
-    "note": "tenth review of G-D4, 2026-11-25: the wallet's network is not read again right before the send: a 1301 page sends with a wallet the draw page left on Ethereum (re-pointed in the fourteenth review of G-D4, 2026-11-25)"
+    "note": "tenth review of G-D4, 2026-11-25: the wallet's network is not read again right before the send: a 1301 page sends with a wallet the draw page left on Ethereum (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WL3",
@@ -4199,7 +4199,7 @@
   {
     "id": "WL5",
     "file": "extend/wallet.ts",
-    "from": "  await o.beforeSend?.();\n",
+    "from": "    await o.beforeSend();\n",
     "to": "",
     "tests": [
       "extend/tests/wallet-network.test.ts",
@@ -4208,29 +4208,29 @@
       "extend/tests/stock-join.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "tenth review of G-D4, 2026-11-25: the ledger's last word right before eth_sendTransaction is never asked: an unlock pressed during a long network switch does not stop the send (re-pointed in the fourteenth review of G-D4, 2026-11-25)"
+    "note": "tenth review of G-D4, 2026-11-25: the ledger's last word right before eth_sendTransaction is never asked: an unlock pressed during a long network switch does not stop the send (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S155",
     "file": "extend/screens/draw.tsx",
-    "from": "      if (!asked.id) return;\n      await pinAccount(w!.provider, who, SENDS, asked.id, BUTTON_WORDS[call.name] ?? call.name);\n      passLastGate(SENDS, asked.id, { durable: true, claim: false });\n      if (alive.current) setPhase(\"wallet\");\n    };",
+    "from": "      if (!asked.id) return;\n      await pinAccount(w!.provider, who, SENDS, asked.id, BUTTON_WORDS[call.name] ?? call.name);\n      passLastGate(SENDS, asked.id, { durable: true, claim: false, button: BUTTON_WORDS[call.name] ?? call.name });\n      if (alive.current) setPhase(\"wallet\");\n    };",
     "to": "      if (!asked.id) return;\n      await pinAccount(w!.provider, who, SENDS, asked.id, BUTTON_WORDS[call.name] ?? call.name);\n      SENDS.asked(asked.id);\n      if (alive.current) setPhase(\"wallet\");\n    };",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "tenth review of G-D4, 2026-11-25: a Tip unlocked during a long network switch still goes out once the switch is approved (re-pointed in the eleventh review of G-D4, 2026-11-25) (re-pointed in the twelfth review of G-D4, 2026-11-25) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25)"
+    "note": "tenth review of G-D4, 2026-11-25: a Tip unlocked during a long network switch still goes out once the switch is approved (re-pointed in the eleventh review of G-D4, 2026-11-25) (re-pointed in the twelfth review of G-D4, 2026-11-25) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV106",
     "file": "extend/components/world-verify.tsx",
-    "from": "          passLastGate(sends, id, { durable: realEth, claim: true });\n        } catch (err) {",
+    "from": "          passLastGate(sends, id, { durable: realEth, claim: true, button: \"Claim my badge\" });\n        } catch (err) {",
     "to": "          sends.asked(id);\n        } catch (err) {",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "tenth review of G-D4, 2026-11-25: a claim unlocked during a long network switch still goes out once the switch is approved (re-pointed in the eleventh review of G-D4, 2026-11-25) (re-pointed in the twelfth review of G-D4, 2026-11-25)"
+    "note": "tenth review of G-D4, 2026-11-25: a claim unlocked during a long network switch still goes out once the switch is approved (re-pointed in the eleventh review of G-D4, 2026-11-25) (re-pointed in the twelfth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL68",
@@ -4524,13 +4524,13 @@
   {
     "id": "WV118",
     "file": "extend/components/world-verify.tsx",
-    "from": "passLastGate(sends, id, { durable: realEth, claim: true });\n        } catch",
-    "to": "passLastGate(sends, id, { durable: false, claim: true });\n        } catch",
+    "from": "passLastGate(sends, id, { durable: realEth, claim: true, button: \"Claim my badge\" });\n        } catch",
+    "to": "passLastGate(sends, id, { durable: false, claim: true, button: \"Claim my badge\" });\n        } catch",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "eleventh review of G-D4, 2026-11-25: the claim's ask is never recorded at eth_sendTransaction: no askedAt, no minute from the real ask (re-pointed in the twelfth review of G-D4, 2026-11-25: the last gate no longer requires the storage to hold the ask, so a storage that fails during the switch prompt still lets it go out)"
+    "note": "eleventh review of G-D4, 2026-11-25: the claim's ask is never recorded at eth_sendTransaction: no askedAt, no minute from the real ask (re-pointed in the twelfth review of G-D4, 2026-11-25: the last gate no longer requires the storage to hold the ask, so a storage that fails during the switch prompt still lets it go out) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV119",
@@ -4602,13 +4602,13 @@
   {
     "id": "S158",
     "file": "extend/screens/draw.tsx",
-    "from": "          {unsaved && afterAll.length === 0 && problem !== NOT_SAVED_WORDS && (",
+    "from": "          {unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS && (",
     "to": "          {false && (",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "eleventh review of G-D4, 2026-11-25: the draw page does not say its storage cannot hold what it sends (re-pointed in the twelfth review of G-D4, 2026-11-25) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25)"
+    "note": "eleventh review of G-D4, 2026-11-25: the draw page does not say its storage cannot hold what it sends (re-pointed in the twelfth review of G-D4, 2026-11-25) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S159",
@@ -4635,13 +4635,13 @@
   {
     "id": "S161",
     "file": "extend/screens/draw.tsx",
-    "from": "      passLastGate(SENDS, asked.id, { durable: true, claim: false });\n      if (alive.current) setPhase(\"wallet\");",
-    "to": "      passLastGate(SENDS, asked.id, { durable: false, claim: false });\n      if (alive.current) setPhase(\"wallet\");",
+    "from": "      passLastGate(SENDS, asked.id, { durable: true, claim: false, button: BUTTON_WORDS[call.name] ?? call.name });\n      if (alive.current) setPhase(\"wallet\");",
+    "to": "      passLastGate(SENDS, asked.id, { durable: false, claim: false, button: BUTTON_WORDS[call.name] ?? call.name });\n      if (alive.current) setPhase(\"wallet\");",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "eleventh review of G-D4, 2026-11-25: the Tip's ask is never recorded at eth_sendTransaction (re-pointed in the twelfth review of G-D4, 2026-11-25: the last gate no longer requires the storage to hold the ask, so a storage that fails during the switch prompt still lets it go out) (re-pointed in the thirteenth review of G-D4, 2026-11-25)"
+    "note": "eleventh review of G-D4, 2026-11-25: the Tip's ask is never recorded at eth_sendTransaction (re-pointed in the twelfth review of G-D4, 2026-11-25: the last gate no longer requires the storage to hold the ask, so a storage that fails during the switch prompt still lets it go out) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S162",
@@ -4936,13 +4936,13 @@
   {
     "id": "WV127",
     "file": "extend/components/world-verify.tsx",
-    "from": "  const notSavedHere = unsaved && hashedAll.length === 0 && !inPage;",
-    "to": "  const notSavedHere = unsaved && hashedAll.length === 0;",
+    "from": "  const notSavedHere = unsaved && afterAll.length === 0 && !inPage;",
+    "to": "  const notSavedHere = unsaved && afterAll.length === 0;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: inside the draw page the panel says NOT_SAVED again (twice on the page) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25)"
+    "note": "twelfth review of G-D4, 2026-11-25: inside the draw page the panel says NOT_SAVED again (twice on the page) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV128",
@@ -4980,13 +4980,13 @@
   {
     "id": "WV131",
     "file": "extend/components/world-verify.tsx",
-    "from": "        if (!sends.sendable(id)) passLastGate(sends, id, { durable: realEth, claim: true });\n        sends.switching(id, true);",
+    "from": "        if (!sends.sendable(id)) passLastGate(sends, id, { durable: realEth, claim: true, button: \"Claim my badge\" });\n        sends.switching(id, true);",
     "to": "        sends.switching(id, true);",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: a claim cancelled while its wallet read hung still asks the wallet to switch networks"
+    "note": "twelfth review of G-D4, 2026-11-25: a claim cancelled while its wallet read hung still asks the wallet to switch networks (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV132",
@@ -5035,13 +5035,13 @@
   {
     "id": "S170",
     "file": "extend/screens/draw.tsx",
-    "from": "  const afterAll = unsavedAll.filter((e) => !!e.hash);",
-    "to": "  const afterAll = [] as typeof unsavedAll;",
+    "from": "unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS",
+    "to": "unsaved && problem !== NOT_SAVED_WORDS",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25)"
+    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S171",
@@ -5057,24 +5057,24 @@
   {
     "id": "S172",
     "file": "extend/screens/draw.tsx",
-    "from": "      if (!SENDS.sendable(asked.id)) passLastGate(SENDS, asked.id, { durable: true, claim: false });\n      SENDS.switching(asked.id, true);",
+    "from": "      if (!SENDS.sendable(asked.id)) passLastGate(SENDS, asked.id, { durable: true, claim: false, button: BUTTON_WORDS[call.name] ?? call.name });\n      SENDS.switching(asked.id, true);",
     "to": "      SENDS.switching(asked.id, true);",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: a Tip cancelled while its wallet read hung still asks the wallet to switch networks"
+    "note": "twelfth review of G-D4, 2026-11-25: a Tip cancelled while its wallet read hung still asks the wallet to switch networks (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S173",
     "file": "extend/screens/draw.tsx",
-    "from": "unsaved && afterAll.length === 0 && problem !== NOT_SAVED_WORDS",
-    "to": "unsaved && problem !== NOT_SAVED_WORDS",
+    "from": "unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS",
+    "to": "unsaved && unsavedAll.every((e) => e.kind === \"claim\") && problem !== NOT_SAVED_WORDS",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: beside the claim's own 'could not save' words the page says NOT_SAVED a second time (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25)"
+    "note": "twelfth review of G-D4, 2026-11-25: beside the claim's own 'could not save' words the page says NOT_SAVED a second time (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S174",
@@ -5114,14 +5114,14 @@
   {
     "id": "SL99",
     "file": "extend/sends.ts",
-    "from": "      return [...junk.keys()].filter((k) => !ownKey(k));",
+    "from": "      return [...junk.keys()].filter((k) => !knownKey(k));",
     "to": "      return [...junk.keys()];",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "thirteenth review of G-D4, 2026-11-25: the tab that holds a pending send's facts offers Forget for that send's spoiled key"
+    "note": "thirteenth review of G-D4, 2026-11-25: the tab that holds a pending send's facts offers Forget for that send's spoiled key (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL100",
@@ -5287,13 +5287,13 @@
   {
     "id": "WV140",
     "file": "extend/components/world-verify.tsx",
-    "from": "!(s.msg === NOT_SAVED_CLAIM_WORDS && (inPage || hashedAll.length > 0))",
+    "from": "!(s.msg === NOT_SAVED_CLAIM_WORDS && (inPage || afterAll.length > 0))",
     "to": "!(s.msg === NOT_SAVED_CLAIM_WORDS && inPage)",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "thirteenth review of G-D4, 2026-11-25: the panel says 'Allow site data and reload' beside a claim whose facts live in this page's memory only (re-pointed in the fourteenth review of G-D4, 2026-11-25)"
+    "note": "thirteenth review of G-D4, 2026-11-25: the panel says 'Allow site data and reload' beside a claim whose facts live in this page's memory only (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S175",
@@ -5353,13 +5353,13 @@
   {
     "id": "S180",
     "file": "extend/screens/draw.tsx",
-    "from": "!(problem === NOT_SAVED_WORDS && afterAll.length > 0) && ",
+    "from": "!(problem === NOT_SAVED_WORDS && unsavedAll.length > 0) && ",
     "to": "",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "thirteenth review of G-D4, 2026-11-25: a Tip refused for storage keeps saying 'Allow site data and reload' after a claim's hash could not be saved (re-pointed in the fourteenth review of G-D4, 2026-11-25)"
+    "note": "thirteenth review of G-D4, 2026-11-25: a Tip refused for storage keeps saying 'Allow site data and reload' after a claim's hash could not be saved (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "FX1",
@@ -5386,26 +5386,26 @@
   {
     "id": "SL108",
     "file": "extend/sends.ts",
-    "from": "          else {\n            mem.delete(jid);\n            changed = true;\n          }",
-    "to": "          else changed = true;",
+    "from": "          } else {\n            mem.delete(jid);\n            changed = true;\n          }",
+    "to": "          } else changed = true;",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "fourteenth review of G-D4, 2026-11-25: a copy only read from another tab stays pending after its key spoiled: it locks unsaid, and comes back after the Forget"
+    "note": "fourteenth review of G-D4, 2026-11-25: a copy only read from another tab stays pending after its key spoiled: it locks unsaid, and comes back after the Forget (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL109",
     "file": "extend/sends.ts",
-    "from": "          if (ownKey(key)) put(s, mem.get(jid)!);",
+    "from": "          if (ownKey(key)) put(s, f);",
     "to": "          if (ownKey(key)) void jid;",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "fourteenth review of G-D4, 2026-11-25: this tab's own send whose key spoiled is not said as unsaved: its facts in memory only, said nowhere page-wide"
+    "note": "fourteenth review of G-D4, 2026-11-25: this tab's own send whose key spoiled is not said as unsaved: its facts in memory only, said nowhere page-wide (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL110",
@@ -5434,14 +5434,14 @@
   {
     "id": "WL6",
     "file": "extend/wallet.ts",
-    "from": "  await o.beforeSend?.();",
-    "to": "  void o.beforeSend?.();",
+    "from": "    await o.beforeSend();",
+    "to": "    void o.beforeSend();",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts",
       "extend/tests/wallet-network.test.ts"
     ],
-    "note": "fourteenth review of G-D4, 2026-11-25: the hook right before eth_sendTransaction is not waited for: the account pin's read runs after the send"
+    "note": "fourteenth review of G-D4, 2026-11-25: the hook right before eth_sendTransaction is not waited for: the account pin's read runs after the send (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV141",
@@ -5523,13 +5523,13 @@
   {
     "id": "WV146",
     "file": "extend/components/world-verify.tsx",
-    "from": "<UnsavedAskLine key={e.id} account={e.account} here={!!connected && connected.toLowerCase() === e.account} />",
-    "to": "null",
+    "from": "        return <UnsavedAskLine key={e.id} words={words} unlock={drawn(e.id) ? () => unlock!(e.id, null) : undefined} busy={checking !== null} />;",
+    "to": "        return null;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash is said nowhere: another wallet's buttons are disabled with no words"
+    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash is said nowhere: another wallet's buttons are disabled with no words (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV147",
@@ -5556,13 +5556,13 @@
   {
     "id": "S185",
     "file": "extend/screens/draw.tsx",
-    "from": "unsaved && afterAll.length === 0 && problem !== NOT_SAVED_WORDS",
-    "to": "unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS",
+    "from": "unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS",
+    "to": "unsaved && unsavedAll.filter((e) => !!e.hash).length === 0 && problem !== NOT_SAVED_WORDS",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash silences NOT_SAVED (the reload advice is hidden only beside a hash)"
+    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash silences NOT_SAVED (the reload advice is hidden only beside a hash) (re-pointed in the fifteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S186",
@@ -5606,5 +5606,255 @@
       "extend/tests/remount.test.ts"
     ],
     "note": "fourteenth review of G-D4, 2026-11-25: READY_THERE_WORDS do not name the Cancel the other tab offers"
+  },
+  {
+    "id": "WL7",
+    "file": "extend/wallet.ts",
+    "from": "    await onNet();\n  }",
+    "to": "  }",
+    "tests": [
+      "extend/tests/wallet-network.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: the chain is not read again after beforeSend: a wallet that moved network during eth_accounts is asked to send"
+  },
+  {
+    "id": "SL112",
+    "file": "extend/sends.ts",
+    "from": "          else if (keptRead.has(jid) || (!wrote.has(jid) && (f.hash !== null || f.askedAt !== null))) {",
+    "to": "          else if (false) {",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: a copy only read from another tab is dropped when its key spoils, its known hash with it"
+  },
+  {
+    "id": "SL113",
+    "file": "extend/sends.ts",
+    "from": "  const knownKey = (key: string): boolean => ownKey(key) || (key.startsWith(SENDS_PREFIX) && isKept(key.slice(SENDS_PREFIX.length)));",
+    "to": "  const knownKey = (key: string): boolean => ownKey(key);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: a kept copy's spoiled key is listed as unreadable: it locks every wallet, and stays a lock after its receipt or unlock"
+  },
+  {
+    "id": "SL114",
+    "file": "extend/sends.ts",
+    "from": "      if (s && known) put(s, known);",
+    "to": "      if (s && known) mem.delete(fid!);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: a Forget of a kept copy's key throws away this tab's facts: the wallet is free while the hash is pending"
+  },
+  {
+    "id": "SL115",
+    "file": "extend/sends.ts",
+    "from": "      if ((saw === null || isKept(id)) && (",
+    "to": "      if (saw === null && (",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: a kept copy with a hash is unlocked at once, before the 60 s rule of stored facts allows it"
+  },
+  {
+    "id": "SL116",
+    "file": "extend/sends.ts",
+    "from": "    (f.hash && !isKept(f.id)) || view(f).status",
+    "to": "    f.hash || view(f).status",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: a kept copy with a hash is never offered its unlock: it locks its wallet for good"
+  },
+  {
+    "id": "SL117",
+    "file": "extend/sends.ts",
+    "from": "      if (began !== undefined && now() - began > DAY_MS) return stop(\"waited\");\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: a page frozen for days asks the wallet to send an entry opened more than a day ago"
+  },
+  {
+    "id": "SL118",
+    "file": "extend/sends.ts",
+    "from": "            keptRead.add(jid);\n            put(s, f);",
+    "to": "            keptRead.add(jid);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: a kept copy is not said as unsaved: its hash is held here and said nowhere page-wide"
+  },
+  {
+    "id": "WV151",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  const notSavedHere = unsaved && afterAll.length === 0 && !inPage;",
+    "to": "  const notSavedHere = unsaved && afterAll.filter((e) => !!e.hash).length === 0 && !inPage;",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: the panel's own page says 'Allow site data and reload' beside a hashless unsaved claim"
+  },
+  {
+    "id": "WV153",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  if (e.askedAt === null) return `${a} is being prepared",
+    "to": "  if (e.askedAt === -1) return `${a} is being prepared",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: an unsaved entry never asked is said as waiting in the wallet"
+  },
+  {
+    "id": "WV154",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  if (e.erred) return `${a} could not be saved",
+    "to": "  if (false) return `${a} could not be saved",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: an unsaved send the wallet answered with an error is said as waiting, answer it"
+  },
+  {
+    "id": "WV155",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  if (o.held)\n",
+    "to": "  if (true)\n",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: an unsaved ask no page holds is said as waiting in this page's wallet"
+  },
+  {
+    "id": "WV156",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  const what = sendName(e);\n  const a = ",
+    "to": "  const what = \"send\";\n  const a = ",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: the hashless unsaved line does not name the tip, entry, close or badge claim"
+  },
+  {
+    "id": "WV157",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  const offered = (id: string) => !!ledger && !!unlock && ledger.unlockable(id);",
+    "to": "  const offered = (id: string) => !!ledger && !!unlock;",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: the page-wide unlock is drawn before the 60 s rule allows it"
+  },
+  {
+    "id": "WV158",
+    "file": "extend/components/world-verify.tsx",
+    "from": "(failed ? ` ${CHECK_FAILED_WORDS}` : none ?",
+    "to": "(failed || none ?",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: a failed receipt read is said 'Not seen on the chain yet'"
+  },
+  {
+    "id": "WV160",
+    "file": "extend/components/world-verify.tsx",
+    "from": "export const waitedWords = (button: string): string => `This page waited too long; press ${button} again.`;",
+    "to": "export const waitedWords = (button: string): string => STOPPED_BEFORE_SEND;",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: a send refused for a page that waited too long does not say so, nor the button"
+  },
+  {
+    "id": "WV161",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    to = Array.isArray(got) && typeof got[0] === \"string\" ? got[0] : null;",
+    "to": "    to = Array.isArray(got) && typeof got[0] === \"string\" ? got[0] : account;",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: the account pin passes an empty or non-array eth_accounts (a locked wallet): the send goes out"
+  },
+  {
+    "id": "WV162",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  } catch {\n    to = null;\n  }",
+    "to": "  } catch {\n    to = account;\n  }",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: the account pin passes a failed eth_accounts read (an error, a locked wallet's 4100): the send goes out"
+  },
+  {
+    "id": "WV163",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  if (to !== null && to.toLowerCase() === account.toLowerCase()) return;",
+    "to": "  if (to === null || to.toLowerCase() === account.toLowerCase()) return;",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: the account pin lets a wallet that shows no account send"
+  },
+  {
+    "id": "S187",
+    "file": "extend/screens/draw.tsx",
+    "from": "          setSavedFailed((was) => new Set([...without(was), id]));",
+    "to": "          setSavedNone((was) => new Set([...without(was), id]));",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: the page-wide Check again says 'Not seen on the chain yet' when the receipt read failed"
+  },
+  {
+    "id": "S188",
+    "file": "extend/screens/draw.tsx",
+    "from": "            ownCheck={(id) => (!!sent && sent.id === id && sent.result === \"unknown\") || panelClaim(id)}",
+    "to": "            ownCheck={(id) => !!sent && sent.id === id && sent.result === \"unknown\"}",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: inside the draw page one unsaved badge claim gets two Check again buttons"
+  },
+  {
+    "id": "S190",
+    "file": "extend/screens/draw.tsx",
+    "from": "            unlock={unlockSaved}\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "fifteenth review of G-D4, 2026-11-25: the page-wide line of an erred unsaved send of another wallet offers no unlock: that wallet's way out is drawn nowhere"
   }
 ]
