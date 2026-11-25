@@ -249,3 +249,22 @@ export async function sendDrawClaim(provider: Eip1193, rec: DrawRecord, from: Ad
   await onEthereum(provider);
   return sendGiving(provider, { from, to: getAddress(call.to), data: call.data, value: "0x0", chainId: toHex(DRAW_NETWORK.chainId) });
 }
+
+// THE PAGES' LEDGER OF SENDS (extend/sends.ts, ninth review of G-D4, 2026-11-24) needs to know whether a wallet was ever asked to send:
+// an error before that sent nothing, and only the person's own refusal after it is a refusal.
+/** A wallet whose eth_sendTransaction (or wallet_sendCalls) request is noted: an error before it was asked is "nothing sent". */
+export function tracked<P extends { request(r: { method: string; params?: unknown }): Promise<unknown> }>(p: P): { provider: P; asked: () => boolean } {
+  let asked = false;
+  const provider = new Proxy(p, {
+    get(target, key) {
+      if (key === "request")
+        return (r: { method: string; params?: unknown }) => {
+          if (r?.method === "eth_sendTransaction" || r?.method === "wallet_sendCalls") asked = true;
+          return target.request(r);
+        };
+      const v = Reflect.get(target, key, target) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+  return { provider, asked: () => asked };
+}

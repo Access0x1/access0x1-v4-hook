@@ -842,7 +842,7 @@ describe("a send that is not seen yet locks every jar send until its hash resolv
     // sendDrawCall is called once, inside drawSend, after the lock; the page's own send goes through drawSend with the last send
     expect(src.match(/\bsendDrawCall\(/g)?.length).toBe(1);
     expect(src).toMatch(/if \(unresolved\(o\.pending\)\) throw new Error\([^;]*\);\s*o\.onAsk\?\.\(\);\s*return sendDrawCall\(/);
-    expect(src).toMatch(/sendWatched\(\{ pending: last\.current, provider: walletOrError\(\)/);
+    expect(src).toMatch(/w = tracked\(walletOrError\(\)\);\s*const end = await sendWatched\(\{ pending: last\.current, provider: w\.provider/);
     expect(src).toMatch(/export async function sendWatched[\s\S]*?await drawSend\(\{ \.\.\.o, onAsk: /);
     const disabled = [...src.matchAll(/<button\b[^>]*onClick=\{(?:\(\) => )?(enter|approveTip|tip|close|expire|claim)\b[\s\S]*?disabled=\{([^}]*)\}/g)];
     expect(disabled.map((m) => m[1]).sort()).toEqual(["approveTip", "claim", "close", "enter", "expire", "tip"]);
@@ -952,6 +952,17 @@ describe("the watch survives a failed read, and an unseen send resolves only by 
   const closeCall = buildClose(REC, null);
   const expireCall = buildExpire(REC, 20_412n, null);
   const said = (s: Sent) => draw(SentLine, { sent: s, checkAgain: () => {}, unlock: () => {}, busy: false });
+
+  it("words-tests (ninth review): a send kept from before is 'sent earlier and not seen yet', never 'from this page' (another tab may have made it); after the reopened sentence the next one starts with a capital letter", () => {
+    const back = said({ ...unseen(closeCall), back: true });
+    expect(back).toContain("sent earlier and not seen yet.");
+    expect(back).not.toMatch(/from this page before/);
+    const reopened = said({ ...unseen(closeCall), back: true, reopened: true });
+    expect(reopened).toContain("Your wallet sent it after all: it was unlocked on your word, and then your wallet gave its hash. Sent earlier and not seen yet.");
+    const watched = said({ ...unseen(closeCall), reopened: true });
+    expect(watched).toContain("gave its hash. Not seen yet after two minutes.");
+    expect(said(unseen(closeCall))).toContain(": not seen yet after two minutes.");
+  });
   /** The waits Check again makes between its two receipt reads. */
   const waits = () => {
     const ms: number[] = [];
@@ -1104,7 +1115,7 @@ describe("the watch survives a failed read, and an unseen send resolves only by 
     const src = stripComments(readOurs("screens/draw.tsx"));
     expect(src.match(/\bsendWatched\(\{/g)?.length).toBe(1);
     expect(src).toMatch(
-      /const onAsk = \(\) => \{\s*asked\.id = ask\(who, call\);[\s\S]*?const onSent = \(s: Sent\) => \{[^}]*setSent\(s, who\);[^}]*\};[\s\S]*?const end = await sendWatched\(\{ pending: last\.current, provider: walletOrError\(\), rec, account: who as Address, call, ctx, reader: eth, onAsk, onSent \}\);\s*setSent\(end, who\);/,
+      /const onAsk = \(\) => \{\s*asked\.id = ask\(who, call\);[\s\S]*?const onSent = \(s: Sent\) => \{[^}]*setSent\(s, who\);[^}]*\};[\s\S]*?const end = await sendWatched\(\{ pending: last\.current, provider: w\.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, onSent \}\);\s*setSent\(end, who\);/,
     );
     // the ledger entry is made as the wallet is asked, and a send still pending anywhere in the ledger refuses it with the wallet never asked
     // (storage read again first: another tab's send whose 'storage' event has not run yet refuses it too)

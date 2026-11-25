@@ -21,6 +21,8 @@ import {
   VOUCHER_MARGIN_SECONDS,
   WorldVerify,
   CHECKING_WORDS,
+  ERRED_WORDS,
+  ORPHAN_WORDS,
   NO_ANSWER_WORDS,
   UNLOCK_WORDS,
   claimEnd,
@@ -34,7 +36,7 @@ import {
 } from "../components/world-verify";
 import { HUMAN_REQUEST_PATH, HUMAN_VOUCHER_PATH, checkHumanOf, humanRequest, humanVoucher, nonceUsedOf } from "../lens";
 import { sendClaim, sendDrawClaim } from "../wallet";
-import { sendLedger, type Ledger } from "../sends";
+import { ASK_UNLOCK_MS, LIVE_MS, sendLedger, type Ledger } from "../sends";
 import { draw, readOurs, stripComments } from "./helpers";
 import { a, BADGES, drawRecord, HUMAN, OTHER, partRRecord } from "./partr-fixture";
 
@@ -1389,10 +1391,14 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
       getItem: (k: string) => box.get(k) ?? null,
       setItem: (k: string, x: string) => void box.set(k, x),
     };
-    const there = sendLedger(() => storage);
+    let t = 1_700_000_000_000;
+    const there = sendLedger(() => storage, undefined, () => t);
     const e = there.open({ chainId: 1, account: ME, kind: "claim", voucher: v, asked: true });
     there.leave();
-    const claims = sendLedger(() => storage);
+    const claims = sendLedger(() => storage, undefined, () => t);
+    // the reload's unlock of another page life's ask: a minute after it first saw it (ninth review)
+    claims.fresh();
+    t += ASK_UNLOCK_MS + 1;
     let state: PanelState = { ...PANEL_START };
     const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
     const wallet = () => {
@@ -1420,10 +1426,14 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
       getItem: (k: string) => box.get(k) ?? null,
       setItem: (k: string, x: string) => void box.set(k, x),
     };
-    const there = sendLedger(() => storage);
+    let t = 1_700_000_000_000;
+    const there = sendLedger(() => storage, undefined, () => t);
     const e = there.open({ chainId: 1, account: ME, kind: "claim", voucher: v, asked: true });
     there.leave();
-    const claims = sendLedger(() => storage);
+    const claims = sendLedger(() => storage, undefined, () => t);
+    // the reload's unlock of another page life's ask: a minute after it first saw it (ninth review)
+    claims.fresh();
+    t += ASK_UNLOCK_MS + 1;
     let state: PanelState = { ...PANEL_START };
     const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
     const wallet = () => {
@@ -1707,6 +1717,153 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     expect(back!.get()).toMatchObject({ step: "claim", tx: null, voucher: v });
     expect(claimOn(back!.html())).toBe(true);
     expect(claims.locked(1, ME)).toBe(false);
+  });
+
+  // ---- the ninth review of G-D4 (2026-11-24) ----
+
+  /** Two tabs over one storage and one clock; their timers never run (a throttled or frozen tab), and each hears the other's writes when
+   *  `deliver` runs. */
+  const twoTabs = () => {
+    const box = new Map<string, string>();
+    let t = 1_700_000_000_000;
+    const ons: ((k: string | null) => void)[] = [];
+    const storage = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+      removeItem: (k: string) => void box.delete(k),
+    };
+    const mk = (tab: string) => sendLedger(() => storage, (f) => void ons.push(f), () => t, { tab, timer: () => () => {} });
+    return { box, mk, go: (ms: number) => void (t += ms), now: () => t, deliver: () => ons.forEach((f) => f(null)) };
+  };
+  const flush = async () => {
+    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it("human-step F3: the asking tab never shows Claim beside its own open request: another tab's unlock (offered only once that tab's heartbeat went stale) leaves it saying its wallet was asked", async () => {
+    const T = twoTabs();
+    const la = T.mk("A");
+    const lb = T.mk("B");
+    const wallet = {
+      async request(r: { method: string }) {
+        if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_sendTransaction") return new Promise<Hex>(() => {});
+        throw new Error(`unexpected ${r.method}`);
+      },
+    };
+    let state: PanelState = { ...PANEL_START, voucher: v, step: "claim" };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: () => wallet as never, wait: () => new Promise(() => {}), claims: la, now: T.now });
+    la.subscribe(() => act.heldChanged());
+    void act.claim();
+    await flush();
+    expect(state).toMatchObject({ step: "sending", wait: "wallet", tx: null });
+    const id = state.id!;
+    lb.fresh();
+    expect(lb.unlockable(id)).toBe(false);
+    T.go(LIVE_MS + 1);
+    expect(lb.unlockable(id)).toBe(true);
+    expect(lb.unlock(id, null)?.status).toBe("unlocked");
+    T.deliver();
+    expect(state).toMatchObject({ id, step: "sending", wait: "wallet", tx: null });
+    const html = draw(PanelView, { rec: ETH, account: ME, s: state, act });
+    expect(claimOn(html)).toBe(false);
+    expect(html).not.toMatch(/Unlocked on your word/);
+    expect(la.locked(1, ME, "claim")).toBe(true);
+  });
+
+  it("a -32603 from the wallet after it was asked for the claim: pending, in words that say it cannot be told whether it sent, with no Claim; the unlock 60 s later; a 4001 is refused at once", async () => {
+    for (const code of [-32603, 4001]) {
+      const T = twoTabs();
+      const claims = T.mk("A");
+      const wallet = {
+        async request(r: { method: string }) {
+          if (r.method === "eth_chainId") return "0x1";
+          if (r.method === "eth_sendTransaction") throw Object.assign(new Error("Internal JSON-RPC error."), { code });
+          throw new Error(`unexpected ${r.method}`);
+        },
+      };
+      let state: PanelState = { ...PANEL_START, voucher: v, step: "claim" };
+      const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+      const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: () => wallet as never, wait: () => new Promise(() => {}), claims, now: T.now });
+      claims.subscribe(() => act.heldChanged());
+      await act.claim();
+      let html = draw(PanelView, { rec: ETH, account: ME, s: state, act });
+      if (code === 4001) {
+        expect(state).toMatchObject({ step: "claim", id: null });
+        expect(claimOn(html)).toBe(true);
+        expect(claims.locked(1, ME, "claim")).toBe(false);
+        continue;
+      }
+      expect(state).toMatchObject({ step: "sending", wait: "erred", noRequest: false, tx: null });
+      expect(html).toContain(ERRED_WORDS);
+      expect(claimOn(html)).toBe(false);
+      expect(html).not.toContain("Unlock: my wallet shows no request");
+      expect(claims.locked(1, ME, "claim")).toBe(true);
+      T.go(ASK_UNLOCK_MS + 1);
+      act.heldChanged();
+      expect(state.noRequest).toBe(true);
+      html = draw(PanelView, { rec: ETH, account: ME, s: state, act });
+      expect(html).toContain("Unlock: my wallet shows no request");
+    }
+  });
+
+  it("human-step F1, an orphaned read already on screen: a claim shown as being read in another tab, whose tab then goes away, says a claim was being prepared elsewhere and offers the unlock 60 s later: the panel never freezes", async () => {
+    const T = twoTabs();
+    const la = T.mk("A");
+    const lb = T.mk("B");
+    const e = la.open({ chainId: 1, account: ME, kind: "claim", voucher: v, asked: false });
+    let state: PanelState = { ...PANEL_START };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const wallet = () => {
+      throw new Error("never asked");
+    };
+    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: wallet as never, wait: () => new Promise(() => {}), claims: lb, now: T.now });
+    lb.subscribe(() => act.heldChanged());
+    await act.start();
+    expect(state).toMatchObject({ id: e.id, step: "sending", wait: "reading" });
+    la.leave();
+    T.deliver();
+    expect(state).toMatchObject({ id: e.id, step: "sending", wait: "orphan", noRequest: false });
+    let html = draw(PanelView, { rec: ETH, account: ME, s: state, act });
+    expect(html).toContain(ORPHAN_WORDS);
+    expect(html).not.toMatch(/being read on the chain/);
+    expect(claimOn(html)).toBe(false);
+    T.go(ASK_UNLOCK_MS + 1);
+    act.heldChanged();
+    expect(state.noRequest).toBe(true);
+    html = draw(PanelView, { rec: ETH, account: ME, s: state, act });
+    expect(html).toContain("Unlock: my wallet shows no request");
+    await act.unlock();
+    expect(state).toMatchObject({ id: null, step: "claim" });
+    expect(claimOn(draw(PanelView, { rec: ETH, account: ME, s: state, act }))).toBe(true);
+  });
+
+  it("the legacy blob '{}' locks nothing on the judges' path (1301): Verify is offered and the site is asked", async () => {
+    const box = new Map<string, string>([["hook.sends", "{}"]]);
+    const storage = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+      removeItem: (k: string) => void box.delete(k),
+    };
+    const claims = sendLedger(() => storage);
+    let state: PanelState = { ...PANEL_START };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const site = siteSays([{ status: 400, body: { ok: false, reason: "bad-proof" } }, { status: 200, body: { ok: true, app_id: "app_x", action: "a", signal: ME, rp_context: {}, chainId: REC.chainId } }]);
+    const act = panelActions(store, { rec: REC, account: ME, reader: chainOf({ human: false }).c as never, connect: () => {}, f: site.f, claims });
+    await act.start();
+    expect(state.unread).toBeNull();
+    expect(verifyOn(draw(PanelView, { rec: REC, account: ME, s: state, act }))).toBe(true);
+    await act.begin();
+    expect(site.seen.length).toBeGreaterThan(0);
+    expect(box.has("hook.sends")).toBe(false);
   });
 });
 

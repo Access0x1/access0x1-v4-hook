@@ -21,9 +21,9 @@ import { allowanceOf, balanceOf, drawClient, drawOf, head, isNative, receiptOf, 
 import { formatUnitsExact, parseUnitsExact } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { partRSentence, useDrawCheck, type DrawState, type PartRState } from "../use-partr";
-import { sendDrawCall, walletOrError, type Eip1193 } from "../wallet";
-import { ASK_UNLOCK_MS, FORGET_UNLOCK, LOST_WORDS, NO_REQUEST_UNLOCK, OTHER_TAB_WORDS, RECEIPT_AGAIN_MS, UNLOCK_WORDS, UNREAD_WORDS, WorldVerify } from "../components/world-verify";
-import { SENDS, type JarEntry } from "../sends";
+import { sendDrawCall, tracked, walletOrError, type Eip1193 } from "../wallet";
+import { ASK_UNLOCK_MS, ERRED_WORDS, FORGET_UNLOCK, LOST_WORDS, NO_REQUEST_UNLOCK, OTHER_TAB_WORDS, RECEIPT_AGAIN_MS, UNLOCK_WORDS, UNREAD_WORDS, WorldVerify } from "../components/world-verify";
+import { SENDS, isRefusal, type JarEntry } from "../sends";
 import { PageFrame, Source, WalletLine } from "../components/frame";
 
 /** What a person pays on Ethereum, said once, before the open page's first button. No gas figure (re-review of G-D4, 2026-11-24): the
@@ -271,6 +271,14 @@ export async function sendWatched(
 
 const CALL_WORDS: Partial<Record<Built["name"], string>> = { approve: "Approval", tip: "Tip", enter: "Entry", close: "Close", expire: "Expire", claimPrize: "Claim" };
 
+/** A send unlocked on the person's word whose hash the wallet gave after all: said first, as its own sentence. */
+const REOPENED_LINE = "Your wallet sent it after all: it was unlocked on your word, and then your wallet gave its hash.";
+const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+/** Where a send not seen yet stands: read at a block; kept from before this page's own watch (a reload, or another tab's send: never "from
+ *  this page"); or not seen after this page's own two-minute watch. */
+const unseenWords = (sent: Sent): string =>
+  sent.seen ? `Still not seen at block ${sent.seen.block.toString()}, ${timeOf(sent.seen.at)}.` : sent.back ? "sent earlier and not seen yet." : "not seen yet after two minutes.";
+
 /** The last send's line: its hash and link, and while it is not seen, Check again and Unlock: I checked my wallet (never a resend). */
 export function SentLine({ sent, checkAgain, unlock, busy }: { sent: Sent; checkAgain: () => void; unlock: () => void; busy: boolean }) {
   return (
@@ -281,8 +289,7 @@ export function SentLine({ sent, checkAgain, unlock, busy }: { sent: Sent; check
         {sent.result === "success" && `done in block ${sent.block?.toString()}.`}
         {sent.result === "reverted" && `refused by the chain in block ${sent.block?.toString()}: nothing moved except the network fee.`}
         {sent.result === "waiting" && sent.reopened && " Your wallet sent it after all: it was unlocked on your word, and then your wallet gave its hash."}
-        {sent.result === "unknown" &&
-          `${sent.reopened ? "Your wallet sent it after all: it was unlocked on your word, and then your wallet gave its hash. " : ""}${sent.seen ? `Still not seen at block ${sent.seen.block.toString()}, ${timeOf(sent.seen.at)}.` : sent.back ? "sent from this page before and not seen yet." : "not seen yet after two minutes."} It may still land, so nothing else can be sent from this page until it resolves.`}
+        {sent.result === "unknown" && `${sent.reopened ? `${REOPENED_LINE} ${capital(unseenWords(sent))}` : unseenWords(sent)} It may still land, so nothing else can be sent from this page until it resolves.`}
         {sent.result === "dropped" && "unlocked on your word that you checked your wallet: the page lets you send again, and the jar above shows what landed."}{" "}
         <a href={`${DRAW_NETWORK.explorer}/tx/${sent.hash}`} target="_blank" rel="noreferrer">
           Open it on Etherscan
@@ -305,19 +312,21 @@ export function SentLine({ sent, checkAgain, unlock, busy }: { sent: Sent; check
 }
 
 /** Where a send with no hash stands (eighth review of G-D4, 2026-11-24): this tab holds the wallet's promise ("here"), another tab's
- *  heartbeat says it holds it ("elsewhere"), or no page holds it any more ("none"). */
+ *  heartbeat is current ("elsewhere", a hint for words only), or no current heartbeat ("none"). */
 export type Held = "here" | "elsewhere" | "none";
 
 /** A send of this wallet the wallet was asked for, with no hash yet: in this tab it says the wallet was asked, and 60 s after the ask
- *  (ASK_UNLOCK_MS) offers the unlock for a request that never answers; in another tab still waiting it says so and offers nothing; held by
- *  no page it says this page can no longer follow it, and offers the unlock at once. A hash that comes later locks it again. */
-export function LostLine({ entry, held, waited, unlock, busy }: { entry: JarEntry; held: Held; waited: boolean; unlock: () => void; busy: boolean }) {
+ *  (ASK_UNLOCK_MS) offers the unlock for a request that never answers; with another tab's heartbeat current it says so and offers nothing;
+ *  with none it says, truly, that the wallet may still show it (or that the wallet gave an error), and offers the unlock only when `due`:
+ *  the ledger's own minute after the ask and after the last fact this tab saw (ninth review of G-D4), never at once. A hash that comes
+ *  later locks it again. */
+export function LostLine({ entry, held, waited, due = false, unlock, busy }: { entry: JarEntry; held: Held; waited: boolean; due?: boolean; unlock: () => void; busy: boolean }) {
   const what = CALL_WORDS[entry.call.name] ?? entry.call.name;
-  const offer = held === "none" || (held === "here" && waited);
+  const offer = held === "here" ? waited : held === "none" && due;
   return (
     <>
       <p role="status">
-        {held === "elsewhere" ? OTHER_TAB_WORDS : held === "here" ? `Your wallet was asked to confirm this send (${what}): confirm or reject it there. Nothing else is sent meanwhile.` : LOST_WORDS}
+        {held === "elsewhere" ? OTHER_TAB_WORDS : held === "here" ? `Your wallet was asked to confirm this send (${what}): confirm or reject it there. Nothing else is sent meanwhile.` : entry.erred ? ERRED_WORDS : LOST_WORDS}
       </p>
       {offer && (
         <>
@@ -611,16 +620,23 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       setPhase("network");
       setSent(s, who);
     };
+    // whether the wallet was ever asked to send: an error before it sent nothing
+    let w: ReturnType<typeof tracked<Eip1193>> | null = null;
     const flow = (async () => {
       try {
-        const end = await sendWatched({ pending: last.current, provider: walletOrError(), rec, account: who as Address, call, ctx, reader: eth, onAsk, onSent });
+        w = tracked(walletOrError());
+        const end = await sendWatched({ pending: last.current, provider: w.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, onSent });
         setSent(end, who);
         if (!alive.current) return;
         if (!live(who)) await readLive();
         else if (end.block !== undefined) await readAll(end.block, who);
       } catch (e) {
-        // the wallet gave no hash: nothing went out, and this send's own entry says so (it never touches another)
-        if (asked.id && !SENDS.get(asked.id)?.hash) SENDS.resolve(asked.id, "refused");
+        // the wallet gave no hash: the person's refusal (or an error before the wallet was asked to send) is nothing sent, and this send's
+        // own entry says so (it never touches another); any other error after the wallet was asked cannot tell, so the send stays held
+        if (asked.id && !SENDS.get(asked.id)?.hash) {
+          if (w?.asked() && !isRefusal(e)) SENDS.errored(asked.id);
+          else SENDS.resolve(asked.id, "refused");
+        }
         throw e;
       } finally {
         if (asked.id) SENDS.answered(asked.id);
@@ -847,6 +863,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               entry={lost}
               held={lostHere ? "here" : SENDS.liveElsewhere(lost.id) ? "elsewhere" : "none"}
               waited={waitedFor === lost.id}
+              due={SENDS.unlockable(lost.id)}
               unlock={releaseLost}
               busy={busy}
             />

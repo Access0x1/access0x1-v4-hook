@@ -6,7 +6,8 @@
 
 import { type Hex } from "viem";
 import { describe, expect, it } from "vitest";
-import { BEAT_MS, LEGACY_KEY, LIVE_MS, SENDS_PREFIX, entryOf, keyOf, merge, sendLedger, statusOf, textOf, type Ledger, type SendFacts, type Voucher } from "../sends";
+import { ASK_UNLOCK_MS, BEAT_MS, LEGACY_KEY, LIVE_MS, SENDS_PREFIX, entryOf, graveOf, isRefusal, keyOf, merge, sendLedger, statusOf, textOf, type Ledger, type SendFacts, type Voucher } from "../sends";
+import { tracked } from "../wallet";
 import { readOurs, stripComments } from "./helpers";
 
 const A = "0x00000000000000000000000000000000000000E1";
@@ -57,7 +58,18 @@ function world(start = T0) {
     return () => void (x.dead = true);
   };
   const tabs: Tab[] = [];
-  const tab = (name: string): Tab => {
+  // a tab's own timers: `every` (a throttled tab: its timers run only on that boundary, as Chrome runs a tab hidden for 5 minutes once a
+  // minute), `late` (each timer runs that much late)
+  const timerOf =
+    (o: { every?: number; late?: () => number }) =>
+    (fn: () => void, ms: number) => {
+      let at = t + ms + (o.late?.() ?? 0);
+      if (o.every) at = Math.ceil(at / o.every) * o.every;
+      const x = { at, fn, dead: false };
+      timers.push(x);
+      return () => void (x.dead = true);
+    };
+  const tab = (name: string, o: { every?: number; late?: () => number } = {}): Tab => {
     let cache = new Map(disk);
     let on: (key?: string | null) => void = () => {};
     const me = { name, q: [] as Tab["q"], told: 0 } as Tab;
@@ -82,7 +94,7 @@ function world(start = T0) {
         tell(k, null);
       },
     };
-    me.l = sendLedger(() => s, (f) => (on = f), () => t, { tab: name, timer });
+    me.l = sendLedger(() => s, (f) => (on = f), () => t, { tab: name, timer: o.every || o.late ? timerOf(o) : timer });
     me.l.subscribe(() => void me.told++);
     me.deliver = (i = 0) => {
       const [e] = me.q.splice(i, 1);
@@ -177,12 +189,15 @@ describe("the merge laws: each fact by its own rule, so the order of writes cann
     expect(merge(facts({ askedAt: 5 }), facts({ askedAt: null })).askedAt).toBe(5);
   });
 
-  it("live: a tab's cleared heartbeat (until 0) is final for that tab; otherwise the later 'until' is kept", () => {
-    expect(merge(facts({ live: { tab: "a", until: 50 } }), facts({ live: { tab: "a", until: 0 } })).live).toEqual({ tab: "a", until: 0 });
-    expect(merge(facts({ live: { tab: "a", until: 0 } }), facts({ live: { tab: "a", until: 50 } })).live).toEqual({ tab: "a", until: 0 });
-    expect(merge(facts({ live: { tab: "a", until: 50 } }), facts({ live: { tab: "a", until: 70 } })).live).toEqual({ tab: "a", until: 70 });
-    expect(merge(facts({ live: { tab: "a", until: 70 } }), facts({ live: { tab: "a", until: 50 } })).live).toEqual({ tab: "a", until: 70 });
-    expect(merge(facts(), facts({ live: { tab: "a", until: 70 } })).live).toEqual({ tab: "a", until: 70 });
+  it("live, per tab: a tab's cleared heartbeat (until 0) is final for that tab; otherwise the later 'until' is kept; two tabs' beats are both kept", () => {
+    expect(merge(facts({ live: { a: 50 } }), facts({ live: { a: 0 } })).live).toEqual({ a: 0 });
+    expect(merge(facts({ live: { a: 0 } }), facts({ live: { a: 50 } })).live).toEqual({ a: 0 });
+    expect(merge(facts({ live: { a: 50 } }), facts({ live: { a: 70 } })).live).toEqual({ a: 70 });
+    expect(merge(facts({ live: { a: 70 } }), facts({ live: { a: 50 } })).live).toEqual({ a: 70 });
+    expect(merge(facts(), facts({ live: { a: 70 } })).live).toEqual({ a: 70 });
+    expect(merge(facts({ live: { a: 70 } }), facts({ live: { b: 0 } })).live).toEqual({ a: 70, b: 0 });
+    // the eighth build's one heartbeat {tab, until} is read as that tab's
+    expect(entryOf(textOf(facts()).replace(/}$/, ',"live":{"tab":"a","until":9}}'))?.live).toEqual({ a: 9 });
   });
 
   it("the last change's time is the later one, for the 24-hour prune", () => {
@@ -202,7 +217,8 @@ describe("the merge laws: each fact by its own rule, so the order of writes cann
         ...(rnd() < 0.5 ? { end: { status: "success" as const, block: 9n } } : {}),
         ...(rnd() < 0.5 ? { refused: true as const } : {}),
         ...(rnd() < 0.5 ? { unlock: { at: pick([1, 2, 3, 4]), sawHash: pick([null, H1]) } } : {}),
-        ...(rnd() < 0.6 ? { live: { tab: "a", until: pick([0, 10, 20]) } } : {}),
+        // two tabs' heartbeats (the words-tests counterexample needs a second tab name)
+        ...(rnd() < 0.6 ? { live: Object.fromEntries([["a", pick([0, 10, 20])], ...(rnd() < 0.5 ? [["b", pick([0, 3, 20])]] : [])]) } : {}),
       });
     // two presses in one millisecond included: the tie goes to the press that saw no hash, in any order
     for (let i = 0; i < 2000; i++) {
@@ -307,17 +323,6 @@ describe("one key per entry: a save writes only the entries that changed", () =>
     expect(tab.locked(1, A)).toBe(true);
   });
 
-  it("the seventh review's one blob (key hook.sends) is a record this page cannot read: a lock, kept, removed only by its own unlock", () => {
-    const { box, s } = storageOf(new Map([[LEGACY_KEY, '{"x":"{}"}']]));
-    const l = sendLedger(() => s);
-    expect(l.unreadable()).toEqual([LEGACY_KEY]);
-    expect(l.locked(1, A)).toBe(true);
-    l.open({ chainId: 1, account: B, kind: "jar", call, asked: true });
-    expect(box.get(LEGACY_KEY)).toBe('{"x":"{}"}');
-    l.forget(LEGACY_KEY);
-    expect(box.has(LEGACY_KEY)).toBe(false);
-  });
-
   it("a storage that is missing, throws or holds junk: the ledger works in memory", () => {
     for (const bad of [
       () => {
@@ -363,6 +368,10 @@ describe("the reviewers' races, each now held", () => {
     const x = a.l.open({ chainId: 1, account: B, kind: "claim", voucher, asked: false });
     a.l.asked(x.id);
     w.settle();
+    // A's page is frozen (the back/forward cache) past its heartbeat and B's minute: B may offer the unlock
+    a.l.leave(true);
+    w.advance(LIVE_MS + 1);
+    w.settle();
     a.l.hashed(x.id, H1);
     // B has not heard of the hash: its unlock and shown, from that memory
     b.l.unlock(x.id, null);
@@ -381,6 +390,9 @@ describe("the reviewers' races, each now held", () => {
     const x = a.l.open({ chainId: 1, account: A, kind: "jar", call, asked: true });
     w.advance(5);
     b.deliverAll();
+    a.l.leave(true);
+    w.advance(LIVE_MS + 1);
+    w.settle();
     a.l.hashed(x.id, H1);
     w.advance(5);
     b.l.unlock(x.id, null);
@@ -486,6 +498,12 @@ describe("the reviewers' races, each now held", () => {
     const a = w.tab("A");
     const x = a.l.open({ chainId: 1, account: A, kind: "jar", call, asked: true });
     const b = w.tab("B");
+    // A's page frozen past its heartbeat and B's minute (from when B first saw it): B's unlock is offered
+    b.l.fresh();
+    a.l.leave(true);
+    w.settle();
+    w.advance(LIVE_MS + 1);
+    w.settle();
     b.l.unlock(x.id, null);
     w.settle();
     expect(b.l.get(x.id)?.status).toBe("unlocked");
@@ -512,7 +530,7 @@ describe("the reviewers' races, each now held", () => {
     w.settle();
     a.l.fresh();
     w.settle();
-    expect(w.disk.has(keyOf(x.id))).toBe(false);
+    expect(graveOf(w.disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id, hash: null });
     a.l.hashed(x.id, H1);
     w.settle();
     for (const t of [a, b]) expect(t.l.get(x.id)).toMatchObject({ status: "pending", hash: H1, reopened: true });
@@ -531,9 +549,9 @@ describe("the reviewers' races, each now held", () => {
     b.q.length = 0;
     w.advance(25 * 3_600_000);
     a.l.fresh();
-    expect(w.disk.has(keyOf(x.id))).toBe(false);
+    expect(graveOf(w.disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id, hash: H1 });
     w.syncAll();
-    expect(w.disk.has(keyOf(x.id))).toBe(false);
+    expect(graveOf(w.disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id, hash: H1 });
     expect(b.l.get(x.id)).toBeUndefined();
     expect(b.l.locked(1, A)).toBe(false);
     // the other way: the tab that removes it never heard of the hash, the tab that holds the hash brings it back
@@ -544,11 +562,13 @@ describe("the reviewers' races, each now held", () => {
     c.l.hashed(y.id, H2);
     c.l.answered(y.id);
     d.q.length = 0;
-    d.l.unlock(y.id, null);
+    // D last heard of C's ask before the hash; a minute and a half later its unlock is offered
+    w.advance(LIVE_MS + 1);
+    expect(d.l.unlock(y.id, null)?.status).toBe("unlocked");
     c.q.length = 0;
     w.advance(25 * 3_600_000);
     d.l.fresh();
-    expect(w.disk.has(keyOf(y.id))).toBe(false);
+    expect(graveOf(w.disk.get(keyOf(y.id)) ?? "")).toMatchObject({ id: y.id, hash: null });
     w.syncAll();
     // the unlock went with the removed copy: the send is held again by its hash
     for (const t of [c, d]) expect(t.l.get(y.id)).toMatchObject({ status: "pending", hash: H2 });
@@ -641,7 +661,7 @@ describe("'shown' is this tab's own memory; resolved entries leave storage after
     expect(l.list(1, A).map((e) => e.id)).toEqual([c.id, claim.id]);
   });
 
-  it("after 24 hours a resolved entry leaves memory and storage; a pending one is kept however old", () => {
+  it("after 24 hours a resolved entry leaves memory, and storage keeps only its tombstone; a pending one is kept however old", () => {
     let t = 1_000_000;
     const { box, s } = storageOf();
     const l = sendLedger(() => s, undefined, () => t);
@@ -654,14 +674,14 @@ describe("'shown' is this tab's own memory; resolved entries leave storage after
     t += 2 * 86_400_000;
     const later = sendLedger(() => s, undefined, () => t);
     expect(later.list(1, A).map((e) => e.id)).toEqual([open.id]);
-    expect(box.has(keyOf(done.id))).toBe(false);
-    expect(box.has(keyOf(open.id))).toBe(true);
+    expect(graveOf(box.get(keyOf(done.id)) ?? "")).toMatchObject({ id: done.id, hash: H1, end: { status: "success", block: 1n } });
+    expect(entryOf(box.get(keyOf(open.id)) ?? "")).toMatchObject({ id: open.id });
   });
 });
 
-describe("property: two or three tabs, every interleaving, events late, out of order or lost, then a final sync (seeded)", () => {
+describe("property: two or three tabs, every interleaving, events late, out of order or lost, timers late, pages frozen and restored, tombstones, then a final sync (seeded)", () => {
   const RUNS = 3000;
-  it(`${RUNS} runs: a hash is never lost; a hashed send without a receipt is pending everywhere unless its unlock saw that hash; a pending entry is never removed; an unreadable key is never erased; every tab agrees after a sync`, () => {
+  it(`${RUNS} runs: a hash is never lost; a hashed send without a receipt is pending everywhere unless its unlock saw that hash; an open wallet request is pending in its own tab unless unlocked there; no unlock of another tab's ask within 60 s of the last fact this tab saw; a pending entry is never removed; an unreadable key is never erased; every tab agrees after a sync`, () => {
     const JUNK = `${SENDS_PREFIX}junk`;
     for (let run = 0; run < RUNS; run++) {
       let seed = run * 2_654_435_761 + 1;
@@ -674,8 +694,13 @@ describe("property: two or three tabs, every interleaving, events late, out of o
       const pick = <T>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]!;
       const w = world();
       w.disk.set(JUNK, "{not json");
-      const tabs = Array.from({ length: rnd() < 0.5 ? 2 : 3 }, (_, i) => w.tab(`t${i}`));
-      type Sent = { id: string; holder: Tab; answered: boolean; hash?: Hex; unlocks: Set<string>; landed?: true };
+      // timers that run late (a throttled or busy tab: gaps between beats up to 70 s) in half the runs
+      const late = rnd() < 0.5;
+      const tabs = Array.from({ length: rnd() < 0.5 ? 2 : 3 }, (_, i) => w.tab(`t${i}`, late ? { late: () => Math.floor(rnd() * 65_000) } : {}));
+      type Sent = { id: string; holder: Tab; answered: boolean; hash?: Hex; unlocks: Set<string>; unlockedBy: Set<string>; landed?: true };
+      // what each tab last saw of each send, and when (the test's own record)
+      const sawText = new Map<string, string | null>();
+      const sawAt = new Map<string, number>();
       // ended for good: its receipt read, or an unlock that saw its hash (a day later it may be pruned, and a tab that missed every event
       // for that day may write an older copy of it again: never a lock lost, as that copy is pending or unlocked with no hash)
       const ended = (x: Sent) => !!x.landed || (!!x.hash && x.unlocks.has(x.hash));
@@ -699,10 +724,21 @@ describe("property: two or three tabs, every interleaving, events late, out of o
         for (const x of sends) {
           for (const t of w.tabs) {
             const v = t.l.get(x.id);
+            const k = `${t.name}/${x.id}`;
+            const text = v ? textOf(v) : null;
+            if (!sawText.has(k) || sawText.get(k) !== text) {
+              sawText.set(k, text);
+              sawAt.set(k, w.now());
+            }
             if (!v) continue;
             if (x.hash && v.hash && v.hash !== x.hash) fail("two hashes for one send");
             if (v.status === "unlocked" && v.hash && !x.unlocks.has(v.hash)) fail(`${t.name} says unlocked for a hash no unlock saw`);
+            // another tab's ask: its unlock is never offered within 60 s of its ask or of the last change this tab saw of it
+            if (t !== x.holder && t.l.unlockable(x.id) && w.now() < Math.max(v.askedAt ?? 0, sawAt.get(k)!) + ASK_UNLOCK_MS) fail(`${t.name} offers the unlock of another tab's ask too soon`);
           }
+          // the tab that holds the wallet's promise shows it pending until it is answered, unless the person unlocked it there
+          const hv = x.holder.l.get(x.id);
+          if (!x.answered && hv && hv.status !== "pending" && !x.unlockedBy.has(x.holder.name) && !x.landed) fail(`${x.holder.name} shows its own open request as ${hv.status}`);
           const f = gather(x.id);
           // (an unlock that saw the hash may end it, and a day later it is pruned: then no tab need keep it)
           if (x.hash && !ended(x) && !w.tabs.some((t) => t.l.get(x.id)?.hash === x.hash) && f && statusOf(f) === "pending")
@@ -714,7 +750,7 @@ describe("property: two or three tabs, every interleaving, events late, out of o
         const r = rnd();
         if (r < 0.12 && sends.length < 4) {
           const e = t.l.open({ chainId: 1, account: A, kind: "jar", call, asked: true });
-          sends.push({ id: e.id, holder: t, answered: false, unlocks: new Set() });
+          sends.push({ id: e.id, holder: t, answered: false, unlocks: new Set(), unlockedBy: new Set() });
           steps.push(`${t.name}.open#${sends.length - 1}`);
         } else if (r < 0.24 && sends.some((x) => !x.answered)) {
           const x = pick(sends.filter((y) => !y.answered));
@@ -733,8 +769,12 @@ describe("property: two or three tabs, every interleaving, events late, out of o
           const v = t.l.get(x.id);
           if (v) {
             x.unlocks.add(v.hash ?? "none");
+            const could = t.l.unlockable(x.id);
             const after = t.l.unlock(x.id, v.hash);
             if (after?.status === "unlocked" && after.hash) x.unlocks.add(after.hash);
+            if (after?.status === "unlocked") x.unlockedBy.add(t.name);
+            // a "no request" unlock of another tab's ask is taken only when it could be offered
+            if (!v.hash && v.status === "pending" && after?.status === "unlocked" && t !== x.holder && !could) fail(`${t.name} unlocked another tab's ask before it could be offered`);
             steps.push(`${t.name}.unlock#${sends.indexOf(x)}(${v.hash ? "hash" : "none"})`);
           }
         } else if (r < 0.42 && sends.length) {
@@ -762,8 +802,17 @@ describe("property: two or three tabs, every interleaving, events late, out of o
             u.lose(Math.floor(rnd() * u.q.length));
             steps.push(`${u.name}.lost`);
           }
+        } else if (r < 0.83) {
+          // the page into the back/forward cache, or shown again
+          if (rnd() < 0.5) {
+            t.l.leave(true);
+            steps.push(`${t.name}.frozen`);
+          } else {
+            t.l.resume();
+            steps.push(`${t.name}.shown`);
+          }
         } else if (r < 0.9) {
-          const ms = rnd() < 0.04 ? 25 * 3_600_000 : Math.floor(rnd() * 7000);
+          const ms = rnd() < 0.04 ? 25 * 3_600_000 : rnd() < 0.2 ? Math.floor(rnd() * 120_000) : Math.floor(rnd() * 7000);
           w.advance(ms);
           steps.push(`+${ms}ms`);
         } else {
@@ -781,6 +830,12 @@ describe("property: two or three tabs, every interleaving, events late, out of o
           if (texts.some(Boolean)) fail("a tab keeps an entry storage no longer has");
           continue;
         }
+        const grave = graveOf(disk);
+        if (grave) {
+          if (texts.some(Boolean)) fail(`a tab keeps an entry its tombstone resolved: ${disk}`);
+          if (x.hash && !ended(x)) fail(`a hash was lost into a tombstone (#${sends.indexOf(x)}: ${disk})`);
+          continue;
+        }
         for (const v of texts) {
           if (!v || textOf(v) !== disk) fail(`the tabs disagree after a sync: ${v ? textOf(v) : "absent"} vs ${disk}`);
           if (x.hash && !ended(x) && v.hash !== x.hash) fail(`a hash was lost after the sync (#${sends.indexOf(x)}: ${disk})`);
@@ -793,15 +848,353 @@ describe("property: two or three tabs, every interleaving, events late, out of o
         if (f && statusOf(f) === "pending" && !ended(x) && !w.disk.has(keyOf(x.id))) fail("a pending entry was removed from storage");
       }
     }
+    // a few seconds alone; more beside the other files' tests
+  }, 60_000);
+});
+
+describe("the ninth review of G-D4 (2026-11-24): another tab's heartbeat is a hint for words, never a reason to unlock sooner", () => {
+  const jar = { chainId: 1, account: A, kind: "jar" as const, call, asked: true };
+
+  it("money-network harness: a throttled holder (its timers run once a minute) is said to be asked in another open tab the whole time; no unlock is offered, and one pressed anyway unlocks nothing", () => {
+    const w = world();
+    const a = w.tab("A", { every: 60_000 });
+    const b = w.tab("B");
+    const x = a.l.open(jar);
+    w.settle();
+    for (let s = 5; s <= 300; s += 5) {
+      w.advance(5000);
+      w.settle();
+      expect(b.l.liveElsewhere(x.id), `${s} s`).toBe(true);
+      expect(b.l.unlockable(x.id), `${s} s`).toBe(false);
+    }
+    expect(b.l.unlock(x.id, null)).toMatchObject({ status: "pending" });
+    w.settle();
+    b.l.fresh();
+    expect(b.l.locked(1, A, "jar")).toBe(true);
+    expect(a.l.isLive(x.id)).toBe(true);
+    expect(a.l.get(x.id)?.status).toBe("pending");
+  });
+
+  it("bfcache leave and restore: a page that goes into the back/forward cache (pagehide persisted) writes no final heartbeat, beats again when restored, and a wallet ask after the restore beats too", () => {
+    const w = world();
+    const a = w.tab("A");
+    const b = w.tab("B");
+    const x = a.l.open(jar);
+    w.settle();
+    a.l.leave(true);
+    w.settle();
+    expect(b.l.liveElsewhere(x.id)).toBe(true);
+    w.advance(30_000);
+    w.settle();
+    expect(b.l.liveElsewhere(x.id)).toBe(true);
+    expect(b.l.unlockable(x.id)).toBe(false);
+    a.l.resume();
+    w.settle();
+    for (let i = 0; i < 40; i++) {
+      w.advance(5000);
+      w.settle();
+      expect(b.l.liveElsewhere(x.id), `${i}`).toBe(true);
+      expect(b.l.unlockable(x.id), `${i}`).toBe(false);
+    }
+    // a claim whose voucher was being read when the page went into the cache: restored, then the wallet asked: it beats on
+    const y = a.l.open({ chainId: 1, account: A, kind: "claim", voucher, asked: false });
+    a.l.leave(true);
+    a.l.resume();
+    a.l.asked(y.id);
+    w.settle();
+    for (let i = 0; i < 40; i++) {
+      w.advance(5000);
+      w.settle();
+      expect(b.l.liveElsewhere(y.id), `${i}`).toBe(true);
+    }
+    // a page that really goes away (pagehide, not persisted): its heartbeats end for good
+    a.l.leave(false);
+    w.settle();
+    expect(b.l.liveElsewhere(x.id)).toBe(false);
+    expect(b.l.liveElsewhere(y.id)).toBe(false);
+  });
+
+  it("money-network bfcache: a page frozen in the cache past its heartbeat: the other tab offers the unlock only once the beat is stale and 60 s after the last it saw; the restored page still holds its own request and never shows it released", () => {
+    const w = world();
+    const a = w.tab("A");
+    const b = w.tab("B");
+    const x = a.l.open(jar);
+    w.settle();
+    a.l.leave(true);
+    w.settle();
+    w.advance(LIVE_MS - 1000);
+    w.settle();
+    expect(b.l.unlockable(x.id)).toBe(false);
+    expect(b.l.unlock(x.id, null)).toMatchObject({ status: "pending" });
+    w.advance(2000);
+    w.settle();
+    expect(b.l.liveElsewhere(x.id)).toBe(false);
+    expect(b.l.unlockable(x.id)).toBe(true);
+    expect(b.l.unlock(x.id, null)).toMatchObject({ status: "unlocked" });
+    w.settle();
+    expect(b.l.locked(1, A, "jar")).toBe(false);
+    a.l.resume();
+    w.settle();
+    // the tab that holds the promise decides from its own promise, never from storage
+    expect(a.l.get(x.id)?.status).toBe("pending");
+    expect(a.l.locked(1, A, "jar")).toBe(true);
+    a.l.hashed(x.id, H1);
+    w.settle();
+    expect(b.l.get(x.id)).toMatchObject({ status: "pending", hash: H1, reopened: true });
+    expect(b.l.locked(1, A, "jar")).toBe(true);
+  });
+
+  it("another tab's ask whose heartbeat ended (its page closed): never at once: the unlock is offered 60 s after the last fact this tab saw, and the tab is told then", () => {
+    const w = world();
+    const a = w.tab("A");
+    const b = w.tab("B");
+    const x = a.l.open(jar);
+    w.settle();
+    w.advance(30_000);
+    w.settle();
+    a.l.leave();
+    w.settle();
+    expect(b.l.liveElsewhere(x.id)).toBe(false);
+    expect(b.l.unlockable(x.id)).toBe(false);
+    expect(b.l.unlock(x.id, null)).toMatchObject({ status: "pending" });
+    w.settle();
+    w.advance(ASK_UNLOCK_MS - 1000);
+    w.settle();
+    expect(b.l.unlockable(x.id)).toBe(false);
+    const told = b.told;
+    w.advance(2000);
+    expect(b.told).toBeGreaterThan(told);
+    expect(b.l.unlockable(x.id)).toBe(true);
+    expect(b.l.unlock(x.id, null)).toMatchObject({ status: "unlocked" });
+  });
+
+  it("a page loaded long after another page life's ask ended: its unlock waits a minute from when this page first saw it, never at once", () => {
+    const w = world();
+    const a = w.tab("A");
+    const x = a.l.open(jar);
+    a.l.leave();
+    w.advance(10 * 60_000);
+    const c = w.tab("C");
+    expect(c.l.pending(1, A, "jar").map((e) => e.id)).toEqual([x.id]);
+    expect(c.l.unlockable(x.id)).toBe(false);
+    expect(c.l.unlock(x.id, null)).toMatchObject({ status: "pending" });
+    w.advance(ASK_UNLOCK_MS + 1);
+    expect(c.l.unlockable(x.id)).toBe(true);
+  });
+
+  it("an orphaned voucher read (its tab went away before the wallet was asked) is a lost ask: pending, its unlock 60 s after its last fact; it is pruned 24 h after its last fact, into a tombstone, never sooner", () => {
+    const w = world();
+    const a = w.tab("A");
+    const b = w.tab("B");
+    const x = a.l.open({ chainId: 1, account: A, kind: "claim", voucher, asked: false });
+    w.settle();
+    a.l.leave();
+    w.settle();
+    expect(b.l.pending(1, A, "claim").map((e) => e.id)).toEqual([x.id]);
+    expect(b.l.unlockable(x.id)).toBe(false);
+    w.advance(ASK_UNLOCK_MS + 1000);
+    w.settle();
+    expect(b.l.unlockable(x.id)).toBe(true);
+    w.advance(23 * 3_600_000);
+    b.l.fresh();
+    w.settle();
+    expect(b.l.pending(1, A, "claim").map((e) => e.id)).toEqual([x.id]);
+    w.advance(2 * 3_600_000);
+    b.l.fresh();
+    w.settle();
+    expect(b.l.pending(1, A, "claim")).toEqual([]);
+    expect(b.l.locked(1, A, "claim")).toBe(false);
+    expect(graveOf(w.disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id, hash: null });
+  });
+
+  it("ledger R1 and R1b, prune then late write-back: a send that landed, or that the person unlocked on its hash, stays resolved when a tab with an older copy in memory reads storage after the prune; the tombstone goes after 30 days", () => {
+    for (const how of ["landed", "unlocked"] as const) {
+      let t = T0;
+      const { box, s } = storageOf();
+      const a = sendLedger(() => s, undefined, () => t, { tab: "A", timer: () => () => {} });
+      const b = sendLedger(() => s, () => {}, () => t, { tab: "B", timer: () => () => {} });
+      const x = a.open(jar);
+      a.hashed(x.id, H1);
+      a.answered(x.id);
+      // B knows the hash, then hears nothing more (a suspended tab)
+      b.fresh();
+      if (how === "landed") a.resolve(x.id, "landed", { status: "success", block: 9n });
+      else expect(a.unlock(x.id, H1)?.status).toBe("unlocked");
+      t += 25 * 3_600_000;
+      a.fresh();
+      expect(graveOf(box.get(keyOf(x.id)) ?? ""), how).toMatchObject({ id: x.id, hash: H1 });
+      // B wakes: its older copy (pending, with the hash) merges into the tombstone and is never written back as pending
+      b.fresh();
+      expect(graveOf(box.get(keyOf(x.id)) ?? ""), how).toMatchObject({ id: x.id, hash: H1 });
+      expect(b.get(x.id), how).toBeUndefined();
+      expect(b.locked(1, A, "jar"), how).toBe(false);
+      a.fresh();
+      expect(a.locked(1, A, "jar"), how).toBe(false);
+      t += 31 * 86_400_000;
+      a.fresh();
+      expect(box.has(keyOf(x.id)), how).toBe(false);
+    }
+  });
+
+  it("a key lost outright (site data cleared, or its tombstone gone after 30 days): a pending hash, however old, is written back; a resolved entry this tab still holds is not", () => {
+    const w = world();
+    const a = w.tab("A");
+    const x = a.l.open(jar);
+    a.l.hashed(x.id, H1);
+    a.l.answered(x.id);
+    w.advance(2 * 86_400_000);
+    w.disk.delete(keyOf(x.id));
+    a.sync();
+    expect(entryOf(w.disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id, hash: H1 });
+    // a request this tab still holds (its timers stopped), unlocked here a day ago, whose key is gone: never written back
+    let t = T0;
+    const { box, s } = storageOf();
+    const l = sendLedger(() => s, undefined, () => t, { tab: "H", timer: () => () => {} });
+    const y = l.open(jar);
+    expect(l.unlock(y.id, null)?.status).toBe("unlocked");
+    t += 2 * 86_400_000;
+    box.delete(keyOf(y.id));
+    l.fresh();
+    expect(box.has(keyOf(y.id))).toBe(false);
+  });
+
+  it("an unlock that names another hash than the entry holds writes nothing, in another tab or in the tab that holds the request", () => {
+    const w = world();
+    const a = w.tab("A");
+    const b = w.tab("B");
+    const x = a.l.open(jar);
+    a.l.hashed(x.id, H1);
+    w.settle();
+    expect(b.l.unlock(x.id, H2)).toMatchObject({ status: "pending", hash: H1 });
+    expect(a.l.unlock(x.id, null)).toMatchObject({ status: "pending", hash: H1 });
+    w.settle();
+    for (const t of [a, b]) expect(t.l.get(x.id)?.unlock).toBeUndefined();
+  });
+
+  it("a hash for a send already pruned into a tombstone (unlocked with no hash, a day ago) still comes back: pending, with that hash, in every tab", () => {
+    const w = world();
+    const a = w.tab("A");
+    const b = w.tab("B");
+    const x = a.l.open(jar);
+    a.l.leave(true);
+    w.settle();
+    w.advance(LIVE_MS + ASK_UNLOCK_MS);
+    w.settle();
+    expect(b.l.unlock(x.id, null)?.status).toBe("unlocked");
+    w.settle();
+    w.advance(25 * 3_600_000);
+    b.l.fresh();
+    w.settle();
+    expect(graveOf(w.disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id });
+    a.l.resume();
+    a.l.hashed(x.id, H1);
+    w.syncAll();
+    for (const t of [a, b, w.tab("reload")]) expect(t.l.get(x.id)).toMatchObject({ status: "pending", hash: H1, reopened: true });
+  });
+
+  it("the seventh build's one blob (hook.sends): '{}' or nothing pending is removed silently and locks nothing; an unreadable one is removed; a pending entry with a hash is brought in as its own entry, locking only its own wallet", () => {
+    for (const blob of ["{}", '{"x":"{}"}', "{not json", "[]", "null", JSON.stringify({ a: JSON.stringify({ id: "a", chainId: 1, account: A, hash: H1, askedAt: T0, status: "landed", at: T0, kind: "jar", call: { name: "tip", to: A, data: "0x1234", value: "1", suffix: null, words: "w" }, end: { status: "success", block: "5" } }) })]) {
+      const { box, s } = storageOf(new Map([[LEGACY_KEY, blob]]));
+      const l = sendLedger(() => s);
+      expect(l.unreadable(), blob).toEqual([]);
+      expect(l.locked(1301, B, "claim"), blob).toBe(false);
+      expect(l.locked(1, A, "jar"), blob).toBe(false);
+      expect(box.has(LEGACY_KEY), blob).toBe(false);
+    }
+    const old = (id: string, over: Record<string, unknown>) =>
+      JSON.stringify({ id, chainId: 1, account: A, hash: H1, askedAt: T0 - 5000, status: "pending", at: T0 - 5000, kind: "jar", call: { name: "tip", to: A, data: "0x1234", value: "10000000000000000", suffix: null, words: "w" }, ...over });
+    const blob = JSON.stringify({ p: old("p", {}), d: old("d", { hash: H2, status: "landed", end: { status: "success", block: "7" } }), n: old("n", { hash: null, status: "refused" }) });
+    const { box, s } = storageOf(new Map([[LEGACY_KEY, blob]]));
+    const l = sendLedger(() => s, undefined, () => T0);
+    expect(l.unreadable()).toEqual([]);
+    expect(box.has(keyOf("n"))).toBe(false);
+    expect(box.has(keyOf("d"))).toBe(false);
+    expect(l.pending(1, A, "jar")).toMatchObject([{ id: "p", hash: H1, askedAt: T0 - 5000, status: "pending" }]);
+    expect(l.list(1, A).map((e) => e.id)).toEqual(["p"]);
+    expect(l.locked(1, A, "jar")).toBe(true);
+    expect(l.locked(1, B, "jar")).toBe(false);
+    expect(l.locked(1301, A, "claim")).toBe(false);
+    expect(box.has(LEGACY_KEY)).toBe(false);
+    expect(entryOf(box.get(keyOf("p"))!)).toMatchObject({ id: "p", hash: H1, askedAt: T0 - 5000 });
+  });
+
+  it("only a person's refusal in the wallet is a refusal: 4001, CAIP's 5000, viem's UserRejectedRequestError, also as a cause; -32603 and any other error is not", () => {
+    expect(isRefusal(Object.assign(new Error("User rejected the request."), { code: 4001 }))).toBe(true);
+    expect(isRefusal({ code: 5000, message: "User rejected." })).toBe(true);
+    expect(isRefusal(Object.assign(new Error("x"), { name: "UserRejectedRequestError" }))).toBe(true);
+    expect(isRefusal(Object.assign(new Error("wrapped"), { cause: { code: 4001 } }))).toBe(true);
+    expect(isRefusal({ code: -32603, message: "Internal JSON-RPC error." })).toBe(false);
+    expect(isRefusal(new Error("relay timed out"))).toBe(false);
+    expect(isRefusal(null)).toBe(false);
+  });
+
+  it("a wallet error that is not a refusal leaves the send pending (erred, its heartbeat ended), unlockable 60 s after the error; a refusal is refused at once", () => {
+    const w = world();
+    const a = w.tab("A");
+    const x = a.l.open(jar);
+    a.l.errored(x.id);
+    expect(a.l.isLive(x.id)).toBe(false);
+    expect(a.l.get(x.id)).toMatchObject({ status: "pending", hash: null, erred: true });
+    expect(a.l.locked(1, A, "jar")).toBe(true);
+    expect(a.l.unlockable(x.id)).toBe(false);
+    // this tab is told when it may be offered (the page draws the unlock then)
+    const told = a.told;
+    w.advance(ASK_UNLOCK_MS + 1);
+    expect(a.told).toBeGreaterThan(told);
+    expect(a.l.unlockable(x.id)).toBe(true);
+    const b = w.tab("B");
+    expect(b.l.get(x.id)).toMatchObject({ status: "pending", erred: true });
+    const y = a.l.open(jar);
+    a.l.resolve(y.id, "refused");
+    a.l.answered(y.id);
+    expect(a.l.get(y.id)?.status).toBe("refused");
+  });
+
+  it("a wallet asked through tracked(): whether eth_sendTransaction was ever requested is known, so an error before it is nothing sent", async () => {
+    const asked: string[] = [];
+    const raw = { request: async (r: { method: string; params?: unknown }) => void asked.push(r.method) };
+    const t = tracked(raw);
+    expect(t.asked()).toBe(false);
+    await t.provider.request({ method: "eth_chainId" });
+    expect(t.asked()).toBe(false);
+    await t.provider.request({ method: "eth_sendTransaction", params: [] });
+    expect(t.asked()).toBe(true);
+    expect(asked).toEqual(["eth_chainId", "eth_sendTransaction"]);
+  });
+
+  it("a held entry whose key turns unreadable: its heartbeat never rewrites that text; the key stays a lock until its own unlock", () => {
+    const w = world();
+    const a = w.tab("A");
+    const x = a.l.open(jar);
+    w.disk.set(keyOf(x.id), "{spoiled");
+    a.sync();
+    expect(a.l.unreadable()).toEqual([keyOf(x.id)]);
+    for (let i = 0; i < 6; i++) {
+      w.advance(BEAT_MS);
+      w.settle();
+    }
+    a.l.hashed(x.id, H1);
+    expect(w.disk.get(keyOf(x.id))).toBe("{spoiled");
+    expect(a.l.locked(1301, B, "claim")).toBe(true);
+  });
+
+  it("the live heartbeat is a join across tabs: a holder's final 0 is never lost, whatever the grouping (the words-tests counterexample)", () => {
+    const fa = facts({ live: { A: 5 } });
+    const fb = facts({ live: { B: 3 } });
+    const fc = facts({ live: { A: 0 } });
+    expect(textOf(merge(merge(fa, fb), fc))).toBe(textOf(merge(fa, merge(fb, fc))));
+    expect(merge(merge(fa, fb), fc).live).toEqual({ A: 0, B: 3 });
   });
 });
 
 describe("the pages use the one ledger, over localStorage", () => {
-  it("SENDS is made over localStorage with a 'storage' listener for its own keys and a 'pagehide' that clears its heartbeats; the old per-wallet stores are gone", () => {
+  it("SENDS is made over localStorage with a 'storage' listener for its own keys, a 'pagehide' that ends its heartbeats unless the page is kept in the back/forward cache, and a beat at once when the page is shown again; the old per-wallet stores are gone", () => {
     const sends = stripComments(readOurs("sends.ts"));
     expect(sends).toMatch(/export const SENDS: Ledger = sendLedger\(\s*\(\) => \(typeof localStorage === "undefined" \? null : localStorage\)/);
     expect(sends).toMatch(/"storage"/);
-    expect(sends).toMatch(/"pagehide", \(\) => SENDS\.leave\(\)/);
+    expect(sends).toMatch(/"pagehide", \(e\) => SENDS\.leave\(e\?\.persisted === true\)\)/);
+    expect(sends).toMatch(/"pageshow", \(\) => SENDS\.resume\(\)\)/);
+    expect(sends).toMatch(/"visibilitychange", \(\) => void \(doc\.visibilityState === "visible" && SENDS\.resume\(\)\)/);
     expect(sends).not.toMatch(/sessionStorage/);
     const page = stripComments(readOurs("screens/draw.tsx"));
     const panel = stripComments(readOurs("components/world-verify.tsx"));

@@ -37,9 +37,12 @@
 // A panel that mounts again (a disconnect, a switch to a wallet the jar counts, a reload, another tab) shows that claim, read first, never
 // Verify or a second claim. Nothing is inferred from the wallet's nonce; only a receipt for the claim's own hash (read twice, a few seconds
 // apart, before "not seen"), the check counting the wallet, the voucher's OWN number used (a fact about this claim), or the person's unlock
-// ends it. A claim the wallet was asked for before a reload, or in another tab, cannot be followed by this page: it says so, offers the
-// unlock at once, and watches that voucher's number and the check until one shows the claim landed. In the page life that asked, the
-// unlock waits ASK_UNLOCK_MS. The proof's POST waits PROOF_WAIT_MS at most. CLOSING WORLD'S WINDOW (its X, the backdrop, Escape): IDKit 4.6.0 calls only
+// ends it. A claim the wallet was asked for before a reload, or in another tab whose heartbeat is stale (a hint for words only: ninth
+// review of G-D4, 2026-11-24), is said truly (the wallet may still show it), its unlock offered only once ASK_UNLOCK_MS has passed since
+// its ask and the last fact this tab saw for it (sends.ts unlockable), and that voucher's number and the check are watched until one shows
+// the claim landed. In the page life that asked, the unlock waits ASK_UNLOCK_MS after the ask, and that page shows its own open request
+// whatever another tab did. A wallet error other than the person's refusal leaves the claim pending, said so. The proof's POST waits
+// PROOF_WAIT_MS at most. CLOSING WORLD'S WINDOW (its X, the backdrop, Escape): IDKit 4.6.0 calls only
 // onOpenChange(false) there, never onError, so setOpen(false) while the step is still "world" brings Verify back (or Claim, when the site's
 // voucher already came back). Once handleVerify began (IDKit's "Transmitting verification to host app") the step is "verifying": the site
 // has the proof, so a close says the site is checking it, Verify stays disabled, and the site's answer decides (Claim, or its words).
@@ -54,9 +57,9 @@ import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
 import { DRAW_NETWORK, NETWORK, type DrawRecord, type MandateRecord } from "../deployment";
 import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
-import { SENDS, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type Voucher } from "../sends";
+import { ASK_UNLOCK_MS, SENDS, isRefusal, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type Voucher } from "../sends";
 import { problemOf } from "../use-account";
-import { sendClaim, sendDrawClaim, walletOrError, type Eip1193 } from "../wallet";
+import { sendClaim, sendDrawClaim, tracked, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
 
 type Request = { ok: true; app_id: `app_${string}`; action: string; signal: string; rp_context: RpContext; chainId: number };
@@ -265,10 +268,16 @@ export const REOPENED_WORDS =
   "Your wallet sent it after all: this claim was unlocked on your word, and then your wallet gave its hash. It is held again until it is seen: press Check again. No second claim is sent while it may still land.";
 /** The normal wait while this page's own wallet request is open: a status, never an error. */
 export const IN_WALLET_WORDS = "Your wallet was asked to confirm this wallet's claim: confirm or reject it there. No second claim is sent meanwhile.";
-/** A send the wallet was asked for that no page holds the wallet's promise for any more (no heartbeat anywhere): the panel's and the draw
- *  page's words. It names no cause (a reload, a closed tab) it cannot know (eighth review of G-D4, 2026-11-24). */
+/** A send the wallet was asked for whose heartbeat is stale or gone (another tab, or an earlier visit): the panel's and the draw page's
+ *  words. A heartbeat is only a hint, so they are true and uncertain (ninth review of G-D4, 2026-11-24). */
 export const LOST_WORDS =
-  "This page can no longer follow a request your wallet was asked for. Reject it in your wallet; if you already confirmed it, wait until your wallet shows it done.";
+  "Your wallet may still show this request, from another tab or an earlier visit. Approve or reject it there. If your wallet shows nothing, you can unlock it.";
+/** A send whose wallet gave an error other than the person's refusal after it was asked: whether it sent cannot be told. */
+export const ERRED_WORDS =
+  "Your wallet gave an error, so we cannot tell if it sent. Check the activity in your wallet: if this send is there, wait until it is done; if nothing is there, you can unlock it.";
+/** A claim whose voucher read no page holds any more (its tab, or an earlier visit, went away before or while the wallet was asked). */
+export const ORPHAN_WORDS =
+  "A claim was being prepared in another tab or an earlier visit. Check your wallet: if it shows a request, approve or reject it there. If your wallet shows nothing, you can unlock it.";
 /** A send whose wallet promise another tab of this page still holds (its heartbeat is current): no unlock here. */
 export const OTHER_TAB_WORDS = "Another tab of this page is waiting for your wallet to confirm this. Finish it there.";
 /** A key of the ledger this page cannot read (a spoiled text, or an older page's one blob): it counts as a lock until its own unlock. */
@@ -282,8 +291,9 @@ const READING_WORDS = "This wallet's claim is being read on the chain before you
 export const NUMBER_USED_WORDS = "Your claim landed: this voucher's number is used on the chain. Nothing more to send.";
 /** The unlock of a claim the wallet was asked for and gave no hash for. */
 export const NO_REQUEST_UNLOCK = "Unlock: my wallet shows no request";
-/** In the page life that asked the wallet, its "no request" unlock waits this long after the ask: the wallet's own window may still come. */
-export const ASK_UNLOCK_MS = 60_000;
+/** In the page life that asked the wallet, its "no request" unlock waits this long after the ask: the wallet's own window may still come
+ *  (sends.ts: for another tab's ask, after the last fact this tab saw too). */
+export { ASK_UNLOCK_MS };
 /** How often a claim this page cannot follow is looked for on the chain (the voucher's own number and the check), and how many times. */
 export const LOST_WATCH_MS = 5000;
 const LOST_WATCH_TRIES = 720;
@@ -302,9 +312,10 @@ export const UNLOCK_WORDS = "If your wallet sped up or cancelled this send, chec
 export const RECEIPT_AGAIN_MS = 3000;
 
 type Step = "idle" | "asking" | "world" | "verifying" | "claim" | "sending" | "unseen" | "checking" | "done";
-/** What a claim with no hash waits on: its voucher read before the wallet is asked; this page's own wallet request; another tab's request
- *  (its heartbeat current); or a request no page holds any more. */
-export type Waiting = "reading" | "wallet" | "elsewhere" | "lost";
+/** What a claim with no hash waits on: its voucher read before the wallet is asked (here, or in another tab with a current heartbeat); this
+ *  page's own wallet request; another tab's request (its heartbeat current); a voucher read whose heartbeat is stale or gone ("orphan"); a
+ *  wallet that gave an error ("erred"); or a request whose heartbeat is stale or gone ("lost"). */
+export type Waiting = "reading" | "wallet" | "elsewhere" | "orphan" | "erred" | "lost";
 
 export type PanelState = {
   human: Reading<boolean> | null;
@@ -371,13 +382,23 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     const e = sends.get(id);
     return e?.kind === "claim" && account && e.chainId === rec.chainId && e.account === account.toLowerCase() ? e : undefined;
   };
-  /** what a claim with no hash waits on: its voucher read, this tab's wallet request, another tab's, or none any more */
-  const waitOf = (e: ClaimEntry): Waiting => (e.askedAt === null ? "reading" : sends.isLive(e.id) ? "wallet" : sends.liveElsewhere(e.id) ? "elsewhere" : "lost");
-  /** this account's pending claims, the one to show first: one whose hash came after its unlock, then one with a hash, then the latest. A
-   *  claim whose voucher read no page holds any more never asked the wallet (askedAt is written before it is asked): it holds nothing. */
+  /** what a claim with no hash waits on: its voucher read (here or in a live tab), this tab's wallet request, another tab's, a read or a
+   *  request whose heartbeat is stale or gone, or a wallet error */
+  const waitOf = (e: ClaimEntry): Waiting => {
+    const here = sends.isLive(e.id);
+    const there = sends.liveElsewhere(e.id);
+    if (e.askedAt === null) return here || there ? "reading" : "orphan";
+    return here ? "wallet" : there ? "elsewhere" : e.erred ? "erred" : "lost";
+  };
+  /** "Unlock: my wallet shows no request" is offered: for this tab's own request ASK_UNLOCK_MS after the ask; for any other only when the
+   *  ledger says it may be (a stale heartbeat, and a minute past the ask and the last fact this tab saw) */
+  const noRequestOf = (e: ClaimEntry, wait: Waiting): boolean =>
+    wait === "wallet" ? clock() - (e.askedAt ?? clock()) >= ASK_UNLOCK_MS : wait === "reading" || wait === "elsewhere" ? false : sends.unlockable(e.id);
+  /** this account's pending claims, the one to show first: one whose hash came after its unlock, then one with a hash, then the latest (a
+   *  voucher read no page holds any more included: it is said and unlocked as a lost ask, never left frozen) */
   const pendingNow = (): ClaimEntry | undefined => {
     if (!account) return undefined;
-    const all = (sends.pending(rec.chainId, account, "claim") as ClaimEntry[]).filter((e) => e.askedAt !== null || sends.isLive(e.id) || sends.liveElsewhere(e.id));
+    const all = sends.pending(rec.chainId, account, "claim") as ClaimEntry[];
     return all.find((e) => e.reopened) ?? [...all].reverse().find((e) => e.hash) ?? all.at(-1);
   };
   // a flow writes the panel only while the panel shows ITS claim (or, for its hash and watch, shows no claim at all and is not done)
@@ -392,8 +413,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     return receiptOf(hash, reader);
   };
 
-  // "Unlock: my wallet shows no request" is offered for a claim this page cannot follow at once, and for its own request ASK_UNLOCK_MS
-  // after the wallet was asked
+  // "Unlock: my wallet shows no request" for this page's own request: ASK_UNLOCK_MS after the wallet was asked (another tab's: when the
+  // ledger says, see noRequestOf)
   const armUnlock = (e: ClaimEntry) => {
     if (!sends.isLive(e.id)) return;
     const left = ASK_UNLOCK_MS - (clock() - (e.askedAt ?? clock()));
@@ -414,11 +435,11 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     }
     const wait = waitOf(e);
     if (wait === "reading") return set({ ...base, tx: null, step: "sending", msg: null, wait, noRequest: false });
-    // this tab's request: the unlock ASK_UNLOCK_MS after the ask; another tab's: none here (the ledger tells when its heartbeat ends); no
-    // page's: at once, and the chain is watched for it
-    set({ ...base, tx: null, step: "sending", msg: null, wait, noRequest: wait === "lost" || (wait === "wallet" && clock() - (e.askedAt ?? clock()) >= ASK_UNLOCK_MS) });
+    // this tab's request: the unlock ASK_UNLOCK_MS after the ask; another tab's with a current heartbeat: none here; a stale or gone one, or a
+    // wallet error: when the ledger allows it (it tells then), and the chain is watched for it
+    set({ ...base, tx: null, step: "sending", msg: null, wait, noRequest: noRequestOf(e, wait) });
     if (wait === "wallet") armUnlock(e);
-    else if (wait === "lost") void watchLost(e.id);
+    else if (wait !== "elsewhere") void watchLost(e.id);
   };
 
   // a claim that ended elsewhere (another panel's flow, another tab): its final receipt, or the refusal or unlock, shown here
@@ -583,8 +604,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       const other = pendingNow();
       if (other && other.id !== e.id && other.reopened) return showHeld(other);
       if (e.hash && (s.tx !== e.hash || (e.reopened && s.msg !== REOPENED_WORDS))) return showHeld(e);
-      // what it waits on changed (the wallet asked; another tab's heartbeat ended)
-      if (!e.hash && s.tx === null && s.wait !== waitOf(e)) return showHeld(e);
+      // what it waits on changed (the wallet asked; another tab's heartbeat ended), or its unlock may be offered now: derived again
+      if (!e.hash && s.tx === null && (s.wait !== waitOf(e) || (s.wait !== "wallet" && s.noRequest !== noRequestOf(e, waitOf(e))))) return showHeld(e);
       return;
     }
     const p = pendingNow();
@@ -669,9 +690,19 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     const asked = entry(id);
     if (asked && may(id)) showHeld(asked);
     let hash: Hex;
+    // whether the wallet was ever asked to send: an error before it sent nothing
+    let w: ReturnType<typeof tracked<Eip1193>> | null = null;
     try {
-      hash = isDrawRecord(rec) ? await sendDrawClaim(wallet(), rec, account as Address, voucher.step) : await sendClaim(wallet(), rec, account as Address, voucher.step);
+      w = tracked(wallet());
+      hash = isDrawRecord(rec) ? await sendDrawClaim(w.provider, rec, account as Address, voucher.step) : await sendClaim(w.provider, rec, account as Address, voucher.step);
     } catch (err) {
+      // a wallet asked to send that gave an error other than the person's refusal: whether it sent cannot be told, so the claim stays held
+      if (w?.asked() && !isRefusal(err)) {
+        sends.errored(id);
+        const held = entry(id);
+        if (held && shows(id)) showHeld(held);
+        return;
+      }
       sends.answered(id);
       // this claim's own entry only, and its words only where the panel shows this claim
       const here = shows(id);
@@ -811,9 +842,9 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
   const explorerName = onDraw ? "Etherscan" : "the explorer";
   const counted = s.human?.value === true;
   const watching = s.step === "unseen" || s.step === "checking";
-  // the wallet was asked for this claim and has given no hash: the person may say it shows no request (at once for a request this page
-  // cannot follow, ASK_UNLOCK_MS after its own)
-  const asked = s.step === "sending" && s.tx === null && (s.wait === "wallet" || s.wait === "lost");
+  // the wallet was asked for this claim (or may have been) and has given no hash: the person may say it shows no request (ASK_UNLOCK_MS
+  // after its own; for any other, when the ledger allows it, never at once)
+  const asked = s.step === "sending" && s.tx === null && (s.wait === "wallet" || s.wait === "lost" || s.wait === "orphan" || s.wait === "erred");
   // a record this page cannot read: nothing is offered but its own unlock
   const unread = s.unread !== null;
   if (!verifyOpen(rec)) return <p data-world-verify="true">Verification is not open on {rec.chainName} yet: its record names no badges and human check.</p>;
@@ -864,7 +895,7 @@ export function PanelView({ rec, account, s, act }: { rec: MandateRecord | DrawR
       )}
       {!counted && s.step === "sending" && s.tx === null && s.wait && (
         <p role="status" className="hint">
-          {s.wait === "reading" ? READING_WORDS : s.wait === "wallet" ? IN_WALLET_WORDS : s.wait === "elsewhere" ? OTHER_TAB_WORDS : LOST_WORDS}
+          {s.wait === "reading" ? READING_WORDS : s.wait === "wallet" ? IN_WALLET_WORDS : s.wait === "elsewhere" ? OTHER_TAB_WORDS : s.wait === "orphan" ? ORPHAN_WORDS : s.wait === "erred" ? ERRED_WORDS : LOST_WORDS}
         </p>
       )}
       {!counted && asked && s.noRequest && (

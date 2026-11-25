@@ -1,5 +1,5 @@
-// THE LEDGER OF PENDING SENDS (seventh review of G-D4, 2026-11-24; rebuilt as a merge of facts in the eighth): one store, shared by the
-// draw page's jar sends and the badge panel's claims.
+// THE LEDGER OF PENDING SENDS (seventh review of G-D4, 2026-11-24; rebuilt as a merge of facts in the eighth, its liveness and prune made
+// safe in the ninth): one store, shared by the draw page's jar sends and the badge panel's claims.
 //
 // The owner's rule stands: nothing is inferred. A send is released only by its OWN final receipt (read twice, a few seconds apart) or the
 // person's explicit unlock of THAT send (for a claim, also the facts about that claim: the check counting the wallet, or the voucher's own
@@ -11,25 +11,40 @@
 //  - ONE KEY PER ENTRY, `hook.sends.<id>`. A save writes only the entry that changed: it reads that key's current value, merges it with
 //    this tab's memory, and writes the merge back. Every 'storage' event is merged in, and when this tab knows a fact the stored copy lacks,
 //    it writes the merge back: that is what makes the tabs agree.
-//  - AN ENTRY IS A SET OF FACTS, each merged by its own rule (`merge`), so the order of writes and of storage events cannot matter:
+//  - AN ENTRY IS A SET OF FACTS, each merged by its own rule (`merge`, a join: the same in any order and any grouping, and twice the same as
+//    once), so the order of writes and of storage events cannot matter:
 //      hash      once non-null, never null again (two different hashes for one entry cannot happen: the stored one, the first, is kept);
 //      end       the final receipt, once set, kept;
-//      refused   the wallet refused, with no hash, set only by the flow that holds the wallet's promise;
+//      refused   the wallet refused (the person's own "no"), with no hash, set only by the flow that holds the wallet's promise;
+//      erred     the wallet gave another error after it was asked: whether it sent cannot be told, so the entry stays pending;
 //      unlock    {at, sawHash}: the hash (or null) the page showed when the person pressed; the latest press is kept;
 //      askedAt, voucher, call: set once;
-//      live      {tab, until}: a heartbeat (below);
-//      at        the last change, for the 24-hour prune.
+//      live      {tab: until}: each tab's heartbeat (below), per tab, a tab's 0 final;
+//      at        the last change, for the 24-hour prune and the unlock's wait.
 //    The STATUS IS DERIVED (`statusOf`), never stored: an end decides (landed or refused); else refused with no hash is refused; else an
 //    unlock that saw the hash the entry has is unlocked; else pending. So an unlock pressed before a hash arrived can never unlock a hashed
 //    send: it opens again, marked reopened by derivation, and the page says the wallet sent it after all; and no stale write can erase a
-//    hash or a receipt.
-//  - LIVE ACROSS TABS IS A HEARTBEAT: the tab holding a wallet promise for an entry (or, for a claim, its voucher read) writes
-//    live = {tab, until: now + LIVE_MS} and again every BEAT_MS until the promise settles; then until: 0 for its tab (final). Another tab
-//    treats the entry as live while `until` is ahead, and is told when it runs out. The page going away (pagehide) clears its heartbeats.
-//  - "SHOWN" IS THIS TAB'S OWN MEMORY, never mirrored, so another tab always learns how a send ended. Resolved entries leave storage after
-//    24 hours only; a pending entry, or one this tab holds, never.
-//  - A KEY UNDER hook.sends. THAT CANNOT BE READ (and the seventh review's one blob, `hook.sends`) COUNTS AS A LOCK: its text is never
-//    rewritten or erased, except by its own unlock (`forget`), which removes that key only.
+//    hash or a receipt. The one exception is in the tab that holds the wallet's promise: it decides from that promise in its own memory,
+//    never from storage, so it never shows a send as unlocked while its own wallet request is open, unless the person unlocked it there.
+//  - LIVE ACROSS TABS IS A HEARTBEAT, AND ONLY A HINT FOR WORDS (ninth review): the tab holding a wallet promise for an entry (or, for a
+//    claim, its voucher read) writes live[tab] = now + LIVE_MS, again every BEAT_MS until the promise settles, then 0 (final for its tab).
+//    Across tabs liveness cannot be known: a hidden tab's timers run once a minute, the back/forward cache freezes a page, iOS suspends it.
+//    So a lapsed heartbeat is never a reason to offer the unlock sooner: for an entry another tab (or an earlier page life) asked, the
+//    unlock is offered only once its heartbeat is stale AND ASK_UNLOCK_MS has passed since its askedAt, its last change, and the last change
+//    this tab saw for it (`unlockable`); a press before that unlocks nothing. LIVE_MS is 90 s, so a throttled holder (one beat a minute)
+//    stays live. A pagehide into the back/forward cache (persisted) only stops the timers, and pageshow (or the page shown again) beats at
+//    once; only a pagehide that ends the page writes 0.
+//  - "SHOWN" IS THIS TAB'S OWN MEMORY, never mirrored, so another tab always learns how a send ended.
+//  - PRUNED INTO A TOMBSTONE: every tab decides from the facts alone (never from what it holds itself) that an entry is resolved and older
+//    than 24 hours, or is a voucher read that never asked the wallet (askedAt null, no hash) 24 hours after its last fact. Its key then
+//    keeps a tombstone {id, chainId, account, hash, end, refused, unlock, gone} for 30 days: a late tab's copy with fewer facts merges INTO
+//    it and stays resolved, never written back as pending; only a hash the tombstone did not resolve (a send the wallet made after all)
+//    brings the entry back, pending. A tab holding a promise keeps its facts aside (`held`) for that hash.
+//  - A KEY UNDER hook.sends. THAT CANNOT BE READ COUNTS AS A LOCK: its text is never rewritten or erased (no heartbeat writes to it),
+//    except by its own unlock (`forget`), which removes that key only.
+//  - THE SEVENTH BUILD'S ONE BLOB (`hook.sends`, never deployed): read once in its old shape; every entry with a hash and no final receipt
+//    comes in as its own pending entry (its askedAt kept), and the blob is removed; anything else in it, or a blob that cannot be read, is
+//    removed with it. It never locks another wallet.
 //  - A storage that is missing, blocked or broken changes nothing but that: the ledger works in memory.
 
 import type { Hex } from "viem";
@@ -42,8 +57,8 @@ export type SendStatus = "pending" | "landed" | "refused" | "unlocked";
 export type SendEnd = { status: "success" | "reverted"; block: bigint };
 /** The person's unlock: when, and the hash (or none) the page showed at the press. */
 export type Unlock = { at: number; sawHash: Hex | null };
-/** The heartbeat of the tab that holds this entry's wallet promise: live while `until` (ms) is ahead; 0 is final for that tab. */
-export type Live = { tab: string; until: number };
+/** Each tab's heartbeat for this entry, by tab: live while its `until` (ms) is ahead; 0 is final for that tab. */
+export type Live = Record<string, number>;
 type Common = {
   id: string;
   chainId: number;
@@ -54,15 +69,19 @@ type Common = {
   askedAt: number | null;
   end?: SendEnd;
   refused?: true;
+  /** the wallet gave an error other than the person's refusal after it was asked: whether it sent cannot be told */
+  erred?: true;
   unlock?: Unlock;
   live?: Live;
-  /** the last change (ms), for the 24-hour prune */
+  /** the last change (ms), for the 24-hour prune and the unlock's wait */
   at: number;
 };
 export type JarFacts = Common & { kind: "jar"; call: Built };
 export type ClaimFacts = Common & { kind: "claim"; voucher: Voucher };
 /** An entry as it is stored: facts only. */
 export type SendFacts = JarFacts | ClaimFacts;
+/** A pruned entry, kept 30 days under its key: what resolved it, and when it was pruned. */
+export type Grave = { id: string; chainId: number; account: string; hash: Hex | null; end?: SendEnd; refused?: true; unlock?: Unlock; gone: number };
 /** What a page reads besides the facts: derived, never stored. */
 type Derived = {
   status: SendStatus;
@@ -94,16 +113,22 @@ export type Ledger = {
   asked(id: string): void;
   /** this entry's wallet request ended (an answer or a refusal): its heartbeat ends, final for this tab */
   answered(id: string): void;
+  /** this entry's wallet gave an error that is not the person's refusal: it stays pending (erred), its heartbeat ends */
+  errored(id: string): void;
   /** this tab holds the wallet's promise (or the voucher read) for this entry */
   isLive(id: string | null | undefined): boolean;
-  /** another tab's heartbeat for this entry is still ahead */
+  /** another tab's heartbeat for this entry is still ahead (a hint for words only) */
   liveElsewhere(id: string | null | undefined): boolean;
+  /** a pending entry with no hash whose "no request" unlock may be offered now: in the tab that holds it, ASK_UNLOCK_MS after the ask; else
+   *  once no other tab's heartbeat is ahead and ASK_UNLOCK_MS has passed since its askedAt, its last change and the last change this tab
+   *  saw for it */
+  unlockable(id: string | null | undefined): boolean;
   /** this entry's hash, from the flow that holds its promise */
   hashed(e: string | { id: string }, hash: Hex): SendEntry | undefined;
   /** this entry's end by its own receipt (or, for a claim, the facts about it); "refused" with no end: the wallet refused, no hash */
   resolve(id: string | null | undefined, status: "landed" | "refused", end?: SendEnd): void;
   /** the person's unlock, pressed where the page showed `saw` (a hash, or none): the entry is read from storage first, and nothing is
-   *  written when it holds another hash by then. Answers the entry as it stands after. */
+   *  written when it holds another hash by then, or, for none, when it is not `unlockable` there. Answers the entry as it stands after. */
   unlock(id: string | null | undefined, saw: Hex | null): SendEntry | undefined;
   /** a claim whose wallet was never asked (its voucher read stopped it): ended, nothing went out */
   drop(id: string | null | undefined): void;
@@ -113,8 +138,11 @@ export type Ledger = {
   unreadable(): string[];
   /** the person's unlock of a record this page cannot read: that key only is removed */
   forget(key: string): void;
-  /** the page goes away (pagehide): every heartbeat of this tab ends */
-  leave(): void;
+  /** the page goes away (pagehide): its timers stop; `persisted` (the back/forward cache) writes nothing, else every heartbeat of this
+   *  tab ends, final */
+  leave(persisted?: boolean): void;
+  /** the page is shown again (pageshow, visibilitychange to visible): every entry this tab still holds beats at once, and on */
+  resume(): void;
   /** told after every change, this tab's or another's, and when another tab's heartbeat runs out */
   subscribe(fn: () => void): () => void;
 };
@@ -122,13 +150,17 @@ export type Ledger = {
 type KeyValue = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem?(key: string): void; key?(i: number): string | null; readonly length?: number };
 type Timer = (fn: () => void, ms: number) => () => void;
 export const SENDS_PREFIX = "hook.sends.";
-/** The seventh review's ledger, one blob under one key: never read as entries, kept as a record this page cannot read. */
+/** The seventh build's ledger, one blob under one key: read once in its old shape, then removed. */
 export const LEGACY_KEY = "hook.sends";
 export const keyOf = (id: string): string => `${SENDS_PREFIX}${id}`;
-/** How long a heartbeat holds, and how often the tab holding a promise writes it again. */
-export const LIVE_MS = 15_000;
+/** How long a heartbeat holds (90 s: a hidden tab's timers may run once a minute), and how often the tab holding a promise writes it. */
+export const LIVE_MS = 90_000;
 export const BEAT_MS = 5000;
+/** A "no request" unlock waits this long after the ask, and, for another tab's ask, after the last fact or heartbeat this tab saw. */
+export const ASK_UNLOCK_MS = 60_000;
 const DAY_MS = 86_400_000;
+/** A tombstone is kept this long after its prune. */
+const GRAVE_MS = 30 * DAY_MS;
 const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 const UINT_RE = /^\d+$/;
 const ours = (key: string) => key === LEGACY_KEY || key.startsWith(SENDS_PREFIX);
@@ -145,11 +177,16 @@ export function statusOf(f: SendFacts): SendStatus {
   return "pending";
 }
 
+// per tab: a 0 is final for that tab, else the later `until` (a join per key, so a join of the whole)
 const mergeLive = (a: Live | undefined, b: Live | undefined): Live | undefined => {
   if (!a) return b;
   if (!b) return a;
-  if (a.tab === b.tab && (a.until === 0 || b.until === 0)) return { tab: a.tab, until: 0 };
-  return b.until > a.until ? b : a;
+  const out: Live = { ...a };
+  for (const [tab, until] of Object.entries(b)) {
+    const was = out[tab];
+    out[tab] = was === undefined ? until : was === 0 || until === 0 ? 0 : Math.max(was, until);
+  }
+  return out;
 };
 
 const laterUnlock = (a: Unlock, b: Unlock): Unlock => {
@@ -162,10 +199,11 @@ export function merge<T extends SendFacts>(base: T, other: SendFacts): T {
   const askedAt = base.askedAt === null ? other.askedAt : other.askedAt === null ? base.askedAt : Math.min(base.askedAt, other.askedAt);
   const end = base.end ?? other.end;
   const refused = base.refused || other.refused;
+  const erred = base.erred || other.erred;
   // the latest press; two in one millisecond: the one that saw no hash (or the smaller hash), so the pick is the same in every order
   const unlock = !base.unlock ? other.unlock : !other.unlock ? base.unlock : laterUnlock(base.unlock, other.unlock);
   const live = mergeLive(base.live, other.live);
-  const { end: _e, refused: _r, unlock: _u, live: _l, ...rest } = base;
+  const { end: _e, refused: _r, erred: _x, unlock: _u, live: _l, ...rest } = base;
   return {
     ...rest,
     hash: base.hash ?? other.hash,
@@ -173,6 +211,7 @@ export function merge<T extends SendFacts>(base: T, other: SendFacts): T {
     at: Math.max(base.at, other.at),
     ...(end ? { end } : {}),
     ...(refused ? { refused: true as const } : {}),
+    ...(erred ? { erred: true as const } : {}),
     ...(unlock ? { unlock } : {}),
     ...(live ? { live } : {}),
   } as T;
@@ -183,8 +222,9 @@ export function textOf(f: SendFacts): string {
   const x: Record<string, unknown> = { id: f.id, kind: f.kind, chainId: f.chainId, account: f.account, hash: f.hash, askedAt: f.askedAt, at: f.at };
   if (f.end) x.end = { status: f.end.status, block: f.end.block.toString() };
   if (f.refused) x.refused = true;
+  if (f.erred) x.erred = true;
   if (f.unlock) x.unlock = { at: f.unlock.at, sawHash: f.unlock.sawHash };
-  if (f.live) x.live = { tab: f.live.tab, until: f.live.until };
+  if (f.live) x.live = Object.fromEntries(Object.entries(f.live).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   if (f.kind === "jar") x.call = { name: f.call.name, to: f.call.to, data: f.call.data, value: f.call.value.toString(), suffix: f.call.suffix, words: f.call.words };
   else x.voucher = f.voucher;
   return JSON.stringify(x);
@@ -210,10 +250,11 @@ export function entryOf(text: string): SendFacts | null {
     end = { status: e0.status, block: BigInt(e0.block) };
   }
   if (x.refused !== undefined && x.refused !== true) return null;
+  if (x.erred !== undefined && x.erred !== true) return null;
   const u0 = x.unlock as { at?: unknown; sawHash?: unknown } | undefined;
   if (u0 !== undefined && (!u0 || typeof u0.at !== "number" || !isHash(u0.sawHash))) return null;
-  const l0 = x.live as { tab?: unknown; until?: unknown } | undefined;
-  if (l0 !== undefined && (!l0 || typeof l0.tab !== "string" || typeof l0.until !== "number")) return null;
+  const live = liveOf(x.live);
+  if (live === null) return null;
   const common: Common = {
     id,
     chainId,
@@ -223,8 +264,9 @@ export function entryOf(text: string): SendFacts | null {
     at,
     ...(end ? { end } : {}),
     ...(x.refused === true ? { refused: true as const } : {}),
+    ...(x.erred === true ? { erred: true as const } : {}),
     ...(u0 ? { unlock: { at: u0.at as number, sawHash: u0.sawHash as Hex | null } } : {}),
-    ...(l0 ? { live: { tab: l0.tab as string, until: l0.until as number } } : {}),
+    ...(live ? { live } : {}),
   };
   if (kind === "jar") {
     const c = x.call as Record<string, unknown> | undefined;
@@ -238,6 +280,98 @@ export function entryOf(text: string): SendFacts | null {
     return { ...common, kind: "claim", voucher: v as Voucher };
   }
   return null;
+}
+
+/** The heartbeats as stored: {tab: until}, or the eighth build's one {tab, until}; undefined for none, null when not readable. */
+function liveOf(l: unknown): Live | undefined | null {
+  if (l === undefined) return undefined;
+  if (!l || typeof l !== "object" || Array.isArray(l)) return null;
+  const o = l as Record<string, unknown>;
+  if (typeof o.tab === "string" && typeof o.until === "number" && Object.keys(o).length === 2) return { [o.tab]: o.until };
+  const out: Live = {};
+  for (const [tab, until] of Object.entries(o)) {
+    if (typeof until !== "number") return null;
+    out[tab] = until;
+  }
+  return out;
+}
+
+/** A tombstone's text, in one fixed order. */
+export function graveText(g: Grave): string {
+  const x: Record<string, unknown> = { id: g.id, chainId: g.chainId, account: g.account, hash: g.hash };
+  if (g.end) x.end = { status: g.end.status, block: g.end.block.toString() };
+  if (g.refused) x.refused = true;
+  if (g.unlock) x.unlock = { at: g.unlock.at, sawHash: g.unlock.sawHash };
+  x.gone = g.gone;
+  return JSON.stringify(x);
+}
+
+/** A tombstone read back from its text, or null when the text is not one. */
+export function graveOf(text: string): Grave | null {
+  let x: Record<string, unknown>;
+  try {
+    x = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (!x || typeof x !== "object" || Array.isArray(x) || typeof x.gone !== "number") return null;
+  const { id, chainId, account, hash } = x;
+  const isHash = (h: unknown) => h === null || (typeof h === "string" && HASH_RE.test(h));
+  if (typeof id !== "string" || typeof chainId !== "number" || typeof account !== "string" || !isHash(hash)) return null;
+  const e0 = x.end as { status?: unknown; block?: unknown } | undefined;
+  if (e0 !== undefined && (!e0 || (e0.status !== "success" && e0.status !== "reverted") || typeof e0.block !== "string" || !UINT_RE.test(e0.block))) return null;
+  if (x.refused !== undefined && x.refused !== true) return null;
+  const u0 = x.unlock as { at?: unknown; sawHash?: unknown } | undefined;
+  if (u0 !== undefined && (!u0 || typeof u0.at !== "number" || !isHash(u0.sawHash))) return null;
+  return {
+    id,
+    chainId,
+    account: account.toLowerCase(),
+    hash: hash as Hex | null,
+    ...(e0 ? { end: { status: e0.status as "success" | "reverted", block: BigInt(e0.block as string) } } : {}),
+    ...(x.refused === true ? { refused: true as const } : {}),
+    ...(u0 ? { unlock: { at: u0.at as number, sawHash: u0.sawHash as Hex | null } } : {}),
+    gone: x.gone,
+  };
+}
+
+/** An entry's facts compacted into its tombstone. */
+const graveFrom = (f: SendFacts, gone: number): Grave => ({
+  id: f.id,
+  chainId: f.chainId,
+  account: f.account,
+  hash: f.hash,
+  ...(f.end ? { end: f.end } : {}),
+  ...(f.refused ? { refused: true as const } : {}),
+  ...(f.unlock ? { unlock: f.unlock } : {}),
+  gone,
+});
+/** Two tombstones of one entry as one: every fact kept, the later prune. */
+const mergeGraves = (a: Grave, b: Grave): Grave => {
+  const f = merge(asFacts(a), asFacts(b));
+  return graveFrom(f, Math.max(a.gone, b.gone));
+};
+const asFacts = (g: Grave, over?: SendFacts): SendFacts =>
+  ({ ...(over ?? { kind: "jar", call: {} }), id: g.id, chainId: g.chainId, account: g.account, hash: g.hash, askedAt: over?.askedAt ?? null, at: over?.at ?? 0, ...(g.end ? { end: g.end } : {}), ...(g.refused ? { refused: true } : {}), ...(g.unlock ? { unlock: g.unlock } : {}), live: undefined }) as SendFacts;
+/** A copy of an entry merged into its tombstone: the entry back, pending, only when it holds a hash the tombstone did not resolve (the
+ *  wallet sent it after all); else the tombstone, with every fact kept. */
+function intoGrave(f: SendFacts, g: Grave): { back: SendFacts } | { grave: Grave } {
+  const { live: _l, ...stripped } = asFacts(g, f);
+  const m = merge(f, stripped as SendFacts);
+  if (m.hash !== null && statusOf(m) === "pending") return { back: m };
+  return { grave: graveFrom(m, g.gone) };
+}
+
+/** The person's own "no" in the wallet: EIP-1193's 4001, CAIP's 5000 (both viem's UserRejectedRequestError), or that error, also as a cause.
+ *  Any other error after the wallet was asked does not say whether it sent. */
+export function isRefusal(e: unknown): boolean {
+  let x: unknown = e;
+  for (let i = 0; i < 8 && x && typeof x === "object"; i++) {
+    const o = x as { code?: unknown; name?: unknown; cause?: unknown };
+    if (o.code === 4001 || o.code === 5000 || o.name === "UserRejectedRequestError") return true;
+    x = o.cause;
+  }
+  return false;
 }
 
 /** An entry as a page reads it: its facts and what is derived from them. */
@@ -272,15 +406,24 @@ export function sendLedger(
   const mem = new Map<string, SendFacts>();
   /** keys of the mirror this tab could not read, with their raw text: never rewritten, removed only by their own unlock */
   const junk = new Map<string, string>();
-  /** entries whose wallet promise (or voucher read) this tab holds, each with its heartbeat's stop */
+  /** pruned entries' tombstones, by id */
+  const graves = new Map<string, Grave>();
+  /** entries whose wallet promise (or voucher read) this tab holds, each with the stop of its heartbeat's timer */
   const holding = new Map<string, () => void>();
   /** the last facts of every entry this tab holds: what its hash is written onto, should the entry be pruned meanwhile */
   const held = new Map<string, SendFacts>();
+  /** entries this tab holds that the person unlocked here (another tab's unlock never releases this tab's own open request) */
+  const unlockedHere = new Set<string>();
+  /** when this tab last saw another tab's change or fresh heartbeat for each entry (ms, this tab's clock) */
+  const seen = new Map<string, number>();
   /** resolved entries this tab showed: in no list of this tab any more */
   const shownHere = new Set<string>();
   const fns = new Set<() => void>();
   let loaded = false;
   let expiry: (() => void) | null = null;
+  /** the page is in the back/forward cache (its timers stopped), or gone (its heartbeats ended for good) */
+  let paused = false;
+  let gone = false;
 
   // every use is inside a try: a storage that is missing, blocked or broken is only that
   const box = (): KeyValue | null => {
@@ -290,17 +433,40 @@ export function sendLedger(
       return null;
     }
   };
-  // Resolved and a day old: gone from memory and storage. Every tab decides it from the facts alone, never from what it holds itself, so two
-  // tabs never disagree about a prune (a holder that wrote back what another tab removed would be answered by another removal, for good).
-  // A tab holding a promise keeps its entry fresh with every heartbeat, and keeps its facts aside (`held`) for the hash that may still come.
-  const stale = (f: SendFacts) => statusOf(f) !== "pending" && f.at < now() - DAY_MS;
-  // An entry storage lacks: written back when it is pending and either has a hash or changed within the day. A copy that is older than a
-  // day and has no hash is one this tab missed news of (the tab that removed it saw it resolved a day before): it is dropped here too, never
-  // brought back with fewer facts than the one removed. A hash is always brought back.
+  // a voucher read that never asked the wallet: no hash, no ask
+  const orphan = (f: SendFacts) => f.askedAt === null && f.hash === null;
+  // Resolved (or a voucher read that never asked the wallet) and a day past its last fact: pruned into a tombstone. Every tab decides it from
+  // the facts alone, never from what it holds itself, so two tabs never disagree about a prune. A tab holding a promise keeps its entry
+  // fresh with every heartbeat, and keeps its facts aside (`held`) for the hash that may still come.
+  const stale = (f: SendFacts) => (statusOf(f) !== "pending" || orphan(f)) && f.at < now() - DAY_MS;
+  // An entry storage lacks (no key, not even a tombstone): written back when it is pending and either has a hash or changed within the day.
+  // A copy that is older than a day and has no hash is one this tab missed news of: it is dropped here too. A hash is always brought back.
   const keep = (f: SendFacts) => statusOf(f) === "pending" && (f.hash !== null || f.at >= now() - DAY_MS);
+  const elsewhere = (f: SendFacts, t = now()) => Object.entries(f.live ?? {}).some(([k, until]) => k !== tab && until > t);
+  /** when the "no request" unlock of another tab's ask may be offered: ASK_UNLOCK_MS after its ask, its last change and the last change seen */
+  const unlockAt = (f: SendFacts) => Math.max(f.askedAt ?? 0, f.at, seen.get(f.id) ?? 0) + ASK_UNLOCK_MS;
+  const unlockableNow = (f: SendFacts): boolean => {
+    if (f.hash || statusOf(f) !== "pending") return false;
+    if (holding.has(f.id)) return f.askedAt !== null && now() >= f.askedAt + ASK_UNLOCK_MS;
+    return !elsewhere(f) && now() >= unlockAt(f);
+  };
+  // the tab that holds an entry's promise decides from that promise: another tab's unlock never shows its own open request as unlocked
+  const view = (f: SendFacts): SendEntry => {
+    const v = viewOf(f);
+    return v.status === "unlocked" && holding.has(f.id) && !unlockedHere.has(f.id) ? { ...v, status: "pending" } : v;
+  };
   const put = (s: KeyValue, f: SendFacts) => {
+    // a key this page cannot read is never written over (a heartbeat included)
+    if (junk.has(keyOf(f.id))) return;
     try {
       s.setItem(keyOf(f.id), textOf(f));
+    } catch {
+      // a convenience only
+    }
+  };
+  const putGrave = (s: KeyValue, g: Grave) => {
+    try {
+      s.setItem(keyOf(g.id), graveText(g));
     } catch {
       // a convenience only
     }
@@ -314,7 +480,7 @@ export function sendLedger(
   };
   /** the mirror's keys that are ours; with no way to list them, the ones this tab knows */
   const keys = (s: KeyValue): string[] => {
-    if (typeof s.key !== "function" || typeof s.length !== "number") return [...[...mem.keys()].map(keyOf), ...junk.keys()];
+    if (typeof s.key !== "function" || typeof s.length !== "number") return [...[...mem.keys(), ...graves.keys()].map(keyOf), ...junk.keys()];
     const out: string[] = [];
     for (let i = 0; i < s.length; i++) {
       const k = s.key(i);
@@ -322,10 +488,42 @@ export function sendLedger(
     }
     return out;
   };
+  // The seventh build's one blob, in its old shape ({id: entry text}): each entry with a hash and no final receipt comes in as its own
+  // entry, pending (askedAt kept); then the blob is removed, whatever else it held, and also when it cannot be read at all.
+  const legacy = (s: KeyValue, raw: string) => {
+    let all: unknown = null;
+    try {
+      all = JSON.parse(raw);
+    } catch {
+      // not readable: removed (it predates every deploy)
+    }
+    if (all && typeof all === "object" && !Array.isArray(all)) {
+      for (const text of Object.values(all as Record<string, unknown>)) {
+        const e = typeof text === "string" ? entryOf(text) : null;
+        if (!e || !e.hash || e.end) continue;
+        const { refused: _r, erred: _x, unlock: _u, live: _l, ...f } = e;
+        let stored: SendFacts | null = null;
+        try {
+          const text = s.getItem(keyOf(f.id));
+          stored = text === null ? null : entryOf(text);
+        } catch {
+          // not read: this tab's copy is written
+        }
+        const mine = mem.get(f.id);
+        let m = f as SendFacts;
+        if (mine) m = merge(mine, m);
+        if (stored) m = merge(stored, m);
+        mem.set(f.id, m);
+        put(s, m);
+      }
+    }
+    remove(s, LEGACY_KEY);
+  };
 
   // The mirror into memory, key by key (all of them, or one): each stored copy merged with this tab's (the stored copy first), written back
-  // when this tab knows a fact it lacks; an entry storage lacks is written back unless it is resolved and a day old (then it is gone from
-  // both); a key that cannot be read is kept as text. Says whether anything changed here.
+  // when this tab knows a fact it lacks; a tombstone takes in every copy of its entry, which comes back only with a hash it did not resolve;
+  // an entry storage lacks is written back unless it is resolved and a day old; a key that cannot be read is kept as text. Says whether
+  // anything changed here.
   const pull = (only?: string | null): boolean => {
     const s = box();
     if (!s) return false;
@@ -336,48 +534,86 @@ export function sendLedger(
       return false;
     }
     let changed = false;
-    const seen = new Set<string>();
+    const seenKeys = new Set<string>();
     for (const key of list) {
       let raw: string | null;
       try {
         raw = s.getItem(key);
       } catch {
-        seen.add(key);
+        seenKeys.add(key);
         continue;
       }
       if (raw === null) continue;
-      seen.add(key);
-      const e = key === LEGACY_KEY ? null : entryOf(raw);
-      if (!e || keyOf(e.id) !== key) {
+      seenKeys.add(key);
+      if (key === LEGACY_KEY) {
+        legacy(s, raw);
+        changed = true;
+        continue;
+      }
+      const g = graveOf(raw);
+      const e = g ? null : entryOf(raw);
+      const id = g?.id ?? e?.id;
+      if (!id || keyOf(id) !== key) {
         if (junk.get(key) !== raw) changed = true;
         junk.set(key, raw);
         continue;
       }
       if (junk.delete(key)) changed = true;
-      const mine = mem.get(e.id);
-      const m = mine ? merge(e, mine) : e;
-      if (holding.has(e.id)) held.set(e.id, m);
+      const mine = mem.get(id);
+      const grave = g ? (graves.has(id) ? mergeGraves(g, graves.get(id)!) : g) : graves.get(id);
+      if (grave) {
+        // a tombstone (stored, or this tab's): every copy merged into it
+        const copy = e ? (mine ? merge(e, mine) : e) : (mine ?? (holding.has(id) ? held.get(id) : undefined));
+        const into = copy ? intoGrave(copy, grave) : { grave };
+        if ("back" in into) {
+          graves.delete(id);
+          mem.set(id, into.back);
+          if (holding.has(id)) held.set(id, into.back);
+          put(s, into.back);
+          changed = true;
+          continue;
+        }
+        const old = graves.get(id);
+        graves.set(id, into.grave);
+        if (mine) {
+          mem.delete(id);
+          changed = true;
+        }
+        if (into.grave.gone < now() - GRAVE_MS) {
+          graves.delete(id);
+          remove(s, key);
+        } else if (graveText(into.grave) !== raw) putGrave(s, into.grave);
+        if (!old || graveText(old) !== graveText(into.grave)) changed = true;
+        continue;
+      }
+      const m = mine ? merge(e!, mine) : e!;
+      // an entry first seen, or another tab's change to it, seen now: the unlock of another tab's ask waits from here
+      if (!mine || textOf(m) !== textOf(mine)) seen.set(id, now());
       if (stale(m)) {
         if (mine) changed = true;
-        mem.delete(e.id);
-        remove(s, key);
+        mem.delete(id);
+        const t = graveFrom(m, now());
+        graves.set(id, t);
+        putGrave(s, t);
         continue;
       }
       const text = textOf(m);
       if (!mine || textOf(mine) !== text) changed = true;
-      mem.set(e.id, m);
-      if (text !== textOf(e)) put(s, m);
+      mem.set(id, m);
+      if (text !== textOf(e!)) put(s, m);
     }
     const inList = new Set(list);
     for (const key of [...junk.keys()]) {
-      if (inList.has(key) && !seen.has(key)) {
+      if (inList.has(key) && !seenKeys.has(key)) {
         junk.delete(key);
         changed = true;
       }
     }
+    // a tombstone storage no longer has (removed after 30 days): gone here too
+    for (const id of [...graves.keys()]) if ((!only || keyOf(id) === only) && !seenKeys.has(keyOf(id))) graves.delete(id);
     for (const [id, f] of [...mem]) {
       const key = keyOf(id);
-      if ((only && key !== only) || seen.has(key)) continue;
+      if ((only && key !== only) || seenKeys.has(key)) continue;
       if (keep(f)) put(s, f);
       else {
         mem.delete(id);
@@ -395,13 +631,18 @@ export function sendLedger(
       }
     }
   };
-  // another tab's heartbeat that runs out with no write: this tab is told then
+  // what changes with no write: another tab's heartbeat running out, and another tab's ask becoming unlockable: this tab is told then
   const watchExpiry = () => {
     expiry?.();
     expiry = null;
     const t = now();
     let next = Infinity;
-    for (const f of mem.values()) if (f.live && f.live.tab !== tab && f.live.until > t && statusOf(f) === "pending") next = Math.min(next, f.live.until);
+    for (const f of mem.values()) {
+      if (f.hash || statusOf(f) !== "pending" || holding.has(f.id)) continue;
+      for (const [k, until] of Object.entries(f.live ?? {})) if (k !== tab && until > t) next = Math.min(next, until);
+      const at = unlockAt(f);
+      if (at > t) next = Math.min(next, at);
+    }
     if (next === Infinity) return;
     try {
       expiry = timer(() => {
@@ -419,40 +660,57 @@ export function sendLedger(
     pull();
     watchExpiry();
   };
-  // one entry's change: its key read first and merged with memory, the change added (facts only), written back alone
+  // one entry's change: its key read first and merged with memory, the change added (facts only), written back alone; onto a tombstone,
+  // the entry comes back only with a hash the tombstone did not resolve
   const write = (id: string, change: (f: SendFacts) => SendFacts, o2: { base?: SendFacts; quiet?: boolean } = {}): SendEntry | undefined => {
     load();
     pull(keyOf(id));
     const cur = mem.get(id) ?? o2.base ?? held.get(id);
     if (!cur) return undefined;
-    const next = merge({ ...change(cur), at: Math.max(now(), cur.at) }, cur);
+    let next: SendFacts = merge({ ...change(cur), at: Math.max(now(), cur.at) }, cur);
+    const grave = graves.get(id);
+    if (grave) {
+      const into = intoGrave(next, grave);
+      if ("grave" in into) {
+        graves.set(id, into.grave);
+        if (holding.has(id)) held.set(id, next);
+        const s = box();
+        if (s) putGrave(s, into.grave);
+        if (!o2.quiet) tell();
+        return undefined;
+      }
+      graves.delete(id);
+      next = into.back;
+    }
     mem.set(id, next);
     if (holding.has(id)) held.set(id, next);
     const s = box();
     if (s) put(s, next);
     watchExpiry();
     if (!o2.quiet) tell();
-    return viewOf(next);
+    return view(next);
   };
-  const setLive = (id: string, until: number) => void write(id, (f) => ({ ...f, live: { tab, until } }), { quiet: true });
-  // this tab holds the entry's promise: its heartbeat now and every BEAT_MS (only with a storage another tab could read)
+  const setLive = (id: string, until: number) => void write(id, (f) => ({ ...f, live: { ...(f.live ?? {}), [tab]: until } }), { quiet: true });
+  // this tab's heartbeat for an entry it holds: now, and again every BEAT_MS (only with a storage another tab could read, and never while
+  // the page is in the back/forward cache)
+  const beat = (id: string) => {
+    if (!holding.has(id) || gone) return;
+    holding.get(id)!();
+    holding.set(id, () => {});
+    setLive(id, now() + LIVE_MS);
+    if (paused || !box()) return;
+    try {
+      holding.set(id, timer(() => beat(id), BEAT_MS));
+    } catch {
+      // no timer: the heartbeat runs out, and another tab reads it as stale (words only)
+    }
+  };
   const hold = (id: string) => {
     if (holding.has(id)) return;
-    let stop = () => {};
-    holding.set(id, () => stop());
+    holding.set(id, () => {});
     const f = mem.get(id);
     if (f) held.set(id, f);
-    const beat = () => {
-      if (!holding.has(id)) return;
-      setLive(id, now() + LIVE_MS);
-      if (!box()) return;
-      try {
-        stop = timer(beat, BEAT_MS);
-      } catch {
-        // no timer: the heartbeat runs out, and the entry reads as not live anywhere
-      }
-    };
-    beat();
+    beat(id);
   };
   const release = (id: string) => {
     const stop = holding.get(id);
@@ -461,6 +719,8 @@ export function sendLedger(
     setLive(id, 0);
     holding.delete(id);
     held.delete(id);
+    // no longer this tab's: when another tab may unlock it, this tab is told too
+    watchExpiry();
   };
   try {
     listen?.((key) => {
@@ -482,7 +742,7 @@ export function sendLedger(
     const who = account.toLowerCase();
     return [...mem.values()]
       .filter((f) => f.chainId === chainId && f.account === who && (!kind || f.kind === kind) && !stale(f))
-      .map(viewOf)
+      .map(view)
       .filter((e) => !(shownHere.has(e.id) && e.status !== "pending"))
       .sort((a, b) => (a.askedAt ?? a.at) - (b.askedAt ?? b.at));
   };
@@ -493,7 +753,7 @@ export function sendLedger(
     get(id) {
       load();
       const f = id ? mem.get(id) : undefined;
-      return f ? viewOf(f) : undefined;
+      return f ? view(f) : undefined;
     },
     fresh() {
       load();
@@ -510,17 +770,26 @@ export function sendLedger(
       if (s) put(s, f);
       hold(f.id);
       tell();
-      return viewOf(mem.get(f.id)!);
+      return view(mem.get(f.id)!);
     },
     asked(id) {
       write(id, (f) => (f.askedAt === null ? { ...f, askedAt: now() } : f));
       hold(id);
     },
     answered: (id) => release(id),
+    errored(id) {
+      write(id, (f) => ({ ...f, erred: true }), { quiet: true });
+      release(id);
+      tell();
+    },
     isLive: (id) => !!id && holding.has(id),
     liveElsewhere(id) {
       const f = id ? mem.get(id) : undefined;
-      return !!f?.live && f.live.tab !== tab && f.live.until > now();
+      return !!f && elsewhere(f);
+    },
+    unlockable(id) {
+      const f = id ? mem.get(id) : undefined;
+      return !!f && unlockableNow(f);
     },
     hashed(e, hash) {
       const id = typeof e === "string" ? e : e.id;
@@ -538,11 +807,23 @@ export function sendLedger(
       pull(keyOf(id));
       const f = mem.get(id);
       if (!f) return undefined;
+      // already unlocked on what this press saw (another tab's press): the person's word here too
+      if (f.hash === saw && statusOf(f) === "unlocked") {
+        unlockedHere.add(id);
+        tell();
+        return view(f);
+      }
       // the press saw another hash than the entry holds now (a hash that came after the page drew it): nothing is unlocked
       if (f.hash !== saw || statusOf(f) !== "pending") {
         tell();
-        return viewOf(f);
+        return view(f);
       }
+      // another tab's (or an earlier page life's) request with no hash: only once its unlock may be offered (a stale button unlocks nothing)
+      if (saw === null && !holding.has(id) && !unlockableNow(f)) {
+        tell();
+        return view(f);
+      }
+      unlockedHere.add(id);
       return write(id, (x) => ({ ...x, unlock: { at: Math.max(now(), (x.unlock?.at ?? 0) + 1), sawHash: saw } }));
     },
     drop(id) {
@@ -569,12 +850,20 @@ export function sendLedger(
       junk.delete(key);
       tell();
     },
-    leave() {
+    leave(persisted = false) {
+      paused = true;
       for (const [id, stop] of [...holding]) {
         stop();
         holding.set(id, () => {});
-        setLive(id, 0);
+        // only a page that really goes away ends its heartbeats (final): a page kept in the back/forward cache may come back
+        if (!persisted) setLive(id, 0);
       }
+      if (!persisted) gone = true;
+    },
+    resume() {
+      if (gone) return;
+      paused = false;
+      for (const id of [...holding.keys()]) beat(id);
     },
     subscribe(fn) {
       fns.add(fn);
@@ -594,7 +883,13 @@ export const SENDS: Ledger = sendLedger(
   },
 );
 {
-  // the page going away: its heartbeats end at once, so another tab (or this page loaded again) need not wait for them to run out
-  const on = (globalThis as { addEventListener?: (type: string, fn: () => void) => void }).addEventListener;
-  if (typeof on === "function") on.call(globalThis, "pagehide", () => SENDS.leave());
+  // the page going away (pagehide): into the back/forward cache (persisted) its timers only stop; else its heartbeats end at once, so
+  // another tab need not wait for them to run out. Shown again (pageshow, or the tab visible again): every entry it holds beats at once.
+  const on = (globalThis as { addEventListener?: (type: string, fn: (e?: { persisted?: boolean }) => void) => void }).addEventListener;
+  if (typeof on === "function") {
+    on.call(globalThis, "pagehide", (e) => SENDS.leave(e?.persisted === true));
+    on.call(globalThis, "pageshow", () => SENDS.resume());
+  }
+  const doc = (globalThis as { document?: { visibilityState?: string; addEventListener?: (type: string, fn: () => void) => void } }).document;
+  if (doc && typeof doc.addEventListener === "function") doc.addEventListener("visibilitychange", () => void (doc.visibilityState === "visible" && SENDS.resume()));
 }
