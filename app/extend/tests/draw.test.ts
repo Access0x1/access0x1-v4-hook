@@ -18,6 +18,7 @@ import {
   DRAW_FUND_WORDS,
   DRAW_GAS_WORDS,
   DrawPage,
+  REPLACED_WORDS,
   EnterPanel,
   SentLine,
   canClose,
@@ -28,12 +29,14 @@ import {
   drawSentence,
   drawTipApproval,
   enterBlocker,
-  failedInWallet,
   randomnessWords,
   readDraw,
   recheckSent,
+  releaseSent,
+  sendWatched,
   stateWords,
   unresolved,
+  watchSent,
   type Sent,
 } from "../screens/draw";
 import { drawStartOf, runDrawCheck } from "../use-partr";
@@ -150,7 +153,9 @@ describe("the jar's check on Ethereum, and what is left", () => {
     );
     for (const addr of [JAR, SAFE, VRF, DRAW_KIT.pot, DRAW_KIT.issuer]) expect(w.words).toContain(addr);
     expect(DRAW_FUND_WORDS).toMatch(/no amount is stated/);
-    expect(w.words).toContain("Nothing can be entered, tipped, closed or claimed");
+    // third review of G-D4: after the live send and the Safe's batch, the site's own step (G-D5: read back, then one access-com deploy)
+    expect(w.words).toContain("; then the site's: its draw record names the badges and the check, read back from the chain, and the site is published with it.");
+    expect(w.words).toContain("Nothing can be entered, tipped, closed or claimed until every step above is done.");
   });
 
   it("no check in the record, the jar names no check but already a subscription: the owner deploys the badges and the check only, the batch has 3 calls, the subscription is said", () => {
@@ -493,7 +498,11 @@ describe("the page's reads all go to Ethereum", () => {
     expect(src).not.toMatch(/lensClient|\bmandate\b|[^_]NETWORK\./);
     expect(src).toMatch(/drawClient\(\)/);
     expect(src).toMatch(/\$\{DRAW_NETWORK\.explorer\}\/tx\//);
-    expect(src).toMatch(/receiptOf\(hash, eth\)/);
+    // the watch, Check again and the unlock read receipts and the wallet's nonce through Ethereum's client
+    expect(src).toMatch(/sendWatched\(\{[^\n]*reader: eth,/);
+    expect(src).toMatch(/return watchSent\(first, o\.reader, o\.watch\)/);
+    expect(src).toMatch(/recheckSent\(s, eth\)/);
+    expect(src).toMatch(/releaseSent\(s, eth\)/);
     // Ethereum's own coin is named from DRAW_NETWORK, never from Unichain Sepolia's NETWORK
     expect(src).toMatch(/tokenOf\(x, block, c, DRAW_NETWORK\.nativeCurrency\)/);
   });
@@ -520,7 +529,7 @@ describe("the page's reads all go to Ethereum", () => {
     const given = { check: readyFor(REC), read: goodDrawRead(REC), block: 7n, checking: false, problem: null };
     const html = draw(DrawPage, { rec: REC, given });
     const words =
-      "Each step here (claiming the badge, entering, tipping, closing a day, claiming a prize) is a real transaction on Ethereum, paid in real ETH: your wallet shows its network fee before you confirm.";
+      "Each step here (claiming the badge, approving a token to the jar, tipping, entering, closing a day, claiming a prize, expiring a day) is a real transaction on Ethereum, paid in real ETH: your wallet shows its network fee before you confirm.";
     expect(html.split(words).length - 1).toBe(1);
     expect(html.indexOf("<button")).toBeGreaterThan(-1);
     expect(html.indexOf(words)).toBeLessThan(html.indexOf("<button"));
@@ -652,7 +661,9 @@ describe("every send asks the wallet for Ethereum first, and never adds it", () 
             const fn = decodeFunctionData({ abi: PARTR_ABI.TipJar, data: tx.data }).functionName as "human" | "subId";
             return encodeFunctionResult({ abi: PARTR_ABI.TipJar, functionName: fn, result: jar[fn] } as never);
           }
+          if (r.method === "eth_getTransactionCount") return "0x7";
           if (r.method === "eth_sendTransaction") return `0x${"11".repeat(32)}`;
+          if (r.method === "eth_getTransactionByHash") return { hash: `0x${"11".repeat(32)}`, nonce: "0x7" };
           throw new Error(`unexpected ${r.method}`);
         },
       } as never,
@@ -672,9 +683,9 @@ describe("every send asks the wallet for Ethereum first, and never adds it", () 
   it("a wallet on Unichain Sepolia is asked to switch to 0x1, the jar is read through the wallet, then the checked call is sent with chainId 0x1", async () => {
     const w = wallet(1301);
     const enter = buildEnter(REC, null);
-    expect(await sendDrawCall(w.provider, REC, ME, enter, { draw: READY })).toBe(`0x${"11".repeat(32)}`);
+    expect(await sendDrawCall(w.provider, REC, ME, enter, { draw: READY })).toEqual({ hash: `0x${"11".repeat(32)}`, nonce: 7n });
     expect(w.asked.filter((r) => r.method === "wallet_switchEthereumChain")).toEqual([{ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1" }] }]);
-    expect(w.methods()).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_call", "eth_call", "eth_sendTransaction"]);
+    expect(w.methods()).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_call", "eth_call", "eth_getTransactionCount", "eth_sendTransaction", "eth_getTransactionByHash"]);
     expect(w.asked.filter((r) => r.method === "eth_sendTransaction")).toEqual([{ method: "eth_sendTransaction", params: [{ from: ME, to: JAR, data: enter.data, value: "0x0", chainId: "0x1" }] }]);
   });
 
@@ -685,7 +696,7 @@ describe("every send asks the wallet for Ethereum first, and never adds it", () 
       const reads = w.asked.filter((r) => r.method === "eth_call").map((r) => decodeFunctionData({ abi: PARTR_ABI.TipJar, data: (r.params as [{ data: Hex }])[0].data }).functionName);
       expect(reads, name).toEqual(["human", "subId"]);
       expect(w.methods().indexOf("eth_call"), name).toBeLessThan(w.methods().indexOf("eth_sendTransaction"));
-      expect((w.asked.at(-1)!.params as [{ chainId: string; value: string }])[0], name).toMatchObject({ chainId: "0x1", value: toHex(call.value) });
+      expect((w.asked.find((r) => r.method === "eth_sendTransaction")!.params as [{ chainId: string; value: string }])[0], name).toMatchObject({ chainId: "0x1", value: toHex(call.value) });
     }
   });
 
@@ -774,14 +785,13 @@ describe("a send that is not seen yet locks every jar send until its hash resolv
     }
   });
 
-  it("only a final receipt (success or refused) or the person's 'it failed in my wallet' unlocks the next send", async () => {
-    for (const s of [sent("success", 9n), sent("reverted", 9n), failedInWallet(sent("unknown")), null]) {
+  it("only a final receipt (success or refused), the wallet's mined nonce past the send's, or the person's 'Unlock: I checked my wallet' unlocks the next send", async () => {
+    for (const s of [sent("success", 9n), sent("reverted", 9n), sent("replaced", 9n), sent("dropped"), null]) {
       expect(unresolved(s)).toBe(false);
       const w = wallet();
-      expect(await drawSend({ pending: s, provider: w.provider, rec: REC, account: ME, call: tipCall, ctx: { draw: readyFor(REC) } })).toBe(`0x${"44".repeat(32)}`);
+      expect(await drawSend({ pending: s, provider: w.provider, rec: REC, account: ME, call: tipCall, ctx: { draw: readyFor(REC) } })).toMatchObject({ hash: `0x${"44".repeat(32)}` });
       expect(w.asked.filter((m) => m === "eth_sendTransaction")).toHaveLength(1);
     }
-    expect(failedInWallet(sent("unknown"))).toEqual({ ...sent("unknown"), result: "dropped" });
   });
 
   it("'check again' reads the same hash's receipt: a final one resolves it, none keeps it locked", async () => {
@@ -800,18 +810,22 @@ describe("a send that is not seen yet locks every jar send until its hash resolv
     expect(unresolved(still)).toBe(true);
   });
 
-  it("not seen yet: the line keeps the hash and offers 'Check again' and 'It failed in my wallet', never a resend; a final one offers neither", () => {
-    const html = draw(SentLine, { sent: sent("unknown"), checkAgain: () => {}, failed: () => {}, busy: false });
+  it("not seen yet: the line keeps the hash and offers 'Check again' and 'Unlock: I checked my wallet', never a resend; a final one offers neither", () => {
+    const html = draw(SentLine, { sent: sent("unknown"), checkAgain: () => {}, unlock: () => {}, busy: false });
     expect(html).toContain(HASH);
     expect(html).toContain("not seen yet after two minutes");
     expect(html).toContain("nothing else can be sent from this page until it resolves");
     expect(buttons(html).length).toBe(2);
     expect(html).toContain("Check again");
-    expect(html).toContain("It failed in my wallet");
-    for (const done of [sent("success", 3n), sent("reverted", 3n), sent("waiting")]) {
-      expect(draw(SentLine, { sent: done, checkAgain: () => {}, failed: () => {}, busy: false })).not.toContain("Check again");
+    expect(html).toContain("Unlock: I checked my wallet");
+    expect(html).not.toMatch(/failed/);
+    for (const done of [sent("success", 3n), sent("reverted", 3n), sent("waiting"), sent("replaced", 3n), sent("dropped")]) {
+      expect(draw(SentLine, { sent: done, checkAgain: () => {}, unlock: () => {}, busy: false })).not.toContain("Check again");
     }
-    expect(draw(SentLine, { sent: failedInWallet(sent("unknown")), checkAgain: () => {}, failed: () => {}, busy: false })).toContain("you said it failed in your wallet");
+    // the person's unlock never says the send failed
+    const unlocked = draw(SentLine, { sent: sent("dropped"), checkAgain: () => {}, unlock: () => {}, busy: false });
+    expect(unlocked).toContain("unlocked on your word that you checked your wallet");
+    expect(unlocked).not.toMatch(/fail/);
   });
 
   it("the page sends only through drawSend with the last send, and every send button is locked while it is unresolved; 'check again' reads the jar too", () => {
@@ -819,11 +833,247 @@ describe("a send that is not seen yet locks every jar send until its hash resolv
     // sendDrawCall is called once, inside drawSend, after the lock; the page's own send goes through drawSend with the last send
     expect(src.match(/\bsendDrawCall\(/g)?.length).toBe(1);
     expect(src).toMatch(/if \(unresolved\(o\.pending\)\) throw new Error\([^;]*\);\s*return sendDrawCall\(/);
-    expect(src).toMatch(/drawSend\(\{ pending: last\.current, provider: walletOrError\(\)/);
+    expect(src).toMatch(/sendWatched\(\{ pending: last\.current, provider: walletOrError\(\)/);
+    expect(src).toMatch(/export async function sendWatched[\s\S]*?await drawSend\(o\)/);
     const disabled = [...src.matchAll(/<button\b[^>]*onClick=\{(?:\(\) => )?(enter|approveTip|tip|close|expire|claim)\b[\s\S]*?disabled=\{([^}]*)\}/g)];
     expect(disabled.map((m) => m[1]).sort()).toEqual(["approveTip", "claim", "close", "enter", "expire", "tip"]);
     for (const m of disabled) expect(m[2], m[1]).toMatch(/\blocked\b/);
     expect(src).toMatch(/enter=\{enter\}[^>]*locked=\{locked\}/);
     expect(src).toMatch(/const recheck = run\(async \(\) => \{[\s\S]*?recheckSent\([\s\S]*?readAll\(/);
+  });
+});
+
+// ---- the third review of G-D4 (2026-11-24): a failed read never strands a send, and a send the wallet replaced resolves from the jar ----
+
+describe("the watch survives a failed read, and a replaced send resolves by its nonce", () => {
+  const HASH: Hex = `0x${"33".repeat(32)}`;
+  const tipCall = buildTip(REC, { coin: ZERO_ADDRESS, amount: 5n }, null);
+  const enterCall = buildEnter(REC, null);
+  const notFound = () => Object.assign(new Error("not found"), { name: "TransactionReceiptNotFoundError" });
+  const httpFails = () => Object.assign(new Error("HTTP request failed. URL: https://ethereum-rpc.publicnode.com"), { name: "HttpRequestError" });
+  const noWait = async () => {};
+
+  it("one receipt read throws during the watch: the watch goes on, and with no receipt it ends 'unknown' with Check again and the unlock", async () => {
+    let polls = 0;
+    const reader = {
+      async getTransactionReceipt() {
+        polls++;
+        if (polls === 3) throw httpFails();
+        throw notFound();
+      },
+    } as never;
+    const end = await watchSent({ hash: HASH, call: tipCall, result: "waiting" }, reader, { wait: noWait, tries: 5 });
+    expect(polls).toBe(5);
+    expect(end).toEqual({ hash: HASH, call: tipCall, result: "unknown" });
+    expect(unresolved(end)).toBe(true);
+    const html = draw(SentLine, { sent: end, checkAgain: () => {}, unlock: () => {}, busy: false });
+    expect(buttons(html).length).toBe(2);
+    expect(html).toContain("Check again");
+    expect(html).toContain("Unlock: I checked my wallet");
+  });
+
+  it("a read that throws and then a receipt: the watch ends on the receipt, never stuck at 'waiting'", async () => {
+    let polls = 0;
+    const reader = {
+      async getTransactionReceipt() {
+        polls++;
+        if (polls === 1) throw httpFails();
+        return { status: "success", blockNumber: 21n };
+      },
+    } as never;
+    expect(await watchSent({ hash: HASH, call: tipCall, result: "waiting" }, reader, { wait: noWait, tries: 5 })).toEqual({ hash: HASH, call: tipCall, result: "success", block: 21n });
+  });
+
+  it("the page's watch is watchSent: no receipt read of its own in sendWatched or the page's send, and the watch catches inside its loop", () => {
+    const src = stripComments(readOurs("screens/draw.tsx"));
+    const sending = src.match(/export async function sendWatched[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(sending).toMatch(/return watchSent\(/);
+    expect(sending).not.toMatch(/receiptOf\(/);
+    const send = src.match(/const send = async[\s\S]*?\n  \};/)?.[0] ?? "";
+    expect(send).toMatch(/await sendWatched\(/);
+    expect(send).not.toMatch(/receiptOf\(/);
+    const watch = src.match(/export async function watchSent[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(watch).toMatch(/try \{\s*r = await receiptOf\([^)]*\);\s*\} catch \{\s*continue;\s*\}/);
+  });
+
+  // ---- the fourth review of G-D4 (2026-11-24): a send the wallet may have replaced is resolved by its NONCE, never by the jar's state ----
+
+  /** Ethereum as Check again reads it: the hash's receipt (none, or given from the n-th read on), the head (block 90), the account's mined
+   *  nonce at that block, and a jar that would say anything at all (it must never be asked). */
+  const chainAfter = (o: { mined: bigint; receiptFrom?: number; receipt?: "fails" }) => {
+    const reads: string[] = [];
+    let receipts = 0;
+    return {
+      reads,
+      c: {
+        async getTransactionReceipt({ hash }: { hash: Hex }) {
+          expect(hash).toBe(HASH);
+          reads.push("receipt");
+          receipts++;
+          if (o.receipt === "fails") throw httpFails();
+          if (o.receiptFrom !== undefined && receipts >= o.receiptFrom) return { status: "success", blockNumber: 89n };
+          throw notFound();
+        },
+        async getBlock() {
+          reads.push("head");
+          return { number: 90n, timestamp: 1_800_000_000n };
+        },
+        async getTransactionCount(q: { address: Address; blockNumber: bigint }) {
+          expect(q).toEqual({ address: ME, blockNumber: 90n });
+          reads.push("nonce");
+          return Number(o.mined);
+        },
+        async readContract() {
+          reads.push("jar");
+          return true;
+        },
+        async getBalance() {
+          reads.push("balance");
+          return 0n;
+        },
+      } as never,
+    };
+  };
+  /** A send the page made at nonce 7 from this wallet, not seen after the watch. */
+  const unseen = (call: Built, o: { nonce?: bigint | null } = {}): Sent => ({ hash: HASH, call, result: "unknown", from: ME, ...(o.nonce === null ? {} : { nonce: o.nonce ?? 7n }) });
+  const closeCall = buildClose(REC, null);
+  const expireCall = buildExpire(REC, 20_412n, null);
+  const said = (s: Sent) => draw(SentLine, { sent: s, checkAgain: () => {}, unlock: () => {}, busy: false });
+
+  it("a cancelled Tip while another visitor tips: the wallet's mined nonce is past the tip's, no receipt for its hash: 'replaced', never 'done'; the jar is never asked", async () => {
+    const after = chainAfter({ mined: 8n });
+    const now = await recheckSent(unseen(tipCall), after.c);
+    expect(now).toEqual({ ...unseen(tipCall), result: "replaced", block: 90n });
+    expect(after.reads).toEqual(["receipt", "head", "nonce", "receipt"]);
+    expect(unresolved(now)).toBe(false);
+    const html = said(now);
+    expect(html).toContain(REPLACED_WORDS);
+    expect(REPLACED_WORDS).toBe("Your wallet replaced this send (sped up or cancelled) and the page now shows the jar as it is");
+    expect(html).not.toMatch(/\bdone\b/);
+    expect(buttons(html)).toEqual([]);
+  });
+
+  it("a sped-up Enter: the same answer, 'replaced', never 'done'; the page re-reads the jar after it", async () => {
+    const after = chainAfter({ mined: 9n });
+    const now = await recheckSent(unseen(enterCall), after.c);
+    expect(now).toMatchObject({ result: "replaced", block: 90n });
+    expect(after.reads).not.toContain("jar");
+    expect(said(now)).not.toMatch(/\bdone\b/);
+    const src = stripComments(readOurs("screens/draw.tsx"));
+    expect(src).toMatch(/const recheck = run\(async \(\) => \{[\s\S]*?recheckSent\([\s\S]*?readAll\(/);
+  });
+
+  it("a Close or an Expire done by someone else while this wallet's send is still pending (its nonce not mined): stays locked, never 'done'", async () => {
+    for (const call of [closeCall, expireCall]) {
+      const after = chainAfter({ mined: 7n });
+      const now = await recheckSent(unseen(call), after.c);
+      expect(now, call.name).toEqual(unseen(call));
+      expect(unresolved(now), call.name).toBe(true);
+      expect(after.reads, call.name).toEqual(["receipt", "head", "nonce"]);
+      expect(said(now), call.name).not.toMatch(/\bdone\b/);
+    }
+  });
+
+  it("a pending send stays locked: its nonce not mined yet; with no nonce recorded, only a receipt or the person's unlock resolves it", async () => {
+    for (const mined of [0n, 6n, 7n]) expect(unresolved(await recheckSent(unseen(tipCall), chainAfter({ mined }).c)), String(mined)).toBe(true);
+    const blind = chainAfter({ mined: 100n });
+    expect(await recheckSent(unseen(tipCall, { nonce: null }), blind.c)).toEqual(unseen(tipCall, { nonce: null }));
+    expect(blind.reads).toEqual(["receipt"]);
+  });
+
+  it("the nonce mined by this very hash between the two reads: the second receipt read says done, in its block", async () => {
+    expect(await recheckSent(unseen(tipCall), chainAfter({ mined: 8n, receiptFrom: 2 }).c)).toEqual({ ...unseen(tipCall), result: "success", block: 89n });
+  });
+
+  it("'done' is said only with a receipt for the send's own hash", () => {
+    for (const result of ["waiting", "unknown", "replaced", "dropped"] as const) expect(said({ ...unseen(tipCall), result, block: 90n }), result).not.toMatch(/\bdone\b/);
+    expect(said({ ...unseen(tipCall), result: "success", block: 89n })).toContain("done in block 89");
+  });
+
+  it("'Unlock: I checked my wallet' reads first: a receipt says what it says, a replaced send says replaced, never 'failed'; only none of those unlocks on the person's word", async () => {
+    expect(await releaseSent(unseen(enterCall), chainAfter({ mined: 8n }).c)).toMatchObject({ result: "replaced", block: 90n });
+    expect(await releaseSent(unseen(tipCall), chainAfter({ mined: 7n, receiptFrom: 1 }).c)).toMatchObject({ result: "success", block: 89n });
+    expect(await releaseSent(unseen(enterCall), chainAfter({ mined: 7n }).c)).toEqual({ ...unseen(enterCall), result: "dropped" });
+    const down = await releaseSent(unseen(enterCall), chainAfter({ mined: 8n, receipt: "fails" }).c);
+    expect(down.result).toBe("dropped");
+    expect(unresolved(down)).toBe(false);
+  });
+
+  /** The wallet of a page send: its pending nonce, the hash, and the hash's transaction (with its nonce) or no answer. */
+  const nonceWallet = (o: { pending?: number | "fails"; byHash?: number | "fails" } = {}) => {
+    const asked: string[] = [];
+    return {
+      asked,
+      provider: {
+        async request(r: { method: string; params?: unknown[] }) {
+          asked.push(r.method);
+          if (r.method === "eth_chainId") return "0x1";
+          if (r.method === "eth_call") {
+            const fn = decodeFunctionData({ abi: PARTR_ABI.TipJar, data: (r.params as [{ data: Hex }])[0].data }).functionName as "human" | "subId";
+            return encodeFunctionResult({ abi: PARTR_ABI.TipJar, functionName: fn, result: fn === "human" ? HUMAN : 42n } as never);
+          }
+          if (r.method === "eth_getTransactionCount") {
+            expect(r.params).toEqual([ME, "pending"]);
+            if (o.pending === "fails") throw new Error("no");
+            return toHex(o.pending ?? 7);
+          }
+          if (r.method === "eth_sendTransaction") return HASH;
+          if (r.method === "eth_getTransactionByHash") {
+            expect(r.params).toEqual([HASH]);
+            if (o.byHash === "fails") throw new Error("no");
+            return o.byHash === undefined ? null : { hash: HASH, nonce: toHex(o.byHash) };
+          }
+          throw new Error(`unexpected ${r.method}`);
+        },
+      } as never,
+    };
+  };
+
+  it("the send's nonce goes from the button to Check again: the wallet's own transaction by hash first, else its pending nonce read just before the send", async () => {
+    for (const [name, w, nonce] of [
+      ["by hash", nonceWallet({ pending: 5, byHash: 7 }), 7n],
+      ["pending, no transaction by hash", nonceWallet({ pending: 7 }), 7n],
+      ["pending, by hash fails", nonceWallet({ pending: 7, byHash: "fails" }), 7n],
+    ] as const) {
+      let first: Sent | null = null;
+      const end = await sendWatched({
+        pending: null,
+        provider: w.provider,
+        rec: REC,
+        account: ME,
+        call: tipCall,
+        ctx: { draw: readyFor(REC) },
+        reader: chainAfter({ mined: 0n }).c,
+        onSent: (s) => void (first = s),
+        watch: { wait: noWait, tries: 2 },
+      });
+      expect(w.asked.indexOf("eth_getTransactionCount"), name).toBe(w.asked.indexOf("eth_sendTransaction") - 1);
+      expect(first, name).toEqual({ hash: HASH, call: tipCall, result: "waiting", from: ME, nonce });
+      expect(end, name).toEqual({ hash: HASH, call: tipCall, result: "unknown", from: ME, nonce });
+      // Check again after the watch: the wallet's mined nonce past it is a replaced send; at it, still locked
+      expect((await recheckSent(end, chainAfter({ mined: nonce + 1n }).c)).result, name).toBe("replaced");
+      expect(unresolved(await recheckSent(end, chainAfter({ mined: nonce }).c)), name).toBe(true);
+    }
+    // no nonce from the wallet at all: the send still goes, and only a receipt or the person's unlock resolves it
+    const none = nonceWallet({ pending: "fails", byHash: "fails" });
+    const end = await sendWatched({ pending: null, provider: none.provider, rec: REC, account: ME, call: tipCall, ctx: { draw: readyFor(REC) }, reader: chainAfter({ mined: 0n }).c, onSent: () => {}, watch: { wait: noWait, tries: 1 } });
+    expect(end).toEqual({ hash: HASH, call: tipCall, result: "unknown", from: ME });
+    expect(unresolved(await recheckSent(end, chainAfter({ mined: 100n }).c))).toBe(true);
+  });
+
+  it("the page sends through sendWatched with the last send and keeps what it returns; the jar-state guess is gone; the refusal names the unlock by its name", async () => {
+    const src = stripComments(readOurs("screens/draw.tsx"));
+    expect(src.match(/\bsendWatched\(\{/g)?.length).toBe(1);
+    expect(src).toMatch(/const end = await sendWatched\(\{ pending: last\.current, provider: walletOrError\(\), rec, account: account as Address, call, ctx, reader: eth, onSent: \(s\) => \{[^}]*setSent\(s\);[^}]*\} \}\);\s*setSent\(end\);/);
+    expect(src).toMatch(/const recheck = run\(async \(\) => \{\s*const s = last\.current;[\s\S]*?recheckSent\(s, eth\)/);
+    expect(src).toMatch(/const release = run\(async \(\) => \{[\s\S]*?releaseSent\(s, eth\)[\s\S]*?readAll\(/);
+    expect(src).toMatch(/<SentLine sent=\{sent\} checkAgain=\{recheck\} unlock=\{release\}/);
+    expect(src).not.toMatch(/jarShowsDone|Intent\b|kind: "tip"/);
+    expect(stripComments(readOurs("lens.ts"))).not.toMatch(/jarShowsDone|export type Intent/);
+    expect(src).not.toMatch(/It failed in my wallet|failedInWallet/);
+    const w = { provider: { async request() { throw new Error("never asked"); } } as never };
+    await expect(drawSend({ pending: unseen(tipCall), provider: w.provider, rec: REC, account: ME, call: tipCall, ctx: { draw: readyFor(REC) } })).rejects.toThrow(
+      /Press Check again, or Unlock: I checked my wallet\./,
+    );
   });
 });

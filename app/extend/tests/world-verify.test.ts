@@ -306,13 +306,16 @@ describe("the draw's human step on Ethereum", () => {
         asked.push(r);
         if (r.method === "eth_chainId") return toHex(chain);
         if (r.method === "wallet_switchEthereumChain") return void (chain = 1);
+        if (r.method === "eth_getTransactionCount") return "0x9";
         if (r.method === "eth_sendTransaction") return `0x${"22".repeat(32)}`;
+        if (r.method === "eth_getTransactionByHash") return null;
         throw new Error(`unexpected ${r.method}`);
       },
     };
-    expect(await sendDrawClaim(provider as never, ETH, ME, GOOD)).toBe(`0x${"22".repeat(32)}`);
-    expect(asked.map((r) => r.method)).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_sendTransaction"]);
-    expect(asked.at(-1)).toEqual({ method: "eth_sendTransaction", params: [{ from: ME, to: BADGES, data: GOOD.data, value: "0x0", chainId: "0x1" }] });
+    expect(await sendDrawClaim(provider as never, ETH, ME, GOOD)).toEqual({ hash: `0x${"22".repeat(32)}`, nonce: 9n });
+    expect(asked.map((r) => r.method)).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_getTransactionCount", "eth_sendTransaction", "eth_getTransactionByHash"]);
+    expect(asked.find((r) => r.method === "eth_getTransactionCount")).toEqual({ method: "eth_getTransactionCount", params: [ME, "pending"] });
+    expect(asked.find((r) => r.method === "eth_sendTransaction")).toEqual({ method: "eth_sendTransaction", params: [{ from: ME, to: BADGES, data: GOOD.data, value: "0x0", chainId: "0x1" }] });
     asked.length = 0;
     await expect(sendDrawClaim(provider as never, ETH, ME, { ...GOOD, to: OTHER })).rejects.toThrow(/badges in the record/);
     await expect(sendDrawClaim(provider as never, drawRecord({ badges: null, humanCheck: null }), ME, GOOD)).rejects.toThrow(/not open on Ethereum/);
@@ -500,7 +503,9 @@ const walletOf = () => {
       async request(r: { method: string }) {
         asked.push(r.method);
         if (r.method === "eth_chainId") return "0x1";
+        if (r.method === "eth_getTransactionCount") return "0x7";
         if (r.method === "eth_sendTransaction") return `0x${"55".repeat(32)}`;
+        if (r.method === "eth_getTransactionByHash") return null;
         throw new Error(`unexpected ${r.method}`);
       },
     },
@@ -508,7 +513,7 @@ const walletOf = () => {
 };
 
 /** Ethereum as the panel reads it: the head, the badges' isNonceUsed, the check's isHuman, and a receipt (or none). */
-const chainOf = (o: { now?: bigint; used?: boolean; human?: boolean | (() => boolean); receipt?: () => "none" | "success" | "reverted"; head?: "fails" }) => {
+const chainOf = (o: { now?: bigint; used?: boolean; human?: boolean | (() => boolean); receipt?: () => "none" | "success" | "reverted"; head?: "fails"; mined?: bigint }) => {
   const reads: string[] = [];
   return {
     reads,
@@ -528,6 +533,10 @@ const chainOf = (o: { now?: bigint; used?: boolean; human?: boolean | (() => boo
         const r = o.receipt?.() ?? "none";
         if (r === "none") throw Object.assign(new Error("not found"), { name: "TransactionReceiptNotFoundError" });
         return { status: r, blockNumber: 60n };
+      },
+      async getTransactionCount() {
+        reads.push("nonce");
+        return Number(o.mined ?? 0n);
       },
     },
   };
@@ -630,17 +639,19 @@ describe("a claim that lands after the two-minute watch, or under a new hash", (
     expect(p.html()).toContain("yes: this wallet counts as a verified human");
   });
 
-  it("not seen after the watch: the hash is kept, Claim is gone, 'Check again' and 'It failed in my wallet' are offered", async () => {
+  it("not seen after the watch: the hash and its nonce are kept, Claim is gone, 'Check again' and the neutral 'Unlock: I checked my wallet' are offered", async () => {
     const w = walletOf();
     const chain = chainOf({ now: NOW, used: false });
     const p = panel(ETH, { reader: chain.c, wallet: w.provider, start: { voucher: v, step: "claim" } });
     await p.act.claim();
-    expect(p.get()).toMatchObject({ step: "unseen", tx: `0x${"55".repeat(32)}` });
+    expect(p.get()).toMatchObject({ step: "unseen", tx: `0x${"55".repeat(32)}`, nonce: 7n });
     expect(p.get().msg).toMatch(/not seen yet after two minutes/);
+    expect(p.get().msg).not.toMatch(/fail/);
     const html = p.html();
     expect(html).not.toContain("Claim my badge");
     expect(html).toContain("Check again");
-    expect(html).toContain("It failed in my wallet");
+    expect(html).toContain("Unlock: I checked my wallet");
+    expect(html).not.toMatch(/It failed in my wallet|You said the claim failed/);
     expect(w.asked.filter((m) => m === "eth_sendTransaction")).toHaveLength(1);
   });
 
@@ -667,11 +678,41 @@ describe("a claim that lands after the two-minute watch, or under a new hash", (
     expect(still.html()).not.toContain("Claim my badge");
   });
 
-  it("'It failed in my wallet' is the person's word: Claim comes back, and it is checked again before it is sent", () => {
-    const p = panel(ETH, { start: { voucher: v, step: "unseen", tx: `0x${"55".repeat(32)}` } });
-    p.act.failedInWallet();
-    expect(p.get()).toMatchObject({ step: "claim", tx: null, voucher: v });
-    expect(p.html()).toContain("Claim my badge");
+  it("'Unlock: I checked my wallet' reads first (the check, the receipt), then Claim comes back on the person's word, never saying the claim failed", async () => {
+    const hash: Hex = `0x${"55".repeat(32)}`;
+    const start = { voucher: v, step: "unseen" as const, tx: hash, nonce: 7n };
+    const nothing = panel(ETH, { reader: chainOf({ now: NOW, human: false }).c, start });
+    await nothing.act.unlock();
+    expect(nothing.get()).toMatchObject({ step: "claim", tx: null, nonce: null, voucher: v });
+    expect(nothing.get().msg).toMatch(/^Unlocked on your word that you checked your wallet/);
+    expect(nothing.get().msg).not.toMatch(/fail/);
+    expect(nothing.html()).toContain("Claim my badge");
+    const counted = panel(ETH, { reader: chainOf({ now: NOW, human: true }).c, start });
+    await counted.act.unlock();
+    expect(counted.get()).toMatchObject({ step: "done", voucher: null });
+    expect(counted.done()).toBe(1);
+    const landed = panel(ETH, { reader: chainOf({ now: NOW, human: false, receipt: () => "reverted" }).c, start });
+    await landed.act.unlock();
+    expect(landed.get().msg).toMatch(/refused the claim in block 60/);
+    const down = panel(ETH, { reader: chainOf({ now: NOW, head: "fails" }).c, start });
+    await down.act.unlock();
+    expect(down.get()).toMatchObject({ step: "claim", tx: null });
+    expect(down.get().msg).not.toMatch(/fail/);
+  });
+
+  it("Check again with the wallet's mined nonce past the claim's and no receipt: the wallet replaced it; the check does not count the wallet, so Claim comes back (read again before any send)", async () => {
+    const hash: Hex = `0x${"55".repeat(32)}`;
+    const start = { voucher: v, step: "unseen" as const, tx: hash, nonce: 7n };
+    const replaced = panel(ETH, { reader: chainOf({ now: NOW, human: false, mined: 8n }).c, start });
+    await replaced.act.checkAgain();
+    expect(replaced.get()).toMatchObject({ step: "claim", tx: null, nonce: null, voucher: v });
+    expect(replaced.get().msg).toMatch(/^Your wallet replaced this claim \(sped up or cancelled\)/);
+    const pending = panel(ETH, { reader: chainOf({ now: NOW, human: false, mined: 7n }).c, start });
+    await pending.act.checkAgain();
+    expect(pending.get()).toMatchObject({ step: "unseen", tx: hash, nonce: 7n });
+    const blind = panel(ETH, { reader: chainOf({ now: NOW, human: false, mined: 100n }).c, start: { ...start, nonce: null } });
+    await blind.act.checkAgain();
+    expect(blind.get()).toMatchObject({ step: "unseen", tx: hash });
   });
 });
 
@@ -751,5 +792,342 @@ describe("the test network's panel (the judges' path) asks the voucher first too
     await p.act.begin();
     expect(site.seen).toEqual([{ url: HUMAN_VOUCHER_PATH, body: { wallet: ME } }]);
     expect(p.get()).toMatchObject({ step: "claim", open: false });
+  });
+});
+
+// ---- the third review of G-D4 (2026-11-24): a wallet switch mid-flow, and World's window closed by hand ----
+
+describe("a wallet switch during Verify or the claim watch never puts the first wallet's result in the second's panel", () => {
+  const ETH = drawRecord();
+  const NOW = 1_800_000_000n;
+  const B = a(0xe3);
+  const v = { ok: true as const, again: true, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData({ deadline: NOW + 3600n }) } };
+  const verifyOn = (html: string) => /<button[^>]*data-primary="true"(?![^>]*disabled)[^>]*>Verify with World ID</.test(html);
+
+  /** One store, as WorldVerify keeps it, and the panel's actions for each account it is given, with `who` as the panel's account now. */
+  const twoWallets = (o: { reader: unknown; f?: Parameters<typeof panelActions>[1]["f"]; start?: Partial<PanelState>; noClaims?: boolean }) => {
+    let state: PanelState = { ...PANEL_START, ...o.start };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const ctl = { who: ME as string, done: 0, waits: 0, onWait: (_n: number) => {} };
+    const w = walletOf();
+    const claims = new Map();
+    const actsFor = (account: string) =>
+      panelActions(store, {
+        rec: ETH,
+        account,
+        current: () => ctl.who,
+        reader: o.reader as never,
+        connect: () => {},
+        onDone: () => void ctl.done++,
+        f: o.f,
+        wallet: () => w.provider as never,
+        wait: async () => ctl.onWait(++ctl.waits),
+        claims: o.noClaims ? undefined : claims,
+      });
+    // the component's effect on a new account: act.start (the store starts again, a claim this account sent comes back, its check is read)
+    const switchTo = async (account: string) => {
+      ctl.who = account;
+      await actsFor(account).start();
+    };
+    return { ctl, w, store, get: () => state, actsFor, switchTo, html: (account: string) => draw(PanelView, { rec: ETH, account, s: state, act: actsFor(account) }) };
+  };
+
+  it("A claims, the wallet switches to B during the watch: the watch stops, B's panel keeps B's own reading; back on A, A's claim shows with its hash and nonce, never a second claim", async () => {
+    let polls = 0;
+    let landed = false;
+    const reader = {
+      async getBlock() {
+        return { number: 50n, timestamp: NOW };
+      },
+      async readContract(q: { functionName: string; args: readonly unknown[] }) {
+        if (q.functionName === "isNonceUsed") return false;
+        if (q.functionName === "isHuman") return landed && getAddress(q.args[0] as string) === getAddress(ME);
+        throw new Error(`not read here: ${q.functionName}`);
+      },
+      async getTransactionReceipt() {
+        polls++;
+        if (polls < 3) throw Object.assign(new Error("not found"), { name: "TransactionReceiptNotFoundError" });
+        return { status: "success", blockNumber: 60n };
+      },
+    };
+    const t = twoWallets({ reader, start: { voucher: v, step: "claim" } });
+    let switched: Promise<void> | null = null;
+    t.ctl.onWait = (n) => {
+      if (n === 2) switched = t.switchTo(B);
+    };
+    await t.actsFor(ME).claim();
+    await switched;
+    // the watch stopped at the switch: one receipt read, never another
+    expect(polls).toBe(1);
+    expect(t.get().human?.value).toBe(false);
+    expect(t.get()).toMatchObject({ step: "idle", voucher: null, tx: null });
+    expect(t.ctl.done).toBe(0);
+    const html = t.html(B);
+    expect(html).not.toContain("yes: this wallet counts as a verified human");
+    expect(verifyOn(html)).toBe(true);
+    // back to A: A's claim is shown with its hash and nonce, Check again offered, no Claim and no Verify
+    await t.switchTo(ME);
+    expect(t.get()).toMatchObject({ step: "unseen", tx: `0x${"55".repeat(32)}`, nonce: 7n, voucher: v });
+    const back = t.html(ME);
+    expect(back).toContain("Check again");
+    expect(back).not.toContain("Claim my badge");
+    expect(verifyOn(back)).toBe(false);
+    // A's claim lands: Check again finds it, and onDone runs, for A
+    landed = true;
+    await t.actsFor(ME).checkAgain();
+    expect(t.get().step).toBe("done");
+    expect(t.ctl.done).toBe(1);
+    expect(t.w.asked.filter((m) => m === "eth_sendTransaction")).toHaveLength(1);
+  });
+
+  it("A's claim lands and the wallet switches to B while the check is read at its block: onDone and the reading are dropped for A", async () => {
+    let t: ReturnType<typeof twoWallets>;
+    let switched: Promise<void> | null = null;
+    let receipts = 0;
+    const reader = {
+      async getBlock() {
+        return { number: 70n, timestamp: NOW };
+      },
+      async readContract(q: { functionName: string; args: readonly unknown[] }) {
+        if (q.functionName === "isNonceUsed") return false;
+        if (q.functionName === "isHuman") {
+          const who = getAddress(q.args[0] as string);
+          // settle's read of A's check, after A's receipt: the wallet switches now
+          if (who === getAddress(ME) && receipts > 0 && !switched) switched = t.switchTo(B);
+          return who === getAddress(ME);
+        }
+        throw new Error(`not read here: ${q.functionName}`);
+      },
+      async getTransactionReceipt() {
+        receipts++;
+        return { status: "success", blockNumber: 60n };
+      },
+    };
+    t = twoWallets({ reader, start: { voucher: v, step: "claim" } });
+    await t.actsFor(ME).claim();
+    await switched;
+    expect(receipts).toBe(1);
+    expect(t.ctl.done).toBe(0);
+    expect(t.get().human?.value).toBe(false);
+    expect(t.get().step).toBe("idle");
+    expect(t.html(B)).not.toContain("yes: this wallet counts as a verified human");
+  });
+
+  it("the wallet switches while the voucher is read before the send: nothing is sent for A", async () => {
+    let t: ReturnType<typeof twoWallets>;
+    const reader = {
+      async getBlock() {
+        if (t.ctl.who === ME) void t.switchTo(B);
+        return { number: 50n, timestamp: NOW };
+      },
+      async readContract() {
+        return false;
+      },
+    };
+    t = twoWallets({ reader, start: { voucher: v, step: "claim" } });
+    await t.actsFor(ME).claim();
+    expect(t.w.asked).not.toContain("eth_sendTransaction");
+    expect(t.get()).toMatchObject({ tx: null, voucher: null });
+  });
+
+  it("A to B and back to A within one wait: the watch ends at 'unseen' WITH A's hash and nonce, Check again works, one claim sent", async () => {
+    const reader = {
+      async getBlock() {
+        return { number: 50n, timestamp: NOW };
+      },
+      async readContract(q: { functionName: string }) {
+        return q.functionName === "isNonceUsed" ? false : false;
+      },
+      async getTransactionReceipt() {
+        throw Object.assign(new Error("not found"), { name: "TransactionReceiptNotFoundError" });
+      },
+      async getTransactionCount() {
+        return 7;
+      },
+    };
+    // with the component's per-account claims, and with none (the watch's own last write carries the hash too)
+    for (const noClaims of [false, true]) {
+      const t = twoWallets({ reader, start: { voucher: v, step: "claim" }, noClaims });
+      t.ctl.onWait = (n) => {
+        if (n === 2) {
+          void t.switchTo(B);
+          void t.switchTo(ME);
+        }
+      };
+      await t.actsFor(ME).claim();
+      expect(t.get(), String(noClaims)).toMatchObject({ step: "unseen", tx: `0x${"55".repeat(32)}`, nonce: 7n });
+      expect(t.html(ME)).toContain("Check again");
+      expect(t.html(ME)).not.toContain("Claim my badge");
+      await t.actsFor(ME).checkAgain();
+      expect(t.get()).toMatchObject({ step: "unseen", tx: `0x${"55".repeat(32)}` });
+      expect(t.w.asked.filter((m) => m === "eth_sendTransaction")).toHaveLength(1);
+    }
+  });
+
+  it("A's first read of the check fails after the switch to B: B's panel never shows A's 'Reload' words", async () => {
+    let t: ReturnType<typeof twoWallets>;
+    const reader = {
+      async getBlock() {
+        if (t.ctl.who === ME) {
+          t.ctl.who = B;
+          throw new Error("HTTP request failed");
+        }
+        return { number: 50n, timestamp: NOW };
+      },
+      async readContract() {
+        return false;
+      },
+    };
+    t = twoWallets({ reader });
+    await t.actsFor(ME).start();
+    expect(t.get().msg).toBeNull();
+    // the same failure for the panel's own account is said
+    await t.actsFor(B).start();
+    expect(t.get().msg).toBeNull();
+    const fails = twoWallets({ reader: { async getBlock() { throw new Error("HTTP request failed"); } } });
+    await fails.actsFor(ME).start();
+    expect(fails.get().msg).toBe("Could not read the human check. Reload to try again.");
+  });
+
+  it("A presses Verify, the wallet switches to B before the site answers: A's voucher never shows in B's panel, and Verify stays B's", async () => {
+    let t: ReturnType<typeof twoWallets>;
+    let switched: Promise<void> | null = null;
+    const reader = {
+      async getBlock() {
+        return { number: 50n, timestamp: NOW };
+      },
+      async readContract() {
+        return false;
+      },
+    };
+    const f = async () => {
+      switched = t.switchTo(B);
+      await switched;
+      return new Response(JSON.stringify(v), { status: 200 });
+    };
+    t = twoWallets({ reader, f: f as never });
+    await t.actsFor(ME).begin();
+    expect(t.get()).toMatchObject({ step: "idle", voucher: null, req: null });
+    expect(t.html(B)).not.toContain("Claim my badge");
+    expect(verifyOn(t.html(B))).toBe(true);
+  });
+
+  it("the component tells the actions which account the panel has now, read at once from a ref", () => {
+    const src = stripComments(readOurs("components/world-verify.tsx"));
+    expect(src).toMatch(/now\.current = account;/);
+    expect(src).toMatch(/panelActions\(store, \{ rec, account, current: \(\) => now\.current, reader, connect, onDone, claims \}\)/);
+    // the effect on a new account is act.start, with no store write of its own
+    expect(src).toMatch(/useEffect\(\(\) => \{\s*void act\.start\(\);\s*\}, \[account\]\);/);
+    expect(src).not.toMatch(/\.catch\(\(\) => store\.set/);
+  });
+});
+
+describe("closing World's window (its X, the backdrop or Escape) brings Verify back", () => {
+  const ETH = drawRecord();
+  const WORLD_REQ = { ok: true, app_id: "app_x", action: "human", signal: ME.toLowerCase(), rp_context: {}, chainId: 1 };
+  const verifyOn = (html: string) => /<button[^>]*data-primary="true"(?![^>]*disabled)[^>]*>Verify with World ID</.test(html);
+  const toWorld = async () => {
+    const site = siteSays([{ status: 400, body: { ok: false, reason: "bad-proof" } }, { status: 200, body: WORLD_REQ }]);
+    const p = panel(ETH, { f: site.f });
+    await p.act.begin();
+    expect(p.get()).toMatchObject({ step: "world", open: true });
+    expect(verifyOn(p.html())).toBe(false);
+    return p;
+  };
+
+  it("IDKit 4.6.0 calls only onOpenChange(false) on a close: the panel goes back to Verify, World's widget is gone, and says so", async () => {
+    const p = await toWorld();
+    p.act.setOpen(false);
+    expect(p.get()).toMatchObject({ step: "idle", open: false, req: null, voucher: null });
+    expect(p.get().msg).toBe(worldErrorWords("cancelled", null));
+    expect(verifyOn(p.html())).toBe(true);
+  });
+
+  it("a close after the site's voucher came back goes to Claim, not back to Verify; a close after World's success changes nothing else", async () => {
+    const p = await toWorld();
+    const v = { ok: true as const, again: false, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData() } };
+    const site = siteSays([{ status: 200, body: v }]);
+    const q = panel(ETH, { f: site.f, start: { ...p.get() } });
+    await q.act.handleVerify({ p: 1 } as never);
+    q.act.setOpen(false);
+    expect(q.get()).toMatchObject({ step: "claim", open: false, req: null, voucher: v });
+    expect(q.html()).toContain("Claim my badge");
+    q.act.onWorldSuccess();
+    q.act.setOpen(false);
+    expect(q.get()).toMatchObject({ step: "claim", voucher: v, msg: null });
+  });
+
+  it("the site's voucher that arrives after the window was closed still goes to Claim", async () => {
+    const v = { ok: true as const, again: false, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData() } };
+    const p = await toWorld();
+    const site = siteSays([{ status: 200, body: v }]);
+    const q = panel(ETH, { f: site.f, start: { ...p.get() } });
+    const pending = q.act.handleVerify({ p: 1 } as never);
+    q.act.setOpen(false);
+    await pending;
+    expect(q.get()).toMatchObject({ step: "claim", voucher: v, msg: null });
+    expect(q.html()).toContain("Claim my badge");
+  });
+
+  /** A site whose answer to the proof is held until the test lets it go. */
+  const heldSite = (answer: { status: number; body: unknown }) => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const f = async () => {
+      await gate;
+      return new Response(JSON.stringify(answer.body), { status: answer.status });
+    };
+    return { f: f as never, release: () => release() };
+  };
+  const V = { ok: true as const, again: false, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData() } };
+
+  it("handleVerify began (IDKit's 'Transmitting verification to host app'): the step is 'verifying' and Verify stays disabled", async () => {
+    const p = await toWorld();
+    const site = heldSite({ status: 200, body: V });
+    const q = panel(ETH, { f: site.f, start: { ...p.get() } });
+    const pending = q.act.handleVerify({ p: 1 } as never);
+    expect(q.get().step).toBe("verifying");
+    expect(verifyOn(q.html())).toBe(false);
+    // the one primary button is there, says what is happening, and cannot be pressed
+    expect(q.html()).toMatch(/<button(?=[^>]*data-primary="true")(?=[^>]*\bdisabled\b)[^>]*>The site is checking your proof…</);
+    site.release();
+    await pending;
+  });
+
+  it("closing World's window while the site checks the proof says the site is checking it, never 'nothing was asked'; the answer still goes to Claim", async () => {
+    const p = await toWorld();
+    const site = heldSite({ status: 200, body: V });
+    const q = panel(ETH, { f: site.f, start: { ...p.get() } });
+    const pending = q.act.handleVerify({ p: 1 } as never);
+    q.act.setOpen(false);
+    expect(q.get()).toMatchObject({ step: "verifying", open: false, req: null, voucher: null });
+    expect(q.get().msg).toMatch(/the site is checking your proof/);
+    expect(q.get().msg).not.toMatch(/nothing was asked/);
+    expect(q.html()).toMatch(/<button(?=[^>]*data-primary="true")(?=[^>]*\bdisabled\b)[^>]*>The site is checking your proof…</);
+    site.release();
+    await pending;
+    expect(q.get()).toMatchObject({ step: "claim", voucher: V, msg: null });
+    expect(q.html()).toContain("Claim my badge");
+  });
+
+  it("closed while the site checks, and the site refuses: the site's own words, never 'nothing was asked'", async () => {
+    const p = await toWorld();
+    const site = heldSite({ status: 409, body: { ok: false, reason: "taken" } });
+    const q = panel(ETH, { f: site.f, start: { ...p.get() } });
+    const pending = q.act.handleVerify({ p: 1 } as never).catch(() => undefined);
+    q.act.setOpen(false);
+    // World's own error for this run, if it came, does not say nothing was asked either
+    q.act.onWorldError("cancelled");
+    expect(q.get().msg).not.toMatch(/nothing was asked/);
+    expect(q.get().step).toBe("verifying");
+    site.release();
+    await pending;
+    expect(q.get()).toMatchObject({ step: "idle", voucher: null });
+    expect(q.get().msg).toBe(VERIFY_WORDS.taken);
+    expect(q.get().msg).not.toMatch(/nothing was asked/);
+  });
+
+  it("the widget's onOpenChange is the panel's setOpen", () => {
+    expect(stripComments(readOurs("components/world-verify.tsx"))).toMatch(/onOpenChange=\{act\.setOpen\}/);
   });
 });

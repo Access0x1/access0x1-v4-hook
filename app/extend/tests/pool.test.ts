@@ -86,6 +86,9 @@ describe("the loader reads one pool at one block through the client it is given"
       getBlock: (async () => ({ number: 777n, timestamp: 5_000n })) as never,
       getBlockNumber: (async () => 777n) as never,
       getBalance: (async () => 0n) as never,
+      getTransactionCount: (async () => {
+        throw new Error("not used");
+      }) as never,
       getTransactionReceipt: (async () => {
         throw new Error("not used");
       }) as never,

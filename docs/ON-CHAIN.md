@@ -1,9 +1,35 @@
 # What is on chain
 
 Every contract named here is immutable: nothing in this repository, and no key, can change or remove it. Each address is copied from
-`deployments/1301.mandate.json` or from that file's git history, never typed. Testnet only: nothing here holds real money.
+a chain record (`deployments/1.mandate.json` for Ethereum, `deployments/1301.mandate.json` for Unichain Sepolia) or from that file's
+git history, never typed; `python3 script/on-chain-check.py` fails when this page lacks an address of any record.
 
-## Unichain Sepolia (chain 1301): the hook in use
+## Ethereum (chain 1): the main network, stage 1
+
+Live since 2026-11-24. Built from commit `2d46345`; every deployed file is identical to the pinned commit's (`V1` pin). The
+deployer sent 15 transactions at nonces 57 to 71 (blocks 26,484,914 to 26,484,929, all status 1) through Flashbots Protect; their
+hashes are `kitTransactions` in `deployments/1.mandate.json`. Every contract's live code hash equals its pin, and all 12 are
+source-verified on Etherscan and on Sourcify. Stage 2 (the ETH/USDC pool, opened empty: no seed, gas only) is not sent yet.
+
+| Contract | Address |
+|---|---|
+| Mandate (the hook, address bits `0x28C8`) | `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8` |
+| ChainlinkSource (the price source) | `0xFD714779A732770ca0eb14f95769B63542e3Ac9F` |
+| Curation (linked library, `src/libraries/Curation.sol`) | `0x2D1d0C39Cbb0cCCb08E66E869a84Be1338424F27` |
+| Money (linked library, `src/libraries/Money.sol`) | `0x2D60dbfB22835f61099A98Bef673221D546d5Ce1` |
+| Opening (linked library, `src/libraries/Opening.sol`) | `0xe0a7ca57c90D541d35E6AcC0Da68e1E9602A35C8` |
+| Orders (linked library, `src/libraries/Orders.sol`) | `0x841e240463238662534DA0C280873fF3610f9a33` |
+| Swapping (linked library, `src/libraries/Swapping.sol`) | `0xE780F756834F4c167245885F0dbF9134f99C8E9D` |
+| Waits (linked library, `src/libraries/Waits.sol`) | `0xC87eb1951a2902f7c4ffA8C6DA9FF89998116477` |
+| MandateStats (the stats helper) | `0x6f7c77bc50Fe6e062390DDb50052D88b1fE9f2Cf` |
+| HumanRebate (the pot) | `0x5fEC750b5cbaD073548B2d10ef40Af0Fc241C523` |
+| TipJar (donate; the draw once its coordinator is named) | `0xb2467E28CA57987Cc4d58FD46902661D98bb951d` |
+| FloorToDollars | `0x121D238f764f17211A4D1c8D147446150A89Af3b` |
+| The Safe (owner of the pot's terms; made by stage 1's first Safe call) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
+| The deployer | `0xa121e1ef31bbf0826aa67dc01e7977e80af58d73` |
+| Uniswap v4 PoolManager (Uniswap's own) | `0x000000000004444c5dc75cB358380D2e3dE08A90` |
+
+## Unichain Sepolia (chain 1301): the test network, the hook the pages use
 
 Built from commit `d42bacb`; the sent bytes equal a rebuild of it and every contract is source-verified. Deployer nonces 201 to 208
 (block 68409524) sent the hook, its price source and its libraries; nonces 209 and 210 the strategy registry and the stats helper;

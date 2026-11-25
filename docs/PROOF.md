@@ -175,6 +175,6 @@ An ordinary swap is inside the guide's combined target (78,233 and 63,025 agains
 - **The Mermaid diagrams** in [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md) were not rendered on the build machine.
 - **A clean clone** was last installed with `install-deps.sh` and tested when the suite had 192 tests, not since.
 - **The CCIP mirror and the CRE relay** were tested against Chainlink's mocks and a stand-in forwarder, never a real router or forwarder.
-- **Main networks.** Nothing is deployed on one. The test network deployments, each rehearsed on a fork before it was sent and source-verified in the same run, are in [`ON-CHAIN.md`](ON-CHAIN.md).
+- **Main networks.** Ethereum only, stage 1 (the hook, its price source, libraries, stats, pot, tip jar and floor helper; 15 transactions, all status 1, 2026-11-24); its pool is not opened yet. Base, Unichain, Ink, Arc and Robinhood Chain are rehearsed on forks and not sent. Every deployment, each rehearsed on a fork before it was sent and source-verified in the same run, is in [`ON-CHAIN.md`](ON-CHAIN.md).
 
 What the front end proves and does not is in `app/extend/PROVE.md`. Readings taken where the written design was silent are in [`FIXES.md`](../FIXES.md), one dated line each.

@@ -17,11 +17,11 @@ import { type Address, type Hex } from "viem";
 import { Banner } from "../../components/kit/banner";
 import { buildApprove, buildClaimPrize, buildClose, buildDrawApprove, buildEnter, buildExpire, buildTip, builderCode, drawNotOpen, type Built, type DrawContext } from "../calls";
 import { DRAW_KIT, DRAW_NETWORK, draw, type DrawRecord, type MandateRecord } from "../deployment";
-import { allowanceOf, balanceOf, drawClient, drawOf, head, isNative, receiptOf, tokenOf, type DrawDay, type DrawPrize, type DrawView, type Reader, type Reading } from "../lens";
+import { allowanceOf, balanceOf, drawClient, drawOf, head, isNative, minedNonceOf, receiptOf, tokenOf, type DrawDay, type DrawPrize, type DrawView, type Reader, type Reading } from "../lens";
 import { formatUnitsExact, parseUnitsExact } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { partRSentence, useDrawCheck, type DrawState, type PartRState } from "../use-partr";
-import { sendDrawCall, walletOrError, type Eip1193 } from "../wallet";
+import { sendDrawCall, walletOrError, type Eip1193, type WalletSent } from "../wallet";
 import { WorldVerify } from "../components/world-verify";
 import { PageFrame, Source, WalletLine } from "../components/frame";
 
@@ -29,7 +29,7 @@ import { PageFrame, Source, WalletLine } from "../components/frame";
  *  fork's figures were execution only, with no 21000 base, no calldata and warm state, so a real transaction always costs more; the wallet
  *  shows the real fee before anyone confirms. */
 export const DRAW_GAS_WORDS =
-  "Each step here (claiming the badge, entering, tipping, closing a day, claiming a prize) is a real transaction on Ethereum, paid in real ETH: your wallet shows its network fee before you confirm.";
+  "Each step here (claiming the badge, approving a token to the jar, tipping, entering, closing a day, claiming a prize, expiring a day) is a real transaction on Ethereum, paid in real ETH: your wallet shows its network fee before you confirm.";
 
 /** How much ETH the owner's live send puts into the VRF subscription: FUND_WEI, his number (script/mainnet.sh), with no default. */
 export const DRAW_FUND_WORDS = "an amount the owner sets, never under the least one answer costs, read from the coordinator; no amount is stated in the record or the plan yet";
@@ -99,11 +99,15 @@ export function drawSentence(s: DrawState, rec: DrawRecord): { live: boolean; to
     const owner = !subLeft
       ? `first the owner's live send deploys the badges and the human check (the jar already names its randomness: ${randomnessWords(j.subId)})`
       : `first the owner's live send deploys the badges and the human check, creates a Chainlink VRF subscription on the coordinator ${j.coordinator}, funds it with ETH (${DRAW_FUND_WORDS}) and adds the jar as its consumer (addConsumer)`;
-    const what = rec.humanCheck === null ? `${owner}; then ${safeBatch(rec, j, humanLeft, subLeft, true)}` : safeBatch(rec, j, humanLeft, subLeft, false);
+    // G-D5's order: the owner's live send, the Safe's batch, then the site's own step (the record read back, then one access-com deploy)
+    const what =
+      rec.humanCheck === null
+        ? `${owner}; then ${safeBatch(rec, j, humanLeft, subLeft, true)}; then the site's: its draw record names the badges and the check, read back from the chain, and the site is published with it`
+        : safeBatch(rec, j, humanLeft, subLeft, false);
     return {
       live: false,
       tone: "info",
-      words: `${drawNotOpen(where)} Read at block ${s.block?.toString()} from the jar ${rec.tipJar.address}, what is left: ${what}. Nothing can be entered, tipped, closed or claimed until the jar's human check and subscription are both set.`,
+      words: `${drawNotOpen(where)} Read at block ${s.block?.toString()} from the jar ${rec.tipJar.address}, what is left: ${what}. Nothing can be entered, tipped, closed or claimed until every step above is done.`,
     };
   }
   return { live: true, tone: "info", words: `Checked on ${where} at block ${s.block?.toString()}: the jar is the one the record names, and its human check and its VRF subscription are set.` };
@@ -150,31 +154,82 @@ export function drawTipApproval(rec: DrawRecord, coin: Address, amount: bigint, 
   return { call: buildDrawApprove(rec, coin, amount, code), forCall: buildTip(rec, { coin, amount }, code) };
 }
 
-/** A jar send the page made, and where it stands: "dropped" is the person's own word that it failed in the wallet. */
-export type Sent = { hash: Hex; call: Built; result: "waiting" | "success" | "reverted" | "unknown" | "dropped"; block?: bigint };
+/** A jar send the page made, and where it stands: "replaced" is the wallet's mined nonce past this send's nonce with no receipt for its
+ *  hash (the wallet sped it up or cancelled it: this hash can never land), which is never said as done; "dropped" is the person's own
+ *  word, after checking their wallet. `from` and `nonce` are recorded when it is sent (fourth review of G-D4, 2026-11-24): the jar's state
+ *  is never read as this send's result, because anyone can tip, close or expire. */
+export type Sent = { hash: Hex; call: Built; result: "waiting" | "success" | "reverted" | "unknown" | "replaced" | "dropped"; block?: bigint; from?: Address; nonce?: bigint };
 
-/** A send whose hash has no final receipt yet, and that the person has not said failed: it may still land, so nothing else is sent. */
+/** What the page says of a replaced send: it names no result, and the jar above is read again. */
+export const REPLACED_WORDS = "Your wallet replaced this send (sped up or cancelled) and the page now shows the jar as it is";
+
+/** A send whose hash has no final receipt yet, and that the person has not unlocked: it may still land, so nothing else is sent. */
 export const unresolved = (s: Sent | null): boolean => s !== null && (s.result === "waiting" || s.result === "unknown");
 
-/** The person says the send failed in their wallet: the lock opens (it is their word; a hash that lands after all is read by Check again). */
-export const failedInWallet = (s: Sent): Sent => ({ ...s, result: "dropped" });
+/** The watch after a send: the hash's receipt every 2 seconds, `tries` times. A failed read is not an answer: the watch goes on (as the
+ *  badge panel's claim does). No receipt by the end is "unknown", which offers Check again and the unlock; it never stays "waiting". */
+export async function watchSent(first: Sent, c: Reader = drawClient(), o: { wait?: (ms: number) => Promise<void>; tries?: number } = {}): Promise<Sent> {
+  const wait = o.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let i = 0; i < (o.tries ?? 60); i++) {
+    await wait(2000);
+    let r: Awaited<ReturnType<typeof receiptOf>> = null;
+    try {
+      r = await receiptOf(first.hash, c);
+    } catch {
+      continue;
+    }
+    if (r) return { ...first, result: r.status, block: r.block };
+  }
+  return { ...first, result: "unknown" };
+}
 
-/** "Check again": the same hash's receipt, read through Ethereum's client. A final one (done or refused) resolves the send; none keeps it. */
+/** "Check again": the same hash's receipt, then the account's mined nonce, through Ethereum's client. A final receipt (done or refused)
+ *  resolves the send; with none, a mined nonce past the send's means this hash can never land ("replaced", the receipt read once more
+ *  first, in case this very hash mined between the reads); anything else, or no nonce recorded, keeps it locked. */
 export async function recheckSent(s: Sent, c: Reader = drawClient()): Promise<Sent> {
   const r = await receiptOf(s.hash, c);
-  return r ? { hash: s.hash, call: s.call, result: r.status, block: r.block } : s;
+  if (r) return { ...s, result: r.status, block: r.block };
+  if (s.nonce === undefined || !s.from) return s;
+  const at = (await head(c)).value.number;
+  if ((await minedNonceOf(s.from, at, c)) <= s.nonce) return s;
+  const late = await receiptOf(s.hash, c);
+  if (late) return { ...s, result: late.status, block: late.block };
+  return { ...s, result: "replaced", block: at };
+}
+
+/** "Unlock: I checked my wallet": the hash and the wallet's nonce are read first, so a send that landed is said as done (or refused) and
+ *  a replaced one as replaced, never as failed; only when neither shows it, or the read fails, does the lock open on the person's word. */
+export async function releaseSent(s: Sent, c: Reader = drawClient()): Promise<Sent> {
+  try {
+    const now = await recheckSent(s, c);
+    if (!unresolved(now)) return now;
+  } catch {
+    // not read: the person's word still opens the lock, in words that say nothing about the send failing
+  }
+  return { ...s, result: "dropped" };
 }
 
 /** Every jar send of this page, real ETH on Ethereum: refused, with the wallet never asked, while the last send is unresolved. */
-export async function drawSend(o: { pending: Sent | null; provider: Eip1193; rec: DrawRecord; account: Address; call: Built; ctx: DrawContext }): Promise<Hex> {
-  if (unresolved(o.pending)) throw new Error(`Your last send ${o.pending?.hash} has not been seen on Ethereum yet: nothing else is sent until it lands or is refused. Press Check again, or It failed in my wallet.`);
+export async function drawSend(o: { pending: Sent | null; provider: Eip1193; rec: DrawRecord; account: Address; call: Built; ctx: DrawContext }): Promise<WalletSent> {
+  if (unresolved(o.pending)) throw new Error(`Your last send ${o.pending?.hash} has not been seen on Ethereum yet: nothing else is sent until it lands or is refused. Press Check again, or Unlock: I checked my wallet.`);
   return sendDrawCall(o.provider, o.rec, o.account, o.call, o.ctx);
+}
+
+/** A send of the page, from the button to the watch's end: the hash and the nonce the wallet sent it at go into the Sent (with the account),
+ *  so Check again can tell a replaced send from a pending one; `onSent` gets it at once, before the watch. */
+export async function sendWatched(
+  o: { pending: Sent | null; provider: Eip1193; rec: DrawRecord; account: Address; call: Built; ctx: DrawContext; reader: Reader; onSent: (s: Sent) => void; watch?: { wait?: (ms: number) => Promise<void>; tries?: number } },
+): Promise<Sent> {
+  const { hash, nonce } = await drawSend(o);
+  const first: Sent = { hash, call: o.call, result: "waiting", from: o.account, ...(nonce === null ? {} : { nonce }) };
+  o.onSent(first);
+  return watchSent(first, o.reader, o.watch);
 }
 
 const CALL_WORDS: Partial<Record<Built["name"], string>> = { approve: "Approval", tip: "Tip", enter: "Entry", close: "Close", expire: "Expire", claimPrize: "Claim" };
 
-/** The last send's line: its hash and link, and while it is not seen, Check again and It failed in my wallet (never a resend). */
-export function SentLine({ sent, checkAgain, failed, busy }: { sent: Sent; checkAgain: () => void; failed: () => void; busy: boolean }) {
+/** The last send's line: its hash and link, and while it is not seen, Check again and Unlock: I checked my wallet (never a resend). */
+export function SentLine({ sent, checkAgain, unlock, busy }: { sent: Sent; checkAgain: () => void; unlock: () => void; busy: boolean }) {
   return (
     <>
       <p role="status">
@@ -183,7 +238,8 @@ export function SentLine({ sent, checkAgain, failed, busy }: { sent: Sent; check
         {sent.result === "success" && `done in block ${sent.block?.toString()}.`}
         {sent.result === "reverted" && `refused by the chain in block ${sent.block?.toString()}: nothing moved except the network fee.`}
         {sent.result === "unknown" && "not seen yet after two minutes. It may still land, so nothing else can be sent from this page until it resolves."}
-        {sent.result === "dropped" && "you said it failed in your wallet, so the page lets you send again."}{" "}
+        {sent.result === "replaced" && `${REPLACED_WORDS}, read at block ${sent.block?.toString()}.`}
+        {sent.result === "dropped" && "unlocked on your word that you checked your wallet: the page lets you send again, and the jar above shows what landed."}{" "}
         <a href={`${DRAW_NETWORK.explorer}/tx/${sent.hash}`} target="_blank" rel="noreferrer">
           Open it on Etherscan
         </a>
@@ -194,8 +250,8 @@ export function SentLine({ sent, checkAgain, failed, busy }: { sent: Sent; check
           <button type="button" onClick={checkAgain} disabled={busy}>
             Check again
           </button>
-          <button type="button" onClick={failed} disabled={busy}>
-            It failed in my wallet
+          <button type="button" onClick={unlock} disabled={busy}>
+            Unlock: I checked my wallet
           </button>
         </>
       )}
@@ -323,33 +379,21 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     // Only these start a read: `refresh` is a new function every render, and the runner starts nothing while one is open.
   }, [on, account]);
 
-  const follow = async (hash: Hex, call: Built) => {
-    setPhase("network");
-    setSent({ hash, call, result: "waiting" });
-    for (let i = 0; i < 60; i++) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const r = await receiptOf(hash, eth);
-      if (r) {
-        setSent({ hash, call, result: r.status, block: r.block });
-        await readAll(r.block);
-        return;
-      }
-    }
-    // not seen yet: the hash is kept and every send stays locked until Check again finds a final receipt or the person says it failed
-    setSent({ hash, call, result: "unknown" });
-  };
-
+  // the watch never ends at "waiting": a failed read goes on watching, and no receipt is "unknown" (the hash and its nonce kept, every send
+  // locked until Check again finds a receipt or the wallet's mined nonce past it, or the person unlocks it)
   const send = async (call: Built, ctx: DrawContext) => {
     if (!account) throw new Error("Connect your wallet first.");
     setPhase("wallet");
     try {
-      await follow(await drawSend({ pending: last.current, provider: walletOrError(), rec, account: account as Address, call, ctx }), call);
+      const end = await sendWatched({ pending: last.current, provider: walletOrError(), rec, account: account as Address, call, ctx, reader: eth, onSent: (s) => { setPhase("network"); setSent(s); } });
+      setSent(end);
+      if (end.block !== undefined) await readAll(end.block);
     } finally {
       setPhase(null);
     }
   };
 
-  // Check again: the same hash's receipt, then the jar itself, at that receipt's block when there is one
+  // Check again: the same hash's receipt, else the wallet's mined nonce; then the jar is read, at that block
   const recheck = run(async () => {
     const s = last.current;
     if (!s) return;
@@ -362,10 +406,19 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       setPhase(null);
     }
   });
-  const failed = () => {
-    if (last.current) setSent(failedInWallet(last.current));
-    void readAll().catch(() => undefined);
-  };
+  // Unlock: I checked my wallet: the hash and the nonce are read first (a landed send is said as done), then the lock opens
+  const release = run(async () => {
+    const s = last.current;
+    if (!s) return;
+    setPhase("reading");
+    try {
+      const now = await releaseSent(s, eth);
+      setSent(now);
+      await readAll(now.block ?? 0n);
+    } finally {
+      setPhase(null);
+    }
+  });
 
   const v = reads?.draw.value ?? null;
   const todayDay = v?.days[0] ?? null;
@@ -517,7 +570,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
 
       {on && (sent || problem || connectProblem) && (
         <div className="panel stack">
-          {sent && <SentLine sent={sent} checkAgain={recheck} failed={failed} busy={busy} />}
+          {sent && <SentLine sent={sent} checkAgain={recheck} unlock={release} busy={busy} />}
           {(problem || connectProblem) && (
             <p role="alert" className="hint" data-kind="error">
               {problem ?? connectProblem}
