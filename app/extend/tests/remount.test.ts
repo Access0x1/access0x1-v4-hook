@@ -506,7 +506,7 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     type(two, "0.01");
     await elapse(30_000);
     let html = two.html();
-    expect(html).toContain("Another tab of this page is waiting for your wallet to confirm this. Finish it there.");
+    expect(html).toContain("Another tab or an earlier visit of this page is waiting for your wallet to confirm this. Finish it there.");
     expect(html).not.toMatch(/can no longer follow|before this page was reloaded/i);
     expect(html).not.toContain("Unlock: my wallet shows no request");
     expect(offered(html, "Tip")).toBe(false);
@@ -519,14 +519,18 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     T1.SENDS.leave();
     await elapse();
     html = two.html();
-    expect(html).toContain("Your wallet may still show this request, from another tab or an earlier visit. Approve or reject it there. If your wallet shows nothing, you can unlock it.");
-    expect(html).not.toMatch(/Another tab of this page is waiting|can no longer follow/);
+    // the words never promise an unlock that is not drawn (tenth review): they say when it appears, counted down
+    expect(html).toContain("Your wallet may still show this request, from another tab or an earlier visit. Approve or reject it there. If your wallet shows nothing, an unlock appears here in 60 s.");
+    expect(html).not.toContain("you can unlock it");
+    expect(html).not.toMatch(/Another tab or an earlier visit of this page is waiting|can no longer follow/);
     expect(html).not.toContain("Unlock: my wallet shows no request");
     await elapse(59_000);
     expect(two.html()).not.toContain("Unlock: my wallet shows no request");
+    expect(two.html()).toContain("an unlock appears here in 1 s.");
     await elapse(2000);
     html = two.html();
     expect(offered(html, "Unlock: my wallet shows no request")).toBe(true);
+    expect(html).toContain("Approve or reject it there. If your wallet shows nothing, you can unlock it.");
     expect(html).toContain("check its activity first");
     (elements(two.tree()).find((e) => e.type === T2.LostLine)!.props as { unlock: () => void }).unlock();
     await elapse();
@@ -757,7 +761,7 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
   const claimOn = (html: string) => offered(html, "Claim my badge");
   const verifyOn = (html: string) => offered(html, "Verify with World ID");
   const NO_REQUEST = "Unlock: my wallet shows no request";
-  const LOST = "Your wallet may still show this request, from another tab or an earlier visit. Approve or reject it there. If your wallet shows nothing, you can unlock it.";
+  const LOST = "Your wallet may still show this request, from another tab or an earlier visit. Approve or reject it there.";
   beforeEach(() => {
     c.humans.clear();
     w.onSend = async () => CLAIM_HASH;
@@ -1047,7 +1051,7 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
     const p2 = await panelFor(T2, A);
     await elapse(30_000);
     let html = p2.m.html();
-    expect(html).toContain("Another tab of this page is waiting for your wallet to confirm this. Finish it there.");
+    expect(html).toContain("Another tab or an earlier visit of this page is waiting for your wallet to confirm this. Finish it there.");
     expect(html).not.toContain(NO_REQUEST);
     expect(html).not.toMatch(/can no longer follow|reloaded/);
     expect(claimOn(html)).toBe(false);
@@ -1221,5 +1225,153 @@ describe("the badge panel, mounted and unmounted as the draw page does it", () =
     expect(back.s()).toMatchObject({ step: "idle", tx: null, voucher: null });
     expect(back.s().msg).toMatch(/refused the claim in block 61/);
     expect(verifyOn(back.m.html())).toBe(true);
+  });
+});
+
+describe("the tenth review of G-D4 (2026-11-25), on the pages as mounted", () => {
+  const NO_REQUEST = "Unlock: my wallet shows no request";
+  const ERRED = "Your wallet gave an error, so we cannot tell if it sent. Check the activity in your wallet: if this send is there, wait until it is done.";
+  /** The wallet on another network (a 1301 page moved it), and its switch to Ethereum: refused, held open, or approved. */
+  const onNetwork = (sw: "refuse" | "hold") => {
+    const base = w.request.bind(w);
+    const ctl = { chain: "0x1", approve: () => {} };
+    w.request = async (r: { method: string; params?: unknown[] }) => {
+      if (r.method === "eth_chainId") return (w.asked.push(r.method), ctl.chain);
+      if (r.method === "wallet_switchEthereumChain") {
+        w.asked.push(r.method);
+        if (sw === "refuse") throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+        return new Promise<null>((ok) => (ctl.approve = () => ((ctl.chain = "0x1"), ok(null))));
+      }
+      return base(r);
+    };
+    return ctl;
+  };
+  async function tipPage() {
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    return { P, page };
+  }
+
+  it("money-network: a wallet error after the Tip was asked (insufficient funds, a gas estimate, a code-less 'rejected'): the page says it cannot tell, with the wallet's own words, never 'Nothing was sent' or 'You declined it'; the unlock's words count down to it and say 'you can unlock it' only beside the button", async () => {
+    const errors: [unknown, string][] = [
+      [{ code: -32000, message: "insufficient funds for gas * price + value" }, "Your wallet said: insufficient funds for gas * price + value"],
+      [{ code: -32603, message: "gas required exceeds allowance (0)" }, "Your wallet said: gas required exceeds allowance (0)"],
+      [{ code: -32603, message: "User rejected the request." }, "Your wallet said it was rejected, but gave no rejection code, so we cannot be sure"],
+    ];
+    for (const [error, words] of errors) {
+      kept.clear();
+      w.sends = 0;
+      w.onSend = async () => {
+        throw error;
+      };
+      const { P, page } = await tipPage();
+      press(page, "Tip");
+      await elapse();
+      const name = JSON.stringify(error);
+      expect(w.sends, name).toBe(1);
+      let html = page.html();
+      expect(html, name).toContain(`${ERRED} If your wallet shows nothing, an unlock appears here in 60 s.`);
+      expect(html, name).toContain(words);
+      expect(html, name).not.toMatch(/[Nn]othing was sent|You declined it|you can unlock it/);
+      expect(html, name).not.toContain(NO_REQUEST);
+      expect(offered(html, "Tip"), name).toBe(false);
+      expect(keptFor(A), name).toHaveLength(1);
+      await elapse(30_000);
+      html = page.html();
+      expect(html, name).toContain("an unlock appears here in 30 s.");
+      await elapse(31_000);
+      html = page.html();
+      expect(offered(html, NO_REQUEST), name).toBe(true);
+      expect(html, name).toContain(`${ERRED} If your wallet shows nothing, you can unlock it.`);
+      expect(html, name).toContain(words);
+      (elements(page.tree()).find((e) => e.type === P.LostLine)!.props as { unlock: () => void }).unlock();
+      await elapse();
+      expect(offered(page.html(), "Tip"), name).toBe(true);
+      page.unmount();
+    }
+  });
+
+  it("human-step h2: the unlock's minute is counted from stored facts, so a reload never restarts it: a page reloaded 50 s after the asking page went away offers the unlock 10 s later", async () => {
+    w.onSend = () => new Promise<Hex>(() => {});
+    let { P, page } = await tipPage();
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    page.unmount();
+    // the asking page reloads (its pagehide ends its heartbeat): the new page says the wallet may still show it, the unlock in 60 s
+    P = await reload();
+    page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    expect(page.html()).toContain("Approve or reject it there. If your wallet shows nothing, an unlock appears here in 60 s.");
+    await elapse(50_000);
+    page.unmount();
+    P = await reload();
+    page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    let html = page.html();
+    expect(html).not.toContain(NO_REQUEST);
+    expect(html).toContain("an unlock appears here in 10 s.");
+    await elapse(11_000);
+    html = page.html();
+    expect(offered(html, NO_REQUEST)).toBe(true);
+    expect(html).toContain("If your wallet shows nothing, you can unlock it.");
+  });
+
+  it("an error before eth_sendTransaction was asked (the wallet on 1301 refuses the switch to Ethereum): nothing is held, Tip is back, and the page's own words say nothing was sent", async () => {
+    const net = onNetwork("refuse");
+    const { page } = await tipPage();
+    // the draw page's wallet, moved to Unichain Sepolia by a 1301 page of the same site
+    net.chain = "0x515";
+    press(page, "Tip");
+    await elapse();
+    expect(w.asked).toContain("wallet_switchEthereumChain");
+    expect(w.sends).toBe(0);
+    expect(keptFor(A)).toEqual([]);
+    const html = page.html();
+    expect(html).toContain("Switch your wallet to Ethereum (chain 1) and try again: nothing was sent.");
+    expect(html).not.toContain("we cannot tell if it sent");
+    expect(offered(html, "Tip")).toBe(true);
+    expect(offered(html, ENTER)).toBe(true);
+  });
+
+  it("the same for the badge panel on the draw page: the switch refused before the claim was sent holds nothing, and Claim is back with the page's words", async () => {
+    c.humans.clear();
+    const net = onNetwork("refuse");
+    const P = await load();
+    const m = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {} });
+    await elapse();
+    net.chain = "0x515";
+    const act = () => (m.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    await act().claim();
+    await elapse();
+    expect(w.sends).toBe(0);
+    expect(keptFor(A)).toEqual([]);
+    const html = m.html();
+    expect(html).toContain("Switch your wallet to Ethereum (chain 1) and try again: nothing was sent.");
+    expect(html).not.toContain("we cannot tell if it sent");
+    expect(offered(html, "Claim my badge")).toBe(true);
+  });
+
+  it("money-network nit: the Tip's entry is opened before the network switch; an unlock pressed while the switch prompt stays open stops that Tip: once the switch is approved, nothing is sent", async () => {
+    const net = onNetwork("hold");
+    const { P, page } = await tipPage();
+    net.chain = "0x515";
+    press(page, "Tip");
+    await elapse(61_000);
+    expect(w.asked).toContain("wallet_switchEthereumChain");
+    expect(offered(page.html(), NO_REQUEST)).toBe(true);
+    (elements(page.tree()).find((e) => e.type === P.LostLine)!.props as { unlock: () => void }).unlock();
+    await elapse();
+    expect(offered(page.html(), "Tip")).toBe(true);
+    net.approve();
+    await elapse(5000);
+    expect(w.sends).toBe(0);
+    expect(keptFor(A)).toEqual([]);
+    expect(offered(page.html(), "Tip")).toBe(true);
   });
 });

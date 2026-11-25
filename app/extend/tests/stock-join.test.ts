@@ -403,3 +403,19 @@ describe("the record and the page", () => {
     expect(html).toContain("Opens when Mandate is live on Robinhood Chain");
   });
 });
+
+describe("the chain pin (tenth review of G-D4, 2026-11-25): every Robinhood Chain send carries its chainId, the wallet's network read again right before it", () => {
+  it("the join's eth_sendTransaction carries chainId 0x1237, with eth_chainId read right before it; a wallet the draw page left on Ethereum (chain 1) sends nothing and is told so", async () => {
+    const w = world({ batch: false });
+    await joinWithStock(w.deps, { ...ask, tokenIn: ETH, amountIn: 10_000_000_000_000_000n, coinName: "ETH" });
+    const i = w.asked.findIndex((a) => a.method === "eth_sendTransaction");
+    expect((w.asked[i]!.params as { chainId: string }[])[0]!.chainId).toBe("0x1237");
+    expect(w.asked[i - 1]!.method).toBe("eth_chainId");
+    const call = buildStockEnter(REC, { ...ENTER, tokenIn: ETH }, null);
+    const asked: string[] = [];
+    const onOne = { request: async (r: { method: string }) => (asked.push(r.method), r.method === "eth_chainId" ? "0x1" : `0x${"11".repeat(32)}`) };
+    const { sendStockCall } = await import("../wallet");
+    await expect(sendStockCall(onOne as never, REC, ME, { ...call, value: AMOUNT })).rejects.toThrow(/Your wallet is on chain 1\. Switch it to Robinhood Chain \(chain 4663\) first: nothing was sent/);
+    expect(asked).not.toContain("eth_sendTransaction");
+  });
+});

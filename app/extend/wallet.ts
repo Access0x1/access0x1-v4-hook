@@ -128,22 +128,34 @@ export async function batchOutcome(provider: Eip1193, id: string): Promise<{ ok:
   return { ok: confirmed && !receipts.some((r) => r.status === "0x0"), hash };
 }
 
+// THE CHAIN PIN (tenth review of G-D4, 2026-11-25): every eth_sendTransaction of the app goes through `pinnedSend`. Right before it the
+// wallet's eth_chainId is read again and must be the record's network (a 1301 page whose wallet the draw page, same origin, moved to
+// Ethereum sends nothing, and says which network the wallet is on), and the transaction carries that chainId, so a wallet that moves in
+// between refuses it. `beforeSend` runs after that read and right before the wallet is asked: the ledger's last word (a send unlocked
+// during a long network switch throws there, and nothing goes out).
+
+/** Options of a send: `beforeSend`, called right before eth_sendTransaction (it may throw: then nothing is sent). */
+export type SendHooks = { beforeSend?: () => void };
+
+async function pinnedSend(provider: Eip1193, net: { chainId: number; chainName: string }, tx: Record<string, unknown>, o: SendHooks = {}): Promise<Hex> {
+  const current = await chainOf(provider);
+  if (current !== net.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${net.chainName} (chain ${net.chainId}) first: nothing was sent.`);
+  o.beforeSend?.();
+  return (await provider.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: toHex(net.chainId) }] })) as Hex;
+}
+
 /** Sends one of our calls. It is checked against extend/calls.json and the network first; anything else never reaches the wallet. The value
  *  is the one the check passed: 0, or a JOIN's ETH maximum. */
 export async function sendOurCall(provider: Eip1193, rec: MandateRecord, from: Address, call: Built, ctx: Context = {}): Promise<Hex> {
   assertOurCall(rec, call, ctx);
-  const current = await chainOf(provider);
-  if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${rec.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
-  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: toHex(call.value) }] })) as Hex;
+  return pinnedSend(provider, rec, { from, to: call.to, data: call.data, value: toHex(call.value) });
 }
 
 /** The World badge claim the site's server answered with: checked by extend/calls.ts assertClaimCall (the record's badges, this wallet, the
  *  human type, no value), the network checked again, then the wallet asked. The person's wallet pays the gas; nothing else is sent. */
-export async function sendClaim(provider: Eip1193, rec: MandateRecord, from: Address, call: { to: string; data: Hex }): Promise<Hex> {
+export async function sendClaim(provider: Eip1193, rec: MandateRecord, from: Address, call: { to: string; data: Hex }, o: SendHooks = {}): Promise<Hex> {
   assertClaimCall(rec, call, from);
-  const current = await chainOf(provider);
-  if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${rec.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
-  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: getAddress(call.to), data: call.data, value: "0x0" }] })) as Hex;
+  return pinnedSend(provider, rec, { from, to: getAddress(call.to), data: call.data, value: "0x0" }, o);
 }
 
 // ROBINHOOD CHAIN, JOIN WITH A STOCK TOKEN: the same two ways to send, each call passing extend/calls.ts assertStockCall (and the network
@@ -161,8 +173,7 @@ export const connectToStocks = (provider: Eip1193, rec: StockRecord): Promise<Ad
  *  anvil's estimate, 1,366,213 for 1,338,758 used). Gas a transaction does not use is not paid. */
 export async function sendStockCall(provider: Eip1193, rec: StockRecord, from: Address, call: Built, ctx: StockContext = {}, gas?: bigint): Promise<Hex> {
   assertStockCall(rec, call, ctx);
-  await onStockChain(provider, rec);
-  return (await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: toHex(call.value), ...(gas ? { gas: toHex(gas) } : {}) }] })) as Hex;
+  return pinnedSend(provider, rec, { from, to: call.to, data: call.data, value: toHex(call.value), ...(gas ? { gas: toHex(gas) } : {}) });
 }
 
 export async function sendStockBatch(provider: Eip1193, rec: StockRecord, from: Address, items: readonly { call: Built; ctx?: StockContext }[]): Promise<string> {
@@ -188,8 +199,8 @@ export async function sendStockBatch(provider: Eip1193, rec: StockRecord, from: 
 
 // ETHEREUM, THE DAILY DRAW (plan 08 R4, gate G-D4): each call passes extend/calls.ts assertDrawCall (or, for the badge, assertClaimCall
 // against the draw record) BEFORE the wallet is asked anything; then the wallet is asked to switch to Ethereum (wallet_switchEthereumChain
-// 0x1, never added), the network is read again, and only then is the call sent, with chainId 0x1 in it, so a wallet that moved to another
-// chain in between refuses it. Before a jar call is sent, the jar's human() and subId() are read once more through the WALLET'S OWN network
+// 0x1, never added), the network is read again, and only then is the call sent (the network read once more right before it: pinnedSend),
+// with chainId 0x1 in it, so a wallet that moved to another chain in between refuses it. Before a jar call is sent, the jar's human() and subId() are read once more through the WALLET'S OWN network
 // (eth_call): the page's "ready" came from the page's reader, which in a fork build is not the chain the wallet sends on.
 
 /** Moves the wallet to Ethereum, or throws having sent nothing. */
@@ -232,22 +243,22 @@ export const connectToDraw = (provider: Eip1193, rec: DrawRecord): Promise<Addre
 /** A send on Ethereum, as the wallet answered it: the hash, returned the moment eth_sendTransaction gives it, with no lookup after it (fifth
  *  review of G-D4, 2026-11-24): a wallet that sends through a private relay has no answer by hash and no honest "pending" count, so the
  *  page guesses nothing from either. Only a final receipt for the hash, or the person's own unlock, resolves it. */
-async function sendGiving(provider: Eip1193, tx: Record<string, unknown>): Promise<Hex> {
-  return (await provider.request({ method: "eth_sendTransaction", params: [tx] })) as Hex;
+async function sendGiving(provider: Eip1193, tx: Record<string, unknown>, o: SendHooks): Promise<Hex> {
+  return pinnedSend(provider, DRAW_NETWORK, tx, o);
 }
 
-export async function sendDrawCall(provider: Eip1193, rec: DrawRecord, from: Address, call: Built, ctx: DrawContext = {}): Promise<Hex> {
+export async function sendDrawCall(provider: Eip1193, rec: DrawRecord, from: Address, call: Built, ctx: DrawContext = {}, o: SendHooks = {}): Promise<Hex> {
   assertDrawCall(rec, call, ctx);
   await onEthereum(provider);
   await jarSetOnWallet(provider, rec);
-  return sendGiving(provider, { from, to: call.to, data: call.data, value: toHex(call.value), chainId: toHex(DRAW_NETWORK.chainId) });
+  return sendGiving(provider, { from, to: call.to, data: call.data, value: toHex(call.value) }, o);
 }
 
 /** The World badge claim for the draw: to Ethereum's badges in the draw record, from this wallet, no value; then Ethereum, then the wallet. */
-export async function sendDrawClaim(provider: Eip1193, rec: DrawRecord, from: Address, call: { to: string; data: Hex }): Promise<Hex> {
+export async function sendDrawClaim(provider: Eip1193, rec: DrawRecord, from: Address, call: { to: string; data: Hex }, o: SendHooks = {}): Promise<Hex> {
   assertClaimCall(rec, call, from);
   await onEthereum(provider);
-  return sendGiving(provider, { from, to: getAddress(call.to), data: call.data, value: "0x0", chainId: toHex(DRAW_NETWORK.chainId) });
+  return sendGiving(provider, { from, to: getAddress(call.to), data: call.data, value: "0x0" }, o);
 }
 
 // THE PAGES' LEDGER OF SENDS (extend/sends.ts, ninth review of G-D4, 2026-11-24) needs to know whether a wallet was ever asked to send:

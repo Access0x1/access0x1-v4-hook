@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildJoin } from "../calls";
 import { fullKey } from "../deployment";
 import { addChainParams, connectTo, sendOurCall, unknownChain, type Eip1193 } from "../wallet";
+import { buildEnter } from "../calls";
 import { DEPLOYED } from "./helpers";
 
 const ME = "0x00000000000000000000000000000000000000e1";
@@ -81,3 +82,71 @@ describe("a wallet without the network", () => {
     await expect(connectTo(provider, DEPLOYED)).rejects.toThrow(/chain 1301, address https:\/\/sepolia\.unichain\.org, explorer https:\/\/sepolia\.uniscan\.xyz/);
   });
 });
+
+describe("the chain pin (tenth review of G-D4, 2026-11-25): every send carries its record's chainId, the wallet's network read again right before it", () => {
+  const join = () => buildJoin(DEPLOYED, fullKey(DEPLOYED, DEPLOYED.pools[0]!.key), { shares: 2000n, max0: 5n, max1: 6n, to: ME, deadline: 9n }, null);
+  it("a 1301 page whose wallet the draw page (same site) left on Ethereum: nothing is sent, and the page says which network the wallet is on", async () => {
+    const w = fakeWallet({ chain: "0x1" });
+    await expect(sendOurCall(w.provider, DEPLOYED, ME, join())).rejects.toThrow(/Your wallet is on chain 1\. Switch it to Unichain Sepolia \(chain 1301\) first: nothing was sent/);
+    expect(w.calls).not.toContain("eth_sendTransaction");
+    expect(w.sent).toEqual([]);
+  });
+  it("on the right network the transaction carries chainId 0x515, and eth_chainId is the last thing read before it", async () => {
+    const w = fakeWallet({ chain: "0x515" });
+    await sendOurCall(w.provider, DEPLOYED, ME, join());
+    expect((w.sent[0] as { chainId: string }).chainId).toBe("0x515");
+    expect(w.calls.slice(-2)).toEqual(["eth_chainId", "eth_sendTransaction"]);
+  });
+  it("the draw's sends: a wallet that moved off Ethereum after the jar's reads (between the reads and the send) sends nothing", async () => {
+    const { drawRecord, readyFor, HUMAN } = await import("./partr-fixture");
+    const { sendDrawCall } = await import("../wallet");
+    const { PARTR_ABI } = await import("../calls");
+    const { decodeFunctionData, encodeFunctionResult } = await import("viem");
+    const rec = drawRecord();
+    const calls: string[] = [];
+    let chain = "0x1";
+    const provider = {
+      request: async ({ method, params }: { method: string; params?: unknown[] }) => {
+        calls.push(method);
+        if (method === "eth_chainId") return chain;
+        if (method === "eth_call") {
+          const fn = decodeFunctionData({ abi: PARTR_ABI.TipJar, data: (params as [{ data: `0x${string}` }])[0].data }).functionName as "human" | "subId";
+          // the second read done, the wallet moves (another page of the site asked it to)
+          if (fn === "subId") chain = "0x515";
+          return encodeFunctionResult({ abi: PARTR_ABI.TipJar, functionName: fn, result: fn === "human" ? HUMAN : 42n } as never);
+        }
+        if (method === "eth_sendTransaction") return `0x${"11".repeat(32)}`;
+        throw new Error(`unexpected ${method}`);
+      },
+    } as unknown as Eip1193;
+    await expect(sendDrawCall(provider, rec, ME, buildEnter(rec, null), { draw: readyFor(rec) })).rejects.toThrow(/Your wallet is on chain 1301\. Switch it to Ethereum \(chain 1\) first: nothing was sent/);
+    expect(calls).not.toContain("eth_sendTransaction");
+  });
+  it("beforeSend runs after that read and right before the wallet is asked: a throw there (an unlock during a long network switch) sends nothing", async () => {
+    const { drawRecord, readyFor } = await import("./partr-fixture");
+    const { sendDrawCall } = await import("../wallet");
+    const w = fakeWallet({ chain: "0x1" });
+    const rec = drawRecord();
+    const order: string[] = [];
+    const provider = { request: async (r: { method: string; params?: unknown[] }) => (order.push(r.method), r.method === "eth_call" ? jarAnswer(r) : w.provider.request(r as never)) } as unknown as Eip1193;
+    await expect(
+      sendDrawCall(provider, rec, ME, buildEnter(rec, null), { draw: readyFor(rec) }, {
+        beforeSend: () => {
+          order.push("beforeSend");
+          throw new Error("unlocked meanwhile: nothing was sent.");
+        },
+      }),
+    ).rejects.toThrow(/unlocked meanwhile/);
+    expect(order.slice(-2)).toEqual(["eth_chainId", "beforeSend"]);
+    expect(w.calls).not.toContain("eth_sendTransaction");
+  });
+});
+
+/** The jar's human() and subId() as a wallet's own node answers them: both set. */
+async function jarAnswer(r: { params?: unknown[] }): Promise<unknown> {
+  const { HUMAN } = await import("./partr-fixture");
+  const { PARTR_ABI } = await import("../calls");
+  const { decodeFunctionData, encodeFunctionResult } = await import("viem");
+  const fn = decodeFunctionData({ abi: PARTR_ABI.TipJar, data: (r.params as [{ data: `0x${string}` }])[0].data }).functionName as "human" | "subId";
+  return encodeFunctionResult({ abi: PARTR_ABI.TipJar, functionName: fn, result: fn === "human" ? HUMAN : 42n } as never);
+}

@@ -30,21 +30,25 @@
 //    claim, its voucher read) writes live[tab] = now + LIVE_MS, again every BEAT_MS until the promise settles, then 0 (final for its tab).
 //    Across tabs liveness cannot be known: a hidden tab's timers run once a minute, the back/forward cache freezes a page, iOS suspends it.
 //    So a lapsed heartbeat is never a reason to offer the unlock sooner: for an entry another tab (or an earlier page life) asked, the
-//    unlock is offered only once its heartbeat is stale AND ASK_UNLOCK_MS has passed since its askedAt, its last change, and the last change
-//    this tab saw for it (`unlockable`); a press before that unlocks nothing. LIVE_MS is 90 s, so a throttled holder (one beat a minute)
+//    unlock is offered only once its heartbeat is stale AND ASK_UNLOCK_MS has passed since its askedAt, its last change and the last
+//    heartbeat stored in it (`unlockable`), STORED FACTS ONLY (tenth review: never a clock of this page life, so a reload never restarts
+//    the minute); a press before that unlocks nothing, in the tab that holds the request too (ASK_UNLOCK_MS after its ask). LIVE_MS is
+//    90 s, so a throttled holder (one beat a minute)
 //    stays live. A pagehide into the back/forward cache (persisted) only stops the timers, and pageshow (or the page shown again) beats at
 //    once; only a pagehide that ends the page writes 0.
 //  - "SHOWN" IS THIS TAB'S OWN MEMORY, never mirrored, so another tab always learns how a send ended.
-//  - PRUNED INTO A TOMBSTONE: every tab decides from the facts alone (never from what it holds itself) that an entry is resolved and older
-//    than 24 hours, or is a voucher read that never asked the wallet (askedAt null, no hash) 24 hours after its last fact. Its key then
+//  - PRUNED INTO A TOMBSTONE: every tab decides from the facts alone that an entry is resolved and older than 24 hours, or is a voucher
+//    read that never asked the wallet (askedAt null, no hash) 24 hours after its last fact; the one exception (tenth review) is a voucher
+//    read this page life still holds, which its own late heartbeat never prunes (a laptop that slept a day with the read open). Its key then
 //    keeps a tombstone {id, chainId, account, hash, end, refused, unlock, gone} for 30 days: a late tab's copy with fewer facts merges INTO
 //    it and stays resolved, never written back as pending; only a hash the tombstone did not resolve (a send the wallet made after all)
 //    brings the entry back, pending. A tab holding a promise keeps its facts aside (`held`) for that hash.
-//  - A KEY UNDER hook.sends. THAT CANNOT BE READ COUNTS AS A LOCK: its text is never rewritten or erased (no heartbeat writes to it),
-//    except by its own unlock (`forget`), which removes that key only.
-//  - THE SEVENTH BUILD'S ONE BLOB (`hook.sends`, never deployed): read once in its old shape; every entry with a hash and no final receipt
-//    comes in as its own pending entry (its askedAt kept), and the blob is removed; anything else in it, or a blob that cannot be read, is
-//    removed with it. It never locks another wallet.
+//  - A KEY UNDER hook.sends. THAT CANNOT BE READ COUNTS AS A LOCK: its text is never rewritten or erased (no heartbeat, merge, tombstone
+//    or compaction writes to it), except by its own unlock (`forget`), which removes that key only.
+//  - THE SEVENTH BUILD'S ONE BLOB (`hook.sends`, never deployed): read once in its old shape; every entry with no final receipt comes in
+//    as its own entry with its old status as facts (pending, with or without a hash, its askedAt kept; an unlock as that unlock; a refusal
+//    with no hash as that refusal), and the blob is removed; an entry with a final receipt is done, and a blob or entry that cannot be read
+//    is removed with it. It never locks another wallet.
 //  - A storage that is missing, blocked or broken changes nothing but that: the ledger works in memory.
 
 import type { Hex } from "viem";
@@ -120,9 +124,15 @@ export type Ledger = {
   /** another tab's heartbeat for this entry is still ahead (a hint for words only) */
   liveElsewhere(id: string | null | undefined): boolean;
   /** a pending entry with no hash whose "no request" unlock may be offered now: in the tab that holds it, ASK_UNLOCK_MS after the ask; else
-   *  once no other tab's heartbeat is ahead and ASK_UNLOCK_MS has passed since its askedAt, its last change and the last change this tab
-   *  saw for it */
+   *  once no other tab's heartbeat is ahead and ASK_UNLOCK_MS has passed since its askedAt, its last change and the last heartbeat stored
+   *  in it (stored facts only: a reload never restarts the minute) */
   unlockable(id: string | null | undefined): boolean;
+  /** when that unlock may be offered (ms, the ledger's clock), from stored facts only; null for an entry with a hash, resolved, or a voucher
+   *  read this tab still holds */
+  unlockAt(id: string | null | undefined): number | null;
+  /** this entry may still go to the wallet now: read from storage first, pending by its own facts (no unlock in any tab, no end, no
+   *  refusal) and no hash. Asked right before eth_sendTransaction: an unlock pressed meanwhile (a long network switch) stops the send. */
+  sendable(id: string | null | undefined): boolean;
   /** this entry's hash, from the flow that holds its promise */
   hashed(e: string | { id: string }, hash: Hex): SendEntry | undefined;
   /** this entry's end by its own receipt (or, for a claim, the facts about it); "refused" with no end: the wallet refused, no hash */
@@ -156,7 +166,7 @@ export const keyOf = (id: string): string => `${SENDS_PREFIX}${id}`;
 /** How long a heartbeat holds (90 s: a hidden tab's timers may run once a minute), and how often the tab holding a promise writes it. */
 export const LIVE_MS = 90_000;
 export const BEAT_MS = 5000;
-/** A "no request" unlock waits this long after the ask, and, for another tab's ask, after the last fact or heartbeat this tab saw. */
+/** A "no request" unlock waits this long after the ask, and, for another tab's ask, after its last stored fact or heartbeat. */
 export const ASK_UNLOCK_MS = 60_000;
 const DAY_MS = 86_400_000;
 /** A tombstone is kept this long after its prune. */
@@ -414,8 +424,6 @@ export function sendLedger(
   const held = new Map<string, SendFacts>();
   /** entries this tab holds that the person unlocked here (another tab's unlock never releases this tab's own open request) */
   const unlockedHere = new Set<string>();
-  /** when this tab last saw another tab's change or fresh heartbeat for each entry (ms, this tab's clock) */
-  const seen = new Map<string, number>();
   /** resolved entries this tab showed: in no list of this tab any more */
   const shownHere = new Set<string>();
   const fns = new Set<() => void>();
@@ -436,19 +444,27 @@ export function sendLedger(
   // a voucher read that never asked the wallet: no hash, no ask
   const orphan = (f: SendFacts) => f.askedAt === null && f.hash === null;
   // Resolved (or a voucher read that never asked the wallet) and a day past its last fact: pruned into a tombstone. Every tab decides it from
-  // the facts alone, never from what it holds itself, so two tabs never disagree about a prune. A tab holding a promise keeps its entry
-  // fresh with every heartbeat, and keeps its facts aside (`held`) for the hash that may still come.
-  const stale = (f: SendFacts) => (statusOf(f) !== "pending" || orphan(f)) && f.at < now() - DAY_MS;
+  // the facts alone, but a voucher read this page life still holds is no orphan here: its own late heartbeat (a laptop that slept a day)
+  // never prunes it (tenth review). A tab holding a promise keeps its entry fresh with every heartbeat, and keeps its facts aside (`held`)
+  // for the hash that may still come.
+  const stale = (f: SendFacts) => (statusOf(f) !== "pending" || (orphan(f) && !holding.has(f.id))) && f.at < now() - DAY_MS;
   // An entry storage lacks (no key, not even a tombstone): written back when it is pending and either has a hash or changed within the day.
   // A copy that is older than a day and has no hash is one this tab missed news of: it is dropped here too. A hash is always brought back.
   const keep = (f: SendFacts) => statusOf(f) === "pending" && (f.hash !== null || f.at >= now() - DAY_MS);
   const elsewhere = (f: SendFacts, t = now()) => Object.entries(f.live ?? {}).some(([k, until]) => k !== tab && until > t);
-  /** when the "no request" unlock of another tab's ask may be offered: ASK_UNLOCK_MS after its ask, its last change and the last change seen */
-  const unlockAt = (f: SendFacts) => Math.max(f.askedAt ?? 0, f.at, seen.get(f.id) ?? 0) + ASK_UNLOCK_MS;
+  /** the last heartbeat stored in an entry, by any tab (a heartbeat holds LIVE_MS from its beat; a 0 is final and says nothing) */
+  const lastBeat = (f: SendFacts) => Math.max(0, ...Object.values(f.live ?? {}).map((until) => (until > 0 ? until - LIVE_MS : 0)));
+  /** when the "no request" unlock of another tab's ask may be offered: ASK_UNLOCK_MS after its ask, its last change and its last heartbeat,
+   *  all stored facts (never a clock of this page life: a reload never restarts the minute) */
+  const unlockAt = (f: SendFacts) => Math.max(f.askedAt ?? 0, f.at, lastBeat(f)) + ASK_UNLOCK_MS;
+  /** that time in this tab, for an entry pending as this tab shows it: for the request it holds, ASK_UNLOCK_MS after the ask (a voucher read it
+   *  holds: never) */
+  const unlockTime = (f: SendFacts): number | null =>
+    f.hash || view(f).status !== "pending" ? null : holding.has(f.id) ? (f.askedAt === null ? null : f.askedAt + ASK_UNLOCK_MS) : unlockAt(f);
   const unlockableNow = (f: SendFacts): boolean => {
-    if (f.hash || statusOf(f) !== "pending") return false;
-    if (holding.has(f.id)) return f.askedAt !== null && now() >= f.askedAt + ASK_UNLOCK_MS;
-    return !elsewhere(f) && now() >= unlockAt(f);
+    const at = unlockTime(f);
+    if (at === null) return false;
+    return (holding.has(f.id) || !elsewhere(f)) && now() >= at;
   };
   // the tab that holds an entry's promise decides from that promise: another tab's unlock never shows its own open request as unlocked
   const view = (f: SendFacts): SendEntry => {
@@ -465,6 +481,8 @@ export function sendLedger(
     }
   };
   const putGrave = (s: KeyValue, g: Grave) => {
+    // nor by a tombstone: an unreadable key may hold a send this build cannot read
+    if (junk.has(keyOf(g.id))) return;
     try {
       s.setItem(keyOf(g.id), graveText(g));
     } catch {
@@ -488,9 +506,12 @@ export function sendLedger(
     }
     return out;
   };
-  // The seventh build's one blob, in its old shape ({id: entry text}): each entry with a hash and no final receipt comes in as its own
-  // entry, pending (askedAt kept); then the blob is removed, whatever else it held, and also when it cannot be read at all.
-  const legacy = (s: KeyValue, raw: string) => {
+  // The seventh build's one blob, in its old shape ({id: entry text}, each with its status): each entry with no final receipt comes in as its
+  // own entry, its old status as facts (pending as it was, with or without a hash, askedAt kept; unlocked as an unlock of the hash it had;
+  // refused with no hash as that refusal), nothing dropped silently; then the blob is removed, also when it cannot be read at all. Answers
+  // the keys it wrote.
+  const legacy = (s: KeyValue, raw: string): string[] => {
+    const wrote: string[] = [];
     let all: unknown = null;
     try {
       all = JSON.parse(raw);
@@ -500,24 +521,34 @@ export function sendLedger(
     if (all && typeof all === "object" && !Array.isArray(all)) {
       for (const text of Object.values(all as Record<string, unknown>)) {
         const e = typeof text === "string" ? entryOf(text) : null;
-        if (!e || !e.hash || e.end) continue;
-        const { refused: _r, erred: _x, unlock: _u, live: _l, ...f } = e;
+        if (!e || e.end) continue;
+        let was: unknown;
+        try {
+          was = (JSON.parse(text as string) as { status?: unknown }).status;
+        } catch {
+          was = undefined;
+        }
+        const { live: _l, ...f0 } = e;
+        const f: SendFacts =
+          was === "unlocked" && !f0.unlock ? { ...f0, unlock: { at: f0.at, sawHash: f0.hash } } : was === "refused" && !f0.hash ? { ...f0, refused: true } : f0;
         let stored: SendFacts | null = null;
         try {
-          const text = s.getItem(keyOf(f.id));
-          stored = text === null ? null : entryOf(text);
+          const t = s.getItem(keyOf(f.id));
+          stored = t === null ? null : entryOf(t);
         } catch {
           // not read: this tab's copy is written
         }
         const mine = mem.get(f.id);
-        let m = f as SendFacts;
+        let m = f;
         if (mine) m = merge(mine, m);
         if (stored) m = merge(stored, m);
         mem.set(f.id, m);
         put(s, m);
+        wrote.push(keyOf(f.id));
       }
     }
     remove(s, LEGACY_KEY);
+    return wrote;
   };
 
   // The mirror into memory, key by key (all of them, or one): each stored copy merged with this tab's (the stored copy first), written back
@@ -546,7 +577,7 @@ export function sendLedger(
       if (raw === null) continue;
       seenKeys.add(key);
       if (key === LEGACY_KEY) {
-        legacy(s, raw);
+        for (const k of legacy(s, raw)) seenKeys.add(k);
         changed = true;
         continue;
       }
@@ -587,8 +618,6 @@ export function sendLedger(
         continue;
       }
       const m = mine ? merge(e!, mine) : e!;
-      // an entry first seen, or another tab's change to it, seen now: the unlock of another tab's ask waits from here
-      if (!mine || textOf(m) !== textOf(mine)) seen.set(id, now());
       if (stale(m)) {
         if (mine) changed = true;
         mem.delete(id);
@@ -784,12 +813,27 @@ export function sendLedger(
     },
     isLive: (id) => !!id && holding.has(id),
     liveElsewhere(id) {
+      load();
       const f = id ? mem.get(id) : undefined;
       return !!f && elsewhere(f);
     },
     unlockable(id) {
+      load();
       const f = id ? mem.get(id) : undefined;
       return !!f && unlockableNow(f);
+    },
+    unlockAt(id) {
+      load();
+      const f = id ? mem.get(id) : undefined;
+      return f ? unlockTime(f) : null;
+    },
+    sendable(id) {
+      if (!id) return false;
+      load();
+      pull(keyOf(id));
+      const f = mem.get(id) ?? held.get(id);
+      // by its own facts, never the holder's view: another tab's unlock (or a refusal, an end) stops it too
+      return !!f && !graves.has(id) && !junk.has(keyOf(id)) && !f.hash && statusOf(f) === "pending";
     },
     hashed(e, hash) {
       const id = typeof e === "string" ? e : e.id;
@@ -804,6 +848,9 @@ export function sendLedger(
     unlock(id, saw) {
       if (!id) return undefined;
       load();
+      // a "no request" press counts only where its button was drawn: offered on the copy the page showed, and still after the read below
+      const shownCopy = mem.get(id);
+      const offered = !!shownCopy && unlockableNow(shownCopy);
       pull(keyOf(id));
       const f = mem.get(id);
       if (!f) return undefined;
@@ -818,8 +865,9 @@ export function sendLedger(
         tell();
         return view(f);
       }
-      // another tab's (or an earlier page life's) request with no hash: only once its unlock may be offered (a stale button unlocks nothing)
-      if (saw === null && !holding.has(id) && !unlockableNow(f)) {
+      // a request with no hash: only once its unlock may be offered, in the tab that holds it too (ASK_UNLOCK_MS after its ask): a stale or
+      // early button unlocks nothing
+      if (saw === null && (!offered || !unlockableNow(f))) {
         tell();
         return view(f);
       }

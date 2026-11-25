@@ -694,7 +694,8 @@ describe("every send asks the wallet for Ethereum first, and never adds it", () 
     const enter = buildEnter(REC, null);
     expect(await sendDrawCall(w.provider, REC, ME, enter, { draw: READY })).toBe(`0x${"11".repeat(32)}`);
     expect(w.asked.filter((r) => r.method === "wallet_switchEthereumChain")).toEqual([{ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1" }] }]);
-    expect(w.methods()).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_call", "eth_call", "eth_sendTransaction"]);
+    // the network read once more right before the send (the chain pin, tenth review)
+    expect(w.methods()).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_call", "eth_call", "eth_chainId", "eth_sendTransaction"]);
     expect(w.asked.filter((r) => r.method === "eth_sendTransaction")).toEqual([{ method: "eth_sendTransaction", params: [{ from: ME, to: JAR, data: enter.data, value: "0x0", chainId: "0x1" }] }]);
   });
 
@@ -1115,7 +1116,7 @@ describe("the watch survives a failed read, and an unseen send resolves only by 
     const src = stripComments(readOurs("screens/draw.tsx"));
     expect(src.match(/\bsendWatched\(\{/g)?.length).toBe(1);
     expect(src).toMatch(
-      /const onAsk = \(\) => \{\s*asked\.id = ask\(who, call\);[\s\S]*?const onSent = \(s: Sent\) => \{[^}]*setSent\(s, who\);[^}]*\};[\s\S]*?const end = await sendWatched\(\{ pending: last\.current, provider: w\.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, onSent \}\);\s*setSent\(end, who\);/,
+      /const onAsk = \(\) => \{\s*asked\.id = ask\(who, call\);[\s\S]*?const onSent = \(s: Sent\) => \{[^}]*setSent\(s, who\);[^}]*\};[\s\S]*?const end = await sendWatched\(\{ pending: last\.current, provider: w\.provider, rec, account: who as Address, call, ctx, reader: eth, onAsk, beforeSend, onSent \}\);\s*setSent\(end, who\);/,
     );
     // the ledger entry is made as the wallet is asked, and a send still pending anywhere in the ledger refuses it with the wallet never asked
     // (storage read again first: another tab's send whose 'storage' event has not run yet refuses it too)

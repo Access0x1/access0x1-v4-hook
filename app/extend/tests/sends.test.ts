@@ -522,7 +522,9 @@ describe("the reviewers' races, each now held", () => {
     const a = w.tab("A");
     const b = w.tab("B");
     const x = a.l.open({ chainId: 1, account: A, kind: "jar", call, asked: true });
-    a.l.unlock(x.id, null);
+    // its own unlock waits a minute after the ask (tenth review)
+    w.advance(ASK_UNLOCK_MS);
+    expect(a.l.unlock(x.id, null)?.status).toBe("unlocked");
     a.l.leave();
     w.settle();
     w.advance(25 * 3_600_000);
@@ -698,9 +700,6 @@ describe("property: two or three tabs, every interleaving, events late, out of o
       const late = rnd() < 0.5;
       const tabs = Array.from({ length: rnd() < 0.5 ? 2 : 3 }, (_, i) => w.tab(`t${i}`, late ? { late: () => Math.floor(rnd() * 65_000) } : {}));
       type Sent = { id: string; holder: Tab; answered: boolean; hash?: Hex; unlocks: Set<string>; unlockedBy: Set<string>; landed?: true };
-      // what each tab last saw of each send, and when (the test's own record)
-      const sawText = new Map<string, string | null>();
-      const sawAt = new Map<string, number>();
       // ended for good: its receipt read, or an unlock that saw its hash (a day later it may be pruned, and a tab that missed every event
       // for that day may write an older copy of it again: never a lock lost, as that copy is pending or unlocked with no hash)
       const ended = (x: Sent) => !!x.landed || (!!x.hash && x.unlocks.has(x.hash));
@@ -724,17 +723,13 @@ describe("property: two or three tabs, every interleaving, events late, out of o
         for (const x of sends) {
           for (const t of w.tabs) {
             const v = t.l.get(x.id);
-            const k = `${t.name}/${x.id}`;
-            const text = v ? textOf(v) : null;
-            if (!sawText.has(k) || sawText.get(k) !== text) {
-              sawText.set(k, text);
-              sawAt.set(k, w.now());
-            }
             if (!v) continue;
             if (x.hash && v.hash && v.hash !== x.hash) fail("two hashes for one send");
             if (v.status === "unlocked" && v.hash && !x.unlocks.has(v.hash)) fail(`${t.name} says unlocked for a hash no unlock saw`);
-            // another tab's ask: its unlock is never offered within 60 s of its ask or of the last change this tab saw of it
-            if (t !== x.holder && t.l.unlockable(x.id) && w.now() < Math.max(v.askedAt ?? 0, sawAt.get(k)!) + ASK_UNLOCK_MS) fail(`${t.name} offers the unlock of another tab's ask too soon`);
+            // an ask's unlock is never offered within 60 s of its ask (in the tab that holds it too), nor, in another tab, of its last stored
+            // fact (tenth review: stored facts only, never a clock of the page life)
+            if (t.l.unlockable(x.id) && w.now() < (v.askedAt ?? 0) + ASK_UNLOCK_MS) fail(`${t.name} offers the unlock within 60 s of the ask`);
+            if (t !== x.holder && t.l.unlockable(x.id) && w.now() < Math.max(v.askedAt ?? 0, v.at) + ASK_UNLOCK_MS) fail(`${t.name} offers the unlock of another tab's ask too soon`);
           }
           // the tab that holds the wallet's promise shows it pending until it is answered, unless the person unlocked it there
           const hv = x.holder.l.get(x.id);
@@ -773,8 +768,8 @@ describe("property: two or three tabs, every interleaving, events late, out of o
             const after = t.l.unlock(x.id, v.hash);
             if (after?.status === "unlocked" && after.hash) x.unlocks.add(after.hash);
             if (after?.status === "unlocked") x.unlockedBy.add(t.name);
-            // a "no request" unlock of another tab's ask is taken only when it could be offered
-            if (!v.hash && v.status === "pending" && after?.status === "unlocked" && t !== x.holder && !could) fail(`${t.name} unlocked another tab's ask before it could be offered`);
+            // a "no request" unlock is taken only when it could be offered, in the tab that holds the request too (tenth review)
+            if (!v.hash && v.status === "pending" && after?.status === "unlocked" && !could) fail(`${t.name} unlocked an ask before it could be offered`);
             steps.push(`${t.name}.unlock#${sends.indexOf(x)}(${v.hash ? "hash" : "none"})`);
           }
         } else if (r < 0.42 && sends.length) {
@@ -968,18 +963,34 @@ describe("the ninth review of G-D4 (2026-11-24): another tab's heartbeat is a hi
     expect(b.l.unlock(x.id, null)).toMatchObject({ status: "unlocked" });
   });
 
-  it("a page loaded long after another page life's ask ended: its unlock waits a minute from when this page first saw it, never at once", () => {
+  it("tenth review: the minute is counted from stored facts only (the ask, the last fact, the last heartbeat): a page loaded long after another page life's ask ended offers the unlock at once, and pages reloaded every 50 s never restart it", () => {
     const w = world();
     const a = w.tab("A");
     const x = a.l.open(jar);
     a.l.leave();
+    const left = w.now();
     w.advance(10 * 60_000);
     const c = w.tab("C");
     expect(c.l.pending(1, A, "jar").map((e) => e.id)).toEqual([x.id]);
-    expect(c.l.unlockable(x.id)).toBe(false);
-    expect(c.l.unlock(x.id, null)).toMatchObject({ status: "pending" });
-    w.advance(ASK_UNLOCK_MS + 1);
+    expect(c.l.unlockAt(x.id)).toBe(left + ASK_UNLOCK_MS);
     expect(c.l.unlockable(x.id)).toBe(true);
+    // the reviewer's h2: a page life that reloads every 50 s, from the moment the asking page went away
+    const v = new Map<string, string>();
+    const { s } = storageOf(v);
+    let t = T0;
+    const asker = sendLedger(() => s, undefined, () => t, { tab: "asker", timer: () => () => {} });
+    const y = asker.open(jar);
+    t += 1000;
+    asker.leave();
+    const gone = t;
+    for (const at of [50_000, 59_000, 61_000, 100_000]) {
+      t = gone + at;
+      const life = sendLedger(() => s, undefined, () => t, { tab: `life${at}`, timer: () => () => {} });
+      expect(life.unlockAt(y.id), `${at}`).toBe(gone + ASK_UNLOCK_MS);
+      expect(life.unlockable(y.id), `${at}`).toBe(at >= ASK_UNLOCK_MS);
+      expect(life.unlock(y.id, null)?.status, `${at}`).toBe(at >= ASK_UNLOCK_MS ? "unlocked" : "pending");
+      if (at >= ASK_UNLOCK_MS) break;
+    }
   });
 
   it("an orphaned voucher read (its tab went away before the wallet was asked) is a lost ask: pending, its unlock 60 s after its last fact; it is pruned 24 h after its last fact, into a tombstone, never sooner", () => {
@@ -1051,6 +1062,7 @@ describe("the ninth review of G-D4 (2026-11-24): another tab's heartbeat is a hi
     const { box, s } = storageOf();
     const l = sendLedger(() => s, undefined, () => t, { tab: "H", timer: () => () => {} });
     const y = l.open(jar);
+    t += ASK_UNLOCK_MS;
     expect(l.unlock(y.id, null)?.status).toBe("unlocked");
     t += 2 * 86_400_000;
     box.delete(keyOf(y.id));
@@ -1107,15 +1119,35 @@ describe("the ninth review of G-D4 (2026-11-24): another tab's heartbeat is a hi
     const { box, s } = storageOf(new Map([[LEGACY_KEY, blob]]));
     const l = sendLedger(() => s, undefined, () => T0);
     expect(l.unreadable()).toEqual([]);
-    expect(box.has(keyOf("n"))).toBe(false);
+    // a send with its final receipt is done; a refusal with no hash comes in as that refusal (tenth review: nothing dropped silently)
     expect(box.has(keyOf("d"))).toBe(false);
+    expect(l.get("n")).toMatchObject({ status: "refused", refused: true, hash: null });
     expect(l.pending(1, A, "jar")).toMatchObject([{ id: "p", hash: H1, askedAt: T0 - 5000, status: "pending" }]);
-    expect(l.list(1, A).map((e) => e.id)).toEqual(["p"]);
+    expect(l.list(1, A).map((e) => e.id).sort()).toEqual(["n", "p"]);
     expect(l.locked(1, A, "jar")).toBe(true);
     expect(l.locked(1, B, "jar")).toBe(false);
     expect(l.locked(1301, A, "claim")).toBe(false);
     expect(box.has(LEGACY_KEY)).toBe(false);
     expect(entryOf(box.get(keyOf("p"))!)).toMatchObject({ id: "p", hash: H1, askedAt: T0 - 5000 });
+  });
+
+  it("tenth review, the seventh build's blob keeps each entry's unlock and drops nothing silently: an entry unlocked on its hash stays unlocked (never locks again); an asked entry with no hash comes in pending with its askedAt, its unlock a minute after its stored facts", () => {
+    const old = (id: string, over: Record<string, unknown>) =>
+      JSON.stringify({ id, chainId: 1, account: A, hash: H1, askedAt: T0 - 5000, status: "pending", at: T0 - 5000, kind: "jar", call: { name: "tip", to: A, data: "0x1234", value: "10000000000000000", suffix: null, words: "w" }, ...over });
+    const blob = JSON.stringify({ u: old("u", { status: "unlocked" }), q: old("q", { hash: null, askedAt: T0 - 4000, at: T0 - 4000 }) });
+    const { box, s } = storageOf(new Map([[LEGACY_KEY, blob]]));
+    let t = T0;
+    const l = sendLedger(() => s, undefined, () => t, { timer: () => () => {} });
+    expect(l.get("u")).toMatchObject({ status: "unlocked", hash: H1, unlock: { sawHash: H1 } });
+    expect(l.get("q")).toMatchObject({ status: "pending", hash: null, askedAt: T0 - 4000 });
+    expect(l.pending(1, A, "jar").map((e) => e.id)).toEqual(["q"]);
+    expect(entryOf(box.get(keyOf("q"))!)).toMatchObject({ id: "q", hash: null, askedAt: T0 - 4000 });
+    expect(entryOf(box.get(keyOf("u"))!)).toMatchObject({ id: "u", unlock: { sawHash: H1 } });
+    expect(l.unlockAt("q")).toBe(T0 - 4000 + ASK_UNLOCK_MS);
+    expect(l.unlockable("q")).toBe(false);
+    t = T0 - 4000 + ASK_UNLOCK_MS;
+    expect(l.unlock("q", null)?.status).toBe("unlocked");
+    expect(box.has(LEGACY_KEY)).toBe(false);
   });
 
   it("only a person's refusal in the wallet is a refusal: 4001, CAIP's 5000, viem's UserRejectedRequestError, also as a cause; -32603 and any other error is not", () => {
@@ -1184,6 +1216,109 @@ describe("the ninth review of G-D4 (2026-11-24): another tab's heartbeat is a hi
     const fc = facts({ live: { A: 0 } });
     expect(textOf(merge(merge(fa, fb), fc))).toBe(textOf(merge(fa, merge(fb, fc))));
     expect(merge(merge(fa, fb), fc).live).toEqual({ A: 0, B: 3 });
+  });
+});
+
+describe("the tenth review of G-D4 (2026-11-25): stored facts only, junk never overwritten, the holder's own minute, a held read never pruned by its own beat", () => {
+  const jar = { chainId: 1, account: A, kind: "jar" as const, call, asked: true };
+  const DAY = 86_400_000;
+
+  it("ledger F1: a tab's tombstone (or any write of a held entry) never writes over a key this page cannot read; only 'forget' removes it", () => {
+    const w = world();
+    const a = w.tab("A");
+    const x = a.l.open(jar);
+    w.advance(ASK_UNLOCK_MS + 1);
+    expect(a.l.unlock(x.id, null)?.status).toBe("unlocked");
+    // the holder's laptop slept a day (no timer ran): another tab prunes the unlocked entry into a tombstone, and A hears of it
+    w.stopTimers();
+    w.advance(DAY + 60_000);
+    const b = w.tab("B");
+    b.l.fresh();
+    w.settle();
+    expect(graveOf(w.disk.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id });
+    const junk = `{"id":"${x.id}","kind":"jar","v":10}`;
+    w.disk.set(keyOf(x.id), junk);
+    a.sync();
+    b.sync();
+    expect(b.l.unreadable()).toEqual([keyOf(x.id)]);
+    expect(b.l.locked(1, A, "jar")).toBe(true);
+    // A's late heartbeat (shown again), its pagehide, a hash or an end: none of them writes over that text
+    a.l.resume();
+    expect(w.disk.get(keyOf(x.id))).toBe(junk);
+    a.l.leave();
+    expect(w.disk.get(keyOf(x.id))).toBe(junk);
+    a.l.hashed(x.id, H1);
+    a.l.resolve(x.id, "landed", { status: "success", block: 9n });
+    w.settle();
+    a.l.fresh();
+    b.l.fresh();
+    expect(w.disk.get(keyOf(x.id))).toBe(junk);
+    expect(b.l.unreadable()).toEqual([keyOf(x.id)]);
+    expect(b.l.locked(1, A, "jar")).toBe(true);
+    b.l.forget(keyOf(x.id));
+    expect(w.disk.has(keyOf(x.id))).toBe(false);
+  });
+
+  it("ledger F2: a voucher read held through a gap of more than 24 h is never pruned by its own late heartbeat; the ask after it is recorded and locks every tab", () => {
+    const w = world();
+    const a = w.tab("A");
+    const b = w.tab("B");
+    const x = a.l.open({ chainId: 1, account: A, kind: "claim", voucher, asked: false });
+    w.settle();
+    b.l.fresh();
+    expect(b.l.locked(1, A, "claim")).toBe(true);
+    // A's timers stop for a day (a laptop asleep), then its first beat after waking
+    w.stopTimers();
+    w.advance(DAY + 60_000);
+    a.l.resume();
+    expect(graveOf(w.disk.get(keyOf(x.id)) ?? "")).toBeNull();
+    a.l.asked(x.id);
+    w.settle();
+    expect(a.l.get(x.id)).toMatchObject({ status: "pending", hash: null });
+    expect(a.l.locked(1, A, "claim")).toBe(true);
+    b.l.fresh();
+    expect(b.l.get(x.id)).toMatchObject({ status: "pending" });
+    expect(b.l.locked(1, A, "claim")).toBe(true);
+  });
+
+  it("the tab that holds the request: its own 'no request' unlock waits ASK_UNLOCK_MS after the ask (a press before unlocks nothing), and a voucher read it holds is never unlocked that way", () => {
+    let t = T0;
+    const { s } = storageOf();
+    const l = sendLedger(() => s, undefined, () => t, { tab: "H", timer: () => () => {} });
+    const x = l.open(jar);
+    expect(l.unlockAt(x.id)).toBe(T0 + ASK_UNLOCK_MS);
+    t += ASK_UNLOCK_MS - 1;
+    expect(l.unlockable(x.id)).toBe(false);
+    expect(l.unlock(x.id, null)).toMatchObject({ status: "pending" });
+    expect(l.get(x.id)?.unlock).toBeUndefined();
+    t += 1;
+    expect(l.unlock(x.id, null)?.status).toBe("unlocked");
+    const y = l.open({ chainId: 1, account: A, kind: "claim", voucher, asked: false });
+    t += 10 * ASK_UNLOCK_MS;
+    expect(l.unlockAt(y.id)).toBeNull();
+    expect(l.unlock(y.id, null)).toMatchObject({ status: "pending" });
+  });
+
+  it("sendable: a send is still sent only while its own entry is pending by its own facts, read from storage first: another tab's unlock, a refusal or an end stops it", () => {
+    const w = world();
+    const a = w.tab("A");
+    const b = w.tab("B");
+    const x = a.l.open(jar);
+    w.settle();
+    expect(a.l.sendable(x.id)).toBe(true);
+    // frozen past its heartbeat, unlocked in tab B: the holder's own view still says pending, but it may not send
+    a.l.leave(true);
+    w.advance(LIVE_MS + ASK_UNLOCK_MS);
+    w.settle();
+    expect(b.l.unlock(x.id, null)?.status).toBe("unlocked");
+    w.settle();
+    a.l.resume();
+    expect(a.l.get(x.id)?.status).toBe("pending");
+    expect(a.l.sendable(x.id)).toBe(false);
+    const y = a.l.open(jar);
+    a.l.resolve(y.id, "refused");
+    expect(a.l.sendable(y.id)).toBe(false);
+    expect(a.l.sendable("nothing")).toBe(false);
   });
 });
 

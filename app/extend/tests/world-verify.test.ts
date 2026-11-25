@@ -22,7 +22,12 @@ import {
   WorldVerify,
   CHECKING_WORDS,
   ERRED_WORDS,
+  LOST_WORDS,
   ORPHAN_WORDS,
+  OTHER_TAB_WORDS,
+  UNLOCKED_BEFORE_SEND,
+  unlockWords,
+  walletSaid,
   NO_ANSWER_WORDS,
   UNLOCK_WORDS,
   claimEnd,
@@ -113,7 +118,9 @@ describe("sendClaim checks the call and the network before the wallet is asked",
     const w = wallet(1301);
     expect(await sendClaim(w.provider as never, REC, ME, GOOD)).toBe(`0x${"11".repeat(32)}`);
     const sends = w.asked.filter((r) => r.method === "eth_sendTransaction");
-    expect(sends).toEqual([{ method: "eth_sendTransaction", params: [{ from: ME, to: BADGES, data: GOOD.data, value: "0x0" }] }]);
+    // with its record's chainId (the chain pin, tenth review), the network read right before it
+    expect(sends).toEqual([{ method: "eth_sendTransaction", params: [{ from: ME, to: BADGES, data: GOOD.data, value: "0x0", chainId: "0x515" }] }]);
+    expect(w.asked.map((r) => r.method).slice(-2)).toEqual(["eth_chainId", "eth_sendTransaction"]);
   });
   it("a bad call never reaches the wallet; the wrong network sends nothing", async () => {
     const bad = wallet(1301);
@@ -331,6 +338,14 @@ describe("the draw's human step on Ethereum", () => {
     expect(voucherFits(voucherBody(), drawRecord({ badges: null, humanCheck: null }))).toBe(false);
   });
 
+  it("tenth review: an answer whose badges match but whose claim goes to another contract is refused at the answer, like other badges (it could never be sent)", async () => {
+    expect(voucherFits(voucherBody({ step: { to: OTHER, data: claimData() } }), ETH)).toBe(false);
+    expect(voucherFits(voucherBody({ step: { to: "nope", data: claimData() } }), ETH)).toBe(false);
+    expect(voucherFits(voucherBody({ step: { to: BADGES.toLowerCase(), data: claimData() } }), ETH)).toBe(true);
+    const r = site([{ status: 200, body: voucherBody({ step: { to: OTHER, data: claimData() } }) }]);
+    expect(await startDrawVerify(ME, ETH, r.f)).toEqual({ kind: "problem", words: "The site answered for another network or other badges than Ethereum's record: nothing is claimed." });
+  });
+
   it("the claim goes to Ethereum's badges, with the wallet asked to switch to Ethereum first", async () => {
     const asked: { method: string; params?: unknown }[] = [];
     let chain = 1301;
@@ -345,7 +360,7 @@ describe("the draw's human step on Ethereum", () => {
     };
     // the hash as the wallet returns it, with no lookup after it
     expect(await sendDrawClaim(provider as never, ETH, ME, GOOD)).toBe(`0x${"22".repeat(32)}`);
-    expect(asked.map((r) => r.method)).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_sendTransaction"]);
+    expect(asked.map((r) => r.method)).toEqual(["eth_chainId", "wallet_switchEthereumChain", "eth_chainId", "eth_chainId", "eth_sendTransaction"]);
     expect(asked.find((r) => r.method === "eth_sendTransaction")).toEqual({ method: "eth_sendTransaction", params: [{ from: ME, to: BADGES, data: GOOD.data, value: "0x0", chainId: "0x1" }] });
     asked.length = 0;
     await expect(sendDrawClaim(provider as never, ETH, ME, { ...GOOD, to: OTHER })).rejects.toThrow(/badges in the record/);
@@ -1452,7 +1467,8 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   });
 
   it("claim #1's late refusal in the wallet while claim #2 still waits there with no hash (no subscription): #2 stays held, never ended by #1's refusal", async () => {
-    const claims = sendLedger();
+    let t = 1_700_000_000_000;
+    const claims = sendLedger(undefined, undefined, () => t);
     const answers: { ok: (h: Hex) => void; no: (e: unknown) => void }[] = [];
     const wallet = {
       async request(r: { method: string }) {
@@ -1463,12 +1479,14 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     };
     let state: PanelState = { ...PANEL_START, voucher: v, step: "claim" };
     const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
-    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: () => wallet as never, wait: async () => {}, claims });
+    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: () => wallet as never, wait: async () => {}, claims, now: () => t });
     const flush = async () => {
       for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     };
     void act.claim();
     await flush();
+    // its own unlock: a minute after the ask (tenth review)
+    t += ASK_UNLOCK_MS;
     await act.unlock();
     void act.claim();
     await flush();
@@ -1482,7 +1500,8 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
   });
 
   it("two claim flows on one panel (no subscription to repair it): claim #1's late refusal touches only claim #1, and never says nothing was sent while claim #2 is out", async () => {
-    const claims = sendLedger();
+    let t = 1_700_000_000_000;
+    const claims = sendLedger(undefined, undefined, () => t);
     const answers: { ok: (h: Hex) => void; no: (e: unknown) => void }[] = [];
     const wallet = {
       async request(r: { method: string }) {
@@ -1493,12 +1512,14 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     };
     let state: PanelState = { ...PANEL_START, voucher: v, step: "claim" };
     const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
-    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: () => wallet as never, wait: async () => {}, claims });
+    const act = panelActions(store, { rec: ETH, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: () => wallet as never, wait: async () => {}, claims, now: () => t });
     const flush = async () => {
       for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     };
     void act.claim();
     await flush();
+    // its own unlock: a minute after the ask (tenth review)
+    t += ASK_UNLOCK_MS;
     await act.unlock();
     expect(state.step).toBe("claim");
     void act.claim();
@@ -1840,6 +1861,135 @@ describe("badge claims live outside the panel, keyed by chain and account", () =
     await act.unlock();
     expect(state).toMatchObject({ id: null, step: "claim" });
     expect(claimOn(draw(PanelView, { rec: ETH, account: ME, s: state, act }))).toBe(true);
+  });
+
+  // ---- the tenth review of G-D4 (2026-11-25) ----
+
+  const panelOn = (rec: typeof ETH | typeof REC, wallet: unknown, claims: Ledger, now: () => number, voucher = v) => {
+    let state: PanelState = { ...PANEL_START, voucher, step: "claim" };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const act = panelActions(store, { rec, account: ME, reader: chainFor({ counted: () => [], receipt: () => "none" }) as never, connect: () => {}, wallet: () => wallet as never, wait: () => new Promise(() => {}), claims, now });
+    claims.subscribe(() => act.heldChanged());
+    return { act, get: () => state, html: () => draw(PanelView, { rec, account: ME, s: state, act }) };
+  };
+  const potVoucher = { ok: true as const, again: true, step: { to: BADGES, data: claimData({ deadline: NOW + 3600n }) } };
+
+  it("money-network: a wallet error after the wallet was asked (not a code-4001 refusal), on both networks: ERRED_WORDS and the wallet's own words, quoted short, never 'Nothing was sent' or 'You declined it'; a rejection message with no rejection code is said as that", async () => {
+    const errors: [unknown, string][] = [
+      [{ code: -32000, message: "insufficient funds for gas * price + value" }, "Your wallet said: insufficient funds for gas * price + value"],
+      [{ code: -32603, message: "gas required exceeds allowance (0)" }, "Your wallet said: gas required exceeds allowance (0)"],
+      [{ code: -32603, message: "User rejected the request." }, "Your wallet said it was rejected, but gave no rejection code, so we cannot be sure"],
+      [{ code: -32000, message: "MetaMask Tx Signature: User denied transaction signature." }, "gave no rejection code"],
+      [{ code: -32002, message: "Request of type 'eth_sendTransaction' already pending" }, "Your wallet said: Request of type"],
+    ];
+    for (const [rec, chain, voucher] of [
+      [ETH, "0x1", v],
+      [REC, "0x515", potVoucher],
+    ] as const) {
+      for (const [error, words] of errors) {
+        const T = twoTabs();
+        const claims = T.mk("A");
+        const wallet = {
+          async request(r: { method: string }) {
+            if (r.method === "eth_chainId") return chain;
+            if (r.method === "eth_sendTransaction") throw error;
+            throw new Error(`unexpected ${r.method}`);
+          },
+        };
+        const p = panelOn(rec, wallet, claims, T.now, voucher as never);
+        await p.act.claim();
+        const name = `${rec.chainName}: ${JSON.stringify(error)}`;
+        expect(p.get(), name).toMatchObject({ step: "sending", wait: "erred", tx: null, noRequest: false });
+        let html = p.html();
+        expect(html, name).toContain(ERRED_WORDS);
+        expect(html, name).toContain(words);
+        expect(html, name).not.toMatch(/[Nn]othing was sent|You declined it/);
+        // the unlock's words never promise a button that is not drawn: when it appears, counted down
+        expect(html, name).toContain(`${ERRED_WORDS} If your wallet shows nothing, an unlock appears here in 60 s.`);
+        expect(html, name).not.toContain("you can unlock it");
+        expect(html, name).not.toContain("Unlock: my wallet shows no request");
+        T.go(30_000);
+        html = p.html();
+        expect(html, name).toContain("an unlock appears here in 30 s.");
+        T.go(30_001);
+        p.act.heldChanged();
+        html = p.html();
+        expect(html, name).toContain(`${ERRED_WORDS} If your wallet shows nothing, you can unlock it.`);
+        expect(html, name).toContain("Unlock: my wallet shows no request");
+        expect(html, name).toContain(words);
+      }
+    }
+  });
+
+  it("walletSaid quotes the wallet short, and a code-less rejection message is never taken as a refusal", () => {
+    expect(walletSaid({ code: -32000, message: "insufficient funds for gas * price + value" })).toBe("Your wallet said: insufficient funds for gas * price + value");
+    expect(walletSaid({ code: -32603, message: "x".repeat(300) })).toBe(`Your wallet said: ${"x".repeat(140)}…`);
+    expect(walletSaid({ shortMessage: "An internal error was received.", message: "long\nlong" })).toBe("Your wallet said: An internal error was received.");
+    expect(walletSaid({ code: -32603, message: "User rejected the request." })).toBe(
+      "Your wallet said it was rejected, but gave no rejection code, so we cannot be sure; check your wallet's activity before you unlock it.",
+    );
+    expect(walletSaid({})).toBe("Your wallet gave no reason.");
+    expect(unlockWords(true, 5000)).toBe("If your wallet shows nothing, you can unlock it.");
+    expect(unlockWords(false, 59_001)).toBe("If your wallet shows nothing, an unlock appears here in 60 s.");
+    expect(LOST_WORDS).not.toMatch(/unlock/);
+    expect(ORPHAN_WORDS).not.toMatch(/unlock/);
+    expect(ERRED_WORDS).not.toMatch(/unlock/);
+    expect(OTHER_TAB_WORDS).toBe("Another tab or an earlier visit of this page is waiting for your wallet to confirm this. Finish it there.");
+  });
+
+  it("an error before the wallet was asked to send (the switch to Ethereum rejected; a 1301 wallet left on Ethereum): nothing is held, Claim is back with the page's own words that nothing was sent, on both networks", async () => {
+    for (const [rec, chain, voucher, words] of [
+      [ETH, "0x515", v, "Switch your wallet to Ethereum (chain 1) and try again: nothing was sent."],
+      [REC, "0x1", potVoucher, "Your wallet is on chain 1. Switch it to Unichain Sepolia (chain 1301) first: nothing was sent."],
+    ] as const) {
+      const T = twoTabs();
+      const claims = T.mk("A");
+      const asked: string[] = [];
+      const wallet = {
+        async request(r: { method: string }) {
+          asked.push(r.method);
+          if (r.method === "eth_chainId") return chain;
+          if (r.method === "wallet_switchEthereumChain") throw { code: 4001, message: "User rejected the request." };
+          throw new Error(`unexpected ${r.method}`);
+        },
+      };
+      const p = panelOn(rec, wallet, claims, T.now, voucher as never);
+      await p.act.claim();
+      expect(asked, rec.chainName).not.toContain("eth_sendTransaction");
+      expect(p.get(), rec.chainName).toMatchObject({ step: "claim", id: null, wait: null, msg: words });
+      expect(claimOn(p.html()), rec.chainName).toBe(true);
+      expect(claims.locked(rec.chainId, ME, "claim"), rec.chainName).toBe(false);
+      expect(claims.pending(rec.chainId, ME, "claim"), rec.chainName).toEqual([]);
+    }
+  });
+
+  it("money-network nit: an unlock pressed during a long network switch (the claim's entry asked, the wallet's switch prompt still open) stops that claim: it is never sent", async () => {
+    const T = twoTabs();
+    const claims = T.mk("A");
+    const asked: string[] = [];
+    let chain = "0x515";
+    let approve: () => void = () => {};
+    const wallet = {
+      async request(r: { method: string }) {
+        asked.push(r.method);
+        if (r.method === "eth_chainId") return chain;
+        if (r.method === "wallet_switchEthereumChain") return new Promise<null>((ok) => (approve = () => ((chain = "0x1"), ok(null))));
+        if (r.method === "eth_sendTransaction") return HASH;
+        throw new Error(`unexpected ${r.method}`);
+      },
+    };
+    const p = panelOn(ETH, wallet, claims, T.now);
+    const flow = p.act.claim();
+    await flush();
+    expect(p.get()).toMatchObject({ step: "sending", wait: "wallet", tx: null });
+    T.go(ASK_UNLOCK_MS + 1);
+    await p.act.unlock();
+    expect(p.get()).toMatchObject({ step: "claim", id: null });
+    approve();
+    await flow;
+    expect(asked).not.toContain("eth_sendTransaction");
+    expect(claims.locked(1, ME, "claim")).toBe(false);
+    expect(UNLOCKED_BEFORE_SEND).toMatch(/nothing was sent/);
   });
 
   it("the legacy blob '{}' locks nothing on the judges' path (1301): Verify is offered and the site is asked", async () => {
