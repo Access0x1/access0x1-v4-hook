@@ -85,6 +85,12 @@
 //    `unlockAt` say no, and `unlock` writes nothing. Its way out is `repair(id, shown)`: the spoiled text is removed only while it still
 //    equals what the page showed (as forget re-reads it), and this tab's kept facts are written back at once, as a change (its `at` now),
 //    so the live writer's next heartbeat and its hash land again; then the normal rules apply.
+//  - SEVENTEENTH REVIEW (2026-11-25): REPAIR NEVER ERASES. `repair` writes the kept facts with setItem over the spoiled key (setItem replaces
+//    the value; nothing is removed first), and only once that write reads back equal is the key no longer unreadable here. A write that fails
+//    (site data full) leaves the spoiled text in storage untouched, the key unreadable here, the copy kept and pending, and `repairFailed`
+//    says so. A Repair whose shown text is stale reads the key again (the page draws what it holds now). The seventh build's blob is removed
+//    only once every entry it carried was written and read back. `hashed` takes only a 0x-prefixed 32-byte hex hash (`isTxHash`): anything
+//    else is never stored as a hash; the entry is marked erred (the pages say the wallet's own words).
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -126,6 +132,9 @@ export type SendFacts = JarFacts | ClaimFacts;
 export type Grave = { id: string; chainId: number; account: string; hash: Hex | null; askedAt?: number; erred?: true; end?: SendEnd; refused?: true; unlock?: Unlock; gone: number };
 /** Why the last gate stopped a send (the entry is dropped), or "ok": its ask written (and read back where the storage must hold it). */
 export type GateAnswer = "ok" | "unlocked" | "gone" | "stopped" | "other" | "unsaved" | "unread" | "waited";
+/** What a Repair did (seventeenth review): written back and read back equal; not written (site data full: the spoiled text stays, the copy
+ *  stays kept); the key no longer held the text shown (read again, nothing written); or no kept copy of that id here. */
+export type RepairAnswer = "repaired" | "full" | "changed" | "none";
 /** What a page reads besides the facts: derived, never stored. */
 type Derived = {
   status: SendStatus;
@@ -174,7 +183,8 @@ export type Ledger = {
   /** this entry may still go to the wallet now: read from storage first, pending by its own facts (no unlock in any tab, no end, no
    *  refusal) and no hash. Asked right before eth_sendTransaction: an unlock pressed meanwhile (a long network switch) stops the send. */
   sendable(id: string | null | undefined): boolean;
-  /** this entry's hash, from the flow that holds its promise */
+  /** this entry's hash, from the flow that holds its promise; only a 0x-prefixed 32-byte hex hash (seventeenth review): anything else is never
+   *  stored as a hash, the entry is marked erred instead (whether it sent cannot be told) */
   hashed(e: string | { id: string }, hash: Hex): SendEntry | undefined;
   /** this entry's end by its own receipt (or, for a claim, the facts about it); "refused" with no end: the wallet refused, no hash */
   resolve(id: string | null | undefined, status: "landed" | "refused", end?: SendEnd): void;
@@ -213,10 +223,14 @@ export type Ledger = {
   /** a copy only read from another tab, with a hash or an ask, whose key spoiled: its facts are held in this page's memory (fifteenth
    *  review), said page-wide; never unlocked while its key is spoiled, only repaired (sixteenth review) */
   kept(id: string | null | undefined): boolean;
-  /** "Repair that record" of a `kept` copy (sixteenth review): its key read again at the press and its spoiled text removed only while it
-   *  still holds exactly `shown`; then this tab's kept facts are written back at once (a change: its `at` now), so the writer's heartbeats
-   *  and hash land again. Anything else does nothing and the page is told. */
-  repair(id: string, shown: string): void;
+  /** "Repair that record" of a `kept` copy (sixteenth review): its key read again at the press; only while it still holds exactly `shown`
+   *  (or nothing), this tab's kept facts are written over it with setItem (a change: its `at` now), so the writer's heartbeats and hash land
+   *  again. Seventeenth review: nothing is removed first; the key stops being unreadable here only once the write reads back equal; a write
+   *  that fails leaves the spoiled text, the key and the kept copy as they were ("full"); a stale `shown` reads the key again ("changed").
+   *  The page is told every time. */
+  repair(id: string, shown: string): RepairAnswer;
+  /** this kept copy's last Repair could not write (site data full): said beside its Repair button (seventeenth review) */
+  repairFailed(id: string | null | undefined): boolean;
   /** every pending entry of this network this page holds whose last write did not reach the storage, of any wallet and kind (thirteenth
    *  review: said page-wide, whatever wallet the page shows now), oldest first */
   unsavedSends(chainId: number): SendEntry[];
@@ -246,6 +260,8 @@ const DAY_MS = 86_400_000;
 /** A tombstone is kept this long after its prune. */
 const GRAVE_MS = 30 * DAY_MS;
 const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
+/** A transaction hash as the ledger stores one: 0x and 32 bytes of hex (seventeenth review: a wallet's other answer is never stored). */
+export const isTxHash = (h: unknown): h is Hex => typeof h === "string" && HASH_RE.test(h);
 const UINT_RE = /^\d+$/;
 const ours = (key: string) => key === LEGACY_KEY || key.startsWith(SENDS_PREFIX);
 
@@ -537,6 +553,8 @@ export function sendLedger(
   const wrote = new Set<string>();
   /** copies only read from another tab, with a hash or an ask, kept here when their key spoiled (fifteenth review) */
   const keptRead = new Set<string>();
+  /** kept copies whose last Repair could not write (site data full, seventeenth review) */
+  const repairFull = new Set<string>();
   /** when this page life opened each entry it opened (its own clock): the last gate refuses one opened more than a day ago */
   const openedAt = new Map<string, number>();
   /** the storage holds the ledger (null: not probed yet) */
@@ -677,10 +695,13 @@ export function sendLedger(
   };
   // The seventh build's one blob, in its old shape ({id: entry text}, each with its status): each entry with no final receipt comes in as its
   // own entry, its old status as facts (pending as it was, with or without a hash, askedAt kept; unlocked as an unlock of the hash it had;
-  // refused with no hash as that refusal), nothing dropped silently; then the blob is removed, also when it cannot be read at all. Answers
-  // the keys it wrote.
-  const legacy = (s: KeyValue, raw: string): string[] => {
+  // refused with no hash as that refusal), nothing dropped silently; then the blob is removed, also when it cannot be read at all, but only
+  // once every entry it carried was written and read back (seventeenth review: a write that failed keeps the blob, so no tab loses the
+  // entry). Answers the keys it wrote, and whether this tab's memory changed.
+  const legacy = (s: KeyValue, raw: string): { keys: string[]; changed: boolean } => {
     const wrote: string[] = [];
+    let landed = true;
+    let changed = false;
     let all: unknown = null;
     try {
       all = JSON.parse(raw);
@@ -711,13 +732,22 @@ export function sendLedger(
         let m = f;
         if (mine) m = merge(mine, m);
         if (stored) m = merge(stored, m);
+        if (!mine || textOf(mine) !== textOf(m)) changed = true;
         mem.set(f.id, m);
         put(s, m);
         wrote.push(keyOf(f.id));
+        try {
+          if (s.getItem(keyOf(f.id)) !== textOf(m)) landed = false;
+        } catch {
+          landed = false;
+        }
       }
     }
-    remove(s, LEGACY_KEY);
-    return wrote;
+    if (landed) {
+      remove(s, LEGACY_KEY);
+      changed = true;
+    }
+    return { keys: wrote, changed };
   };
 
   // The mirror into memory, key by key (all of them, or one): each stored copy merged with this tab's (the stored copy first), written back
@@ -746,8 +776,9 @@ export function sendLedger(
       if (raw === null) continue;
       seenKeys.add(key);
       if (key === LEGACY_KEY) {
-        for (const k of legacy(s, raw)) seenKeys.add(k);
-        changed = true;
+        const got = legacy(s, raw);
+        for (const k of got.keys) seenKeys.add(k);
+        if (got.changed) changed = true;
         continue;
       }
       const g = graveOf(raw);
@@ -1042,6 +1073,8 @@ export function sendLedger(
       const id = typeof e === "string" ? e : e.id;
       const base = typeof e === "object" && "kind" in e ? factsOf(e as SendEntry) : undefined;
       wrote.add(id);
+      // a wallet's answer that is not a transaction hash is never stored as one (seventeenth review): whether it sent cannot be told
+      if (!isTxHash(hash)) return write(id, (f) => ({ ...f, erred: true, askedAt: f.askedAt ?? now() }), { base });
       return write(id, (f) => (f.hash ? f : { ...f, hash, askedAt: f.askedAt ?? now() }), { base });
     },
     resolve(id, status, end) {
@@ -1203,27 +1236,61 @@ export function sendLedger(
     repair(id, shown) {
       load();
       const key = keyOf(id);
-      if (!isKept(id)) return void tell();
+      const answer = (a: RepairAnswer): RepairAnswer => {
+        watchExpiry();
+        tell();
+        return a;
+      };
+      if (!isKept(id)) {
+        repairFull.delete(id);
+        return answer("none");
+      }
       const s = box();
-      // the key read again at the press: its spoiled text removed only while it still holds the text the page showed (as forget)
+      // the key read again at the press: written over only while it still holds the text the page showed (as forget re-reads it)
       let stored: string | null = null;
       try {
         stored = s ? s.getItem(key) : (junk.get(key) ?? null);
       } catch {
-        return void tell();
+        repairFull.add(id);
+        return answer("full");
       }
-      if (stored !== null && stored !== shown) return void tell();
-      if (s && stored !== null) remove(s, key);
-      junk.delete(key);
-      // this tab's kept facts written back at once, as a change (its `at` now): the writer's next heartbeat and hash land on them, and the
-      // 60 s rule runs from the repair (written as they are, never through a read that could drop an old copy)
+      // stale (another tab repaired or changed it, and this tab missed its event): the key read again, so the page draws what it holds now
+      // (seventeenth review: never a silent no-op)
+      if (stored !== null && stored !== shown) {
+        pull(key);
+        return answer("changed");
+      }
+      // REPAIR NEVER ERASES (seventeenth review): this tab's kept facts written over the spoiled text with setItem, which replaces it, as a
+      // change (its `at` now: the writer's next heartbeat and hash land on them, and the 60 s rule runs from the repair); nothing removed
+      // first. The key stops being unreadable here only once that write reads back equal; a write that fails (site data full) leaves the
+      // spoiled text, the key unreadable here, and the copy kept and pending
       const f = mem.get(id)!;
       const back: SendFacts = { ...f, at: Math.max(now(), f.at) };
+      const text = textOf(back);
+      let ok = false;
+      if (s) {
+        try {
+          s.setItem(key, text);
+          ok = s.getItem(key) === text;
+        } catch {
+          ok = false;
+        }
+      }
+      if (!ok) {
+        holds = false;
+        failed.add(id);
+        repairFull.add(id);
+        return answer("full");
+      }
+      junk.delete(key);
+      failed.delete(id);
+      repairFull.delete(id);
       mem.set(id, back);
-      if (s) put(s, back);
-      else failed.add(id);
-      watchExpiry();
-      tell();
+      return answer("repaired");
+    },
+    repairFailed(id) {
+      load();
+      return !!id && repairFull.has(id) && isKept(id);
     },
     unsavedSends(chainId) {
       load();

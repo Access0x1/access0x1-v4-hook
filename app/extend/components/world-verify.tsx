@@ -57,7 +57,7 @@ import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
 import { DRAW_NETWORK, NETWORK, type DrawRecord, type MandateRecord } from "../deployment";
 import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
-import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, isRefusal, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type Voucher } from "../sends";
+import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, isRefusal, isTxHash, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type Voucher } from "../sends";
 import { problemOf } from "../use-account";
 import { sendClaim, sendDrawClaim, tracked, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
@@ -299,6 +299,17 @@ export function walletSaid(e: unknown): string {
   if (!text) return "Your wallet gave no reason.";
   return `Your wallet said: ${text.length > 140 ? `${text.slice(0, 140).trimEnd()}…` : text}`;
 }
+/** A wallet's answer to eth_sendTransaction that is not a 0x-prefixed 32-byte hash (seventeenth review): never stored as a hash; thrown as
+ *  an error after the wallet was asked, so the send stays held (erred) and the wallet's own answer is quoted by `walletSaid`. */
+export function notAHash(answer: unknown): Error {
+  let text: string;
+  try {
+    text = typeof answer === "string" ? answer : (JSON.stringify(answer) ?? String(answer));
+  } catch {
+    text = String(answer);
+  }
+  return new Error(`${text} (not a transaction hash)`);
+}
 /** Thrown right before eth_sendTransaction when the send's own entry was unlocked meanwhile (a long network switch): nothing goes out. Said
  *  only when an unlock fact exists (eleventh review). */
 export const UNLOCKED_BEFORE_SEND = "This send was unlocked before your wallet was asked to send it: nothing was sent.";
@@ -339,6 +350,7 @@ export function NotSavedAfter({
   failed = false,
   unlock,
   repair,
+  repairFailed = false,
 }: {
   hash: Hex;
   what: string;
@@ -356,6 +368,8 @@ export function NotSavedAfter({
   unlock?: () => void;
   /** "Repair that record" of a kept copy whose key is spoiled (sixteenth review), with REPAIR_WORDS beside it */
   repair?: () => void;
+  /** its last Repair could not write (site data full, seventeenth review) */
+  repairFailed?: boolean;
 }) {
   return (
     <>
@@ -380,20 +394,28 @@ export function NotSavedAfter({
           <p className="hint">{UNLOCK_WORDS}</p>
         </>
       )}
-      {repair && <RepairLine repair={repair} busy={busy} />}
+      {repair && <RepairLine repair={repair} busy={busy} failed={repairFailed} />}
     </>
   );
 }
 /** A kept copy whose key is spoiled (sixteenth review): never an unlock, only its repair, which writes back what this page knows of it. */
 export const REPAIR_UNLOCK = "Repair that record";
 export const REPAIR_WORDS = "The record of this send could not be read: repairing writes back what this page knows of it.";
-function RepairLine({ repair, busy }: { repair: () => void; busy: boolean }) {
+/** A Repair whose write did not reach the storage (seventeenth review): the record stays as it was, unreadable and held; never "reload". */
+export const REPAIR_FULL_WORDS =
+  "The record could not be repaired: site data for access0x1.com is full, so this page could not write it back. It stays held. Free some site data, then press Repair that record again; do not reload until it is repaired.";
+export function RepairLine({ repair, busy, failed = false }: { repair: () => void; busy: boolean; failed?: boolean }) {
   return (
     <>
       <button type="button" onClick={repair} disabled={busy}>
         {REPAIR_UNLOCK}
       </button>
       <p className="hint">{REPAIR_WORDS}</p>
+      {failed && (
+        <p role="alert" className="hint" data-kind="error">
+          {REPAIR_FULL_WORDS}
+        </p>
+      )}
     </>
   );
 }
@@ -426,7 +448,7 @@ export function unsavedAskWords(
     return `${a} is waiting in your wallet, and this page could not save it. Answer it in your wallet${o.here ? "" : ` (switch back to ${e.account} to see it here)`}; do not reload until it is answered.`;
   return `${a} was asked by another tab or an earlier visit, and this page could not save it. ${LOST_WORDS}${unlock}`;
 }
-export function UnsavedAskLine({ words, unlock, repair, busy = false }: { words: string; unlock?: () => void; repair?: () => void; busy?: boolean }) {
+export function UnsavedAskLine({ words, unlock, repair, repairFailed = false, busy = false }: { words: string; unlock?: () => void; repair?: () => void; repairFailed?: boolean; busy?: boolean }) {
   return (
     <>
       <p role="alert" className="hint" data-kind="error">
@@ -440,13 +462,13 @@ export function UnsavedAskLine({ words, unlock, repair, busy = false }: { words:
           <p className="hint">{UNLOCK_WORDS}</p>
         </>
       )}
-      {repair && <RepairLine repair={repair} busy={busy} />}
+      {repair && <RepairLine repair={repair} busy={busy} failed={repairFailed} />}
     </>
   );
 }
 /** What the unsaved lines read of the ledger: who holds a send's promise, its unlock on the 60 s rule of stored facts, and whether it is a
  *  kept copy whose key is spoiled (with that key's text as shown, for its repair). */
-type LineLedger = Pick<Ledger, "isLive" | "unlockable" | "unlockAt"> & Partial<Pick<Ledger, "kept" | "unreadText">>;
+type LineLedger = Pick<Ledger, "isLive" | "unlockable" | "unlockAt"> & Partial<Pick<Ledger, "kept" | "unreadText" | "repairFailed">>;
 /** The page-wide lines of every send this page holds whose facts could not be saved: a hash with its Check again once no watch runs, or no
  *  hash yet, said by its state (fourteenth and fifteenth reviews). The unlock of THAT send, with UNLOCK_WORDS beside it (sixteenth review),
  *  is drawn only where the ledger offers it: with no hash, on the 60 s rule (`unlockable`); with a hash, once its own Check again read the
@@ -508,6 +530,7 @@ export function UnsavedLines({
               failed={!!failed?.has(e.id)}
               unlock={drawn(e.id, hash) ? () => unlock!(e.id, hash) : undefined}
               repair={repairOf(e.id)}
+              repairFailed={!!ledger?.repairFailed?.(e.id)}
             />
           );
         }
@@ -520,7 +543,16 @@ export function UnsavedLines({
           left: at === null ? null : at - now(),
           kept: kept(e.id),
         });
-        return <UnsavedAskLine key={e.id} words={words} unlock={drawn(e.id, null) ? () => unlock!(e.id, null) : undefined} repair={repairOf(e.id)} busy={checking !== null} />;
+        return (
+          <UnsavedAskLine
+            key={e.id}
+            words={words}
+            unlock={drawn(e.id, null) ? () => unlock!(e.id, null) : undefined}
+            repair={repairOf(e.id)}
+            repairFailed={!!ledger?.repairFailed?.(e.id)}
+            busy={checking !== null}
+          />
+        );
       })}
     </>
   );
@@ -1176,6 +1208,9 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     try {
       w = tracked(wallet());
       hash = isDrawRecord(rec) ? await sendDrawClaim(w.provider, rec, account as Address, voucher.step, hooks) : await sendClaim(w.provider, rec, account as Address, voucher.step, hooks);
+      // an answer that is not a transaction hash is never stored as one (seventeenth review): an error after the wallet was asked, its words
+      // quoted
+      if (!isTxHash(hash)) throw notAHash(hash);
     } catch (err) {
       sends.switching(id, false);
       // a wallet asked to send that gave an error other than the person's refusal: whether it sent cannot be told, so the claim stays held,
@@ -1361,7 +1396,22 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   }
   /** the unlock of one unsaved send by its id, where the line offers it (sixteenth review): its hash, or none, as the line showed it; the
    *  ledger reads its key again at the press */
-  function unlockSaved(id: string, hash: Hex | null) {
+  async function unlockSaved(id: string, hash: Hex | null) {
+    // a send with a hash: its receipt read at the press, twice, 3 s apart, as SentLine's release (seventeenth review): one found ends it as
+    // it landed (or was refused), never unlocked; a failed read leaves the person's word
+    if (hash !== null) {
+      if (store.get().unsavedChecking) return;
+      store.set({ unsavedChecking: id });
+      let done = false;
+      try {
+        done = await recheckById(sends, id, reader, wait);
+      } catch {
+        done = false;
+      } finally {
+        store.set({ unsavedChecking: null });
+      }
+      if (done) return heldChanged();
+    }
     const after = sends.unlock(id, hash);
     if (after?.status === "unlocked") sends.shown(id);
     heldChanged();
@@ -1370,6 +1420,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   function repairSaved(id: string, shown: string) {
     sends.repair(id, shown);
     heldChanged();
+    // drawn again whatever it did (seventeenth review): a write that failed is said beside the button, a stale text is read again
+    store.set({});
   }
   return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, notSaved, notSavedAll, checkSaved, unlockSaved, repairSaved, ledger: sends, now: clock };
 }
@@ -1384,8 +1436,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   // the wallet was asked for this claim (or may have been) and has given no hash: the person may say it shows no request (ASK_UNLOCK_MS
   // after its own; for any other, when the ledger allows it, never at once)
   const asked = s.step === "sending" && s.tx === null && (s.wait === "wallet" || s.wait === "lost" || s.wait === "orphan" || s.wait === "erred");
-  // a kept copy of this claim whose key is spoiled (sixteenth review): never an unlock here, its record is repaired first (the page-wide
-  // line draws "Repair that record")
+  // a kept copy of this claim whose key is spoiled (sixteenth review): never an unlock here, its record is repaired first
   const keptHere = !!s.id && typeof act?.ledger?.kept === "function" && act.ledger.kept(s.id);
   // the words of a lost, orphaned or erred claim end with when its unlock appears, counted down, or "you can unlock it" once it is drawn
   const now = typeof act?.now === "function" ? act.now() : Date.now();
@@ -1400,6 +1451,13 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   // inside the draw page, the page says NOT_SAVED once for the whole page (twelfth review): the panel does not say it again; never while ANY
   // send this page holds could not be saved, with a hash or none yet (fifteenth review): a reload would lose this page's hold on it
   const notSavedHere = unsaved && afterAll.length === 0 && !inPage;
+  // THE REPAIR BUTTON IS DRAWN WHEREVER ITS WORDS ARE (seventeenth review): the panel draws "Repair that record" for its own kept claim
+  // when the page-wide lines do not (off Ethereum they list nothing: /human and /hook/human on Unichain Sepolia); inside the draw page the
+  // page's own lines draw it
+  const repairHere =
+    keptHere && !inPage && !afterAll.some((e) => e.id === s.id) && typeof act?.repairSaved === "function" && typeof act?.ledger?.unreadText === "function"
+      ? (act.ledger.unreadText(`${SENDS_PREFIX}${s.id}`) ?? null)
+      : null;
   if (!verifyOpen(rec)) return <p data-world-verify="true">Verification is not open on {rec.chainName} yet: its record names no badges and human check.</p>;
   return (
     <div className="stack" data-world-verify="true">
@@ -1476,6 +1534,9 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
                   ? OTHER_TAB_WORDS
                   : `${s.wait === "orphan" ? ORPHAN_WORDS : s.wait === "erred" ? ERRED_WORDS : LOST_WORDS}${tail}`}
         </p>
+      )}
+      {!counted && repairHere !== null && s.id && (
+        <RepairLine repair={() => act.repairSaved(s.id!, repairHere)} busy={s.step === "checking"} failed={!!act.ledger?.repairFailed?.(s.id)} />
       )}
       {!counted && s.step === "sending" && s.tx === null && (s.wait === "switch" || (s.wait === "ready" && s.cancel)) && (
         <button type="button" onClick={act.cancelSwitch}>

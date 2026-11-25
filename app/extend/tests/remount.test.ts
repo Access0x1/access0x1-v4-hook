@@ -9,7 +9,7 @@
 import { encodeFunctionData, decodeFunctionData, encodeFunctionResult, getAddress, type Address, type Hex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CREDENTIAL_ABI, HUMAN_CRED_TYPE, PARTR_ABI } from "../calls";
-import { a, BADGES, drawRecord, goodDrawRead, HUMAN, readyFor } from "./partr-fixture";
+import { a, BADGES, drawRecord, goodDrawRead, HUMAN, partRRecord, readyFor } from "./partr-fixture";
 import { elements, mount, textOf } from "./hooks";
 import { SENDS_PREFIX, entryOf, statusOf } from "../sends";
 
@@ -17,17 +17,16 @@ import { SENDS_PREFIX, entryOf, statusOf } from "../sends";
 const chain = vi.hoisted(() => ({ gen: 0, impl: null as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> }));
 vi.mock("../lens", async (orig) => {
   const m = await orig<typeof import("../lens")>();
-  return {
-    ...m,
-    drawClient: () => {
-      const g = chain.gen;
-      const call =
-        (k: string) =>
-        (...args: unknown[]) =>
-          g === chain.gen ? chain.impl[k]!(...args) : new Promise(() => {});
-      return { getBlock: call("getBlock"), readContract: call("readContract"), getBalance: call("getBalance"), getTransactionReceipt: call("getTransactionReceipt") };
-    },
+  const client = () => {
+    const g = chain.gen;
+    const call =
+      (k: string) =>
+      (...args: unknown[]) =>
+        g === chain.gen ? chain.impl[k]!(...args) : new Promise(() => {});
+    return { getBlock: call("getBlock"), readContract: call("readContract"), getBalance: call("getBalance"), getTransactionReceipt: call("getTransactionReceipt") };
   };
+  // Unichain Sepolia's reads (the /human panel, seventeenth review) answer from the same made-up chain: no network
+  return { ...m, drawClient: client, lensClient: client };
 });
 
 const REC = drawRecord();
@@ -3082,5 +3081,277 @@ describe("the sixteenth review of G-D4 (2026-11-25), on the pages as mounted: th
     await elapse();
     expect(P.SENDS.get(x)).toMatchObject({ hash: HASH, status: "pending" });
     expect(buttons(page.html(), P.REPAIR_UNLOCK)).toBe(0);
+  });
+});
+
+describe("the seventeenth review of G-D4 (2026-11-25), on the pages as mounted: the Repair button wherever its words are, no SentLine for a kept copy, a page-wide unlock reads the receipt at the press", () => {
+  const esc = (t: string) => t.replace(/'/g, "&#x27;");
+  const count = (html: string, words: string) => html.split(esc(words)).length - 1;
+  const buttons = (html: string, label: string) => html.split(`>${esc(label)}</button>`).length - 1;
+  const fillable = () => {
+    const ctl = { full: false };
+    const told = (k: string) =>
+      queueMicrotask(() => {
+        for (const f of [...tabs]) f({ key: k });
+      });
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return kept.size;
+      },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (ctl.full) throw new Error("QuotaExceededError");
+        kept.set(k, x);
+        told(k);
+      },
+      removeItem: (k: string) => {
+        kept.delete(k);
+        told(k);
+      },
+    });
+    return ctl;
+  };
+  /** The panel's tree as PanelView draws it (its child components' elements, with their props). */
+  const panelTree = (P: Awaited<ReturnType<typeof load>>, m: Mounted) => elements(P.PanelView((m.tree() as { props: Parameters<typeof P.PanelView>[0] }).props));
+  const REC1301 = partRRecord();
+  /** Another tab (S) sent wallet A's badge claim on Unichain Sepolia (with `hash`, or none) and went away; this page read it; then its key
+   *  spoiled: this page keeps it (a kept copy). */
+  async function keptClaim1301(hash: Hex | null) {
+    c.humans.clear();
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1301, account: A, kind: "claim", voucher: VOUCHER as never, asked: false }).id;
+    expect(S.lastGate(x, { durable: false })).toBe("ok");
+    if (hash) S.hashed(x, hash);
+    S.answered(x);
+    S.leave(false);
+    P.SENDS.fresh();
+    kept.set(`${SENDS_PREFIX}${x}`, "{spoiled");
+    P.SENDS.fresh();
+    expect(P.SENDS.kept(x)).toBe(true);
+    return { P, S, x };
+  }
+
+  for (const [where, hash] of [
+    ["/human (1301), a kept claim with its hash", CLAIM_HASH],
+    ["/hook/human (the same HumanPage panel under /hook, 1301), a kept claim with no hash", null],
+  ] as const) {
+    it(`human-step (kept1301.ts, ${where}): the panel says to repair the record AND draws exactly one Repair button; pressing it frees the claim for its normal rules`, async () => {
+      const { P, x } = await keptClaim1301(hash);
+      const m = mount(P.WorldVerify, { rec: REC1301, account: A, connect: () => {} });
+      await elapse(200_000);
+      let html = m.html();
+      expect(html).toContain(esc(P.REPAIR_FIRST_WORDS));
+      expect(buttons(html, P.REPAIR_UNLOCK)).toBe(1);
+      expect(count(html, P.REPAIR_WORDS)).toBe(1);
+      expect(buttons(html, P.CHECKED_UNLOCK)).toBe(0);
+      expect(buttons(html, P.NO_REQUEST_UNLOCK)).toBe(0);
+      // the button the panel draws, pressed
+      const line = panelTree(P, m).find((e) => e.type === P.RepairLine)!.props as { repair: () => void };
+      line.repair();
+      await elapse();
+      expect(P.SENDS.kept(x)).toBe(false);
+      expect(entryOf(kept.get(`${SENDS_PREFIX}${x}`) ?? "")).toMatchObject({ id: x, hash });
+      html = m.html();
+      expect(buttons(html, P.REPAIR_UNLOCK)).toBe(0);
+      expect(html).not.toContain(esc(P.REPAIR_FIRST_WORDS));
+      if (hash) {
+        // its normal rules: Check again and "Unlock: I checked my wallet"
+        expect(buttons(html, "Check again")).toBe(1);
+        expect(buttons(html, P.CHECKED_UNLOCK)).toBe(1);
+      } else {
+        // its normal rules: the no-request unlock 60 s after the repair (its last stored fact), never at once
+        expect(buttons(html, P.NO_REQUEST_UNLOCK)).toBe(0);
+        await elapse(61_000);
+        expect(buttons(m.html(), P.NO_REQUEST_UNLOCK)).toBe(1);
+      }
+    });
+  }
+
+  it("human-step (a kept claim on Ethereum): the panel's own page draws exactly one Repair button (its page-wide line), the panel inside the draw page none (the page draws it), and the draw page exactly one", async () => {
+    c.humans.clear();
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: A, kind: "claim", voucher: VOUCHER as never, asked: false }).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    S.hashed(x, CLAIM_HASH);
+    S.answered(x);
+    S.leave(false);
+    P.SENDS.fresh();
+    kept.set(`${SENDS_PREFIX}${x}`, "{spoiled");
+    P.SENDS.fresh();
+    expect(P.SENDS.kept(x)).toBe(true);
+    const own = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {} });
+    await elapse(5000);
+    let html = own.html();
+    expect(html).toContain(esc(P.REPAIR_FIRST_WORDS));
+    expect(buttons(html, P.REPAIR_UNLOCK)).toBe(1);
+    own.unmount();
+    const inPage = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {}, inPage: true });
+    await elapse(5000);
+    html = inPage.html();
+    expect(html).toContain(esc(P.REPAIR_FIRST_WORDS));
+    expect(buttons(html, P.REPAIR_UNLOCK)).toBe(0);
+    inPage.unmount();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    expect(buttons(page.html(), P.REPAIR_UNLOCK)).toBe(1);
+  });
+
+  it("ledger (repair-full.ts, mounted on /human): Repair while site data is full says the record could not be repaired (site data full), keeps the button, and the spoiled text stays in storage", async () => {
+    const st = fillable();
+    const { P, x } = await keptClaim1301(CLAIM_HASH);
+    const m = mount(P.WorldVerify, { rec: REC1301, account: A, connect: () => {} });
+    await elapse(5000);
+    st.full = true;
+    (panelTree(P, m).find((e) => e.type === P.RepairLine)!.props as { repair: () => void }).repair();
+    await elapse();
+    const html = m.html();
+    expect(kept.get(`${SENDS_PREFIX}${x}`)).toBe("{spoiled");
+    expect(P.SENDS.kept(x)).toBe(true);
+    expect(count(html, P.REPAIR_FULL_WORDS)).toBe(1);
+    expect(buttons(html, P.REPAIR_UNLOCK)).toBe(1);
+    expect(buttons(html, P.CHECKED_UNLOCK)).toBe(0);
+  });
+
+  it("words-tests (kept.ts part B: a hashed send shown in SentLine, then its key spoils): SentLine is gone, the page-wide line says it with Repair and no unlock; a stale SentLine unlock pressed never says 'unlocked' and the ledger keeps it", async () => {
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: A, kind: "jar", call: { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never, asked: false }).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    S.hashed(x, HASH);
+    S.answered(x);
+    S.leave(false);
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    let html = page.html();
+    expect(html).toContain(HASH);
+    expect(buttons(html, P.CHECKED_UNLOCK)).toBe(1);
+    const stale = lineOf(page, P.SentLine)!;
+    // the key spoils after it was shown (the 'storage' event reaches this page)
+    kept.set(`${SENDS_PREFIX}${x}`, "{spoiled");
+    for (const f of [...tabs]) f({ key: `${SENDS_PREFIX}${x}` });
+    await elapse();
+    expect(P.SENDS.kept(x)).toBe(true);
+    html = page.html();
+    expect(lineOf(page, P.SentLine)).toBeUndefined();
+    expect(buttons(html, P.CHECKED_UNLOCK)).toBe(0);
+    expect(buttons(html, P.REPAIR_UNLOCK)).toBe(1);
+    expect(html).toContain(`sent this tip (hash <code>${HASH}</code>`);
+    // the old render's unlock pressed anyway: the receipt is read (none), the ledger refuses, and the page never says it was unlocked
+    stale.unlock();
+    await elapse(4000);
+    html = page.html();
+    expect(html).not.toContain("unlocked on your word");
+    expect(P.SENDS.get(x)).toMatchObject({ hash: HASH, status: "pending" });
+    expect(P.SENDS.locked(1, A, "jar")).toBe(true);
+    expect(buttons(html, P.REPAIR_UNLOCK)).toBe(1);
+  });
+
+  it("words-tests (kept.ts part B, pressed: SentLine's unlock is pressed and the key spoils while it reads the receipt): the ledger refuses the unlock, so the page never says 'unlocked' or 'send again'; the send stays held, said page-wide with its Repair", async () => {
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: A, kind: "jar", call: { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never, asked: false }).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    S.hashed(x, HASH);
+    S.answered(x);
+    S.leave(false);
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    expect(buttons(page.html(), P.CHECKED_UNLOCK)).toBe(1);
+    lineOf(page, P.SentLine)!.unlock();
+    await elapse(1000);
+    kept.set(`${SENDS_PREFIX}${x}`, "{spoiled");
+    for (const f of [...tabs]) f({ key: `${SENDS_PREFIX}${x}` });
+    await elapse(4000);
+    const html = page.html();
+    expect(P.SENDS.kept(x)).toBe(true);
+    expect(html).not.toContain("unlocked on your word");
+    expect(html).not.toContain("lets you send again");
+    expect(P.SENDS.get(x)).toMatchObject({ hash: HASH, status: "pending" });
+    expect(P.SENDS.locked(1, A, "jar")).toBe(true);
+    expect(buttons(html, P.CHECKED_UNLOCK)).toBe(0);
+    expect(buttons(html, P.REPAIR_UNLOCK)).toBe(1);
+  });
+
+  it("ledger nit (badhash.ts on the pages: a wallet that answers eth_sendTransaction with something that is not a 32-byte hash): never stored as a hash; the Tip and the badge claim stay held as erred, the wallet's answer quoted; another tab reads the record, none unreadable", async () => {
+    w.onSend = async () => "0x1234" as Hex;
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    press(page, "Tip");
+    await elapse(2000);
+    expect(w.sends).toBe(1);
+    const [tipE] = P.SENDS.pending(1, A, "jar");
+    expect(tipE).toMatchObject({ hash: null, erred: true, status: "pending" });
+    expect(page.html()).toContain("Your wallet said: 0x1234 (not a transaction hash)");
+    expect(entryOf(kept.get(`${SENDS_PREFIX}${tipE!.id}`) ?? "")).toMatchObject({ id: tipE!.id, hash: null, erred: true });
+    const other = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "O", timer: () => () => {} });
+    other.fresh();
+    expect(other.unreadable()).toEqual([]);
+    // the badge claim on the panel's own page: the same
+    c.humans.clear();
+    const m = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {} });
+    await elapse();
+    const act = () => (m.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    void act().claim();
+    await elapse(2000);
+    const [claimE] = P.SENDS.pending(1, A, "claim");
+    expect(claimE).toMatchObject({ hash: null, erred: true, status: "pending" });
+    expect(m.html()).toContain("Your wallet said: 0x1234 (not a transaction hash)");
+  });
+
+  it("money-network nit (a page-wide unlock of a hashed send, the draw page): the receipt is read at the press, twice, 3 s apart; found, the send is said as landed, never unlocked", async () => {
+    c.humans.clear();
+    const st = fillable();
+    const P = await load();
+    const L = P.SENDS;
+    // wallet B's tip, its hash in this page's memory only (site data full): the page-wide line, whatever wallet is connected
+    const x = L.open({ chainId: 1, account: B, kind: "jar", call: { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never, asked: false }).id;
+    expect(L.lastGate(x, { durable: true })).toBe("ok");
+    st.full = true;
+    L.hashed(x, HASH);
+    L.answered(x);
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    const lines = () => elements(page.tree()).find((e) => e.type === P.UnsavedLines)!.props as { checkAgain: (id: string) => void; unlock: (id: string, h: Hex | null) => Promise<void> | void };
+    lines().checkAgain(x);
+    await elapse(4000);
+    expect(buttons(page.html(), P.CHECKED_UNLOCK)).toBe(1);
+    // it lands meanwhile: the press reads it
+    c.receipts.set(HASH, { status: "success", blockNumber: 91n });
+    void lines().unlock(x, HASH);
+    await elapse(4000);
+    expect(L.get(x)?.status).toBe("landed");
+    expect(L.get(x)?.unlock).toBeUndefined();
+  });
+
+  it("money-network nit (a page-wide unlock of a hashed send, the panel's own page): the receipt is read at the press; found, the send is said as landed, never unlocked", async () => {
+    const st = fillable();
+    c.humans.clear();
+    const P = await load();
+    const L = P.SENDS;
+    const mk = (h: Hex) => {
+      const id = L.open({ chainId: 1, account: B, kind: "jar", call: { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never, asked: false }).id;
+      expect(L.lastGate(id, { durable: true })).toBe("ok");
+      st.full = true;
+      L.hashed(id, h);
+      L.answered(id);
+      st.full = false;
+      return id;
+    };
+    const x = mk(HASH);
+    const m = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {} });
+    await elapse();
+    const act = () => (m.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    c.receipts.set(HASH, { status: "success", blockNumber: 91n });
+    await Promise.all([act().unlockSaved(x, HASH), elapse(4000)]);
+    expect(L.get(x)?.status).toBe("landed");
+    expect(L.get(x)?.unlock).toBeUndefined();
   });
 });

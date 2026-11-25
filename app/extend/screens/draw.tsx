@@ -49,11 +49,12 @@ import {
   recheckById,
   watchingSend,
   keepSaid,
+  notAHash,
   saidFor,
   unlockWords,
   walletSaid,
 } from "../components/world-verify";
-import { SENDS, isRefusal, type JarEntry } from "../sends";
+import { SENDS, isRefusal, isTxHash, type JarEntry } from "../sends";
 import { PageFrame, Source, WalletLine } from "../components/frame";
 
 /** What a person pays on Ethereum, said once, before the open page's first button. No gas figure (re-review of G-D4, 2026-11-24): the
@@ -312,6 +313,9 @@ export async function sendWatched(
 ): Promise<Sent> {
   const asked: { id?: string } = {};
   const hash = await drawSend({ ...o, onAsk: () => void (asked.id = o.onAsk?.()) });
+  // an answer that is not a transaction hash is never stored as one (seventeenth review): an error after the wallet was asked, its words
+  // quoted, so the send stays held (erred)
+  if (!isTxHash(hash)) throw notAHash(hash);
   const first: Sent = { ...(asked.id ? { id: asked.id } : {}), hash, call: o.call, result: "waiting" };
   // its receipt is watched from here (fourteenth review: an unsaved line says keep this tab open only while a watch runs)
   if (first.id) watchingSend(first.id, true);
@@ -339,8 +343,9 @@ const capital = (words: string): string => words.charAt(0).toUpperCase() + words
 const unseenWords = (sent: Sent): string =>
   sent.seen ? `Still not seen at block ${sent.seen.block.toString()}, ${timeOf(sent.seen.at)}.` : sent.back ? "sent earlier and not seen yet." : "not seen yet after two minutes.";
 
-/** The last send's line: its hash and link, and while it is not seen, Check again and Unlock: I checked my wallet (never a resend). */
-export function SentLine({ sent, checkAgain, unlock, busy }: { sent: Sent; checkAgain: () => void; unlock: () => void; busy: boolean }) {
+/** The last send's line: its hash and link, and while it is not seen, Check again and Unlock: I checked my wallet (never a resend). The
+ *  unlock is drawn only when given (seventeenth review: never for a send the ledger would refuse to unlock). */
+export function SentLine({ sent, checkAgain, unlock, busy }: { sent: Sent; checkAgain: () => void; unlock?: () => void; busy: boolean }) {
   return (
     <>
       <p role="status">
@@ -361,10 +366,14 @@ export function SentLine({ sent, checkAgain, unlock, busy }: { sent: Sent; check
           <button type="button" onClick={checkAgain} disabled={busy}>
             Check again
           </button>
-          <button type="button" onClick={unlock} disabled={busy}>
-            Unlock: I checked my wallet
-          </button>
-          <p className="hint">{UNLOCK_WORDS}</p>
+          {unlock && (
+            <>
+              <button type="button" onClick={unlock} disabled={busy}>
+                Unlock: I checked my wallet
+              </button>
+              <p className="hint">{UNLOCK_WORDS}</p>
+            </>
+          )}
         </>
       )}
     </>
@@ -604,6 +613,17 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // receipt or the person's unlock of it, and is shown only while its wallet is the page's. A flow writes only its own entry: an orphaned
   // watch, or a wallet that answers after an unlock, never ends or replaces another send. A hash for a send already unlocked holds it again.
   const setSent = (s: Sent | null, who: string | null) => {
+    // the person's unlock: written first, and said only as the ledger answers it (seventeenth review): a press the ledger refuses (a kept
+    // copy whose key is spoiled, a hash that came meanwhile) never says "unlocked"; the send is shown as the ledger holds it
+    if (s?.id && who && s.result === "dropped") {
+      const after = SENDS.unlock(s.id, s.hash);
+      if (after && after.status !== "unlocked") {
+        const held = after.kind === "jar" && !SENDS.kept(after.id) ? sentOf(after) : null;
+        if (alive.current && live(who)) show(held);
+        if (held && !unresolved(held) && alive.current && live(who)) SENDS.shown(after.id);
+        return;
+      }
+    }
     const before = s?.id ? SENDS.get(s.id) : undefined;
     const reopening = !!s?.id && s.result === "waiting" && before?.status === "unlocked";
     const here = alive.current && live(who);
@@ -613,10 +633,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       SENDS.hashed(s.id, s.hash);
     } else if (s.result === "success" || s.result === "reverted") {
       SENDS.resolve(s.id, s.result === "success" ? "landed" : "refused", { status: s.result, block: s.block ?? 0n });
-    } else if (s.result === "dropped") {
-      // the person's unlock of the send the page showed: its hash is what they saw
-      SENDS.unlock(s.id, s.hash);
     }
+    // "dropped": the person's unlock of the send the page showed (its hash is what they saw), written above
     // "unknown": the entry stays as it is, pending with its hash; an end this page showed leaves this tab's lists
     if (here && !unresolved(s)) SENDS.shown(s.id);
   };
@@ -635,6 +653,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     // a kept copy whose key is spoiled (sixteenth review) is said only by the page-wide line, with its repair: never by SentLine or
     // LostLine, whose unlock it may not have (it still locks every send of its wallet)
     const pending = list.filter((e) => e.status === "pending" && !SENDS.kept(e.id));
+    // a send this page shows whose key spoiled after it was shown (seventeenth review): it leaves SentLine, so only the page-wide line (its
+    // Repair, no unlock) says it
+    if (last.current?.id && SENDS.kept(last.current.id)) show(null);
     const cur = last.current;
     const own = cur?.id ? list.find((e) => e.id === cur.id) : undefined;
     if (cur && unresolved(cur) && own && own.status !== "pending") {
@@ -954,7 +975,22 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const panelClaim = (id: string) => panelHere && !!account && claimShown(SENDS, rec.chainId, account)?.id === id;
   // "Unlock" of one unsaved send by its id, where the line offers it (sixteenth review): its hash, or none, as the line showed it; the
   // ledger reads its key again at the press
-  const unlockSaved = (id: string, hash: Hex | null) => {
+  const unlockSaved = async (id: string, hash: Hex | null) => {
+    // a send with a hash: its receipt read at the press, twice, 3 s apart, as SentLine's release (seventeenth review): one found ends it as
+    // it landed (or was refused), never unlocked; a failed read leaves the person's word
+    if (hash !== null) {
+      if (checkingSaved) return;
+      setCheckingSaved(id);
+      let done = false;
+      try {
+        done = await recheckById(SENDS, id, eth);
+      } catch {
+        done = false;
+      } finally {
+        if (alive.current) setCheckingSaved(null);
+      }
+      if (done) return sync();
+    }
     const after = SENDS.unlock(id, hash);
     if (after?.status === "unlocked") SENDS.shown(id);
     sync();
@@ -963,6 +999,13 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const repairSaved = (id: string, shown: string) => {
     SENDS.repair(id, shown);
     sync();
+  };
+  // the ledger would take the person's unlock of the send SentLine shows (seventeenth review): pending on the hash it shows, not a kept copy
+  // whose key is spoiled; a send with no entry of its own is the page's word alone
+  const takesUnlock = (s: Sent): boolean => {
+    if (!s.id) return true;
+    const e = SENDS.get(s.id);
+    return !e || (e.status === "pending" && e.hash === s.hash && !SENDS.kept(s.id));
   };
   const todayDay = v?.days[0] ?? null;
   const coinIn = v && reads ? (reads.coins[coinAt] ?? null) : null;
@@ -1148,7 +1191,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               busy={busy}
             />
           )}
-          {sent && <SentLine sent={sent} checkAgain={recheck} unlock={release} busy={busy} />}
+          {sent && <SentLine sent={sent} checkAgain={recheck} unlock={takesUnlock(sent) ? release : undefined} busy={busy} />}
           {/* never "reload" while a send's hash lives in this page's memory only; an unreadable record is said by its own line, with its Forget
               (fourteenth review: gone with the record once it is forgotten) */}
           {(problem || connectProblem) && !(problem === NOT_SAVED_WORDS && unsavedAll.length > 0) && problem !== UNREAD_WORDS && (

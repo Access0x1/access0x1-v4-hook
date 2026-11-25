@@ -16,11 +16,12 @@ const DAY = 86_400_000;
 function rng(seed: number) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 type Truth = { lostUnsaved?: boolean; id: string; acct: string; kind: string; holder: any; gated: boolean; open: boolean; hash: string | null; end: boolean; refused: boolean; erred: boolean; unlock: { saw: string | null } | null; lost: boolean };
 type Found = Map<string, { len: number; trace: string[]; seed: number }>;
-/** The harness: `runs` seeded runs of `steps` steps each; `allow`: corrupt and freeze (reload and a full disk left out); `repair`: the person also presses Repair on a kept copy. Answers each invariant broken, with its shortest trace. */
-function property(o: { runs: number; steps: number; allow: string[]; repair: boolean }): Found {
+/** The harness: `runs` seeded runs of `steps` steps each; `allow`: corrupt and freeze (reload and a full disk left out); `repair`: the person also presses Repair on a kept copy; `excuse` (seventeenth review): a break whose send's hash lives SOLELY in its sender's memory (no readable stored copy holds it, no other tab's memory holds it) is the documented limit: recorded apart, and the run goes on, so a later break in it is not hidden. Answers each invariant broken (not excused), with its shortest trace, and the excused ones apart. */
+function property(o: { runs: number; steps: number; allow: string[]; repair: boolean; excuse?: boolean }): { found: Found; excused: Found } {
 const ALLOW = o.allow;
 const STEPS = o.steps;
 const found: Found = new Map();
+const excused: Found = new Map();
 function runOne(seed: number) {
   const r = rng(seed); const pick = <T,>(a: T[]): T => a[Math.floor(r() * a.length)];
   let t = 1_700_000_000_000; let full = false; let hashN = 0; let tabN = 0;
@@ -29,7 +30,7 @@ function runOne(seed: number) {
   type Tab = { name: string; l: any; alive: boolean; frozen: boolean; q: string[]; on: (k?: string | null) => void; timers: { at: number; fn: () => void; dead: boolean }[] };
   const tabs: Tab[] = [];
   let curWriter: Tab | null = null;
-  const fail = (inv: string, why: string) => { const tr = [...trace, `!! ${inv}: ${why}`]; const prev = found.get(inv); if (!prev || tr.length < prev.len) found.set(inv, { len: tr.length, trace: tr, seed }); throw new Error("stop"); };
+  const fail = (inv: string, why: string, excuse = false) => { const into = excuse ? excused : found; const tr = [...trace, `!! ${inv}: ${why}`]; const prev = into.get(inv); if (!prev || tr.length < prev.len) into.set(inv, { len: tr.length, trace: tr, seed }); if (!excuse) throw new Error("stop"); };
   const mkTab = (): Tab => {
     const me: Tab = { name: `T${tabN++}`, l: null, alive: true, frozen: false, q: [], on: () => {}, timers: [] };
     const s = {
@@ -56,6 +57,9 @@ function runOne(seed: number) {
   const trulyPending = (z: Truth) => z.gated && !z.refused && !z.end && !(z.unlock && z.unlock.saw === z.hash) && !((z as any).saws ?? []).includes(z.hash);
   // the true hash is in no readable stored copy (its write was refused, or a spoil destroyed it): it lives only in its writer's memory
   const onlyInMemory = (z: Truth) => { if (!z.hash) return false; const t = disk.get(keyOf(z.id)); const e = t ? entryOf(t) : null; return !e || e.hash !== z.hash; };
+  // THE DOCUMENTED LIMIT, exactly (seventeenth review): the send has a hash, no readable stored copy holds it, its sender is alive and holds
+  // it in memory, and no other tab's memory holds it
+  const solely = (z: Truth) => !!o.excuse && !!z.hash && onlyInMemory(z) && z.holder.alive && z.holder.l.get(z.id)?.hash === z.hash && tabs.every((x) => x === z.holder || !x.alive || x.l.get(z.id)?.hash !== z.hash);
   const syncCheck = () => {
     for (const tb of awake()) tb.l.fresh();
     for (const tb of awake()) tb.l.fresh();
@@ -69,7 +73,7 @@ function runOne(seed: number) {
           const holderUnsaved = z.lostUnsaved || (z.holder.alive && z.holder.l.unsaved(z.id)) ;
           const frozenSpoiled = (z as any).spoiledHash && (z.holder.frozen || !z.holder.alive) && onlyInMemory(z);
           const inv = z.hash ? "I1/I3-hashed-not-pending" : "I4-asked-not-pending";
-          fail(`${inv}${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${tb.name} sees ${z.id.slice(-4)} as ${e ? `${e.status} hash=${e.hash?.slice(0, 6)}` : "absent"}; truth hash=${z.hash?.slice(0, 6)} unlockSaw=${z.unlock ? z.unlock.saw?.slice(0, 6) ?? "null" : "-"}`);
+          fail(`${inv}${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${tb.name} sees ${z.id.slice(-4)} as ${e ? `${e.status} hash=${e.hash?.slice(0, 6)}` : "absent"}; truth hash=${z.hash?.slice(0, 6)} unlockSaw=${z.unlock ? z.unlock.saw?.slice(0, 6) ?? "null" : "-"}`, solely(z));
         }
       }
     }
@@ -87,7 +91,7 @@ function runOne(seed: number) {
       const g = z.holder.l.lastGate(z.id, { durable: true }); trace.push(`${z.holder.name}.lastGate(${z.id.slice(-4)}) = ${g}`);
       if (g !== "ok") { z.refused = true; return; }
       for (const o of truths) if (o !== z && o.acct === z.acct && o.kind === z.kind && trulyPending(o))
-        fail(`G-gate-passed-beside-pending${corrupt.size ? "+corrupt" : ""}${(o.lostUnsaved || (o.holder.alive && o.holder.l.unsaved(o.id)) ) ? "+holderUnsaved" : ""}${(o as any).spoiledHash && (o.holder.frozen || !o.holder.alive) && onlyInMemory(o) ? "+frozenHolderSpoiled" : ""}`, `${z.id.slice(-4)} ok while ${o.id.slice(-4)} truly pending (hash=${o.hash?.slice(0, 6)} unlockSaw=${o.unlock ? o.unlock.saw?.slice(0, 6) ?? "null" : "-"})`);
+        fail(`G-gate-passed-beside-pending${corrupt.size ? "+corrupt" : ""}${(o.lostUnsaved || (o.holder.alive && o.holder.l.unsaved(o.id)) ) ? "+holderUnsaved" : ""}${(o as any).spoiledHash && (o.holder.frozen || !o.holder.alive) && onlyInMemory(o) ? "+frozenHolderSpoiled" : ""}`, `${z.id.slice(-4)} ok while ${o.id.slice(-4)} truly pending (hash=${o.hash?.slice(0, 6)} unlockSaw=${o.unlock ? o.unlock.saw?.slice(0, 6) ?? "null" : "-"})`, solely(o));
       z.gated = true; z.open = true; },
     hash() { const c = truths.filter((z) => z.open && z.holder.alive && !z.holder.frozen); if (!c.length) return; const z = pick(c);
       z.hash = "0x" + (++hashN).toString(16).padStart(64, "a"); z.holder.l.hashed(z.id, z.hash); z.holder.l.answered(z.id); z.open = false;
@@ -132,19 +136,25 @@ function runOne(seed: number) {
   } catch (e: any) { if (e.message !== "stop") { const prev = found.get("CRASH"); const tr = [...trace, String(e.stack).split("\n").slice(0, 3).join(" | ")]; if (!prev || tr.length < prev.len) found.set("CRASH", { len: tr.length, trace: tr, seed }); } }
 }
 for (let s = 1; s <= o.runs; s++) runOne(s * 7919);
-return found;
+return { found, excused };
 }
 
 
 describe("the ledger's property check (sixteenth review of G-D4): seeded, corrupt + freeze", () => {
   it("ledger (prop.ts, 4000 seeded runs of 80 steps, spoiled keys and frozen tabs, Forget pressed): no invariant is broken", () => {
-    const found = property({ runs: 4000, steps: 80, allow: ["corrupt", "freeze"], repair: false });
+    const { found } = property({ runs: 4000, steps: 80, allow: ["corrupt", "freeze"], repair: false });
     expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
   }, 120_000);
 
-  it("ledger (prop.ts with Repair pressed too, 2000 seeded runs): only the documented limit breaks: a hash held only in its writer's memory (its own write refused, or its one stored copy spoiled while that writer is frozen)", () => {
-    const found = property({ runs: 2000, steps: 80, allow: ["corrupt", "freeze"], repair: true });
-    const other = [...found].filter(([k]) => !/\+holderUnsaved|\+frozenHolderSpoiled/.test(k) || !/^(I1\/I3|I4|G-)/.test(k));
-    expect(other.map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
+  it("ledger (prop.ts with Repair pressed too, 2000 seeded runs; seventeenth review): only the documented limit breaks, exactly: a hash that lives solely in its sender's memory; an excused break never ends its run, so a later break in it is still found", () => {
+    const { found, excused } = property({ runs: 2000, steps: 80, allow: ["corrupt", "freeze"], repair: true, excuse: true });
+    expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
+    // what is excused is only a hashed send's break (I1/I3) or a gate beside one (G)
+    expect([...excused.keys()].filter((k) => !/^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toEqual([]);
+  }, 120_000);
+
+  it("words-tests (the property check with a full disk too, 3000 seeded runs of 120 steps, seventeenth review; red on HEAD with seeds 14412580, 19932123, 21420895): Repair pressed while site data is full breaks nothing but the documented limit (a hash held by another tab's memory too, or in a readable stored copy, is never excused)", () => {
+    const { found } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze", "fullOn"], repair: true, excuse: true });
+    expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
   }, 120_000);
 });

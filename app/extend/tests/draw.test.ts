@@ -1136,7 +1136,7 @@ describe("the watch survives a failed read, and an unseen send resolves only by 
     expect(src).toMatch(/const ask = \(who: string, call: Built\): string => \{\s*SENDS\.fresh\(\);\s*if \(SENDS\.locked\(rec\.chainId, who, "jar"\)\) throw new Error\(HELD_WORDS\);/);
     expect(src).toMatch(/const recheck = run\(async \(\) => \{\s*const s = last\.current;[\s\S]*?recheckSent\(s, eth\)/);
     expect(src).toMatch(/const release = run\(async \(\) => \{[\s\S]*?releaseSent\(s, eth\)[\s\S]*?readAll\(/);
-    expect(src).toMatch(/<SentLine sent=\{sent\} checkAgain=\{recheck\} unlock=\{release\}/);
+    expect(src).toMatch(/<SentLine sent=\{sent\} checkAgain=\{recheck\} unlock=\{takesUnlock\(sent\) \? release : undefined\}/);
     expect(src).not.toMatch(/jarShowsDone|Intent\b|kind: "tip"/);
     expect(stripComments(readOurs("lens.ts"))).not.toMatch(/jarShowsDone|export type Intent/);
     expect(src).not.toMatch(/It failed in my wallet|failedInWallet/);

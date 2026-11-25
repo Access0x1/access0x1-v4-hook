@@ -2345,12 +2345,12 @@
   {
     "id": "S115",
     "file": "extend/screens/draw.tsx",
-    "from": "            Unlock: I checked my wallet\n          </button>\n          <p className=\"hint\">{UNLOCK_WORDS}</p>",
-    "to": "            Unlock: I checked my wallet\n          </button>",
+    "from": "                Unlock: I checked my wallet\n              </button>\n              <p className=\"hint\">{UNLOCK_WORDS}</p>",
+    "to": "                Unlock: I checked my wallet\n              </button>",
     "tests": [
       "extend/tests/draw.test.ts"
     ],
-    "note": "fifth review of G-D4, 2026-11-24: the unlock with no words beside it about a sped-up or cancelled send (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
+    "note": "fifth review of G-D4, 2026-11-24: the unlock with no words beside it about a sped-up or cancelled send (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts) (re-pointed in the seventeenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S116",
@@ -3774,26 +3774,26 @@
   {
     "id": "SL57",
     "file": "extend/sends.ts",
-    "from": "    remove(s, LEGACY_KEY);\n    return wrote;\n  };",
-    "to": "    return wrote;\n  };",
+    "from": "    if (landed) {\n      remove(s, LEGACY_KEY);\n      changed = true;\n    }\n",
+    "to": "",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "ninth review of G-D4, 2026-11-24: the seventh build's blob is never removed (re-pointed in the tenth review of G-D4, 2026-11-25)"
+    "note": "ninth review of G-D4, 2026-11-24: the seventh build's blob is never removed (re-pointed in the tenth review of G-D4, 2026-11-25) (re-pointed in the seventeenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL58",
     "file": "extend/sends.ts",
-    "from": "      if (key === LEGACY_KEY) {\n        for (const k of legacy(s, raw)) seenKeys.add(k);",
-    "to": "      if (key === \"-\") {\n        for (const k of legacy(s, raw)) seenKeys.add(k);",
+    "from": "      if (key === LEGACY_KEY) {\n        const got = legacy(s, raw);",
+    "to": "      if (key === \"-\") {\n        const got = legacy(s, raw);",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "ninth review of G-D4, 2026-11-24: the seventh build's blob is a lock on every wallet again (re-pointed in the tenth review of G-D4, 2026-11-25)"
+    "note": "ninth review of G-D4, 2026-11-24: the seventh build's blob is a lock on every wallet again (re-pointed in the tenth review of G-D4, 2026-11-25) (re-pointed in the seventeenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL59",
@@ -5523,13 +5523,13 @@
   {
     "id": "WV146",
     "file": "extend/components/world-verify.tsx",
-    "from": "        return <UnsavedAskLine key={e.id} words={words} unlock={drawn(e.id, null) ? () => unlock!(e.id, null) : undefined} repair={repairOf(e.id)} busy={checking !== null} />;",
+    "from": "        return (\n          <UnsavedAskLine\n            key={e.id}\n            words={words}\n            unlock={drawn(e.id, null) ? () => unlock!(e.id, null) : undefined}\n            repair={repairOf(e.id)}\n            repairFailed={!!ledger?.repairFailed?.(e.id)}\n            busy={checking !== null}\n          />\n        );",
     "to": "        return null;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash is said nowhere: another wallet's buttons are disabled with no words (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the sixteenth review of G-D4, 2026-11-25)"
+    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash is said nowhere: another wallet's buttons are disabled with no words (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the sixteenth review of G-D4, 2026-11-25) (re-pointed in the seventeenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV147",
@@ -5912,22 +5912,22 @@
   {
     "id": "SL120",
     "file": "extend/sends.ts",
-    "from": "      if (stored !== null && stored !== shown) return void tell();\n",
+    "from": "      if (stored !== null && stored !== shown) {\n        pull(key);\n        return answer(\"changed\");\n      }\n",
     "to": "",
     "tests": [
       "extend/tests/sends.test.ts"
     ],
-    "note": "sixteenth review of G-D4, 2026-11-25: Repair does not read the key again: a record whose text changed since the line was drawn is removed"
+    "note": "sixteenth review of G-D4, 2026-11-25: Repair does not read the key again: a record whose text changed since the line was drawn is removed (re-pointed in the seventeenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL121",
     "file": "extend/sends.ts",
-    "from": "      if (s) put(s, back);\n      else failed.add(id);\n",
+    "from": "          s.setItem(key, text);\n",
     "to": "",
     "tests": [
       "extend/tests/sends.test.ts"
     ],
-    "note": "sixteenth review of G-D4, 2026-11-25: Repair removes the spoiled text but writes this tab's kept facts nowhere"
+    "note": "sixteenth review of G-D4, 2026-11-25: Repair removes the spoiled text but writes this tab's kept facts nowhere (re-pointed in the seventeenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL122",
@@ -5942,12 +5942,12 @@
   {
     "id": "SL123",
     "file": "extend/sends.ts",
-    "from": "      if (!isKept(id)) return void tell();\n",
+    "from": "      if (!isKept(id)) {\n        repairFull.delete(id);\n        return answer(\"none\");\n      }\n",
     "to": "",
     "tests": [
       "extend/tests/sends.test.ts"
     ],
-    "note": "sixteenth review of G-D4, 2026-11-25: Repair acts on a key that is not a kept copy's spoiled record"
+    "note": "sixteenth review of G-D4, 2026-11-25: Repair acts on a key that is not a kept copy's spoiled record (re-pointed in the seventeenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV165",
@@ -6052,5 +6052,217 @@
       "extend/tests/remount.test.ts"
     ],
     "note": "sixteenth review of G-D4, 2026-11-25: a kept copy is said by LostLine too, which promises an unlock that never appears"
+  },
+  {
+    "id": "SL124",
+    "file": "extend/sends.ts",
+    "from": "      let ok = false;\n      if (s) {\n",
+    "to": "      let ok = false;\n      if (s) remove(s, key);\n      if (s) {\n",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: Repair removes the spoiled record before it writes the kept facts back: a write that fails (site data full) leaves no record and no lock"
+  },
+  {
+    "id": "SL125",
+    "file": "extend/sends.ts",
+    "from": "      if (!ok) {\n        holds = false;\n",
+    "to": "      if (!ok) {\n        junk.delete(key);\n        holds = false;\n",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: a Repair whose write failed stops treating the key as unreadable here: the copy is no longer kept, its unlock comes back while the spoiled text stays"
+  },
+  {
+    "id": "SL126",
+    "file": "extend/sends.ts",
+    "from": "          ok = s.getItem(key) === text;\n",
+    "to": "          ok = true;\n",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: Repair trusts a write it never read back"
+  },
+  {
+    "id": "SL127",
+    "file": "extend/sends.ts",
+    "from": "        failed.add(id);\n        repairFull.add(id);\n",
+    "to": "        failed.add(id);\n",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: a Repair whose write failed is not said (site data full): the button looks as if it did nothing"
+  },
+  {
+    "id": "SL128",
+    "file": "extend/sends.ts",
+    "from": "        pull(key);\n        return answer(\"changed\");\n",
+    "to": "        return answer(\"changed\");\n",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: a Repair with a stale shown text reads nothing again: the same button with the same stale text, every press a silent no-op"
+  },
+  {
+    "id": "SL129",
+    "file": "extend/sends.ts",
+    "from": "    if (landed) {\n      remove(s, LEGACY_KEY);\n",
+    "to": "    if (landed || !landed) {\n      remove(s, LEGACY_KEY);\n",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: the seventh build's blob is removed although an entry it carried could not be written (site data full): its pending hashed send lives in one tab's memory only"
+  },
+  {
+    "id": "SL130",
+    "file": "extend/sends.ts",
+    "from": "          if (s.getItem(keyOf(f.id)) !== textOf(m)) landed = false;\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: the blob's entries are never read back before the blob is removed"
+  },
+  {
+    "id": "SL131",
+    "file": "extend/sends.ts",
+    "from": "      if (!isTxHash(hash)) return write(id, (f) => ({ ...f, erred: true, askedAt: f.askedAt ?? now() }), { base });\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: a wallet answer that is not a 32-byte hash is stored as the hash: the sender's own record turns unreadable and stops every wallet's Ethereum sends elsewhere"
+  },
+  {
+    "id": "WV172",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      {!counted && repairHere !== null && s.id && (\n",
+    "to": "      {false && repairHere !== null && s.id && (\n",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: on /human and /hook/human (1301) a kept claim says 'press Repair that record first' and no Repair button is drawn"
+  },
+  {
+    "id": "WV173",
+    "file": "extend/components/world-verify.tsx",
+    "from": "keptHere && !inPage && !afterAll.some((e) => e.id === s.id) && typeof act?.repairSaved",
+    "to": "keptHere && !inPage && typeof act?.repairSaved",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: on Ethereum the panel's own page draws a second Repair button beside its page-wide line's"
+  },
+  {
+    "id": "WV174",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    keptHere && !inPage && !afterAll",
+    "to": "    keptHere && !afterAll",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: inside the draw page the panel draws a Repair button the page already draws"
+  },
+  {
+    "id": "WV176",
+    "file": "extend/components/world-verify.tsx",
+    "from": "        done = await recheckById(sends, id, reader, wait);\n",
+    "to": "        done = false;\n",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: the panel's page-wide unlock of a hashed send reads no receipt at the press: a send that landed is recorded as unlocked"
+  },
+  {
+    "id": "WV177",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      if (!isTxHash(hash)) throw notAHash(hash);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: the badge claim stores the wallet's answer as a hash whatever it is"
+  },
+  {
+    "id": "WV178",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      {failed && (\n        <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n          {REPAIR_FULL_WORDS}",
+    "to": "      {false && (\n        <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n          {REPAIR_FULL_WORDS}",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: a Repair that could not write (site data full) is never said beside its button"
+  },
+  {
+    "id": "WV179",
+    "file": "extend/components/world-verify.tsx",
+    "from": "              repairFailed={!!ledger?.repairFailed?.(e.id)}\n            />",
+    "to": "              repairFailed={false}\n            />",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: the page-wide line of a kept hashed send never says its Repair could not write"
+  },
+  {
+    "id": "WV180",
+    "file": "extend/components/world-verify.tsx",
+    "from": "            repairFailed={!!ledger?.repairFailed?.(e.id)}\n            busy=",
+    "to": "            repairFailed={false}\n            busy=",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: the page-wide line of a kept send with no hash never says its Repair could not write"
+  },
+  {
+    "id": "S195",
+    "file": "extend/screens/draw.tsx",
+    "from": "    if (last.current?.id && SENDS.kept(last.current.id)) show(null);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: a hashed send shown in SentLine whose key spoils keeps its SentLine, with Check again and an unlock the ledger refuses"
+  },
+  {
+    "id": "S196",
+    "file": "extend/screens/draw.tsx",
+    "from": "unlock={takesUnlock(sent) ? release : undefined}",
+    "to": "unlock={release}",
+    "tests": [
+      "extend/tests/draw.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: SentLine draws its unlock for a send the ledger would refuse to unlock"
+  },
+  {
+    "id": "S197",
+    "file": "extend/screens/draw.tsx",
+    "from": "      if (after && after.status !== \"unlocked\") {\n",
+    "to": "      if (false) {\n",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: a SentLine unlock the ledger refused says 'unlocked on your word … the page lets you send again'"
+  },
+  {
+    "id": "S198",
+    "file": "extend/screens/draw.tsx",
+    "from": "        done = await recheckById(SENDS, id, eth);\n",
+    "to": "        done = false;\n",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: the draw page's page-wide unlock of a hashed send reads no receipt at the press: a send that landed is recorded as unlocked"
+  },
+  {
+    "id": "S199",
+    "file": "extend/screens/draw.tsx",
+    "from": "  if (!isTxHash(hash)) throw notAHash(hash);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "seventeenth review of G-D4, 2026-11-25: a jar send stores the wallet's answer as a hash whatever it is"
   }
 ]

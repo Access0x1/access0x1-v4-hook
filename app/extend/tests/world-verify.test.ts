@@ -2583,6 +2583,19 @@ describe("the fifteenth review of G-D4 (2026-11-25): an unsaved send's words by 
     }
   });
 
+  it("ledger (repair-full.ts, the page-wide lines, seventeenth review): a kept copy whose last Repair could not write says so beside its Repair button, with a hash or none; never otherwise", async () => {
+    const { UnsavedLines, REPAIR_UNLOCK, REPAIR_FULL_WORDS } = await import("../components/world-verify");
+    const ledger = (failed: boolean) => ({ isLive: () => false, unlockable: () => false, unlockAt: () => null, kept: () => true, unreadText: () => "{spoiled", repairFailed: () => failed });
+    const props = { connected: null, checkAgain: () => {}, checking: null, none: new Set<string>(), unlock: () => {}, repair: () => {}, now: () => 0 };
+    const H = `0x${"44".repeat(32)}` as Hex;
+    for (const e of [{ ...tip, askedAt: 5, hash: H }, { ...tip, askedAt: 5 }]) {
+      const said = draw(UnsavedLines, { ...props, sends: [e] as never[], ledger: ledger(true) });
+      expect(said).toContain(`>${REPAIR_UNLOCK}</button>`);
+      expect(said.split(REPAIR_FULL_WORDS).length - 1).toBe(1);
+      expect(draw(UnsavedLines, { ...props, sends: [e] as never[], ledger: ledger(false) })).not.toContain(REPAIR_FULL_WORDS);
+    }
+  });
+
   it("human-step nit (the panel's own unlock of a kept claim, sixteenth review): a claim whose key is spoiled and only read here is never offered 'Unlock: I checked my wallet' or the no-request unlock by the panel; it says to repair the record first", async () => {
     const { PanelView, PANEL_START: start, REPAIR_FIRST_WORDS, NO_REQUEST_UNLOCK, CHECKED_UNLOCK } = await import("../components/world-verify");
     const H = `0x${"44".repeat(32)}` as Hex;

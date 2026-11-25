@@ -2321,3 +2321,182 @@ describe("the sixteenth review of G-D4 (2026-11-25): a kept copy never offers an
     expect(T2.locked(1, Y, "jar")).toBe(false);
   });
 });
+
+describe("the seventeenth review of G-D4 (2026-11-25): Repair never erases, a stale Repair reads again, the old blob stays until its entries landed, only a real hash is stored", () => {
+  const X = A;
+  const Y = B;
+  const jarOf = (account: string) => ({ chainId: 1, account, kind: "jar" as const, call, asked: false });
+  /** One storage every tab reads at once, that can be full (setItem throws) and records every remove; one clock. */
+  const disk = () => {
+    const box = new Map<string, string>();
+    const o = { full: false, removed: [] as string[] };
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (o.full) throw new Error("QuotaExceededError");
+        box.set(k, x);
+      },
+      removeItem: (k: string) => {
+        o.removed.push(k);
+        box.delete(k);
+      },
+    };
+    let t = T0;
+    const tab = (name: string) => sendLedger(() => s, undefined, () => t, { tab: name, timer: () => () => {} });
+    return { box, o, tab, at: (ms: number) => void (t = T0 + ms) };
+  };
+  /** S sends a real-ETH tip of X with hash H1 and closes before its receipt; T read it; then its key spoils and T keeps it. */
+  const keptHashed = () => {
+    const d = disk();
+    const S = d.tab("S");
+    const T = d.tab("T");
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    S.hashed(x, H1);
+    S.answered(x);
+    S.leave(false);
+    T.fresh();
+    expect(T.get(x)).toMatchObject({ hash: H1, status: "pending" });
+    d.box.set(keyOf(x), "{spoiled");
+    T.fresh();
+    expect(T.kept(x)).toBe(true);
+    return { ...d, T, x };
+  };
+
+  it("ledger (repair-full.ts: Repair while site data is full): the spoiled text stays in storage untouched, the key stays unreadable here, the copy stays kept and pending and says it could not be repaired; another tab U then still sees the record as unreadable and its gate does not pass", () => {
+    const { box, o, tab, T, x } = keptHashed();
+    o.full = true;
+    expect(T.repair(x, "{spoiled")).toBe("full");
+    expect(box.get(keyOf(x))).toBe("{spoiled");
+    expect(o.removed.filter((k) => k === keyOf(x))).toEqual([]);
+    expect(T.kept(x)).toBe(true);
+    expect(T.repairFailed(x)).toBe(true);
+    expect(T.get(x)).toMatchObject({ hash: H1, status: "pending" });
+    expect(T.unsaved(x)).toBe(true);
+    expect(T.unlockable(x)).toBe(false);
+    expect(T.locked(1, X, "jar")).toBe(true);
+    // room again: a new tab (or T reloaded) sees the record as one it cannot read, so no second real-ETH tip passes the gate beside H1
+    o.full = false;
+    const U = tab("U");
+    const y = U.open(jarOf(X)).id;
+    expect(U.unreadable()).toEqual([keyOf(x)]);
+    expect(U.lastGate(y, { durable: true })).toBe("unread");
+    // the Repair pressed again with room: written over the spoiled text, read back, and U sees H1 pending
+    expect(T.repair(x, "{spoiled")).toBe("repaired");
+    expect(T.kept(x)).toBe(false);
+    expect(T.repairFailed(x)).toBe(false);
+    expect(T.unsaved(x)).toBe(false);
+    expect(entryOf(box.get(keyOf(x)) ?? "")).toMatchObject({ id: x, hash: H1 });
+    expect(o.removed.filter((k) => k === keyOf(x))).toEqual([]);
+    U.fresh();
+    expect(U.get(x)).toMatchObject({ hash: H1, status: "pending" });
+    const y2 = U.open(jarOf(X)).id;
+    expect(U.lastGate(y2, { durable: true })).toBe("other");
+  });
+
+  it("ledger (Repair writes over, never removes first): the spoiled key is replaced by setItem with the kept facts; no removeItem of it at any point", () => {
+    const { o, T, x } = keptHashed();
+    expect(T.repair(x, "{spoiled")).toBe("repaired");
+    expect(o.removed.filter((k) => k === keyOf(x))).toEqual([]);
+  });
+
+  it("ledger (a write that does not read back): the key stays unreadable here and the copy kept, as with a full disk", () => {
+    const d = keptHashed();
+    const { T, x } = d;
+    // a storage whose write lands as something else (it does not read back equal)
+    const real = d.box.set.bind(d.box);
+    d.box.set = ((k: string, v: string) => real(k, k === keyOf(x) && v.startsWith("{") && v !== "{spoiled" ? `${v} ` : v)) as typeof d.box.set;
+    expect(T.repair(x, "{spoiled")).toBe("full");
+    expect(T.kept(x)).toBe(true);
+    expect(T.repairFailed(x)).toBe(true);
+  });
+
+  it("ledger (repair-stale.ts: Repair with a stale shown text, another tab repaired it and this tab missed the event): the key is read again at the press, so the copy is no longer kept and its line is drawn again from what storage holds; never a silent no-op", () => {
+    const d = disk();
+    const S = d.tab("S");
+    const T1 = d.tab("T1");
+    const T2 = d.tab("T2");
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    T1.fresh();
+    T2.fresh();
+    d.box.set(keyOf(x), "{spoiled");
+    T1.fresh();
+    T2.fresh();
+    expect(T1.kept(x)).toBe(true);
+    expect(T2.repair(x, T2.unreadText(keyOf(x))!)).toBe("repaired");
+    // T1 never heard of it: its line still shows "{spoiled"
+    expect(T1.unreadText(keyOf(x))).toBe("{spoiled");
+    let told = 0;
+    T1.subscribe(() => void told++);
+    expect(T1.repair(x, "{spoiled")).toBe("changed");
+    expect(told).toBeGreaterThan(0);
+    expect(T1.kept(x)).toBe(false);
+    expect(T1.unreadText(keyOf(x))).toBeNull();
+    expect(T1.unlockAt(x)).not.toBeNull();
+    // a key that spoiled again with another text: the stale press reads the new text, so the next press repairs it
+    d.box.set(keyOf(x), "{spoiled-again");
+    T1.fresh();
+    expect(T1.kept(x)).toBe(true);
+    T2.fresh();
+    expect(T1.repair(x, "{spoiled")).toBe("changed");
+    expect(T1.unreadText(keyOf(x))).toBe("{spoiled-again");
+    expect(T1.repair(x, T1.unreadText(keyOf(x))!)).toBe("repaired");
+    expect(T1.kept(x)).toBe(false);
+  });
+
+  it("ledger (legacy-full.ts: the seventh build's blob while site data is full): the blob stays until every entry it carried was written and read back; another tab still finds the send then", () => {
+    const d = disk();
+    const H = `0x${"bb".repeat(32)}`;
+    const e = { id: "old1", kind: "jar", chainId: 1, account: X.toLowerCase(), hash: H, askedAt: T0 - 5000, at: T0 - 5000, call: { name: "tip", to: X, data: "0x12", value: "1", suffix: null, words: "w" }, status: "pending" };
+    d.box.set(LEGACY_KEY, JSON.stringify({ old1: JSON.stringify(e) }));
+    d.o.full = true;
+    const L = d.tab("L");
+    L.fresh();
+    expect(L.get("old1")).toMatchObject({ hash: H, status: "pending" });
+    expect(d.box.has(LEGACY_KEY)).toBe(true);
+    expect(d.box.has(keyOf("old1"))).toBe(false);
+    d.o.full = false;
+    const M = d.tab("M");
+    expect(M.pending(1, X, "jar").map((x) => x.hash)).toEqual([H]);
+    expect(d.box.has(LEGACY_KEY)).toBe(false);
+    expect(entryOf(d.box.get(keyOf("old1")) ?? "")).toMatchObject({ id: "old1", hash: H });
+  });
+
+  it("ledger (badhash.ts: a wallet answer that is not a 0x-prefixed 32-byte hash): never stored as a hash; the entry stays pending, erred, readable in storage, so no other wallet's send is stopped as 'unread'", () => {
+    for (const bad of [undefined, "0x1234", `0x${"zz".repeat(32)}`, `${"44".repeat(32)}`, 12345]) {
+      const d = disk();
+      const S = d.tab("S");
+      const T = d.tab("T");
+      const x = S.open(jarOf(X)).id;
+      expect(S.lastGate(x, { durable: true })).toBe("ok");
+      S.hashed(x, bad as unknown as Hex);
+      S.answered(x);
+      expect(S.unsaved(x), String(bad)).toBe(false);
+      expect(S.get(x)).toMatchObject({ hash: null, erred: true, status: "pending" });
+      expect(entryOf(d.box.get(keyOf(x)) ?? "")).toMatchObject({ id: x, hash: null, erred: true });
+      T.fresh();
+      expect(T.unreadable()).toEqual([]);
+      expect(T.get(x)).toMatchObject({ hash: null, status: "pending" });
+      const y = T.open(jarOf(Y)).id;
+      expect(T.lastGate(y, { durable: true })).toBe("ok");
+      const z = T.open(jarOf(X)).id;
+      expect(T.lastGate(z, { durable: true })).toBe("other");
+    }
+  });
+
+  it("ledger nit (the last gate is scoped by kind, kept as it is): a jar send of a wallet passes while that wallet's badge claim is pending, and a second jar send does not", () => {
+    const d = disk();
+    const S = d.tab("S");
+    const c = S.open({ chainId: 1, account: X, kind: "claim", voucher, asked: false }).id;
+    expect(S.lastGate(c, { durable: true })).toBe("ok");
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    const y = S.open(jarOf(X)).id;
+    expect(S.lastGate(y, { durable: true })).toBe("other");
+  });
+});
