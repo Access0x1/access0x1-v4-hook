@@ -23,8 +23,9 @@ const { drawCanRun } = createRequire(resolve(__dirname, "next.config.ts"))(resol
 // is left out of the build instead. The record's privateSwap is read as deployment.ts reads it (null or missing: none).
 // THE DRAW PAGE IS BUILT ONLY WHILE THE DRAW CAN RUN (twenty-fourth review, the same way): its file is app/draw/page.draw.tsx, a page only
 // when "draw.tsx" is a page extension, which this ONE function adds only while the EFFECTIVE draw record can run (draw-runs.mjs: the jar
-// named and deployed with the draw, its badges and human check named). The effective record is the fork's (MANDATE_DRAW_FILE) when set,
-// else deployment.json's "draw", as deployment.ts reads it.
+// named and deployed with the draw, its badges and human check named, and, twenty-fifth review, the jar set and read back: jarSetAt). The
+// effective record is the fork's (MANDATE_DRAW_FILE) when set, else deployment.json's "draw", as deployment.ts reads it; a fork file that is
+// to build /draw names jarSetAt too (extend/tests/deployed-words.test.ts holds the default below to drawCanRun(drawRecordFor(env))).
 export const pageExtensionsFor = (privateSwap: unknown, drawRuns = false): string[] => [
   "tsx",
   "ts",

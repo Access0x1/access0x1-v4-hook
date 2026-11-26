@@ -7706,23 +7706,23 @@
   {
     "id": "SL178",
     "file": "extend/sends.ts",
-    "from": "if (statusOf(f) === \"pending\" && !graves.has(f.id) && !stale(f)) return true;",
-    "to": "if (statusOf(f) === \"pending\" && !graves.has(f.id) && !stale(f) && measure(f.id) !== \"saved\") return true;",
+    "from": "      for (const f of mem.values()) if (seen(f) && !graves.has(f.id)) out.set(f.id, f);",
+    "to": "      for (const f of mem.values()) if (seen(f) && !graves.has(f.id) && measure(f.id) !== \"saved\") out.set(f.id, f);",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-fourth review of G-D4, 2026-11-26: held counts only the unsaved sends again: a saved pending Tip with full site data lets the pages say to free site data (full2.ts)"
+    "note": "twenty-fourth review of G-D4, 2026-11-26: held counts only the unsaved sends again: a saved pending Tip with full site data lets the pages say to free site data (full2.ts) (re-pointed to heldSends in the twenty-fifth review)"
   },
   {
     "id": "SL179",
     "file": "extend/sends.ts",
-    "from": "      return ledger.unreadable().length > 0;\n    },\n    unsaved(id) {",
-    "to": "      return false;\n    },\n    unsaved(id) {",
+    "from": "      return ledger.heldSends().length > 0 || ledger.unreadable().length > 0;",
+    "to": "      return ledger.heldSends().length > 0;",
     "tests": [
       "extend/tests/sends.test.ts"
     ],
-    "note": "twenty-fourth review of G-D4, 2026-11-26: a record this page cannot read (it may be a pending send) does not count as held"
+    "note": "twenty-fourth review of G-D4, 2026-11-26: a record this page cannot read (it may be a pending send) does not count as held (re-pointed in the twenty-fifth review)"
   },
   {
     "id": "WV226",
@@ -8087,32 +8087,32 @@
   {
     "id": "PG37",
     "file": "extend/export-check.mjs",
-    "from": "bad: /real ETH/ });",
+    "from": "bad: /real[ -]ETH/i });",
     "to": "bad: /^\\u0000real ETH/ });",
     "tests": [
       "extend/tests/export-check.test.ts"
     ],
-    "note": "twenty-fourth review of G-D4, 2026-11-26: the export check passes 'real ETH' while the draw cannot run"
+    "note": "twenty-fourth review of G-D4, 2026-11-26: the export check passes 'real ETH' while the draw cannot run (re-pointed in the twenty-fifth review)"
   },
   {
     "id": "PG38",
     "file": "extend/export-check.mjs",
-    "from": "bad: /Daily draw/ });",
+    "from": "bad: /daily draw/i });",
     "to": "bad: /^\\u0000Daily draw/ });",
     "tests": [
       "extend/tests/export-check.test.ts"
     ],
-    "note": "twenty-fourth review of G-D4, 2026-11-26: the export check passes 'Daily draw' while the draw cannot run"
+    "note": "twenty-fourth review of G-D4, 2026-11-26: the export check passes 'Daily draw' while the draw cannot run (re-pointed in the twenty-fifth review)"
   },
   {
     "id": "PG39",
     "file": "extend/export-check.mjs",
-    "from": "bad: /href=[\"'][^\"']*\\/draw\\/?[\"']|\"href\":\"[^\"]*\\/draw\\/?\"/ });",
+    "from": "bad: DRAW_LINK });",
     "to": "bad: /^\\u0000/ });",
     "tests": [
       "extend/tests/export-check.test.ts"
     ],
-    "note": "twenty-fourth review of G-D4, 2026-11-26: the export check passes a link to /draw/ while the draw cannot run"
+    "note": "twenty-fourth review of G-D4, 2026-11-26: the export check passes a link to /draw/ while the draw cannot run (re-pointed in the twenty-fifth review)"
   },
   {
     "id": "PG40",
@@ -8155,5 +8155,304 @@
       "extend/tests/deployed-words.test.ts"
     ],
     "note": "twenty-fourth review of G-D4, 2026-11-26: /hook/human draws the real-ETH words while the draw cannot run"
+  },
+  {
+    "id": "SL189",
+    "file": "extend/sends.ts",
+    "from": "  const seen = (f: SendFacts) => (f.hash !== null || f.askedAt !== null || !!f.erred) && view(f).status === \"pending\";",
+    "to": "  const seen = (f: SendFacts) => view(f).status === \"pending\";",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: anyPending counts a never-asked voucher read (orphan.ts)"
+  },
+  {
+    "id": "SL190",
+    "file": "extend/sends.ts",
+    "from": "      if (pull()) {\n        watchExpiry();\n        Promise.resolve().then(tell, () => {});\n      }",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: anyPending reads memory only: another tab's send whose storage event was lost is not held (s2.ts S3)"
+  },
+  {
+    "id": "SL191",
+    "file": "extend/sends.ts",
+    "from": "      if (loaded && pull()) tell();",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: resume (pageshow) does not read storage again: a page restored from the back/forward cache misses other tabs' sends"
+  },
+  {
+    "id": "SL192",
+    "file": "extend/sends.ts",
+    "from": "      if (mine.length > 0 && mine.every((h) => h.leaving)) {",
+    "to": "      if (false) {",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: a press in the same tab within SETTLE_MS of its own ended send answers busy instead of waiting the settle out"
+  },
+  {
+    "id": "WV244",
+    "file": "extend/components/world-verify.tsx",
+    "from": "export const SENDING_ELSEWHERE_WORDS = \"A send from this wallet is still settling here or open in another tab. Wait a moment and press again; if it stays, finish that send there or close that tab.\";",
+    "to": "export const SENDING_ELSEWHERE_WORDS = \"Another tab is sending from this wallet. Finish it there first.\";",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the busy words blame another tab that may not exist"
+  },
+  {
+    "id": "WV245",
+    "file": "extend/components/world-verify.tsx",
+    "from": "e.kind === \"claim\" ? { href: at(\"/human/\"), label: \"the Verified humans page\" } :",
+    "to": "e.kind === \"claim\" ? null :",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: a held badge claim is named with no link to /human/"
+  },
+  {
+    "id": "WV246",
+    "file": "extend/components/world-verify.tsx",
+    "from": "e.chainId === DRAW_NETWORK.chainId && drawPage ?",
+    "to": "e.chainId === DRAW_NETWORK.chainId ?",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: a held jar send links to /draw/ where the draw page is not in the export"
+  },
+  {
+    "id": "WV247",
+    "file": "extend/components/world-verify.tsx",
+    "from": "const keep = live(e.id) ? \" Keep this tab open: this tab holds it.\" : \"\";",
+    "to": "const keep = \" Keep this tab open: this tab holds it.\";",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: 'Keep this tab open' beside a send this tab does not hold"
+  },
+  {
+    "id": "WV248",
+    "file": "extend/components/world-verify.tsx",
+    "from": "chainId === NETWORK.chainId ? `the ${NETWORK.chainName} test network`",
+    "to": "chainId === NETWORK.chainId ? NETWORK.chainName",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: a held send on 1301 is not named as on the test network"
+  },
+  {
+    "id": "WV249",
+    "file": "extend/components/world-verify.tsx",
+    "from": "export const PENDING_HOLD_WORDS = \"A send is still pending, held by its record in site data: finish or unlock each one first (named below). Once it has ended, this line says what to do about site data.\";",
+    "to": "export const PENDING_HOLD_WORDS = \"A send is still pending, held by its record in site data: keep this tab open, and finish or check that send first. Once it has ended, this line says what to do about site data.\";",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the hold words say keep this tab open for a send this tab may not hold"
+  },
+  {
+    "id": "WV250",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      {notSavedHere && notSavedWords(notSavedCauseNow, true, afterAll.length > 0, pendingAny).includes(PENDING_HOLD_WORDS) && heldHere}",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the panel on its own page says the hold words but names no held send"
+  },
+  {
+    "id": "WV251",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      {inPage && refused && refusedWords(notSavedCauseNow, true, unsaved, holdInPage, causeGone(act?.ledger), pendingAny).includes(PENDING_HOLD_WORDS) && heldHere}",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the claim's refusal inside the draw page says the hold words but names no held send"
+  },
+  {
+    "id": "S225",
+    "file": "extend/screens/draw.tsx",
+    "from": "          {heldUnderRefusal && <HeldSends sends={SENDS.heldSends()} live={(id) => SENDS.isLive(id)} drawPage />}",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the draw page's refusal line says the hold words but names no held send (other.ts B and C)"
+  },
+  {
+    "id": "PG42",
+    "file": "extend/draw-runs.mjs",
+    "from": " && block(d.jarSetAt);",
+    "to": ";",
+    "tests": [
+      "extend/tests/deployed-words.test.ts",
+      "extend/tests/export-check.test.ts",
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the draw can run before its jar is set and read back (no jarSetAt)"
+  },
+  {
+    "id": "PG43",
+    "file": "extend/draw-runs.mjs",
+    "from": "const block = (v) => typeof v === \"number\" && Number.isSafeInteger(v) && v > 0;",
+    "to": "const block = (v) => !!v;",
+    "tests": [
+      "extend/tests/deployed-words.test.ts",
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: a jarSetAt that is a string, a fraction or true counts as set"
+  },
+  {
+    "id": "PG44",
+    "file": "extend/deployment.ts",
+    "from": "    ...(d.jarSetAt === undefined ? {} : { jarSetAt: d.jarSetAt }),\n",
+    "to": "",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the parsed draw record drops jarSetAt: the menu, footer and panel never see the draw as runnable"
+  },
+  {
+    "id": "PG45",
+    "file": "extend/next.config.ts",
+    "from": "drawCanRun(drawRecordFor(process.env))),",
+    "to": "false),",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: next.config never builds /draw, a fork that can run included"
+  },
+  {
+    "id": "PG46",
+    "file": "extend/next.config.ts",
+    "from": "drawCanRun(drawRecordFor(process.env))),",
+    "to": "record.draw as boolean),",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: next.config builds /draw whenever the record has a draw block, not by the one rule"
+  },
+  {
+    "id": "PG47",
+    "file": "extend/export-check.mjs",
+    "from": "  if (t !== null) texts.set(f, t);",
+    "to": "  if (t !== null && (f.endsWith(\".html\") || f.endsWith(\".txt\"))) texts.set(f, t);",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the export check reads only .html and .txt (the served agent file and every other text file unread)"
+  },
+  {
+    "id": "PG48",
+    "file": "extend/export-check.mjs",
+    "from": "bad: /daily draw/i });",
+    "to": "bad: /Daily draw/ });",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the export check misses lowercase 'daily draw'"
+  },
+  {
+    "id": "PG49",
+    "file": "extend/export-check.mjs",
+    "from": "in any case (the draw cannot run)', bad: /real[ -]ETH/i });",
+    "to": "in any case (the draw cannot run)', bad: /real ETH/ });",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the export check misses 'real-ETH' and other cases"
+  },
+  {
+    "id": "PG50",
+    "file": "extend/export-check.mjs",
+    "from": " bad: DRAW_LINK });",
+    "to": " bad: /href=[\"'][^\"']*\\/draw\\/?[\"']|\"href\":\"[^\"]*\\/draw\\/?\"/ });",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the export check misses draw links with a #fragment, ?query, index.html, relative or in a URL"
+  },
+  {
+    "id": "PG51",
+    "file": "extend/export-check.mjs",
+    "from": "  return b.includes(0) ? null : b.toString(\"utf8\");",
+    "to": "  return b.toString(\"utf8\");",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the export check reads binary files as text"
+  },
+  {
+    "id": "PG52",
+    "file": "../script/agent-file.py",
+    "from": "        **({\"draw\": draw_record(dep)} if draw_runs else {}),",
+    "to": "        \"draw\": draw_record(dep),",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the agent file carries the draw record while the draw cannot run"
+  },
+  {
+    "id": "PG53",
+    "file": "../script/agent-file.py",
+    "from": "        if c.get(\"page\") == \"draw\" and not draw_runs:\n            continue\n",
+    "to": "",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the agent file lists the draw page's calls (tip, enter, close, expire, claimPrize) while the draw cannot run"
+  },
+  {
+    "id": "PG54",
+    "file": "../script/agent-file.py",
+    "from": "            PARTR_RULE if draw_runs else PARTR_RULE_NO_DRAW,",
+    "to": "            PARTR_RULE,",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the agent file tells an agent the draw's rule while the draw cannot run"
+  },
+  {
+    "id": "PG55",
+    "file": "../script/agent-file.py",
+    "from": "            NATIVE_VALUE_RULE if draw_runs else NATIVE_VALUE_RULE_NO_DRAW,",
+    "to": "            NATIVE_VALUE_RULE,",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the agent file's value rule names the tip and the draw calls while the draw cannot run"
+  },
+  {
+    "id": "PG56",
+    "file": "../script/agent-file.py",
+    "from": "        and _block(d.get(\"jarSetAt\"))\n",
+    "to": "",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the python port of the rule ignores jarSetAt (parity with draw-runs.mjs broken)"
+  },
+  {
+    "id": "PG57",
+    "file": "../script/agent-file.py",
+    "from": "    if isinstance(v, bool) or not isinstance(v, (int, float)):",
+    "to": "    if not isinstance(v, (int, float)):",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the python port counts jarSetAt true as a block (parity with draw-runs.mjs broken)"
   }
 ]

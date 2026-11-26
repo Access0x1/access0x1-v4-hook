@@ -259,7 +259,7 @@ describe("twenty-second review: the footer says what is true, and the home line 
       drawCanRun: (d: typeof import("../deployment").draw) => boolean;
     };
     const dep = await import("../deployment");
-    const runs = { ...dep.draw, badges: MADE as `0x${string}`, humanCheck: MADE as `0x${string}` };
+    const runs = { ...dep.draw, badges: MADE as `0x${string}`, humanCheck: MADE as `0x${string}`, jarSetAt: 26_487_200 };
     expect(drawCanRun(runs)).toBe(true);
     expect(footerWords(DEPLOYED, runs, dep.stocks)).toContain("The daily draw runs on Ethereum and sends real ETH; every other part runs on the Unichain Sepolia test network.");
     expect(drawCanRun(dep.draw)).toBe(false);
@@ -316,7 +316,7 @@ describe("twenty-fourth review: the draw page is not in the export while the dra
   type Cfg = { default: { pageExtensions?: string[] }; pageExtensionsFor: (privateSwap: string | null, drawRuns: boolean) => string[]; drawRecordFor: (env: Record<string, string | undefined>) => unknown };
   const runs = async () => {
     const dep = await import("../deployment");
-    return { ...dep.draw, tipJar: { address: dep.draw.tipJar!.address, draw: true }, badges: MADE as `0x${string}`, humanCheck: MADE as `0x${string}` };
+    return { ...dep.draw, tipJar: { address: dep.draw.tipJar!.address, draw: true }, badges: MADE as `0x${string}`, humanCheck: MADE as `0x${string}`, jarSetAt: 26_487_200 };
   };
 
   it("one rule decides 'can run' (draw-runs.mjs, read by the menu, the footer, the panel's words, next.config and export-check): the jar named AND deployed with the draw AND badges AND human check named; the live record cannot run", async () => {
@@ -331,6 +331,15 @@ describe("twenty-fourth review: the draw page is not in the export while the dra
       [{ ...r, tipJar: null }, false],
       [{ ...r, badges: null }, false],
       [{ ...r, humanCheck: null }, false],
+      // twenty-fifth review: the jar set and read back (jarSetAt, a positive block number) or it cannot run
+      [{ ...r, jarSetAt: undefined }, false],
+      [{ ...r, jarSetAt: null }, false],
+      [{ ...r, jarSetAt: 0 }, false],
+      [{ ...r, jarSetAt: -1 }, false],
+      [{ ...r, jarSetAt: "26487200" }, false],
+      [{ ...r, jarSetAt: 1.5 }, false],
+      [{ ...r, jarSetAt: true }, false],
+      [{ ...r, jarSetAt: 1 }, true],
     ] as const) {
       expect(drawCanRun(d), JSON.stringify(d)).toBe(can);
       expect(site.drawCanRun(d), JSON.stringify(d)).toBe(can);
@@ -379,7 +388,7 @@ describe("twenty-fourth review: the draw page is not in the export while the dra
     expect(nav(withDesk, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Curators", "Curator tools", "Verified humans", "Pay privately", "Daily draw", "Send it"]);
   });
 
-  it("no rendered page of the live record, nor the layout around it, links to /draw/, names 'Daily draw', or says 'real ETH' (the human page's Verify words included)", async () => {
+  it("no rendered page of the live record, nor the layout around it, links to /draw/, names 'Daily draw', or says 'real ETH'; and the human panel itself (its Verify words, drawn on /human only after its chain reads, so mounted here on its own for the live record) says neither", async () => {
     const Layout = (await import("../app/layout")).default as FunctionComponent<{ children: React.ReactNode }>;
     for (const dir of PAGE_DIRS) {
       const Page = await appPage(dir);
@@ -388,6 +397,14 @@ describe("twenty-fourth review: the draw page is not in the export while the dra
       expect(html, dir || "home").not.toContain("Daily draw");
       expect(html, dir || "home").not.toContain("real ETH");
       expect(html, dir || "home").not.toMatch(/daily draw/i);
+    }
+    // twenty-fifth review (5c): the static /human page shows only "Checking these contracts…"; the panel's Verify words are checked here
+    const { WorldVerify, testWalletWords } = await import("../components/world-verify");
+    const dep = await import("../deployment");
+    for (const account of [null, "0x00000000000000000000000000000000000000e1"]) {
+      const panel = renderToStaticMarkup(createElement(WorldVerify as unknown as FunctionComponent<{ rec: unknown; account: string | null; connect: () => void }>, { rec: mandate, account, connect: () => {} }));
+      expect(panel).toContain(testWalletWords(dep.draw).replace(/'/g, "&#x27;"));
+      expect(panel).not.toMatch(/real[ -]ETH|daily draw/i);
     }
   });
 
@@ -407,6 +424,75 @@ describe("twenty-fourth review: the draw page is not in the export while the dra
     } finally {
       vi.doUnmock("../deployment");
       vi.resetModules();
+    }
+  });
+});
+
+describe("the twenty-fifth review of G-D4 (2026-11-26): the draw runs only once its jar is set, read back (jarSetAt), and next.config follows the one rule", () => {
+  const runs = async () => {
+    const dep = await import("../deployment");
+    return { ...dep.draw, tipJar: { address: dep.draw.tipJar!.address, draw: true }, badges: MADE as `0x${string}`, humanCheck: MADE as `0x${string}`, jarSetAt: 26_487_200 };
+  };
+
+  it("badges and human check named but no jarSetAt (the Safe batch not read back): cannot run: no draw words in the footer, no /draw in the menu; with jarSetAt it can; the rule's comment says what jarSetAt is", async () => {
+    const { drawCanRun } = await import("../draw-runs.mjs");
+    const { footerWords } = (await import("../components/site")) as unknown as { footerWords: (rec: typeof mandate, d: unknown, st: unknown) => string };
+    const dep = await import("../deployment");
+    const nav = navOf as unknown as (rec: typeof mandate, d: unknown) => { href: string; label: string }[];
+    const { jarSetAt: _j, ...named } = await runs();
+    for (const d of [named, { ...named, jarSetAt: 0 }, { ...named, jarSetAt: -5 }, { ...named, jarSetAt: "26487200" }]) {
+      expect(drawCanRun(d), JSON.stringify(d)).toBe(false);
+      expect(footerWords(DEPLOYED, d, dep.stocks)).not.toMatch(/draw|real ETH|Ethereum/);
+      expect(nav(DEPLOYED, d).some((l) => l.href.includes("/draw"))).toBe(false);
+    }
+    const set = await runs();
+    expect(drawCanRun(set)).toBe(true);
+    expect(footerWords(DEPLOYED, set, dep.stocks)).toContain("The daily draw runs on Ethereum and sends real ETH");
+    expect(nav(DEPLOYED, set).some((l) => l.href.endsWith("/draw/"))).toBe(true);
+    const rule = readFileSync(join(__dirname, "..", "draw-runs.mjs"), "utf8");
+    expect(rule).toMatch(/jarSetAt/);
+    expect(rule).toMatch(/human\(\)/);
+    expect(rule).toMatch(/subId\(\)/);
+    // the live record names no jarSetAt: nothing changes in the export
+    expect((dep.draw as unknown as { jarSetAt?: unknown }).jarSetAt).toBeUndefined();
+    expect(drawCanRun(dep.draw)).toBe(false);
+  });
+
+  it("the parsed record (deployment.ts parseDraw) carries jarSetAt as written, so the menu, the footer and the panel decide on the same value next.config reads raw", async () => {
+    const dep = await import("../deployment");
+    const r = await runs();
+    expect((dep.parseDraw(r) as unknown as { jarSetAt?: unknown }).jarSetAt).toBe(26_487_200);
+    expect((dep.parseDraw({ ...r, jarSetAt: "x" }) as unknown as { jarSetAt?: unknown }).jarSetAt).toBe("x");
+    const { drawCanRun } = await import("../draw-runs.mjs");
+    expect(drawCanRun(dep.parseDraw(r))).toBe(true);
+    const { jarSetAt: _j, ...noSet } = r;
+    expect(drawCanRun(dep.parseDraw(noSet))).toBe(false);
+  });
+
+  it("5d: next.config's pageExtensions is decided by drawCanRun(drawRecordFor(env)): a fork record that can run (MANDATE_DRAW_FILE) gives 'draw.tsx'; the live record does not", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "draw-cfg-"));
+    const was = process.env.MANDATE_DRAW_FILE;
+    try {
+      const file = join(dir, "draw.json");
+      writeFileSync(file, JSON.stringify(await runs()));
+      process.env.MANDATE_DRAW_FILE = file;
+      vi.resetModules();
+      const can = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] } };
+      expect(can.default.pageExtensions).toContain("draw.tsx");
+      const { jarSetAt: _j, ...unset } = await runs();
+      writeFileSync(file, JSON.stringify(unset));
+      vi.resetModules();
+      const cannot = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] } };
+      expect(cannot.default.pageExtensions).not.toContain("draw.tsx");
+      delete process.env.MANDATE_DRAW_FILE;
+      vi.resetModules();
+      const live = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] } };
+      expect(live.default.pageExtensions).toEqual(["tsx", "ts", "jsx", "js"]);
+    } finally {
+      if (was === undefined) delete process.env.MANDATE_DRAW_FILE;
+      else process.env.MANDATE_DRAW_FILE = was;
+      vi.resetModules();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

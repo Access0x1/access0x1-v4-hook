@@ -51,6 +51,8 @@ import {
   isNotSavedWords,
   notSavedWords,
   refusedWords,
+  HeldSends,
+  PENDING_HOLD_WORDS,
   causeGone,
   notSavedCause,
   claimShown,
@@ -711,6 +713,10 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // wallet, whatever wallet is connected now; each with its hash and wallet, never "reload"; while one exists the page says no NOT_SAVED
   // (the badge panel inside the page leaves them to the page)
   const unsavedAll = SENDS.unsavedSends(rec.chainId);
+  // TWENTY-FIFTH REVIEW: the storage refusal below is drawn, and says the hold words: the held sends are named under it
+  const refusalDrawn = (unsaved && unsavedAll.length === 0) || isNotSavedWords(problem);
+  const heldUnderRefusal =
+    refusalDrawn && refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending()).includes(PENDING_HOLD_WORDS);
   // never "reload" while ANY of them exists, with a hash or none yet (fifteenth review): a reload would lose this page's hold on it
   // every send button waits while a send of this wallet is pending anywhere in the ledger (this page's, another tab's, one it cannot follow)
   const locked = unresolved(sent) || (!!account && SENDS.locked(rec.chainId, account, "jar")) || unsaved;
@@ -1260,6 +1266,10 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending())}
             </p>
           )}
+          {/* TWENTY-FIFTH REVIEW: THE HOLD LINE NAMES WHAT IT HOLDS: under the hold words, each send they are about, one line (what, wallet,
+              network, the page that shows it; this page is in the export while it is shown); "keep this tab open" only beside a send this
+              tab holds live */}
+          {heldUnderRefusal && <HeldSends sends={SENDS.heldSends()} live={(id) => SENDS.isLive(id)} drawPage />}
           {repaired && (
             <p role="status" className="hint">
               {REPAIRED_WORDS}

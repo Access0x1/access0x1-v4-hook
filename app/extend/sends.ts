@@ -151,6 +151,19 @@
 //    or frozen by the browser, whose wallet request is still open, answers nothing over the channel and writes nothing, so the person's
 //    unlock press elsewhere releases that send by the rule (their word that the wallet shows no request); if that wallet answers after all,
 //    a late hash reopens it (the entry is pending again, said as sent after all).
+//  - TWENTY-FIFTH REVIEW (2026-11-26): HELD IS A SEND A WALLET MAY HAVE SEEN, READ FRESH. `anyPending` counts exactly the entries keep()
+//    keeps for good (asked, or a hash, or erred), of every wallet, kind and network, in this tab's memory and in the promises it holds live,
+//    plus a record this page cannot read; a never-asked entry (a voucher read, a claim stopped before its wallet was asked to send, a press
+//    dropped before the gate) never makes it true, in any tab. It reads every key again first (as the gate and sendable do), and so does
+//    `resume` (pageshow, visibilitychange): a page restored from the back/forward cache, whose 'storage' events were lost, sees other tabs'
+//    sends. `heldSends` lists those entries, so the pages name each one (what, wallet, network, where to finish it). A press in the SAME tab
+//    within SETTLE_MS of its own ended send of that wallet and kind waits that settle out (at most SETTLE_MS + LOCK_MARGIN_MS) and then asks
+//    for the lock, instead of answering "busy". Two more limits of the lock, stated: (3) the lock is released SETTLE_MS after this send's
+//    record is saved, on the reading that every other tab's cache takes a write within that time; a cache that takes the write later than
+//    SETTLE_MS lets a second tab pass the gate for that wallet and kind (the twenty-fifth review's model, each cache taking writes LAG ms
+//    late, in order: clean at a LAG of 700 ms or less over 3000 runs, a second pass at 900 ms and above); (4) a frozen tab keeps its lock
+//    (no timer, no event runs there) until it thaws or closes, so after the person unlocks that tab's send elsewhere, the next press of that
+//    wallet may wait for that tab: it is refused with words that say to finish that send there or close that tab.
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -306,8 +319,12 @@ export type Ledger = {
    *  Ethereum, or a browser without navigator.locks, today's behaviour) */
   sendLock(id: string): Promise<"taken" | "busy" | "none">;
   /** TWENTY-FOURTH REVIEW: a send is pending in the ledger, of any wallet, kind and network, saved or not, or a record this page cannot read
-   *  (it may be one): while it is, no page says to free or clear site data */
+   *  (it may be one): while it is, no page says to free or clear site data. TWENTY-FIFTH REVIEW: only a send a wallet may have seen (asked,
+   *  hashed or erred; never a never-asked entry), every key read again first */
   anyPending(): boolean;
+  /** TWENTY-FIFTH REVIEW: the sends `anyPending` counts (a send a wallet may have seen: asked, hashed or erred, still pending), of every
+   *  wallet, kind and network, every key read again first, oldest first: each is named where the hold words are said */
+  heldSends(): SendEntry[];
   /** measured when asked (twentieth review): this tab's facts of this entry are not all in what storage holds for its key now (a copy
    *  without one, a tombstone that lacks one, a key this page cannot read, or no copy where the ledger would write one back): they live in
    *  this page's memory only */
@@ -333,7 +350,8 @@ export type Ledger = {
   /** the page goes away (pagehide): its timers stop; `persisted` (the back/forward cache) writes nothing, else every heartbeat of this
    *  tab ends, final */
   leave(persisted?: boolean): void;
-  /** the page is shown again (pageshow, visibilitychange to visible): every entry this tab still holds beats at once, and on */
+  /** the page is shown again (pageshow, visibilitychange to visible): every key is read again (twenty-fifth review: its 'storage' events may
+   *  have been lost meanwhile) and the page told of a change, then every entry this tab still holds beats at once, and on */
   resume(): void;
   /** told after every change, this tab's or another's, and when another tab's heartbeat runs out */
   subscribe(fn: () => void): () => void;
@@ -348,6 +366,8 @@ export type SendsChannel = { postMessage(m: unknown): void; addEventListener?(ty
 export const CHANNEL_NAME = "hook.sends";
 /** How long an unlock press waits for another tab's answer and for another tab's write to reach this tab's cached storage (a few ms). */
 export const SETTLE_MS = 750;
+/** How much longer than SETTLE_MS a press in the same tab waits for its own ended send's lock to be let go (twenty-fifth review). */
+export const LOCK_MARGIN_MS = 250;
 /** The browser's Web Locks (navigator.locks) as the ledger uses them (twenty-fourth review): `cb` gets the lock, or null when it is not
  *  available; the lock is held until the promise `cb` returns settles. */
 export type SendLocks = { request(name: string, opts: { mode: "exclusive"; ifAvailable: true }, cb: (lock: unknown) => unknown): Promise<unknown> };
@@ -669,7 +689,9 @@ export function sendLedger(
   const channel = o.channel ?? null;
   const locks = o.locks ?? null;
   /** the send locks this tab holds, by entry id (twenty-fourth review): their release, and whether it is scheduled */
-  const lockHeld = new Map<string, { free: () => void; leaving: boolean }>();
+  const lockHeld = new Map<string, { free: () => void; leaving: boolean; name: string }>();
+  /** each send lock this tab asked for, by its name: settled once the browser let it go (twenty-fifth review: a press in this tab waits it out) */
+  const lockGone = new Map<string, Promise<void>>();
   /** entries whose lock request could not be made (the API threw): no lock is needed for them, as without the API */
   const lockless = new Set<string>();
   /** this tab's unlock presses still settling, by their question: the answers other tabs sent (each tab's facts, and whether it holds
@@ -736,6 +758,7 @@ export function sendLedger(
   // own end, a refusal, or the person's unlock. Only a never-asked entry (no ask, no hash) older than a day is dropped here: no wallet was
   // asked to send it.
   const keep = (f: SendFacts) => statusOf(f) === "pending" && (f.hash !== null || f.askedAt !== null || f.at >= now() - DAY_MS);
+
   const elsewhere = (f: SendFacts, t = now()) => Object.entries(f.live ?? {}).some(([k, until]) => k !== tab && until > t);
   /** the last heartbeat stored in an entry, by any tab (a heartbeat holds LIVE_MS from its beat; a 0 is final and says nothing) */
   const lastBeat = (f: SendFacts) => Math.max(0, ...Object.values(f.live ?? {}).map((until) => (until > 0 ? until - LIVE_MS : 0)));
@@ -756,6 +779,9 @@ export function sendLedger(
     const v = viewOf(f);
     return v.status === "unlocked" && holding.has(f.id) && !unlockedHere.has(f.id) ? { ...v, status: "pending" } : v;
   };
+  // TWENTY-FIFTH REVIEW: HELD = A SEND A WALLET MAY HAVE SEEN: the entries keep() keeps whatever their age (asked, or a hash, or erred), still
+  // pending as this tab shows them; a never-asked entry (a voucher read, a claim stopped before its wallet was asked) never holds anything
+  const seen = (f: SendFacts) => (f.hash !== null || f.askedAt !== null || !!f.erred) && view(f).status === "pending";
   /** an unreadable key of a pending send whose facts THIS TAB WROTE (fourteenth review: never a copy it only read), or whose promise it
    *  holds: never forgotten from here */
   const ownKey = (key: string): boolean => {
@@ -1611,11 +1637,31 @@ export function sendLedger(
       }
       return "ok";
     },
-    sendLock(id) {
+    async sendLock(id) {
       load();
       const f = mem.get(id);
-      if (!f || f.chainId !== 1 || !locks) return Promise.resolve("none" as const);
-      if (lockHeld.has(id)) return Promise.resolve("taken" as const);
+      if (!f || f.chainId !== 1 || !locks) return "none" as const;
+      if (lockHeld.has(id)) return "taken" as const;
+      const name = lockName(f.chainId, f.account, f.kind);
+      // TWENTY-FIFTH REVIEW: this tab's own ended send of the same wallet and kind still settles (its lock is let go SETTLE_MS after its
+      // end): wait that out, at most SETTLE_MS + LOCK_MARGIN_MS, then ask; a send of this tab still in flight is "busy" as before
+      const mine = [...lockHeld.values()].filter((h) => h.name === name);
+      if (mine.length > 0 && mine.every((h) => h.leaving)) {
+        const gone = lockGone.get(name);
+        await new Promise<void>((done) => {
+          let stop: () => void = () => {};
+          const end = () => {
+            stop();
+            done();
+          };
+          try {
+            stop = timer(end, SETTLE_MS + LOCK_MARGIN_MS);
+          } catch {
+            // no timer: the release alone ends the wait
+          }
+          void (gone ?? Promise.resolve()).then(end, end);
+        });
+      }
       return new Promise<"taken" | "busy" | "none">((answer) => {
         let said = false;
         const say = (a: "taken" | "busy" | "none") => {
@@ -1624,19 +1670,26 @@ export function sendLedger(
           answer(a);
         };
         try {
-          const asked = locks.request(lockName(f.chainId, f.account, f.kind), { mode: "exclusive", ifAvailable: true }, (lock) => {
+          let got = false;
+          const asked = locks.request(name, { mode: "exclusive", ifAvailable: true }, (lock) => {
             if (!lock) return void say("busy");
+            got = true;
             // held until this tab lets go (checkLocks), or the browser releases it when the tab closes
             return new Promise<void>((free) => {
-              lockHeld.set(id, { free, leaving: false });
+              lockHeld.set(id, { free, leaving: false, name });
               say("taken");
               checkLocks();
             });
           });
-          void Promise.resolve(asked).catch(() => {
-            if (!said) lockless.add(id);
-            say("none");
-          });
+          const settled = Promise.resolve(asked).then(
+            () => {},
+            () => {
+              if (!said) lockless.add(id);
+              say("none");
+            },
+          );
+          // the browser lets the lock go when that promise settles: what a later press of this tab waits for (twenty-fifth review)
+          if (got || !said) lockGone.set(name, settled);
         } catch {
           // the API is there but refused the request: as without it (today's behaviour, the header's limit)
           lockless.add(id);
@@ -1645,9 +1698,23 @@ export function sendLedger(
       });
     },
     anyPending() {
+      return ledger.heldSends().length > 0 || ledger.unreadable().length > 0;
+    },
+    heldSends() {
       load();
-      for (const f of [...mem.values(), ...[...holding.keys()].map((id) => held.get(id)).filter((x): x is SendFacts => !!x)]) if (statusOf(f) === "pending" && !graves.has(f.id) && !stale(f)) return true;
-      return ledger.unreadable().length > 0;
+      // TWENTY-FIFTH REVIEW: read fresh (as the gate does): another tab's send whose 'storage' event never came is in what storage holds
+      // now; the page is told after this answer, never while it draws
+      if (pull()) {
+        watchExpiry();
+        Promise.resolve().then(tell, () => {});
+      }
+      const out = new Map<string, SendFacts>();
+      for (const f of mem.values()) if (seen(f) && !graves.has(f.id)) out.set(f.id, f);
+      for (const id of holding.keys()) {
+        const f = held.get(id);
+        if (f && seen(f) && !out.has(id)) out.set(id, f);
+      }
+      return [...out.values()].map(view).sort((a, b) => (a.askedAt ?? a.at) - (b.askedAt ?? b.at));
     },
     unsaved(id) {
       if (!id) return false;
@@ -1759,6 +1826,9 @@ export function sendLedger(
     resume() {
       if (gone) return;
       paused = false;
+      // TWENTY-FIFTH REVIEW: every key read again (a page restored from the back/forward cache missed other tabs' 'storage' events)
+      if (loaded && pull()) tell();
+      watchExpiry();
       for (const id of [...holding.keys()]) beat(id);
     },
     subscribe(fn) {

@@ -4636,7 +4636,7 @@ describe("the twenty-fourth review of G-D4 (2026-11-26), on the pages as mounted
     expect(w.sends).toBe(0);
     expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
     const words = (P as unknown as { SENDING_ELSEWHERE_WORDS: string }).SENDING_ELSEWHERE_WORDS;
-    expect(words).toBe("Another tab is sending from this wallet. Finish it there first.");
+    expect(words).toBe("A send from this wallet is still settling here or open in another tab. Wait a moment and press again; if it stays, finish that send there or close that tab.");
     expect(count(page.html(), words)).toBe(1);
     // that tab closes
     L.close("there");
@@ -4746,5 +4746,156 @@ describe("the twenty-fourth review of G-D4 (2026-11-26), on the pages as mounted
       expect(html, where).not.toContain("or forget that record to send again.");
       page.unmount();
     }
+  });
+});
+
+describe("the twenty-fifth review of G-D4 (2026-11-26), on the draw page as mounted: the hold line names what it holds; a page shown again reads storage", () => {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+  const ctl = { cap: Infinity };
+  const used = () => [...kept].reduce((n, [k, x]) => n + k.length + x.length, 0);
+  /** localStorage with a cap (a quota error over it); `quiet` writes reach no other page's 'storage' listener (a lost event) */
+  const storageOf = (o: { quiet?: boolean } = {}) => {
+    ctl.cap = Infinity;
+    const told = (k: string) =>
+      queueMicrotask(() => {
+        for (const f of [...tabs]) f({ key: k });
+      });
+    const box = {
+      get length() {
+        return kept.size;
+      },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        const before = kept.get(k);
+        if (used() - (before === undefined ? 0 : k.length + before.length) + k.length + x.length > ctl.cap)
+          throw Object.assign(new Error("The quota has been exceeded."), { name: "QuotaExceededError", code: 22 });
+        kept.set(k, x);
+        if (!o.quiet) told(k);
+      },
+      removeItem: (k: string) => {
+        kept.delete(k);
+        if (!o.quiet) told(k);
+      },
+    };
+    return box;
+  };
+  const TIP = { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never;
+  const fill = () => {
+    kept.set("other.app.cache", "x".repeat(4000));
+    ctl.cap = used() + 10;
+  };
+  type Held = { PENDING_HOLD_WORDS: string };
+
+  it("words-tests (other.ts B, mounted): wallet B's Tip, saved and pending, wallet A connected, site data then full: the refusal line names that send (Tip, its wallet, Ethereum) with a link to /draw/, never 'Free', never 'keep this tab open'", async () => {
+    vi.stubGlobal("localStorage", storageOf());
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: B, kind: "jar", call: TIP, asked: true }).id;
+    S.hashed(x, HASH);
+    S.answered(x);
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    fill();
+    type(page, "0.01");
+    await elapse();
+    const html = page.html();
+    expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
+    expect(html).toContain(`Tip from ${B.slice(0, 6).toLowerCase()}…${B.slice(-4).toLowerCase()} on Ethereum`);
+    expect(html).toMatch(/<a href="[^"]*\/draw\/">/);
+    expect(html).not.toMatch(/Free|free some/);
+    expect(html).not.toMatch(/keep this tab open/i);
+  });
+
+  it("words-tests (other.ts C, mounted): wallet A's badge claim on 1301, asked and never answered, site data full: the draw page's refusal line names it (a badge claim on the Unichain Sepolia test network) with a link to /human/", async () => {
+    vi.stubGlobal("localStorage", storageOf());
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    S.open({ chainId: 1301, account: A, kind: "claim", voucher: VOUCHER, asked: true } as never);
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    fill();
+    type(page, "0.01");
+    await elapse();
+    const html = page.html();
+    expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
+    expect(html).toContain(`Badge claim from ${A.slice(0, 6).toLowerCase()}…${A.slice(-4).toLowerCase()} on the Unichain Sepolia test network`);
+    expect(html).toMatch(/<a href="[^"]*\/human\/">/);
+    expect(html).not.toMatch(/Free|free some/);
+  });
+
+  it("words-tests (the panel on its own page, mounted): wallet B's saved Tip and wallet A's asked 1301 claim, site data full: the panel's line names both, the claim linked to /human/, the Tip never linked to /draw/ (the draw page is not in the export while the draw cannot run)", async () => {
+    vi.stubGlobal("localStorage", storageOf());
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: B, kind: "jar", call: TIP, asked: true }).id;
+    S.hashed(x, HASH);
+    S.answered(x);
+    S.open({ chainId: 1301, account: A, kind: "claim", voucher: VOUCHER, asked: true } as never);
+    fill();
+    const panel = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {} });
+    await elapse();
+    const html = panel.html();
+    expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
+    expect(html).toContain(`Tip from ${B.slice(0, 6).toLowerCase()}…${B.slice(-4).toLowerCase()} on Ethereum`);
+    expect(html).toContain(`Badge claim from ${A.slice(0, 6).toLowerCase()}…${A.slice(-4).toLowerCase()} on the Unichain Sepolia test network`);
+    expect(html).toMatch(/<a href="[^"]*\/human\/">/);
+    expect(html).not.toMatch(/href="[^"]*\/draw\//);
+    expect(html).not.toMatch(/Free|free some/);
+    panel.unmount();
+  });
+
+  it("words-tests (the panel inside the draw page, mounted): A's claim refused for its record while wallet B's Tip is pending and site data full: the claim's refusal line names B's Tip with a link to /draw/", async () => {
+    c.humans.clear();
+    vi.stubGlobal("localStorage", storageOf());
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: B, kind: "jar", call: TIP, asked: true }).id;
+    S.hashed(x, HASH);
+    S.answered(x);
+    const page = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {}, inPage: true });
+    await elapse();
+    const act = () => (page.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    fill();
+    void act().claim();
+    await elapse(1000);
+    expect(w.asked).not.toContain("eth_sendTransaction");
+    const html = page.html();
+    expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
+    expect(html).toContain(`Tip from ${B.slice(0, 6).toLowerCase()}…${B.slice(-4).toLowerCase()} on Ethereum`);
+    expect(html).toMatch(/<a href="[^"]*\/draw\/">/);
+    page.unmount();
+  });
+
+  it("money-network (bfcache, mounted): the draw page is shown again (pageshow) after another tab saved wallet B's pending Tip whose 'storage' event never came, and site data is full: the page reads storage again and draws the hold words naming that Tip, never 'Free'", async () => {
+    const shows: (() => void)[] = [];
+    vi.stubGlobal("addEventListener", (t: string, f: (e: { key: string | null }) => void) => {
+      if (t === "storage") tabs.push(f);
+      if (t === "pagehide") hides.push(f as () => void);
+      if (t === "pageshow") shows.push(f as () => void);
+    });
+    vi.stubGlobal("localStorage", storageOf({ quiet: true }));
+    const P = await load();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    const before = page.html();
+    expect(before).not.toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
+    // another tab's Tip, saved with its hash; its event lost (the page was in the back/forward cache)
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: B, kind: "jar", call: TIP, asked: true }).id;
+    S.hashed(x, HASH);
+    S.answered(x);
+    fill();
+    expect(shows.length).toBeGreaterThan(0);
+    for (const f of shows) f();
+    await elapse();
+    const html = page.html();
+    expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
+    expect(html).toContain(`Tip from ${B.slice(0, 6).toLowerCase()}…${B.slice(-4).toLowerCase()} on Ethereum`);
+    expect(html).not.toMatch(/Free|free some/);
   });
 });

@@ -118,7 +118,8 @@ describe("extend/export-check.mjs", () => {
       const n = exportOf({ "pool/index.html": PAGE(`<p>${mark}</p>`) }, { deployed: false, privateSwap: null });
       expect(run(n.out, n.rec).code, mark).toBe(0);
     }
-  });
+    // (one node process per export: past vitest's 5 s on a loaded machine, so its own limit; twenty-fifth review)
+  }, 60_000);
 
   it("twenty-third review: 'sends real ETH' fails while the draw record's badges and human check are null (the draw cannot run), naming the file; it passes once both are named", () => {
     const foot = PAGE("x").replace("</footer>", " The daily draw runs on Ethereum and sends real ETH.</footer>");
@@ -130,7 +131,7 @@ describe("extend/export-check.mjs", () => {
       expect(r.text).toContain('FAIL  no "sends real ETH"');
       expect(r.text).toContain("found in draw/index.html");
     }
-    const named = { chainId: 1, tipJar: jar, badges: "0x00000000000000000000000000000000000000b1", humanCheck: "0x00000000000000000000000000000000000000b2" };
+    const named = { chainId: 1, tipJar: jar, badges: "0x00000000000000000000000000000000000000b1", humanCheck: "0x00000000000000000000000000000000000000b2", jarSetAt: 26_487_200 };
     const ok = exportOf({ "draw/index.html": foot }, { deployed: true, privateSwap: null }, named);
     const r = run(ok.out, ok.rec);
     expect(r.code, r.text).toBe(0);
@@ -138,13 +139,16 @@ describe("extend/export-check.mjs", () => {
   });
 
   const JAR = { address: "0xb2467E28CA57987Cc4d58FD46902661D98bb951d", draw: true };
-  const CAN_RUN = { chainId: 1, tipJar: JAR, badges: "0x00000000000000000000000000000000000000b1", humanCheck: "0x00000000000000000000000000000000000000b2" };
+  const CAN_RUN = { chainId: 1, tipJar: JAR, badges: "0x00000000000000000000000000000000000000b1", humanCheck: "0x00000000000000000000000000000000000000b2", jarSetAt: 26_487_200 };
   const CANNOT = [
     undefined,
     { chainId: 1, tipJar: JAR, badges: null, humanCheck: null },
     { chainId: 1, tipJar: null, badges: null, humanCheck: null },
     // a jar deployed without the draw (no VRF coordinator): tips only, the draw cannot run however the rest is named
     { ...CAN_RUN, tipJar: { ...JAR, draw: false } },
+    // twenty-fifth review: badges and human check named, the jar not set and read back (no jarSetAt, or not a positive block number)
+    { ...CAN_RUN, jarSetAt: undefined },
+    { ...CAN_RUN, jarSetAt: 0 },
   ];
 
   it("twenty-fourth review: while the draw cannot run (no jar, a jar without the draw, or badges and human check not named), a draw/ folder fails, naming it", () => {
@@ -158,7 +162,7 @@ describe("extend/export-check.mjs", () => {
     const r = run(ok.out, ok.rec);
     expect(r.code, r.text).toBe(0);
     expect(r.text).toContain("draw can run true");
-  });
+  }, 60_000);
 
   it("twenty-fourth review: while the draw cannot run, any link to /draw/ (an href in the HTML or in a payload), 'Daily draw' (the menu's label), and 'real ETH' anywhere fail, each naming the file; all pass once it can run", () => {
     const cases: [string, string, string][] = [
@@ -181,7 +185,7 @@ describe("extend/export-check.mjs", () => {
       const r = run(ok.out, ok.rec);
       expect(r.code, `${path}: ${r.text}`).toBe(0);
     }
-  });
+  }, 60_000);
 
   it("twenty-fourth review: the EFFECTIVE draw record decides, as next.config.ts reads it: a fork's MANDATE_DRAW_FILE that can run lets its export keep /draw/ while the record's own draw cannot; a fork record that cannot run fails though the record's can", () => {
     const fork = join(mkdtempSync(join(tmpdir(), "export-check-fork-")), "draw.json");
@@ -196,5 +200,46 @@ describe("extend/export-check.mjs", () => {
     const c = exportOf({ "draw/index.html": PAGE("Daily draw") }, { deployed: true, privateSwap: null }, CAN_RUN);
     expect(run(c.out, c.rec).code).toBe(0);
     expect(run(c.out, c.rec, { MANDATE_DRAW_FILE: fork }).code).toBe(1);
+  });
+
+  it("twenty-fifth review (ex2): every served text file outside _next/ is read (.json, .xml, .webmanifest, .txt, .html, any text), 'daily draw' and 'real ETH'/'real-ETH' in any case fail, and a draw link with a #fragment, a ?query, index.html, relative or absolute fails; all pass once the draw can run", () => {
+    const agentLike = JSON.stringify({ about: "x", writes: [{ name: "tip", page: "draw", words: "TIP: add the amount shown to the daily draw's prize." }] });
+    const cases: [string, string, string][] = [
+      ["index.html", PAGE("Verify to enter the daily draw on Ethereum."), 'no "Daily draw"'],
+      ["pool/index.html", PAGE("It sends REAL-eth."), 'no "real ETH"'],
+      ["money/index.html", PAGE("<p>uses Real Eth</p>"), 'no "real ETH"'],
+      ["index.html", PAGE('<a href="/hook/draw/#tip">x</a>'), "no link to /draw/"],
+      ["index.html", PAGE('<a href="https://access0x1.com/hook/draw/index.html">y</a>'), "no link to /draw/"],
+      ["share/index.html", PAGE('<a href="/hook/draw?day=3">y</a>'), "no link to /draw/"],
+      ["human/index.html", PAGE('<a href="../draw/">y</a>'), "no link to /draw/"],
+      ["human/index.html", PAGE("<a href='draw/'>y</a>"), "no link to /draw/"],
+      ["index.txt", '1:["$","a",null,{"href":"/hook/draw/#tip","children":"x"}]', "no link to /draw/"],
+      ["index.html", PAGE('<script>self.__next_f.push([1,"{\\"href\\":\\"/hook/draw/\\"}"])</script>'), "no link to /draw/"],
+      ["mandate.agent.json", agentLike, 'no "Daily draw"'],
+      ["links.json", JSON.stringify({ url: "https://access0x1.com/hook/draw/" }), "no link to /draw/"],
+      ["sitemap.xml", "<urlset><url><loc>https://access0x1.com/hook/draw/</loc></url></urlset>", "no link to /draw/"],
+      ["manifest.webmanifest", JSON.stringify({ name: "Daily Draw" }), 'no "Daily draw"'],
+      ["notes.md", "the DAILY DRAW", 'no "Daily draw"'],
+    ];
+    for (const [path, text, rule] of cases) {
+      for (const draw of CANNOT) {
+        const e = exportOf({ [path]: text }, { deployed: true, privateSwap: null }, draw);
+        const r = run(e.out, e.rec);
+        expect(r.code, `${path} ${text} ${JSON.stringify(draw)}: ${r.text}`).toBe(1);
+        expect(r.text, `${path} ${text}`).toContain(`FAIL  ${rule}`);
+        expect(r.text, path).toContain(path);
+      }
+      const ok = exportOf({ [path]: text, "draw/index.html": PAGE("Daily draw") }, { deployed: true, privateSwap: null }, CAN_RUN);
+      const r = run(ok.out, ok.rec);
+      expect(r.code, `${path}: ${r.text}`).toBe(0);
+    }
+  }, 120_000);
+
+  it("twenty-fifth review: what is not the draw stays clean: an ABI's BadDraw and NoDraw, a page named page.draw.tsx in a comment, 'draw' as a word, a binary file; the .json is counted among the files checked", () => {
+    const abi = JSON.stringify({ abi: [{ type: "error", name: "BadDraw" }, { type: "error", name: "NoDraw" }], note: "the draw of a card; withdraw/ and redraw/ are other words" });
+    const e = exportOf({ "mandate.agent.json": abi, "icon.png": "\u0000\u0001PNG binary\u0000 daily draw", "pool/index.html": PAGE("Withdraw my money") });
+    const r = run(e.out, e.rec);
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toMatch(/checked 4 page files/);
   });
 });

@@ -62,7 +62,7 @@ export const liveFor = (rec: MandateRecord): PartRCheck => {
 
 /** A made-up Ethereum draw record: the jar with its draw, the badges and the check, with `extra` laid over it. */
 export const drawRecord = (extra: Record<string, unknown> = {}): DrawRecord =>
-  parseDraw({ chainId: 1, chainName: "Ethereum", tipJar: { address: JAR, draw: true }, badges: BADGES, humanCheck: HUMAN, ...extra });
+  parseDraw({ chainId: 1, chainName: "Ethereum", tipJar: { address: JAR, draw: true }, badges: BADGES, humanCheck: HUMAN, jarSetAt: 26_487_200, ...extra });
 
 /** What Ethereum answers for that record once the Safe set both: the jar's code, coordinator, check, subscription and Safe; the check's badges. */
 export const goodDrawRead = (rec: DrawRecord, jar: Partial<NonNullable<DrawRead["jar"]>> = {}): DrawRead => ({

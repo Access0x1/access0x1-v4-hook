@@ -9,8 +9,15 @@ Sources, and nothing else:
   .forge/out/<Name>.sol/<Name>.json   the ABIs forge compiled (run `forge build` first); every selector is checked against
                                       forge's own methodIdentifiers, so a wrong hash stops the script
   app/deployment.json                 addresses, only once `deployed` is true (set after the chain read-back, never from broadcast/);
-                                      its "draw" record (Ethereum's daily draw) as the export's "draw", exactly as recorded
+                                      its "draw" record (Ethereum's daily draw) as the export's "draw", exactly as recorded, but
+                                      ONLY while the draw can run (draw_can_run below)
   app/extend/calls.json               the writes the pages may build, with their words
+
+THE FILE SAYS ONLY WHAT RUNS (twenty-fifth review of G-D4, 2026-11-26): while the draw cannot run (draw_can_run, the port of
+app/extend/draw-runs.mjs, the one rule the pages use), the file has no "draw" record, no call with "page": "draw" (tip, enter, close,
+expire and claimPrize of the jar), no daily-draw words and no sentence telling an agent the draw's rule; when it can, all of them come back
+exactly as before. The jar's ABI stays under "abi" (the contract's interface, which its donate uses too). Parity with draw-runs.mjs is held
+by app/extend/tests/agent.test.ts, which runs both on the same records.
 
 Why the libraries: Mandate's linked libraries revert with their own errors (BadBounds from Compass and Opening,
 SafeERC20FailedOperation from Money, Orders and Waits). They are not in `forge inspect Mandate abi`, so a revert from them would
@@ -43,6 +50,21 @@ NATIVE_VALUE_RULE = (
     "exactly amount0 when currency0 is ETH, a tip exactly its amount when the coin is ETH. Every other call sends 0: enter, close, "
     "expire, claim, collect and sell never carry value."
 )
+# the same two rules while the draw cannot run: no tip and no draw call named, no draw rule given (twenty-fifth review)
+NATIVE_VALUE_RULE_NO_DRAW = (
+    "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the "
+    "amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the "
+    "restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use). "
+    "Beside the hook, each contract refuses any value but its own: the pot's swap carries exactly amountIn when ETH goes in, a donation "
+    "exactly amount0 when currency0 is ETH. Every other call sends 0: collect and sell never carry value."
+)
+PARTR_RULE_NO_DRAW = (
+    "The pot (swap with the human rebate, collect), the tip jar (donate) and the floor sale (sell) are their own "
+    "contracts beside the hook; their calls go to the address the deployment names, never to the hook, and a network whose deployment "
+    "names none has none. Approve the contract a call goes "
+    "to for exactly the token amount that call takes: the pot for the token a swap puts in, the jar for a donation's token, "
+    "the floor sale for the floor token; never for ETH."
+)
 PARTR_RULE = (
     "The pot (swap with the human rebate, collect), the tip jar (donate, tip, the daily draw) and the floor sale (sell) are their own "
     "contracts beside the hook; their calls go to the address the deployment names, never to the hook, and a network whose deployment "
@@ -55,6 +77,34 @@ RESTORE_RULE = (
     "first send one exact-input swap through the record's swapRouter (Uniswap v4-core's PoolSwapTest) whose sqrtPriceLimitX96 is "
     "Chainlink's square-root price, so the swap stops there; then the join. Never when Chainlink's price is outside the hook's range."
 )
+
+
+def _named(v) -> bool:
+    return v is not None
+
+
+def _block(v) -> bool:
+    # a positive safe integer, as JavaScript's Number.isSafeInteger(v) && v > 0 reads it (JSON 5.0 is 5 there; true is not a number)
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    return float(v).is_integer() and 0 < v <= 2**53 - 1
+
+
+def draw_can_run(d) -> bool:
+    """THE ONE RULE (app/extend/draw-runs.mjs drawCanRun), ported: the jar named and deployed with the draw (tipJar.draw true), its badges
+    and human check named, and the jar set and read back: jarSetAt, a positive integer block number the lead (G-D5) writes only after the
+    owner's Safe batch was read back from the chain at that block (the jar's human() equal to humanCheck and its subId() non-zero)."""
+    if not isinstance(d, dict):
+        return False
+    jar = d.get("tipJar")
+    return (
+        _named(jar)
+        and isinstance(jar, dict)
+        and jar.get("draw") is True
+        and _named(d.get("badges"))
+        and _named(d.get("humanCheck"))
+        and _block(d.get("jarSetAt"))
+    )
 
 
 def k256(text: str) -> str:
@@ -120,13 +170,16 @@ def describe(abi: list, selectors: dict) -> dict:
     return {"reads": sorted(reads, key=by), "errors": sorted(errors, key=by), "events": sorted(events, key=by)}
 
 
-def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict) -> list:
+def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict, draw_runs: bool = True) -> list:
     """partr and partr_sel hold the part R contracts AND the Stock Token door (STOCK): a call naming either is checked the same way."""
     table = json.loads((ROOT / "app" / "extend" / "calls.json").read_text())["calls"]
     fns = {sig(f): f for f in abi if f["type"] == "function"}
     out = []
     router = {sig(f): f for f in artifact("PoolSwapTest")["abi"] if f["type"] == "function"}
     for c in table:
+        # while the draw cannot run, its calls (the draw page's) are not in the file (twenty-fifth review)
+        if c.get("page") == "draw" and not draw_runs:
+            continue
         if "contract" in c:
             # a call to a part R contract: its signature must be a function of that contract, with forge's selector
             if c["contract"] not in PARTR + STOCK:
@@ -156,8 +209,12 @@ def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict) -> list:
     return out
 
 
-def record() -> dict:
-    m = json.loads((ROOT / "app" / "deployment.json").read_text())["mandate"]
+def deployment() -> dict:
+    return json.loads((ROOT / "app" / "deployment.json").read_text())
+
+
+def record(dep: dict) -> dict:
+    m = dep["mandate"]
     if m.get("deployed") is not True:
         return {"status": "not deployed", "chainId": m["chainId"], "chainName": m["chainName"], "mask": m["mask"], "contracts": None, "pools": []}
     names = ("hook", "poolManager", "lens", "priceSource", "swapRouter", "humanCheck", "badges", "pot", "tipJar", "floorToDollars")
@@ -174,10 +231,10 @@ def record() -> dict:
     }
 
 
-def draw_record() -> "dict | None":
+def draw_record(dep: dict) -> "dict | None":
     """Ethereum's daily draw (uhi11 from-scratch/08 R4): app/deployment.json "draw", in the shape access0x1.com's human route reads
     (lib/hook-human.ts recordsOf: {chainId: 1, contracts: {badges, humanCheck}}). Every address is the record's own; none is added."""
-    d = json.loads((ROOT / "app" / "deployment.json").read_text()).get("draw")
+    d = dep.get("draw")
     if d is None:
         return None
     if d.get("chainId") != 1:
@@ -191,7 +248,9 @@ def draw_record() -> "dict | None":
     }
 
 
-def build() -> tuple[str, str, str, str]:
+def build(dep: "dict | None" = None) -> tuple[str, str, str, str]:
+    dep = deployment() if dep is None else dep
+    draw_runs = draw_can_run(dep.get("draw"))
     abi = merged_abi()
     sel = checked_selectors(artifact("Mandate"), "Mandate")
     helpers = {}
@@ -216,20 +275,20 @@ def build() -> tuple[str, str, str, str]:
             "and app/deployment.json; never edited by hand."
         ),
         "format": "mandate.agent/1",
-        "deployment": record(),
-        "draw": draw_record(),
+        "deployment": record(dep),
+        **({"draw": draw_record(dep)} if draw_runs else {}),
         "rules": [
             "Exit needs no price, no permission and no one else: exit(key, shares, min0, min1, to, deadline) always works for a holder.",
             "Join and steer refuse while the pool's price is further from Chainlink's than the pool allows; read before you send.",
             "Approve the hook for exactly the amount a join will take, never an unlimited amount.",
             RESTORE_RULE,
-            NATIVE_VALUE_RULE,
-            PARTR_RULE,
+            NATIVE_VALUE_RULE if draw_runs else NATIVE_VALUE_RULE_NO_DRAW,
+            PARTR_RULE if draw_runs else PARTR_RULE_NO_DRAW,
             "Every write takes a deadline; use a few minutes, not a far future.",
             "A curator moves the range only inside the bounds fixed when the pool opened; nothing it signs can move members' coins.",
             "Decode any revert with the errors below; an unknown selector means the call did not reach this hook.",
         ],
-        "writes": writes(abi, sel, {**partr, **stock}, partr_sel),
+        "writes": writes(abi, sel, {**partr, **stock}, partr_sel, draw_runs),
         **describe(abi, sel),
         "abi": {"Mandate": abi, **helpers, **partr},
     }

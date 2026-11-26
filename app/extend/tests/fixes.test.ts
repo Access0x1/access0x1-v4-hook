@@ -10,8 +10,9 @@ import { describe, expect, it } from "vitest";
 const FIXES = readFileSync(fileURLToPath(new URL("../../../FIXES.md", import.meta.url)), "utf8");
 const BREAKS = new Set((JSON.parse(readFileSync(fileURLToPath(new URL("../sabotage.json", import.meta.url)), "utf8")) as { id: string }[]).map((b) => b.id));
 
-/** sabotage.json's id shapes: S, SL, SJ, WV, WS, WL, FX, a number, an optional letter (S6b) */
-const ID = String.raw`(?:SL|SJ|WV|WS|WL|FX|S)\d+[a-z]?`;
+/** sabotage.json's id shapes: S, SL, SJ, WV, WS, WL, FX, PG (twenty-fifth review: the pages' and checks' ids are held too), a number, an
+ *  optional letter (S6b) */
+const ID = String.raw`(?:SL|SJ|WV|WS|WL|FX|PG|S)\d+[a-z]?`;
 const ONE = String.raw`${ID}(?:\s*[-–]\s*${ID})?`;
 /** every id a text names, ranges (S93-S96, SL71–SL81) spelled out */
 export function idsIn(text: string): string[] {

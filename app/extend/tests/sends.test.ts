@@ -4189,3 +4189,179 @@ describe("the twenty-fourth review of G-D4 (2026-11-26): held means every pendin
     expect(head).toMatch(/late hash reopens it|a late hash reopens/i);
   });
 });
+
+describe("the twenty-fifth review of G-D4 (2026-11-26): held is a send a wallet may have seen, read fresh; a same-tab press waits out its own settle", () => {
+  type Held = { anyPending(): boolean; heldSends(): { id: string; kind: string; chainId: number; account: string }[]; sendLock(id: string): Promise<"taken" | "busy" | "none"> };
+  /** Tabs over one truth, each its own cached copy: `sync(event)` copies the truth into the cache, with or without its 'storage' event
+   *  (a lost event: a page restored from the back/forward cache); a model of Web Locks (exclusive by name, `ifAvailable` answered null
+   *  while held, released when the holder's promise settles); timers run by go(ms). */
+  const world = () => {
+    const truth = new Map<string, string>();
+    let t = T0;
+    const timers: { at: number; fn: () => void; dead: boolean }[] = [];
+    const held = new Map<string, string>();
+    const locksFor = (tab: string) => ({
+      request(name: string, _o: unknown, cb: (lock: unknown) => unknown): Promise<unknown> {
+        if (held.has(name)) return Promise.resolve(cb(null));
+        held.set(name, tab);
+        return Promise.resolve(cb({ name })).finally(() => {
+          if (held.get(name) === tab) held.delete(name);
+        });
+      },
+    });
+    const mk = (name: string) => {
+      const cache = new Map(truth);
+      const view = {
+        get length() {
+          return cache.size;
+        },
+        key: (i: number) => [...cache.keys()][i] ?? null,
+        getItem: (k: string) => cache.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          cache.set(k, v);
+          truth.set(k, v);
+        },
+        removeItem: (k: string) => {
+          cache.delete(k);
+          truth.delete(k);
+        },
+      };
+      let on: (k?: string | null) => void = () => {};
+      const timer = (fn: () => void, ms: number) => {
+        const x = { at: t + ms, fn, dead: false };
+        timers.push(x);
+        return () => void (x.dead = true);
+      };
+      const l = sendLedger(() => view, (f) => (on = f), () => t, { tab: name, timer, locks: locksFor(name) } as never) as Ledger & Held;
+      const sync = (event = true) => {
+        cache.clear();
+        for (const [a, b] of truth) cache.set(a, b);
+        if (event) on(null);
+      };
+      return { l, sync };
+    };
+    const go = async (ms: number) => {
+      const end = t + ms;
+      for (;;) {
+        const due = timers.filter((x) => !x.dead && x.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        t = Math.max(t, due.at);
+        due.dead = true;
+        due.fn();
+        await new Promise((r) => setImmediate(r));
+      }
+      t = end;
+      await new Promise((r) => setImmediate(r));
+    };
+    const kill = () => {
+      for (const x of timers) x.dead = true;
+    };
+    return { truth, held, mk, go, kill };
+  };
+  const jarOf = (account: string) => ({ chainId: 1, account, kind: "jar" as const, call, asked: false });
+
+  for (const net of [1, 1301]) {
+    it(`ledger (orphan.ts, net ${net}): a claim's voucher read of wallet B (never asked) from a tab that was then killed never makes anyPending true in a new page (wallet A), nor in the tab that holds it; a claim whose wallet WAS asked stays held after 25 h`, async () => {
+      const w = world();
+      const T = w.mk("T");
+      const x = T.l.open({ chainId: net, account: B, kind: "claim", voucher, asked: false }).id;
+      expect(T.l.anyPending()).toBe(false);
+      expect(T.l.heldSends()).toEqual([]);
+      w.kill();
+      await w.go(5 * 60_000);
+      const U = w.mk("U");
+      expect(U.l.get(x)?.status).toBe("pending");
+      expect(U.l.anyPending()).toBe(false);
+      expect(U.l.heldSends()).toEqual([]);
+      // the same claim once its wallet was asked: held whatever its age
+      const V = w.mk("V");
+      const y = V.l.open({ chainId: net, account: B, kind: "claim", voucher, asked: true }).id;
+      w.kill();
+      await w.go(25 * 3_600_000);
+      const N = w.mk("N");
+      expect(N.l.anyPending()).toBe(true);
+      expect(N.l.heldSends().map((e) => e.id)).toEqual([y]);
+    });
+  }
+
+  it("ledger (s2.ts S3): a page loaded before another tab's Tip, whose 'storage' event never came (the value is in its cache): anyPending is true without a manual fresh(), and resume() (pageshow, visibilitychange) reads storage again and tells the page", async () => {
+    const w = world();
+    const T = w.mk("T");
+    const U = w.mk("U");
+    expect(U.l.anyPending()).toBe(false);
+    let told = 0;
+    U.l.subscribe(() => void told++);
+    const x = T.l.open(jarOf(A)).id;
+    expect(await T.l.sendLock(x)).toBe("taken");
+    expect(T.l.lastGate(x, { durable: true })).toBe("ok");
+    T.l.hashed(x, H1);
+    T.l.answered(x);
+    U.sync(false);
+    expect(U.l.anyPending()).toBe(true);
+    expect(U.l.heldSends().map((e) => e.id)).toEqual([x]);
+    // a second page restored from the back/forward cache: its pageshow re-reads storage, so its lists hold that send and it is told
+    const R = w.mk("R");
+    R.l.list(1, A, "jar");
+    let toldR = 0;
+    R.l.subscribe(() => void toldR++);
+    const y = T.l.open(jarOf(B)).id;
+    expect(await T.l.sendLock(y)).toBe("taken");
+    expect(T.l.lastGate(y, { durable: true })).toBe("ok");
+    T.l.hashed(y, H2);
+    R.sync(false);
+    expect(R.l.list(1, B, "jar").map((e) => e.id)).toEqual([]);
+    R.l.resume();
+    expect(R.l.list(1, B, "jar").map((e) => e.id)).toEqual([y]);
+    expect(toldR).toBeGreaterThan(0);
+    void told;
+  });
+
+  it("ledger (heldSends, other.ts B and C): wallet B's saved Tip on Ethereum and wallet A's badge claim on 1301 (asked, never answered) are both listed, with what, wallet and network; a dropped or refused send, and a never-asked read, are not", () => {
+    const { s } = storageOf();
+    const L = sendLedger(() => s, undefined, () => T0, { tab: "T", timer: () => () => {} }) as Ledger & Held;
+    const tip = L.open({ chainId: 1, account: B, kind: "jar", call, asked: true }).id;
+    L.hashed(tip, H1);
+    L.answered(tip);
+    const claim = L.open({ chainId: 1301, account: A, kind: "claim", voucher, asked: true }).id;
+    const read = L.open({ chainId: 1, account: A, kind: "claim", voucher, asked: false }).id;
+    const gone = L.open(jarOf(A)).id;
+    L.drop(gone);
+    const no = L.open({ chainId: 1, account: A, kind: "jar", call, asked: true }).id;
+    L.resolve(no, "refused");
+    const got = L.heldSends().map((e) => [e.id, e.kind, e.chainId, e.account]);
+    expect(got).toEqual([
+      [tip, "jar", 1, B.toLowerCase()],
+      [claim, "claim", 1301, A.toLowerCase()],
+    ]);
+    expect(got.some(([id]) => id === read)).toBe(false);
+  });
+
+  it("ledger (5a, one tab): a press within SETTLE_MS of this tab's own ended send (the wallet refused) waits out the settle and takes the lock, never 'busy'; another tab's held lock is still 'busy'", async () => {
+    const w = world();
+    const T = w.mk("T");
+    const x = T.l.open(jarOf(A)).id;
+    expect(await T.l.sendLock(x)).toBe("taken");
+    expect(T.l.lastGate(x, { durable: true })).toBe("ok");
+    T.l.resolve(x, "refused");
+    T.l.answered(x);
+    await w.go(300);
+    const y = T.l.open(jarOf(A)).id;
+    const asked = T.l.sendLock(y);
+    await w.go(SETTLE_MS);
+    expect(await asked).toBe("taken");
+    expect(w.held.get(`hook.send.1.${A.toLowerCase()}.jar`)).toBe("T");
+    expect(T.l.lastGate(y, { durable: true })).toBe("ok");
+    // another tab: busy, at once
+    const U = w.mk("U");
+    expect(await U.l.sendLock(U.l.open(jarOf(A)).id)).toBe("busy");
+  });
+
+  it("the sends.ts header names the two lock limits: the release SETTLE_MS after the save (a cache that takes the write later lets a second tab pass; the model's bound), and a frozen tab that keeps its lock after an unlock elsewhere", () => {
+    // the header as one text (its comment lines joined)
+    const head = readOurs("sends.ts").split("import type")[0]!.replace(/\n\/\/\s*/g, " ");
+    expect(head).toMatch(/takes (that|the) write later than SETTLE_MS/i);
+    expect(head).toMatch(/700 ms/);
+    expect(head).toMatch(/frozen tab keeps its (send )?lock/i);
+    expect(head).toMatch(/next press (of that wallet )?may wait for that tab/i);
+  });
+});

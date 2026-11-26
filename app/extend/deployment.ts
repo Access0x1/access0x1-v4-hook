@@ -271,6 +271,10 @@ export type DrawRecord = {
   /** CredentialSbt and HumanCheck on Ethereum, both or neither: null until the live sends of G-D5 are read back from the chain. */
   badges: Address | null;
   humanCheck: Address | null;
+  /** TWENTY-FIFTH REVIEW: the block at which the lead read the owner's Safe batch back from the chain (the jar's human() equal to humanCheck,
+   *  its subId() non-zero), written by G-D5; carried exactly as written, so draw-runs.mjs decides on the same value next.config.ts reads
+   *  raw (only a positive integer counts as set). Absent today. */
+  jarSetAt?: unknown;
 };
 
 /** The two addresses the Safe's draw batch names that the draw record does not hold (plan 08 G-D1): the pot on Ethereum (the chain's
@@ -295,7 +299,14 @@ export function parseDraw(value: unknown): DrawRecord {
     if (!address) throw new Error("deployment.json draw.tipJar needs an address and draw true or false");
     tipJar = { address, draw: j.draw };
   }
-  const rec: DrawRecord = { chainId: 1, chainName: String(d.chainName ?? DRAW_NETWORK.chainName), tipJar, badges: named(d.badges, "badges"), humanCheck: named(d.humanCheck, "humanCheck") };
+  const rec: DrawRecord = {
+    chainId: 1,
+    chainName: String(d.chainName ?? DRAW_NETWORK.chainName),
+    tipJar,
+    badges: named(d.badges, "badges"),
+    humanCheck: named(d.humanCheck, "humanCheck"),
+    ...(d.jarSetAt === undefined ? {} : { jarSetAt: d.jarSetAt }),
+  };
   // the check counts the badges: one without the other is half a deploy, not a record to draw from
   if ((rec.badges === null) !== (rec.humanCheck === null)) throw new Error("deployment.json draw names badges and humanCheck together, or neither");
   if (!rec.tipJar && rec.badges) throw new Error("deployment.json draw names a human check but no tip jar");

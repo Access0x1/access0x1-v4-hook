@@ -2,13 +2,18 @@
 // `NEXT_BASE_PATH=/hook npx next build extend` (in app/): reads what the static export wrote and fails on what a part that does not run would
 // leave there, in every page file (each .html, and each .txt: a page's RSC payload, which carries the props the pages' scripts are given,
 // the menu's links among them). The scripts under _next/ hold the code of every branch, the sample's too, and are not pages: not read.
+// TWENTY-FIFTH REVIEW: EVERY SERVED TEXT FILE outside _next/ is read, not only .html and .txt: .json (the agent file mandate.agent.json is
+// served at /hook/ and an agent reads it as the site's word), .xml, .webmanifest, any file that is text (no NUL byte); a binary file (an
+// image, a font) is not text and is left out.
 //  - the record deployed: no "Sample" anywhere (the sample's tag, the footer's "marked Sample"), and none of the sample's own marks
 //    (twenty-third review: SAMPLE_MARKS, the one list in sample-marks.mjs the deployed-words test reads too: its tag, its banner, its
 //    made-up coins, its Source line, its share part), each said by itself
 //  - the record names no privateSwap: no private/ folder, no "not open yet", and no link to /private/ (an href in the HTML or in a payload)
 //  - the draw record cannot run (twenty-fourth review: THE ONE RULE, draw-runs.mjs: the jar named and deployed with the draw, its badges and
 //    human check named; the EFFECTIVE record, MANDATE_DRAW_FILE's when set, as next.config.ts reads it): no draw/ folder, no link to /draw/
-//    (an href in the HTML or in a payload), no "Daily draw" (the menu's label), no "real ETH" anywhere ("sends real ETH" among it)
+//    (an href in the HTML or in a payload), no "Daily draw" (the menu's label), no "real ETH" anywhere ("sends real ETH" among it).
+//    TWENTY-FIFTH REVIEW: the words in any case ("daily draw", "real ETH" and "real-ETH"), and a draw link is any href, quoted path or URL
+//    whose path ends in draw/ (or draw, or draw/index.html), with or without a #fragment or ?query, relative or absolute
 // A missing export, or one with no page, fails: nothing checked is no pass.
 //
 //   node extend/export-check.mjs                     extend/out against ../deployment.json
@@ -53,14 +58,24 @@ if (!existsSync(out) || !statSync(out).isDirectory()) {
   fail(`no export at ${out}: run the build first`);
   process.exit(1);
 }
-const pages = walk(out).filter((f) => f.endsWith(".html") || f.endsWith(".txt"));
+/** A served file as text, or null when it is not text (a NUL byte: an image, a font). */
+const textOf = (f) => {
+  const b = readFileSync(f);
+  return b.includes(0) ? null : b.toString("utf8");
+};
+const texts = new Map();
+for (const f of walk(out)) {
+  const t = textOf(f);
+  if (t !== null) texts.set(f, t);
+}
+const pages = [...texts.keys()];
 if (!pages.some((f) => relative(out, f) === "index.html")) {
   fail(`${out} holds no index.html: not an export of these pages`);
   process.exit(1);
 }
 
 console.log(`export ${out}, record ${recordPath} (deployed ${deployed}, privateSwap ${privateSwap ?? "none"}, draw can run ${drawRuns})`);
-console.log(`checked ${pages.length} page files (.html and .txt; _next/ left out)`);
+console.log(`checked ${pages.length} page files (every served text file: .html, .txt, .json, .xml, .webmanifest and any other; _next/ left out)`);
 
 const rules = [];
 const plain = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -68,18 +83,23 @@ if (deployed) {
   rules.push({ says: 'no "Sample" (a deployed record never shows the sample)', bad: /Sample/ });
   for (const mark of SAMPLE_MARKS) rules.push({ says: `no sample mark "${mark}" (a deployed record never shows the sample)`, bad: plain(mark) });
 }
+// A draw link (twenty-fifth review): a run of URL characters whose path ends in a draw segment (…/draw, …/draw/, …/draw/index.html, or a
+// bare draw/), with or without a #fragment or ?query, starting at a quote, an = or a ( (an href, a JSON value, an escaped payload string, a
+// url()) or at a scheme, relative (draw/, ../draw/) or absolute (/hook/draw/, https://…/hook/draw/). "draw" as a word or a JSON value
+// with no slash, BadDraw and withdraw/ are not links.
+const DRAW_LINK = /(?:https?:\/\/[^\s"'<>\\]*?\/|["'=(]\s*[^\s"'<>\\]*\/)draw(?:\/(?:index\.html)?)?(?=[#?]|\\?["'\s<>)]|$)|["'=(]\s*draw\/(?:index\.html)?(?=[#?]|\\?["'\s<>)]|$)/m;
 if (!drawRuns) {
-  rules.push({ says: 'no "sends real ETH" (the draw cannot run)', bad: /sends real ETH/ });
-  rules.push({ says: 'no "real ETH" (the draw cannot run)', bad: /real ETH/ });
-  rules.push({ says: 'no "Daily draw" (the draw cannot run)', bad: /Daily draw/ });
-  rules.push({ says: "no link to /draw/ (the draw cannot run)", bad: /href=["'][^"']*\/draw\/?["']|"href":"[^"]*\/draw\/?"/ });
+  rules.push({ says: 'no "sends real ETH" (the draw cannot run)', bad: /sends real[ -]ETH/i });
+  rules.push({ says: 'no "real ETH" nor "real-ETH", in any case (the draw cannot run)', bad: /real[ -]ETH/i });
+  rules.push({ says: 'no "Daily draw", in any case (the draw cannot run)', bad: /daily draw/i });
+  rules.push({ says: "no link to /draw/ (an href, a quoted path or a URL; with a #fragment, ?query or index.html; the draw cannot run)", bad: DRAW_LINK });
 }
 if (privateSwap === null) {
   rules.push({ says: 'no "not open yet" (no privateSwap)', bad: /not open yet/i });
   rules.push({ says: "no link to /private/ (no privateSwap)", bad: /href=["'][^"']*\/private\/?["']|"href":"[^"]*\/private\/?"/ });
 }
 for (const rule of rules) {
-  const hits = pages.filter((f) => rule.bad.test(readFileSync(f, "utf8"))).map((f) => relative(out, f));
+  const hits = pages.filter((f) => rule.bad.test(texts.get(f))).map((f) => relative(out, f));
   if (hits.length) fail(`${rule.says}: found in ${hits.join(", ")}`);
   else console.log(`ok    ${rule.says}`);
 }

@@ -32,25 +32,13 @@
       }
     ]
   },
-  "draw": {
-    "chainId": 1,
-    "chainName": "Ethereum",
-    "contracts": {
-      "tipJar": {
-        "address": "0xb2467E28CA57987Cc4d58FD46902661D98bb951d",
-        "draw": true
-      },
-      "badges": null,
-      "humanCheck": null
-    }
-  },
   "rules": [
     "Exit needs no price, no permission and no one else: exit(key, shares, min0, min1, to, deadline) always works for a holder.",
     "Join and steer refuse while the pool's price is further from Chainlink's than the pool allows; read before you send.",
     "Approve the hook for exactly the amount a join will take, never an unlimited amount.",
     "A join is let in only while the pool's tick is within offsetMax of Chainlink's. When the pool is further than half that, the pages first send one exact-input swap through the record's swapRouter (Uniswap v4-core's PoolSwapTest) whose sqrtPriceLimitX96 is Chainlink's square-root price, so the swap stops there; then the join. Never when Chainlink's price is outside the hook's range.",
-    "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use). Beside the hook, each contract refuses any value but its own: the pot's swap carries exactly amountIn when ETH goes in, a donation exactly amount0 when currency0 is ETH, a tip exactly its amount when the coin is ETH. Every other call sends 0: enter, close, expire, claim, collect and sell never carry value.",
-    "The pot (swap with the human rebate, collect), the tip jar (donate, tip, the daily draw) and the floor sale (sell) are their own contracts beside the hook; their calls go to the address the deployment names, never to the hook, and a network whose deployment names none has none. Tip, enter, close, expire and claim need the jar's draw (tipJar.draw true). Approve the contract a call goes to for exactly the token amount that call takes: the pot for the token a swap puts in, the jar for a donation's or a tip's token, the floor sale for the floor token; never for ETH.",
+    "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use). Beside the hook, each contract refuses any value but its own: the pot's swap carries exactly amountIn when ETH goes in, a donation exactly amount0 when currency0 is ETH. Every other call sends 0: collect and sell never carry value.",
+    "The pot (swap with the human rebate, collect), the tip jar (donate) and the floor sale (sell) are their own contracts beside the hook; their calls go to the address the deployment names, never to the hook, and a network whose deployment names none has none. Approve the contract a call goes to for exactly the token amount that call takes: the pot for the token a swap puts in, the jar for a donation's token, the floor sale for the floor token; never for ETH.",
     "Every write takes a deadline; use a few minutes, not a far future.",
     "A curator moves the range only inside the bounds fixed when the pool opened; nothing it signs can move members' coins.",
     "Decode any revert with the errors below; an unknown selector means the call did not reach this hook."
@@ -281,94 +269,6 @@
         }
       ],
       "payable": true
-    },
-    {
-      "name": "tip",
-      "contract": "TipJar",
-      "signature": "tip(address,uint256)",
-      "selector": "0x8b6fc452",
-      "target": "tipJar",
-      "page": "draw",
-      "needsPrice": false,
-      "words": "TIP: add the amount shown to the daily draw's prize in this coin. Nothing comes back to you.",
-      "value": "exactly amount when the coin is the network's own (ETH), else 0",
-      "inputs": [
-        {
-          "name": "coin",
-          "type": "address"
-        },
-        {
-          "name": "amount",
-          "type": "uint256"
-        }
-      ],
-      "payable": true
-    },
-    {
-      "name": "enter",
-      "contract": "TipJar",
-      "signature": "enter()",
-      "selector": "0xe97dcb62",
-      "target": "tipJar",
-      "page": "draw",
-      "needsPrice": false,
-      "words": "ENTER: a verified human enters today's draw, once a day, free. No coin moves and the call carries no value.",
-      "inputs": [],
-      "payable": false
-    },
-    {
-      "name": "close",
-      "contract": "TipJar",
-      "signature": "close()",
-      "selector": "0x43d726d6",
-      "target": "tipJar",
-      "page": "draw",
-      "needsPrice": false,
-      "words": "CLOSE: end the oldest finished day that has entries. Its prize is fixed and a random draw is asked for. Anyone may send it.",
-      "inputs": [],
-      "payable": false
-    },
-    {
-      "name": "expire",
-      "contract": "TipJar",
-      "signature": "expire(uint256)",
-      "selector": "0xbf81bf43",
-      "target": "tipJar",
-      "page": "draw",
-      "needsPrice": false,
-      "words": "EXPIRE: a day whose random draw did not answer in time gives its prize to the next draw. Anyone may send it.",
-      "inputs": [
-        {
-          "name": "day",
-          "type": "uint256"
-        }
-      ],
-      "payable": false
-    },
-    {
-      "name": "claimPrize",
-      "contract": "TipJar",
-      "signature": "claim(uint256,address,address)",
-      "selector": "0x2cd1b113",
-      "target": "tipJar",
-      "page": "draw",
-      "needsPrice": false,
-      "words": "CLAIM: the day's winner takes the prize in one coin, to the address shown.",
-      "inputs": [
-        {
-          "name": "day",
-          "type": "uint256"
-        },
-        {
-          "name": "coin",
-          "type": "address"
-        },
-        {
-          "name": "to",
-          "type": "address"
-        }
-      ],
-      "payable": false
     },
     {
       "name": "sell",

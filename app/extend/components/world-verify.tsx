@@ -62,6 +62,7 @@ import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, answerText, isRefusal, isTxHash, se
 import { problemOf } from "../use-account";
 import { sendClaim, sendDrawClaim, tracked, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
+import { at } from "./site";
 
 type Request = { ok: true; app_id: `app_${string}`; action: string; signal: string; rp_context: RpContext; chainId: number };
 
@@ -366,7 +367,44 @@ const NOT_SAVED_HOLD_FIX: Record<StorageFault, string> = {
  *  kind and network, saved or not: `Ledger.anyPending`), freeing or clearing site data would erase its record and release it with no
  *  receipt and no unlock, so no line says to: it says keep this tab open and finish or check that send first; the storage remedy is said
  *  once nothing is pending. */
-export const PENDING_HOLD_WORDS = "A send is still pending, held by its record in site data: keep this tab open, and finish or check that send first. Once it has ended, this line says what to do about site data.";
+/** TWENTY-FIFTH REVIEW: THE HOLD LINE NAMES WHAT IT HOLDS: the sends are named one per line below it (`HeldSends`), and "keep this tab open"
+ *  is said only beside a send this tab holds live. */
+export const PENDING_HOLD_WORDS = "A send is still pending, held by its record in site data: finish or unlock each one first (named below). Once it has ended, this line says what to do about site data.";
+/** What a held send is, by its kind and call (twenty-fifth review). */
+const HELD_WHAT: Partial<Record<string, string>> = { tip: "Tip", enter: "Enter", close: "Close", expire: "Expire", claimPrize: "Prize claim", approve: "Approval", donate: "Donation" };
+export const heldWhat = (e: Pick<SendEntry, "kind"> & { call?: { name?: string } }): string => (e.kind === "claim" ? "Badge claim" : (HELD_WHAT[e.call?.name ?? ""] ?? "Send"));
+/** The network a held send is on, as the person knows it: Ethereum, or the record's test network. */
+export const heldNetwork = (chainId: number): string =>
+  chainId === DRAW_NETWORK.chainId ? DRAW_NETWORK.chainName : chainId === NETWORK.chainId ? `the ${NETWORK.chainName} test network` : `network ${chainId}`;
+const shortWallet = (a: string): string => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
+/** THE HELD SENDS, ONE LINE EACH (twenty-fifth review): what it is, its wallet, its network, and the page that shows it (the draw page for an
+ *  Ethereum jar send, only where that page is in the export: `drawPage`; Verified humans for a badge claim); "Keep this tab open" only for a
+ *  send this tab holds live. */
+export function HeldSends({ sends, live, drawPage }: { sends: SendEntry[]; live: (id: string) => boolean; drawPage: boolean }) {
+  if (sends.length === 0) return null;
+  return (
+    <ul className="hint" data-held-sends="true">
+      {sends.map((e) => {
+        const head = `${heldWhat(e as SendEntry & { call?: { name?: string } })} from ${shortWallet(e.account)} on ${heldNetwork(e.chainId)}: `;
+        const keep = live(e.id) ? " Keep this tab open: this tab holds it." : "";
+        const page = e.kind === "claim" ? { href: at("/human/"), label: "the Verified humans page" } : e.chainId === DRAW_NETWORK.chainId && drawPage ? { href: at("/draw/"), label: "the Daily draw page" } : null;
+        return (
+          <li key={e.id}>
+            {page ? (
+              <>
+                {`${head}finish or unlock it with that wallet on `}
+                <a href={page.href}>{page.label}</a>
+                {`.${keep}`}
+              </>
+            ) : (
+              `${head}the page that finishes it is not on this site now; it stays held until it ends.${keep}`
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 /** On Ethereum, a storage that cannot hold the ledger of sends (eleventh review): the pages ask no wallet to send, said by what failed
  *  NOW (eighteenth review); for the badge claim, which carries no value (twelfth review), never "real ETH"; `hold`: this page holds a send
  *  it could not save, so never "reload" (twenty-first review); `pending`: a send is pending anywhere in the ledger (twenty-fourth review),
@@ -809,7 +847,8 @@ export const READY_THERE_WORDS = "Another tab or an earlier visit is getting you
 export const VERIFY_HELD_WORDS = "Verify with World ID is not offered while site data for access0x1.com cannot be saved.";
 
 /** TWENTY-FOURTH REVIEW: THE LAST GATE SETTLES ACROSS TABS: another tab holds this wallet's send lock (sends.ts `sendLock`, Web Locks). */
-export const SENDING_ELSEWHERE_WORDS = "Another tab is sending from this wallet. Finish it there first.";
+/** TWENTY-FIFTH REVIEW (5a): never blames a tab that may not exist (this tab's own send may still be settling, or a frozen tab holds it). */
+export const SENDING_ELSEWHERE_WORDS = "A send from this wallet is still settling here or open in another tab. Wait a moment and press again; if it stays, finish that send there or close that tab.";
 /** The send lock of this entry's wallet, network and kind, taken right before the last gate (the pages' `prepare`, after the account pin):
  *  another tab holds it, so nothing is sent (the entry dropped, the wallet never asked to send) and the words say so. */
 export async function takeSendLock(sends: Ledger, id: string): Promise<void> {
@@ -1747,6 +1786,11 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   const notSavedCauseNow = (typeof act?.ledger?.fault === "function" ? act.ledger.fault() : null) ?? notSavedCause(s.msg);
   // TWENTY-FOURTH REVIEW: held means every pending send (any wallet, kind and network, saved or not): no line says to free site data then
   const pendingAny = typeof act?.anyPending === "function" && act.anyPending();
+  // TWENTY-FIFTH REVIEW: the sends the hold words are about, one line each; inside the draw page its page is in the export, on its own
+  // page only while the draw can run
+  const heldHere = pendingAny && typeof act?.ledger?.heldSends === "function" && (
+    <HeldSends sends={act.ledger.heldSends()} live={(id) => typeof act.ledger?.isLive === "function" && act.ledger.isLive(id)} drawPage={inPage || drawCanRun(drawOfRecord)} />
+  );
   // THE REPAIR BUTTON IS DRAWN WHEREVER ITS WORDS ARE (seventeenth review): the panel draws "Repair that record" for its own kept claim
   // when the page-wide lines do not (off Ethereum they list nothing: /human and /hook/human on Unichain Sepolia); inside the draw page the
   // page's own lines draw it
@@ -1867,6 +1911,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           {notSavedWords(notSavedCauseNow, true, afterAll.length > 0, pendingAny)}
         </p>
       )}
+      {notSavedHere && notSavedWords(notSavedCauseNow, true, afterAll.length > 0, pendingAny).includes(PENDING_HOLD_WORDS) && heldHere}
       {!!s.repaired && repairHere === null && act?.ledger?.get?.(s.repaired)?.status === "pending" && (
         <p role="status" className="hint">
           {REPAIRED_WORDS}
@@ -1912,6 +1957,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           {refusedWords(notSavedCauseNow, true, unsaved, holdInPage, causeGone(act?.ledger), pendingAny)}
         </p>
       )}
+      {inPage && refused && refusedWords(notSavedCauseNow, true, unsaved, holdInPage, causeGone(act?.ledger), pendingAny).includes(PENDING_HOLD_WORDS) && heldHere}
       {s.msg &&
         // the storage's words are drawn by what holds NOW (eighteenth review): the page-wide line above, never a claim's refusal kept from before
         !isNotSavedWords(s.msg, true) &&

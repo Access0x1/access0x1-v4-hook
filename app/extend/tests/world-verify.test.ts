@@ -3149,8 +3149,9 @@ describe("the twenty-fourth review of G-D4 (2026-11-26): held means every pendin
     }
     for (const [a, ta] of [...lines, ...beside]) for (const [b, tb] of [...lines, ...beside]) expect(advises(ta) && forbids(tb), `${a} beside ${b}`).toBe(false);
     const hold = (p as unknown as { PENDING_HOLD_WORDS: string }).PENDING_HOLD_WORDS;
-    expect(hold).toMatch(/keep this tab open/i);
-    expect(hold).toMatch(/finish or check that send first/i);
+    // twenty-fifth review: "keep this tab open" is said only beside a send THIS tab holds live (HeldSends), never in the hold words
+    expect(hold).not.toMatch(/keep this tab open/i);
+    expect(hold).toMatch(/finish or unlock (it|each)( one)? first/i);
     // nothing pending: the remedy, as before
     expect(advises(p.notSavedWords("full"))).toBe(true);
     expect(p.notSentWords("full", false, false)).toMatch(/free some, then press again\.$/);
@@ -3209,9 +3210,10 @@ describe("the twenty-fourth review of G-D4 (2026-11-26): held means every pendin
     }
   });
 
-  it("money-network (3, the words): a press that cannot take the send lock is refused with 'Another tab is sending from this wallet. Finish it there first.'; the gate's 'busy' says the same and drops the entry", async () => {
+  it("money-network (3, the words; twenty-fifth review 5a: never blames a tab that may not exist): a press that cannot take the send lock is refused with 'A send from this wallet is still settling here or open in another tab. …'; the gate's 'busy' says the same and drops the entry", async () => {
     const p = (await P()) as unknown as { SENDING_ELSEWHERE_WORDS: string; passLastGate: typeof import("../components/world-verify").passLastGate };
-    expect(p.SENDING_ELSEWHERE_WORDS).toBe("Another tab is sending from this wallet. Finish it there first.");
+    expect(p.SENDING_ELSEWHERE_WORDS).toBe("A send from this wallet is still settling here or open in another tab. Wait a moment and press again; if it stays, finish that send there or close that tab.");
+    expect(p.SENDING_ELSEWHERE_WORDS).not.toMatch(/^Another tab is sending/);
     const dropped: string[] = [];
     const ledger = { lastGate: () => "busy", drop: (id: string) => void dropped.push(id), fault: () => null } as unknown as Ledger;
     expect(() => p.passLastGate(ledger, "x", { durable: true, claim: false })).toThrow(p.SENDING_ELSEWHERE_WORDS);
@@ -3226,5 +3228,44 @@ describe("the twenty-fourth review of G-D4 (2026-11-26): held means every pendin
     await expect(p.takeSendLock(mk("taken"), "y")).resolves.toBeUndefined();
     await expect(p.takeSendLock(mk("none"), "z")).resolves.toBeUndefined();
     expect(seen).toEqual(["drop x", "shown x"]);
+  });
+});
+
+describe("the twenty-fifth review of G-D4 (2026-11-26): the hold line names what it holds", () => {
+  const P = () => import("../components/world-verify");
+  const B = "0x00000000000000000000000000000000000000e3";
+  const X = "0x00000000000000000000000000000000000000e1";
+  const H: Hex = `0x${"44".repeat(32)}`;
+  const tip = { id: "t", chainId: 1, account: B, hash: H, at: 1, askedAt: 1, status: "pending", kind: "jar", call: { name: "tip" } } as const;
+  const claim = { id: "c", chainId: 1301, account: X, hash: null, at: 1, askedAt: 1, status: "pending", kind: "claim", voucher: {} } as const;
+  type Held = { HeldSends: (p: { sends: unknown[]; live: (id: string) => boolean; drawPage: boolean }) => unknown; PENDING_HOLD_WORDS: string };
+
+  it("words-tests (other.ts B): wallet B's saved Tip on Ethereum: one line naming what (Tip), the wallet (short), the network (Ethereum) and a link to the page that shows it (/draw/); no 'keep this tab open' (this tab does not hold it)", async () => {
+    const p = (await P()) as unknown as Held;
+    const html = draw(p.HeldSends as never, { sends: [tip], live: () => false, drawPage: true } as never);
+    expect(html).toContain("Tip from 0x0000…00e3 on Ethereum");
+    expect(html).toMatch(/<a href="[^"]*\/draw\/">/);
+    expect(html).not.toMatch(/keep this tab open/i);
+    expect(html.match(/<li/g)?.length).toBe(1);
+  });
+
+  it("words-tests (other.ts C): wallet A's badge claim on 1301, asked and never answered: named as a badge claim on the Unichain Sepolia test network, with a link to /human/", async () => {
+    const p = (await P()) as unknown as Held;
+    const html = draw(p.HeldSends as never, { sends: [claim], live: () => false, drawPage: true } as never);
+    expect(html).toContain("Badge claim from 0x0000…00e1 on the Unichain Sepolia test network");
+    expect(html).toMatch(/<a href="[^"]*\/human\/">/);
+    expect(html).not.toMatch(/\/draw\//);
+  });
+
+  it("words-tests: 'Keep this tab open' only beside a send this tab holds live; a jar send is never linked to /draw/ where the draw page is not in the export; one line per send", async () => {
+    const p = (await P()) as unknown as Held;
+    const both = draw(p.HeldSends as never, { sends: [tip, claim], live: (id: string) => id === "c", drawPage: false } as never);
+    expect(both.match(/<li/g)?.length).toBe(2);
+    expect(both).not.toMatch(/href="[^"]*\/draw\//);
+    expect(both).toContain("Tip from 0x0000…00e3 on Ethereum");
+    const lines = both.split("<li").slice(1);
+    expect(lines[0]).not.toMatch(/keep this tab open/i);
+    expect(lines[1]).toMatch(/Keep this tab open/);
+    expect(draw(p.HeldSends as never, { sends: [], live: () => false, drawPage: true } as never)).toBe("");
   });
 });
