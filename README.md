@@ -10,15 +10,16 @@ It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), writt
 
 ## Where it runs, and why
 
-Five main networks. The hook is the same contract on each, at an address mined for the same bits (`0x28C8`), with its own price
+Six main networks. The hook is the same contract on each, at an address mined for the same bits (`0x28C8`), with its own price
 source owned by its own Safe. Every address is read from the chain records (`deployments/<chain id>.mandate.json` once sent,
 `deployments/<chain id>.rehearsal.json` before), never typed here.
 
 | Network | What runs there | Why there | Now |
 |---|---|---|---|
-| Ethereum (1) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | The deepest ETH and USDC on any network, and Chainlink's ETH / USD and USDC / USD feeds. Its sends go through Flashbots Protect, because it is the one network of the five with a public mempool | live: kit 2026-11-24, pool 2026-11-26 (`docs/ON-CHAIN.md`) |
+| Ethereum (1) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | The deepest ETH and USDC on any network, and Chainlink's ETH / USD and USDC / USD feeds. Its sends go through Flashbots Protect, because its mempool is public | live: kit 2026-11-24, pool 2026-11-26 (`docs/ON-CHAIN.md`) |
 | Base (8453) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | Where Access0x1, the first app to route through the hook, takes wallet payments; the Arrakis private-vault test passed on a Base fork | rehearsed on a fork, not sent |
 | Unichain (130) | the hook, an ETH/USDC pool, the pot, the tip jar | Uniswap's own network, a Hookathon partner, and the main network of the live test pool on Unichain Sepolia | rehearsed on a fork, not sent |
+| Arc (5042) | the hook, a USDC/EURC pool, the pot, the tip jar (donate only: Chainlink's VRF is not on Arc) | The dollar network: Arc's own coin is USDC, so gas is paid in dollars and the pool's USDC side is the chain's money, not a bridged token; Circle's USDC and EURC with Chainlink's USDC / USD and EURC / USD feeds. | stage 1 rehearsed on a fork; its pool is rehearsed on Arc's test network, because a local copy of Arc refuses every token transfer (measured 2026-10-12) |
 | Ink (57073) | the hook, an ETH/USDC pool, the pot, the tip jar | A Hookathon partner; Blockscout, which the Uniswap hooklist reads there | rehearsed on a fork, not sent |
 | Robinhood Chain (4663) | the hook with the stock satellite: StockGate (the price source and the way in with any listed token), StockDoor (one transaction in), StockLens (what a holder sees before acting), StockShelf (one stock as a ladder of limit orders), AgentFloat (an AI agent's money inside its owner's caps); the pot, the tip jar; NVDA/USDG and TSLA/USDG pools | Robinhood's Stock Tokens with Chainlink feeds for each stock. A stock pool is the one place where "Chainlink is the only price" matters most: the market closes, the feed stops, and joins stop while exits stay open | rehearsed on a fork, not sent ([`docs/ROBINHOOD.md`](docs/ROBINHOOD.md)) |
 

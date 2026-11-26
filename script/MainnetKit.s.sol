@@ -28,7 +28,7 @@ import {FloorToDollars, IFlEth} from "../src/helpers/FloorToDollars.sol";
 import {SafeOwner} from "./utils/SafeOwner.sol";
 import {PotLists} from "./utils/PotLists.sol";
 
-/// Mandate on Ethereum (1), Base (8453), Unichain (130) and Ink (57073): one kit for the four (plan 08 part Q). Robinhood Chain
+/// Mandate on Ethereum (1), Base (8453), Unichain (130), Arc (5042) and Ink (57073): one kit for the five (plan 08 part Q). Robinhood Chain
 /// (4663), the stock satellite, has its own kit (script/RobinhoodChain.s.sol).
 ///
 /// The hook's list of price sources is a ChainlinkSource whose owner, wait and sequencer feed can never change, so the Safe of
@@ -43,7 +43,7 @@ import {PotLists} from "./utils/PotLists.sol";
 ///   pool()   a day later: the chain's pool, every switch on, the pot at 1,000 of 10,000 on both lists, seeded with at most the
 ///            amounts the owner sets; then through the Safe the pot's terms for the pool
 ///   swaps()  ON A FORK ONLY (script/mainnet.sh check pool): a small swap each way through the new pool
-/// The pools: native ETH / Circle's USDC on all four.
+/// The pools: native ETH / Circle's USDC on Ethereum, Base, Unichain and Ink; Circle's USDC / EURC on Arc.
 /// Run only through script/mainnet.sh. Nothing in this file holds a key or an address of the split.
 contract MainnetKit is SafeOwner {
     using PoolIdLibrary for PoolKey;
@@ -59,7 +59,7 @@ contract MainnetKit is SafeOwner {
 
     /// One chain's kit. coin0 = address(0) is the chain's native coin (ETH). Every address below was read from its publisher on
     /// 2026-11-21 and then on its chain (script/mainnet.sh check reads them again): the PoolManager from Uniswap's v4 deployments
-    /// page; USDC from Circle's contract-address pages (USDC also from Uniswap's default token list); the feeds from
+    /// page; USDC and EURC from Circle's contract-address pages (USDC also from Uniswap's default token list); the feeds from
     /// Chainlink's reference-data directory, by the rule of plan 08 part Q: the plain feed where Chainlink lists one, otherwise
     /// the SHARED SVR feed ("for use by any protocol"), never a dedicated Aave or Compound SVR feed.
     struct Net {
@@ -117,6 +117,20 @@ contract MainnetKit is SafeOwner {
                 IAggregator(0x495639D9914e7D270c5dCC641BfB1d807423F813)
             );
         }
+        if (block.chainid == 5042) {
+            // Arc: USDC's ERC-20 face (it moves the same balance as Arc's coin) and EURC; shared SVR feeds; no sequencer feed listed
+            return Net(
+                "Arc",
+                IPoolManager(0x8366a39CC670B4001A1121B8F6A443A643e40951),
+                0x3600000000000000000000000000000000000000,
+                0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1,
+                IAggregator(0x84EA90AC252Dc437031461836DB5164219147905),
+                IAggregator(0x361b95c10b76Ca3f35C686d423e43A951755Bf23),
+                "USDC / USD",
+                "EURC / USD",
+                IAggregator(address(0))
+            );
+        }
         if (block.chainid == 57073) {
             // Ink: plain "eth-usd" (heartbeat 3,600 s) and "usdc-usd" (43,200 s), both 8 decimals; Circle's USDC (Circle's page)
             return Net(
@@ -131,12 +145,12 @@ contract MainnetKit is SafeOwner {
                 IAggregator(0xFB6acA74A4069b69C4383e8BE8f7D34e4aFeC3Fb)
             );
         }
-        revert("not Ethereum, Base, Unichain or Ink");
+        revert("not Ethereum, Base, Unichain, Arc or Ink");
     }
 
     /// The daily draw on this chain (plan 08 part R4, WHERE THE DRAW RUNS). Chainlink's VRF v2.5 "Supported networks" page
     /// (docs.chain.link/vrf/v2-5/supported-networks, read 2026-11-21, checksummed with cast to-check-sum-address) lists Ethereum
-    /// and Base of the kit's chains; Unichain and Ink are not on it, so their tip jar has no coordinator and only donates.
+    /// and Base of the kit's chains; Unichain, Arc and Ink are not on it, so their tip jar has no coordinator and only donates.
     /// test/fork/Draw.fork.t.sol reads these from the kit and proves them against the real coordinator: the key hash is a
     /// proving key it holds at `laneGas`, its minimum confirmations are at most `confirmations`, its callback cap at least
     /// TipJar's, and a real request and its stored commitment match VRF v2.5's own formulas.
@@ -227,7 +241,7 @@ contract MainnetKit is SafeOwner {
 
     /// When the wrapper sets EXPECT_SOURCE, EXPECT_HOOK, EXPECT_STATS, EXPECT_POT, EXPECT_TIPJAR and EXPECT_FLOOR (the live
     /// stage), the run stops before anything is sent unless each lands where the rehearsal put it: the deployer's nonce moved, or
-    /// the tree is not the rehearsed one. `floor` is zero on a chain with no flETH (Unichain, Ink).
+    /// the tree is not the rehearsed one. `floor` is zero on a chain with no flETH (Unichain, Arc, Ink).
     function kit()
         external
         returns (
@@ -405,7 +419,7 @@ contract MainnetKit is SafeOwner {
     }
 
     /// @notice OPEN, and the seed only if one is set: SEED0 and SEED1, the most it may take of coin0 and coin1 in raw units (ETH in
-    ///         wei; USDC 6 decimals); the hook sends back what the range does not use (native ETH by a call). Both unset or
+    ///         wei; USDC and EURC 6 decimals); the hook sends back what the range does not use (native ETH by a call). Both unset or
     ///         both 0: the pool opens EMPTY and anyone fills it through the public JOIN (owner, 2026-11-22: the deployer buys
     ///         nothing; Mandate is an open hook). One set and the other 0 is refused.
     function pool() external returns (PoolId id) {
@@ -531,7 +545,7 @@ contract MainnetKit is SafeOwner {
         PoolSwapTest router = new PoolSwapTest(n.manager);
         if (n.coin0 != address(0)) IERC20(n.coin0).approve(address(router), type(uint256).max);
         IERC20(n.coin1).approve(address(router), type(uint256).max);
-        // 0.001 ETH for USDC, then 2 USDC for ETH
+        // ETH pools: 0.001 ETH for USDC, then 2 USDC for ETH; Arc: 2 USDC for EURC, then 2 EURC for USDC
         uint256 in0 = n.coin0 == address(0) ? 0.001 ether : 2e6;
         _swap(router, k, true, in0, n.coin0 == address(0) ? in0 : 0);
         _swap(router, k, false, 2e6, 0);

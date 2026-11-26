@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mandate on Ethereum, Base, Unichain and Ink, the main networks (Robinhood Chain has its own kit, script/robinhood.sh): the Safe, the price source it owns, the hook, the stats helper,
+# Mandate on Ethereum, Base, Unichain, Arc and Ink, the main networks (Robinhood Chain has its own kit, script/robinhood.sh): the Safe, the price source it owns, the hook, the stats helper,
 # then the chain's pool. script/MainnetKit.s.sol holds what is sent; this file decides when (plan 08 part Q).
 #
 #   bash script/mainnet.sh <chain> check        sends nothing: committed tree, chain, the deployer's nonce now, stage 1 on a local
@@ -13,7 +13,7 @@
 #                                               the Safe, the source, the hook mined for 0x28C8, the stats helper, through the Safe
 #                                               the pool's two coins with their Chainlink feeds, the pot (HumanRebate, plan 08 part
 #                                               R), which the pool's lists name at open, and last the tip jar (TipJar: the daily
-#                                               draw on Ethereum and Base, DONATE only on Unichain and Ink) and, on Ethereum and
+#                                               draw on Ethereum and Base, DONATE only on Unichain, Arc, Ink) and, on Ethereum and
 #                                               Base, the floor helper (FloorToDollars); verifies every contract on Sourcify and on
 #                                               the chain's Etherscan, Blockscout on Ink (the explorers the Uniswap hooklist reads;
 #                                               HOOKLIST.md)
@@ -22,7 +22,7 @@
 #                                               10,000 on both lists, then through the Safe the pot's terms (a tenth of the lowest
 #                                               fee, 5 dollars' worth of each coin a day). Anyone fills it through JOIN. With
 #                                               SEED0 and SEED1 set, also the coins' approvals and a seed from the deployer (4
-#                                               transactions)
+#                                               transactions with ETH, 5 on Arc)
 #   bash script/mainnet.sh ethereum check human sends nothing: World ID's payback on its own, before the draw (owner, 2026-11-26).
 #                                               Refuses when the pot already names a check, the record holds "human", or a live
 #                                               send's record exists. On a local fork of Ethereum: the 4 sends of live human (the
@@ -74,12 +74,12 @@
 #                                               .forge/draw-safe-batch.json, from the live addresses
 #   bash script/mainnet.sh ethereum read draw   sends nothing: the jar's human(), subId(), payInNative(), the pot's human() and the
 #                                               issuer's role, read from the chain against the record
-# <chain> is ethereum, base, unichain or ink.
+# <chain> is ethereum, base, unichain, arc or ink.
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-<id>.json), shaped like script/mandate-split.example.json.
 # No seed by default: the pool opens empty (the deployer buys nothing). SEED0 and SEED1, set together, are the most a seed from the
-# deployer may take, in raw units: SEED0 of coin0 (ETH in wei) and SEED1 of coin1 (USDC, 6 decimals). The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73).
+# deployer may take, in raw units: SEED0 of coin0 (ETH in wei; USDC on Arc, 6 decimals) and SEED1 of coin1 (USDC, or EURC on Arc, 6 decimals). The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73).
 # The live kit refuses unless the deployer's nonce, latest AND pending, is the one deployments/<id>.rehearsal.json was rehearsed at
 # (every address follows from it), and the run itself stops before sending if the source, the hook, the stats helper, the pot, the
 # tip jar or the floor helper would land anywhere else. Each live stage needs a terminal, the typed word SEND, then the keystore password.
@@ -100,10 +100,13 @@ case "$CHAIN" in
   unichain) ID=130;  DEFAULT_RPC=https://mainnet.unichain.org; COIN=ETH; OP=1
             MANAGER=0x1F98400000000000000000000000000000000004; C0=0x0000000000000000000000000000000000000000; C1=0x078D782b760474a361dDA0AF3839290b0EF57AD6
             REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
+  arc)      ID=5042; DEFAULT_RPC=https://rpc.mainnet.arc.io; COIN=USDC; OP=0
+            MANAGER=0x8366a39CC670B4001A1121B8F6A443A643e40951; C0=0x3600000000000000000000000000000000000000; C1=0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1
+            REHEARSAL_SEEDS="SEED0=50000000 SEED1=50000000";;
   ink)      ID=57073; DEFAULT_RPC=https://rpc-gel.inkonchain.com; COIN=ETH; OP=1
             MANAGER=0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32; C0=0x0000000000000000000000000000000000000000; C1=0x2D270e6886d130D724215A266106e6832161EAEd
             REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac
 
 EXPLORER=Etherscan; [ "$ID" = 57073 ] && EXPLORER=Blockscout  # Etherscan's API does not list Ink (57073)
@@ -1625,6 +1628,7 @@ case "${1:-}" in
         echo "check done: stage 1 passes on a fork of $CHAIN from nonce $n. Commit $PIN; the live kit sends $kit_txs transactions from nonce $n"
         ;;
       pool)
+        [ "$CHAIN" = arc ] && stop "a local copy of Arc refuses every token transfer (measured 2026-10-12): Arc's pool is rehearsed on Arc's test network (plan 08 part Q, G-MN3)"
         envs="$(split_env check)" || exit 1; eval "$envs"
         seeds check
         fork_up
@@ -1957,5 +1961,5 @@ case "${1:-}" in
     bash "$self" ethereum safe draw
     echo "the draw's 5 sends are on chain and recorded. The Safe signs the batch in $DRAW_SAFE_JSON; then: bash script/mainnet.sh ethereum read draw"
     ;;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac

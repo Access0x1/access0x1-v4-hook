@@ -35,8 +35,8 @@ for m in re.finditer(r"^\s*(\w+)\)\s+ID=(\d+);\s+DEFAULT_RPC=(\S+);\s+COIN=(\w+)
     rows[name] = dict(id=int(cid), rpc=rpc, coin=coin, op=int(op), c0=c0, c1=c1, seed0=int(os.environ.get("SEED0", "0")), seed1=int(os.environ.get("SEED1", "0")))
 if (os.environ.get("SEED0", "0") == "0") != (os.environ.get("SEED1", "0") == "0"):
     sys.exit("STOP: SEED0 and SEED1: both set, or both 0 (the default) to open the pool empty")
-if len(rows) != 4:
-    sys.exit(f"STOP: read {len(rows)} chains from script/mainnet.sh, expected 4 (its table changed: fix this reader)")
+if len(rows) != 5:
+    sys.exit(f"STOP: read {len(rows)} chains from script/mainnet.sh, expected 5 (its table changed: fix this reader)")
 
 def left(pin, state, pool_key="pool", later=()):
     """(gas, stages, notes, wei) still to send, from the pin, the later stages' rehearsals (key, rehearsal or None, its name) and
@@ -134,9 +134,11 @@ for name in want:
     price = int(cast("gas-price", "--rpc-url", rpc))
     held = int(cast("balance", deployer, "--rpc-url", rpc))
     gas_need = gas * price * 2 + r["op"] * stages * 300000000000000
-    if r["c0"] != "0x" + "0" * 40:
-        sys.exit(f"STOP: {name}'s coin0 is not the chain's ETH: this reader prices ETH pools only")
-    seed0_native = r["seed0"]
+    native0 = r["c0"] == "0x" + "0" * 40
+    if not native0 and r["id"] != 5042:
+        sys.exit(f"STOP: {name}'s coin0 is a token this reader does not price")
+    # Arc: the gas coin is USDC (18 decimals natively) and coin0 is the same USDC through its 6-decimal ERC-20 face
+    seed0_native = r["seed0"] if native0 else r["seed0"] * 10**12
     need = gas_need + seed0_native + put_in
     unit = Decimal(10) ** 18
     line = f"{name:9} {r['coin']}: holds {Decimal(held)/unit} , needs {Decimal(need)/unit} (gas for {gas:,}, {stages} stage(s) left, at twice {Decimal(price)/Decimal(10**9)} gwei"

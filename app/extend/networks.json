@@ -21,6 +21,13 @@
     "explorer": "https://uniscan.xyz"
   },
   {
+    "chainId": 5042,
+    "name": "Arc",
+    "status": "rehearsed",
+    "hook": null,
+    "explorer": "https://arc.etherscan.io"
+  },
+  {
     "chainId": 57073,
     "name": "Ink",
     "status": "rehearsed",

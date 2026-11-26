@@ -45,7 +45,7 @@ STOCK = ["StockGate"]
 # chain), else rehearsed when deployments/<id>.rehearsal.json exists. Never typed into the page: a send moves a network from next to live.
 NETWORKS_FILE = ROOT / "app" / "extend" / "networks.json"
 MAINNETS = ((1, "Ethereum", "https://etherscan.io"), (8453, "Base", "https://basescan.org"), (130, "Unichain", "https://uniscan.xyz"),
-            (57073, "Ink", "https://explorer.inkonchain.com"), (4663, "Robinhood Chain", "https://robinhoodchain.blockscout.com"))
+            (5042, "Arc", "https://arc.etherscan.io"), (57073, "Ink", "https://explorer.inkonchain.com"), (4663, "Robinhood Chain", "https://robinhoodchain.blockscout.com"))
 HELPERS = ["StrategyRegistry", "MandateStats", "StockDoor", "StockGate", "StockLens", "StockShelf", "AgentFloat", "ChainlinkSource"]
 # calls that move money in and so must name their limits; exit is the one that never needs a price or a permission
 NATIVE_VALUE_RULE = (

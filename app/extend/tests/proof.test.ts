@@ -45,7 +45,10 @@ describe("the proof on the front page", () => {
     const mainnet = readFileSync(path.join(REPO, "script/mainnet.sh"), "utf8");
     for (const m of MAINNETS.slice(0, -1)) expect(mainnet.toLowerCase()).toContain(`${m.name.toLowerCase()})`);
     expect(MAINNETS[MAINNETS.length - 1].name).toBe("Robinhood Chain");
-    expect(MAINNETS.map((m) => m.name)).not.toContain("Arc");
+    // exactly the wrapper's chain table, in its order (Arc included, owner 2026-11-26), then Robinhood Chain's own kit
+    const ids = [...mainnet.matchAll(/^\s+\w+\)\s+ID=(\d+);/gm)].map((x) => Number(x[1]));
+    expect(ids).toEqual([1, 8453, 130, 5042, 57073]);
+    expect(MAINNETS.slice(0, -1).map((m) => m.chainId)).toEqual(ids);
   });
 
   it("a network is live exactly when its record in deployments/ names the hook, and the page links that hook there", () => {
