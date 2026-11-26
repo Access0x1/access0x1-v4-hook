@@ -57,7 +57,7 @@ import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
 import { DRAW_NETWORK, NETWORK, type DrawRecord, type MandateRecord } from "../deployment";
 import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
-import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, answerText, isRefusal, isTxHash, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type StorageFault, type Voucher } from "../sends";
+import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, answerText, isRefusal, isTxHash, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type StorageFault, type UnlockAnswer, type Voucher } from "../sends";
 import { problemOf } from "../use-account";
 import { sendClaim, sendDrawClaim, tracked, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
@@ -348,10 +348,14 @@ const NOT_SAVED_FIX: Record<StorageFault, string> = { full: "Free some site data
 /** The same while this page holds a send it could not save (twenty-first review): never "reload", which would lose that send's facts.
  *  TWENTY-SECOND REVIEW: ONE STORAGE INSTRUCTION AT A TIME: never "free" or "clear" site data either (the quota is the whole origin's, and
  *  freeing it means clearing the site data that holds that send's record, which its own line forbids): finish or check that send first. */
+/** TWENTY-THIRD REVIEW: NO "FREE SITE DATA" WHILE A SEND IS HELD, ANYWHERE: not even "free space only after…" or "change the setting only
+ *  after…": while this page holds a send it could not save, every line says only to keep this tab open (the send is kept here, and its
+ *  record is no longer needed once it ends); the storage remedy is said once nothing is held. */
+export const HOLD_KEEP_WORDS = "Keep this tab open: the send it could not save is kept here, and its record is no longer needed once it ends.";
 const NOT_SAVED_HOLD_FIX: Record<StorageFault, string> = {
-  full: "Keep this page open, and finish or check the send it could not save first; free space only after that send is saved or ended. Do not reload meanwhile.",
-  blocked: "Keep this page open, and finish or check the send it could not save first; change the site data setting only after that send is saved or ended. Do not reload meanwhile.",
-  unwritten: "Keep this page open, and finish or check the send it could not save first. Do not reload meanwhile.",
+  full: `${HOLD_KEEP_WORDS} Finish or check that send first. Do not reload meanwhile.`,
+  blocked: `${HOLD_KEEP_WORDS} Finish or check that send first. Do not reload meanwhile.`,
+  unwritten: `${HOLD_KEEP_WORDS} Finish or check that send first. Do not reload meanwhile.`,
 };
 /** On Ethereum, a storage that cannot hold the ledger of sends (eleventh review): the pages ask no wallet to send, said by what failed
  *  NOW (eighteenth review); for the badge claim, which carries no value (twelfth review), never "real ETH"; `hold`: this page holds a send
@@ -366,11 +370,19 @@ const NOT_SENT_CAUSE: Record<StorageFault, string> = {
   unwritten: "a record written to site data for access0x1.com did not read back as written",
 };
 const NOT_SENT_FIX: Record<StorageFault, string> = { full: "Free some site data, then press again.", blocked: "Allow site data, then press again.", unwritten: "Press again." };
-export const notSentWords = (f: StorageFault | null, claim = false): string =>
-  `${claim ? "Your claim was not sent" : "Nothing was sent"}: this page could not save its record when you pressed (${NOT_SENT_CAUSE[f ?? "blocked"]}), so your wallet was asked nothing. ${NOT_SENT_FIX[f ?? "blocked"]}`;
+/** TWENTY-THIRD REVIEW: drawn only while nothing is held and a fresh probe passes; `gone`: the cause is gone (`causeGone`: the probe
+ *  passes, so site data is not blocked now, and the last write that did not land was not a quota error), so the words give no "free" or
+ *  "allow" step, only "Press again."; while a quota error is still this page's last word (the probe fits, a record may not: quota.ts),
+ *  its remedy. Never "your wallet was asked nothing": it may have been asked to switch networks and for its accounts before the last gate
+ *  refused; it was not asked to send. */
+export const notSentWords = (f: StorageFault | null, claim = false, gone = true): string =>
+  `${claim ? "Your claim was not sent" : "Nothing was sent"}: this page could not save its record when you pressed (${NOT_SENT_CAUSE[f ?? "blocked"]}), so your wallet was not asked to send. ${gone ? "Press again." : NOT_SENT_FIX[f ?? "blocked"]}`;
 /** A refusal for storage as the draw page says it (twenty-second review): in the present while the storage fails a fresh probe NOW or this
  *  page holds a send it could not save (`now`), else in the past. */
-export const refusedWords = (f: StorageFault | null, claim: boolean, now: boolean, hold: boolean): string => (now || hold ? notSavedWords(f, claim, hold) : notSentWords(f, claim));
+/** The cause of a refusal is gone (twenty-third review): with a fresh probe passing (the only time the past tense is drawn), every cause
+ *  but a quota error the ledger still has as its last write (`fault()`). */
+export const causeGone = (ledger: Pick<Ledger, "fault"> | undefined): boolean => (typeof ledger?.fault === "function" ? ledger.fault() !== "full" : true);
+export const refusedWords = (f: StorageFault | null, claim: boolean, now: boolean, hold: boolean, gone = true): string => (now || hold ? notSavedWords(f, claim, hold) : notSentWords(f, claim, gone));
 /** The cause those words name (twenty-first review: a refused press keeps its cause once the storage's own measure no longer has one). */
 export function notSavedCause(m: string | null | undefined): StorageFault | null {
   if (!isNotSavedWords(m)) return null;
@@ -476,11 +488,15 @@ export const OWN_REPAIR_WORDS = "This page could not save the record of this sen
 /** A Repair whose write did not reach the storage (seventeenth review): the record stays as it was, unreadable and held; never "reload";
  *  said by its cause (eighteenth review): site data full, blocked, or a write that did not read back. */
 export function repairFailedWords(f: StorageFault): string {
-  if (f === "full")
-    return "The record could not be repaired: site data for access0x1.com is full, so this page could not write it back. It stays held. Free some site data, then press Repair that record again; do not reload until it is repaired.";
-  if (f === "blocked")
-    return "The record could not be repaired: site data for access0x1.com is blocked, so this page could not write it back. It stays held. Allow site data for access0x1.com, then press Repair that record again; do not reload until it is repaired.";
-  return "The record could not be repaired: the record could not be written back (site data for access0x1.com did not read back what this page wrote). It stays held. Press Repair that record again; do not reload until it is repaired.";
+  // TWENTY-THIRD REVIEW: a Repair line is drawn only beside a send this page holds and could not save: never "free" or "allow" site data
+  // (freeing it erases the record), only keep this tab open
+  const why =
+    f === "full"
+      ? "site data for access0x1.com is full, so this page could not write it back"
+      : f === "blocked"
+        ? "site data for access0x1.com is blocked, so this page could not write it back"
+        : "the record could not be written back (site data for access0x1.com did not read back what this page wrote)";
+  return `The record could not be repaired: ${why}. It stays held. ${HOLD_KEEP_WORDS} Press Repair that record again later; do not reload until it is repaired.`;
 }
 /** A Repair that wrote the record back and read it back equal (eighteenth review). */
 export const REPAIRED_WORDS = "That record is repaired.";
@@ -836,6 +852,15 @@ export const UNLOCKED_WORDS = "Unlocked on your word that you checked your walle
 const isGood = (msg: string): boolean => msg.startsWith("Your badge is in") || [NUMBER_USED_WORDS, REOPENED_WORDS, BACK_WORDS, UNLOCKED_WORDS].includes(msg);
 /** Said where a kept claim's unlock would be (sixteenth review): its record is repaired first, by the page-wide line's button. */
 export const REPAIR_FIRST_WORDS = "This page cannot read the record of this send: press Repair that record first.";
+/** TWENTY-THIRD REVIEW: AN UNLOCK SETTLES BEFORE IT RELEASES. Said while a press settles (the ledger asks this page's other open tabs for
+ *  their facts of that send and reads its record again before it unlocks anything). */
+export const UNLOCK_CHECKING_WORDS = "Checking… this page asks its other open tabs about this send before it unlocks it.";
+/** A settled press that did not unlock, by why: another open tab holds the send's wallet request, or a fact of it arrived meanwhile. */
+export function unlockRefusedWords(why: "held" | "changed"): string {
+  if (why === "held")
+    return "Not unlocked: another open tab of this page holds this send's wallet request. Answer or unlock it there, or close that tab and press again.";
+  return "Not unlocked: this send's record changed while this page checked it (another tab wrote to it). It is shown as it stands now.";
+}
 /** Said beside every "Unlock: I checked my wallet", the badge panel's and the draw page's. */
 export const UNLOCK_WORDS = "If your wallet sped up or cancelled this send, check its activity first: unlocking lets you send again.";
 /** How long Check again waits between its two receipt reads (a load-balanced node can answer from a backend a block behind). */
@@ -881,6 +906,10 @@ export type PanelState = {
   /** the record the last Repair pressed here wrote back (eighteenth review): "That record is repaired.", drawn while its send is pending;
    *  cleared by a wallet change (the store starts again) and by the next action (nineteenth review) */
   repaired?: string | null;
+  /** an unlock press settles now (twenty-third review): "Checking…", and the unlock buttons wait */
+  unlocking?: boolean;
+  /** why the last settled press did not unlock (another tab holds the send, or its record changed), until the next action */
+  unlockSaid?: string | null;
 };
 export const PANEL_START: PanelState = {
   human: null,
@@ -1452,10 +1481,29 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       // not read: the person's word still unlocks
     }
     if (!shows(id)) return;
+    // the unlock of the hash the panel showed, settled (twenty-third review): said unlocked only as the ledger answers it
+    if (id) {
+      const { entry: after, why } = await settled(id, hash);
+      if (!shows(id)) return;
+      if (after && after.kind === "claim" && why !== "unlocked") {
+        if (after.end) return ended(id, after.end);
+        set({ step: "unseen" });
+        return showHeld(after);
+      }
+    }
     set({ id: null, wait: null, noRequest: false, step: store.get().voucher ? "claim" : "idle", tx: null, msg: UNLOCKED_WORDS });
-    // the unlock of the hash the panel showed
-    sends.unlock(id, hash);
     sends.shown(id);
+  }
+  /** the person's unlock press, settled (twenty-third review): "Checking…" meanwhile, and why when it did not unlock */
+  async function settled(id: string, saw: Hex | null): Promise<UnlockAnswer> {
+    store.set({ unlocking: true, unlockSaid: null });
+    try {
+      const a = await sends.unlockSettled(id, saw);
+      store.set({ unlockSaid: a.why === "held" || a.why === "changed" ? unlockRefusedWords(a.why) : null });
+      return a;
+    } finally {
+      store.set({ unlocking: false });
+    }
   }
 
   // "Unlock: my wallet shows no request" (a claim the wallet was asked for, with no hash): the check and the voucher's number are read
@@ -1478,8 +1526,10 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     if (stop?.human?.value) return counted(stop.human, stop.words, id);
     // the unlock of a claim the panel showed with no hash: its entry is read from storage at the press, and a hash or an end there by now
     // (another tab's, though this panel never heard of it) is kept and shown, never unlocked
-    const after = sends.unlock(id, null);
-    if (after && after.kind === "claim" && after.status !== "unlocked") return after.end ? ended(id, after.end) : showHeld(after);
+    if (store.get().unlocking) return;
+    const { entry: after, why }: UnlockAnswer = id ? await settled(id, null) : { entry: undefined, why: "refused" };
+    if (!shows(id)) return;
+    if (after && after.kind === "claim" && (why !== "unlocked" || after.status !== "unlocked")) return after.end ? ended(id, after.end) : showHeld(after);
     if (stop?.drop) set({ id: null, wait: null, noRequest: false, voucher: null, step: "idle", tx: null, msg: stop.words });
     else set({ id: null, wait: null, noRequest: false, step: voucher ? "claim" : "idle", tx: null, msg: stop ? stop.words : UNLOCKED_WORDS });
     sends.shown(id);
@@ -1558,7 +1608,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       }
       if (done) return heldChanged();
     }
-    const after = sends.unlock(id, hash);
+    if (store.get().unlocking) return;
+    const { entry: after } = await settled(id, hash);
     if (after?.status === "unlocked") sends.shown(id);
     heldChanged();
   }
@@ -1575,6 +1626,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     <A extends unknown[], R>(f: (...a: A) => R) =>
     (...a: A): R => {
       if (store.get().repaired) store.set({ repaired: null });
+      if (store.get().unlockSaid) store.set({ unlockSaid: null });
       return f(...a);
     };
   return {
@@ -1761,9 +1813,19 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           {REPAIRED_WORDS}
         </p>
       )}
+      {s.unlocking && (
+        <p role="status" className="hint">
+          {UNLOCK_CHECKING_WORDS}
+        </p>
+      )}
+      {s.unlockSaid && !s.unlocking && (
+        <p role="alert" className="hint" data-kind="error">
+          {s.unlockSaid}
+        </p>
+      )}
       {!counted && asked && s.noRequest && !keptHere && (
         <>
-          <button type="button" onClick={act.unlock}>
+          <button type="button" onClick={act.unlock} disabled={!!s.unlocking}>
             {s.wait === "erred" && isBadAnswer(s.msg) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}
           </button>
           <p className="hint">{UNLOCK_WORDS}</p>
@@ -1788,7 +1850,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           holds a send it could not save, else in the past */}
       {inPage && refused && (
         <p role="alert" className="hint" data-kind="error">
-          {refusedWords(notSavedCauseNow, true, unsaved, holdInPage)}
+          {refusedWords(notSavedCauseNow, true, unsaved, holdInPage, causeGone(act?.ledger))}
         </p>
       )}
       {s.msg &&

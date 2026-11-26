@@ -25,8 +25,9 @@ import { SignPage } from "../screens/sign";
 import { sampleView } from "../pool-view";
 import { DEPLOYED, MADE_UP_HOOK as MADE, NOT_DEPLOYED, draw, renderToStaticMarkup } from "./helpers";
 
-// what only the sample shows: its tag, its banner, its made-up coins, its Source line, and the share part it holds (25 of 1,000 shares)
-const SAMPLE_MARKS = ["Sample data", "Not deployed yet", "SAMPLE-A", "SAMPLE-B", "sample: not read from any chain", "2.5%"];
+// what only the sample shows: its tag, its banner, its made-up coins, its Source line, and the share part it holds (25 of 1,000 shares);
+// twenty-third review: the one list (sample-marks.mjs), which extend/export-check.mjs reads too
+import { SAMPLE_MARKS } from "../sample-marks.mjs";
 const sampleIn = (html: string) => SAMPLE_MARKS.filter((m) => html.includes(m));
 
 const POOL_PAGES: [string, FunctionComponent<{ rec?: typeof mandate }>][] = [
@@ -76,6 +77,12 @@ describe("a deployed record never shows the sample", () => {
     expect(offerOf(sampleView(), "Unichain Sepolia").sample).toBe(true);
     expect(draw(OfferCard, { offer: offerOf(sampleView(), "Unichain Sepolia") })).toContain("Sample data");
     expect(offerOf({ ...sampleView(), sample: false }, "Unichain Sepolia").sample).toBe(false);
+  });
+
+  it("twenty-third review: every mark of the one list is one the sample really shows (a record with nothing deployed, its pages drawn)", () => {
+    const shown = new Set<string>();
+    for (const [, Page] of POOL_PAGES) for (const m of sampleIn(draw(Page, { rec: NOT_DEPLOYED }))) shown.add(m);
+    expect([...SAMPLE_MARKS].filter((m) => !shown.has(m))).toEqual([]);
   });
 
   it("a record with nothing deployed still shows the sample, tagged, on home, pool and money", () => {
@@ -221,13 +228,41 @@ describe("twenty-second review: the footer says what is true, and the home line 
     return html.slice(html.indexOf("<footer"));
   };
 
-  it("the live record (deployed, the draw's jar on Ethereum): no 'marked Sample', no 'Testnet only' for the whole site; the draw on Ethereum with real ETH, every other part on the Unichain Sepolia test network", async () => {
+  it("twenty-third review (the live record: the draw's jar on Ethereum, its badges and human check still null, so the draw cannot run): no 'marked Sample', no 'Testnet only'; the footer says nothing about the draw on any page, /draw included: every page runs on the Unichain Sepolia test network", async () => {
+    const dep = await import("../deployment");
     expect(mandate.deployed).toBe(true);
+    expect(dep.draw.tipJar).not.toBeNull();
+    expect(dep.draw.badges).toBeNull();
+    expect(dep.draw.humanCheck).toBeNull();
     const footer = await footerOf();
     expect(footer).not.toContain("Sample");
     expect(footer).not.toContain("Testnet only");
     expect(footer).toContain("Every number is read from the chain or worked out from what was read.");
-    expect(footer).toContain("The daily draw runs on Ethereum and sends real ETH; every other part runs on the Unichain Sepolia test network.");
+    expect(footer).not.toMatch(/draw|real ETH|Ethereum/);
+    expect(footer).toContain("Every page runs on the Unichain Sepolia test network.");
+    // every page as the export renders it, inside the site's layout
+    const Layout = (await import("../app/layout")).default as FunctionComponent<{ children: React.ReactNode }>;
+    for (const dir of PAGE_DIRS) {
+      const Page = await appPage(dir);
+      const html = renderToStaticMarkup(createElement(Layout, null, createElement(Page)));
+      const foot = html.slice(html.indexOf("<footer"));
+      expect(foot, dir || "home").not.toMatch(/draw|real ETH/);
+      expect(html, dir || "home").not.toContain("sends real ETH");
+    }
+  });
+
+  it("twenty-third review: a draw record whose badges and human check are named (the draw can run) has the draw sentence; the jar alone, or no jar, has none", async () => {
+    const { footerWords, drawCanRun } = (await import("../components/site")) as unknown as {
+      footerWords: (rec: typeof mandate, d: typeof import("../deployment").draw, st: typeof import("../deployment").stocks) => string;
+      drawCanRun: (d: typeof import("../deployment").draw) => boolean;
+    };
+    const dep = await import("../deployment");
+    const runs = { ...dep.draw, badges: MADE as `0x${string}`, humanCheck: MADE as `0x${string}` };
+    expect(drawCanRun(runs)).toBe(true);
+    expect(footerWords(DEPLOYED, runs, dep.stocks)).toContain("The daily draw runs on Ethereum and sends real ETH; every other part runs on the Unichain Sepolia test network.");
+    expect(drawCanRun(dep.draw)).toBe(false);
+    expect(footerWords(DEPLOYED, dep.draw, dep.stocks)).not.toMatch(/draw|real ETH|Ethereum/);
+    expect(footerWords(DEPLOYED, { ...runs, tipJar: null }, dep.stocks)).not.toMatch(/draw|real ETH|Ethereum/);
   });
 
   it("footerWords both ways: a record with nothing deployed keeps 'or marked Sample'; no jar on Ethereum names no Ethereum; a readable Robinhood Chain block names it", async () => {
@@ -242,7 +277,8 @@ describe("twenty-second review: the footer says what is true, and the home line 
     expect(footerWords(DEPLOYED, noJar, dep.stocks)).toContain("Every page runs on the Unichain Sepolia test network.");
     const readable = { ...dep.stocks, deployed: true, hook: MADE as `0x${string}`, gate: MADE as `0x${string}` };
     expect(dep.stocksReadable(readable)).toBe(true);
-    expect(footerWords(DEPLOYED, dep.draw, readable)).toContain("Join with a Stock Token runs on Robinhood Chain");
+    // twenty-third review: Robinhood Chain is a mainnet, so the footer says the join uses real Stock Tokens
+    expect(footerWords(DEPLOYED, dep.draw, readable)).toContain("Join with a Stock Token runs on Robinhood Chain with real Stock Tokens; every other part runs on the Unichain Sepolia test network.");
     expect(footerWords(DEPLOYED, dep.draw, dep.stocks)).not.toContain("Robinhood");
   });
 

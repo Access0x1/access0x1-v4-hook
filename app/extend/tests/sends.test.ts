@@ -6,7 +6,7 @@
 
 import { type Hex } from "viem";
 import { describe, expect, it } from "vitest";
-import { ASK_UNLOCK_MS, BEAT_MS, LEGACY_KEY, LIVE_MS, PROBE_KEY, SENDS_PREFIX, entryOf, graveOf, graveText, isRefusal, keyOf, merge, sendLedger, statusOf, textOf, type Ledger, type SendFacts, type Voucher } from "../sends";
+import { ASK_UNLOCK_MS, BEAT_MS, CHANNEL_NAME, LEGACY_KEY, LIVE_MS, PROBE_KEY, SENDS_PREFIX, SETTLE_MS, entryOf, graveOf, graveText, isRefusal, keyOf, merge, sendLedger, statusOf, textOf, type Ledger, type SendFacts, type Voucher } from "../sends";
 import { tracked } from "../wallet";
 import { readOurs, stripComments } from "./helpers";
 
@@ -3614,19 +3614,270 @@ describe("the twenty-second review of G-D4 (2026-11-26): no release by age in th
     expect(U.locked(1, X, "jar")).toBe(true);
   });
 
-  it("words-tests (locks.ts): the lock a Repair line names is the gate's: a Tip's spoiled record of wallet X holds every draw send of X (tip, entry, close, expire, prize claim, approval), and none of another wallet", () => {
-    const d = disk();
-    const T = d.tab("T");
-    const id = T.open(jarOf(X)).id;
-    expect(T.lastGate(id, { durable: true })).toBe("ok");
-    d.box.set(keyOf(id), "{spoiled");
-    T.hashed(id, H1);
-    expect(T.repairable(id)).toBe(true);
+  it("words-tests (locks.ts, twenty-third review: the spoiled record exercised): the lock a Repair line names is the gate's: with wallet X's own Tip record spoiled (still spoiled at every gate, its hash measured not saved), every draw send of X (tip, entry, close, expire, prize claim, approval) is refused for that pending send ('other', keyed by kind), none of another wallet; a new tab, which cannot read the record, sends nothing at all ('unread')", () => {
     for (const name of ["tip", "enter", "close", "expire", "claimPrize", "approve"]) {
+      const d = disk();
+      const T = d.tab("T");
+      const id = T.open(jarOf(X)).id;
+      expect(T.lastGate(id, { durable: true })).toBe("ok");
+      d.box.set(keyOf(id), "{spoiled");
+      T.hashed(id, H1);
+      expect(T.repairable(id)).toBe(true);
+      expect(T.unsaved(id)).toBe(true);
       const g = T.open(jarOf(X, name)).id;
-      expect(T.lastGate(g, { durable: true }), name).not.toBe("ok");
+      expect(T.lastGate(g, { durable: true }), name).toBe("other");
+      // the record is still the spoiled one: the refusal came from this tab's own spoiled send, not from a readable copy
+      expect(d.box.get(keyOf(id)), name).toBe("{spoiled");
+      const U = d.tab("U");
+      U.fresh();
+      for (const who of [X, B]) {
+        const u = U.open(jarOf(who, name)).id;
+        expect(U.lastGate(u, { durable: true }), `${name} ${who}`).toBe("unread");
+      }
+      const y = T.open(jarOf(B, name)).id;
+      expect(T.lastGate(y, { durable: true }), name).toBe("ok");
     }
-    const y = T.open(jarOf(B)).id;
-    expect(T.lastGate(y, { durable: true })).toBe("ok");
+  });
+});
+
+describe("the twenty-third review of G-D4 (2026-11-26): an unlock settles before it releases (per-tab cached storage)", () => {
+  const X = A;
+  const jarOf = (account: string) => ({ chainId: 1, account, kind: "jar" as const, call, asked: false });
+  /** The reviewer's cache.ts: one truth, each tab its own cached copy of it (a write goes to the truth and the writer's cache; another tab's
+   *  cache takes it only on sync(tab)), and the page's BroadcastChannel between the tabs that are awake (a frozen or closed tab hears
+   *  nothing). `settle`: what the wait of an unlock press does in that tab (by default, the time goes by and that tab's cache catches up:
+   *  another tab's write reaches it within the settle). */
+  const caches = () => {
+    const truth = new Map<string, string>();
+    let t = T0;
+    type CacheTab = { name: string; l: Ledger; sync: (key?: string | null) => void; quiet: () => void; asleep: boolean; waited: number[] };
+    const all: CacheTab[] = [];
+    const channels: { owner: CacheTab; fn: ((e: { data?: unknown }) => void) | null }[] = [];
+    const mk = (name: string, o: { settle?: (me: CacheTab, ms: number) => Promise<void> } = {}): CacheTab => {
+      const cache = new Map(truth);
+      const view = {
+        get length() {
+          return cache.size;
+        },
+        key: (i: number) => [...cache.keys()][i] ?? null,
+        getItem: (k: string) => cache.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          cache.set(k, v);
+          truth.set(k, v);
+        },
+        removeItem: (k: string) => {
+          cache.delete(k);
+          truth.delete(k);
+        },
+      };
+      let on: (k?: string | null) => void = () => {};
+      const me = { name, asleep: false, waited: [] } as unknown as CacheTab;
+      const slot = { owner: me, fn: null as ((e: { data?: unknown }) => void) | null };
+      channels.push(slot);
+      const channel = {
+        postMessage: (m: unknown) => {
+          for (const c of channels) if (c !== slot && !c.owner.asleep && c.fn) c.fn({ data: JSON.parse(JSON.stringify(m)) });
+        },
+        addEventListener: (_: "message", fn: (e: { data?: unknown }) => void) => void (slot.fn = fn),
+      };
+      const settle = async (ms: number) => {
+        me.waited.push(ms);
+        if (o.settle) return o.settle(me, ms);
+        t += ms;
+        me.sync();
+      };
+      me.l = sendLedger(() => view, (f) => (on = f), () => t, { tab: name, timer: () => () => {}, channel, settle });
+      me.sync = (k = null) => {
+        cache.clear();
+        for (const [a, b] of truth) cache.set(a, b);
+        on(k);
+      };
+      // the cache takes every value, its 'storage' event not run yet
+      me.quiet = () => {
+        cache.clear();
+        for (const [a, b] of truth) cache.set(a, b);
+      };
+      all.push(me);
+      return me;
+    };
+    return { truth, mk, go: (ms: number) => void (t += ms), hashOf: (id: string) => entryOf(truth.get(keyOf(id)) ?? "")?.hash ?? null, statusIn: (id: string) => statusOf(entryOf(truth.get(keyOf(id)) ?? "")!) };
+  };
+  /** S opens a Tip of X and its gate passes; S is frozen and thawed, so its heartbeat is stale in T and T offers the "no request" unlock;
+   *  then S's wallet answers: S writes the hash and its final heartbeat, and is frozen again before T's cache holds that write. */
+  const reviewerRace = (c: ReturnType<typeof caches>) => {
+    const S = c.mk("S");
+    const T = c.mk("T");
+    const id = S.l.open(jarOf(X)).id;
+    expect(S.l.lastGate(id, { durable: true })).toBe("ok");
+    T.sync(keyOf(id));
+    S.l.leave(true);
+    S.asleep = true;
+    c.go(200_000);
+    S.asleep = false;
+    S.l.resume();
+    T.sync(keyOf(id));
+    c.go(100_000);
+    S.l.leave(true);
+    S.asleep = true;
+    expect(T.l.unlockable(id)).toBe(true);
+    S.asleep = false;
+    S.l.resume();
+    S.l.hashed(id, H1);
+    S.l.answered(id);
+    S.l.leave(true);
+    S.asleep = true;
+    expect(c.hashOf(id)).toBe(H1);
+    // T's cache does not hold S's write yet
+    expect(T.l.get(id)?.hash).toBeNull();
+    return { S, T, id };
+  };
+
+  it("ledger (the reviewer's cache.ts: each tab its own cache, synced later): T's 'no request' unlock pressed inside the window is refused once the press settles; S's hash survives in storage, and a new tab U's Tip of that wallet does not pass the gate", async () => {
+    const c = caches();
+    const { S, T, id } = reviewerRace(c);
+    const a = await T.l.unlockSettled(id, null);
+    expect(T.waited).toEqual([SETTLE_MS]);
+    expect(a.why).toBe("changed");
+    expect(a.entry).toMatchObject({ status: "pending", hash: H1 });
+    expect(c.hashOf(id)).toBe(H1);
+    expect(c.statusIn(id)).toBe("pending");
+    expect(entryOf(c.truth.get(keyOf(id))!)?.unlock).toBeUndefined();
+    // S closes before T's write (there is none) could reach it
+    S.asleep = false;
+    S.l.leave(false);
+    const U = c.mk("U");
+    U.l.fresh();
+    expect(U.l.locked(1, X, "jar")).toBe(true);
+    const g = U.l.open(jarOf(X)).id;
+    expect(U.l.lastGate(g, { durable: true })).not.toBe("ok");
+  });
+
+  it("ledger (cache.ts, the press itself): without the settle (the bare unlock, as the pages pressed it before) the same press erases the hash in storage; the settled press is what the pages run", async () => {
+    const c = caches();
+    const { T, id } = reviewerRace(c);
+    expect(T.l.unlock(id, null)?.status).toBe("unlocked");
+    expect(c.statusIn(id)).toBe("unlocked");
+  });
+
+  it("ledger (a live holder answers over the channel): another tab that holds the send's wallet request answers the press with its facts, and the unlock is refused ('held'), nothing written; once that tab is gone the same press unlocks", async () => {
+    const c = caches();
+    const S = c.mk("S");
+    const T = c.mk("T");
+    const id = S.l.open(jarOf(X)).id;
+    expect(S.l.lastGate(id, { durable: true })).toBe("ok");
+    // S's heartbeat lapses (its timers never run: a throttled tab), but S is alive and holds the wallet's promise
+    T.sync(keyOf(id));
+    c.go(LIVE_MS + ASK_UNLOCK_MS + 1);
+    expect(T.l.unlockable(id)).toBe(true);
+    const held = await T.l.unlockSettled(id, null);
+    expect(held.why).toBe("held");
+    expect(held.entry?.status).toBe("pending");
+    expect(entryOf(c.truth.get(keyOf(id))!)?.unlock).toBeUndefined();
+    // S goes away (its pagehide): it answers no more, and its final heartbeat is written
+    S.l.leave(false);
+    T.sync(keyOf(id));
+    c.go(ASK_UNLOCK_MS + 1);
+    expect(T.l.unlockable(id)).toBe(true);
+    const freed = await T.l.unlockSettled(id, null);
+    expect(freed.why).toBe("unlocked");
+    expect(c.statusIn(id)).toBe("unlocked");
+  });
+
+  it("ledger (a reading tab answers with a fact the press lacks): R's cache took S's hash, T's did not and the settle does not bring it either; R's answer brings the hash, merged and written back, and nothing is unlocked", async () => {
+    const c = caches();
+    const S = c.mk("S");
+    const R = c.mk("R");
+    // T's wait passes with its cache never catching up: only the channel can bring the fact
+    const T = c.mk("T", { settle: async () => void c.go(SETTLE_MS) });
+    const id = S.l.open(jarOf(X)).id;
+    expect(S.l.lastGate(id, { durable: true })).toBe("ok");
+    S.l.leave(false);
+    S.asleep = true;
+    T.sync(keyOf(id));
+    R.sync(keyOf(id));
+    c.go(LIVE_MS + ASK_UNLOCK_MS + 1);
+    expect(T.l.unlockable(id)).toBe(true);
+    // a hash comes to storage (S's wallet answered as it went away) and reaches R, not T
+    const f = entryOf(c.truth.get(keyOf(id))!)!;
+    c.truth.set(keyOf(id), textOf({ ...f, hash: H1 }));
+    R.sync(keyOf(id));
+    expect(R.l.get(id)?.hash).toBe(H1);
+    expect(T.l.get(id)?.hash).toBeNull();
+    const a = await T.l.unlockSettled(id, null);
+    expect(a.why).toBe("changed");
+    expect(a.entry).toMatchObject({ status: "pending", hash: H1 });
+    expect(T.l.get(id)?.hash).toBe(H1);
+    expect(c.statusIn(id)).toBe("pending");
+  });
+
+  it("ledger (nothing anywhere): no other tab, no fact on the way: the unlock still releases, after the settle (SETTLE_MS, 750 ms)", async () => {
+    expect(SETTLE_MS).toBe(750);
+    const c = caches();
+    const S = c.mk("S");
+    const id = S.l.open(jarOf(X)).id;
+    expect(S.l.lastGate(id, { durable: true })).toBe("ok");
+    S.l.leave(false);
+    S.asleep = true;
+    const T = c.mk("T");
+    T.l.fresh();
+    c.go(ASK_UNLOCK_MS + 1);
+    expect(T.l.unlockable(id)).toBe(true);
+    const a = await T.l.unlockSettled(id, null);
+    expect(T.waited).toEqual([SETTLE_MS]);
+    expect(a.why).toBe("unlocked");
+    expect(a.entry?.status).toBe("unlocked");
+    expect(c.statusIn(id)).toBe("unlocked");
+  });
+
+  it("ledger (a checked unlock of a hashed send): the press settles too; with nothing new it unlocks the hash it saw; with an end that arrived meanwhile it is refused", async () => {
+    for (const ended of [false, true]) {
+      const c = caches();
+      const S = c.mk("S");
+      const id = S.l.open(jarOf(X)).id;
+      expect(S.l.lastGate(id, { durable: true })).toBe("ok");
+      S.l.hashed(id, H1);
+      S.l.answered(id);
+      S.l.leave(false);
+      S.asleep = true;
+      const T = c.mk("T", ended ? { settle: async (me) => {
+        const f = entryOf(c.truth.get(keyOf(id))!)!;
+        c.truth.set(keyOf(id), textOf({ ...f, end: { status: "success", block: 9n } }));
+        me.sync();
+      } } : {});
+      T.l.fresh();
+      const a = await T.l.unlockSettled(id, H1);
+      expect(a.why, String(ended)).toBe(ended ? "changed" : "unlocked");
+      expect(c.statusIn(id), String(ended)).toBe(ended ? "landed" : "unlocked");
+    }
+  });
+
+  it("ledger (a fact the bare unlock would not refuse on appears while the press settles, read by the press's second read: its 'storage' event has not run yet): the wallet's error and its answer arrive for a 'no request' unlock; the press is refused ('changed') and the page shows them, nothing unlocked", async () => {
+    const c = caches();
+    const S = c.mk("S");
+    const id = S.l.open(jarOf(X)).id;
+    expect(S.l.lastGate(id, { durable: true })).toBe("ok");
+    S.l.leave(false);
+    S.asleep = true;
+    const T = c.mk("T", {
+      settle: async (me) => {
+        const f = entryOf(c.truth.get(keyOf(id))!)!;
+        c.truth.set(keyOf(id), textOf({ ...f, erred: true, badAnswer: '"0xbad"' }));
+        me.quiet();
+      },
+    });
+    T.l.fresh();
+    c.go(ASK_UNLOCK_MS + 1);
+    expect(T.l.unlockable(id)).toBe(true);
+    const a = await T.l.unlockSettled(id, null);
+    expect(a.why).toBe("changed");
+    expect(a.entry).toMatchObject({ status: "pending", erred: true });
+    expect(c.statusIn(id)).toBe("pending");
+    expect(entryOf(c.truth.get(keyOf(id))!)?.unlock).toBeUndefined();
+  });
+
+  it("the page's ledger (SENDS) has the channel: a BroadcastChannel named 'hook.sends' where the page has one", () => {
+    expect(CHANNEL_NAME).toBe("hook.sends");
+    const src = stripComments(readOurs("sends.ts"));
+    expect(src).toMatch(/new Channel\(CHANNEL_NAME\)/);
   });
 });

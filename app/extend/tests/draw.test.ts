@@ -1086,7 +1086,8 @@ describe("the watch survives a failed read, and an unseen send resolves only by 
     expect(html.indexOf(UNLOCK_WORDS)).toBeGreaterThan(html.indexOf("Unlock: I checked my wallet"));
     // the unlock re-reads the page (the jar, with the wallet's human check), whatever it found
     const src = stripComments(readOurs("screens/draw.tsx"));
-    expect(src).toMatch(/const release = run\(async \(\) => \{[\s\S]*?releaseSent\(s, eth\);\s*setSent\(now, who\);\s*await readAll\(now\.block \?\? 0n, who\);/);
+    // (twenty-third review: the unlock is the settled press, its answer handed to setSent)
+    expect(src).toMatch(/const release = run\(async \(\) => \{[\s\S]*?releaseSent\(s, eth\);\s*const settled = [^;]*settleUnlock\(now\.id, now\.hash\)[^;]*;\s*setSent\(now, who, settled\);\s*await readAll\(now\.block \?\? 0n, who\);/);
   });
 
   it("the hash is recorded the moment the wallet returns it: no lookup comes between the send and the lock, so a stalled relay never loses it", async () => {

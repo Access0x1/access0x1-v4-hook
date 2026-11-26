@@ -11,6 +11,14 @@
 //  - ONE KEY PER ENTRY, `hook.sends.<id>`. A save writes only the entry that changed: it reads that key's current value, merges it with
 //    this tab's memory, and writes the merge back. Every 'storage' event is merged in, and when this tab knows a fact the stored copy lacks,
 //    it writes the merge back: that is what makes the tabs agree.
+//  - WHAT HOLDS UNDER PER-TAB CACHES (twenty-third review): "reads that key's current value" is this tab's cached copy, which another tab's
+//    write reaches a few ms late. So a write can still leave a fact out of storage for those ms, until the tab that holds the fact hears
+//    the write (its 'storage' event) and merges the fact back; while that tab lives the fact comes back, and a fact out of storage never
+//    RELEASES a send by itself (a send stays pending without its hash). The one write that releases is the person's unlock, so every unlock
+//    press SETTLES first (`unlockSettled`): it reads the key, asks every live tab of this page for its facts of that id (a BroadcastChannel),
+//    waits SETTLE_MS, reads the key again, and unlocks only when no live tab holds that send's wallet request and no fact appeared meanwhile;
+//    else it merges what it learned and unlocks nothing. Only a write that reaches this tab's cache more than SETTLE_MS late, from a tab
+//    frozen or gone before it could answer, is past this.
 //  - AN ENTRY IS A SET OF FACTS, each merged by its own rule (`merge`, a join: the same in any order and any grouping, and twice the same as
 //    once), so the order of writes and of storage events cannot matter:
 //      hash      once non-null, never null again (two different hashes for one entry cannot happen: the stored one, the first, is kept);
@@ -24,8 +32,9 @@
 //    The STATUS IS DERIVED (`statusOf`), never stored: an end decides (landed or refused); else refused with no hash is refused; else an
 //    unlock that saw the hash the entry has is unlocked; else pending. So an unlock pressed before a hash arrived can never unlock a hashed
 //    send: it opens again, marked reopened by derivation, and the page says the wallet sent it after all; and no stale write can erase a
-//    hash or a receipt. The one exception is in the tab that holds the wallet's promise: it decides from that promise in its own memory,
-//    never from storage, so it never shows a send as unlocked while its own wallet request is open, unless the person unlocked it there.
+//    hash or a receipt from a tab that holds it (under per-tab caches: see above; the unlock settles first). The one exception is in the
+//    tab that holds the wallet's promise: it decides from that promise in its own memory, never from storage, so it never shows a send as
+//    unlocked while its own wallet request is open, unless the person unlocked it there.
 //  - LIVE ACROSS TABS IS A HEARTBEAT, AND ONLY A HINT FOR WORDS (ninth review): the tab holding a wallet promise for an entry (or, for a
 //    claim, its voucher read) writes live[tab] = now + LIVE_MS, again every BEAT_MS until the promise settles, then 0 (final for its tab).
 //    Across tabs liveness cannot be known: a hidden tab's timers run once a minute, the back/forward cache freezes a page, iOS suspends it.
@@ -125,6 +134,9 @@
 //  - TWENTY-SECOND REVIEW (2026-11-26): NO RELEASE BY AGE IN THE WRITE-BACK EITHER: the full read writes back EVERY entry keep() keeps
 //    whose key is absent, whatever its age (it wrote back only within the 30-day tombstone horizon, so a send asked 31 days before site
 //    data was cleared lived in one tab's memory and a new tab's send of that wallet passed the last gate).
+//  - TWENTY-THIRD REVIEW (2026-11-26): AN UNLOCK SETTLES BEFORE IT RELEASES (above: what holds under per-tab caches). Every page's unlock
+//    button (no request, checked, a wallet's answer that is not a hash, an erred send) runs `unlockSettled`; the page says "Checking…"
+//    meanwhile, and a press that did not unlock says why (another tab holds the send, or its record changed).
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -237,6 +249,13 @@ export type Ledger = {
   /** the person's unlock, pressed where the page showed `saw` (a hash, or none): the entry is read from storage first, and nothing is
    *  written when it holds another hash by then, or, for none, when it is not `unlockable` there. Answers the entry as it stands after. */
   unlock(id: string | null | undefined, saw: Hex | null): SendEntry | undefined;
+  /** THE PERSON'S UNLOCK PRESS, SETTLED (twenty-third review): what every page's unlock button runs. The key read again, every live tab
+   *  of this page asked over the channel for its facts of that id, SETTLE_MS waited, the key read again; `unlock` runs only when no tab
+   *  that holds the send's wallet request answered and no fact appeared meanwhile (an answer's facts, or another tab's write that reached
+   *  this tab's cached storage late); else the facts are merged and nothing is unlocked. */
+  unlockSettled(id: string | null | undefined, saw: Hex | null): Promise<UnlockAnswer>;
+  /** the same in two steps (`unlockSettled` waits SETTLE_MS between them): the press (the key read, the tabs asked), then its end */
+  unlockPress(id: string | null | undefined, saw: Hex | null): { finish(): UnlockAnswer };
   /** a claim whose wallet was never asked (its voucher read stopped it): ended, nothing went out */
   drop(id: string | null | undefined): void;
   /** this tab showed this resolved entry: every resolved entry of its key and kind leaves this tab's lists (never another tab's) */
@@ -297,6 +316,16 @@ export type Ledger = {
   /** told after every change, this tab's or another's, and when another tab's heartbeat runs out */
   subscribe(fn: () => void): () => void;
 };
+
+/** What a settled unlock press did (twenty-third review): unlocked; not, because another live tab holds that send's wallet request
+ *  ("held") or a fact of it appeared while the press settled ("changed"); or not, by the ledger's own rules ("refused": a hash or an end it
+ *  holds by then, a kept copy, a press not offered). `entry`: the entry as it stands after. */
+export type UnlockAnswer = { entry: SendEntry | undefined; why: "unlocked" | "held" | "changed" | "refused" };
+/** The other tabs of this page, by a BroadcastChannel ("hook.sends") in the page (twenty-third review): what an unlock press asks. */
+export type SendsChannel = { postMessage(m: unknown): void; addEventListener?(type: "message", fn: (e: { data?: unknown }) => void): void; close?(): void };
+export const CHANNEL_NAME = "hook.sends";
+/** How long an unlock press waits for another tab's answer and for another tab's write to reach this tab's cached storage (a few ms). */
+export const SETTLE_MS = 750;
 
 type KeyValue = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem?(key: string): void; key?(i: number): string | null; readonly length?: number };
 type Timer = (fn: () => void, ms: number) => () => void;
@@ -606,9 +635,14 @@ export function sendLedger(
   storage: () => KeyValue | null | undefined = () => null,
   listen?: (changed: (key?: string | null) => void) => void,
   now: () => number = Date.now,
-  o: { tab?: string; timer?: Timer } = {},
+  o: { tab?: string; timer?: Timer; channel?: SendsChannel | null; settle?: (ms: number) => Promise<void> } = {},
 ): Ledger {
   const tab = o.tab ?? newId();
+  const settleWait = o.settle ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const channel = o.channel ?? null;
+  /** this tab's unlock presses still settling, by their question: the answers other tabs sent (each tab's facts, and whether it holds
+   *  that send's wallet request) */
+  const asking = new Map<string, { text: string; holds: boolean }[]>();
   const timer: Timer =
     o.timer ??
     ((fn, ms) => {
@@ -1180,6 +1214,44 @@ export function sendLedger(
   } catch {
     // no live news from other tabs: a reload still reads them
   }
+  // THE CHANNEL (twenty-third review): another tab's unlock press asks for this tab's facts of an id; this tab answers with what it holds of
+  // it in memory (every fact, whether storage has it yet or not) and whether it holds that send's wallet request; its own press collects
+  // the answers. A page gone (pagehide, not the back/forward cache) answers no more.
+  const hear = (data: unknown) => {
+    const m = data as { kind?: unknown; id?: unknown; q?: unknown; from?: unknown; text?: unknown; holds?: unknown } | null;
+    if (!m || typeof m !== "object" || typeof m.q !== "string" || m.from === tab) return;
+    if (m.kind === "facts") {
+      const got = asking.get(m.q);
+      if (got && typeof m.text === "string") got.push({ text: m.text, holds: m.holds === true });
+      return;
+    }
+    if (m.kind !== "ask" || typeof m.id !== "string" || gone) return;
+    load();
+    const f = mem.get(m.id) ?? held.get(m.id);
+    if (!f) return;
+    try {
+      channel?.postMessage({ kind: "facts", q: m.q, id: m.id, from: tab, text: textOf(f), holds: holding.has(m.id) });
+    } catch {
+      // no answer: the asking tab still waits and reads its storage again
+    }
+  };
+  try {
+    channel?.addEventListener?.("message", (e) => hear(e?.data));
+  } catch {
+    // no channel: a press still waits and reads its storage again
+  }
+  /** an entry's facts as a settling press compares them: every fact but its last-change time and this tab's own heartbeat and switch */
+  const sigOf = (f: SendFacts | undefined): string => {
+    if (!f) return "";
+    const others = (l: Live | undefined) => {
+      const x = Object.entries(l ?? {}).filter(([k]) => k !== tab);
+      return x.length ? Object.fromEntries(x) : undefined;
+    };
+    const { live: _l, switching: _w, ...rest } = f;
+    const live = others(f.live);
+    const switching = others(f.switching);
+    return textOf({ ...rest, at: 0, ...(live ? { live } : {}), ...(switching ? { switching } : {}) } as SendFacts);
+  };
 
   const list = (chainId: number, account: string, kind?: SendKind): SendEntry[] => {
     load();
@@ -1189,6 +1261,38 @@ export function sendLedger(
       .map(view)
       .filter((e) => !(shownHere.has(e.id) && e.status !== "pending"))
       .sort((a, b) => (a.askedAt ?? a.at) - (b.askedAt ?? b.at));
+  };
+  /** the person's unlock, after the key was read: `offered`, whether a "no request" button was offered on the copy the page showed */
+  const unlockNow = (id: string, saw: Hex | null, offered: boolean): SendEntry | undefined => {
+    pull(keyOf(id));
+    const f = mem.get(id);
+    if (!f) return undefined;
+    // a kept copy whose key is still spoiled is never unlocked (sixteenth review): its writer may still hold the request, and its
+    // heartbeats cannot reach that key; it is repaired first
+    if (isKept(id)) {
+      tell();
+      return view(f);
+    }
+    // already unlocked on what this press saw (another tab's press): the person's word here too
+    if (f.hash === saw && statusOf(f) === "unlocked") {
+      unlockedHere.add(id);
+      tell();
+      return view(f);
+    }
+    // the press saw another hash than the entry holds now (a hash that came after the page drew it): nothing is unlocked
+    if (f.hash !== saw || statusOf(f) !== "pending") {
+      tell();
+      return view(f);
+    }
+    // a request with no hash: only once its unlock may be offered, in the tab that holds it too (ASK_UNLOCK_MS after its ask): a stale or
+    // early button unlocks nothing
+    if (saw === null && (!offered || !unlockableNow(f))) {
+      tell();
+      return view(f);
+    }
+    unlockedHere.add(id);
+    wrote.add(id);
+    return write(id, (x) => ({ ...x, unlock: { at: Math.max(now(), (x.unlock?.at ?? 0) + 1), sawHash: saw } }));
   };
   const ledger: Ledger = {
     list,
@@ -1276,36 +1380,64 @@ export function sendLedger(
       load();
       // a "no request" press counts only where its button was drawn: offered on the copy the page showed, and still after the read below
       const shownCopy = mem.get(id);
+      return unlockNow(id, saw, !!shownCopy && unlockableNow(shownCopy));
+    },
+    unlockPress(id, saw) {
+      if (!id) return { finish: () => ({ entry: undefined, why: "refused" as const }) };
+      load();
+      const shownCopy = mem.get(id);
       const offered = !!shownCopy && unlockableNow(shownCopy);
+      // (1) the key read again, (2) every live tab asked for its facts of this id
       pull(keyOf(id));
-      const f = mem.get(id);
-      if (!f) return undefined;
-      // a kept copy whose key is still spoiled is never unlocked (sixteenth review): its writer may still hold the request, and its
-      // heartbeats cannot reach that key; it is repaired first
-      if (isKept(id)) {
-        tell();
-        return view(f);
+      const before = sigOf(mem.get(id) ?? held.get(id));
+      const q = `${tab}:${newId()}`;
+      const answers: { text: string; holds: boolean }[] = [];
+      asking.set(q, answers);
+      try {
+        channel?.postMessage({ kind: "ask", q, id, from: tab });
+      } catch {
+        // no channel: the wait and the second read still stand
       }
-      // already unlocked on what this press saw (another tab's press): the person's word here too
-      if (f.hash === saw && statusOf(f) === "unlocked") {
-        unlockedHere.add(id);
-        tell();
-        return view(f);
+      return {
+        finish(): UnlockAnswer {
+          asking.delete(q);
+          // (3) after the wait, the key read again: another tab's write that reached this tab's cached storage late is in now
+          pull(keyOf(id));
+          // (4) every answer's facts merged (a fact the stored copy lacks is written back)
+          let merged = false;
+          for (const a of answers) {
+            const f = entryOf(a.text);
+            if (!f || f.id !== id) continue;
+            const cur = mem.get(id);
+            if (cur && textOf(merge(cur, f)) === textOf(cur)) continue;
+            write(id, (x) => merge(x, f), { base: f, quiet: true });
+            merged = true;
+          }
+          const now2 = mem.get(id) ?? held.get(id);
+          const view2 = now2 ? view(now2) : undefined;
+          if (merged || answers.length) {
+            watchExpiry();
+            tell();
+          }
+          // a live tab holds that send's wallet request: never unlocked from here
+          if (answers.some((a) => a.holds)) return { entry: view2, why: "held" };
+          // a fact appeared while the press settled: the page shows the send as it stands now
+          if (sigOf(now2) !== before) return { entry: view2, why: "changed" };
+          const after = unlockNow(id, saw, offered);
+          return { entry: after, why: after?.status === "unlocked" ? "unlocked" : "refused" };
+        },
+      };
+    },
+    async unlockSettled(id, saw) {
+      const press = ledger.unlockPress(id, saw);
+      if (id) {
+        try {
+          await settleWait(SETTLE_MS);
+        } catch {
+          // a wait that failed still ends in the second read
+        }
       }
-      // the press saw another hash than the entry holds now (a hash that came after the page drew it): nothing is unlocked
-      if (f.hash !== saw || statusOf(f) !== "pending") {
-        tell();
-        return view(f);
-      }
-      // a request with no hash: only once its unlock may be offered, in the tab that holds it too (ASK_UNLOCK_MS after its ask): a stale or
-      // early button unlocks nothing
-      if (saw === null && (!offered || !unlockableNow(f))) {
-        tell();
-        return view(f);
-      }
-      unlockedHere.add(id);
-      wrote.add(id);
-      return write(id, (x) => ({ ...x, unlock: { at: Math.max(now(), (x.unlock?.at ?? 0) + 1), sawHash: saw } }));
+      return press.finish();
     },
     drop(id) {
       if (!id) return;
@@ -1548,6 +1680,22 @@ export const SENDS: Ledger = sendLedger(
     const on = (globalThis as { addEventListener?: (type: string, fn: (e: { key?: string | null }) => void) => void }).addEventListener;
     if (typeof on !== "function") return;
     on.call(globalThis, "storage", (e) => changed(e?.key ?? null));
+  },
+  Date.now,
+  {
+    // the other tabs of this page (twenty-third review): an unlock press asks them for their facts of its send
+    channel: (() => {
+      try {
+        const Channel = (globalThis as { BroadcastChannel?: new (name: string) => SendsChannel & { unref?: () => void } }).BroadcastChannel;
+        if (typeof Channel !== "function") return null;
+        const c = new Channel(CHANNEL_NAME);
+        // (Node's own, under the tests: it never keeps the process alive)
+        c.unref?.();
+        return c;
+      } catch {
+        return null;
+      }
+    })(),
   },
 );
 {

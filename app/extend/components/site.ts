@@ -50,7 +50,8 @@ export const at = (path: string): string => `${BASE}${path}`;
 export const PUBLIC_URL = process.env.PUBLIC_URL ?? "https://access0x1.com/hook/";
 
 /** Whether the private page exists: only while the record names a privateSwap (owner, 2026-11-25: "a part that does not run is not on the
- *  page"). Without one, app/private/page.tsx is a 404 and no menu or page links to it; whether it is OPEN is still the desk check's answer
+ *  page"). Without one, app/private/page.open.tsx is not a page at all (next.config.ts lists "open.tsx" among the page extensions only with a
+ *  privateSwap), so the export has no private/ folder, and no menu or page links to it; whether it is OPEN is still the desk check's answer
  *  (screens/private.tsx `deskCheck`). */
 export const privateOpen = (rec: MandateRecord): boolean => rec.privateSwap !== null;
 
@@ -77,15 +78,20 @@ export const SHARE_LINKS = [
 ] as const;
 
 
+/** Whether the draw record says the daily draw can run (twenty-third review): its jar, its badges and its human check all named, the record
+ *  read back after G-D5's live sends; the draw page opens only then too. While badges and humanCheck are null, the footer says nothing
+ *  about the draw (extend/export-check.mjs fails on "sends real ETH" then). */
+export const drawCanRun = (d: DrawRecord): boolean => d.tipJar !== null && d.badges !== null && d.humanCheck !== null;
+
 /** The footer's words (twenty-second review: the footer says what is true): "or marked Sample" only for a record with nothing deployed (a
  *  deployed record never shows the sample), and which network each part runs on, never "testnet only" for the whole site: the daily draw
- *  on Ethereum with real ETH while the draw record names its jar, Join with a Stock Token on Robinhood Chain while its block can be read,
- *  every other part on the record's test network. */
+ *  on Ethereum with real ETH only while the draw record says it can run (twenty-third review: `drawCanRun`), Join with a Stock Token on
+ *  Robinhood Chain with real Stock Tokens while its block can be read, every other part on the record's test network. */
 export function footerWords(rec: MandateRecord, drawRec: DrawRecord, stockRec: StockRecord): string {
   const numbers = rec.deployed ? "Every number is read from the chain or worked out from what was read." : "Every number is read from the chain, worked out from what was read, or marked Sample.";
   const parts = [
-    ...(drawRec.tipJar ? [`the daily draw runs on ${drawRec.chainName} and sends real ETH`] : []),
-    ...(stocksReadable(stockRec) ? [`Join with a Stock Token runs on ${stockRec.chainName}`] : []),
+    ...(drawCanRun(drawRec) ? [`the daily draw runs on ${drawRec.chainName} and sends real ETH`] : []),
+    ...(stocksReadable(stockRec) ? [`Join with a Stock Token runs on ${stockRec.chainName} with real Stock Tokens`] : []),
   ];
   const where = parts.length
     ? `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}; every other part runs on the ${rec.chainName} test network.`

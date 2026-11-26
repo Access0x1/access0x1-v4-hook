@@ -36,6 +36,8 @@ import {
   walletSaid,
   NO_ANSWER_WORDS,
   UNLOCK_WORDS,
+  UNLOCKED_WORDS,
+  unlockRefusedWords,
   claimEnd,
   drawProofVoucher,
   startPotVerify,
@@ -47,7 +49,7 @@ import {
 } from "../components/world-verify";
 import { HUMAN_REQUEST_PATH, HUMAN_VOUCHER_PATH, checkHumanOf, humanRequest, humanVoucher, nonceUsedOf } from "../lens";
 import { sendClaim, sendDrawClaim } from "../wallet";
-import { ASK_UNLOCK_MS, LIVE_MS, sendLedger, type Ledger } from "../sends";
+import { ASK_UNLOCK_MS, LIVE_MS, entryOf, keyOf, sendLedger, textOf, type Ledger } from "../sends";
 import { draw, readOurs, stripComments } from "./helpers";
 import { a, BADGES, drawRecord, HUMAN, OTHER, partRRecord } from "./partr-fixture";
 
@@ -2852,11 +2854,11 @@ describe("the twenty-second review of G-D4 (2026-11-26): one storage instruction
         const p = await P();
         const words = p.notSavedWords(f, claim, true);
         const fix = words.slice(words.indexOf(").") + 2);
-        expect(fix).toContain("Keep this page open");
-        expect(fix).toContain("finish or check the send it could not save first");
-        expect(fix).not.toMatch(/\b(free|clear)\b[^.;]*site data/i);
-        expect(fix).not.toMatch(/Free some site data|Allow site data, then try again|and reload|Reload and/);
-        if (f === "full") expect(fix).toContain("free space only after that send is saved or ended");
+        // twenty-third review: keep this tab open, the send is kept here; no storage step at all, not even "free space only after…"
+        expect(fix).toContain(p.HOLD_KEEP_WORDS);
+        expect(fix).toContain("Finish or check that send first");
+        expect(fix).not.toMatch(/\b(free|clear|allow)\b[^.;]*(site data|space)/i);
+        expect(fix).not.toMatch(/Free some site data|Allow site data, then try again|and reload|Reload and|change the site data setting/);
         // hold.py: the hold words and the unsaved send's own line never contradict each other
         const contradiction = /free some site data/i.test(words) && (p.NOT_SAVED_AFTER_TAIL.includes("clear site data") || p.NOT_SAVED_CHECK_TAIL.includes("clear site data"));
         expect(contradiction).toBe(false);
@@ -2883,11 +2885,201 @@ describe("the twenty-second review of G-D4 (2026-11-26): one storage instruction
         const p = await P();
         const words = p.notSentWords(f, claim);
         expect(words).toMatch(claim ? /^Your claim was not sent: / : /^Nothing was sent: /);
-        expect(words).toContain("so your wallet was asked nothing");
+        // twenty-third review: the wallet may have been asked to switch networks and for its accounts, never to send
+        expect(words).toContain("so your wallet was not asked to send");
+        expect(words).not.toContain("asked nothing");
         expect(words).not.toContain("This page cannot save");
         expect(words).not.toMatch(/\bis (full|blocked)\b/);
         expect(words).toContain(f === "full" ? "was full" : f === "blocked" ? "was blocked" : "did not read back as written");
-        expect(words).toMatch(f === "full" ? /Free some site data, then press again\.$/ : f === "blocked" ? /Allow site data, then press again\.$/ : /Press again\./);
+        // twenty-third review: once the storage holds now (fault() null) the cause is gone: no free or allow advice, only "Press again.";
+        // while a write that did not land is still the last word, its remedy
+        expect(words).toMatch(/ Press again\.$/);
+        expect(words).not.toMatch(/Free|Allow|free|allow/);
+        expect(p.notSentWords(f, claim, false)).toMatch(f === "full" ? /Free some site data, then press again\.$/ : f === "blocked" ? /Allow site data, then press again\.$/ : /Press again\.$/);
         expect(p.isNotSavedWords(words)).toBe(false);
       });
+});
+
+describe("the twenty-third review of G-D4 (2026-11-26): no 'free site data' while a send is held, anywhere", () => {
+  const P = () => import("../components/world-verify");
+  /** a line that tells the person to free, clear, allow or change site data (or space): an instruction, read with every "do not …" left out */
+  const advises = (text: string) => /\b(free|clear|allow|change)\b[^.;:]*\b(site data|space|setting)\b/i.test(text.replace(/\bdo not\b[^.;]*/gi, ""));
+  /** a line that tells the person not to clear site data, or to keep this tab or page open (what freeing site data would undo) */
+  const forbids = (text: string) => /do not[^.;]*clear site data|keep this (tab|page) open/i.test(text);
+
+  it("words-tests (every word table entry against every hold or not-saved line it can be drawn beside, pairwise): no drawn block both tells the person to free, clear or allow site data and not to clear it; no line drawn while this page holds a send it could not save advises it at all", async () => {
+    const p = await P();
+    const H: Hex = `0x${"44".repeat(32)}`;
+    const causes = ["full", "blocked", "unwritten"] as const;
+    const e = { kind: "jar" as const, account: "0xab", call: { name: "tip" } };
+    // every line the page or the panel can draw while it holds a send it could not save
+    const held: [string, string][] = [
+      ["NOT_SAVED_AFTER_TAIL", p.NOT_SAVED_AFTER_TAIL],
+      ["NOT_SAVED_CHECK_TAIL", p.NOT_SAVED_CHECK_TAIL],
+      ["notSavedAfterWords watched", p.notSavedAfterWords(H, "tip", "0xab", true)],
+      ["notSavedAfterWords check", p.notSavedAfterWords(H, "tip", "0xab", false)],
+      ["OWN_REPAIR_WORDS", p.OWN_REPAIR_WORDS],
+      ["REPAIR_WORDS", p.REPAIR_WORDS],
+      ["keptLocksWords", p.keptLocksWords(e)],
+      ["endedNotSavedWords kept", p.endedNotSavedWords({ ...e, end: { status: "success", block: 1n } }, H, true)],
+      ["endedNotSavedWords forget", p.endedNotSavedWords({ ...e, end: { status: "success", block: 1n } }, H, false)],
+      ...causes.flatMap((f) => [
+        [`repairFailedWords ${f}`, p.repairFailedWords(f)] as [string, string],
+        [`notSavedWords hold ${f}`, p.notSavedWords(f, false, true)] as [string, string],
+        [`notSavedWords hold claim ${f}`, p.notSavedWords(f, true, true)] as [string, string],
+        [`refusedWords hold ${f}`, p.refusedWords(f, false, false, true)] as [string, string],
+        [`refusedWords hold now ${f}`, p.refusedWords(f, true, true, true)] as [string, string],
+        // the past-tense refusal (drawn once the probe passes and nothing is held, but kept on the page until the next press)
+        [`notSentWords ${f}`, p.notSentWords(f)] as [string, string],
+        [`notSentWords claim ${f}`, p.notSentWords(f, true)] as [string, string],
+      ]),
+    ];
+    for (const [name, text] of held) expect(advises(text), name).toBe(false);
+    for (const [a, ta] of held) for (const [b, tb] of held) expect(advises(ta) && forbids(tb), `${a} beside ${b}`).toBe(false);
+    // the remedy is said once nothing is held (the present tense, nothing held): free, allow or reload, as before
+    expect(advises(p.notSavedWords("full"))).toBe(true);
+    expect(advises(p.notSavedWords("blocked", true))).toBe(true);
+  });
+
+  it("words-tests (the reviewer's hold2.py state): a failed Repair ('full') beside its own send's 'do not reload or clear site data' and the hold refusal: the block says keep this tab open, the send is kept here and its record is no longer needed once it ends; nothing says to free site data", async () => {
+    const p = await P();
+    const block = [p.notSavedAfterWords(`0x${"44".repeat(32)}`, "tip", "0xab", false), p.repairFailedWords("full"), p.notSavedWords("full", false, true)].join(" ");
+    expect(block).not.toMatch(/Free some site data|free space|Allow site data/i);
+    expect(p.repairFailedWords("full")).toContain("Keep this tab open: the send it could not save is kept here, and its record is no longer needed once it ends.");
+    expect(p.repairFailedWords("full")).toContain("site data for access0x1.com is full");
+  });
+
+  it("human-step (the past tense with a passing probe): the cause is gone (\"Press again.\" alone) unless a quota error is still the ledger's last write; a block that the probe now passes is gone", async () => {
+    const p = await P();
+    expect(p.causeGone({ fault: () => null })).toBe(true);
+    expect(p.causeGone({ fault: () => "blocked" })).toBe(true);
+    expect(p.causeGone({ fault: () => "unwritten" })).toBe(true);
+    expect(p.causeGone({ fault: () => "full" })).toBe(false);
+    expect(p.refusedWords("blocked", false, false, false, p.causeGone({ fault: () => "blocked" }))).toMatch(/was blocked\), so your wallet was not asked to send\. Press again\.$/);
+    expect(p.refusedWords("full", false, false, false, p.causeGone({ fault: () => "full" }))).toMatch(/Free some site data, then press again\.$/);
+  });
+
+  it("human-step (asked nothing): no word table says the wallet 'was asked nothing' where it may have been asked to switch networks or for its accounts", async () => {
+    const p = await P();
+    for (const f of ["full", "blocked", "unwritten"] as const) for (const claim of [false, true]) expect(p.notSentWords(f, claim)).not.toContain("asked nothing");
+  });
+});
+
+describe("the twenty-third review of G-D4 (2026-11-26): the badge panel's unlock presses settle before they release", () => {
+  const ETH = drawRecord();
+  const NOW = 1_800_000_000n;
+  const HASH: Hex = `0x${"55".repeat(32)}`;
+  const v = { ok: true as const, again: true, chainId: 1, badges: BADGES, step: { to: BADGES, data: claimData({ deadline: NOW + 3600n }) } };
+  const notFound = () => Object.assign(new Error("not found"), { name: "TransactionReceiptNotFoundError" });
+  const chainFor = (o: { receipt: () => "none" | "success" }) => ({
+    async getBlock() {
+      return { number: 50n, timestamp: NOW };
+    },
+    async readContract(q: { functionName: string; args: readonly unknown[] }) {
+      if (q.functionName === "isNonceUsed") return false;
+      if (q.functionName === "isHuman") return false;
+      throw new Error(`not read here: ${q.functionName}`);
+    },
+    async getTransactionReceipt() {
+      if (o.receipt() === "none") throw notFound();
+      return { status: "success", blockNumber: 60n };
+    },
+  });
+  /** One storage every tab reads at once, and the page's channel between the tabs (each message reaches every other tab at once). */
+  const tabs = () => {
+    const box = new Map<string, string>();
+    const storage = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+      removeItem: (k: string) => void box.delete(k),
+    };
+    const ears: { name: string; fn: ((e: { data?: unknown }) => void) | null }[] = [];
+    const channel = (name: string) => {
+      const me = { name, fn: null as ((e: { data?: unknown }) => void) | null };
+      ears.push(me);
+      return {
+        postMessage: (m: unknown) => {
+          for (const x of ears) if (x !== me && x.fn) x.fn({ data: JSON.parse(JSON.stringify(m)) });
+        },
+        addEventListener: (_: "message", fn: (e: { data?: unknown }) => void) => void (me.fn = fn),
+      };
+    };
+    return { box, storage, channel };
+  };
+  const panel = (claims: Ledger, reader: unknown, now: () => number) => {
+    let state: PanelState = { ...PANEL_START };
+    const store = { get: () => state, set: (p: Partial<PanelState>) => void (state = { ...state, ...p }) };
+    const wallet = () => {
+      throw new Error("never asked");
+    };
+    const act = panelActions(store, { rec: ETH, account: ME, reader: reader as never, connect: () => {}, wallet: wallet as never, wait: async () => {}, claims, now });
+    return { act, state: () => state };
+  };
+
+  it("ledger (a live holder answers over the channel, the panel's 'no request' unlock): another tab still holds the claim's wallet request (its heartbeat lapsed); the press says 'Checking…' while it settles, writes nothing, then says another open tab holds it; the claim stays held", async () => {
+    const d = tabs();
+    let t = 1_700_000_000_000;
+    const there = sendLedger(() => d.storage, undefined, () => t, { tab: "there", channel: d.channel("there"), timer: () => () => {} });
+    const e = there.open({ chainId: 1, account: ME, kind: "claim", voucher: v, asked: true });
+    let during: { unlocking?: boolean; unlock?: unknown; view?: string } = {};
+    const p = { current: null as ReturnType<typeof panel> | null };
+    const claims = sendLedger(() => d.storage, undefined, () => t, {
+      tab: "here",
+      channel: d.channel("here"),
+      timer: () => () => {},
+      settle: async () => {
+        during = { unlocking: p.current!.state().unlocking, unlock: claims.get(e.id)?.unlock, view: draw(PanelView, { rec: ETH, account: ME, s: p.current!.state(), act: p.current!.act }) };
+      },
+    });
+    claims.fresh();
+    t += LIVE_MS + ASK_UNLOCK_MS + 1;
+    p.current = panel(claims, chainFor({ receipt: () => "none" }), () => t);
+    const { act, state } = p.current;
+    await act.start();
+    expect(state()).toMatchObject({ id: e.id, wait: "lost", noRequest: true });
+    await act.unlock();
+    expect(during.unlocking).toBe(true);
+    expect(during.unlock).toBeUndefined();
+    expect(during.view).toContain("Checking… this page asks its other open tabs about this send before it unlocks it.");
+    expect(state().unlocking).toBe(false);
+    expect(state().unlockSaid).toBe(unlockRefusedWords("held"));
+    expect(state().id).toBe(e.id);
+    expect(claims.get(e.id)).toMatchObject({ status: "pending" });
+    expect(claims.get(e.id)?.unlock).toBeUndefined();
+    expect(draw(PanelView, { rec: ETH, account: ME, s: state(), act })).toContain("Not unlocked: another open tab of this page holds this send");
+    expect(claims.locked(1, ME, "claim")).toBe(true);
+  });
+
+  it("ledger (the panel's 'Unlock: I checked my wallet' of a hashed claim settles too): the receipt read finds nothing; while the press settles another tab writes the claim's final receipt: the panel shows it landed, never 'unlocked on your word', and no unlock is written", async () => {
+    const d = tabs();
+    let t = 1_700_000_000_000;
+    const there = sendLedger(() => d.storage, undefined, () => t, { tab: "there", channel: d.channel("there"), timer: () => () => {} });
+    const e = there.open({ chainId: 1, account: ME, kind: "claim", voucher: v, asked: true });
+    there.hashed(e.id, HASH);
+    there.answered(e.id);
+    there.leave(false);
+    const claims = sendLedger(() => d.storage, undefined, () => t, {
+      tab: "here",
+      channel: d.channel("here"),
+      timer: () => () => {},
+      settle: async () => {
+        // another tab (gone from the channel) read the final receipt: its write is in storage now
+        const f = entryOf(d.box.get(keyOf(e.id))!)!;
+        d.box.set(keyOf(e.id), textOf({ ...f, end: { status: "success", block: 61n } }));
+      },
+    });
+    claims.fresh();
+    const { act, state } = panel(claims, chainFor({ receipt: () => "none" }), () => t);
+    await act.start();
+    expect(state()).toMatchObject({ id: e.id, tx: HASH });
+    await act.unlock();
+    expect(claims.get(e.id)?.status).toBe("landed");
+    expect(claims.get(e.id)?.unlock).toBeUndefined();
+    expect(state().msg).not.toBe(UNLOCKED_WORDS);
+    expect(state().unlockSaid).toBe(unlockRefusedWords("changed"));
+  });
 });

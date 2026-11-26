@@ -41,6 +41,8 @@ import {
   UNLOCK_WORDS,
   UNREAD_WORDS,
   REPAIRED_WORDS,
+  UNLOCK_CHECKING_WORDS,
+  unlockRefusedWords,
   UnsavedLines,
   WorldVerify,
   badAnswerOf,
@@ -49,6 +51,7 @@ import {
   isNotSavedWords,
   notSavedWords,
   refusedWords,
+  causeGone,
   notSavedCause,
   claimShown,
   onWatchChange,
@@ -62,7 +65,7 @@ import {
   unlockWords,
   walletSaid,
 } from "../components/world-verify";
-import { SENDS, isRefusal, isTxHash, type JarEntry } from "../sends";
+import { SENDS, isRefusal, isTxHash, type JarEntry, type UnlockAnswer } from "../sends";
 import { PageFrame, Source, WalletLine } from "../components/frame";
 
 /** What a person pays on Ethereum, said once, before the open page's first button. No gas figure (re-review of G-D4, 2026-11-24): the
@@ -614,6 +617,10 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // the record the last Repair pressed here wrote back (eighteenth review): "That record is repaired.", until that record's send resolves, the
   // wallet changes, or the person's next action (nineteenth review)
   const [repaired, setRepaired] = useState<string | null>(null);
+  // TWENTY-THIRD REVIEW: AN UNLOCK SETTLES BEFORE IT RELEASES: while a press settles (the other tabs asked, SETTLE_MS, the record read again)
+  // the page says "Checking…" and every send button waits; a press that did not unlock says why, until the next press
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockSaid, setUnlockSaid] = useState<string | null>(null);
   const show = (s: Sent | null) => {
     last.current = s;
     setSentState(s);
@@ -625,12 +632,14 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // A send lives in the ledger of sends (SENDS: every tab, a reload, leaving the page and coming back) by its OWN id until its own final
   // receipt or the person's unlock of it, and is shown only while its wallet is the page's. A flow writes only its own entry: an orphaned
   // watch, or a wallet that answers after an unlock, never ends or replaces another send. A hash for a send already unlocked holds it again.
-  const setSent = (s: Sent | null, who: string | null) => {
+  const setSent = (s: Sent | null, who: string | null, settled?: UnlockAnswer) => {
     // the person's unlock: written first, and said only as the ledger answers it (seventeenth review): a press the ledger refuses (a kept
-    // copy whose key is spoiled, a hash that came meanwhile) never says "unlocked"; the send is shown as the ledger holds it
+    // copy whose key is spoiled, a hash that came meanwhile) never says "unlocked"; the send is shown as the ledger holds it. TWENTY-THIRD
+    // REVIEW: written only by the settled press (`settled`, from settleUnlock); with none, nothing is unlocked here
     if (s?.id && who && s.result === "dropped") {
-      const after = SENDS.unlock(s.id, s.hash);
-      if (after && after.status !== "unlocked") {
+      if (!settled) return;
+      const after = settled.entry;
+      if (after && settled.why !== "unlocked") {
         const held = after.kind === "jar" && !SENDS.kept(after.id) ? sentOf(after) : null;
         if (alive.current && live(who)) show(held);
         if (held && !unresolved(held) && alive.current && live(who)) SENDS.shown(after.id);
@@ -916,7 +925,21 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       setPhase(null);
     }
   });
-  // Unlock: I checked my wallet: the receipt is read first (a landed send is said as done), then the lock opens and the jar is read again
+  // the person's unlock press, settled (twenty-third review): the ledger asks the other tabs and reads the record again before it unlocks;
+  // the page says "Checking…" meanwhile, and why when it did not unlock
+  const settleUnlock = async (id: string, saw: Hex | null): Promise<UnlockAnswer> => {
+    setUnlockSaid(null);
+    setUnlocking(true);
+    try {
+      const a = await SENDS.unlockSettled(id, saw);
+      if (alive.current) setUnlockSaid(a.why === "held" || a.why === "changed" ? unlockRefusedWords(a.why) : null);
+      return a;
+    } finally {
+      if (alive.current) setUnlocking(false);
+    }
+  };
+  // Unlock: I checked my wallet: the receipt is read first (a landed send is said as done), then the lock opens (settled) and the jar is
+  // read again
   const release = run(async () => {
     setRepaired(null);
     const s = last.current;
@@ -925,7 +948,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     setPhase("reading");
     try {
       const now = await releaseSent(s, eth);
-      setSent(now, who);
+      const settled = now.result === "dropped" && now.id && who ? await settleUnlock(now.id, now.hash) : undefined;
+      setSent(now, who, settled);
       await readAll(now.block ?? 0n, who);
     } finally {
       setPhase(null);
@@ -935,12 +959,12 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // "Unlock: my wallet shows no request", for a send with no hash: the person's word ends THAT send only. Its entry is read from storage at
   // the press: a hash that came meanwhile (after this line was drawn) is kept and shown, never unlocked. For the page's own request that
   // never answered, the page's wait for it ends too.
-  const releaseLost = () => {
+  const releaseLost = async () => {
     setRepaired(null);
     const e = lost;
     const who = acct.current;
-    if (!e) return;
-    const after = SENDS.unlock(e.id, null);
+    if (!e || unlocking) return;
+    const { entry: after } = await settleUnlock(e.id, null);
     if (after?.status === "unlocked") {
       SENDS.shown(e.id);
       if (hung.current?.id === e.id) hung.current.free();
@@ -1019,7 +1043,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
       }
       if (done) return sync();
     }
-    const after = SENDS.unlock(id, hash);
+    if (unlocking) return;
+    const { entry: after } = await settleUnlock(id, hash);
     if (after?.status === "unlocked") SENDS.shown(id);
     sync();
   };
@@ -1183,13 +1208,23 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         </div>
       )}
 
-      {on && (sent || lost || unread || unsaved || unsavedAll.length > 0 || repaired || problem || connectProblem) && (
+      {on && (sent || lost || unread || unsaved || unsavedAll.length > 0 || repaired || unlocking || unlockSaid || problem || connectProblem) && (
         <div className="panel stack">
+          {unlocking && (
+            <p role="status" className="hint">
+              {UNLOCK_CHECKING_WORDS}
+            </p>
+          )}
+          {unlockSaid && !unlocking && (
+            <p role="alert" className="hint" data-kind="error">
+              {unlockSaid}
+            </p>
+          )}
           <UnsavedLines
             sends={unsavedAll}
             connected={account}
             checkAgain={checkSaved}
-            checking={checkingSaved}
+            checking={checkingSaved ?? (unlocking ? "unlock" : null)}
             none={savedNone}
             failed={savedFailed}
             ownCheck={(id) => (!!sent && sent.id === id && sent.result === "unknown") || panelClaim(id)}
@@ -1207,7 +1242,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               clear site data */}
           {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (
             <p role="alert" className="hint" data-kind="error">
-              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0)}
+              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS))}
             </p>
           )}
           {repaired && (
@@ -1228,11 +1263,11 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               switchingThere={SENDS.switchingElsewhere(lost.id)}
               ready={readyFor === lost.id}
               cancel={cancelSwitch}
-              unlock={releaseLost}
-              busy={busy}
+              unlock={() => void releaseLost()}
+              busy={busy || unlocking}
             />
           )}
-          {sent && <SentLine sent={sent} checkAgain={recheck} unlock={takesUnlock(sent) ? release : undefined} busy={busy} />}
+          {sent && <SentLine sent={sent} checkAgain={recheck} unlock={takesUnlock(sent) ? release : undefined} busy={busy || unlocking} />}
           {/* never "reload" while a send's hash lives in this page's memory only; an unreadable record is said by its own line, with its Forget
               (fourteenth review: gone with the record once it is forgotten) */}
           {(problem || connectProblem) && !isNotSavedWords(problem) && problem !== UNREAD_WORDS && (

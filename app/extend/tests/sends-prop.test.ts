@@ -20,7 +20,14 @@ function rng(seed: number) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5
 type Truth = { lostUnsaved?: boolean; id: string; acct: string; kind: string; holder: any; gated: boolean; open: boolean; hash: string | null; end: boolean; refused: boolean; erred: boolean; unlock: { saw: string | null } | null; lost: boolean };
 type Found = Map<string, { len: number; trace: string[]; seed: number }>;
 /** The harness: `runs` seeded runs of `steps` steps each; `allow`: corrupt and freeze (reload and a full disk left out); `repair`: the person also presses Repair on a kept copy; `excuse` (seventeenth review): a break whose send's hash lives SOLELY in its sender's memory (no readable stored copy holds it, no other tab's memory holds it) is the documented limit: recorded apart, and the run goes on, so a later break in it is not hidden. Answers each invariant broken (not excused), with its shortest trace, and the excused ones apart. */
-function property(o: { runs: number; steps: number; allow: string[]; repair: boolean; excuse?: boolean }): { found: Found; excused: Found } {
+function property(o: { runs: number; steps: number; allow: string[]; repair: boolean; excuse?: boolean; cached?: boolean; bare?: boolean }): { found: Found; excused: Found } {
+// (twenty-third review) `cached`: the fifth mode, DELAYED SYNC: each tab reads its own cached copy of the storage (as Chrome runs tabs); a
+// write goes to the disk and the writer's cache, and reaches another tab's cache only when its storage event is delivered (or lost: the
+// value still reaches the cache, the event does not). The page's BroadcastChannel joins the awake tabs. Every unlock press is the pages'
+// settled press (`unlockPress`, then its finish), and the settle brings the pressing tab's cache up to date (a write reaches a cache within
+// a few ms, the settle is 750 ms); a gate runs after the wallet was read, so its tab's cache is up to date too; once time moves on (a tick,
+// a day) every cache holds every value. Between those, every step happens in the same few ms, from caches that may lag. `bare` (the control): the
+// press is the bare unlock, as the pages pressed it before the twenty-third review.
 // (eighteenth review) `allow` may also hold "reload" and "crash": a page that goes away (with its pagehide, or a crash with none) and is
 // opened again
 const ALLOW = o.allow;
@@ -34,14 +41,16 @@ function runOne(seed: number) {
   let t = 1_700_000_000_000; let mode: "ok" | "full" | "blocked" | "forgetful" = "ok"; let hashN = 0; let tabN = 0;
   const disk = new Map<string, string>(); const corrupt = new Map<string, string>();
   const trace: string[] = []; const truths: Truth[] = [];
-  type Tab = { name: string; l: any; alive: boolean; frozen: boolean; q: string[]; on: (k?: string | null) => void; timers: { at: number; fn: () => void; dead: boolean }[] };
+  type Tab = { name: string; l: any; alive: boolean; frozen: boolean; q: string[]; on: (k?: string | null) => void; timers: { at: number; fn: () => void; dead: boolean }[]; cache: Map<string, string> };
   const tabs: Tab[] = [];
   let curWriter: Tab | null = null;
   const fail = (inv: string, why: string, excuse = false) => { const into = excuse ? excused : found; const tr = [...trace, `!! ${inv}: ${why}`]; const prev = into.get(inv); if (!prev || tr.length < prev.len) into.set(inv, { len: tr.length, trace: tr, seed }); if (!excuse) throw new Error("stop"); };
   const mkTab = (): Tab => {
-    const me: Tab = { name: `T${tabN++}`, l: null, alive: true, frozen: false, q: [], on: () => {}, timers: [] };
+    const me: Tab = { name: `T${tabN++}`, l: null, alive: true, frozen: false, q: [], on: () => {}, timers: [], cache: new Map(disk) };
+    // what this tab reads: the disk itself, or (cached) its own copy of it
+    const seen = () => (o.cached ? me.cache : disk);
     const s = {
-      get length() { return disk.size; }, key: (i: number) => [...disk.keys()][i] ?? null, getItem: (k: string) => disk.get(k) ?? null,
+      get length() { return seen().size; }, key: (i: number) => [...seen().keys()][i] ?? null, getItem: (k: string) => seen().get(k) ?? null,
       setItem(k: string, v: string) {
         if (mode === "full") throw new Error("QuotaExceeded");
         if (k.startsWith(SENDS_PREFIX)) { // I2: a write carries its own id only
@@ -50,17 +59,28 @@ function runOne(seed: number) {
           if (corrupt.has(k) && !forgetting) fail("I5-unreadable-overwritten", `${me.name} wrote over unreadable ${k} :: ${String(new Error().stack).split("\n").slice(2, 9).map((x) => x.trim().replace(/\(.*\//, "(")).join(" < ")}`);
         }
         if (mode === "forgetful" && k.startsWith(SENDS_PREFIX)) return;
-        disk.set(k, v); for (const o of tabs) if (o !== me && o.alive) o.q.push(k);
+        disk.set(k, v); me.cache.set(k, v); for (const o of tabs) if (o !== me && o.alive) o.q.push(k);
       },
-      removeItem(k: string) { if (corrupt.has(k) && !forgetting) fail("I5-unreadable-erased", `${me.name} removed unreadable ${k}`); disk.delete(k); for (const o of tabs) if (o !== me && o.alive) o.q.push(k); },
+      removeItem(k: string) { if (corrupt.has(k) && !forgetting) fail("I5-unreadable-erased", `${me.name} removed unreadable ${k}`); disk.delete(k); me.cache.delete(k); for (const o of tabs) if (o !== me && o.alive) o.q.push(k); },
     };
     const timer = (fn: () => void, ms: number) => { const x = { at: t + ms, fn, dead: false }; me.timers.push(x); return () => void (x.dead = true); };
     const storage = () => { if (mode === "blocked") throw Object.assign(new Error("The operation is insecure."), { name: "SecurityError" }); return s; };
-    me.l = sendLedger(storage, (f: any) => (me.on = f), () => t, { tab: me.name, timer });
+    // (cached) the page's BroadcastChannel: a message reaches every other tab that is alive and awake, at once
+    const slot = { me, fn: null as ((e: { data?: unknown }) => void) | null };
+    if (o.cached) channels.push(slot);
+    const channel = o.cached ? { postMessage: (m: unknown) => { for (const c of channels) if (c !== slot && c.me.alive && !c.me.frozen && c.fn) c.fn({ data: JSON.parse(JSON.stringify(m)) }); }, addEventListener: (_: string, fn: any) => void (slot.fn = fn) } : null;
+    me.l = sendLedger(storage, (f: any) => (me.on = f), () => t, { tab: me.name, timer, channel });
     tabs.push(me); return me;
   };
   let forgetting = false;
-  const advance = (ms: number) => { const end = t + ms; for (;;) { let best: any = null, bt: Tab | null = null; for (const tb of tabs) if (tb.alive && !tb.frozen) for (const x of tb.timers) if (!x.dead && x.at <= end && (!best || x.at < best.at)) { best = x; bt = tb; } if (!best) break; t = Math.max(t, best.at, end - 20_000); best.dead = true; best.fn(); } t = end; };
+  const channels: { me: Tab; fn: ((e: { data?: unknown }) => void) | null }[] = [];
+  /** (cached) a key's change reaches this tab's cache: with its event (`hear`), or with the event lost */
+  const reach = (tb: Tab, k: string) => { if (!o.cached) return; const v = disk.get(k); if (v === undefined) tb.cache.delete(k); else tb.cache.set(k, v); };
+  /** (cached) every change on its way to this tab reaches it, each with its event */
+  const flush = (tb: Tab) => { let n = 0; while (tb.q.length && n++ < 500) { const [k] = tb.q.splice(0, 1); reach(tb, k); tb.on(k); } };
+  // (cached) a change reaches every cache within a few ms: once time moves on, every tab's cache holds every value (its event may still
+  // come late, or never)
+  const advance = (ms: number) => { if (o.cached) for (const tb of tabs) if (tb.alive) tb.cache = new Map(disk); const end = t + ms; for (;;) { let best: any = null, bt: Tab | null = null; for (const tb of tabs) if (tb.alive && !tb.frozen) for (const x of tb.timers) if (!x.dead && x.at <= end && (!best || x.at < best.at)) { best = x; bt = tb; } if (!best) break; t = Math.max(t, best.at, end - 20_000); best.dead = true; best.fn(); } t = end; };
   const live = () => tabs.filter((x) => x.alive);
   const awake = () => tabs.filter((x) => x.alive && !x.frozen);
   const trulyPending = (z: Truth) => z.gated && !z.refused && !z.end && !(z.unlock && z.unlock.saw === z.hash) && !((z as any).saws ?? []).includes(z.hash);
@@ -75,6 +95,9 @@ function runOne(seed: number) {
   // a page about to go away: each hash it holds solely is marked so (the documented limit, nothing more)
   const goingAway = (tb: Tab) => { for (const z of truths) if (z.holder === tb && z.hash && tb.l.get(z.id)?.hash === z.hash && onlyInMemory(z) && tabs.every((x) => x === tb || !x.alive || x.l.get(z.id)?.hash !== z.hash)) (z as any).diedSole = true; };
   const syncCheck = () => {
+    // (cached) a check is made once the tabs had their few ms: every write reaches every cache with its event, and each tab merges it (a
+    // write from a cache that lagged is merged back by the tab that holds the fact, as a browser's storage events do), until none is left
+    if (o.cached) for (let i = 0; i < 20 && (i === 0 || awake().some((x) => x.q.length)); i++) for (const tb of awake()) { tb.cache = new Map(disk); flush(tb); tb.l.fresh(); }
     for (const tb of awake()) tb.l.fresh();
     for (const tb of awake()) tb.l.fresh();
     for (const z of truths) {
@@ -104,6 +127,7 @@ function runOne(seed: number) {
       truths.push({ id: e.id, acct, kind, holder: tb, gated: false, open: false, hash: null, end: false, refused: false, erred: false, unlock: null, lost: false });
       trace.push(`${tb.name}.open(${acct.slice(-2)},${kind}) -> ${e.id.slice(-4)}`); },
     gate() { const c = truths.filter((z) => !z.gated && z.holder.alive && !z.holder.frozen && !z.refused); if (!c.length) return; const z = pick(c);
+      if (o.cached) flush(z.holder);
       const g = z.holder.l.lastGate(z.id, { durable: true }); trace.push(`${z.holder.name}.lastGate(${z.id.slice(-4)}) = ${g}`);
       if (g !== "ok") { z.refused = true; return; }
       for (const o of truths) if (o !== z && o.acct === z.acct && o.kind === z.kind && trulyPending(o)) {
@@ -122,20 +146,26 @@ function runOne(seed: number) {
     receipt() { const tb = pick(awake()); if (!tb) return; const c = truths.filter((z) => z.hash && !z.end && tb.l.get(z.id)?.hash === z.hash); if (!c.length) return; const z = pick(c);
       tb.l.resolve(z.id, "landed", { status: "success", block: 9n }); z.end = true; trace.push(`${tb.name}.resolve(${z.id.slice(-4)}, landed)`); },
     unlock() { const tb = pick(awake()); if (!tb) return; const c = truths.filter((z) => { const e = tb.l.get(z.id); return e && e.status === "pending" && (e.hash || tb.l.unlockable(z.id)); }); if (!c.length) return; const z = pick(c);
-      const saw = tb.l.get(z.id).hash ?? null; const res = tb.l.unlock(z.id, saw);
+      const saw = tb.l.get(z.id).hash ?? null;
+      // (cached) the pages' settled press: the tabs asked, the wait (this tab's cache catches up), the second read
+      let res: any; if (o.cached && !o.bare) { const press = tb.l.unlockPress(z.id, saw); flush(tb); res = press.finish().entry; } else res = tb.l.unlock(z.id, saw);
       if (res && res.status === "unlocked" && res.unlock && res.unlock.sawHash === saw) { z.unlock = { saw }; ((z as any).saws ??= []).push(saw); }
       trace.push(`${tb.name}.unlock(${z.id.slice(-4)}, ${saw ? saw.slice(0, 6) : "null"}) -> ${res?.status}`); },
     shown() { const tb = pick(awake()); if (!tb || !truths.length) return; const z = pick(truths); tb.l.shown(z.id); trace.push(`${tb.name}.shown(${z.id.slice(-4)})`); },
     fresh() { const tb = pick(awake()); if (!tb) return; tb.l.fresh(); trace.push(`${tb.name}.fresh()`); },
-    deliver() { const tb = pick(awake().filter((x) => x.q.length)); if (!tb) return; const i = Math.floor(r() * tb.q.length); const [k] = tb.q.splice(i, 1); tb.on(k); trace.push(`${tb.name} hears ${k.slice(-4)}`); },
-    lose() { const tb = pick(live().filter((x) => x.q.length)); if (!tb) return; tb.q.splice(Math.floor(r() * tb.q.length), 1); trace.push(`${tb.name} loses an event`); },
+    deliver() { const tb = pick(awake().filter((x) => x.q.length)); if (!tb) return; const i = Math.floor(r() * tb.q.length); const [k] = tb.q.splice(i, 1); reach(tb, k); tb.on(k); trace.push(`${tb.name} hears ${k.slice(-4)}`); },
+    lose() { const tb = pick(live().filter((x) => x.q.length)); if (!tb) return; const [k] = tb.q.splice(Math.floor(r() * tb.q.length), 1); reach(tb, k); trace.push(`${tb.name} loses an event`); },
     reload() { const tb = pick(awake()); if (!tb) return; goingAway(tb); for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.l.leave(false); tb.alive = false; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} reloads as ${n.name}`); },
     crash() { const tb = pick(awake()); if (!tb) return; goingAway(tb); for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.alive = false; for (const x of tb.timers) x.dead = true; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} crashes (no pagehide) and is opened again as ${n.name}`); },
     freeze() { const tb = pick(awake()); if (!tb || awake().length < 2) return; tb.l.leave(true); tb.frozen = true; trace.push(`${tb.name} frozen (bfcache)`); },
     thaw() { const tb = pick(live().filter((x) => x.frozen)); if (!tb) return; tb.frozen = false; tb.l.resume(); trace.push(`${tb.name} shown again`); },
     tick() { const ms = Math.floor(r() * 120_000); advance(ms); trace.push(`+${Math.round(ms / 1000)}s`); },
     day() { advance(DAY + 1000); trace.push(`+24h`); },
-    corrupt() { const ks = [...disk.keys()].filter((k) => k.startsWith(SENDS_PREFIX) && !corrupt.has(k)); if (!ks.length) return; const k = pick(ks); const v = `{bad${k.slice(-4)}`; { const was = entryOf(disk.get(k) ?? ""); const z = truths.find((q) => keyOf(q.id) === k); if (z && was && z.hash && was.hash === z.hash) (z as any).spoiledHash = true; } disk.set(k, v); corrupt.set(k, v); for (const o of tabs) if (o.alive && r() < 0.5) o.q.push(k); trace.push(`disk: ${k.slice(-4)} spoiled`); },
+    corrupt() { const ks = [...disk.keys()].filter((k) => k.startsWith(SENDS_PREFIX) && !corrupt.has(k)); if (!ks.length) return; const k = pick(ks); const v = `{bad${k.slice(-4)}`; { const was = entryOf(disk.get(k) ?? ""); const z = truths.find((q) => keyOf(q.id) === k); if (z && was && z.hash && was.hash === z.hash) (z as any).spoiledHash = true; } disk.set(k, v); corrupt.set(k, v); for (const o2 of tabs) if (o2.alive && (o.cached || r() < 0.5)) o2.q.push(k);
+      // (cached) I5 is about what a tab READ as unreadable: a spoil that lands within the same few ms as a tab's own write of that key is a
+      // race of two writers, not the ledger's choice, so the spoiled value is in every cache before the next step
+      if (o.cached) for (const o2 of tabs) if (o2.alive) o2.cache.set(k, v);
+      trace.push(`disk: ${k.slice(-4)} spoiled`); },
     forget() { const tb = pick(awake()); if (!tb) return; const u: string[] = tb.l.unreadable(); if (!u.length) return; const k = pick(u); const txt = tb.l.unreadText(k); forgetting = true; try { tb.l.forget(k, txt); } finally { forgetting = false; } if (!disk.has(k) || disk.get(k) !== corrupt.get(k)) { corrupt.delete(k); const z = truths.find((q) => keyOf(q.id) === k); if (z) { z.unlock = { saw: z.hash }; ((z as any).saws ??= []).push(z.hash); } } trace.push(`${tb.name}.forget(${k.slice(-4)})`); },
     repair() { const tb = pick(awake()); if (!tb) return; const c = truths.filter((z) => tb.l.kept(z.id)); if (!c.length) return; const z = pick(c); const k = keyOf(z.id); const txt = tb.l.unreadText(k); forgetting = true; try { tb.l.repair(z.id, txt); } finally { forgetting = false; } if (!disk.has(k) || disk.get(k) !== corrupt.get(k)) corrupt.delete(k); trace.push(`${tb.name}.repair(${k.slice(-4)})`); },
     fullOn() { mode = ALLOW.includes("modes") ? pick(["full", "blocked", "forgetful"] as const) : "full"; trace.push(`disk ${mode}`); }, fullOff() { mode = "ok"; trace.push("disk has room"); },
@@ -218,5 +248,17 @@ describe("the ledger's property check (sixteenth review of G-D4): seeded, corrup
     expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
     expect([...excused.keys()].filter((k) => !/^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toEqual([]);
     expect([...excused.keys()].filter((k) => !/\+(holderUnsaved|frozenHolderSpoiled)/.test(k))).toEqual([]);
+  }, 300_000);
+
+  it("twenty-third review (the fifth mode, DELAYED SYNC: each tab its own cached copy of the storage, synced only as its events arrive; the page's channel between awake tabs; every unlock the pages' settled press): with every other mode of the twentieth review on, only the documented limit breaks, each excuse carrying what the ledger knew", () => {
+    const { found, excused } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze", "fullOn", "reload", "crash", "modes", "blob", "answer", "live7"], repair: true, excuse: true, cached: true });
+    expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
+    expect([...excused.keys()].filter((k) => !/^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toEqual([]);
+    expect([...excused.keys()].filter((k) => !/\+(holderUnsaved|frozenHolderSpoiled)/.test(k))).toEqual([]);
+  }, 300_000);
+
+  it("twenty-third review (the fifth mode's control): with the bare unlock the pages pressed before, the same delayed sync breaks the ledger (a hash erased by an unlock pressed from a stale cache)", () => {
+    const { found } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze"], repair: false, cached: true, bare: true });
+    expect([...found.keys()].some((k) => /^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toBe(true);
   }, 300_000);
 });

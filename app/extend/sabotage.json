@@ -2920,12 +2920,12 @@
   {
     "id": "WV83",
     "file": "extend/components/world-verify.tsx",
-    "from": "          <button type=\"button\" onClick={act.unlock}>\n            {s.wait === \"erred\" && isBadAnswer(s.msg) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}\n          </button>\n          <p className=\"hint\">{UNLOCK_WORDS}</p>",
-    "to": "          <button type=\"button\" onClick={act.unlock}>\n            {s.wait === \"erred\" && isBadAnswer(s.msg) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}\n          </button>",
+    "from": "          <button type=\"button\" onClick={act.unlock} disabled={!!s.unlocking}>\n            {s.wait === \"erred\" && isBadAnswer(s.msg) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}\n          </button>\n          <p className=\"hint\">{UNLOCK_WORDS}</p>",
+    "to": "          <button type=\"button\" onClick={act.unlock} disabled={!!s.unlocking}>\n            {s.wait === \"erred\" && isBadAnswer(s.msg) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}\n          </button>",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: no 'check your wallet's activity first' beside 'Unlock: my wallet shows no request' (re-pointed in the sixteenth review of G-D4, 2026-11-25)"
+    "note": "seventh review of G-D4, 2026-11-24: no 'check your wallet's activity first' beside 'Unlock: my wallet shows no request' (re-pointed in the sixteenth review of G-D4, 2026-11-25) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "S127",
@@ -2970,13 +2970,13 @@
   {
     "id": "S131",
     "file": "extend/screens/draw.tsx",
-    "from": "    const after = SENDS.unlock(e.id, null);",
+    "from": "    const { entry: after } = await settleUnlock(e.id, null);",
     "to": "    const after = SENDS.get(e.id);",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "seventh review of G-D4, 2026-11-24: 'Unlock: my wallet shows no request' on the draw page does not unlock that send (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts)"
+    "note": "seventh review of G-D4, 2026-11-24: 'Unlock: my wallet shows no request' on the draw page does not unlock that send (eighth review of G-D4, 2026-11-24: re-pointed to the ledger of facts) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL11",
@@ -3197,26 +3197,26 @@
   {
     "id": "SL29",
     "file": "extend/sends.ts",
-    "from": "      if (f.hash !== saw || statusOf(f) !== \"pending\") {",
-    "to": "      if (statusOf(f) !== \"pending\") {",
+    "from": "    if (f.hash !== saw || statusOf(f) !== \"pending\") {",
+    "to": "    if (statusOf(f) !== \"pending\") {",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "eighth review of G-D4, 2026-11-24: an unlock pressed where no hash was shown is written though the entry has a hash by then"
+    "note": "eighth review of G-D4, 2026-11-24: an unlock pressed where no hash was shown is written though the entry has a hash by then (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL30",
     "file": "extend/sends.ts",
-    "from": "      const offered = !!shownCopy && unlockableNow(shownCopy);\n      pull(keyOf(id));",
-    "to": "      const offered = !!shownCopy && unlockableNow(shownCopy);",
+    "from": "  const unlockNow = (id: string, saw: Hex | null, offered: boolean): SendEntry | undefined => {\n    pull(keyOf(id));",
+    "to": "  const unlockNow = (id: string, saw: Hex | null, offered: boolean): SendEntry | undefined => {",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "eighth review of G-D4, 2026-11-24: an unlock is decided on this tab's memory, not on its key read again at the press (re-pointed in the tenth review of G-D4, 2026-11-25)"
+    "note": "eighth review of G-D4, 2026-11-24: an unlock is decided on this tab's memory, not on its key read again at the press (re-pointed in the tenth review of G-D4, 2026-11-25) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL31",
@@ -3538,13 +3538,13 @@
   {
     "id": "WV92",
     "file": "extend/components/world-verify.tsx",
-    "from": "    if (after && after.kind === \"claim\" && after.status !== \"unlocked\") return after.end ? ended(id, after.end) : showHeld(after);\n",
+    "from": "    if (after && after.kind === \"claim\" && (why !== \"unlocked\" || after.status !== \"unlocked\")) return after.end ? ended(id, after.end) : showHeld(after);\n",
     "to": "",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "eighth review of G-D4, 2026-11-24: 'no request' pressed while a hash or an end is on its way: the panel says unlocked and offers Claim beside a hashed or landed claim"
+    "note": "eighth review of G-D4, 2026-11-24: 'no request' pressed while a hash or an end is on its way: the panel says unlocked and offers Claim beside a hashed or landed claim (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV93",
@@ -3678,14 +3678,14 @@
   {
     "id": "SL49",
     "file": "extend/sends.ts",
-    "from": "      if (saw === null && (!offered || !unlockableNow(f))) {",
-    "to": "      if (false) {",
+    "from": "    if (saw === null && (!offered || !unlockableNow(f))) {",
+    "to": "    if (false) {",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "ninth review of G-D4, 2026-11-24: a stale button unlocks another tab's ask before its unlock may be offered (re-pointed in the tenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the sixteenth review of G-D4, 2026-11-25)"
+    "note": "ninth review of G-D4, 2026-11-24: a stale button unlocks another tab's ask before its unlock may be offered (re-pointed in the tenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the sixteenth review of G-D4, 2026-11-25) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL50",
@@ -3702,14 +3702,14 @@
   {
     "id": "SL51",
     "file": "extend/sends.ts",
-    "from": "      unlockedHere.add(id);\n      wrote.add(id);\n      return write(",
-    "to": "      wrote.add(id);\n      return write(",
+    "from": "    unlockedHere.add(id);\n    wrote.add(id);\n    return write(",
+    "to": "    wrote.add(id);\n    return write(",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "ninth review of G-D4, 2026-11-24: the person's own unlock of this tab's open request does not free this tab (re-pointed in the fourteenth review of G-D4, 2026-11-25)"
+    "note": "ninth review of G-D4, 2026-11-24: the person's own unlock of this tab's open request does not free this tab (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL52",
@@ -5023,13 +5023,13 @@
   {
     "id": "S170",
     "file": "extend/screens/draw.tsx",
-    "from": "          {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0)}",
+    "from": "          {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS))}",
     "to": "          {(unsaved || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false)}",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26)"
+    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "S171",
@@ -5634,14 +5634,14 @@
   {
     "id": "SL115",
     "file": "extend/sends.ts",
-    "from": "      if (isKept(id)) {\n        tell();\n        return view(f);\n      }",
-    "to": "      if (false) {\n        tell();\n        return view(f);\n      }",
+    "from": "    if (isKept(id)) {\n      tell();\n      return view(f);\n    }",
+    "to": "    if (false) {\n      tell();\n      return view(f);\n    }",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "fifteenth review of G-D4, 2026-11-25: a kept copy is unlocked by a press although its key is spoiled (sixteenth review: never, it is repaired first) (re-pointed in the sixteenth review of G-D4, 2026-11-25)"
+    "note": "fifteenth review of G-D4, 2026-11-25: a kept copy is unlocked by a press although its key is spoiled (sixteenth review: never, it is repaired first) (re-pointed in the sixteenth review of G-D4, 2026-11-25) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL116",
@@ -6202,12 +6202,12 @@
   {
     "id": "S197",
     "file": "extend/screens/draw.tsx",
-    "from": "      if (after && after.status !== \"unlocked\") {\n",
+    "from": "      if (after && settled.why !== \"unlocked\") {\n",
     "to": "      if (false) {\n",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "seventeenth review of G-D4, 2026-11-25: a SentLine unlock the ledger refused says 'unlocked on your word … the page lets you send again'"
+    "note": "seventeenth review of G-D4, 2026-11-25: a SentLine unlock the ledger refused says 'unlocked on your word … the page lets you send again' (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "S198",
@@ -6447,12 +6447,12 @@
   {
     "id": "S201",
     "file": "extend/screens/draw.tsx",
-    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0)}",
-    "to": "              {refusedWords(\"blocked\", false, unsaved, unsavedAll.length > 0)}",
+    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS))}",
+    "to": "              {refusedWords(\"blocked\", false, unsaved, unsavedAll.length > 0, causeGone(SENDS))}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "eighteenth review of G-D4, 2026-11-25: the draw page's storage words name a cause other than the one that stands now (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26)"
+    "note": "eighteenth review of G-D4, 2026-11-25: the draw page's storage words name a cause other than the one that stands now (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "S202",
@@ -7087,12 +7087,12 @@
   {
     "id": "S213",
     "file": "extend/screens/draw.tsx",
-    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0)}",
-    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, false)}",
+    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS))}",
+    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, false, causeGone(SENDS))}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-first review of G-D4, 2026-11-26: a refused Tip's words advise a reload while this page holds a send it could not save (a reload loses its hash) (re-pointed in the twenty-second review of G-D4, 2026-11-26)"
+    "note": "twenty-first review of G-D4, 2026-11-26: a refused Tip's words advise a reload while this page holds a send it could not save (a reload loses its hash) (re-pointed in the twenty-second review of G-D4, 2026-11-26) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV201",
@@ -7222,33 +7222,33 @@
   {
     "id": "WV210",
     "file": "extend/components/world-verify.tsx",
-    "from": "  full: \"Keep this page open, and finish or check the send it could not save first; free space only after that send is saved or ended. Do not reload meanwhile.\",",
+    "from": "  full: `${HOLD_KEEP_WORDS} Finish or check that send first. Do not reload meanwhile.`,",
     "to": "  full: \"Free some site data, then try again; do not reload while this page holds a send it could not save.\",",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: while a send is held unsaved the full-storage refusal tells the person to free site data, beside the line that forbids clearing it (hold.py)"
+    "note": "twenty-second review of G-D4, 2026-11-26: while a send is held unsaved the full-storage refusal tells the person to free site data, beside the line that forbids clearing it (hold.py) (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV211",
     "file": "extend/components/world-verify.tsx",
-    "from": "  blocked: \"Keep this page open, and finish or check the send it could not save first; change the site data setting only after that send is saved or ended. Do not reload meanwhile.\",",
+    "from": "  blocked: `${HOLD_KEEP_WORDS} Finish or check that send first. Do not reload meanwhile.`,",
     "to": "  blocked: \"Allow site data, then try again; do not reload while this page holds a send it could not save.\",",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: while a send is held unsaved the blocked-storage refusal gives a storage instruction first, not finish or check that send"
+    "note": "twenty-second review of G-D4, 2026-11-26: while a send is held unsaved the blocked-storage refusal gives a storage instruction first, not finish or check that send (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV212",
     "file": "extend/components/world-verify.tsx",
-    "from": "  unwritten: \"Keep this page open, and finish or check the send it could not save first. Do not reload meanwhile.\",",
+    "from": "  unwritten: `${HOLD_KEEP_WORDS} Finish or check that send first. Do not reload meanwhile.`,",
     "to": "  unwritten: \"Do not reload while this page holds a send it could not save.\",",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: while a send is held unsaved the unwritten refusal no longer says to finish or check that send first"
+    "note": "twenty-second review of G-D4, 2026-11-26: while a send is held unsaved the unwritten refusal no longer says to finish or check that send first (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV213",
@@ -7264,23 +7264,23 @@
   {
     "id": "WV214",
     "file": "extend/components/world-verify.tsx",
-    "from": "(now || hold ? notSavedWords(f, claim, hold) : notSentWords(f, claim))",
+    "from": "(now || hold ? notSavedWords(f, claim, hold) : notSentWords(f, claim, gone))",
     "to": "notSavedWords(f, claim, hold)",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: a refusal kept on the draw page says 'cannot save … is full' in the present after the storage recovered"
+    "note": "twenty-second review of G-D4, 2026-11-26: a refusal kept on the draw page says 'cannot save … is full' in the present after the storage recovered (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV215",
     "file": "extend/components/world-verify.tsx",
-    "from": "          {refusedWords(notSavedCauseNow, true, unsaved, holdInPage)}",
-    "to": "          {refusedWords(null, true, unsaved, holdInPage)}",
+    "from": "          {refusedWords(notSavedCauseNow, true, unsaved, holdInPage, causeGone(act?.ledger))}",
+    "to": "          {refusedWords(null, true, unsaved, holdInPage, causeGone(act?.ledger))}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: inside the draw page a claim refused for its own record names a cause other than its own"
+    "note": "twenty-second review of G-D4, 2026-11-26: inside the draw page a claim refused for its own record names a cause other than its own (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV216",
@@ -7306,12 +7306,12 @@
   {
     "id": "S214",
     "file": "extend/screens/draw.tsx",
-    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0)}",
-    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, true, unsavedAll.length > 0)}",
+    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS))}",
+    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, true, unsavedAll.length > 0, causeGone(SENDS))}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save … is blocked' after site data is allowed and nothing is unsaved"
+    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save … is blocked' after site data is allowed and nothing is unsaved (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "PG13",
@@ -7348,12 +7348,12 @@
   {
     "id": "PG16",
     "file": "extend/components/site.ts",
-    "from": "    ...(drawRec.tipJar ? [",
+    "from": "    ...(drawCanRun(drawRec) ? [",
     "to": "    ...(false ? [",
     "tests": [
       "extend/tests/deployed-words.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: the footer says the whole site runs on the test network while the draw runs on Ethereum with real ETH"
+    "note": "twenty-second review of G-D4, 2026-11-26: the footer never names the daily draw on Ethereum with real ETH, even with a record that says it can run (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "PG17",
@@ -7398,12 +7398,12 @@
   {
     "id": "PG21",
     "file": "extend/export-check.mjs",
-    "from": "if (deployed) rules.push(",
-    "to": "if (false) rules.push(",
+    "from": "  rules.push({ says: 'no \"Sample\" (a deployed record never shows the sample)', bad: /Sample/ });",
+    "to": "  rules.push({ says: 'no \"Sample\" (a deployed record never shows the sample)', bad: /$^/ });",
     "tests": [
       "extend/tests/export-check.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: the export check lets 'Sample' through on a deployed record"
+    "note": "twenty-second review of G-D4, 2026-11-26: the export check lets 'Sample' through on a deployed record (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "PG22",
@@ -7454,5 +7454,252 @@
       "extend/tests/export-check.test.ts"
     ],
     "note": "twenty-second review of G-D4, 2026-11-26: the export check passes an export folder with no page (nothing checked)"
+  },
+  {
+    "id": "SL172",
+    "file": "extend/sends.ts",
+    "from": "      if (answers.some((a) => a.holds)) return { entry: view2, why: \"held\" };",
+    "to": "      if (false) return { entry: view2, why: \"held\" };",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: an unlock press releases although a live tab that holds the send's wallet request answered it"
+  },
+  {
+    "id": "SL173",
+    "file": "extend/sends.ts",
+    "from": "          await settleWait(SETTLE_MS);",
+    "to": "          void SETTLE_MS;",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: an unlock press does not wait SETTLE_MS before its second read: another tab's write still on its way to this tab's cached storage is missed and the hash erased"
+  },
+  {
+    "id": "SL174",
+    "file": "extend/sends.ts",
+    "from": "    if (m.kind !== \"ask\" || typeof m.id !== \"string\" || gone) return;",
+    "to": "    if (true) return;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: a tab never answers another tab's unlock press with its facts of that send"
+  },
+  {
+    "id": "SL175",
+    "file": "extend/sends.ts",
+    "from": "      if (sigOf(now2) !== before) return { entry: view2, why: \"changed\" };",
+    "to": "      if (false) return { entry: view2, why: \"changed\" };",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: an unlock press releases although a fact of the send (the wallet's error and answer) arrived while it settled"
+  },
+  {
+    "id": "SL176",
+    "file": "extend/sends.ts",
+    "from": "          pull(keyOf(id));\n          // (4) every answer",
+    "to": "          // (4) every answer",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: an unlock press does not read the record again after its wait: a fact already in this tab's cached storage whose 'storage' event has not run (the wallet's error) is missed, and the send released"
+  },
+  {
+    "id": "SL177",
+    "file": "extend/sends.ts",
+    "from": "        if (typeof Channel !== \"function\") return null;",
+    "to": "        if (true) return null;",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the page's ledger has no channel to its other tabs: a live holder is never asked"
+  },
+  {
+    "id": "S215",
+    "file": "extend/screens/draw.tsx",
+    "from": "    const { entry: after } = await settleUnlock(e.id, null);",
+    "to": "    const after = SENDS.unlock(e.id, null);",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the draw page's 'no request' unlock (LostLine) releases at once, never settled"
+  },
+  {
+    "id": "S216",
+    "file": "extend/screens/draw.tsx",
+    "from": "      const settled = now.result === \"dropped\" && now.id && who ? await settleUnlock(now.id, now.hash) : undefined;",
+    "to": "      const settled = now.result === \"dropped\" && now.id && who ? { entry: SENDS.unlock(now.id, now.hash), why: \"unlocked\" as const } : undefined;",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: SentLine's 'Unlock: I checked my wallet' releases at once, never settled"
+  },
+  {
+    "id": "S217",
+    "file": "extend/screens/draw.tsx",
+    "from": "    const { entry: after } = await settleUnlock(id, hash);",
+    "to": "    const after = SENDS.unlock(id, hash);",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the draw page's page-wide unlock releases at once, never settled"
+  },
+  {
+    "id": "S218",
+    "file": "extend/screens/draw.tsx",
+    "from": "          {unlocking && (\n            <p role=\"status\" className=\"hint\">\n              {UNLOCK_CHECKING_WORDS}",
+    "to": "          {false && (\n            <p role=\"status\" className=\"hint\">\n              {UNLOCK_CHECKING_WORDS}",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the draw page says nothing while an unlock press settles"
+  },
+  {
+    "id": "S219",
+    "file": "extend/screens/draw.tsx",
+    "from": "      if (alive.current) setUnlockSaid(a.why === \"held\" || a.why === \"changed\" ? unlockRefusedWords(a.why) : null);",
+    "to": "      if (alive.current) setUnlockSaid(null);",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: a settled press the draw page did not unlock is never said why"
+  },
+  {
+    "id": "WV218",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    const { entry: after, why }: UnlockAnswer = id ? await settled(id, null) : { entry: undefined, why: \"refused\" };",
+    "to": "    const after = id ? sends.unlock(id, null) : undefined;\n    const why = after?.status === \"unlocked\" ? \"unlocked\" : \"refused\";",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the panel's 'no request' unlock releases at once, never settled"
+  },
+  {
+    "id": "WV219",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      const { entry: after, why } = await settled(id, hash);",
+    "to": "      const after = sends.unlock(id, hash);\n      const why = after?.status === \"unlocked\" ? \"unlocked\" : \"refused\";",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the panel's 'Unlock: I checked my wallet' releases at once, never settled"
+  },
+  {
+    "id": "WV220",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    const { entry: after } = await settled(id, hash);",
+    "to": "    const after = sends.unlock(id, hash);",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the panel's page-wide unlock releases at once, never settled"
+  },
+  {
+    "id": "WV221",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      {s.unlocking && (",
+    "to": "      {false && (",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the panel says nothing while an unlock press settles"
+  },
+  {
+    "id": "WV222",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  return `The record could not be repaired: ${why}. It stays held. ${HOLD_KEEP_WORDS} Press Repair that record again later; do not reload until it is repaired.`;",
+    "to": "  return `The record could not be repaired: ${why}. It stays held. Free some site data, then press Repair that record again; do not reload until it is repaired.`;",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: a failed Repair tells the person to free site data beside its own send's 'do not clear site data' (hold2.py)"
+  },
+  {
+    "id": "WV223",
+    "file": "extend/components/world-verify.tsx",
+    "from": "${gone ? \"Press again.\" : NOT_SENT_FIX[f ?? \"blocked\"]}",
+    "to": "${NOT_SENT_FIX[f ?? \"blocked\"]}",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the past-tense refusal tells the person to free or allow site data for a cause that is gone"
+  },
+  {
+    "id": "WV224",
+    "file": "extend/components/world-verify.tsx",
+    "from": "so your wallet was not asked to send.",
+    "to": "so your wallet was asked nothing.",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the past-tense refusal says the wallet was asked nothing, where it may have been asked to switch networks and for its accounts"
+  },
+  {
+    "id": "WV225",
+    "file": "extend/components/world-verify.tsx",
+    "from": "ledger.fault() !== \"full\" : true",
+    "to": "true : true",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: a quota error still the ledger's last write counts as a cause gone: 'Press again.' with no remedy where a record still does not fit"
+  },
+  {
+    "id": "PG27",
+    "file": "extend/components/site.ts",
+    "from": " with real Stock Tokens`] : []),",
+    "to": "`] : []),",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the footer names Robinhood Chain (a mainnet) for Join with a Stock Token with no word that it uses real Stock Tokens"
+  },
+  {
+    "id": "PG28",
+    "file": "extend/export-check.mjs",
+    "from": "  for (const mark of SAMPLE_MARKS) rules.push(",
+    "to": "  for (const mark of []) rules.push(",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the export check looks only for 'Sample': the sample's banner, coins, Source line and share part pass as clean"
+  },
+  {
+    "id": "PG29",
+    "file": "extend/export-check.mjs",
+    "from": "if (!drawRuns) rules.push(",
+    "to": "if (false) rules.push(",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the export check lets 'sends real ETH' through while the draw record cannot run"
+  },
+  {
+    "id": "PG30",
+    "file": "extend/components/site.ts",
+    "from": "d.tipJar !== null && d.badges !== null && d.humanCheck !== null",
+    "to": "d.tipJar !== null",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the footer says the daily draw runs on Ethereum and sends real ETH while its badges and human check are null"
+  },
+  {
+    "id": "PG31",
+    "file": "extend/export-check.mjs",
+    "from": "const drawRuns = named(drawRec.tipJar) && named(drawRec.badges) && named(drawRec.humanCheck);",
+    "to": "const drawRuns = named(drawRec.tipJar);",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-third review of G-D4, 2026-11-26: the export check takes a draw record with its jar alone as one that can run"
   }
 ]
