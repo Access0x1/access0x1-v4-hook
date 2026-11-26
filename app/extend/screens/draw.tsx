@@ -43,6 +43,7 @@ import {
   REPAIRED_WORDS,
   UnsavedLines,
   WorldVerify,
+  badAnswerOf,
   badAnswerWords,
   isBadAnswer,
   isNotSavedWords,
@@ -55,7 +56,7 @@ import {
   watchingSend,
   keepSaid,
   notAHash,
-  saidFor,
+  saidOf,
   unlockWords,
   walletSaid,
 } from "../components/world-verify";
@@ -608,8 +609,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const [savedNone, setSavedNone] = useState<ReadonlySet<string>>(new Set());
   // those whose receipt read failed (fifteenth review: "could not read the chain", never "not seen")
   const [savedFailed, setSavedFailed] = useState<ReadonlySet<string>>(new Set());
-  // the last Repair pressed here wrote the record back (eighteenth review): "That record is repaired."
-  const [repaired, setRepaired] = useState(false);
+  // the record the last Repair pressed here wrote back (eighteenth review): "That record is repaired.", until that record's send resolves, the
+  // wallet changes, or the person's next action (nineteenth review)
+  const [repaired, setRepaired] = useState<string | null>(null);
   const show = (s: Sent | null) => {
     last.current = s;
     setSentState(s);
@@ -651,6 +653,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // send with a hash that the page does not show comes in (one held again after its unlock first); one with no hash that this page cannot
   // follow is said by LostLine; with nothing shown, an end no page showed yet is shown once
   const sync = () => {
+    // a repaired record whose send resolved is said no more (nineteenth review)
+    setRepaired((r) => (r && SENDS.get(r)?.status !== "pending" ? null : r));
     const who = acct.current;
     if (!who) {
       show(null);
@@ -725,6 +729,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // with Check again and the unlock, every send locked until its own receipt or the person's unlock. Another wallet's send is not this one's.
   useEffect(() => {
     show(null);
+    setRepaired(null);
     sync();
   }, [account]);
   // every change of the ledger, this tab's or another's (the 'storage' event): followed at once, so another tab's send locks this one live
@@ -799,6 +804,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     return id;
   };
   const send = async (call: Built, ctx: DrawContext) => {
+    setRepaired(null);
     const who = account;
     if (!who) throw new Error("Connect your wallet first.");
     // the wallet is got ready first (its network, the jar read through it): "Confirm in your wallet…" only once it is asked to send
@@ -863,7 +869,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         if (asked.id && !SENDS.get(asked.id)?.hash) {
           if (w?.asked() && !isRefusal(e)) {
             keepSaid(asked.id, walletSaid(e));
-            SENDS.errored(asked.id);
+            SENDS.errored(asked.id, badAnswerOf(e));
             return;
           }
           SENDS.resolve(asked.id, "refused");
@@ -893,6 +899,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // time; then the jar is read, at least at the receipt's block
   const recheck = run(async () => {
     const s = last.current;
+    setRepaired(null);
     const who = acct.current;
     if (!s) return;
     setPhase("reading");
@@ -907,6 +914,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   });
   // Unlock: I checked my wallet: the receipt is read first (a landed send is said as done), then the lock opens and the jar is read again
   const release = run(async () => {
+    setRepaired(null);
     const s = last.current;
     const who = acct.current;
     if (!s) return;
@@ -924,6 +932,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // the press: a hash that came meanwhile (after this line was drawn) is kept and shown, never unlocked. For the page's own request that
   // never answered, the page's wait for it ends too.
   const releaseLost = () => {
+    setRepaired(null);
     const e = lost;
     const who = acct.current;
     if (!e) return;
@@ -938,6 +947,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // "Check again" of an unsaved send by its id, whatever wallet is connected (fourteenth review): its receipt read twice, 3 s apart
   const checkSaved = (id: string) => {
     if (checkingSaved) return;
+    setRepaired(null);
     setCheckingSaved(id);
     const without = (was: ReadonlySet<string>) => [...was].filter((x) => x !== id);
     void recheckById(SENDS, id, eth)
@@ -959,6 +969,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // "Unlock: forget that record": storage read first (another tab's write whose 'storage' event has not run), then that key removed only
   // while it still holds the text the page showed (eleventh review)
   const forgetUnread = () => {
+    setRepaired(null);
     SENDS.fresh();
     if (unread) SENDS.forget(unread.key, unread.text);
     sync();
@@ -967,6 +978,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // read that hangs, twelfth review): no send was asked, so the send is dropped and the page's wait ends; a wallet that answers later sends
   // nothing (the last gate finds it ended)
   const cancelSwitch = () => {
+    setRepaired(null);
     const e = lost;
     if (!e || !SENDS.isLive(e.id) || (!SENDS.isSwitching(e.id) && readyFor !== e.id)) return;
     const now = SENDS.get(e.id);
@@ -987,6 +999,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // "Unlock" of one unsaved send by its id, where the line offers it (sixteenth review): its hash, or none, as the line showed it; the
   // ledger reads its key again at the press
   const unlockSaved = async (id: string, hash: Hex | null) => {
+    setRepaired(null);
     // a send with a hash: its receipt read at the press, twice, 3 s apart, as SentLine's release (seventeenth review): one found ends it as
     // it landed (or was refused), never unlocked; a failed read leaves the person's word
     if (hash !== null) {
@@ -1009,7 +1022,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // "Repair that record" of a kept copy (sixteenth review): written over only while its key still holds the text the line showed; one that
   // wrote it back says so (eighteenth review)
   const repairSaved = (id: string, shown: string) => {
-    setRepaired(SENDS.repair(id, shown) === "repaired");
+    setRepaired(SENDS.repair(id, shown) === "repaired" ? id : null);
     sync();
   };
   // the ledger would take the person's unlock of the send SentLine shows (seventeenth review): pending on the hash it shows, not a kept copy
@@ -1200,7 +1213,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               waited={waitedFor === lost.id}
               due={SENDS.unlockable(lost.id)}
               left={lostLeft === null ? null : lostLeft - Date.now()}
-              said={saidFor(lost.id, lost.status === "pending")}
+              said={saidOf(lost, lost.status === "pending")}
               switching={SENDS.isSwitching(lost.id)}
               switchingThere={SENDS.switchingElsewhere(lost.id)}
               ready={readyFor === lost.id}

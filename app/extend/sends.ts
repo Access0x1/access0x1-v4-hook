@@ -98,6 +98,12 @@
 //    life. THE STORAGE IS TRUSTED AGAIN ONLY AFTER A FRESH PROBE: once every fact this tab wrote has landed again (its last write read back
 //    as written) and a fresh probe (write, read, remove) passes, `durable()` is true again; until then it is false, and `fault()` says why
 //    (`StorageFault`: site data full, blocked, or a write that did not read back). A failed Repair answers by that cause too.
+//  - NINETEENTH REVIEW (2026-11-25): A KEPT COPY NEVER BLOCKS THE STORAGE'S TRUST. A kept copy (a copy read from another tab, or the old
+//    blob's copy, over a spoiled key: facts this tab did not write) is never counted when the storage is trusted again: once every fact THIS
+//    TAB WROTE has landed and read back and a fresh probe passes, `durable()` is true, while the kept copy still locks only its own wallet,
+//    network and kind until its Repair. A WALLET'S ANSWER THAT IS NOT A HASH IS A STORED FACT (`badAnswer`, set once, plain text of at most
+//    ANSWER_MAX characters), so a reload or another tab says the same words. The old blob never imports an entry whose last fact is older
+//    than the tombstone horizon (30 days): it stays in the blob, untouched, so a landed send cannot come back after its tombstone expired.
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -123,6 +129,8 @@ type Common = {
   refused?: true;
   /** the wallet gave an error other than the person's refusal after it was asked: whether it sent cannot be told */
   erred?: true;
+  /** the wallet's answer to the send that is not a transaction hash, as plain text (`answerText`), set once (nineteenth review) */
+  badAnswer?: string;
   unlock?: Unlock;
   live?: Live;
   /** each tab's switch-network prompt for this entry: 1 while its wallet is asked to switch, 0 once that ended (final for its tab) */
@@ -182,8 +190,9 @@ export type Ledger = {
   asked(id: string): void;
   /** this entry's wallet request ended (an answer or a refusal): its heartbeat ends, final for this tab */
   answered(id: string): void;
-  /** this entry's wallet gave an error that is not the person's refusal: it stays pending (erred), its heartbeat ends */
-  errored(id: string): void;
+  /** this entry's wallet gave an error that is not the person's refusal: it stays pending (erred), its heartbeat ends; `answer`: the wallet
+   *  answered with something that is not a transaction hash (`answerText`), stored once (nineteenth review) */
+  errored(id: string, answer?: string): void;
   /** this tab holds the wallet's promise (or the voucher read) for this entry */
   isLive(id: string | null | undefined): boolean;
   /** another tab's heartbeat for this entry is still ahead (a hint for words only) */
@@ -282,6 +291,28 @@ const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 /** A transaction hash as the ledger stores one: 0x and 32 bytes of hex (seventeenth review: a wallet's other answer is never stored). */
 export const isTxHash = (h: unknown): h is Hex => typeof h === "string" && HASH_RE.test(h);
 const UINT_RE = /^\d+$/;
+/** The most characters of a wallet's answer that is not a hash the ledger stores (nineteenth review). */
+export const ANSWER_MAX = 200;
+/** A wallet's answer that is not a transaction hash as the ledger stores it and the pages quote it: its JSON text (or its string form), every
+ *  control or line-separator character a space, at most ANSWER_MAX characters (nineteenth review). */
+export function answerText(answer: unknown): string {
+  let text: string;
+  try {
+    text = typeof answer === "string" ? JSON.stringify(answer) : (JSON.stringify(answer) ?? String(answer));
+  } catch {
+    text = String(answer);
+  }
+  return plainAnswer(text);
+}
+/** Text as the ledger stores a wallet's answer: every control or line-separator character a space, at most ANSWER_MAX characters. */
+function plainAnswer(raw: string): string {
+  const text = raw.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
+  if (text.length <= ANSWER_MAX) return text;
+  const cut = text.slice(0, ANSWER_MAX);
+  // never half of a surrogate pair
+  return /[\ud800-\udbff]$/.test(cut) ? `${cut.slice(0, -1)} ` : cut;
+}
+const isAnswer = (a: unknown): a is string => typeof a === "string" && a.length <= ANSWER_MAX && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(a);
 const ours = (key: string) => key === LEGACY_KEY || key.startsWith(SENDS_PREFIX);
 
 let made = 0;
@@ -319,11 +350,13 @@ export function merge<T extends SendFacts>(base: T, other: SendFacts): T {
   const end = base.end ?? other.end;
   const refused = base.refused || other.refused;
   const erred = base.erred || other.erred;
+  // set once: the first answer stored is kept (nineteenth review)
+  const badAnswer = base.badAnswer ?? other.badAnswer;
   // the latest press; two in one millisecond: the one that saw no hash (or the smaller hash), so the pick is the same in every order
   const unlock = !base.unlock ? other.unlock : !other.unlock ? base.unlock : laterUnlock(base.unlock, other.unlock);
   const live = mergeLive(base.live, other.live);
   const switching = mergeLive(base.switching, other.switching);
-  const { end: _e, refused: _r, erred: _x, unlock: _u, live: _l, switching: _w, ...rest } = base;
+  const { end: _e, refused: _r, erred: _x, badAnswer: _a, unlock: _u, live: _l, switching: _w, ...rest } = base;
   return {
     ...rest,
     hash: base.hash ?? other.hash,
@@ -332,6 +365,7 @@ export function merge<T extends SendFacts>(base: T, other: SendFacts): T {
     ...(end ? { end } : {}),
     ...(refused ? { refused: true as const } : {}),
     ...(erred ? { erred: true as const } : {}),
+    ...(badAnswer !== undefined ? { badAnswer } : {}),
     ...(unlock ? { unlock } : {}),
     ...(live ? { live } : {}),
     ...(switching ? { switching } : {}),
@@ -344,6 +378,7 @@ export function textOf(f: SendFacts): string {
   if (f.end) x.end = { status: f.end.status, block: f.end.block.toString() };
   if (f.refused) x.refused = true;
   if (f.erred) x.erred = true;
+  if (f.badAnswer !== undefined) x.badAnswer = f.badAnswer;
   if (f.unlock) x.unlock = { at: f.unlock.at, sawHash: f.unlock.sawHash };
   if (f.live) x.live = Object.fromEntries(Object.entries(f.live).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   if (f.switching) x.switching = Object.fromEntries(Object.entries(f.switching).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
@@ -373,6 +408,7 @@ export function entryOf(text: string): SendFacts | null {
   }
   if (x.refused !== undefined && x.refused !== true) return null;
   if (x.erred !== undefined && x.erred !== true) return null;
+  if (x.badAnswer !== undefined && !isAnswer(x.badAnswer)) return null;
   const u0 = x.unlock as { at?: unknown; sawHash?: unknown } | undefined;
   if (u0 !== undefined && (!u0 || typeof u0.at !== "number" || !isHash(u0.sawHash))) return null;
   const live = liveOf(x.live);
@@ -389,6 +425,7 @@ export function entryOf(text: string): SendFacts | null {
     ...(end ? { end } : {}),
     ...(x.refused === true ? { refused: true as const } : {}),
     ...(x.erred === true ? { erred: true as const } : {}),
+    ...(typeof x.badAnswer === "string" ? { badAnswer: x.badAnswer } : {}),
     ...(u0 ? { unlock: { at: u0.at as number, sawHash: u0.sawHash as Hex | null } } : {}),
     ...(live ? { live } : {}),
     ...(switching ? { switching } : {}),
@@ -686,10 +723,12 @@ export function sendLedger(
     }
   };
   // THE STORAGE IS TRUSTED AGAIN ONLY AFTER A FRESH PROBE (eighteenth review): after a write of this tab that landed (it reads back as
-  // written), once no fact this tab wrote is left unsaved, a fresh probe decides; never trusted without it
+  // written), once no fact this tab wrote is left unsaved, a fresh probe decides; never trusted without it. A kept copy is not a fact this
+  // tab wrote (nineteenth review)
   function recover(s: KeyValue, key: string, text: string): void {
     if (holds !== false) return;
-    if ([...failed].some((id) => mem.has(id) || held.has(id))) return;
+    // a kept copy (facts this tab did not write) is never counted (nineteenth review): it locks only its own wallet until its Repair
+    if ([...failed].some((id) => !(keptRead.has(id) && !wrote.has(id)) && (mem.has(id) || held.has(id)))) return;
     try {
       if (s.getItem(key) !== text) return;
     } catch {
@@ -772,6 +811,12 @@ export function sendLedger(
         const { live: _l, ...f0 } = e;
         const f: SendFacts =
           was === "unlocked" && !f0.unlock ? { ...f0, unlock: { at: f0.at, sawHash: f0.hash } } : was === "refused" && !f0.hash ? { ...f0, refused: true } : f0;
+        // older than the tombstone horizon (nineteenth review): never imported, it stays in the blob untouched (its tombstone may have
+        // expired: a landed send never comes back)
+        if (f.at < now() - GRAVE_MS) {
+          landed = false;
+          continue;
+        }
         const key = keyOf(f.id);
         wrote.push(key);
         const mine = mem.get(f.id);
@@ -1137,9 +1182,10 @@ export function sendLedger(
       hold(id);
     },
     answered: (id) => release(id),
-    errored(id) {
+    errored(id, answer) {
       wrote.add(id);
-      write(id, (f) => ({ ...f, erred: true }), { quiet: true });
+      const said = answer === undefined ? undefined : plainAnswer(answer);
+      write(id, (f) => ({ ...f, erred: true, ...(said !== undefined && f.badAnswer === undefined ? { badAnswer: said } : {}) }), { quiet: true });
       release(id);
       tell();
     },
@@ -1172,7 +1218,7 @@ export function sendLedger(
       const base = typeof e === "object" && "kind" in e ? factsOf(e as SendEntry) : undefined;
       wrote.add(id);
       // a wallet's answer that is not a transaction hash is never stored as one (seventeenth review): whether it sent cannot be told
-      if (!isTxHash(hash)) return write(id, (f) => ({ ...f, erred: true, askedAt: f.askedAt ?? now() }), { base });
+      if (!isTxHash(hash)) return write(id, (f) => ({ ...f, erred: true, askedAt: f.askedAt ?? now(), ...(f.badAnswer === undefined ? { badAnswer: answerText(hash) } : {}) }), { base });
       return write(id, (f) => (f.hash ? f : { ...f, hash, askedAt: f.askedAt ?? now() }), { base });
     },
     resolve(id, status, end) {

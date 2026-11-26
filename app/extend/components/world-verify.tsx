@@ -57,7 +57,7 @@ import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
 import { DRAW_NETWORK, NETWORK, type DrawRecord, type MandateRecord } from "../deployment";
 import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
-import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, isRefusal, isTxHash, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type StorageFault, type Voucher } from "../sends";
+import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, answerText, isRefusal, isTxHash, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type StorageFault, type Voucher } from "../sends";
 import { problemOf } from "../use-account";
 import { sendClaim, sendDrawClaim, tracked, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
@@ -293,7 +293,7 @@ export function unlockWords(offered: boolean, left: number | null): string {
 export function walletSaid(e: unknown): string {
   // a wallet that answered with something that is not a transaction hash (eighteenth review): said as that, its answer quoted
   const bad = (e as { notAHash?: unknown } | null)?.notAHash;
-  if (typeof bad === "string") return `${BAD_ANSWER_HEAD} (its answer: ${bad.length > 140 ? `${bad.slice(0, 140).trimEnd()}…` : bad}).`;
+  if (typeof bad === "string") return `${BAD_ANSWER_HEAD} (${bad.length > 140 ? `${bad.slice(0, 140).trimEnd()}…` : bad}).`;
   const o = e as { shortMessage?: unknown; message?: unknown; cause?: { message?: unknown } } | null;
   const raw = typeof e === "string" ? e : [o?.shortMessage, o?.message, o?.cause?.message].find((m): m is string => typeof m === "string" && m.trim() !== "") ?? "";
   if (/user (rejected|denied|cancel)|rejected the request|you rejected|request rejected|denied (transaction|message)/i.test(raw))
@@ -306,24 +306,27 @@ export function walletSaid(e: unknown): string {
  *  an error after the wallet was asked, so the send stays held (erred) and the wallet's own answer is quoted by `walletSaid`: as an answer
  *  that is not a transaction hash, never as an error (eighteenth review). */
 export function notAHash(answer: unknown): Error {
-  let text: string;
-  try {
-    text = typeof answer === "string" ? JSON.stringify(answer) : (JSON.stringify(answer) ?? String(answer));
-  } catch {
-    text = String(answer);
-  }
+  // the text the ledger stores (nineteenth review): plain, at most 200 characters
+  const text = answerText(answer);
   return Object.assign(new Error(`${text} (not a transaction hash)`), { name: "NotAHashError", notAHash: text });
 }
 /** The words of a send whose wallet answered with something that is not a transaction hash (eighteenth review): its answer quoted, then
- *  what to check; "you can unlock it" only while its unlock is drawn (`offered`), before that when it appears (`left`, ms). */
+ *  what to check, reconciled with the only way out, the person's unlock (nineteenth review: no hash is ever learned, so a send the wallet
+ *  shows done, or none at all, is unlocked; one it shows pending is waited for there first); "you can unlock it" only while its unlock is
+ *  drawn (`offered`), before that when it appears (`left`, ms). */
 export const BAD_ANSWER_HEAD = "Your wallet answered with something that is not a transaction hash";
 export const isBadAnswer = (said: string | null | undefined): said is string => typeof said === "string" && said.startsWith(BAD_ANSWER_HEAD);
 export function badAnswerWords(said: string, offered: boolean, left: number | null): string {
-  const tail = offered ? "if not, you can unlock it." : left === null || left <= 0 ? "if not, an unlock appears here in a moment." : `if not, an unlock appears here in ${Math.ceil(left / 1000)} s.`;
-  return `${said} Check your wallet's activity: if it shows this send, wait for it; ${tail}`;
+  const way = offered ? "you can unlock it" : left === null || left <= 0 ? "an unlock appears here in a moment" : `an unlock appears here in ${Math.ceil(left / 1000)} s`;
+  return `${said} Check your wallet's activity. If it shows this send done, or shows nothing, ${way}; if it shows it still pending, wait for it there first.`;
 }
-/** The unlock of that send: the person's word that the wallet shows no such send. */
-export const BAD_ANSWER_UNLOCK = "Unlock: my wallet shows no such send";
+/** The unlock of that send: the person's word that they checked their wallet (nineteenth review). */
+export const BAD_ANSWER_UNLOCK = "Unlock: I checked my wallet";
+/** The answer that is not a transaction hash an error carries (`notAHash`), as the ledger stores it, or undefined for any other error. */
+export const badAnswerOf = (e: unknown): string | undefined => {
+  const bad = (e as { notAHash?: unknown } | null)?.notAHash;
+  return typeof bad === "string" ? bad : undefined;
+};
 /** Thrown right before eth_sendTransaction when the send's own entry was unlocked meanwhile (a long network switch): nothing goes out. Said
  *  only when an unlock fact exists (eleventh review). */
 export const UNLOCKED_BEFORE_SEND = "This send was unlocked before your wallet was asked to send it: nothing was sent.";
@@ -599,7 +602,7 @@ export function UnsavedLines({
           );
         }
         const at = ledger?.unlockAt(e.id) ?? null;
-        const said = saidFor(e.id, true);
+        const said = saidOf(e, true);
         const words = unsavedAskWords(e, {
           here: !!connected && connected.toLowerCase() === e.account,
           held: !!ledger?.isLive(e.id),
@@ -723,6 +726,13 @@ export const CANCEL_SWITCH = "Cancel";
  *  forgotten once the entry is no longer pending, and on reload. */
 const SAID = new Map<string, string>();
 export const keepSaid = (id: string, words: string): void => void SAID.set(id, words);
+/** The wallet's words for an erred entry while it is pending (nineteenth review): an answer that is not a hash from its stored fact (the same
+ *  after a reload and in another tab), else this page life's words; none once it is not pending. */
+export function saidOf(e: Pick<SendEntry, "id"> & { badAnswer?: string }, pending: boolean): string | null {
+  const here = saidFor(e.id, pending);
+  if (!pending) return null;
+  return e.badAnswer !== undefined ? walletSaid({ notAHash: e.badAnswer }) : here;
+}
 /** Those words for an entry while it is pending; forgotten when it is not. */
 export function saidFor(id: string, pending: boolean): string | null {
   if (!pending) {
@@ -804,8 +814,9 @@ export type PanelState = {
   unsavedNone?: string[];
   /** those whose receipt read failed (fifteenth review: "could not read the chain", never "not seen") */
   unsavedFailed?: string[];
-  /** the last Repair pressed here wrote the record back (eighteenth review): "That record is repaired." */
-  repaired?: boolean;
+  /** the record the last Repair pressed here wrote back (eighteenth review): "That record is repaired.", drawn while its send is pending;
+   *  cleared by a wallet change (the store starts again) and by the next action (nineteenth review) */
+  repaired?: string | null;
 };
 export const PANEL_START: PanelState = {
   human: null,
@@ -823,6 +834,7 @@ export const PANEL_START: PanelState = {
   unread: null,
   unreadText: null,
   cancel: false,
+  repaired: null,
 };
 export type PanelStore = { get(): PanelState; set(patch: Partial<PanelState>): void };
 export type PanelDeps = {
@@ -957,7 +969,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     // this tab's request: the unlock ASK_UNLOCK_MS after the ask; another tab's with a current heartbeat: none here; a stale or gone one, or a
     // wallet error: when the ledger allows it (it tells then), and the chain is watched for it. A wallet error's own words, said beside it,
     // stay while that claim is pending, in this page life (a panel mounted again included: eleventh review).
-    const msg = wait === "erred" ? saidFor(e.id, true) : null;
+    const msg = wait === "erred" ? saidOf(e, true) : null;
     const unlockAt = wait === "lost" || wait === "orphan" || wait === "erred" ? sends.unlockAt(e.id) : null;
     set({ ...base, tx: null, step: "sending", msg, wait, noRequest: noRequestOf(e, wait), unlockAt });
     if (wait === "wallet") armUnlock(e);
@@ -1287,7 +1299,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       // said with ERRED_WORDS and the wallet's own words, never problemOf's "nothing was sent" (tenth review of G-D4)
       if (w?.asked() && !isRefusal(err)) {
         keepSaid(id, walletSaid(err));
-        sends.errored(id);
+        sends.errored(id, badAnswerOf(err));
         const held = entry(id);
         if (held && shows(id)) showHeld(held);
         return;
@@ -1492,9 +1504,38 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     heldChanged();
     // drawn again whatever it did (seventeenth review): a write that failed is said beside the button, a stale text is read again; one
     // that wrote it back says so (eighteenth review)
-    store.set({ repaired: done === "repaired" });
+    store.set({ repaired: done === "repaired" ? id : null });
   }
-  return { start, heldChanged, readCheck, begin, handleVerify, onWorldSuccess, onWorldError, claim, checkAgain, unlock, setOpen, forgetUnread, cancelSwitch, durable, notSaved, notSavedAll, checkSaved, unlockSaved, repairSaved, ledger: sends, now: clock };
+  // the person's next action clears "That record is repaired." (nineteenth review)
+  const acting =
+    <A extends unknown[], R>(f: (...a: A) => R) =>
+    (...a: A): R => {
+      if (store.get().repaired) store.set({ repaired: null });
+      return f(...a);
+    };
+  return {
+    start,
+    heldChanged,
+    readCheck,
+    begin: acting(begin),
+    handleVerify,
+    onWorldSuccess,
+    onWorldError,
+    claim: acting(claim),
+    checkAgain: acting(checkAgain),
+    unlock: acting(unlock),
+    setOpen,
+    forgetUnread: acting(forgetUnread),
+    cancelSwitch: acting(cancelSwitch),
+    durable,
+    notSaved,
+    notSavedAll,
+    checkSaved: acting(checkSaved),
+    unlockSaved: acting(unlockSaved),
+    repairSaved: acting(repairSaved),
+    ledger: sends,
+    now: clock,
+  };
 }
 
 /** The panel as drawn from its state. */
@@ -1641,7 +1682,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           {notSavedWords(act.ledger?.fault?.() ?? null, true)}
         </p>
       )}
-      {s.repaired && repairHere === null && (
+      {!!s.repaired && repairHere === null && act?.ledger?.get?.(s.repaired)?.status === "pending" && (
         <p role="status" className="hint">
           {REPAIRED_WORDS}
         </p>

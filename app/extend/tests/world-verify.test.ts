@@ -2675,3 +2675,48 @@ describe("the fifteenth review of G-D4 (2026-11-25): an unsaved send's words by 
     expect(l.get(id)?.status).toBe("pending");
   });
 });
+
+describe("the nineteenth review of G-D4 (2026-11-25): a wallet's answer that is not a hash is a stored fact, said the same everywhere", () => {
+  const X = "0x00000000000000000000000000000000000000e1";
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+  const SAID = 'Your wallet answered with something that is not a transaction hash ("0x1234").';
+  const e = { id: "x", chainId: 1, account: X, hash: null, at: 1, status: "pending" as const, kind: "jar" as const, call: { name: "tip" }, askedAt: 5, erred: true as const, badAnswer: '"0x1234"' };
+
+  it("words-tests (the words reconciled with the only way out): the answer quoted, then 'If it shows this send done, or shows nothing, you can unlock it; if it shows it still pending, wait for it there first.'; before its unlock is drawn, when it appears; its unlock 'Unlock: I checked my wallet'", async () => {
+    const P = await import("../components/world-verify");
+    expect(P.walletSaid(P.notAHash("0x1234"))).toBe(SAID);
+    expect(P.saidOf(e, true)).toBe(SAID);
+    expect(P.saidOf(e, false)).toBeNull();
+    expect(P.saidOf({ ...e, badAnswer: undefined }, true)).toBeNull();
+    expect(P.badAnswerWords(SAID, true, null)).toBe(
+      `${SAID} Check your wallet's activity. If it shows this send done, or shows nothing, you can unlock it; if it shows it still pending, wait for it there first.`,
+    );
+    expect(P.badAnswerWords(SAID, false, 30_000)).toBe(
+      `${SAID} Check your wallet's activity. If it shows this send done, or shows nothing, an unlock appears here in 30 s; if it shows it still pending, wait for it there first.`,
+    );
+    expect(P.badAnswerWords(SAID, false, null)).toContain("or shows nothing, an unlock appears here in a moment; if it shows");
+    expect(P.BAD_ANSWER_UNLOCK).toBe("Unlock: I checked my wallet");
+    // the answer as the ledger stores it: the same text the error carries, bounded
+    expect((P.notAHash({ big: "z".repeat(400) }) as Error & { notAHash: string }).notAHash.length).toBe(200);
+    expect(P.badAnswerOf(P.notAHash("0x1234"))).toBe('"0x1234"');
+    expect(P.badAnswerOf(new Error("insufficient funds"))).toBeUndefined();
+  });
+
+  it("words-tests (the UnsavedAskLine branch, from the stored answer alone): the page-wide line says the wallet's answer, the way out, and draws 'Unlock: I checked my wallet' only where the ledger offers it; never 'gave an error' or 'my wallet shows no request'", async () => {
+    const P = await import("../components/world-verify");
+    const ledger = (offer: boolean) => ({ isLive: () => false, unlockable: () => offer, unlockAt: () => (offer ? 0 : 30_000) });
+    const props = { sends: [e] as never[], connected: null, checkAgain: () => {}, checking: null, none: new Set<string>(), unlock: () => {}, now: () => 0 };
+    let html = draw(P.UnsavedLines, { ...props, ledger: ledger(true) });
+    expect(html).toContain(esc(`A tip from wallet ${X} was asked, and this page could not save it. ${P.badAnswerWords(SAID, true, null)}`));
+    expect(html).toContain(`>${P.BAD_ANSWER_UNLOCK}</button>`);
+    expect(html).not.toContain(P.NO_REQUEST_UNLOCK);
+    expect(html).not.toContain("Your wallet gave an error");
+    html = draw(P.UnsavedLines, { ...props, ledger: ledger(false) });
+    expect(html).toContain(esc(`A tip from wallet ${X} was asked, and this page could not save it. ${P.badAnswerWords(SAID, false, 30_000)}`));
+    expect(html).not.toContain(`>${P.BAD_ANSWER_UNLOCK}</button>`);
+    // an ordinary wallet error (no stored answer): its words and unlock as before
+    html = draw(P.UnsavedLines, { ...props, sends: [{ ...e, badAnswer: undefined }] as never[], ledger: ledger(true) });
+    expect(html).toContain(esc(P.ERRED_WORDS));
+    expect(html).toContain(`>${P.NO_REQUEST_UNLOCK}</button>`);
+  });
+});

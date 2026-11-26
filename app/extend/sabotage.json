@@ -2501,12 +2501,12 @@
   {
     "id": "S118",
     "file": "extend/screens/draw.tsx",
-    "from": "    show(null);\n    sync();\n  }, [account]);",
-    "to": "    show(null);\n  }, [account]);",
+    "from": "    show(null);\n    setRepaired(null);\n    sync();\n  }, [account]);",
+    "to": "    show(null);\n    setRepaired(null);\n  }, [account]);",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "sixth review of G-D4, 2026-11-24: a reload or a return to the draw page forgets the unseen send: every jar send opens again (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends)"
+    "note": "sixth review of G-D4, 2026-11-24: a reload or a return to the draw page forgets the unseen send: every jar send opens again (seventh review of G-D4, 2026-11-24: re-pointed to the ledger of sends) (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S119",
@@ -3824,7 +3824,7 @@
   {
     "id": "SL61",
     "file": "extend/sends.ts",
-    "from": "      write(id, (f) => ({ ...f, erred: true }), { quiet: true });\n",
+    "from": "      write(id, (f) => ({ ...f, erred: true, ...(said !== undefined && f.badAnswer === undefined ? { badAnswer: said } : {}) }), { quiet: true });\n",
     "to": "",
     "tests": [
       "extend/tests/sends.test.ts",
@@ -3833,7 +3833,7 @@
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "ninth review of G-D4, 2026-11-24: a wallet error is not kept as a fact"
+    "note": "ninth review of G-D4, 2026-11-24: a wallet error is not kept as a fact (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL62",
@@ -4002,24 +4002,24 @@
   {
     "id": "S150",
     "file": "extend/screens/draw.tsx",
-    "from": "said={saidFor(lost.id, lost.status === \"pending\")}",
+    "from": "said={saidOf(lost, lost.status === \"pending\")}",
     "to": "said={null}",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "tenth review of G-D4, 2026-11-25: a wallet error after the Tip was asked loses the wallet's own words: the person reads only 'we cannot tell' (re-pointed in the eleventh review of G-D4, 2026-11-25)"
+    "note": "tenth review of G-D4, 2026-11-25: a wallet error after the Tip was asked loses the wallet's own words: the person reads only 'we cannot tell' (re-pointed in the eleventh review of G-D4, 2026-11-25) (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S151",
     "file": "extend/screens/draw.tsx",
-    "from": "            SENDS.errored(asked.id);\n            return;",
-    "to": "            SENDS.errored(asked.id);\n            throw e;",
+    "from": "            SENDS.errored(asked.id, badAnswerOf(e));\n            return;",
+    "to": "            SENDS.errored(asked.id, badAnswerOf(e));\n            throw e;",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "tenth review of G-D4, 2026-11-25: a wallet error after the Tip was asked is also said by problemOf: 'Nothing was sent' or 'You declined it' beside 'we cannot tell if it sent'"
+    "note": "tenth review of G-D4, 2026-11-25: a wallet error after the Tip was asked is also said by problemOf: 'Nothing was sent' or 'You declined it' beside 'we cannot tell if it sent' (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV100",
@@ -4035,13 +4035,13 @@
   {
     "id": "WV101",
     "file": "extend/components/world-verify.tsx",
-    "from": "    const msg = wait === \"erred\" ? saidFor(e.id, true) : null;",
+    "from": "    const msg = wait === \"erred\" ? saidOf(e, true) : null;",
     "to": "    const msg = null;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "tenth review of G-D4, 2026-11-25: the wallet's own words for an erred claim vanish when its unlock appears (re-pointed in the eleventh review of G-D4, 2026-11-25)"
+    "note": "tenth review of G-D4, 2026-11-25: the wallet's own words for an erred claim vanish when its unlock appears (re-pointed in the eleventh review of G-D4, 2026-11-25) (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV102",
@@ -4480,13 +4480,13 @@
   {
     "id": "WV114",
     "file": "extend/components/world-verify.tsx",
-    "from": "    const msg = wait === \"erred\" ? saidFor(e.id, true) : null;",
-    "to": "    const msg = wait === \"erred\" && store.get().id === e.id ? saidFor(e.id, true) : null;",
+    "from": "    const msg = wait === \"erred\" ? saidOf(e, true) : null;",
+    "to": "    const msg = wait === \"erred\" && store.get().id === e.id ? saidOf(e, true) : null;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "eleventh review of G-D4, 2026-11-25: the wallet's own words for an erred claim are lost when the panel mounts again in the same page life"
+    "note": "eleventh review of G-D4, 2026-11-25: the wallet's own words for an erred claim are lost when the panel mounts again in the same page life (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV115",
@@ -6127,12 +6127,12 @@
   {
     "id": "SL131",
     "file": "extend/sends.ts",
-    "from": "      if (!isTxHash(hash)) return write(id, (f) => ({ ...f, erred: true, askedAt: f.askedAt ?? now() }), { base });\n",
+    "from": "      if (!isTxHash(hash)) return write(id, (f) => ({ ...f, erred: true, askedAt: f.askedAt ?? now(), ...(f.badAnswer === undefined ? { badAnswer: answerText(hash) } : {}) }), { base });\n",
     "to": "",
     "tests": [
       "extend/tests/sends.test.ts"
     ],
-    "note": "seventeenth review of G-D4, 2026-11-25: a wallet answer that is not a 32-byte hash is stored as the hash: the sender's own record turns unreadable and stops every wallet's Ethereum sends elsewhere"
+    "note": "seventeenth review of G-D4, 2026-11-25: a wallet answer that is not a 32-byte hash is stored as the hash: the sender's own record turns unreadable and stops every wallet's Ethereum sends elsewhere (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV172",
@@ -6329,12 +6329,12 @@
   {
     "id": "SL138",
     "file": "extend/sends.ts",
-    "from": "    if ([...failed].some((id) => mem.has(id) || held.has(id))) return;\n",
+    "from": "    if ([...failed].some((id) => !(keptRead.has(id) && !wrote.has(id)) && (mem.has(id) || held.has(id)))) return;\n",
     "to": "",
     "tests": [
       "extend/tests/sends.test.ts"
     ],
-    "note": "eighteenth review of G-D4, 2026-11-25: the storage is trusted again while a fact of this tab (a hash) still lives in this page's memory only"
+    "note": "eighteenth review of G-D4, 2026-11-25: the storage is trusted again while a fact of this tab (a hash) still lives in this page's memory only (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "SL139",
@@ -6413,12 +6413,12 @@
   {
     "id": "WV183",
     "file": "extend/components/world-verify.tsx",
-    "from": "    store.set({ repaired: done === \"repaired\" });",
-    "to": "    store.set({ repaired: false });",
+    "from": "    store.set({ repaired: done === \"repaired\" ? id : null });",
+    "to": "    store.set({ repaired: null });",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "eighteenth review of G-D4, 2026-11-25: the panel never says that a Repair wrote the record back"
+    "note": "eighteenth review of G-D4, 2026-11-25: the panel never says that a Repair wrote the record back (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "WV184",
@@ -6463,22 +6463,22 @@
   {
     "id": "WV188",
     "file": "extend/components/world-verify.tsx",
-    "from": "  const tail = offered ? \"if not, you can unlock it.\"",
-    "to": "  const tail = true ? \"if not, you can unlock it.\"",
+    "from": "  const way = offered ? \"you can unlock it\"",
+    "to": "  const way = true ? \"you can unlock it\"",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "eighteenth review of G-D4, 2026-11-25: 'you can unlock it' is said before the unlock is drawn"
+    "note": "eighteenth review of G-D4, 2026-11-25: 'you can unlock it' is said before the unlock is drawn (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S200",
     "file": "extend/screens/draw.tsx",
-    "from": "    setRepaired(SENDS.repair(id, shown) === \"repaired\");",
+    "from": "    setRepaired(SENDS.repair(id, shown) === \"repaired\" ? id : null);",
     "to": "    SENDS.repair(id, shown);",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "eighteenth review of G-D4, 2026-11-25: the draw page never says that a Repair wrote the record back"
+    "note": "eighteenth review of G-D4, 2026-11-25: the draw page never says that a Repair wrote the record back (re-pointed in the nineteenth review of G-D4, 2026-11-25)"
   },
   {
     "id": "S201",
@@ -6519,5 +6519,253 @@
       "extend/tests/remount.test.ts"
     ],
     "note": "eighteenth review of G-D4, 2026-11-25: SentLine draws its unlock while the ledger holds that send as unlocked"
+  },
+  {
+    "id": "SL144",
+    "file": "extend/sends.ts",
+    "from": "    if ([...failed].some((id) => !(keptRead.has(id) && !wrote.has(id)) && (mem.has(id) || held.has(id)))) return;",
+    "to": "    if ([...failed].some((id) => mem.has(id) || held.has(id))) return;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: a kept copy (facts this tab did not write) is counted when the storage is trusted again: after one quota error every wallet's real-ETH send stays refused until that copy is repaired"
+  },
+  {
+    "id": "SL145",
+    "file": "extend/sends.ts",
+    "from": "      if (s.getItem(key) !== text) return;\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: recover() does not read back the key it just wrote: a write that did not hold, with the probe passing, makes the storage trusted again"
+  },
+  {
+    "id": "SL146",
+    "file": "extend/sends.ts",
+    "from": "  const badAnswer = base.badAnswer ?? other.badAnswer;",
+    "to": "  const badAnswer = other.badAnswer ?? base.badAnswer;",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: a wallet's answer that is not a hash is not set once: a later copy's answer replaces the first in a merge"
+  },
+  {
+    "id": "SL147",
+    "file": "extend/sends.ts",
+    "from": "  if (f.badAnswer !== undefined) x.badAnswer = f.badAnswer;\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: a wallet's answer that is not a hash is never stored: a reload or another tab says 'Your wallet gave an error' and 'my wallet shows no request'"
+  },
+  {
+    "id": "SL148",
+    "file": "extend/sends.ts",
+    "from": "...(said !== undefined && f.badAnswer === undefined ? { badAnswer: said } : {})",
+    "to": "...({})",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: errored() drops the wallet's answer that is not a hash"
+  },
+  {
+    "id": "SL149",
+    "file": "extend/sends.ts",
+    "from": "  if (x.badAnswer !== undefined && !isAnswer(x.badAnswer)) return null;\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: a stored answer that is not plain bounded text is read and shown"
+  },
+  {
+    "id": "SL150",
+    "file": "extend/sends.ts",
+    "from": "  if (text.length <= ANSWER_MAX) return text;",
+    "to": "  return text;",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: a wallet's answer is stored unbounded"
+  },
+  {
+    "id": "SL151",
+    "file": "extend/sends.ts",
+    "from": "  const text = raw.replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]/g, \" \");",
+    "to": "  const text = raw;",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: a wallet's answer is stored with its control and line-separator characters"
+  },
+  {
+    "id": "SL152",
+    "file": "extend/sends.ts",
+    "from": "        if (f.at < now() - GRAVE_MS) {",
+    "to": "        if (false) {",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the old blob imports an entry older than the tombstone horizon: on day 32 a landed send whose tombstone expired comes back pending and locks its wallet"
+  },
+  {
+    "id": "SL153",
+    "file": "extend/sends.ts",
+    "from": "...(f.badAnswer === undefined ? { badAnswer: answerText(hash) } : {})",
+    "to": "...({})",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: hashed() given an answer that is not a hash keeps no answer"
+  },
+  {
+    "id": "SL154",
+    "file": "extend/sends.ts",
+    "from": "      failed.add(f.id);\n      return;\n    }\n    recover(s, keyOf(f.id), text);",
+    "to": "      if (f.hash) failed.delete(f.id);\n      else failed.add(f.id);\n      return;\n    }\n    recover(s, keyOf(f.id), text);",
+    "tests": [
+      "extend/tests/sends-prop.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the reviewer's mutant: put()'s catch does not mark a hashed entry's refused write as unsaved; the property check must find it (an excuse asks what the ledger knew)"
+  },
+  {
+    "id": "WV189",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  return e.badAnswer !== undefined ? walletSaid({ notAHash: e.badAnswer }) : here;",
+    "to": "  return here;",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the stored answer that is not a hash is not said after a reload or in another tab"
+  },
+  {
+    "id": "WV190",
+    "file": "extend/components/world-verify.tsx",
+    "from": "export const BAD_ANSWER_UNLOCK = \"Unlock: I checked my wallet\";",
+    "to": "export const BAD_ANSWER_UNLOCK = \"Unlock: my wallet shows no such send\";",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the unlock of a wallet answer that is not a hash says 'no such send' against what the person may have seen"
+  },
+  {
+    "id": "WV191",
+    "file": "extend/components/world-verify.tsx",
+    "from": "If it shows this send done, or shows nothing, ${way}; if it shows it still pending, wait for it there first.",
+    "to": "if it shows this send, wait for it; if not, ${way}.",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the words of a wallet answer that is not a hash are not reconciled with the only way out"
+  },
+  {
+    "id": "WV192",
+    "file": "extend/components/world-verify.tsx",
+    "from": "            label={e.erred && isBadAnswer(said) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}",
+    "to": "            label={NO_REQUEST_UNLOCK}",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the page-wide UnsavedAskLine of a wallet answer that is not a hash is unlocked as 'my wallet shows no request'"
+  },
+  {
+    "id": "WV193",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  if (e.erred && isBadAnswer(o.said)) return",
+    "to": "  if (false) return",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the page-wide line of a wallet answer that is not a hash says 'Your wallet gave an error'"
+  },
+  {
+    "id": "WV194",
+    "file": "extend/components/world-verify.tsx",
+    "from": "        sends.errored(id, badAnswerOf(err));",
+    "to": "        sends.errored(id);",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the badge claim's wallet answer that is not a hash is not stored"
+  },
+  {
+    "id": "WV195",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  cancel: false,\n  repaired: null,\n};",
+    "to": "  cancel: false,\n};",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the panel says 'That record is repaired.' to another wallet with no record after a switch"
+  },
+  {
+    "id": "WV196",
+    "file": "extend/components/world-verify.tsx",
+    "from": "act?.ledger?.get?.(s.repaired)?.status === \"pending\" && (",
+    "to": "(",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the panel says 'That record is repaired.' after that record's claim landed"
+  },
+  {
+    "id": "WV197",
+    "file": "extend/components/world-verify.tsx",
+    "from": "      if (store.get().repaired) store.set({ repaired: null });\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the panel's 'That record is repaired.' stays after the person's next action"
+  },
+  {
+    "id": "S205",
+    "file": "extend/screens/draw.tsx",
+    "from": "            SENDS.errored(asked.id, badAnswerOf(e));",
+    "to": "            SENDS.errored(asked.id);",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the Tip's wallet answer that is not a hash is not stored: a reload says 'Your wallet gave an error'"
+  },
+  {
+    "id": "S206",
+    "file": "extend/screens/draw.tsx",
+    "from": "    setRepaired((r) => (r && SENDS.get(r)?.status !== \"pending\" ? null : r));\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the draw page says 'That record is repaired.' after that record's send resolved"
+  },
+  {
+    "id": "S207",
+    "file": "extend/screens/draw.tsx",
+    "from": "    show(null);\n    setRepaired(null);\n    sync();",
+    "to": "    show(null);\n    sync();",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the draw page says 'That record is repaired.' after a wallet change"
+  },
+  {
+    "id": "S208",
+    "file": "extend/screens/draw.tsx",
+    "from": "  const send = async (call: Built, ctx: DrawContext) => {\n    setRepaired(null);",
+    "to": "  const send = async (call: Built, ctx: DrawContext) => {",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "nineteenth review of G-D4, 2026-11-25: the draw page's 'That record is repaired.' stays after the person's next send"
   }
 ]

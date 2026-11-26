@@ -83,7 +83,8 @@ function runOne(seed: number) {
           const holderUnsaved = z.lostUnsaved || (z.holder.alive && z.holder.l.unsaved(z.id)) ;
           const frozenSpoiled = (z as any).spoiledHash && (z.holder.frozen || !z.holder.alive) && onlyInMemory(z);
           const inv = z.hash ? "I1/I3-hashed-not-pending" : "I4-asked-not-pending";
-          fail(`${inv}${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${tb.name} sees ${z.id.slice(-4)} as ${e ? `${e.status} hash=${e.hash?.slice(0, 6)}` : "absent"}; truth hash=${z.hash?.slice(0, 6)} unlockSaw=${z.unlock ? z.unlock.saw?.slice(0, 6) ?? "null" : "-"}`, solely(z));
+          // (nineteenth review) excused only where the ledger KNEW: it said that send unsaved, or its holder's one stored copy spoiled
+          fail(`${inv}${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${tb.name} sees ${z.id.slice(-4)} as ${e ? `${e.status} hash=${e.hash?.slice(0, 6)}` : "absent"}; truth hash=${z.hash?.slice(0, 6)} unlockSaw=${z.unlock ? z.unlock.saw?.slice(0, 6) ?? "null" : "-"}`, solely(z) && !!(holderUnsaved || frozenSpoiled));
         }
       }
     }
@@ -100,8 +101,11 @@ function runOne(seed: number) {
     gate() { const c = truths.filter((z) => !z.gated && z.holder.alive && !z.holder.frozen && !z.refused); if (!c.length) return; const z = pick(c);
       const g = z.holder.l.lastGate(z.id, { durable: true }); trace.push(`${z.holder.name}.lastGate(${z.id.slice(-4)}) = ${g}`);
       if (g !== "ok") { z.refused = true; return; }
-      for (const o of truths) if (o !== z && o.acct === z.acct && o.kind === z.kind && trulyPending(o))
-        fail(`G-gate-passed-beside-pending${corrupt.size ? "+corrupt" : ""}${(o.lostUnsaved || (o.holder.alive && o.holder.l.unsaved(o.id)) ) ? "+holderUnsaved" : ""}${(o as any).spoiledHash && (o.holder.frozen || !o.holder.alive) && onlyInMemory(o) ? "+frozenHolderSpoiled" : ""}`, `${z.id.slice(-4)} ok while ${o.id.slice(-4)} truly pending (hash=${o.hash?.slice(0, 6)} unlockSaw=${o.unlock ? o.unlock.saw?.slice(0, 6) ?? "null" : "-"})`, solely(o));
+      for (const o of truths) if (o !== z && o.acct === z.acct && o.kind === z.kind && trulyPending(o)) {
+        const holderUnsaved = !!(o.lostUnsaved || (o.holder.alive && o.holder.l.unsaved(o.id)));
+        const frozenSpoiled = !!((o as any).spoiledHash && (o.holder.frozen || !o.holder.alive) && onlyInMemory(o));
+        fail(`G-gate-passed-beside-pending${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${z.id.slice(-4)} ok while ${o.id.slice(-4)} truly pending (hash=${o.hash?.slice(0, 6)} unlockSaw=${o.unlock ? o.unlock.saw?.slice(0, 6) ?? "null" : "-"})`, solely(o) && (holderUnsaved || frozenSpoiled));
+      }
       z.gated = true; z.open = true; },
     hash() { const c = truths.filter((z) => z.open && z.holder.alive && !z.holder.frozen); if (!c.length) return; const z = pick(c);
       z.hash = "0x" + (++hashN).toString(16).padStart(64, "a"); z.holder.l.hashed(z.id, z.hash); z.holder.l.answered(z.id); z.open = false;
@@ -151,6 +155,8 @@ return { found, excused };
 }
 
 
+// NINETEENTH REVIEW (2026-11-25): an excuse asks what the ledger knew: a break is excused only when it carries +holderUnsaved (the ledger said
+// that send unsaved) or +frozenHolderSpoiled (its holder's one stored copy spoiled while it was frozen or gone); anything else is found.
 describe("the ledger's property check (sixteenth review of G-D4): seeded, corrupt + freeze", () => {
   it("ledger (prop.ts, 4000 seeded runs of 80 steps, spoiled keys and frozen tabs, Forget pressed): no invariant is broken", () => {
     const { found } = property({ runs: 4000, steps: 80, allow: ["corrupt", "freeze"], repair: false });
@@ -162,6 +168,8 @@ describe("the ledger's property check (sixteenth review of G-D4): seeded, corrup
     expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
     // what is excused is only a hashed send's break (I1/I3) or a gate beside one (G)
     expect([...excused.keys()].filter((k) => !/^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toEqual([]);
+    // nineteenth review: every excuse carries what the ledger knew (it said that send unsaved, or its holder's stored copy spoiled)
+    expect([...excused.keys()].filter((k) => !/\+(holderUnsaved|frozenHolderSpoiled)/.test(k))).toEqual([]);
   }, 120_000);
 
   it("words-tests (the property check with a full disk too, 3000 seeded runs of 120 steps, seventeenth review; red on HEAD with seeds 14412580, 19932123, 21420895): Repair pressed while site data is full breaks nothing but the documented limit (a hash held by another tab's memory too, or in a readable stored copy, is never excused)", () => {
@@ -173,5 +181,7 @@ describe("the ledger's property check (sixteenth review of G-D4): seeded, corrup
     const { found, excused } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze", "fullOn", "reload", "crash"], repair: true, excuse: true });
     expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
     expect([...excused.keys()].filter((k) => !/^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toEqual([]);
+    // nineteenth review: every excuse carries what the ledger knew (it said that send unsaved, or its holder's stored copy spoiled)
+    expect([...excused.keys()].filter((k) => !/\+(holderUnsaved|frozenHolderSpoiled)/.test(k))).toEqual([]);
   }, 300_000);
 });
