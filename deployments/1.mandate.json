@@ -109,5 +109,16 @@
       "address": "0x121d238f764f17211a4d1c8d147446150a89af3b",
       "function": null
     }
-  ]
+  ],
+  "pool": {
+    "poolId": "0xea94caa75dba33710235f42b3b767041bfeb4ea74b13e71ddb7c3dfcda853e6f",
+    "currency0": "0x0000000000000000000000000000000000000000",
+    "currency1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "fee": "0x800000",
+    "tickSpacing": 10,
+    "transactions": [
+      "0xaf0ded3f42a10c013fed488ca087cf6076fae3ef534be3cdc7f989f4b6ddd43b",
+      "0xadf9f13f8d1bae3fb1a6daaec59816c67546c55d46e96a69a8c9184e8870e1b8"
+    ]
+  }
 }
