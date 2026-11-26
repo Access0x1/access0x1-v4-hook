@@ -2477,8 +2477,8 @@
   {
     "id": "WV60",
     "file": "extend/sends.ts",
-    "from": "    try {\n      s.setItem(keyOf(f.id), textOf(f));\n      failed.delete(f.id);\n    } catch {",
-    "to": "    {\n      s.setItem(keyOf(f.id), textOf(f));\n      failed.delete(f.id);\n    } if (false) {",
+    "from": "    try {\n      s.setItem(keyOf(f.id), text);\n      failed.delete(f.id);\n    } catch (e) {",
+    "to": "    {\n      s.setItem(keyOf(f.id), text);\n      failed.delete(f.id);\n    } if (false) {",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
@@ -2910,8 +2910,8 @@
   {
     "id": "WV82",
     "file": "extend/components/world-verify.tsx",
-    "from": "        <p role=\"status\" className=\"hint\">\n          {s.wait === \"reading\"",
-    "to": "        <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n          {s.wait === \"reading\"",
+    "from": "        <p role=\"status\" className=\"hint\">\n          {s.wait === \"erred\" && isBadAnswer(s.msg) && !keptHere",
+    "to": "        <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n          {s.wait === \"erred\" && isBadAnswer(s.msg) && !keptHere",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
@@ -2920,8 +2920,8 @@
   {
     "id": "WV83",
     "file": "extend/components/world-verify.tsx",
-    "from": "          <button type=\"button\" onClick={act.unlock}>\n            {NO_REQUEST_UNLOCK}\n          </button>\n          <p className=\"hint\">{UNLOCK_WORDS}</p>",
-    "to": "          <button type=\"button\" onClick={act.unlock}>\n            {NO_REQUEST_UNLOCK}\n          </button>",
+    "from": "          <button type=\"button\" onClick={act.unlock}>\n            {s.wait === \"erred\" && isBadAnswer(s.msg) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}\n          </button>\n          <p className=\"hint\">{UNLOCK_WORDS}</p>",
+    "to": "          <button type=\"button\" onClick={act.unlock}>\n            {s.wait === \"erred\" && isBadAnswer(s.msg) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}\n          </button>",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
@@ -3786,8 +3786,8 @@
   {
     "id": "SL58",
     "file": "extend/sends.ts",
-    "from": "      if (key === LEGACY_KEY) {\n        const got = legacy(s, raw);",
-    "to": "      if (key === \"-\") {\n        const got = legacy(s, raw);",
+    "from": "      if (key === LEGACY_KEY) {\n        legacyRead = true;\n        const got = legacy(s, raw);",
+    "to": "      if (key === \"-\") {\n        legacyRead = true;\n        const got = legacy(s, raw);",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
@@ -4305,7 +4305,7 @@
   {
     "id": "SL72",
     "file": "extend/sends.ts",
-    "from": "      holds = holds === true && readsBack(f);",
+    "from": "      if (holds === true && !readsBack(f)) {\n        holds = false;\n        fault = \"unwritten\";\n      }",
     "to": "      void readsBack(f);",
     "tests": [
       "extend/tests/sends.test.ts",
@@ -4447,7 +4447,7 @@
   {
     "id": "WV111",
     "file": "extend/components/world-verify.tsx",
-    "from": "      {notSavedHere && s.msg !== NOT_SAVED_CLAIM_WORDS && (",
+    "from": "      {notSavedHere && (",
     "to": "      {false && (",
     "tests": [
       "extend/tests/world-verify.test.ts",
@@ -4602,7 +4602,7 @@
   {
     "id": "S158",
     "file": "extend/screens/draw.tsx",
-    "from": "          {unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS && (",
+    "from": "          {unsaved && unsavedAll.length === 0 && (",
     "to": "          {false && (",
     "tests": [
       "extend/tests/remount.test.ts",
@@ -4821,8 +4821,8 @@
   {
     "id": "SL91",
     "file": "extend/sends.ts",
-    "from": "      holds = false;\n      failed.add(f.id);\n",
-    "to": "      holds = false;\n",
+    "from": "      holds = false;\n      fault = faultOf(e);\n      failed.add(f.id);\n",
+    "to": "      holds = false;\n      fault = faultOf(e);\n",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
@@ -4833,8 +4833,8 @@
   {
     "id": "SL92",
     "file": "extend/sends.ts",
-    "from": "      s.setItem(keyOf(f.id), textOf(f));\n      failed.delete(f.id);\n",
-    "to": "      s.setItem(keyOf(f.id), textOf(f));\n",
+    "from": "      s.setItem(keyOf(f.id), text);\n      failed.delete(f.id);\n",
+    "to": "      s.setItem(keyOf(f.id), text);\n",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
@@ -4958,8 +4958,8 @@
   {
     "id": "WV129",
     "file": "extend/components/world-verify.tsx",
-    "from": "if (why === \"unsaved\") throw new Error(o.claim ? NOT_SAVED_CLAIM_WORDS : NOT_SAVED_WORDS);",
-    "to": "if (why === \"unsaved\") throw new Error(NOT_SAVED_WORDS);",
+    "from": "if (why === \"unsaved\") throw new Error(notSavedWords(sends.fault?.() ?? null, o.claim));",
+    "to": "if (why === \"unsaved\") throw new Error(notSavedWords(sends.fault?.() ?? null, false));",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -5035,8 +5035,8 @@
   {
     "id": "S170",
     "file": "extend/screens/draw.tsx",
-    "from": "unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS",
-    "to": "unsaved && problem !== NOT_SAVED_WORDS",
+    "from": "unsaved && unsavedAll.length === 0 && (",
+    "to": "unsaved && (",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
@@ -5068,8 +5068,8 @@
   {
     "id": "S173",
     "file": "extend/screens/draw.tsx",
-    "from": "unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS",
-    "to": "unsaved && unsavedAll.every((e) => e.kind === \"claim\") && problem !== NOT_SAVED_WORDS",
+    "from": "unsaved && unsavedAll.length === 0 && (",
+    "to": "unsaved && unsavedAll.every((e) => e.kind === \"claim\") && (",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
@@ -5162,7 +5162,7 @@
   {
     "id": "SL103",
     "file": "extend/sends.ts",
-    "from": "      holds = holds === true && readsBack(f);",
+    "from": "      if (holds === true && !readsBack(f)) {\n        holds = false;\n        fault = \"unwritten\";\n      }",
     "to": "      holds = readsBack(f);",
     "tests": [
       "extend/tests/sends.test.ts",
@@ -5265,7 +5265,7 @@
   {
     "id": "WV138",
     "file": "extend/components/world-verify.tsx",
-    "from": "      {inPage && s.msg === NOT_SAVED_CLAIM_WORDS && (",
+    "from": "      {inPage && isNotSavedWords(s.msg, true) && (",
     "to": "      {false && (",
     "tests": [
       "extend/tests/world-verify.test.ts",
@@ -5287,8 +5287,8 @@
   {
     "id": "WV140",
     "file": "extend/components/world-verify.tsx",
-    "from": "!(s.msg === NOT_SAVED_CLAIM_WORDS && (inPage || afterAll.length > 0))",
-    "to": "!(s.msg === NOT_SAVED_CLAIM_WORDS && inPage)",
+    "from": "        !isNotSavedWords(s.msg, true) &&",
+    "to": "        !(isNotSavedWords(s.msg, true) && inPage) &&",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -5353,7 +5353,7 @@
   {
     "id": "S180",
     "file": "extend/screens/draw.tsx",
-    "from": "!(problem === NOT_SAVED_WORDS && unsavedAll.length > 0) && ",
+    "from": "!isNotSavedWords(problem) && ",
     "to": "",
     "tests": [
       "extend/tests/remount.test.ts",
@@ -5523,7 +5523,7 @@
   {
     "id": "WV146",
     "file": "extend/components/world-verify.tsx",
-    "from": "        return (\n          <UnsavedAskLine\n            key={e.id}\n            words={words}\n            unlock={drawn(e.id, null) ? () => unlock!(e.id, null) : undefined}\n            repair={repairOf(e.id)}\n            repairFailed={!!ledger?.repairFailed?.(e.id)}\n            busy={checking !== null}\n          />\n        );",
+    "from": "        return (\n          <UnsavedAskLine\n            key={e.id}\n            words={words}\n            unlock={drawn(e.id, null) ? () => unlock!(e.id, null) : undefined}\n            label={e.erred && isBadAnswer(said) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}\n            repair={repairOf(e.id)}\n            repairFailed={ledger?.repairFailed?.(e.id) ?? null}\n            locks={kept(e.id) ? keptLocksWords(e) : undefined}\n            busy={checking !== null}\n          />\n        );",
     "to": "        return null;",
     "tests": [
       "extend/tests/world-verify.test.ts",
@@ -5556,8 +5556,8 @@
   {
     "id": "S185",
     "file": "extend/screens/draw.tsx",
-    "from": "unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS",
-    "to": "unsaved && unsavedAll.filter((e) => !!e.hash).length === 0 && problem !== NOT_SAVED_WORDS",
+    "from": "unsaved && unsavedAll.length === 0 && (",
+    "to": "unsaved && unsavedAll.filter((e) => !!e.hash).length === 0 && (",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
@@ -5984,8 +5984,8 @@
   {
     "id": "WV168",
     "file": "extend/components/world-verify.tsx",
-    "from": "          <button type=\"button\" onClick={unlock} disabled={busy}>\n            {NO_REQUEST_UNLOCK}\n          </button>\n          <p className=\"hint\">{UNLOCK_WORDS}</p>",
-    "to": "          <button type=\"button\" onClick={unlock} disabled={busy}>\n            {NO_REQUEST_UNLOCK}\n          </button>",
+    "from": "          <button type=\"button\" onClick={unlock} disabled={busy}>\n            {label}\n          </button>\n          <p className=\"hint\">{UNLOCK_WORDS}</p>",
+    "to": "          <button type=\"button\" onClick={unlock} disabled={busy}>\n            {label}\n          </button>",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -6086,7 +6086,7 @@
   {
     "id": "SL127",
     "file": "extend/sends.ts",
-    "from": "        failed.add(id);\n        repairFull.add(id);\n",
+    "from": "        failed.add(id);\n        repairFull.set(id, why);\n",
     "to": "        failed.add(id);\n",
     "tests": [
       "extend/tests/sends.test.ts",
@@ -6117,7 +6117,7 @@
   {
     "id": "SL130",
     "file": "extend/sends.ts",
-    "from": "          if (s.getItem(keyOf(f.id)) !== textOf(m)) landed = false;\n",
+    "from": "        if (!readsBack(copy)) landed = false;\n",
     "to": "",
     "tests": [
       "extend/tests/sends.test.ts"
@@ -6187,8 +6187,8 @@
   {
     "id": "WV178",
     "file": "extend/components/world-verify.tsx",
-    "from": "      {failed && (\n        <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n          {REPAIR_FULL_WORDS}",
-    "to": "      {false && (\n        <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n          {REPAIR_FULL_WORDS}",
+    "from": "      {failed && (\n        <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n          {repairFailedWords(failed)}",
+    "to": "      {false && (\n        <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n          {repairFailedWords(failed)}",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
@@ -6198,8 +6198,8 @@
   {
     "id": "WV179",
     "file": "extend/components/world-verify.tsx",
-    "from": "              repairFailed={!!ledger?.repairFailed?.(e.id)}\n            />",
-    "to": "              repairFailed={false}\n            />",
+    "from": "              repairFailed={ledger?.repairFailed?.(e.id) ?? null}\n              locks=",
+    "to": "              repairFailed={null}\n              locks=",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
@@ -6208,8 +6208,8 @@
   {
     "id": "WV180",
     "file": "extend/components/world-verify.tsx",
-    "from": "            repairFailed={!!ledger?.repairFailed?.(e.id)}\n            busy=",
-    "to": "            repairFailed={false}\n            busy=",
+    "from": "            repairFailed={ledger?.repairFailed?.(e.id) ?? null}\n            locks=",
+    "to": "            repairFailed={null}\n            locks=",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
@@ -6231,9 +6231,9 @@
     "from": "unlock={takesUnlock(sent) ? release : undefined}",
     "to": "unlock={release}",
     "tests": [
-      "extend/tests/draw.test.ts"
+      "extend/tests/remount.test.ts"
     ],
-    "note": "seventeenth review of G-D4, 2026-11-25: SentLine draws its unlock for a send the ledger would refuse to unlock"
+    "note": "seventeenth review of G-D4, 2026-11-25 (re-pointed in the eighteenth at the mounted behavior): SentLine draws its unlock for a send the ledger would refuse to unlock"
   },
   {
     "id": "S197",
@@ -6264,5 +6264,260 @@
       "extend/tests/remount.test.ts"
     ],
     "note": "seventeenth review of G-D4, 2026-11-25: a jar send stores the wallet's answer as a hash whatever it is"
+  },
+  {
+    "id": "SL132",
+    "file": "extend/sends.ts",
+    "from": "        if (t !== null) {\n          const g = graveOf(t);",
+    "to": "        if (t !== null && false) {\n          const g = graveOf(t);",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the seventh build's blob writes its copy over whatever its key holds (a tombstone, a spoiled text): a landed, pruned tip comes back pending and locks its wallet in every new tab"
+  },
+  {
+    "id": "SL133",
+    "file": "extend/sends.ts",
+    "from": "const law = intoGrave(copy, grave);",
+    "to": "const law = intoGrave(copy, { ...grave, hash: null });",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the blob's copy is merged into a tombstone as if the tombstone had not resolved its hash: the landed send comes back pending"
+  },
+  {
+    "id": "SL134",
+    "file": "extend/sends.ts",
+    "from": "            keptRead.add(f.id);\n            failed.add(f.id);",
+    "to": "            failed.add(f.id);",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the blob's copy of an entry whose key is spoiled is not kept: that page sees the record as unreadable and locks every wallet"
+  },
+  {
+    "id": "SL135",
+    "file": "extend/sends.ts",
+    "from": "      if (key === LEGACY_KEY && legacyRead) {",
+    "to": "      if (key === LEGACY_KEY && legacyRead && false) {",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the blob kept for an entry that cannot be written is read again by every pull of the page"
+  },
+  {
+    "id": "SL136",
+    "file": "extend/sends.ts",
+    "from": "      if (!ok) {\n        holds = false;\n        fault = why;\n",
+    "to": "      if (!ok) {\n        fault = why;\n",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: a failed Repair does not mark the storage as not holding the ledger: on Ethereum the connected wallet's Tip is offered over a storage that just refused a write"
+  },
+  {
+    "id": "SL137",
+    "file": "extend/sends.ts",
+    "from": "    if (p === null) {",
+    "to": "    if (true) {",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the storage is trusted again after a write lands, without a fresh probe"
+  },
+  {
+    "id": "SL138",
+    "file": "extend/sends.ts",
+    "from": "    if ([...failed].some((id) => mem.has(id) || held.has(id))) return;\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the storage is trusted again while a fact of this tab (a hash) still lives in this page's memory only"
+  },
+  {
+    "id": "SL139",
+    "file": "extend/sends.ts",
+    "from": "      if (s) recover(s, key, text);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: a Repair that wrote the record back never makes the storage trusted again: the draw page keeps saying site data is blocked or full and keeps every Tip locked"
+  },
+  {
+    "id": "SL140",
+    "file": "extend/sends.ts",
+    "from": ".test(x)))) return \"full\";",
+    "to": ".test(x)))) return \"blocked\";",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: a quota error is said as site data blocked"
+  },
+  {
+    "id": "SL141",
+    "file": "extend/sends.ts",
+    "from": "          why = \"unwritten\";\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: a Repair whose write did not read back is said as site data blocked"
+  },
+  {
+    "id": "SL142",
+    "file": "extend/sends.ts",
+    "from": "return back ? null : \"unwritten\";",
+    "to": "return back ? null : \"blocked\";",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: a probe that did not read back is said as site data blocked"
+  },
+  {
+    "id": "SL143",
+    "file": "extend/sends.ts",
+    "from": "    recover(s, keyOf(f.id), text);\n",
+    "to": "",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: a later write that lands with every fact of this tab never makes the storage trusted again"
+  },
+  {
+    "id": "WV181",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  if (f === \"full\") return \"site data for access0x1.com is full\";",
+    "to": "  if (f === \"full\") return \"site data for access0x1.com is blocked or full\";",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the storage words name a cause the ledger did not see (blocked or full) for a quota"
+  },
+  {
+    "id": "WV182",
+    "file": "extend/components/world-verify.tsx",
+    "from": "          {repairFailedWords(failed)}",
+    "to": "          {repairFailedWords(\"full\")}",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: a failed Repair is always said as site data full, whatever failed"
+  },
+  {
+    "id": "WV183",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    store.set({ repaired: done === \"repaired\" });",
+    "to": "    store.set({ repaired: false });",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the panel never says that a Repair wrote the record back"
+  },
+  {
+    "id": "WV184",
+    "file": "extend/components/world-verify.tsx",
+    "from": "              locks={kept(e.id) ? keptLocksWords(e) : undefined}\n            />",
+    "to": "              locks={undefined}\n            />",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: a kept hashed copy's line never says what it locks in this tab"
+  },
+  {
+    "id": "WV185",
+    "file": "extend/components/world-verify.tsx",
+    "from": "{`World counted this wallet before: this is its badge for ${rec.chainName}, with no new check.`}",
+    "to": "{onDraw ? `World counted this wallet before: this is its badge for ${rec.chainName}, with no new check.` : \"World knows this wallet already: this is the same badge, signed again.\"}",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: on 1301 a wallet counted on Ethereum is told its first badge here is 'the same badge, signed again'"
+  },
+  {
+    "id": "WV186",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  if (typeof bad === \"string\") return",
+    "to": "  if (false) return",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: a wallet answer that is not a transaction hash is said as 'Your wallet gave an error'"
+  },
+  {
+    "id": "WV187",
+    "file": "extend/components/world-verify.tsx",
+    "from": "            {s.wait === \"erred\" && isBadAnswer(s.msg) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}",
+    "to": "            {NO_REQUEST_UNLOCK}",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the panel's unlock of a claim whose wallet answered with no hash says 'my wallet shows no request' for a request the person approved"
+  },
+  {
+    "id": "WV188",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  const tail = offered ? \"if not, you can unlock it.\"",
+    "to": "  const tail = true ? \"if not, you can unlock it.\"",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: 'you can unlock it' is said before the unlock is drawn"
+  },
+  {
+    "id": "S200",
+    "file": "extend/screens/draw.tsx",
+    "from": "    setRepaired(SENDS.repair(id, shown) === \"repaired\");",
+    "to": "    SENDS.repair(id, shown);",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the draw page never says that a Repair wrote the record back"
+  },
+  {
+    "id": "S201",
+    "file": "extend/screens/draw.tsx",
+    "from": "              {notSavedWords(SENDS.fault())}",
+    "to": "              {notSavedWords(\"blocked\")}",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: the draw page's storage words name a cause other than the one that stands now"
+  },
+  {
+    "id": "S202",
+    "file": "extend/screens/draw.tsx",
+    "from": "            {entry.erred && isBadAnswer(said) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}",
+    "to": "            {NO_REQUEST_UNLOCK}",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: LostLine's unlock of a Tip whose wallet answered with no hash says 'my wallet shows no request'"
+  },
+  {
+    "id": "S203",
+    "file": "extend/screens/draw.tsx",
+    "from": "(e.status === \"pending\" && e.hash === s.hash && !SENDS.kept(s.id))",
+    "to": "(e.status === \"pending\" && !SENDS.kept(s.id))",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: SentLine draws its unlock while the ledger holds another hash for that send"
+  },
+  {
+    "id": "S204",
+    "file": "extend/screens/draw.tsx",
+    "from": "(e.status === \"pending\" && e.hash === s.hash && !SENDS.kept(s.id))",
+    "to": "(e.hash === s.hash && !SENDS.kept(s.id))",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "eighteenth review of G-D4, 2026-11-25: SentLine draws its unlock while the ledger holds that send as unlocked"
   }
 ]

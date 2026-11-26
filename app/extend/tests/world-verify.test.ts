@@ -27,8 +27,7 @@ import {
   OTHER_TAB_WORDS,
   UNLOCKED_BEFORE_SEND,
   IN_WALLET_WORDS,
-  NOT_SAVED_WORDS,
-  NOT_SAVED_CLAIM_WORDS,
+  notSavedWords,
   STOPPED_BEFORE_SEND,
   SWITCH_WORDS,
   WAITED_WORDS,
@@ -2199,14 +2198,19 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
   };
 
   it("ledger D3, the badge claim on Ethereum: a storage that cannot hold the ledger (setItem throws, the getter throws, none) asks the wallet nothing, sends nothing and says why; on 1301 (the judges' path) the claim goes on in memory", async () => {
+    // eighteenth review: said by what failed (a quota is site data full; a getter that throws, or none, is site data blocked)
     const bad = [
-      () => ({ length: 0, key: () => null, getItem: () => null, setItem: () => void (() => { throw new Error("QuotaExceededError"); })(), removeItem: () => {} }),
-      () => {
-        throw new Error("SecurityError");
-      },
-      () => null,
-    ];
-    for (const storage of bad) {
+      [() => ({ length: 0, key: () => null, getItem: () => null, setItem: () => void (() => { throw new Error("QuotaExceededError"); })(), removeItem: () => {} }), "full"],
+      [
+        () => {
+          throw new Error("SecurityError");
+        },
+        "blocked",
+      ],
+      [() => null, "blocked"],
+    ] as const;
+    for (const [storage, cause] of bad) {
+      const NOT_SAVED_CLAIM_WORDS = notSavedWords(cause, true);
       const w = sender("0x1");
       const p = on(ETH, sendLedger(storage as never), w);
       // the claim carries no value: its own words, never "real ETH" (twelfth review)
@@ -2221,17 +2225,20 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
       expect(p.html().split(NOT_SAVED_CLAIM_WORDS).length - 1).toBe(1);
     }
     const w = sender("0x515");
-    const p = on(REC, sendLedger(bad[0] as never), w, potVoucher);
-    expect(p.html()).not.toContain(NOT_SAVED_CLAIM_WORDS);
+    const p = on(REC, sendLedger(bad[0][0] as never), w, potVoucher);
+    expect(p.html()).not.toContain("This page cannot save what it sends here");
     void p.act.claim();
     for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
     expect(w.asked).toContain("eth_sendTransaction");
     expect(p.get().tx).toBe(`0x${"55".repeat(32)}`);
-    expect(NOT_SAVED_WORDS).toBe(
-      "This page cannot save what it sends here (site data for access0x1.com is blocked or full), so it will not ask your wallet to send real ETH. Allow site data and reload.",
+    expect(notSavedWords("full")).toBe(
+      "This page cannot save what it sends here (site data for access0x1.com is full), so it will not ask your wallet to send real ETH. Free some site data and reload.",
     );
-    expect(NOT_SAVED_CLAIM_WORDS).toBe(
-      "This page cannot save what it sends here (site data for access0x1.com is blocked or full), so it will not ask your wallet to send the claim. Allow site data and reload.",
+    expect(notSavedWords("blocked", true)).toBe(
+      "This page cannot save what it sends here (site data for access0x1.com is blocked), so it will not ask your wallet to send the claim. Allow site data and reload.",
+    );
+    expect(notSavedWords("unwritten")).toBe(
+      "This page cannot save what it sends here (a record written to site data for access0x1.com did not read back as written), so it will not ask your wallet to send real ETH. Reload and try again.",
     );
   });
 
@@ -2378,7 +2385,7 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
     w.ctl.approve();
     await settle();
     expect(w.ctl.asked).not.toContain("eth_sendTransaction");
-    expect(p.get()).toMatchObject({ step: "claim", id: null, msg: NOT_SAVED_CLAIM_WORDS });
+    expect(p.get()).toMatchObject({ step: "claim", id: null, msg: notSavedWords("full", true) });
     expect(claims.pending(1, ME, "claim")).toEqual([]);
     expect(claimOn(p.html())).toBe(false);
   });
@@ -2410,8 +2417,19 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
       const s: PanelState = { ...PANEL_START };
       const act = panelActions({ get: () => s, set: () => {} }, { rec, account: ME, reader: reader as never, connect: () => {}, claims });
       const html = draw(PanelView, { rec, account: ME, s, act });
-      expect(html.includes(NOT_SAVED_CLAIM_WORDS), rec.chainName).toBe(says);
+      expect(html.includes(notSavedWords("full", true)), rec.chainName).toBe(says);
       expect(verifyOn(html), rec.chainName).toBe(!says);
+    }
+  });
+
+  it("human-step nit (1301, eighteenth review): a wallet World counted before, on any network, is told this is its badge for this network with no new check, never 'the same badge, signed again' for its first badge here", () => {
+    for (const rec of [REC, drawRecord()]) {
+      const claims = memLedger();
+      const s: PanelState = { ...PANEL_START, step: "claim", voucher: { ok: true, again: true, chainId: rec.chainId, step: { to: ME as `0x${string}`, data: "0xabcd" } } };
+      const act = panelActions({ get: () => s, set: () => {} }, { rec, account: ME, reader: reader as never, connect: () => {}, claims });
+      const html = draw(PanelView, { rec, account: ME, s, act });
+      expect(html, rec.chainName).toContain(`World counted this wallet before: this is its badge for ${rec.chainName}, with no new check.`);
+      expect(html, rec.chainName).not.toContain("the same badge");
     }
   });
 
@@ -2584,8 +2602,9 @@ describe("the fifteenth review of G-D4 (2026-11-25): an unsaved send's words by 
   });
 
   it("ledger (repair-full.ts, the page-wide lines, seventeenth review): a kept copy whose last Repair could not write says so beside its Repair button, with a hash or none; never otherwise", async () => {
-    const { UnsavedLines, REPAIR_UNLOCK, REPAIR_FULL_WORDS } = await import("../components/world-verify");
-    const ledger = (failed: boolean) => ({ isLive: () => false, unlockable: () => false, unlockAt: () => null, kept: () => true, unreadText: () => "{spoiled", repairFailed: () => failed });
+    const { UnsavedLines, REPAIR_UNLOCK, repairFailedWords } = await import("../components/world-verify");
+    const REPAIR_FULL_WORDS = repairFailedWords("full");
+    const ledger = (failed: boolean) => ({ isLive: () => false, unlockable: () => false, unlockAt: () => null, kept: () => true, unreadText: () => "{spoiled", repairFailed: () => (failed ? ("full" as const) : null) });
     const props = { connected: null, checkAgain: () => {}, checking: null, none: new Set<string>(), unlock: () => {}, repair: () => {}, now: () => 0 };
     const H = `0x${"44".repeat(32)}` as Hex;
     for (const e of [{ ...tip, askedAt: 5, hash: H }, { ...tip, askedAt: 5 }]) {
@@ -2593,6 +2612,16 @@ describe("the fifteenth review of G-D4 (2026-11-25): an unsaved send's words by 
       expect(said).toContain(`>${REPAIR_UNLOCK}</button>`);
       expect(said.split(REPAIR_FULL_WORDS).length - 1).toBe(1);
       expect(draw(UnsavedLines, { ...props, sends: [e] as never[], ledger: ledger(false) })).not.toContain(REPAIR_FULL_WORDS);
+      // eighteenth review: by its cause, never "full" for a storage that is blocked or a write that did not read back
+      for (const [cause, words] of [
+        ["blocked", "site data for access0x1.com is blocked"],
+        ["unwritten", "the record could not be written back"],
+      ] as const) {
+        const html = draw(UnsavedLines, { ...props, sends: [e] as never[], ledger: { ...ledger(true), repairFailed: () => cause } });
+        expect(html.split(repairFailedWords(cause)).length - 1, cause).toBe(1);
+        expect(html, cause).toContain(words);
+        expect(html, cause).not.toContain("is full");
+      }
     }
   });
 

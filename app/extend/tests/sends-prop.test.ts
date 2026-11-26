@@ -4,7 +4,10 @@
 // passed, not refused, not ended, not unlocked on the hash it has) is pending (or an unreadable record) in every awake tab (I1/I3, I4);
 // no gate passes beside a send of the same wallet and kind truly pending (G); a write carries its own id only (I2); a spoiled key keeps
 // its text until its own Forget or Repair (I5); every pending send with no hash that no tab here holds has a way out (I6: its unlock time,
-// or, for a kept copy, its Repair). No network.
+// or, for a kept copy, its Repair). Eighteenth review: a fourth run with reloads and tab crashes (a page that dies with no pagehide, then
+// opened again), whose only excuse is the same documented limit: a hash that lived solely in its sender's memory, that sender alive, or
+// dead with it (no readable stored copy and no other live tab held it when the sender went away). The person's Forget of a record is that
+// send's unlock on their word, and a later unlock elsewhere never takes it back (the harness kept only the last press before). No network.
 /* eslint-disable */
 import { describe, expect, it } from "vitest";
 import { SENDS_PREFIX, entryOf, graveOf, keyOf, sendLedger } from "../sends";
@@ -18,6 +21,8 @@ type Truth = { lostUnsaved?: boolean; id: string; acct: string; kind: string; ho
 type Found = Map<string, { len: number; trace: string[]; seed: number }>;
 /** The harness: `runs` seeded runs of `steps` steps each; `allow`: corrupt and freeze (reload and a full disk left out); `repair`: the person also presses Repair on a kept copy; `excuse` (seventeenth review): a break whose send's hash lives SOLELY in its sender's memory (no readable stored copy holds it, no other tab's memory holds it) is the documented limit: recorded apart, and the run goes on, so a later break in it is not hidden. Answers each invariant broken (not excused), with its shortest trace, and the excused ones apart. */
 function property(o: { runs: number; steps: number; allow: string[]; repair: boolean; excuse?: boolean }): { found: Found; excused: Found } {
+// (eighteenth review) `allow` may also hold "reload" and "crash": a page that goes away (with its pagehide, or a crash with none) and is
+// opened again
 const ALLOW = o.allow;
 const STEPS = o.steps;
 const found: Found = new Map();
@@ -59,7 +64,12 @@ function runOne(seed: number) {
   const onlyInMemory = (z: Truth) => { if (!z.hash) return false; const t = disk.get(keyOf(z.id)); const e = t ? entryOf(t) : null; return !e || e.hash !== z.hash; };
   // THE DOCUMENTED LIMIT, exactly (seventeenth review): the send has a hash, no readable stored copy holds it, its sender is alive and holds
   // it in memory, and no other tab's memory holds it
-  const solely = (z: Truth) => !!o.excuse && !!z.hash && onlyInMemory(z) && z.holder.alive && z.holder.l.get(z.id)?.hash === z.hash && tabs.every((x) => x === z.holder || !x.alive || x.l.get(z.id)?.hash !== z.hash);
+  // (eighteenth review) with reloads and crashes: a sender alive that holds it, or one that went away holding it SOLELY (`diedSole`: at its
+  // death no readable stored copy and no other live tab held that hash)
+  const solely = (z: Truth) =>
+    !!o.excuse && !!z.hash && onlyInMemory(z) && tabs.every((x) => x === z.holder || !x.alive || x.l.get(z.id)?.hash !== z.hash) && (z.holder.alive ? z.holder.l.get(z.id)?.hash === z.hash : !!(z as any).diedSole);
+  // a page about to go away: each hash it holds solely is marked so (the documented limit, nothing more)
+  const goingAway = (tb: Tab) => { for (const z of truths) if (z.holder === tb && z.hash && tb.l.get(z.id)?.hash === z.hash && onlyInMemory(z) && tabs.every((x) => x === tb || !x.alive || x.l.get(z.id)?.hash !== z.hash)) (z as any).diedSole = true; };
   const syncCheck = () => {
     for (const tb of awake()) tb.l.fresh();
     for (const tb of awake()) tb.l.fresh();
@@ -110,19 +120,20 @@ function runOne(seed: number) {
     fresh() { const tb = pick(awake()); if (!tb) return; tb.l.fresh(); trace.push(`${tb.name}.fresh()`); },
     deliver() { const tb = pick(awake().filter((x) => x.q.length)); if (!tb) return; const i = Math.floor(r() * tb.q.length); const [k] = tb.q.splice(i, 1); tb.on(k); trace.push(`${tb.name} hears ${k.slice(-4)}`); },
     lose() { const tb = pick(live().filter((x) => x.q.length)); if (!tb) return; tb.q.splice(Math.floor(r() * tb.q.length), 1); trace.push(`${tb.name} loses an event`); },
-    reload() { const tb = pick(awake()); if (!tb) return; for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.l.leave(false); tb.alive = false; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} reloads as ${n.name}`); },
+    reload() { const tb = pick(awake()); if (!tb) return; goingAway(tb); for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.l.leave(false); tb.alive = false; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} reloads as ${n.name}`); },
+    crash() { const tb = pick(awake()); if (!tb) return; goingAway(tb); for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.alive = false; for (const x of tb.timers) x.dead = true; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} crashes (no pagehide) and is opened again as ${n.name}`); },
     freeze() { const tb = pick(awake()); if (!tb || awake().length < 2) return; tb.l.leave(true); tb.frozen = true; trace.push(`${tb.name} frozen (bfcache)`); },
     thaw() { const tb = pick(live().filter((x) => x.frozen)); if (!tb) return; tb.frozen = false; tb.l.resume(); trace.push(`${tb.name} shown again`); },
     tick() { const ms = Math.floor(r() * 120_000); advance(ms); trace.push(`+${Math.round(ms / 1000)}s`); },
     day() { advance(DAY + 1000); trace.push(`+24h`); },
     corrupt() { const ks = [...disk.keys()].filter((k) => k.startsWith(SENDS_PREFIX) && !corrupt.has(k)); if (!ks.length) return; const k = pick(ks); const v = `{bad${k.slice(-4)}`; { const was = entryOf(disk.get(k) ?? ""); const z = truths.find((q) => keyOf(q.id) === k); if (z && was && z.hash && was.hash === z.hash) (z as any).spoiledHash = true; } disk.set(k, v); corrupt.set(k, v); for (const o of tabs) if (o.alive && r() < 0.5) o.q.push(k); trace.push(`disk: ${k.slice(-4)} spoiled`); },
-    forget() { const tb = pick(awake()); if (!tb) return; const u: string[] = tb.l.unreadable(); if (!u.length) return; const k = pick(u); const txt = tb.l.unreadText(k); forgetting = true; try { tb.l.forget(k, txt); } finally { forgetting = false; } if (!disk.has(k) || disk.get(k) !== corrupt.get(k)) { corrupt.delete(k); const z = truths.find((q) => keyOf(q.id) === k); if (z) z.unlock = { saw: z.hash }; } trace.push(`${tb.name}.forget(${k.slice(-4)})`); },
+    forget() { const tb = pick(awake()); if (!tb) return; const u: string[] = tb.l.unreadable(); if (!u.length) return; const k = pick(u); const txt = tb.l.unreadText(k); forgetting = true; try { tb.l.forget(k, txt); } finally { forgetting = false; } if (!disk.has(k) || disk.get(k) !== corrupt.get(k)) { corrupt.delete(k); const z = truths.find((q) => keyOf(q.id) === k); if (z) { z.unlock = { saw: z.hash }; ((z as any).saws ??= []).push(z.hash); } } trace.push(`${tb.name}.forget(${k.slice(-4)})`); },
     repair() { const tb = pick(awake()); if (!tb) return; const c = truths.filter((z) => tb.l.kept(z.id)); if (!c.length) return; const z = pick(c); const k = keyOf(z.id); const txt = tb.l.unreadText(k); forgetting = true; try { tb.l.repair(z.id, txt); } finally { forgetting = false; } if (!disk.has(k) || disk.get(k) !== corrupt.get(k)) corrupt.delete(k); trace.push(`${tb.name}.repair(${k.slice(-4)})`); },
     fullOn() { full = true; trace.push("disk full"); }, fullOff() { full = false; trace.push("disk has room"); },
     check() { syncCheck(); trace.push("sync+check"); },
   };
-  const weights: [string, number][] = [["open", 8], ["gate", 8], ["hash", 5], ["refuse", 1], ["erred", 1], ["receipt", 2], ["unlock", 4], ["shown", 2], ["fresh", 3], ["deliver", 6], ["lose", 2], ["reload", 1], ["freeze", 1], ["thaw", 1], ["tick", 5], ["day", 1], ["corrupt", 1], ["forget", 2], ["repair", o.repair ? 2 : 0], ["fullOn", 0.5], ["fullOff", 1], ["check", 3]];
-  const W2 = weights.filter(([n]) => ALLOW.includes("all") || ALLOW.includes(n) || !["corrupt", "fullOn", "reload", "freeze"].includes(n));
+  const weights: [string, number][] = [["open", 8], ["gate", 8], ["hash", 5], ["refuse", 1], ["erred", 1], ["receipt", 2], ["unlock", 4], ["shown", 2], ["fresh", 3], ["deliver", 6], ["lose", 2], ["reload", 1], ["crash", 1], ["freeze", 1], ["thaw", 1], ["tick", 5], ["day", 1], ["corrupt", 1], ["forget", 2], ["repair", o.repair ? 2 : 0], ["fullOn", 0.5], ["fullOff", 1], ["check", 3]];
+  const W2 = weights.filter(([n]) => ALLOW.includes("all") || ALLOW.includes(n) || !["corrupt", "fullOn", "reload", "crash", "freeze"].includes(n));
   const tot = W2.reduce((a, [, w]) => a + w, 0);
   mkTab(); mkTab();
   try {
@@ -157,4 +168,10 @@ describe("the ledger's property check (sixteenth review of G-D4): seeded, corrup
     const { found } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze", "fullOn"], repair: true, excuse: true });
     expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
   }, 120_000);
+
+  it("ledger (the property check with reloads and tab crashes too, 3000 seeded runs of 120 steps, eighteenth review): a full disk, spoiled keys, frozen tabs, Repair and Forget pressed, pages reloaded or crashed with no pagehide; only the documented limit breaks, exactly: a hash that lived solely in its sender's memory (alive, or gone with it)", () => {
+    const { found, excused } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze", "fullOn", "reload", "crash"], repair: true, excuse: true });
+    expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
+    expect([...excused.keys()].filter((k) => !/^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toEqual([]);
+  }, 300_000);
 });

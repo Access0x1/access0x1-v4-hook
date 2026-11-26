@@ -91,6 +91,13 @@
 //    says so. A Repair whose shown text is stale reads the key again (the page draws what it holds now). The seventh build's blob is removed
 //    only once every entry it carried was written and read back. `hashed` takes only a 0x-prefixed 32-byte hex hash (`isTxHash`): anything
 //    else is never stored as a hash; the entry is marked erred (the pages say the wallet's own words).
+//  - EIGHTEENTH REVIEW (2026-11-25): THE OLD BLOB NEVER WRITES OVER WHAT IT DOES NOT OWN: `legacy` writes an entry only where its key is
+//    absent; a key holding a tombstone is left to the tombstone's law (a hash it resolved stays resolved; only a hash it did not resolve
+//    brings the entry back, as write() does); a key holding text this page cannot read is never written over: the blob's copy is kept here
+//    (a kept copy: it locks only its own wallet, network and kind, and is repaired by the person). The blob is read at most once per page
+//    life. THE STORAGE IS TRUSTED AGAIN ONLY AFTER A FRESH PROBE: once every fact this tab wrote has landed again (its last write read back
+//    as written) and a fresh probe (write, read, remove) passes, `durable()` is true again; until then it is false, and `fault()` says why
+//    (`StorageFault`: site data full, blocked, or a write that did not read back). A failed Repair answers by that cause too.
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -134,7 +141,16 @@ export type Grave = { id: string; chainId: number; account: string; hash: Hex | 
 export type GateAnswer = "ok" | "unlocked" | "gone" | "stopped" | "other" | "unsaved" | "unread" | "waited";
 /** What a Repair did (seventeenth review): written back and read back equal; not written (site data full: the spoiled text stays, the copy
  *  stays kept); the key no longer held the text shown (read again, nothing written); or no kept copy of that id here. */
-export type RepairAnswer = "repaired" | "full" | "changed" | "none";
+export type RepairAnswer = "repaired" | StorageFault | "changed" | "none";
+/** Why the storage does not hold what it is given (eighteenth review): a quota error (site data full), any other refusal (site data blocked,
+ *  or no storage at all), or a write that did not read back as written. */
+export type StorageFault = "full" | "blocked" | "unwritten";
+/** A storage error by its cause: a quota error (its name, its message, or the codes browsers give it) is "full"; any other is "blocked". */
+export function faultOf(e: unknown): StorageFault {
+  const o = e as { name?: unknown; message?: unknown; code?: unknown } | null;
+  if (o && typeof o === "object" && (o.code === 22 || o.code === 1014 || [o.name, o.message].some((x) => typeof x === "string" && /quota/i.test(x)))) return "full";
+  return "blocked";
+}
 /** What a page reads besides the facts: derived, never stored. */
 type Derived = {
   status: SendStatus;
@@ -204,8 +220,11 @@ export type Ledger = {
    *  removed only while it still holds exactly that text; otherwise nothing is done (the record changed) and the page is told */
   forget(key: string, shown: string): void;
   /** the storage holds the ledger: false when it is missing or blocked, a write throws, or a write does not read back (probed at the start
-   *  of the page life, checked again by every open(), turned false by any write that fails) */
+   *  of the page life, checked again by every open(), turned false by any write that fails); true again only once every fact this tab wrote
+   *  landed again and a fresh probe passes (eighteenth review) */
   durable(): boolean;
+  /** why the storage does not hold the ledger now (eighteenth review), or null while it does */
+  fault(): StorageFault | null;
   /** this entry holds an unlock fact (in memory, in the promise this tab holds, or in its tombstone) */
   everUnlocked(id: string | null | undefined): boolean;
   /** the wallet is asked to SWITCH network for this entry (no send asked yet): this page's memory, and mirrored as the entry's
@@ -229,8 +248,8 @@ export type Ledger = {
    *  that fails leaves the spoiled text, the key and the kept copy as they were ("full"); a stale `shown` reads the key again ("changed").
    *  The page is told every time. */
   repair(id: string, shown: string): RepairAnswer;
-  /** this kept copy's last Repair could not write (site data full): said beside its Repair button (seventeenth review) */
-  repairFailed(id: string | null | undefined): boolean;
+  /** this kept copy's last Repair could not write, by its cause (eighteenth review), or null: said beside its Repair button */
+  repairFailed(id: string | null | undefined): StorageFault | null;
   /** every pending entry of this network this page holds whose last write did not reach the storage, of any wallet and kind (thirteenth
    *  review: said page-wide, whatever wallet the page shows now), oldest first */
   unsavedSends(chainId: number): SendEntry[];
@@ -553,12 +572,16 @@ export function sendLedger(
   const wrote = new Set<string>();
   /** copies only read from another tab, with a hash or an ask, kept here when their key spoiled (fifteenth review) */
   const keptRead = new Set<string>();
-  /** kept copies whose last Repair could not write (site data full, seventeenth review) */
-  const repairFull = new Set<string>();
+  /** kept copies whose last Repair could not write, by its cause (seventeenth and eighteenth reviews) */
+  const repairFull = new Map<string, StorageFault>();
   /** when this page life opened each entry it opened (its own clock): the last gate refuses one opened more than a day ago */
   const openedAt = new Map<string, number>();
   /** the storage holds the ledger (null: not probed yet) */
   let holds: boolean | null = null;
+  /** why it does not (eighteenth review) */
+  let fault: StorageFault | null = null;
+  /** the seventh build's blob was read in this page life (eighteenth review: at most once) */
+  let legacyRead = false;
   const fns = new Set<() => void>();
   let loaded = false;
   let expiry: (() => void) | null = null;
@@ -620,40 +643,64 @@ export function sendLedger(
   const put = (s: KeyValue, f: SendFacts) => {
     // a key this page cannot read is never written over (a heartbeat included): the facts did not reach the storage (thirteenth review)
     if (junk.has(keyOf(f.id))) return void failed.add(f.id);
+    const text = textOf(f);
     try {
-      s.setItem(keyOf(f.id), textOf(f));
+      s.setItem(keyOf(f.id), text);
       failed.delete(f.id);
-    } catch {
+    } catch (e) {
       // kept in memory; the storage no longer holds the ledger
       holds = false;
+      fault = faultOf(e);
       failed.add(f.id);
+      return;
     }
+    recover(s, keyOf(f.id), text);
   };
   const putGrave = (s: KeyValue, g: Grave) => {
     // nor by a tombstone: an unreadable key may hold a send this build cannot read
     if (junk.has(keyOf(g.id))) return;
+    const text = graveText(g);
     try {
-      s.setItem(keyOf(g.id), graveText(g));
+      s.setItem(keyOf(g.id), text);
       failed.delete(g.id);
-    } catch {
+    } catch (e) {
       holds = false;
+      fault = faultOf(e);
       failed.add(g.id);
+      return;
     }
+    recover(s, keyOf(g.id), text);
   };
-  // whether the storage holds what it is given: a write, a read and a remove of the probe key
-  const probe = (): boolean => {
+  // whether the storage holds what it is given: a write, a read and a remove of the probe key; null when it does, else why not
+  const probe = (): StorageFault | null => {
     const s = box();
-    if (!s) return false;
+    if (!s) return "blocked";
     const token = `${tab}:${now()}`;
     try {
       s.setItem(PROBE_KEY, token);
       const back = s.getItem(PROBE_KEY) === token;
       s.removeItem?.(PROBE_KEY);
-      return back;
-    } catch {
-      return false;
+      return back ? null : "unwritten";
+    } catch (e) {
+      return faultOf(e);
     }
   };
+  // THE STORAGE IS TRUSTED AGAIN ONLY AFTER A FRESH PROBE (eighteenth review): after a write of this tab that landed (it reads back as
+  // written), once no fact this tab wrote is left unsaved, a fresh probe decides; never trusted without it
+  function recover(s: KeyValue, key: string, text: string): void {
+    if (holds !== false) return;
+    if ([...failed].some((id) => mem.has(id) || held.has(id))) return;
+    try {
+      if (s.getItem(key) !== text) return;
+    } catch {
+      return;
+    }
+    const p = probe();
+    if (p === null) {
+      holds = true;
+      fault = null;
+    }
+  }
   // the stored copy of an entry holds its ask (the last gate's read-back on Ethereum)
   const askedBack = (id: string): boolean => {
     const s = box();
@@ -697,7 +744,11 @@ export function sendLedger(
   // own entry, its old status as facts (pending as it was, with or without a hash, askedAt kept; unlocked as an unlock of the hash it had;
   // refused with no hash as that refusal), nothing dropped silently; then the blob is removed, also when it cannot be read at all, but only
   // once every entry it carried was written and read back (seventeenth review: a write that failed keeps the blob, so no tab loses the
-  // entry). Answers the keys it wrote, and whether this tab's memory changed.
+  // entry). EIGHTEENTH REVIEW: IT NEVER WRITES OVER WHAT IT DOES NOT OWN. An entry is written only where its key is absent; a key holding a
+  // tombstone is left to the tombstone's law (a hash it resolved stays resolved; only one it did not resolve brings the entry back, as
+  // write() does); a key holding the entry already is that record; a key holding text this page cannot read is never written over: the
+  // blob's copy (with a hash or an ask) is kept here, as a copy read from another tab is when its key spoils. Answers the keys it read, and
+  // whether this tab's memory changed.
   const legacy = (s: KeyValue, raw: string): { keys: string[]; changed: boolean } => {
     const wrote: string[] = [];
     let landed = true;
@@ -721,26 +772,63 @@ export function sendLedger(
         const { live: _l, ...f0 } = e;
         const f: SendFacts =
           was === "unlocked" && !f0.unlock ? { ...f0, unlock: { at: f0.at, sawHash: f0.hash } } : was === "refused" && !f0.hash ? { ...f0, refused: true } : f0;
-        let stored: SendFacts | null = null;
-        try {
-          const t = s.getItem(keyOf(f.id));
-          stored = t === null ? null : entryOf(t);
-        } catch {
-          // not read: this tab's copy is written
-        }
+        const key = keyOf(f.id);
+        wrote.push(key);
         const mine = mem.get(f.id);
-        let m = f;
-        if (mine) m = merge(mine, m);
-        if (stored) m = merge(stored, m);
-        if (!mine || textOf(mine) !== textOf(m)) changed = true;
-        mem.set(f.id, m);
-        put(s, m);
-        wrote.push(keyOf(f.id));
+        const copy = mine ? merge(mine, f) : f;
+        let t: string | null;
         try {
-          if (s.getItem(keyOf(f.id)) !== textOf(m)) landed = false;
+          t = s.getItem(key);
         } catch {
+          // not read: nothing is written over what this page cannot see; the copy is held in this page's memory, said as not saved
+          if (!mine || textOf(mine) !== textOf(copy)) changed = true;
+          mem.set(f.id, copy);
+          failed.add(f.id);
           landed = false;
+          continue;
         }
+        if (t !== null) {
+          const g = graveOf(t);
+          if (g && g.id === f.id) {
+            // a tombstone: its law decides (eighteenth review)
+            const grave = graves.has(f.id) ? mergeGraves(g, graves.get(f.id)!) : g;
+            const law = intoGrave(copy, grave);
+            if ("back" in law) {
+              graves.delete(f.id);
+              mem.set(f.id, law.back);
+              put(s, law.back);
+              changed = true;
+              if (!readsBack(law.back)) landed = false;
+            } else {
+              graves.set(f.id, law.grave);
+              if (mine) {
+                mem.delete(f.id);
+                changed = true;
+              }
+            }
+            continue;
+          }
+          const stored = entryOf(t);
+          // the entry itself (imported before): that record stands, the full read takes it in
+          if (stored && stored.id === f.id) continue;
+          // text this page cannot read: never written over; the blob's copy is kept here (it locks only its own wallet, network and kind,
+          // and is repaired by the person), or, with neither a hash nor an ask, that record stays what locks
+          if (junk.get(key) !== t) changed = true;
+          junk.set(key, t);
+          if (copy.hash !== null || copy.askedAt !== null) {
+            if (!mine || textOf(mine) !== textOf(copy)) changed = true;
+            mem.set(f.id, copy);
+            keptRead.add(f.id);
+            failed.add(f.id);
+          }
+          landed = false;
+          continue;
+        }
+        // absent: written, and read back
+        if (!mine || textOf(mine) !== textOf(copy)) changed = true;
+        mem.set(f.id, copy);
+        put(s, copy);
+        if (!readsBack(copy)) landed = false;
       }
     }
     if (landed) {
@@ -766,6 +854,11 @@ export function sendLedger(
     let changed = false;
     const seenKeys = new Set<string>();
     for (const key of list) {
+      // the seventh build's blob is read at most once per page life (eighteenth review)
+      if (key === LEGACY_KEY && legacyRead) {
+        seenKeys.add(key);
+        continue;
+      }
       let raw: string | null;
       try {
         raw = s.getItem(key);
@@ -776,6 +869,7 @@ export function sendLedger(
       if (raw === null) continue;
       seenKeys.add(key);
       if (key === LEGACY_KEY) {
+        legacyRead = true;
         const got = legacy(s, raw);
         for (const k of got.keys) seenKeys.add(k);
         if (got.changed) changed = true;
@@ -908,7 +1002,8 @@ export function sendLedger(
   const load = () => {
     if (loaded) return;
     loaded = true;
-    holds = probe();
+    fault = probe();
+    holds = fault === null;
     pull();
     watchExpiry();
   };
@@ -1028,7 +1123,10 @@ export function sendLedger(
       else failed.add(f.id);
       // checked again: the entry reads back as written, or the storage does not hold the ledger; once any write failed, for the page life
       // (thirteenth review)
-      holds = holds === true && readsBack(f);
+      if (holds === true && !readsBack(f)) {
+        holds = false;
+        fault = "unwritten";
+      }
       hold(f.id);
       tell();
       return view(mem.get(f.id)!);
@@ -1170,6 +1268,10 @@ export function sendLedger(
       load();
       return holds === true;
     },
+    fault() {
+      load();
+      return holds === true ? null : (fault ?? "blocked");
+    },
     everUnlocked(id) {
       if (!id) return false;
       load();
@@ -1223,6 +1325,7 @@ export function sendLedger(
       // (d) its ask written; where the storage must hold the ledger, read back from storage
       ledger.asked(id);
       if (o.durable && !(holds === true && askedBack(id))) {
+        if (holds === true) fault = "unwritten";
         holds = false;
         return stop("unsaved");
       }
@@ -1250,9 +1353,13 @@ export function sendLedger(
       let stored: string | null = null;
       try {
         stored = s ? s.getItem(key) : (junk.get(key) ?? null);
-      } catch {
-        repairFull.add(id);
-        return answer("full");
+      } catch (e) {
+        // the storage refused even the read: by its cause (eighteenth review)
+        const why = faultOf(e);
+        holds = false;
+        fault = why;
+        repairFull.set(id, why);
+        return answer(why);
       }
       // stale (another tab repaired or changed it, and this tab missed its event): the key read again, so the page draws what it holds now
       // (seventeenth review: never a silent no-op)
@@ -1267,30 +1374,37 @@ export function sendLedger(
       const f = mem.get(id)!;
       const back: SendFacts = { ...f, at: Math.max(now(), f.at) };
       const text = textOf(back);
+      // why it failed, by its cause (eighteenth review): no storage (blocked), the write refused (full or blocked), or not read back
+      let why: StorageFault = "blocked";
       let ok = false;
       if (s) {
         try {
           s.setItem(key, text);
           ok = s.getItem(key) === text;
-        } catch {
+          why = "unwritten";
+        } catch (e) {
           ok = false;
+          why = faultOf(e);
         }
       }
       if (!ok) {
         holds = false;
+        fault = why;
         failed.add(id);
-        repairFull.add(id);
-        return answer("full");
+        repairFull.set(id, why);
+        return answer(why);
       }
       junk.delete(key);
       failed.delete(id);
       repairFull.delete(id);
       mem.set(id, back);
+      // the storage is trusted again only after a fresh probe (eighteenth review)
+      if (s) recover(s, key, text);
       return answer("repaired");
     },
     repairFailed(id) {
       load();
-      return !!id && repairFull.has(id) && isKept(id);
+      return id && isKept(id) ? (repairFull.get(id) ?? null) : null;
     },
     unsavedSends(chainId) {
       load();

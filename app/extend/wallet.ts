@@ -134,7 +134,7 @@ export async function batchOutcome(provider: Eip1193, id: string): Promise<{ ok:
 // THE LAST GATE IS THE LAST STEP, WITH NO AWAIT AFTER IT (sixteenth review): the hooks are split. `prepare` (the account pin: eth_accounts)
 // is a wallet round trip, so the chain is read AGAIN after it (fifteenth review); only then runs `gate` (the ledger's last gate, which writes
 // the ask), SYNCHRONOUSLY, and eth_sendTransaction is called in the same step, with no await between them. So an unlock, or a second send
-// of the same wallet, made during ANY wallet round trip (the switch, the jar's reads, eth_accounts, the chain reads) is seen by the gate,
+// of the same wallet and kind (a jar send, or a badge claim), made during ANY wallet round trip (the switch, the jar's reads, eth_accounts, the chain reads) is seen by the gate,
 // and nothing goes out; and the ask is never written for a send that a later read stops.
 
 /** Options of a send: `prepare`, awaited after the network and jar reads (the account pin; it may throw: then nothing is sent), after

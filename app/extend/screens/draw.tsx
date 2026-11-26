@@ -29,7 +29,7 @@ import {
   FORGET_UNLOCK,
   HELD_WORDS,
   LOST_WORDS,
-  NOT_SAVED_WORDS,
+  BAD_ANSWER_UNLOCK,
   NO_REQUEST_UNLOCK,
   OTHER_TAB_WORDS,
   READY_CANCEL_MS,
@@ -40,8 +40,13 @@ import {
   SWITCH_WORDS,
   UNLOCK_WORDS,
   UNREAD_WORDS,
+  REPAIRED_WORDS,
   UnsavedLines,
   WorldVerify,
+  badAnswerWords,
+  isBadAnswer,
+  isNotSavedWords,
+  notSavedWords,
   claimShown,
   onWatchChange,
   passLastGate,
@@ -440,14 +445,16 @@ export function LostLine({
               ? READY_WORDS
               : held === "here"
                 ? `Your wallet was asked to confirm this send (${what}): confirm or reject it there. Nothing else is sent meanwhile.`
-                : `${entry.erred ? ERRED_WORDS : LOST_WORDS} ${unlockWords(offer, left)}`}
+                : entry.erred && isBadAnswer(said)
+                  ? badAnswerWords(said, offer, left)
+                  : `${entry.erred ? ERRED_WORDS : LOST_WORDS} ${unlockWords(offer, left)}`}
       </p>
       {notAsked && (switching || ready) && cancel && (
         <button type="button" onClick={cancel}>
           {CANCEL_SWITCH}
         </button>
       )}
-      {entry.erred && said && (
+      {entry.erred && said && !isBadAnswer(said) && (
         <p className="hint" data-kind="error">
           {said}
         </p>
@@ -456,7 +463,7 @@ export function LostLine({
         <>
           {/* the page's own hung request holds the runner: this unlock is never disabled by it */}
           <button type="button" onClick={unlock} disabled={busy && held !== "here"}>
-            {NO_REQUEST_UNLOCK}
+            {entry.erred && isBadAnswer(said) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}
           </button>
           <p className="hint">{UNLOCK_WORDS}</p>
         </>
@@ -601,6 +608,8 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   const [savedNone, setSavedNone] = useState<ReadonlySet<string>>(new Set());
   // those whose receipt read failed (fifteenth review: "could not read the chain", never "not seen")
   const [savedFailed, setSavedFailed] = useState<ReadonlySet<string>>(new Set());
+  // the last Repair pressed here wrote the record back (eighteenth review): "That record is repaired."
+  const [repaired, setRepaired] = useState(false);
   const show = (s: Sent | null) => {
     last.current = s;
     setSentState(s);
@@ -785,7 +794,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     if (!SENDS.durable()) {
       SENDS.drop(id);
       SENDS.shown(id);
-      throw new Error(NOT_SAVED_WORDS);
+      throw new Error(notSavedWords(SENDS.fault()));
     }
     return id;
   };
@@ -819,7 +828,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     // THE ACCOUNT PIN (fourteenth review) first: the wallet's account read again; anything but this send's account sends nothing. Then
     // the chain is read again (wallet.ts pinnedSend), and then, SYNCHRONOUSLY with no await before eth_sendTransaction (sixteenth review),
     // THE LAST GATE (twelfth review), shared with the badge claim: every key read again, this send still sendable, no other send of this
-    // wallet pending (a late hash for a send unlocked meanwhile), its ask written and read back from storage; else nothing is sent.
+    // wallet and kind pending (a late hash for a send unlocked meanwhile; a badge claim is another kind: in the tab that keeps a spoiled
+    // claim record it locks claims only, while a tab that reads that record afresh cannot tell what it is and locks every send), its ask
+    // written and read back from storage; else nothing is sent.
     // "Confirm in your wallet…" only once the gate passed: never for a send a later read stops.
     const prepare = async () => {
       if (!asked.id) return;
@@ -995,9 +1006,10 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     if (after?.status === "unlocked") SENDS.shown(id);
     sync();
   };
-  // "Repair that record" of a kept copy (sixteenth review): removed only while its key still holds the text the line showed
+  // "Repair that record" of a kept copy (sixteenth review): written over only while its key still holds the text the line showed; one that
+  // wrote it back says so (eighteenth review)
   const repairSaved = (id: string, shown: string) => {
-    SENDS.repair(id, shown);
+    setRepaired(SENDS.repair(id, shown) === "repaired");
     sync();
   };
   // the ledger would take the person's unlock of the send SentLine shows (seventeenth review): pending on the hash it shows, not a kept copy
@@ -1154,7 +1166,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         </div>
       )}
 
-      {on && (sent || lost || unread || unsaved || unsavedAll.length > 0 || problem || connectProblem) && (
+      {on && (sent || lost || unread || unsaved || unsavedAll.length > 0 || repaired || problem || connectProblem) && (
         <div className="panel stack">
           <UnsavedLines
             sends={unsavedAll}
@@ -1169,9 +1181,15 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
             ownUnlock={(id) => lost?.id === id || sent?.id === id || panelClaim(id)}
             repair={repairSaved}
           />
-          {unsaved && unsavedAll.length === 0 && problem !== NOT_SAVED_WORDS && (
+          {/* by what failed NOW (eighteenth review): drawn while the storage does not hold the ledger, gone once a fresh probe passes */}
+          {unsaved && unsavedAll.length === 0 && (
             <p role="alert" className="hint" data-kind="error">
-              {NOT_SAVED_WORDS}
+              {notSavedWords(SENDS.fault())}
+            </p>
+          )}
+          {repaired && (
+            <p role="status" className="hint">
+              {REPAIRED_WORDS}
             </p>
           )}
           {unread && <UnreadLine forget={forgetUnread} busy={busy} />}
@@ -1194,7 +1212,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
           {sent && <SentLine sent={sent} checkAgain={recheck} unlock={takesUnlock(sent) ? release : undefined} busy={busy} />}
           {/* never "reload" while a send's hash lives in this page's memory only; an unreadable record is said by its own line, with its Forget
               (fourteenth review: gone with the record once it is forgotten) */}
-          {(problem || connectProblem) && !(problem === NOT_SAVED_WORDS && unsavedAll.length > 0) && problem !== UNREAD_WORDS && (
+          {(problem || connectProblem) && !isNotSavedWords(problem) && problem !== UNREAD_WORDS && (
             <p role="alert" className="hint" data-kind="error">
               {problem ?? connectProblem}
             </p>

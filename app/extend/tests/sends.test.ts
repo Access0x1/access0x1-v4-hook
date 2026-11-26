@@ -6,7 +6,7 @@
 
 import { type Hex } from "viem";
 import { describe, expect, it } from "vitest";
-import { ASK_UNLOCK_MS, BEAT_MS, LEGACY_KEY, LIVE_MS, SENDS_PREFIX, entryOf, graveOf, isRefusal, keyOf, merge, sendLedger, statusOf, textOf, type Ledger, type SendFacts, type Voucher } from "../sends";
+import { ASK_UNLOCK_MS, BEAT_MS, LEGACY_KEY, LIVE_MS, PROBE_KEY, SENDS_PREFIX, entryOf, graveOf, graveText, isRefusal, keyOf, merge, sendLedger, statusOf, textOf, type Ledger, type SendFacts, type Voucher } from "../sends";
 import { tracked } from "../wallet";
 import { readOurs, stripComments } from "./helpers";
 
@@ -1601,17 +1601,20 @@ describe("the twelfth review of G-D4 (2026-11-25): one last gate before every se
     t2 += 1000;
     expect(m.lastGate(z, { durable: true })).toBe("unsaved");
     expect(m.durable()).toBe(false);
-    // a write that failed earlier (a heartbeat during the switch prompt), then the storage holds again: the ask reads back, but the ledger
-    // lost a fact meanwhile, so nothing is sent on Ethereum
+    // a write that failed earlier (a heartbeat during the switch prompt), then the storage holds again (eighteenth review: the rule changed):
+    // the gate's own write of that entry lands again with every fact this tab holds, and a fresh probe passes, so the storage holds the
+    // ledger again; the ask is written and read back
     let t3 = T0;
     const gap = shared();
     const g = sendLedger(() => gap.s, undefined, () => t3, { tab: "A", timer: () => () => {} });
     const q = g.open(jar).id;
     gap.o.full = true;
     g.switching(q, true);
+    expect(g.durable()).toBe(false);
     gap.o.full = false;
     t3 += 1000;
-    expect(g.lastGate(q, { durable: true })).toBe("unsaved");
+    expect(g.lastGate(q, { durable: true })).toBe("ok");
+    expect(g.durable()).toBe(true);
     expect(entryOf(gap.box.get(keyOf(q))!)?.askedAt).not.toBeNull();
     // on the test network (durable not asked) the same storage still lets it go, in memory
     const free = shared();
@@ -1935,7 +1938,7 @@ describe("the thirteenth review of G-D4 (2026-11-25): facts only in memory are p
     expect(tab(st, "R", () => t).locked(1, A, "jar")).toBe(false);
   });
 
-  it("money-network nit: the storage failure flag is sticky for the page life once any write failed (no write failed since the probe), a later open() included", () => {
+  it("money-network nit (rule changed by the eighteenth review): the storage failure flag stays set once any write failed, a later open() included, until a later write lands with every fact of this tab and a fresh probe passes", () => {
     const t = T0;
     const st = shared();
     const l = tab(st, "A", () => t);
@@ -1944,10 +1947,17 @@ describe("the thirteenth review of G-D4 (2026-11-25): facts only in memory are p
     st.o.full = true;
     l.switching(x, true);
     expect(l.durable()).toBe(false);
-    st.o.full = false;
-    l.drop(x);
     l.open(jar);
     expect(l.durable()).toBe(false);
+    st.o.full = false;
+    l.drop(x);
+    expect(l.durable()).toBe(false);
+    // a new open() whose own entry reads back does not make it hold while the earlier entry's facts are still unsaved
+    l.open(jar);
+    expect(l.durable()).toBe(false);
+    l.fresh();
+    l.open(jar);
+    expect(l.durable()).toBe(true);
   });
 });
 
@@ -2374,7 +2384,7 @@ describe("the seventeenth review of G-D4 (2026-11-25): Repair never erases, a st
     expect(box.get(keyOf(x))).toBe("{spoiled");
     expect(o.removed.filter((k) => k === keyOf(x))).toEqual([]);
     expect(T.kept(x)).toBe(true);
-    expect(T.repairFailed(x)).toBe(true);
+    expect(T.repairFailed(x)).toBe("full");
     expect(T.get(x)).toMatchObject({ hash: H1, status: "pending" });
     expect(T.unsaved(x)).toBe(true);
     expect(T.unlockable(x)).toBe(false);
@@ -2388,7 +2398,7 @@ describe("the seventeenth review of G-D4 (2026-11-25): Repair never erases, a st
     // the Repair pressed again with room: written over the spoiled text, read back, and U sees H1 pending
     expect(T.repair(x, "{spoiled")).toBe("repaired");
     expect(T.kept(x)).toBe(false);
-    expect(T.repairFailed(x)).toBe(false);
+    expect(T.repairFailed(x)).toBeNull();
     expect(T.unsaved(x)).toBe(false);
     expect(entryOf(box.get(keyOf(x)) ?? "")).toMatchObject({ id: x, hash: H1 });
     expect(o.removed.filter((k) => k === keyOf(x))).toEqual([]);
@@ -2404,15 +2414,15 @@ describe("the seventeenth review of G-D4 (2026-11-25): Repair never erases, a st
     expect(o.removed.filter((k) => k === keyOf(x))).toEqual([]);
   });
 
-  it("ledger (a write that does not read back): the key stays unreadable here and the copy kept, as with a full disk", () => {
+  it("ledger (a write that does not read back): the key stays unreadable here and the copy kept, as with a full disk; said by its own cause (eighteenth review)", () => {
     const d = keptHashed();
     const { T, x } = d;
     // a storage whose write lands as something else (it does not read back equal)
     const real = d.box.set.bind(d.box);
     d.box.set = ((k: string, v: string) => real(k, k === keyOf(x) && v.startsWith("{") && v !== "{spoiled" ? `${v} ` : v)) as typeof d.box.set;
-    expect(T.repair(x, "{spoiled")).toBe("full");
+    expect(T.repair(x, "{spoiled")).toBe("unwritten");
     expect(T.kept(x)).toBe(true);
-    expect(T.repairFailed(x)).toBe(true);
+    expect(T.repairFailed(x)).toBe("unwritten");
   });
 
   it("ledger (repair-stale.ts: Repair with a stale shown text, another tab repaired it and this tab missed the event): the key is read again at the press, so the copy is no longer kept and its line is drawn again from what storage holds; never a silent no-op", () => {
@@ -2498,5 +2508,270 @@ describe("the seventeenth review of G-D4 (2026-11-25): Repair never erases, a st
     expect(S.lastGate(x, { durable: true })).toBe("ok");
     const y = S.open(jarOf(X)).id;
     expect(S.lastGate(y, { durable: true })).toBe("other");
+  });
+});
+
+describe("the eighteenth review of G-D4 (2026-11-25): the old blob never writes over what it does not own, a failed Repair is said by its cause, the storage is trusted again only after a fresh probe", () => {
+  const X = A;
+  const Y = B;
+  const DAY = 86_400_000;
+  const jarOf = (account: string) => ({ chainId: 1, account, kind: "jar" as const, call, asked: false });
+  /** One storage every tab reads at once, one clock. `mode`: every write lands ("ok"), throws a quota error ("full"), throws a security
+   *  error ("blocked"), or is dropped without a word for the ledger's keys ("forgetful"); `refuse`: keys whose write throws a quota error;
+   *  `probeDrops`: the probe key's write is dropped without a word; `reads`: every getItem, by key. */
+  const disk = () => {
+    const box = new Map<string, string>();
+    const o = { mode: "ok" as "ok" | "full" | "blocked" | "forgetful", refuse: new Set<string>(), probeDrops: false, reads: new Map<string, number>() };
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => {
+        o.reads.set(k, (o.reads.get(k) ?? 0) + 1);
+        return box.get(k) ?? null;
+      },
+      setItem: (k: string, x: string) => {
+        if (o.mode === "full" || o.refuse.has(k)) throw new Error("QuotaExceededError");
+        if (o.mode === "blocked") throw new Error("SecurityError");
+        if (k === PROBE_KEY && o.probeDrops) return;
+        if (o.mode === "forgetful" && k.startsWith(SENDS_PREFIX)) return;
+        box.set(k, x);
+      },
+      removeItem: (k: string) => void box.delete(k),
+    };
+    let t = T0;
+    const tab = (name: string) => sendLedger(() => s, undefined, () => t, { tab: name, timer: () => () => {} });
+    return { box, o, tab, at: (ms: number) => void (t = T0 + ms), adv: (ms: number) => void (t += ms) };
+  };
+  /** The seventh build's blob entry, in its old shape. */
+  const old = (id: string, hash: Hex | null, account: string) =>
+    JSON.stringify({ id, kind: "jar", chainId: 1, account: account.toLowerCase(), hash, askedAt: T0 - 5000, at: T0 - 5000, call: { name: "tip", to: X, data: "0x12", value: "1", suffix: null, words: "w" }, status: "pending" });
+
+  it("ledger (legacy2.ts, money-network): the blob kept because another entry's write failed is never written over a landed send's tombstone: a new tab sees the tombstone, the wallet is not locked", () => {
+    const d = disk();
+    d.box.set(LEGACY_KEY, JSON.stringify({ a: old("a", H1, X), b: old("b", H2, Y) }));
+    // b's write fails (a quota): the blob stays
+    d.o.refuse.add(keyOf("b"));
+    const T = d.tab("T");
+    T.fresh();
+    expect(T.get("a")).toMatchObject({ status: "pending", hash: H1 });
+    expect(d.box.has(LEGACY_KEY)).toBe(true);
+    T.resolve("a", "landed", { status: "success", block: 5n });
+    T.shown("a");
+    expect(T.locked(1, X, "jar")).toBe(false);
+    for (const ms of [3600e3, DAY, 2 * DAY, 10 * DAY]) {
+      d.adv(ms);
+      T.fresh();
+    }
+    expect(graveOf(d.box.get(keyOf("a")) ?? "")).toMatchObject({ id: "a", hash: H1, end: { status: "success" } });
+    // a new tab U: the tombstone's law decides, the hash it resolved stays resolved
+    const U = d.tab("U");
+    U.fresh();
+    U.fresh();
+    expect(graveOf(d.box.get(keyOf("a")) ?? "")).toMatchObject({ id: "a", hash: H1 });
+    expect(U.get("a")).toBeUndefined();
+    expect(U.pending(1, X, "jar")).toEqual([]);
+    expect(U.locked(1, X, "jar")).toBe(false);
+    // and an hour later still
+    d.adv(3600e3);
+    const V = d.tab("V");
+    V.fresh();
+    expect(V.locked(1, X, "jar")).toBe(false);
+    expect(graveOf(d.box.get(keyOf("a")) ?? "")).toMatchObject({ id: "a", hash: H1 });
+  });
+
+  for (const order of ["the spoiled key first", "the blob first"] as const) {
+    it(`ledger (legacy-grave2.ts, words-tests, ${order}): a spoiled key is never written over by the import, its copy is kept (it locks only its own wallet); a landed, pruned send stays a tombstone in a new tab and its wallet's next tip passes`, () => {
+      const d = disk();
+      const blob = JSON.stringify({ old1: old("old1", H1, Y), old2: old("old2", H2, X) });
+      if (order === "the spoiled key first") {
+        d.box.set(keyOf("old1"), "{spoiled");
+        d.box.set(LEGACY_KEY, blob);
+      } else {
+        d.box.set(LEGACY_KEY, blob);
+        d.box.set(keyOf("old1"), "{spoiled");
+      }
+      // a page's first read (one pull): the spoiled key's copy is kept at once, never a record that locks every wallet
+      const K = d.tab("K");
+      expect(K.unreadable()).toEqual([]);
+      expect(K.locked(1, Y, "jar")).toBe(true);
+      const L = d.tab("L");
+      L.fresh();
+      expect(d.box.get(keyOf("old1"))).toBe("{spoiled");
+      expect(d.box.has(LEGACY_KEY)).toBe(true);
+      expect(entryOf(d.box.get(keyOf("old2")) ?? "")?.hash).toBe(H2);
+      expect(L.kept("old1")).toBe(true);
+      expect(L.get("old1")).toMatchObject({ hash: H1, status: "pending" });
+      expect(L.locked(1, Y, "jar")).toBe(true);
+      expect(L.unreadable()).toEqual([]);
+      L.resolve("old2", "landed", { status: "success", block: 9n });
+      expect(L.get("old2")?.status).toBe("landed");
+      d.at(2 * DAY);
+      L.fresh();
+      L.fresh();
+      expect(graveOf(d.box.get(keyOf("old2")) ?? "")).toMatchObject({ id: "old2", hash: H2 });
+      expect(d.box.get(keyOf("old1"))).toBe("{spoiled");
+      const M = d.tab("M");
+      M.fresh();
+      expect(graveOf(d.box.get(keyOf("old2")) ?? "")).toMatchObject({ id: "old2", hash: H2 });
+      expect(M.get("old2")).toBeUndefined();
+      expect(M.pending(1, X, "jar")).toEqual([]);
+      const g = M.open(jarOf(X)).id;
+      expect(M.lastGate(g, { durable: true })).toBe("ok");
+      expect(d.box.get(keyOf("old1"))).toBe("{spoiled");
+      expect(M.kept("old1")).toBe(true);
+      expect(M.locked(1, Y, "jar")).toBe(true);
+      expect(M.unreadable()).toEqual([]);
+    });
+  }
+
+  it("ledger (the tombstone's law on the import): a blob copy whose hash its tombstone resolved stays resolved; one carrying a hash the tombstone did not resolve brings the entry back, pending", () => {
+    const d = disk();
+    const unlockedNoHash = { id: "old3", chainId: 1, account: X.toLowerCase(), hash: null, askedAt: T0 - 5000, unlock: { at: T0 - 4000, sawHash: null }, gone: T0 };
+    const landed = { id: "old4", chainId: 1, account: Y.toLowerCase(), hash: H2, askedAt: T0 - 5000, end: { status: "success" as const, block: 4n }, gone: T0 };
+    d.box.set(keyOf("old3"), graveText(unlockedNoHash));
+    d.box.set(keyOf("old4"), graveText(landed));
+    d.box.set(LEGACY_KEY, JSON.stringify({ old3: old("old3", H1, X), old4: old("old4", H2, Y) }));
+    const N = d.tab("N");
+    N.fresh();
+    expect(N.get("old3")).toMatchObject({ hash: H1, status: "pending" });
+    expect(entryOf(d.box.get(keyOf("old3")) ?? "")).toMatchObject({ id: "old3", hash: H1 });
+    expect(N.locked(1, X, "jar")).toBe(true);
+    expect(N.get("old4")).toBeUndefined();
+    expect(graveOf(d.box.get(keyOf("old4")) ?? "")).toMatchObject({ id: "old4", hash: H2, end: { status: "success" } });
+    expect(N.locked(1, Y, "jar")).toBe(false);
+  });
+
+  it("ledger (the blob is read at most once per page life): a blob kept for an entry that cannot be written is not read again by every pull of that page", () => {
+    const d = disk();
+    d.box.set(LEGACY_KEY, JSON.stringify({ a: old("a", H1, X), b: old("b", H2, Y) }));
+    d.o.refuse.add(keyOf("b"));
+    const T = d.tab("T");
+    T.fresh();
+    T.fresh();
+    T.get("a");
+    T.fresh();
+    expect(d.box.has(LEGACY_KEY)).toBe(true);
+    expect(d.o.reads.get(LEGACY_KEY)).toBe(1);
+    // a new page life reads it once more
+    d.tab("U").fresh();
+    expect(d.o.reads.get(LEGACY_KEY)).toBe(2);
+  });
+
+  it("ledger (afterrepair.ts, words-tests): a failed Repair marks the storage as not holding the ledger (its cause: site data full); a later Repair that lands, with a fresh probe that passes, makes it hold again, so an unrelated wallet's tip passes the gate", () => {
+    const d = disk();
+    const S = d.tab("S");
+    const T = d.tab("T");
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    S.hashed(x, H1);
+    S.answered(x);
+    S.leave(false);
+    T.fresh();
+    d.box.set(keyOf(x), "{spoiled");
+    T.fresh();
+    expect(T.kept(x)).toBe(true);
+    expect(T.durable()).toBe(true);
+    d.o.mode = "full";
+    expect(T.repair(x, "{spoiled")).toBe("full");
+    expect(T.repairFailed(x)).toBe("full");
+    expect(T.durable()).toBe(false);
+    expect(T.fault()).toBe("full");
+    d.o.mode = "ok";
+    expect(T.repair(x, "{spoiled")).toBe("repaired");
+    expect(T.repairFailed(x)).toBeNull();
+    expect(T.kept(x)).toBe(false);
+    expect(T.unsavedSends(1)).toEqual([]);
+    expect(T.durable()).toBe(true);
+    expect(T.fault()).toBeNull();
+    const y = T.open(jarOf(Y)).id;
+    expect(T.lastGate(y, { durable: true })).toBe("ok");
+  });
+
+  it("ledger (never trusted without the probe): a Repair that lands while the probe key still does not hold leaves the storage marked as not holding, by its cause", () => {
+    const d = disk();
+    const S = d.tab("S");
+    const T = d.tab("T");
+    const x = S.open(jarOf(X)).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    S.hashed(x, H1);
+    S.answered(x);
+    S.leave(false);
+    T.fresh();
+    d.box.set(keyOf(x), "{spoiled");
+    T.fresh();
+    d.o.mode = "full";
+    expect(T.repair(x, "{spoiled")).toBe("full");
+    d.o.mode = "ok";
+    d.o.probeDrops = true;
+    expect(T.repair(x, "{spoiled")).toBe("repaired");
+    expect(T.durable()).toBe(false);
+    expect(T.fault()).toBe("full");
+    // the probe holds again: the next write that lands makes it hold
+    d.o.probeDrops = false;
+    T.resolve(x, "landed", { status: "success", block: 3n });
+    expect(T.durable()).toBe(true);
+  });
+
+  it("ledger (by cause): a failed Repair and the storage's state name what failed: a quota (full), a refusal of any other kind (blocked), or a write that did not read back (unwritten)", () => {
+    for (const [mode, why] of [
+      ["full", "full"],
+      ["blocked", "blocked"],
+      ["forgetful", "unwritten"],
+    ] as const) {
+      const d = disk();
+      const S = d.tab("S");
+      const T = d.tab("T");
+      const x = S.open(jarOf(X)).id;
+      expect(S.lastGate(x, { durable: true })).toBe("ok");
+      S.hashed(x, H1);
+      S.answered(x);
+      S.leave(false);
+      T.fresh();
+      d.box.set(keyOf(x), "{spoiled");
+      T.fresh();
+      d.o.mode = mode;
+      expect(T.repair(x, "{spoiled"), mode).toBe(why);
+      expect(T.repairFailed(x), mode).toBe(why);
+      expect(T.fault(), mode).toBe(why);
+      expect(d.box.get(keyOf(x))).toBe("{spoiled");
+    }
+    // the probe at the start of a page life, by cause too
+    const full = disk();
+    full.o.mode = "full";
+    expect(full.tab("F").fault()).toBe("full");
+    const blocked = disk();
+    blocked.o.mode = "blocked";
+    expect(blocked.tab("B").fault()).toBe("blocked");
+    expect(sendLedger(() => null).fault()).toBe("blocked");
+    const dropped = disk();
+    dropped.o.probeDrops = true;
+    expect(dropped.tab("D").fault()).toBe("unwritten");
+    expect(disk().tab("K").fault()).toBeNull();
+  });
+
+  it("ledger (any later write): a hash whose write failed keeps the storage marked as not holding while any fact of this tab is still unsaved; once every one landed and a fresh probe passes, it holds again", () => {
+    const d = disk();
+    const T = d.tab("T");
+    const x = T.open(jarOf(X)).id;
+    expect(T.lastGate(x, { durable: true })).toBe("ok");
+    const z = T.open(jarOf(Y)).id;
+    expect(T.lastGate(z, { durable: true })).toBe("ok");
+    d.o.refuse.add(keyOf(x));
+    T.hashed(x, H1);
+    expect(T.durable()).toBe(false);
+    expect(T.unsaved(x)).toBe(true);
+    // another entry's write lands, but x's hash is still in this page's memory only
+    T.hashed(z, H2);
+    expect(T.durable()).toBe(false);
+    // a third wallet's send: its own ask lands and reads back, but x's hash is still unsaved, so nothing is sent on Ethereum
+    const q = T.open(jarOf("0x00000000000000000000000000000000000000E5")).id;
+    expect(T.lastGate(q, { durable: true })).toBe("unsaved");
+    d.o.refuse.clear();
+    T.answered(x);
+    expect(T.unsaved(x)).toBe(false);
+    expect(entryOf(d.box.get(keyOf(x)) ?? "")).toMatchObject({ id: x, hash: H1 });
+    expect(T.durable()).toBe(true);
   });
 });
