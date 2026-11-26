@@ -4,6 +4,7 @@
     python3 script/utils/explorer_verify.py status <broadcast record> <chain id>
     python3 script/utils/explorer_verify.py verify <broadcast record> <chain id>
     python3 script/utils/explorer_verify.py json   <broadcast record> <chain id>
+    python3 script/utils/explorer_verify.py free   <verified address> <chain id>
 
 The hooklist (github.com/Uniswap/hooklist, chains.json) reads Etherscan's v2 API on Ethereum, Unichain, Base and Arc, and Blockscout's
 own API on Robinhood Chain; a hook whose source is not verified THERE is labelled unverified and never analysed. A Sourcify match
@@ -12,7 +13,13 @@ alone is not read. script/mainnet.sh and script/robinhood.sh verify on Sourcify 
   status   sends nothing anywhere: asks the explorer whether each contract is verified (on Etherscan, also that the constructor
            arguments it holds are the ones the deploy sent)
   verify   status, then `forge verify-contract` for each contract that is not verified yet, then status again; never a transaction.
-           When Etherscan says the key's plan does not cover the chain (measured on Base, 2026-10-25), it writes `json` instead.
+           If Etherscan ever says the key's plan does not cover the chain (it did on Base on 2026-10-25; on 2026-11-26 the
+           contract module answered the free key on every chain asked, Arc and Base included), it writes `json` instead.
+  free     sends nothing: proves verification costs nothing on this chain with the free key, by reading the source of a
+           contract the explorer already holds (the chain's PoolManager). Etherscan's free plan refuses the account and proxy
+           modules on Arc, Base and others ("Free API access is not supported for this chain", measured 2026-11-26) but answers
+           the contract module (getsourcecode, verifysourcecode, checkverifystatus) on every chain: the only module this file
+           calls. Blockscout's API needs no key at all.
   json     writes each contract's standard JSON input and constructor arguments into .forge/verify-json/<chain id>/, for the
            explorer's own Verify and Publish page (Solidity, Standard-Json-Input), which needs no paid plan
 
@@ -180,14 +187,37 @@ def write_json(chain, todo, libraries, secret):
           "v0.8.38, licence \"No License (None)\" (the sources say UNLICENSED); upload the .json, paste the .args.txt as the constructor arguments (empty for a library)")
 
 
+def free(chain, address, secret):
+    kind, url = EXPLORERS[chain]
+    if kind == "etherscan":
+        d = get(f"{url}&module=contract&action=getsourcecode&address={address}", secret)
+        r = d.get("result")
+        if any(p in str(r).lower() for p in PLAN_REFUSED):
+            stop(f"Etherscan refuses the free key's contract calls on chain {chain} ({str(r)[:120]}): use `json` and the explorer's own "
+                 "Verify and Publish page, which costs nothing")
+        row = r[0] if isinstance(r, list) and r else {}
+        if str(d.get("status")) != "1" or not row.get("SourceCode"):
+            stop(f"Etherscan holds no source for {address} on chain {chain}, so this proves nothing: {str(r)[:120]}")
+        print(f"ok   verification on Etherscan costs nothing on chain {chain}: the free key reads {row.get('ContractName')} "
+              f"at {address} through the contract module, the only module verification uses")
+        return 0
+    d = get(f"{url}/v2/smart-contracts/{address}")
+    if not d.get("is_verified"):
+        stop(f"Blockscout does not hold {address} as verified on chain {chain}, so this proves nothing")
+    print(f"ok   verification on Blockscout costs nothing on chain {chain}: its API answers with no key ({d.get('name')} at {address})")
+    return 0
+
+
 def main():
-    if len(sys.argv) != 4 or sys.argv[1] not in ("status", "verify", "json"):
+    if len(sys.argv) != 4 or sys.argv[1] not in ("status", "verify", "json", "free"):
         sys.exit(__doc__)
     mode, record, chain = sys.argv[1], sys.argv[2], int(sys.argv[3])
     if chain not in EXPLORERS:
         stop(f"chain {chain} has no explorer here")
     kind = EXPLORERS[chain][0]
     secret = key() if kind == "etherscan" else None
+    if mode == "free":
+        return free(chain, record, secret)
     found, libraries = contracts(record)
     print(f"{len(found)} contracts in {os.path.relpath(record, ROOT)}, on {kind} for chain {chain}")
     if mode == "json":

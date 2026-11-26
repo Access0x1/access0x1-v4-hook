@@ -51,6 +51,16 @@ describe("the proof on the front page", () => {
     expect(MAINNETS.slice(0, -1).map((m) => m.chainId)).toEqual(ids);
   });
 
+  it("verification costs nothing: the verifier calls only Etherscan's contract module, and every rehearsal proves it on its chain", () => {
+    // Etherscan's free key is refused the proxy and account modules on Arc, Base and others, never the contract module (2026-11-26)
+    const verify = readFileSync(path.join(REPO, "script/utils/explorer_verify.py"), "utf8");
+    const modules = [...verify.matchAll(/module=(\w+)/g)].map((x) => x[1]);
+    expect(modules.length).toBeGreaterThan(0);
+    expect(new Set(modules)).toEqual(new Set(["contract"]));
+    const mainnet = readFileSync(path.join(REPO, "script/mainnet.sh"), "utf8");
+    expect(mainnet).toContain('explorer_verify.py free "$MANAGER" "$ID"');
+  });
+
   it("a network is live exactly when its record in deployments/ names the hook, and the page links that hook there", () => {
     for (const m of MAINNETS) {
       const rec = path.join(REPO, "deployments", `${m.chainId}.mandate.json`);

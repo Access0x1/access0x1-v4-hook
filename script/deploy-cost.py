@@ -22,7 +22,8 @@ is a draw, none elsewhere), Mandate's 32-byte CREATE2 salt. Two parts are upper 
 MAX_RECIPIENTS each, and 157 bytes for the rest of an EIP-1559 transaction (each field at its largest RLP length).
 Arc's gas coin is USDC, counted as 1 USD; the others' is ETH, at Chainlink's ETH / USD on Ethereum.
 Not counted: the seeds (the owner's own coins, which stay his as pool shares), bridging onto each chain, the VRF subscription on
-Ethereum and Base, Etherscan's paid plan where the free key refuses a chain (Sourcify verifies for nothing).
+Ethereum and Base. Verification costs nothing anywhere: Etherscan's free key answers the contract module on every chain (the
+only module the verifier calls; `explorer_verify.py free` proves it in every rehearsal), Blockscout needs no key, Sourcify is free.
 """
 import hashlib
 import json

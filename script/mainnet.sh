@@ -1622,6 +1622,7 @@ case "${1:-}" in
           || { cat .forge/mn-explorer.out; stop "the $EXPLORER files for stage 1 could not be built from the fork's record"; }
         echo "ok   $EXPLORER's files for every stage-1 contract build from the fork's record (constructor arguments = the bytes sent)"
         rm -rf .forge/mn-explorer.out ".forge/verify-json/$ID"
+        python3 script/utils/explorer_verify.py free "$MANAGER" "$ID" || stop "verification on $EXPLORER is not free on $CHAIN today (above)"
         python3 script/utils/code_match.py "$LOCAL_DIR/kit-latest.json" "$local_rpc" "Mandate=$fork_hook" > .forge/mn-code.json \
           || stop "the fork's code is not this commit's build"
         write_pin "$gas"
