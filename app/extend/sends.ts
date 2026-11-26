@@ -320,11 +320,13 @@ export type Ledger = {
   sendLock(id: string): Promise<"taken" | "busy" | "none">;
   /** TWENTY-FOURTH REVIEW: a send is pending in the ledger, of any wallet, kind and network, saved or not, or a record this page cannot read
    *  (it may be one): while it is, no page says to free or clear site data. TWENTY-FIFTH REVIEW: only a send a wallet may have seen (asked,
-   *  hashed or erred; never a never-asked entry), every key read again first */
-  anyPending(): boolean;
+   *  hashed or erred; never a never-asked entry), every key read again first. TWENTY-SIXTH REVIEW: `chainId`: only that network's sends
+   *  (the pages pass Ethereum's: a valueless claim on the test network never holds the storage remedy back), and every unreadable record */
+  anyPending(chainId?: number): boolean;
   /** TWENTY-FIFTH REVIEW: the sends `anyPending` counts (a send a wallet may have seen: asked, hashed or erred, still pending), of every
-   *  wallet, kind and network, every key read again first, oldest first: each is named where the hold words are said */
-  heldSends(): SendEntry[];
+   *  wallet, kind and network, every key read again first, oldest first: each is named where the hold words are said; `chainId`: only
+   *  that network's (twenty-sixth review) */
+  heldSends(chainId?: number): SendEntry[];
   /** measured when asked (twentieth review): this tab's facts of this entry are not all in what storage holds for its key now (a copy
    *  without one, a tombstone that lacks one, a key this page cannot read, or no copy where the ledger would write one back): they live in
    *  this page's memory only */
@@ -1697,10 +1699,10 @@ export function sendLedger(
         }
       });
     },
-    anyPending() {
-      return ledger.heldSends().length > 0 || ledger.unreadable().length > 0;
+    anyPending(chainId) {
+      return ledger.heldSends(chainId).length > 0 || ledger.unreadable().length > 0;
     },
-    heldSends() {
+    heldSends(chainId) {
       load();
       // TWENTY-FIFTH REVIEW: read fresh (as the gate does): another tab's send whose 'storage' event never came is in what storage holds
       // now; the page is told after this answer, never while it draws
@@ -1714,7 +1716,10 @@ export function sendLedger(
         const f = held.get(id);
         if (f && seen(f) && !out.has(id)) out.set(id, f);
       }
-      return [...out.values()].map(view).sort((a, b) => (a.askedAt ?? a.at) - (b.askedAt ?? b.at));
+      return [...out.values()]
+        .filter((f) => chainId === undefined || f.chainId === chainId)
+        .map(view)
+        .sort((a, b) => (a.askedAt ?? a.at) - (b.askedAt ?? b.at));
     },
     unsaved(id) {
       if (!id) return false;

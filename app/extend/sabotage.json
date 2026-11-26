@@ -1395,7 +1395,7 @@
   {
     "id": "S81",
     "file": "extend/screens/money.tsx",
-    "from": "      <FloorSalePanel rec={rec} />\n",
+    "from": "      {rec.floorToDollars !== null && <FloorSalePanel rec={rec} />}\n",
     "to": "",
     "tests": [
       "extend/tests/floor-sale.test.ts"
@@ -5023,13 +5023,13 @@
   {
     "id": "S170",
     "file": "extend/screens/draw.tsx",
-    "from": "          {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending())}",
+    "from": "          {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending(rec.chainId))}",
     "to": "          {(unsaved || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false)}",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26) (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
+    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26) (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "S171",
@@ -5067,13 +5067,13 @@
   {
     "id": "S174",
     "file": "extend/screens/draw.tsx",
-    "from": "onDone={onDone} inPage />",
-    "to": "onDone={onDone} />",
+    "from": "onDone={onDone} inPage heldByPage={heldByPage} />",
+    "to": "onDone={onDone} heldByPage={heldByPage} />",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: the badge panel on the draw page says NOT_SAVED beside the page's own"
+    "note": "twelfth review of G-D4, 2026-11-25: the badge panel on the draw page says NOT_SAVED beside the page's own (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "SL97",
@@ -6447,12 +6447,12 @@
   {
     "id": "S201",
     "file": "extend/screens/draw.tsx",
-    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending())}",
-    "to": "              {refusedWords(\"blocked\", false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending())}",
+    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending(rec.chainId))}",
+    "to": "              {refusedWords(\"blocked\", false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending(rec.chainId))}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "eighteenth review of G-D4, 2026-11-25: the draw page's storage words name a cause other than the one that stands now (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26) (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
+    "note": "eighteenth review of G-D4, 2026-11-25: the draw page's storage words name a cause other than the one that stands now (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26) (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "S202",
@@ -7087,12 +7087,12 @@
   {
     "id": "S213",
     "file": "extend/screens/draw.tsx",
-    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending())}",
-    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, false, causeGone(SENDS), SENDS.anyPending())}",
+    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending(rec.chainId))}",
+    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, false, causeGone(SENDS), SENDS.anyPending(rec.chainId))}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-first review of G-D4, 2026-11-26: a refused Tip's words advise a reload while this page holds a send it could not save (a reload loses its hash) (re-pointed in the twenty-second review of G-D4, 2026-11-26) (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
+    "note": "twenty-first review of G-D4, 2026-11-26: a refused Tip's words advise a reload while this page holds a send it could not save (a reload loses its hash) (re-pointed in the twenty-second review of G-D4, 2026-11-26) (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "WV201",
@@ -7306,12 +7306,12 @@
   {
     "id": "S214",
     "file": "extend/screens/draw.tsx",
-    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending())}",
-    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, true, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending())}",
+    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending(rec.chainId))}",
+    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, true, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending(rec.chainId))}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save … is blocked' after site data is allowed and nothing is unsaved (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
+    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save … is blocked' after site data is allowed and nothing is unsaved (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "PG13",
@@ -7717,12 +7717,12 @@
   {
     "id": "SL179",
     "file": "extend/sends.ts",
-    "from": "      return ledger.heldSends().length > 0 || ledger.unreadable().length > 0;",
-    "to": "      return ledger.heldSends().length > 0;",
+    "from": "return ledger.heldSends(chainId).length > 0 || ledger.unreadable().length > 0;",
+    "to": "return ledger.heldSends(chainId).length > 0;",
     "tests": [
       "extend/tests/sends.test.ts"
     ],
-    "note": "twenty-fourth review of G-D4, 2026-11-26: a record this page cannot read (it may be a pending send) does not count as held (re-pointed in the twenty-fifth review)"
+    "note": "twenty-fourth review of G-D4, 2026-11-26: a record this page cannot read (it may be a pending send) does not count as held (re-pointed in the twenty-fifth review) (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "WV226",
@@ -7760,12 +7760,12 @@
   {
     "id": "S220",
     "file": "extend/screens/draw.tsx",
-    "from": "causeGone(SENDS), SENDS.anyPending())}",
+    "from": "causeGone(SENDS), SENDS.anyPending(rec.chainId))}",
     "to": "causeGone(SENDS))}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-fourth review of G-D4, 2026-11-26: the draw page's refusal line ignores a pending send that was saved"
+    "note": "twenty-fourth review of G-D4, 2026-11-26: the draw page's refusal line ignores a pending send that was saved (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "WV229",
@@ -8211,35 +8211,35 @@
   {
     "id": "WV245",
     "file": "extend/components/world-verify.tsx",
-    "from": "e.kind === \"claim\" ? { href: at(\"/human/\"), label: \"the Verified humans page\" } :",
-    "to": "e.kind === \"claim\" ? null :",
+    "from": "NETWORK.chainId ? \"human\" : null;",
+    "to": "NETWORK.chainId ? null : null;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-fifth review of G-D4, 2026-11-26: a held badge claim is named with no link to /human/"
+    "note": "twenty-fifth review of G-D4, 2026-11-26: a held badge claim is named with no link to /human/ (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "WV246",
     "file": "extend/components/world-verify.tsx",
-    "from": "e.chainId === DRAW_NETWORK.chainId && drawPage ?",
-    "to": "e.chainId === DRAW_NETWORK.chainId ?",
+    "from": "(drawPage ? \"draw\" : null)",
+    "to": "\"draw\"",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-fifth review of G-D4, 2026-11-26: a held jar send links to /draw/ where the draw page is not in the export"
+    "note": "twenty-fifth review of G-D4, 2026-11-26: a held jar send links to /draw/ where the draw page is not in the export (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "WV247",
     "file": "extend/components/world-verify.tsx",
-    "from": "const keep = live(e.id) ? \" Keep this tab open: this tab holds it.\" : \"\";",
-    "to": "const keep = \" Keep this tab open: this tab holds it.\";",
+    "from": "`${head}the page that finishes it is not on this site now; it stays held until it ends.`",
+    "to": "`${head}the page that finishes it is not on this site now; it stays held until it ends. Keep this tab open until it ends.`",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-fifth review of G-D4, 2026-11-26: 'Keep this tab open' beside a send this tab does not hold"
+    "note": "twenty-fifth review of G-D4, 2026-11-26: 'Keep this tab open' beside a send this tab does not hold (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "WV248",
@@ -8285,12 +8285,12 @@
   {
     "id": "S225",
     "file": "extend/screens/draw.tsx",
-    "from": "          {heldUnderRefusal && <HeldSends sends={SENDS.heldSends()} live={(id) => SENDS.isLive(id)} drawPage />}",
+    "from": "          {heldUnderRefusal && <HeldSends sends={SENDS.heldSends(rec.chainId)} live={(id) => SENDS.isLive(id)} drawPage here=\"draw\" unread={SENDS.unreadable().length} />}",
     "to": "",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-fifth review of G-D4, 2026-11-26: the draw page's refusal line says the hold words but names no held send (other.ts B and C)"
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the draw page's refusal line says the hold words but names no held send (other.ts B and C) (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "PG42",
@@ -8418,22 +8418,22 @@
   {
     "id": "PG54",
     "file": "../script/agent-file.py",
-    "from": "            PARTR_RULE if draw_runs else PARTR_RULE_NO_DRAW,",
-    "to": "            PARTR_RULE,",
+    "from": "[NATIVE_VALUE_RULE, PARTR_RULE] if draw_runs else no_draw_rules(dep[\"mandate\"])",
+    "to": "[no_draw_rules(dep[\"mandate\"])[0], PARTR_RULE]",
     "tests": [
       "extend/tests/agent.test.ts"
     ],
-    "note": "twenty-fifth review of G-D4, 2026-11-26: the agent file tells an agent the draw's rule while the draw cannot run"
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the agent file tells an agent the draw's rule while the draw cannot run (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "PG55",
     "file": "../script/agent-file.py",
-    "from": "            NATIVE_VALUE_RULE if draw_runs else NATIVE_VALUE_RULE_NO_DRAW,",
-    "to": "            NATIVE_VALUE_RULE,",
+    "from": "[NATIVE_VALUE_RULE, PARTR_RULE] if draw_runs else no_draw_rules(dep[\"mandate\"])",
+    "to": "[NATIVE_VALUE_RULE] + no_draw_rules(dep[\"mandate\"])[1:]",
     "tests": [
       "extend/tests/agent.test.ts"
     ],
-    "note": "twenty-fifth review of G-D4, 2026-11-26: the agent file's value rule names the tip and the draw calls while the draw cannot run"
+    "note": "twenty-fifth review of G-D4, 2026-11-26: the agent file's value rule names the tip and the draw calls while the draw cannot run (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "PG56",
@@ -8454,5 +8454,228 @@
       "extend/tests/agent.test.ts"
     ],
     "note": "twenty-fifth review of G-D4, 2026-11-26: the python port counts jarSetAt true as a block (parity with draw-runs.mjs broken)"
+  },
+  {
+    "id": "PG58",
+    "file": "extend/screens/money.tsx",
+    "from": "{rec.floorToDollars !== null && <FloorSalePanel rec={rec} />}",
+    "to": "{<FloorSalePanel rec={rec} />}",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the floor sale shown on a record that names no floorToDollars"
+  },
+  {
+    "id": "PG59",
+    "file": "extend/screens/money.tsx",
+    "from": "{stocksReadable(stocks) && <StockJoinPanel />}",
+    "to": "{<StockJoinPanel />}",
+    "tests": [
+      "extend/tests/stock-join.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the Stock Token step shown while its record cannot be read"
+  },
+  {
+    "id": "PG60",
+    "file": "extend/screens/pool.tsx",
+    "from": "view !== null && !view.sample && rec.tipJar !== null;",
+    "to": "view !== null && !view.sample;",
+    "tests": [
+      "extend/tests/donate.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the donate panel shown on a record that names no tip jar"
+  },
+  {
+    "id": "PG61",
+    "file": "extend/export-check.mjs",
+    "from": "rules.push({ says: 'no \"not on <network> yet\" (a page says what runs now)', bad: /\\bnot on [^.:<\"]{1,40} yet\\b/i });\n",
+    "to": "",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the export check lets \"not on <network> yet\" through"
+  },
+  {
+    "id": "PG62",
+    "file": "extend/export-check.mjs",
+    "from": "if (!jarNamed(record.tipJar) && !drawRuns) rules.push(",
+    "to": "if (false) rules.push(",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the export check lets \"tip jar\" through with no tipJar"
+  },
+  {
+    "id": "PG63",
+    "file": "../script/agent-file.py",
+    "from": "            if c.get(\"page\") == \"draw\" or m is None or contract_named(m, c[\"contract\"]):",
+    "to": "            if True:",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the agent file lists calls to contracts the record does not name (donate, sell, the Stock Token door)"
+  },
+  {
+    "id": "PG64",
+    "file": "extend/components/world-verify.tsx",
+    "from": "e.chainId === DRAW_NETWORK.chainId ? (drawPage ? \"draw\" : null) : e.kind === \"claim\" && e.chainId === NETWORK.chainId ? \"human\" : null;",
+    "to": "e.kind === \"claim\" ? \"human\" : e.chainId === DRAW_NETWORK.chainId ? (drawPage ? \"draw\" : null) : null;",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the held list picks a send's page by its kind, not its network (an Ethereum claim linked to /human/)"
+  },
+  {
+    "id": "PG65",
+    "file": "extend/components/world-verify.tsx",
+    "from": "if (live(e.id)) return <li key={e.id}>",
+    "to": "if (false) return <li key={e.id}>",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): a send this tab holds live gets a link to another page"
+  },
+  {
+    "id": "PG66",
+    "file": "extend/components/world-verify.tsx",
+    "from": ") : page === here ? (",
+    "to": ") : false ? (",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the held list links the page it is drawn on"
+  },
+  {
+    "id": "PG67",
+    "file": "extend/sends.ts",
+    "from": ".filter((f) => chainId === undefined || f.chainId === chainId)",
+    "to": ".filter(() => true)",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the draw page's hold counts the test network's valueless claim (a stuck 1301 claim holds Ethereum's remedy back)"
+  },
+  {
+    "id": "PG68",
+    "file": "extend/components/world-verify.tsx",
+    "from": "pendingAny && !heldByPage && typeof",
+    "to": "pendingAny && typeof",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the panel inside the draw page lists the held sends a second time"
+  },
+  {
+    "id": "PG69",
+    "file": "extend/screens/draw.tsx",
+    "from": "inPage heldByPage={heldByPage} />",
+    "to": "inPage />",
+    "tests": [
+      "extend/tests/remount.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the draw page does not tell its panel it already lists the held sends"
+  },
+  {
+    "id": "PG70",
+    "file": "extend/export-check.mjs",
+    "from": "const DRAW_LINK = /\\\\?\\/draw(?![A-Za-z0-9_-])|",
+    "to": "const DRAW_LINK = /\\/draw\\/|",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the export check misses a draw link in prose, JSON or an escaped path"
+  },
+  {
+    "id": "PG71",
+    "file": "extend/draw-readback.mjs",
+    "from": "if (gotHuman !== String(draw.humanCheck).toLowerCase())",
+    "to": "if (false)",
+    "tests": [
+      "extend/tests/draw-readback.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): a hand-written jarSetAt turns the draw on though the jar's human() is not the record's check"
+  },
+  {
+    "id": "PG72",
+    "file": "extend/draw-readback.mjs",
+    "from": "if (BigInt(s) === 0n) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/draw-readback.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the read-back passes a jar whose subId() is 0"
+  },
+  {
+    "id": "PG73",
+    "file": "extend/draw-readback.mjs",
+    "from": "if (id !== draw.chainId) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/draw-readback.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the read-back reads the jar on another chain"
+  },
+  {
+    "id": "PG74",
+    "file": "../script/build-site.sh",
+    "from": "node extend/draw-readback.mjs || { echo \"STOP",
+    "to": "true || { echo \"STOP",
+    "tests": [
+      "extend/tests/draw-readback.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the site build no longer reads jarSetAt back before next build"
+  },
+  {
+    "id": "PG75",
+    "file": "../script/agent-file.py",
+    "from": "if contract_named(dep[\"mandate\"], h) or (draw_runs and h in DRAW_ABIS)},",
+    "to": "if True},",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the agent file carries every part R ABI (the payable tip) though the record names none"
+  },
+  {
+    "id": "PG76",
+    "file": "../script/agent-file.py",
+    "from": "if h not in STOCK_FAMILY or contract_named(dep[\"mandate\"], \"StockGate\")},",
+    "to": "if True},",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the agent file carries the stock family's ABIs though the record names no StockGate"
+  },
+  {
+    "id": "PG77",
+    "file": "extend/components/world-verify.tsx",
+    "from": "if (sends.length === 0 && unread === 0) return null;",
+    "to": "if (sends.length === 0) return null;",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): a record that cannot be read leaves 'named below' over an empty list"
+  },
+  {
+    "id": "PG78",
+    "file": "../script/agent-file.py",
+    "from": "out.append({**c, **(approve_for(m) if m is not None else {}), \"payable\": False})",
+    "to": "out.append({**c, \"payable\": False})",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the agent file's approve names the tip jar, the floor sale and the Stock Token door though the record names none"
+  },
+  {
+    "id": "PG79",
+    "file": "../script/agent-file.py",
+    "from": "        target += \", or the Stock Token a JOIN WITH A STOCK TOKEN pays in\"",
+    "to": "        pass\n    if True:\n        target += \", or the Stock Token a JOIN WITH A STOCK TOKEN pays in\"",
+    "tests": [
+      "extend/tests/agent.test.ts"
+    ],
+    "note": "twenty-sixth (2026-11-26): the agent file's approve names the Stock Token door though the record names no StockGate"
   }
 ]

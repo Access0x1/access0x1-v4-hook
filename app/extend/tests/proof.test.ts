@@ -2,7 +2,7 @@
 // command. On 2026-11-22 PROOF.md still said 528 tests while the hook had 664; a page that copied either by hand would have kept the stale one.
 // The networks named as next must be the ones the deploy scripts deploy to, and no address on them may appear before a live deploy.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAINNETS, PROOF, n } from "../proof";
@@ -43,17 +43,30 @@ describe("the proof on the front page", () => {
 
   it("the networks named as next are the ones the deploy scripts deploy to", () => {
     const mainnet = readFileSync(path.join(REPO, "script/mainnet.sh"), "utf8");
-    for (const chain of MAINNETS.slice(0, -1)) expect(mainnet.toLowerCase()).toContain(`${chain.toLowerCase()})`);
-    expect(MAINNETS[MAINNETS.length - 1]).toBe("Robinhood Chain");
+    for (const m of MAINNETS.slice(0, -1)) expect(mainnet.toLowerCase()).toContain(`${m.name.toLowerCase()})`);
+    expect(MAINNETS[MAINNETS.length - 1].name).toBe("Robinhood Chain");
+    expect(MAINNETS.map((m) => m.name)).not.toContain("Arc");
+  });
+
+  it("a network is live exactly when its record in deployments/ names the hook, and the page links that hook there", () => {
+    for (const m of MAINNETS) {
+      const rec = path.join(REPO, "deployments", `${m.chainId}.mandate.json`);
+      const hook = existsSync(rec) ? (JSON.parse(readFileSync(rec, "utf8")).hook ?? null) : null;
+      expect(m.status, m.name).toBe(hook ? "live" : "rehearsed");
+      expect(m.hook, m.name).toBe(hook);
+    }
+    const page = draw(WhereAndProof, { rec: DEPLOYED });
+    for (const m of MAINNETS.filter((x) => x.status === "live")) expect(page).toContain(`${m.explorer}/address/${m.hook}#code`);
+    expect(page).not.toContain("Nothing is live on them yet");
   });
 
   it("the panel says the numbers and links the hook's source only when the record has a hook", () => {
     const live = draw(WhereAndProof, { rec: DEPLOYED });
     expect(live).toContain(`${n(PROOF.tests)} tests pass`);
     expect(live).toContain(`/address/${DEPLOYED.hook}#code`);
-    expect(live).toContain("Nothing is live on them yet");
     const none = draw(WhereAndProof, { rec: NOT_DEPLOYED });
-    expect(none).not.toContain("/address/");
+    // the only addresses left are the mainnets' live hooks, which do not come from this record
+    expect(none.match(/\/address\//g)?.length ?? 0).toBe(MAINNETS.filter((m) => m.status === "live").length);
     expect(none).toContain("No hook address");
   });
 });

@@ -24,7 +24,7 @@ type Held = { block: bigint; balance: [bigint, bigint]; allowance: [bigint | nul
 /** The panel's sentence: the record check's, or that this network's record names no jar. */
 export function donateSentence(s: PartRState, rec: MandateRecord): { live: boolean; tone: "info" | "warn"; words: string } {
   // nothing of its own is named here: said at once, with nothing to wait for (the record check reads only what is named)
-  if (rec.tipJar === null) return { live: false, tone: "info", words: `Not on ${rec.chainName} yet: this network's record names no tip jar, so there is nothing to press here.` };
+  if (rec.tipJar === null) return { live: false, tone: "info", words: `${rec.chainName}'s record names no tip jar: there is no donation here.` };
   const c = partRSentence(s, rec.chainName);
   if (!c.live) return c;
   return c;

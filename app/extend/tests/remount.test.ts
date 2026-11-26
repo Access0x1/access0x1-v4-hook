@@ -4787,7 +4787,7 @@ describe("the twenty-fifth review of G-D4 (2026-11-26), on the draw page as moun
   };
   type Held = { PENDING_HOLD_WORDS: string };
 
-  it("words-tests (other.ts B, mounted): wallet B's Tip, saved and pending, wallet A connected, site data then full: the refusal line names that send (Tip, its wallet, Ethereum) with a link to /draw/, never 'Free', never 'keep this tab open'", async () => {
+  it("words-tests (other.ts B, mounted): wallet B's Tip, saved and pending, wallet A connected, site data then full: the refusal line names that send (Tip, its wallet, Ethereum) and says to finish it on this page (twenty-sixth review: no link to the page it is on), never 'Free', never 'keep this tab open'", async () => {
     vi.stubGlobal("localStorage", storageOf());
     const P = await load();
     const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
@@ -4802,12 +4802,13 @@ describe("the twenty-fifth review of G-D4 (2026-11-26), on the draw page as moun
     const html = page.html();
     expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
     expect(html).toContain(`Tip from ${B.slice(0, 6).toLowerCase()}…${B.slice(-4).toLowerCase()} on Ethereum`);
-    expect(html).toMatch(/<a href="[^"]*\/draw\/">/);
+    expect(html).toContain("finish or unlock it with that wallet on this page.");
+    expect(html).not.toMatch(/<a href="[^"]*\/draw\/">/);
     expect(html).not.toMatch(/Free|free some/);
     expect(html).not.toMatch(/keep this tab open/i);
   });
 
-  it("words-tests (other.ts C, mounted): wallet A's badge claim on 1301, asked and never answered, site data full: the draw page's refusal line names it (a badge claim on the Unichain Sepolia test network) with a link to /human/", async () => {
+  it("words-tests (other.ts C, mounted): wallet A's badge claim on 1301, asked and never answered, site data full: twenty-sixth review: a valueless test-network claim does not hold the draw page's Ethereum remedy back: no hold words, the claim is not named, the storage remedy is said", async () => {
     vi.stubGlobal("localStorage", storageOf());
     const P = await load();
     const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
@@ -4818,13 +4819,13 @@ describe("the twenty-fifth review of G-D4 (2026-11-26), on the draw page as moun
     type(page, "0.01");
     await elapse();
     const html = page.html();
-    expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
-    expect(html).toContain(`Badge claim from ${A.slice(0, 6).toLowerCase()}…${A.slice(-4).toLowerCase()} on the Unichain Sepolia test network`);
-    expect(html).toMatch(/<a href="[^"]*\/human\/">/);
-    expect(html).not.toMatch(/Free|free some/);
+    expect(html).not.toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
+    expect(html).not.toContain("Badge claim from");
+    expect(html).not.toMatch(/<a href="[^"]*\/human\/">/);
+    expect(html).toContain("Free some site data and reload.");
   });
 
-  it("words-tests (the panel on its own page, mounted): wallet B's saved Tip and wallet A's asked 1301 claim, site data full: the panel's line names both, the claim linked to /human/, the Tip never linked to /draw/ (the draw page is not in the export while the draw cannot run)", async () => {
+  it("words-tests (the panel on its own page, mounted): wallet B's saved Tip and wallet A's asked 1301 claim, site data full: twenty-sixth review: the hold counts Ethereum sends only: the Tip is named as held with no page to finish it on (the draw page is not in the export while the draw cannot run), the 1301 claim is not listed, no link at all", async () => {
     vi.stubGlobal("localStorage", storageOf());
     const P = await load();
     const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
@@ -4838,14 +4839,15 @@ describe("the twenty-fifth review of G-D4 (2026-11-26), on the draw page as moun
     const html = panel.html();
     expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
     expect(html).toContain(`Tip from ${B.slice(0, 6).toLowerCase()}…${B.slice(-4).toLowerCase()} on Ethereum`);
-    expect(html).toContain(`Badge claim from ${A.slice(0, 6).toLowerCase()}…${A.slice(-4).toLowerCase()} on the Unichain Sepolia test network`);
-    expect(html).toMatch(/<a href="[^"]*\/human\/">/);
+    expect(html).toContain("the page that finishes it is not on this site now; it stays held until it ends.");
+    expect(html).not.toContain("Badge claim from");
+    expect(html).not.toMatch(/href="[^"]*\/human\//);
     expect(html).not.toMatch(/href="[^"]*\/draw\//);
     expect(html).not.toMatch(/Free|free some/);
     panel.unmount();
   });
 
-  it("words-tests (the panel inside the draw page, mounted): A's claim refused for its record while wallet B's Tip is pending and site data full: the claim's refusal line names B's Tip with a link to /draw/", async () => {
+  it("words-tests (the panel inside the draw page, mounted): A's claim refused for its record while wallet B's Tip is pending and site data full: the claim's refusal line names B's Tip and says to finish it on this page (twenty-sixth review: no link to the page it is on)", async () => {
     c.humans.clear();
     vi.stubGlobal("localStorage", storageOf());
     const P = await load();
@@ -4865,8 +4867,46 @@ describe("the twenty-fifth review of G-D4 (2026-11-26), on the draw page as moun
     const html = page.html();
     expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
     expect(html).toContain(`Tip from ${B.slice(0, 6).toLowerCase()}…${B.slice(-4).toLowerCase()} on Ethereum`);
-    expect(html).toMatch(/<a href="[^"]*\/draw\/">/);
+    expect(html).toContain("finish or unlock it with that wallet on this page.");
+    expect(html).not.toMatch(/<a href="[^"]*\/draw\/">/);
     page.unmount();
+  });
+
+  it("words-tests (the panel inside the draw page, the page already listing, mounted): twenty-sixth review: with heldByPage the panel draws the hold words but not a second list of B's Tip (the draw page lists it once)", async () => {
+    c.humans.clear();
+    vi.stubGlobal("localStorage", storageOf());
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: B, kind: "jar", call: TIP, asked: true }).id;
+    S.hashed(x, HASH);
+    S.answered(x);
+    const page = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {}, inPage: true, heldByPage: true });
+    await elapse();
+    const act = () => (page.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    fill();
+    void act().claim();
+    await elapse(1000);
+    expect(w.asked).not.toContain("eth_sendTransaction");
+    const html = page.html();
+    expect(html).toContain(esc((P as unknown as Held).PENDING_HOLD_WORDS));
+    expect(html).not.toContain(`Tip from ${B.slice(0, 6).toLowerCase()}…${B.slice(-4).toLowerCase()} on Ethereum`);
+    page.unmount();
+  });
+
+  it("words-tests (the draw page's enter panel, mounted): twenty-sixth review: the panel passes heldByPage on to the badge panel inside it, so the page's list is drawn once", async () => {
+    vi.stubGlobal("localStorage", storageOf());
+    const P = await load();
+    const base = { rec: REC, on: true, account: A, connect: () => {}, v: { human: false, entered: false }, busy: false, phase: null, enter: () => {}, onDone: () => {} };
+    for (const heldByPage of [true, false]) {
+      const page = mount(P.EnterPanel, { ...base, heldByPage } as never);
+      await elapse();
+      const inner = elements(page.tree()).find((e) => e.type === P.WorldVerify)!.props as { inPage: boolean; heldByPage: boolean };
+      expect(inner.inPage).toBe(true);
+      expect(inner.heldByPage).toBe(heldByPage);
+      page.unmount();
+    }
   });
 
   it("money-network (bfcache, mounted): the draw page is shown again (pageshow) after another tab saved wallet B's pending Tip whose 'storage' event never came, and site data is full: the page reads storage again and draws the hold words naming that Tip, never 'Free'", async () => {

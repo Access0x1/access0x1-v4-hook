@@ -46,7 +46,7 @@ export function usePartR(rec: MandateRecord): PartRState {
 
 /** The one sentence a page shows about them: nothing named, checking, not read, a mismatch, or checked. */
 export function partRSentence(s: PartRState, chainName: string): { live: boolean; tone: "info" | "warn"; words: string } {
-  if (s.check.named.length === 0) return { live: false, tone: "info", words: `Not on ${chainName} yet: this network's record names none of these contracts, so there is nothing to press here.` };
+  if (s.check.named.length === 0) return { live: false, tone: "info", words: `${chainName}'s record names none of these contracts: there is nothing to press here.` };
   if (s.problem) return { live: false, tone: "warn", words: `The chain was not read (${s.problem}), so none of this is shown. Load the page again.` };
   if (s.checking) return { live: false, tone: "info", words: "Checking these contracts on the chain before anything is shown…" };
   if (!s.check.live) return { live: false, tone: "warn", words: "These contracts do not match this network's record, so none of them is shown and nothing can be sent to them." };

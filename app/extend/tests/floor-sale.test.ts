@@ -92,16 +92,18 @@ describe("which floor pools are offered", () => {
 });
 
 describe("the panel before the check and its sentence", () => {
-  it("the money page carries it, after the join", () => {
-    const html = draw(MoneyPage, { rec: mandate });
+  it("the money page carries it after the join only when its record names the floor sale (a part that does not run is not on the page)", () => {
+    const html = draw(MoneyPage, { rec: REC });
     expect(html).toContain("Sell a floor token for dollars");
     expect(html.indexOf("Sell a floor token for dollars")).toBeGreaterThan(html.indexOf("Put money in"));
+    expect(draw(MoneyPage, { rec: partRRecord({ pools: POOLS, floorToDollars: null }) })).not.toContain("Sell a floor token for dollars");
+    expect(draw(MoneyPage, { rec: mandate }).includes("Sell a floor token for dollars")).toBe(mandate.floorToDollars !== null);
   });
 
-  it("the live test network's record names no part R contract: the panel says so and has nothing to press", () => {
+  it("the live test network's record names no floor sale: the panel says so and has nothing to press", () => {
     const html = draw(FloorSalePanel, { rec: mandate });
     expect(html).toContain("Sell a floor token for dollars");
-    expect(html).toContain("Not on Unichain Sepolia yet");
+    expect(html).toContain("Unichain Sepolia&#x27;s record names no floor sale: there is no sale here.");
     expect(buttons(html)).toEqual([]);
   });
 
@@ -122,10 +124,10 @@ describe("the panel before the check and its sentence", () => {
     expect(floorSentence(checked(noSale), noSale)).toEqual({
       live: false,
       tone: "info",
-      words: "Not on Unichain Sepolia yet: this network's record names no floor sale, so there is nothing to press here.",
+      words: "Unichain Sepolia's record names no floor sale: there is no sale here.",
     });
     const noPools = partRRecord({ pools: POOLS });
-    expect(floorSentence(checked(noPools), noPools)).toMatchObject({ live: false, words: expect.stringMatching(/^No floor pool is listed on Unichain Sepolia yet/) });
+    expect(floorSentence(checked(noPools), noPools)).toMatchObject({ live: false, words: expect.stringMatching(/^No floor pool is listed on Unichain Sepolia:/) });
     const noEth = partRRecord({ pools: [POOLS[1]], floorPools: FLOOR_POOLS });
     expect(floorSentence(checked(noEth), noEth)).toMatchObject({ live: false, words: expect.stringMatching(/^No ETH pool of the hook/) });
     // flETH as the helper answers it decides: a helper that quotes in another coin offers none of the listed pools

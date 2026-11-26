@@ -72,7 +72,7 @@ export function potSwapCall(rec: MandateRecord, key: PoolKey, p: { zeroForOne: b
 /** The page's own sentence about the pot: the record check's, or that this network names no pot though it names other parts. */
 export function potSentence(s: PartRState, rec: MandateRecord): { live: boolean; tone: "info" | "warn"; words: string } {
   const c = partRSentence(s, rec.chainName);
-  if (c.live && rec.pot === null) return { live: false, tone: "info", words: `Not on ${rec.chainName} yet: this network's record names no pot, so there is nothing to press here.` };
+  if (c.live && rec.pot === null) return { live: false, tone: "info", words: `${rec.chainName}'s record names no pot: there is nothing to press here.` };
   return c;
 }
 
@@ -267,7 +267,7 @@ export function HumanPage({ rec = mandate }: { rec?: MandateRecord }) {
         ) : deployed && sentence.live && verifyOpen(rec) ? (
           <WorldVerify rec={rec} account={account} connect={connect} />
         ) : (
-          <p>Verification opens when this network&apos;s badge issuer is live.</p>
+          <p>{rec.chainName}&apos;s record names no badge issuer: there is no verifying here.</p>
         )}
         <p className="muted">
           A wallet counts as a verified human when the human check the Safe named in the pot says so. Until then a swap through the pot still goes through,

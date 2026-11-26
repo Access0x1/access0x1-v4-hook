@@ -20,13 +20,39 @@ describe("the agent file says what the pages say", () => {
 
   it("carries the part R ABIs the pages read and call with (extend/partr.abi.json)", () => {
     expect(Object.keys(partr)).toEqual(["HumanCheck", "HumanRebate", "TipJar", "FloorToDollars"]);
-    for (const [name, value] of Object.entries(partr)) expect((agent.abi as Record<string, unknown>)[name], name).toEqual(value);
+    // TWENTY-SIXTH REVIEW: the agent file carries a part R ABI only for a contract it can name (the record names it, or the draw runs)
+    const m = deployment.mandate as Record<string, unknown>;
+    const namedBy: Record<string, string> = { HumanCheck: "humanCheck", HumanRebate: "pot", TipJar: "tipJar", FloorToDollars: "floorToDollars" };
+    const runs = drawCanRun((deployment as { draw?: unknown }).draw);
+    for (const [name, value] of Object.entries(partr)) {
+      if (Boolean(m[namedBy[name]!]) || (runs && ["TipJar", "HumanCheck"].includes(name))) expect((agent.abi as Record<string, unknown>)[name], name).toEqual(value);
+      else expect(Object.keys(agent.abi), name).not.toContain(name);
+    }
+    if (!runs) expect(JSON.stringify(agent.abi)).not.toMatch(/"name":\s*"tip"/);
+    // the Stock Token door's family only where the record names a readable door
+    const st = (m.stocks ?? {}) as { deployed?: boolean; gate?: string | null };
+    for (const h of ["StockDoor", "StockGate", "StockLens", "StockShelf"]) expect(h in agent.abi, h).toBe(st.deployed === true && Boolean(st.gate));
+    // no payable call in the file but the hook's own (join, park, place, placeFor) where nothing else is named that takes value
+    const payable = Object.entries(agent.abi as Record<string, { type: string; name?: string; stateMutability?: string }[]>).flatMap(([k, v]) =>
+      v.filter((f) => f.type === "function" && f.stateMutability === "payable").map((f) => `${k}.${f.name}`),
+    );
+    if (!runs && !(st.deployed === true && st.gate)) expect(payable.filter((p) => !p.startsWith("Mandate."))).toEqual(m.pot ? payable.filter((p) => p.startsWith("HumanRebate.")) : []);
   });
 
   it("lists every call of the calls table, with the same selector, and each selector is its signature's hash", () => {
     // twenty-fifth review: the draw page's calls only while the draw can run
+    // and a call to a part R contract or the Stock Token door only when the record names that contract (a part that does not run is not in the file)
     const runs = drawCanRun((deployment as unknown as { draw: unknown }).draw);
-    expect(agent.writes.map((w) => [w.name, w.selector])).toEqual(calls.calls.filter((c) => runs || (c as { page?: string }).page !== "draw").map((c) => [c.name, c.selector]));
+    const m = deployment.mandate as unknown as Record<string, unknown> & { stocks?: { deployed?: boolean; gate?: string | null } };
+    const NAMED_BY: Record<string, string> = { HumanCheck: "humanCheck", HumanRebate: "pot", TipJar: "tipJar", FloorToDollars: "floorToDollars" };
+    const named = (contract: string): boolean => (contract in NAMED_BY ? Boolean(m[NAMED_BY[contract]!]) : m.stocks?.deployed === true && Boolean(m.stocks?.gate));
+    const expected = calls.calls.filter((c) => {
+      const x = c as { page?: string; contract?: string };
+      if (x.page === "draw") return runs;
+      return x.contract === undefined || named(x.contract);
+    });
+    expect(agent.writes.map((w) => [w.name, w.selector])).toEqual(expected.map((c) => [c.name, c.selector]));
+    expect(expected.length).toBeLessThan(calls.calls.length);
     for (const w of agent.writes) expect(toFunctionSelector(`function ${w.signature}`), w.name).toBe(w.selector);
   });
 
@@ -115,14 +141,14 @@ describe("twenty-fifth review: the agent file says only what runs", () => {
     expect(ours.filter((x) => !x).length).toBeGreaterThan(20);
   });
 
-  it("while the draw cannot run (the live record): no draw record, no call with page 'draw', no tip-jar draw call, no daily-draw words, no sentence giving the draw's rule; donate stays", () => {
+  it("while the draw cannot run (the live record): no draw record, no call with page 'draw', no tip-jar draw call, no daily-draw words, no sentence giving the draw's rule; no donate while the record names no tip jar", () => {
     const d = (deployment as unknown as { draw: unknown }).draw;
     expect(drawCanRun(d)).toBe(false);
     const text = JSON.stringify(agent);
     expect("draw" in (agent as object)).toBe(false);
     expect(agent.writes.some((w) => (w as { page?: string }).page === "draw")).toBe(false);
     expect(agent.writes.map((w) => w.name).filter((n) => DRAW_CALLS.includes(n))).toEqual([]);
-    expect(agent.writes.map((w) => w.name)).toContain("donate");
+    expect(agent.writes.some((w) => w.name === "donate")).toBe(Boolean((deployment.mandate as { tipJar?: string | null }).tipJar));
     expect(text).not.toMatch(/daily draw/i);
     expect(text).not.toMatch(/real[ -]ETH/i);
     expect(agent.rules.join(" ")).not.toMatch(/tipJar\.draw|Tip, enter|a tip exactly|enter, close, expire, claim/);
@@ -148,8 +174,49 @@ print(json.dumps([m.build(dep)[3], m.build(can)[3]]))`,
     expect(can.rules.length).toBe(live.rules.length);
     const differ = can.rules.map((r, i) => (r === live.rules[i] ? null : i)).filter((i) => i !== null);
     expect(differ.length).toBe(2);
-    const { draw: _d, writes: _w, rules: _r, ...canRest } = can;
-    const { writes: _lw, rules: _lr, ...liveRest } = live;
+    // twenty-sixth review: the draw also brings back its jar's ABI (the agent decodes tip and enter with it), and nothing else
+    const canAbi = can.abi as Record<string, unknown>;
+    const liveAbi = live.abi as Record<string, unknown>;
+    expect(Object.keys(canAbi).filter((k) => !(k in liveAbi))).toEqual("TipJar" in liveAbi ? [] : ["TipJar"]);
+    expect(canAbi.TipJar).toEqual((partr as Record<string, unknown>).TipJar);
+    const { draw: _d, writes: _w, rules: _r, abi: _a, ...canRest } = can;
+    const { writes: _lw, rules: _lr, abi: _la, ...liveRest } = live;
     expect(canRest).toEqual(liveRest);
+    const { TipJar: _t, ...canAbiRest } = canAbi;
+    const { TipJar: _lt, ...liveAbiRest } = liveAbi;
+    expect(canAbiRest).toEqual(liveAbiRest);
+  });
+});
+
+// TWENTY-SIXTH REVIEW (the export check found it): the approve entry's target, spender and words name only the spenders the record names
+// (script/agent-file.py approve_for); a record naming every one gets calls.json's whole entry back, word for word.
+describe("twenty-sixth review: the agent file's approve names only the spenders the record names", () => {
+  const callsApprove = (calls as { calls: { name: string; target: string; spender: string; words: string }[] }).calls.find((c) => c.name === "approve")!;
+  const approveOf = (mandate: unknown) =>
+    JSON.parse(py(`print(json.dumps(m.approve_for(json.loads(sys.argv[2]))))`, JSON.stringify(mandate))) as { target: string; spender: string; words: string };
+
+  it("the live file: no tip jar, no floor sale, no Stock Token while the record names none of them; the pot only while it names a pot", () => {
+    const w = agent.writes.find((x) => x.name === "approve") as unknown as { target: string; spender: string; words: string };
+    const m = deployment.mandate as Record<string, unknown>;
+    const text = `${w.target} ${w.spender} ${w.words}`;
+    if (!m.tipJar) expect(text).not.toMatch(/tip ?jar/i);
+    if (!m.floorToDollars) expect(text).not.toMatch(/floor/i);
+    const st = (m.stocks ?? {}) as { deployed?: boolean; gate?: string };
+    if (!(st.deployed === true && st.gate)) expect(text).not.toMatch(/Stock ?Token|stockGate|StockGate/);
+    expect(text.includes("the pot")).toBe(Boolean(m.pot));
+    expect(w).toMatchObject(approveOf(m));
+  });
+
+  it("both ways: a record naming every spender gets calls.json's whole entry; one naming none gets only the hook and the swap router", () => {
+    const S = "0x00000000000000000000000000000000000000c1";
+    const all = approveOf({ pot: S, tipJar: { address: S, draw: false }, floorToDollars: S, stocks: { deployed: true, gate: S } });
+    expect(all).toEqual({ target: callsApprove.target, spender: callsApprove.spender, words: callsApprove.words });
+    const none = approveOf({});
+    expect(none.target).toBe("token0 or token1 of the pool");
+    expect(none.spender).toBe("hook; swapRouter for the coin a restoring swap puts in");
+    expect(none.words).toBe("Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in. Never an unlimited amount, and never for ETH (it is sent with the call).");
+    const two = approveOf({ pot: S, floorToDollars: S });
+    expect(two.words).toContain("; or let the pot or the floor sale take exactly what its own call takes.");
+    expect(two.spender).toContain("(pot, floorToDollars)");
   });
 });

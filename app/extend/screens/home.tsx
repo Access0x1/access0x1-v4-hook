@@ -13,7 +13,7 @@ import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
 import { NETWORK, mandate, type MandateRecord } from "../deployment";
-import { MAINNETS, PROOF, n } from "../proof";
+import { MAINNETS, PROOF, listed, n } from "../proof";
 import { pipsToPercent } from "../fee";
 import type { Settings } from "../lens";
 import { priceAtTick } from "../math";
@@ -278,7 +278,8 @@ function HowAndLimits() {
  *  test), the networks from the deploy scripts, and no address on a main network until a live deploy was read back into the record. */
 export function WhereAndProof({ rec }: { rec: MandateRecord }) {
   const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
-  const mains = MAINNETS.slice(0, -1).join(", ") + " and " + MAINNETS[MAINNETS.length - 1];
+  const live = MAINNETS.filter((m) => m.status === "live" && m.hook);
+  const next = MAINNETS.filter((m) => m.status !== "live");
   return (
     <div className="panel stack">
       <h2>Where it runs, and how it is checked</h2>
@@ -296,11 +297,28 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
           "No hook address is in this copy's record yet."
         )}
       </p>
-      <p>
-        <strong>Next:</strong> the same hook on {mains}. The deploy of the hook and its helpers has been rehearsed on a copy of each of these
-        networks taken at a recent block. Nothing is live on them yet: this page names an address there only once it is live and read back from
-        the chain.
-      </p>
+      {live.length > 0 && (
+        <p>
+          <strong>Live:</strong> the same hook on{" "}
+          {live.map((m, i) => (
+            <span key={m.chainId}>
+              {i > 0 && (i === live.length - 1 ? " and " : ", ")}
+              {m.name} (
+              <a href={`${m.explorer}/address/${m.hook}#code`}>
+                <code>{short(m.hook as string)}</code>
+              </a>
+              )
+            </span>
+          ))}
+          , read back from the chain after its deploy.
+        </p>
+      )}
+      {next.length > 0 && (
+        <p>
+          <strong>Next:</strong> the same hook on {listed(next.map((m) => m.name))}. Its deploy has been rehearsed on a copy of each of these
+          networks taken at a recent block; this page names an address there once it is live and read back from the chain.
+        </p>
+      )}
       <ul className="plain-list">
         <li>
           {n(PROOF.tests)} tests pass (<code>forge test</code>, hook commit <code>{PROOF.commit}</code>).

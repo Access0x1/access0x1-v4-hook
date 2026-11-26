@@ -56,11 +56,11 @@ export function dollarPoolsOf(rec: MandateRecord): DollarPool[] {
 /** The panel's sentence: the record check's; or that the record names no floor sale; or that no floor pool it lists can be offered here. */
 export function floorSentence(s: PartRState, rec: MandateRecord): { live: boolean; tone: "info" | "warn"; words: string } {
   // nothing of its own is named here: said at once, with nothing to wait for (the record check reads only what is named)
-  if (rec.floorToDollars === null) return { live: false, tone: "info", words: `Not on ${rec.chainName} yet: this network's record names no floor sale, so there is nothing to press here.` };
+  if (rec.floorToDollars === null) return { live: false, tone: "info", words: `${rec.chainName}'s record names no floor sale: there is no sale here.` };
   const c = partRSentence(s, rec.chainName);
   if (!c.live) return c;
   if (floorOffers(rec, s.read?.floorToDollars?.flEth).length === 0)
-    return { live: false, tone: "info", words: `No floor pool is listed on ${rec.chainName} yet: the record lists them once they are read from NFTX's own pools.` };
+    return { live: false, tone: "info", words: `No floor pool is listed on ${rec.chainName}: the record lists only pools read from NFTX's own.` };
   if (dollarPoolsOf(rec).length === 0) return { live: false, tone: "info", words: `No ETH pool of the hook is listed on ${rec.chainName}, so there is nowhere for the dollars to come from.` };
   return c;
 }

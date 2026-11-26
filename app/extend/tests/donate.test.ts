@@ -11,6 +11,7 @@ import { fullKey, mandate, type PoolKey } from "../deployment";
 import { ZERO_ADDRESS } from "../record";
 import { startOf } from "../use-partr";
 import { draw } from "./helpers";
+import { donateShown } from "../screens/pool";
 import { a, JAR, liveFor, OTHER, partRRecord } from "./partr-fixture";
 
 const USDC = a(0x0b);
@@ -29,11 +30,22 @@ const COINS: [{ address: Address; symbol: string; decimals: number }, { address:
 ];
 const buttons = (html: string) => html.match(/<button\b[^>]*>/g) ?? [];
 
+describe("the pool page carries the panel only where it runs", () => {
+  it("a pool read from the chain whose record names the jar: shown; no jar, the sample or no reading: not shown", () => {
+    const J = { address: "0x0000000000000000000000000000000000000007", draw: false } as const;
+    expect(donateShown({ sample: false }, { tipJar: J })).toBe(true);
+    expect(donateShown({ sample: false }, { tipJar: null })).toBe(false);
+    expect(donateShown({ sample: true }, { tipJar: J })).toBe(false);
+    expect(donateShown(null, { tipJar: J })).toBe(false);
+    expect(donateShown({ sample: false }, mandate)).toBe(mandate.tipJar !== null);
+  });
+});
+
 describe("the donate panel before the check", () => {
-  it("the live test network's record names no part R contract: the panel says so and has nothing to press", () => {
+  it("the live test network's record names no tip jar: the panel says so and has nothing to press", () => {
     const html = draw(DonatePanel, { rec: mandate, poolKey: ETH_KEY, coins: COINS });
     expect(html).toContain("Donate to this pool");
-    expect(html).toContain("Not on Unichain Sepolia yet");
+    expect(html).toContain("Unichain Sepolia&#x27;s record names no tip jar: there is no donation here.");
     expect(buttons(html)).toEqual([]);
   });
 
@@ -59,7 +71,7 @@ describe("the panel's sentence", () => {
     expect(donateSentence(checked(noJar), noJar)).toEqual({
       live: false,
       tone: "info",
-      words: "Not on Unichain Sepolia yet: this network's record names no tip jar, so there is nothing to press here.",
+      words: "Unichain Sepolia's record names no tip jar: there is no donation here.",
     });
     expect(donateSentence(startOf(REC), REC).live).toBe(false);
   });

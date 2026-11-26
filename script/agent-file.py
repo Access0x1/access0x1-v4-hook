@@ -40,6 +40,12 @@ PARTR = ["HumanCheck", "HumanRebate", "TipJar", "FloorToDollars"]
 # Robinhood Chain's Stock Token door: the money page's "Join with a Stock Token" calls StockGate.enter (and approves it). Its own network.
 STOCK_FILE = ROOT / "app" / "extend" / "stock.abi.json"
 STOCK = ["StockGate"]
+# THE MAIN NETWORKS, AS THE FRONT PAGE STATES THEM (extend/proof.ts reads this file): the ones script/mainnet.sh deploys to, then
+# script/robinhood.sh's one, each LIVE once deployments/<id>.mandate.json names its hook (written by the live run and read back from the
+# chain), else rehearsed when deployments/<id>.rehearsal.json exists. Never typed into the page: a send moves a network from next to live.
+NETWORKS_FILE = ROOT / "app" / "extend" / "networks.json"
+MAINNETS = ((1, "Ethereum", "https://etherscan.io"), (8453, "Base", "https://basescan.org"), (130, "Unichain", "https://uniscan.xyz"),
+            (57073, "Ink", "https://explorer.inkonchain.com"), (4663, "Robinhood Chain", "https://robinhoodchain.blockscout.com"))
 HELPERS = ["StrategyRegistry", "MandateStats", "StockDoor", "StockGate", "StockLens", "StockShelf", "AgentFloat", "ChainlinkSource"]
 # calls that move money in and so must name their limits; exit is the one that never needs a price or a permission
 NATIVE_VALUE_RULE = (
@@ -50,21 +56,41 @@ NATIVE_VALUE_RULE = (
     "exactly amount0 when currency0 is ETH, a tip exactly its amount when the coin is ETH. Every other call sends 0: enter, close, "
     "expire, claim, collect and sell never carry value."
 )
-# the same two rules while the draw cannot run: no tip and no draw call named, no draw rule given (twenty-fifth review)
-NATIVE_VALUE_RULE_NO_DRAW = (
-    "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the "
-    "amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the "
-    "restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use). "
-    "Beside the hook, each contract refuses any value but its own: the pot's swap carries exactly amountIn when ETH goes in, a donation "
-    "exactly amount0 when currency0 is ETH. Every other call sends 0: collect and sell never carry value."
+# The same two rules while the draw cannot run (twenty-fifth review: no tip and no draw call named, no draw rule given), built from the part R
+# contracts the record NAMES: a part the record does not name is not in the file at all (owner: "a part that does not run is not on the page").
+# Each part: (record key, what it is with its calls, its value rule or None, what it is approved for).
+PARTS_NO_DRAW = (
+    ("pot", "the pot (swap with the human rebate, collect)", "the pot's swap carries exactly amountIn when ETH goes in", "the pot for the token a swap puts in"),
+    ("tipJar", "the tip jar (donate)", "a donation exactly amount0 when currency0 is ETH", "the jar for a donation's token"),
+    ("floorToDollars", "the floor sale (sell)", None, "the floor sale for the floor token"),
 )
-PARTR_RULE_NO_DRAW = (
-    "The pot (swap with the human rebate, collect), the tip jar (donate) and the floor sale (sell) are their own "
-    "contracts beside the hook; their calls go to the address the deployment names, never to the hook, and a network whose deployment "
-    "names none has none. Approve the contract a call goes "
-    "to for exactly the token amount that call takes: the pot for the token a swap puts in, the jar for a donation's token, "
-    "the floor sale for the floor token; never for ETH."
-)
+
+
+def _and(items: list) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def no_draw_rules(m: dict) -> list:
+    """The value rule and the part R rule while the draw cannot run, naming only the parts the record m names (none: no part R rule)."""
+    parts = [p for p in PARTS_NO_DRAW if m.get(p[0])]
+    values = [p[2] for p in parts if p[2]]
+    zero = [c for c, k in (("collect", "pot"), ("sell", "floorToDollars")) if m.get(k)]
+    value = (
+        "Send native value only to join, place or park, only when the pool's currency0 is native ETH (address 0), and only the "
+        "amount you allow for currency0 (join: max0). The hook refunds what it does not use. The one other call with value is the "
+        "restoring swap to the record's swapRouter when it puts ETH in (its value is its most; the router sends back what it did not use)."
+        + (f" Beside the hook, each contract refuses any value but its own: {_and(values)}." if values else "")
+        + (f" Every other call sends 0: {_and(zero)} never carry value." if len(zero) > 1 else f" Every other call sends 0: {zero[0]} never carries value." if zero else "")
+    )
+    if not parts:
+        return [value]
+    one = len(parts) == 1
+    partr = (
+        f"{_and([p[1] for p in parts])[0].upper()}{_and([p[1] for p in parts])[1:]} {'is its own contract' if one else 'are their own contracts'} "
+        f"beside the hook; {'its' if one else 'their'} calls go to the address the deployment names, never to the hook. Approve the contract a "
+        f"call goes to for exactly the token amount that call takes: {_and([p[3] for p in parts])}; never for ETH."
+    )
+    return [value, partr]
 PARTR_RULE = (
     "The pot (swap with the human rebate, collect), the tip jar (donate, tip, the daily draw) and the floor sale (sell) are their own "
     "contracts beside the hook; their calls go to the address the deployment names, never to the hook, and a network whose deployment "
@@ -170,8 +196,51 @@ def describe(abi: list, selectors: dict) -> dict:
     return {"reads": sorted(reads, key=by), "errors": sorted(errors, key=by), "events": sorted(events, key=by)}
 
 
-def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict, draw_runs: bool = True) -> list:
-    """partr and partr_sel hold the part R contracts AND the Stock Token door (STOCK): a call naming either is checked the same way."""
+# the record's key for each contract a call may name beside the hook; the Stock Token door is named by the stocks block (deployed, gate)
+NAMED_BY = {"HumanCheck": "humanCheck", "HumanRebate": "pot", "TipJar": "tipJar", "FloorToDollars": "floorToDollars"}
+# the part R contracts the draw record names (draw_record: tipJar, humanCheck): their ABIs come with the draw (twenty-sixth review)
+DRAW_ABIS = ["TipJar", "HumanCheck"]
+# the Stock Token door's contracts (src/stocks): one part, named by the record's stocks block (twenty-sixth review)
+STOCK_FAMILY = ["StockDoor", "StockGate", "StockLens", "StockShelf"]
+
+
+def contract_named(m: dict, contract: str) -> bool:
+    """Whether the record m names the contract a call goes to: a call to a contract it does not name is left out of the file."""
+    if contract in STOCK:
+        st = m.get("stocks") or {}
+        return st.get("deployed") is True and bool(st.get("gate"))
+    return bool(m.get(NAMED_BY[contract]))
+
+
+# the coin spenders beside the hook and the swap router: the part R contracts whose own call takes a coin, by the record's key
+APPROVE_PARTS = [("HumanRebate", "pot", "the pot"), ("TipJar", "tipJar", "the tip jar"), ("FloorToDollars", "floorToDollars", "the floor sale")]
+
+
+def approve_for(m: dict) -> dict:
+    """The approve entry's target, spender and words for the record m: only the spenders m names (twenty-sixth review: a part that does
+    not run is not in the file). calls.json keeps the whole sentence for the pages, which build an approve only for a part that runs."""
+    parts = [(key, label) for contract, key, label in APPROVE_PARTS if contract_named(m, contract)]
+    stock = contract_named(m, "StockGate")
+    target = "token0 or token1 of the pool"
+    spender = "hook; swapRouter for the coin a restoring swap puts in"
+    words = "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in"
+    if parts:
+        target += ", the coin a part R call takes"
+        spender += f"; the part R contract whose call takes the coin ({', '.join(k for k, _ in parts)})"
+        labels = [l for _, l in parts]
+        words += f"; or let {labels[0] if len(labels) == 1 else ', '.join(labels[:-1]) + ' or ' + labels[-1]} take exactly what its own call takes"
+    if stock:
+        target += ", or the Stock Token a JOIN WITH A STOCK TOKEN pays in"
+        spender += "; or the record's stockGate for a JOIN WITH A STOCK TOKEN"
+    words += ". Never an unlimited amount, and never for ETH (it is sent with the call)."
+    if stock:
+        words += " For a JOIN WITH A STOCK TOKEN: let Mandate's StockGate take exactly the amount of the Stock Token you typed."
+    return {"target": target, "spender": spender, "words": words}
+
+
+def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict, draw_runs: bool = True, m: "dict | None" = None) -> list:
+    """partr and partr_sel hold the part R contracts AND the Stock Token door (STOCK): a call naming either is checked the same way. With
+    the record m, a call to a contract m does not name is left out (checked against the ABI first all the same)."""
     table = json.loads((ROOT / "app" / "extend" / "calls.json").read_text())["calls"]
     fns = {sig(f): f for f in abi if f["type"] == "function"}
     out = []
@@ -189,7 +258,10 @@ def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict, draw_runs: 
                 sys.exit(f"STOP: calls.json {c['name']} does not match {c['contract']}'s ABI")
             if ("value" in c) != (f["stateMutability"] == "payable"):
                 sys.exit(f"STOP: calls.json {c['name']} gives a value rule exactly when {c['contract']} takes value, and here it does not")
-            out.append({**c, "inputs": params(f["inputs"]), "payable": f["stateMutability"] == "payable"})
+            # the draw page's calls go to the draw record's jar (judged by draw_runs above); every other call to a contract the pages'
+            # record does not name is left out, whether or not the draw runs
+            if c.get("page") == "draw" or m is None or contract_named(m, c["contract"]):
+                out.append({**c, "inputs": params(f["inputs"]), "payable": f["stateMutability"] == "payable"})
             continue
         if c["name"] == "swap":
             f = router.get(c["signature"])
@@ -200,7 +272,7 @@ def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict, draw_runs: 
         if c["name"] == "approve":
             if c["selector"] != k256(c["signature"])[:10]:
                 sys.exit("STOP: calls.json approve selector is wrong")
-            out.append({**c, "payable": False})
+            out.append({**c, **(approve_for(m) if m is not None else {}), "payable": False})
             continue
         f = fns.get(c["signature"])
         if f is None or selectors[c["signature"]] != c["selector"]:
@@ -282,15 +354,21 @@ def build(dep: "dict | None" = None) -> tuple[str, str, str, str]:
             "Join and steer refuse while the pool's price is further from Chainlink's than the pool allows; read before you send.",
             "Approve the hook for exactly the amount a join will take, never an unlimited amount.",
             RESTORE_RULE,
-            NATIVE_VALUE_RULE if draw_runs else NATIVE_VALUE_RULE_NO_DRAW,
-            PARTR_RULE if draw_runs else PARTR_RULE_NO_DRAW,
+            *([NATIVE_VALUE_RULE, PARTR_RULE] if draw_runs else no_draw_rules(dep["mandate"])),
             "Every write takes a deadline; use a few minutes, not a far future.",
             "A curator moves the range only inside the bounds fixed when the pool opened; nothing it signs can move members' coins.",
             "Decode any revert with the errors below; an unknown selector means the call did not reach this hook.",
         ],
-        "writes": writes(abi, sel, {**partr, **stock}, partr_sel, draw_runs),
+        "writes": writes(abi, sel, {**partr, **stock}, partr_sel, draw_runs, dep["mandate"]),
         **describe(abi, sel),
-        "abi": {"Mandate": abi, **helpers, **partr},
+        # TWENTY-SIXTH REVIEW: only the ABIs of contracts the file can name (while the draw cannot run, a part R contract the record
+        # does not name is left out: no payable tip with no jar to send it to); the pages keep every part R ABI (partr.abi.json)
+        "abi": {
+            "Mandate": abi,
+            # the Stock Token door's family only where the record names a readable door (contract_named, as its writes)
+            **{h: v for h, v in helpers.items() if h not in STOCK_FAMILY or contract_named(dep["mandate"], "StockGate")},
+            **{h: v for h, v in partr.items() if contract_named(dep["mandate"], h) or (draw_runs and h in DRAW_ABIS)},
+        },
     }
     return (
         json.dumps(abi, indent=2) + "\n",
@@ -300,9 +378,25 @@ def build(dep: "dict | None" = None) -> tuple[str, str, str, str]:
     )
 
 
+def networks() -> list:
+    """Each main network: live (its record names a hook, with the address) or rehearsed (its pin exists); a network with neither STOPS."""
+    out = []
+    for cid, name, explorer in MAINNETS:
+        rec, pin = ROOT / "deployments" / f"{cid}.mandate.json", ROOT / "deployments" / f"{cid}.rehearsal.json"
+        hook = json.loads(rec.read_text()).get("hook") if rec.exists() else None
+        if hook:
+            out.append({"chainId": cid, "name": name, "status": "live", "hook": hook, "explorer": explorer})
+        elif pin.exists():
+            out.append({"chainId": cid, "name": name, "status": "rehearsed", "hook": None, "explorer": explorer})
+        else:
+            sys.exit(f"STOP: {name} ({cid}) has neither deployments/{cid}.mandate.json nor a rehearsal pin")
+    return out
+
+
 def main() -> None:
     abi_text, partr_text, stock_text, agent_text = build()
-    files = ((ABI_FILE, abi_text), (PARTR_FILE, partr_text), (STOCK_FILE, stock_text), (AGENT_FILE, agent_text))
+    files = ((ABI_FILE, abi_text), (PARTR_FILE, partr_text), (STOCK_FILE, stock_text), (AGENT_FILE, agent_text),
+             (NETWORKS_FILE, json.dumps(networks(), indent=2) + "\n"))
     if "--check" in sys.argv:
         drift = [p for p, t in files if not p.exists() or p.read_text() != t]
         for p in drift:

@@ -14,6 +14,10 @@
 //    (an href in the HTML or in a payload), no "Daily draw" (the menu's label), no "real ETH" anywhere ("sends real ETH" among it).
 //    TWENTY-FIFTH REVIEW: the words in any case ("daily draw", "real ETH" and "real-ETH"), and a draw link is any href, quoted path or URL
 //    whose path ends in draw/ (or draw, or draw/index.html), with or without a #fragment or ?query, relative or absolute
+//  - TWENTY-SIXTH (2026-11-26): a page says what runs now, never what may run later: no "not on <network> yet", no "nothing to press here
+//    yet", no "Opens when Mandate is live", no "Nothing is live on them yet"; and a part the record does not name leaves no words: no
+//    "tip jar" while the record names no tipJar and the draw cannot run, no "Sell a floor token" without floorToDollars, no "Join with a
+//    Stock Token" while the Stock Token door's record (mandate.stocks, MANDATE_STOCKS when set) cannot be read
 // A missing export, or one with no page, fails: nothing checked is no pass.
 //
 //   node extend/export-check.mjs                     extend/out against ../deployment.json
@@ -41,6 +45,12 @@ const drawRec = process.env.MANDATE_DRAW_FILE ? JSON.parse(readFileSync(process.
 const drawRuns = drawCanRun(drawRec);
 const deployed = record.deployed === true;
 const privateSwap = record.privateSwap === null || record.privateSwap === undefined ? null : record.privateSwap;
+const named = (v) => typeof v === "string" && v.length > 0;
+// the record's tipJar is an object { address, draw } (MandateRecord.tipJar), not an address string
+const jarNamed = (v) => v !== null && typeof v === "object" && named(v.address);
+// the Stock Token door's record as deployment.ts reads it: the fork build's MANDATE_STOCKS when set, else mandate.stocks
+const stockRec = process.env.MANDATE_STOCKS && process.env.MANDATE_STOCKS.trim() ? JSON.parse(process.env.MANDATE_STOCKS) : (record.stocks ?? null);
+const stocksReadable = stockRec !== null && stockRec.deployed === true && named(stockRec.hook) && named(stockRec.gate);
 
 /** Every file under `dir`, but not the scripts and styles under _next/. */
 function walk(dir) {
@@ -87,13 +97,23 @@ if (deployed) {
 // bare draw/), with or without a #fragment or ?query, starting at a quote, an = or a ( (an href, a JSON value, an escaped payload string, a
 // url()) or at a scheme, relative (draw/, ../draw/) or absolute (/hook/draw/, https://…/hook/draw/). "draw" as a word or a JSON value
 // with no slash, BadDraw and withdraw/ are not links.
-const DRAW_LINK = /(?:https?:\/\/[^\s"'<>\\]*?\/|["'=(]\s*[^\s"'<>\\]*\/)draw(?:\/(?:index\.html)?)?(?=[#?]|\\?["'\s<>)]|$)|["'=(]\s*draw\/(?:index\.html)?(?=[#?]|\\?["'\s<>)]|$)/m;
+// TWENTY-SIXTH REVIEW: a draw link is any path segment "draw" after a slash (plain or JSON-escaped "\/"), whatever comes first (a scheme,
+// a host with no scheme, a quote or nothing: prose) and whatever ends it (a slash, "#", "?", ".", ",", a quote, a space, the end); a
+// relative "draw/"; an href (attribute or JSON key) of "draw" itself. Not a link: "withdraw/", "BadDraw", the agent file's "page": "draw".
+const DRAW_LINK = /\\?\/draw(?![A-Za-z0-9_-])|["'=(]\s*draw\\?\/|\bhref\s*=\s*\\?["']?\s*draw(?![A-Za-z0-9_-])|"href\\?"\s*:\s*\\?"draw(?![A-Za-z0-9_-])/i;
 if (!drawRuns) {
   rules.push({ says: 'no "sends real ETH" (the draw cannot run)', bad: /sends real[ -]ETH/i });
   rules.push({ says: 'no "real ETH" nor "real-ETH", in any case (the draw cannot run)', bad: /real[ -]ETH/i });
   rules.push({ says: 'no "Daily draw", in any case (the draw cannot run)', bad: /daily draw/i });
   rules.push({ says: "no link to /draw/ (an href, a quoted path or a URL; with a #fragment, ?query or index.html; the draw cannot run)", bad: DRAW_LINK });
 }
+rules.push({ says: 'no "not on <network> yet" (a page says what runs now)', bad: /\bnot on [^.:<"]{1,40} yet\b/i });
+rules.push({ says: 'no "nothing to press here yet"', bad: /nothing to press here yet/i });
+rules.push({ says: 'no "Opens when Mandate is live"', bad: /opens when mandate is live/i });
+rules.push({ says: 'no "Nothing is live on them yet"', bad: /nothing is live on them yet/i });
+if (!jarNamed(record.tipJar) && !drawRuns) rules.push({ says: 'no "tip jar" (the record names no tipJar and the draw cannot run)', bad: /\btip jar\b/i });
+if (!named(record.floorToDollars)) rules.push({ says: 'no "Sell a floor token" (the record names no floorToDollars)', bad: /sell a floor token/i });
+if (!stocksReadable) rules.push({ says: 'no "Join with a Stock Token" (the Stock Token door cannot be read)', bad: /join with a stock token/i });
 if (privateSwap === null) {
   rules.push({ says: 'no "not open yet" (no privateSwap)', bad: /not open yet/i });
   rules.push({ says: "no link to /private/ (no privateSwap)", bad: /href=["'][^"']*\/private\/?["']|"href":"[^"]*\/private\/?"/ });

@@ -247,6 +247,10 @@ export function PoolBody({ view }: { view: PoolView }) {
   );
 }
 
+/** The donate panel is on the pool page only for a pool read from the chain (never the sample) whose record names its tip jar: a part
+ *  that does not run is not on the page. */
+export const donateShown = (view: Pick<PoolView, "sample"> | null, rec: Pick<MandateRecord, "tipJar">): boolean => view !== null && !view.sample && rec.tipJar !== null;
+
 export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index] = useState(0);
   const { view, status, problem, readAt, live: readsAgain, refresh } = usePool(rec, index);
@@ -256,7 +260,7 @@ export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
       {view && <PoolBody view={view} />}
-      {view && !view.sample && (
+      {view && donateShown(view, rec) && (
         <DonatePanel
           rec={rec}
           poolKey={view.key}

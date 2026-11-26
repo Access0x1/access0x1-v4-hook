@@ -10,12 +10,12 @@ import { decodeFunctionData, getAddress, keccak256, parseSignature, recoverTyped
 import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 import { assertOurCall, assertStockCall, buildStockApprove, buildStockEnter, buildStockEnterWithPermit, ERC20_ABI, NotOurCall, STOCK_GATE_ABI } from "../calls";
-import { parseStocks, stocks, stockKey, type StockRecord } from "../deployment";
+import { parseStocks, stocks, stocksReadable, stockKey, type StockRecord } from "../deployment";
 import { permitDomainOf, type Reader, type StockRehearsal } from "../lens";
 import { gasWithRoom, joinWithStock, minSharesOf, stockButton, stockWay, stockWayWords, transactionsOf, type StockDeps } from "../stocks";
 import { PERMIT_TYPES, permitDomainSeparator, type PermitDomain } from "../sign";
 import { MoneyPage } from "../screens/money";
-import { heldFirst } from "../components/stock-join-panel";
+import { heldFirst, StockJoinPanel } from "../components/stock-join-panel";
 import { DEPLOYED, NOT_DEPLOYED, draw } from "./helpers";
 
 const TSLA = getAddress("0x322F0929c4625eD5bAd873c95208D54E1c003b2d");
@@ -395,12 +395,14 @@ describe("the record and the page", () => {
     ).toThrow(/native ETH/);
   });
 
-  it("the money page shows the step in plain words, with the country notice and Robinhood's page, and nothing to press yet", () => {
-    const html = draw(MoneyPage, { rec: NOT_DEPLOYED });
+  it("the money page carries the step only while the Stock Token door's record can be read; the panel itself, unread, has the country notice and Robinhood's page and nothing to press", () => {
+    expect(draw(MoneyPage, { rec: NOT_DEPLOYED }).includes("Join with a Stock Token")).toBe(stocksReadable(stocks));
+    const html = draw(StockJoinPanel, { rec: { ...stocks, deployed: false } });
     expect(html).toContain("Join with a Stock Token");
     expect(html).toContain("Stock Tokens are not offered in the US and some other countries.");
     expect(html).toContain('href="https://docs.robinhood.com/rhj"');
-    expect(html).toContain("Opens when Mandate is live on Robinhood Chain");
+    expect(html).toContain("Mandate&#x27;s record on Robinhood Chain names no Stock Token door: there is nothing to press here.");
+    expect(html.match(/<button\b/g) ?? []).toEqual([]);
   });
 });
 

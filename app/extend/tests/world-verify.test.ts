@@ -670,7 +670,7 @@ describe("the panel shows the site's refusal of World's proof, which IDKit drops
     expect(src).toMatch(/handleVerify=\{act\.handleVerify\}/);
     expect(src).toMatch(/onError=\{act\.onWorldError\}/);
     expect(src).toMatch(/onSuccess=\{act\.onWorldSuccess\}/);
-    expect(src).toMatch(/<PanelView rec=\{rec\} account=\{account\} s=\{store\.get\(\)\} act=\{act\} inPage=\{inPage\} \/>/);
+    expect(src).toMatch(/<PanelView rec=\{rec\} account=\{account\} s=\{store\.get\(\)\} act=\{act\} inPage=\{inPage\} heldByPage=\{heldByPage\} \/>/);
   });
 });
 
@@ -3267,5 +3267,51 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the hold line names what
     expect(lines[0]).not.toMatch(/keep this tab open/i);
     expect(lines[1]).toMatch(/Keep this tab open/);
     expect(draw(p.HeldSends as never, { sends: [], live: () => false, drawPage: true } as never)).toBe("");
+  });
+
+  // TWENTY-SIXTH REVIEW: the page is chosen by the send's NETWORK: an Ethereum badge claim is finished inside the draw page (its panel runs
+  // there with the draw record), never on /human/ (which reads the test network only)
+  const ethClaim = { ...claim, id: "e", chainId: 1 } as const;
+  it("money-network / human-step / ledger / words-tests (26): an Ethereum badge claim links to /draw/ where that page is in the export, never to /human/; where it is not, no link", async () => {
+    const p = (await P()) as unknown as Held;
+    const on = draw(p.HeldSends as never, { sends: [ethClaim], live: () => false, drawPage: true } as never);
+    expect(on).toContain("Badge claim from 0x0000…00e1 on Ethereum");
+    expect(on).toMatch(/<a href="[^"]*\/draw\/">the Daily draw page<\/a>/);
+    expect(on).not.toMatch(/\/human\//);
+    const off = draw(p.HeldSends as never, { sends: [ethClaim], live: () => false, drawPage: false } as never);
+    expect(off).not.toMatch(/<a /);
+    expect(off).toContain("the page that finishes it is not on this site now");
+  });
+
+  it("words-tests (26): on the draw page itself (here=draw) an Ethereum send says 'on this page' and links nowhere; a test-network claim still links to /human/", async () => {
+    const p = (await P()) as unknown as Held;
+    const html = draw(p.HeldSends as never, { sends: [tip, ethClaim, claim], live: () => false, drawPage: true, here: "draw" } as never);
+    const lines = html.split("<li").slice(1);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain("finish or unlock it with that wallet on this page.");
+    expect(lines[0]).not.toMatch(/<a /);
+    expect(lines[1]).toContain("finish or unlock it with that wallet on this page.");
+    expect(lines[1]).not.toMatch(/<a /);
+    expect(lines[2]).toMatch(/<a href="[^"]*\/human\/">/);
+    const onHuman = draw(p.HeldSends as never, { sends: [claim], live: () => false, drawPage: true, here: "human" } as never);
+    expect(onHuman).toContain("on this page.");
+    expect(onHuman).not.toMatch(/<a /);
+  });
+
+  it("words-tests (26): a send this tab holds live has NO link at all (following one drops the tab's hold, as a reload): only that this tab holds it", async () => {
+    const p = (await P()) as unknown as Held;
+    for (const e of [tip, ethClaim, claim]) {
+      const html = draw(p.HeldSends as never, { sends: [e], live: () => true, drawPage: true } as never);
+      expect(html).not.toMatch(/<a /);
+      expect(html).toContain("this tab holds it. Keep this tab open until it ends.");
+    }
+  });
+
+  it("words-tests nit (26): only an unreadable record held: one line says so (never an empty list under 'named below'); nothing held and nothing unread: nothing drawn", async () => {
+    const p = (await P()) as unknown as Held;
+    const one = draw(p.HeldSends as never, { sends: [], live: () => false, drawPage: true, unread: 1 } as never);
+    expect(one.match(/<li/g)?.length).toBe(1);
+    expect(one).toContain("A record of a send in site data cannot be read: forget it where this page shows it.");
+    expect(draw(p.HeldSends as never, { sends: [], live: () => false, drawPage: true, unread: 0 } as never)).toBe("");
   });
 });

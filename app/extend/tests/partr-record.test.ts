@@ -67,7 +67,7 @@ describe("part R in the record", () => {
     const c = checkPartR(bare, read.value);
     expect(c.live).toBe(false);
     expect(c.named).toEqual([]);
-    expect(c.says).toContain("Not on this network yet");
+    expect(c.says).toBe("This network's record names no part R contract.");
   });
 
   it("a jar must say whether the draw runs, and no part R name stands without a hook", () => {

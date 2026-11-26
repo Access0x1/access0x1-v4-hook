@@ -117,7 +117,7 @@ describe("the daily draw page before the check", () => {
 
   it("a record with no jar says so, and has nothing to press", () => {
     const html = draw(DrawPage, { rec: NO_JAR });
-    expect(html).toContain("Not on Ethereum yet");
+    expect(html).toContain("names no tip jar: there is nothing to press here.");
     expect(buttons(html)).toEqual([]);
   });
 

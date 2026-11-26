@@ -220,6 +220,16 @@ describe("extend/export-check.mjs", () => {
       ["sitemap.xml", "<urlset><url><loc>https://access0x1.com/hook/draw/</loc></url></urlset>", "no link to /draw/"],
       ["manifest.webmanifest", JSON.stringify({ name: "Daily Draw" }), 'no "Daily draw"'],
       ["notes.md", "the DAILY DRAW", 'no "Daily draw"'],
+      // TWENTY-SIXTH REVIEW: prose, a host with no scheme, a URL ended by "." or ",", a relative href of "draw", JSON-escaped slashes
+      ["mandate.agent.json", JSON.stringify({ words: "Enter at https://access0x1.com/hook/draw/." }), "no link to /draw/"],
+      ["mandate.agent.json", JSON.stringify({ words: "https://access0x1.com/hook/draw/, then tip" }), "no link to /draw/"],
+      ["index.html", PAGE("<p>Go to access0x1.com/hook/draw/</p>"), "no link to /draw/"],
+      ["index.html", PAGE("<p>see access0x1.com/hook/draw today</p>"), "no link to /draw/"],
+      ["links.json", JSON.stringify({ say: "Open /hook/draw/ to enter" }), "no link to /draw/"],
+      ["index.html", PAGE('<a href="draw">x</a>'), "no link to /draw/"],
+      ["index.html", PAGE('<a href="draw#tip">x</a>'), "no link to /draw/"],
+      ["index.txt", '{"href":"draw"}', "no link to /draw/"],
+      ["index.html", PAGE('<script>self.__next_f.push([1,"\\/hook\\/draw\\/"])</script>'), "no link to /draw/"],
     ];
     for (const [path, text, rule] of cases) {
       for (const draw of CANNOT) {
@@ -238,8 +248,37 @@ describe("extend/export-check.mjs", () => {
   it("twenty-fifth review: what is not the draw stays clean: an ABI's BadDraw and NoDraw, a page named page.draw.tsx in a comment, 'draw' as a word, a binary file; the .json is counted among the files checked", () => {
     const abi = JSON.stringify({ abi: [{ type: "error", name: "BadDraw" }, { type: "error", name: "NoDraw" }], note: "the draw of a card; withdraw/ and redraw/ are other words" });
     const e = exportOf({ "mandate.agent.json": abi, "icon.png": "\u0000\u0001PNG binary\u0000 daily draw", "pool/index.html": PAGE("Withdraw my money") });
+    // twenty-sixth review: the broader rule still passes the agent file's page name, "drawer" and "draws"
+    const named = exportOf({ "mandate.agent.json": JSON.stringify({ writes: [{ name: "swap", page: "draw" }], note: "/drawer/ and draws" }) });
+    expect(run(named.out, named.rec).code).toBe(0);
     const r = run(e.out, e.rec);
     expect(r.code, r.text).toBe(0);
     expect(r.text).toMatch(/checked 4 page files/);
+  });
+
+  // twenty-sixth (2026-11-26): a page says what runs now; a part the record does not name leaves no words
+  it.each([
+    ["not on <network> yet", "Not on Robinhood Chain yet: nothing to press."],
+    ["nothing to press here yet", "There is nothing to press here yet."],
+    ["Opens when Mandate is live", "Opens when Mandate is live on Base."],
+    ["Nothing is live on them yet", "Next: Base. Nothing is live on them yet."],
+    ["tip jar", "Donate to this pool's tip jar."],
+    ["Sell a floor token", "Sell a floor token for dollars"],
+    ["Join with a Stock Token", "Join with a Stock Token"],
+  ])("fails on %s while the record names no such part", (_w, words) => {
+    const e = exportOf({ "money/index.html": PAGE(words) });
+    const r = run(e.out, e.rec);
+    expect(r.code, r.text).toBe(1);
+    expect(r.text).toContain("money/index.html");
+  });
+
+  it("passes the part's words when the record names it: tipJar, floorToDollars, a readable Stock Token door", () => {
+    const words = "Donate to this pool's tip jar. Sell a floor token for dollars. Join with a Stock Token.";
+    const S = "0x0000000000000000000000000000000000000005";
+    const e = exportOf({ "money/index.html": PAGE(words) }, { deployed: true, privateSwap: null, tipJar: { address: S, draw: false }, floorToDollars: S, stocks: { deployed: true, hook: S, gate: S } } as never);
+    const r = run(e.out, e.rec);
+    expect(r.code, r.text).toBe(0);
+    const unread = exportOf({ "money/index.html": PAGE("Join with a Stock Token.") }, { deployed: true, privateSwap: null, stocks: { deployed: true, hook: S, gate: null } } as never);
+    expect(run(unread.out, unread.rec).code).toBe(1);
   });
 });

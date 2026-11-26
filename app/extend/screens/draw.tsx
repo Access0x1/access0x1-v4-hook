@@ -120,7 +120,7 @@ function safeBatch(rec: DrawRecord, j: { safe: Address; coordinator: Address }, 
  *  yet, between G-D5's Safe batch and its read-back), what is left (every step, each with the addresses there are), or open. */
 export function drawSentence(s: DrawState, rec: DrawRecord): { live: boolean; tone: "info" | "warn"; words: string } {
   const where = rec.chainName;
-  if (!rec.tipJar) return { live: false, tone: "info", words: `Not on ${where} yet: the draw record names no tip jar, so there is nothing to press here.` };
+  if (!rec.tipJar) return { live: false, tone: "info", words: `The draw record on ${where} names no tip jar: there is nothing to press here.` };
   if (!rec.tipJar.draw) return { live: false, tone: "info", words: `The daily draw does not run on ${where}: the record's jar has no draw.` };
   if (s.problem) return { live: false, tone: "warn", words: `${where} was not read (${s.problem}), so none of this is shown. Load the page again.` };
   if (s.checking || !s.read) return { live: false, tone: "info", words: `Checking the jar on ${where} before anything is shown…` };
@@ -536,6 +536,7 @@ export function EnterPanel({
   enter,
   onDone,
   locked = false,
+  heldByPage = false,
 }: {
   rec: DrawRecord;
   on: boolean;
@@ -548,6 +549,8 @@ export function EnterPanel({
   onDone: () => void;
   /** the page's last send is not seen yet: Enter waits for it */
   locked?: boolean;
+  /** the page lists the held sends under its own refusal: the badge panel does not list them a second time (twenty-sixth review) */
+  heldByPage?: boolean;
 }) {
   const blocker = enterBlocker({ busy, account, human: v?.human ?? null, entered: v?.entered ?? null });
   const canEnter = on && !!v && blocker === null && !busy;
@@ -565,7 +568,7 @@ export function EnterPanel({
           <dd>{v.entered ? "yes" : "not yet"}</dd>
         </dl>
       )}
-      {needsHuman && <WorldVerify rec={rec} account={account} connect={connect} onDone={onDone} inPage />}
+      {needsHuman && <WorldVerify rec={rec} account={account} connect={connect} onDone={onDone} inPage heldByPage={heldByPage} />}
       {/* the one primary action is Verify while the wallet is not counted, Enter once it is */}
       <button type="button" data-primary={needsHuman ? undefined : "true"} onClick={enter} disabled={!canEnter || locked} aria-busy={busy}>
         {busyLabel(phase) ?? "Enter today's draw"}
@@ -716,7 +719,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // TWENTY-FIFTH REVIEW: the storage refusal below is drawn, and says the hold words: the held sends are named under it
   const refusalDrawn = (unsaved && unsavedAll.length === 0) || isNotSavedWords(problem);
   const heldUnderRefusal =
-    refusalDrawn && refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending()).includes(PENDING_HOLD_WORDS);
+    refusalDrawn && refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending(rec.chainId)).includes(PENDING_HOLD_WORDS);
   // never "reload" while ANY of them exists, with a hash or none yet (fifteenth review): a reload would lose this page's hold on it
   // every send button waits while a send of this wallet is pending anywhere in the ledger (this page's, another tab's, one it cannot follow)
   const locked = unresolved(sent) || (!!account && SENDS.locked(rec.chainId, account, "jar")) || unsaved;
@@ -1139,7 +1142,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
         </div>
       )}
 
-      {on && <EnterPanel rec={rec} on={on} account={account} connect={connect} v={v} busy={busy} phase={phase} enter={enter} locked={locked} onDone={() => void readAll(0n, account).catch(() => undefined)} />}
+      {on && <EnterPanel rec={rec} on={on} account={account} connect={connect} v={v} busy={busy} phase={phase} enter={enter} locked={locked} heldByPage={heldUnderRefusal} onDone={() => void readAll(0n, account).catch(() => undefined)} />}
 
       {on && reads && v && v.coins.length > 0 && coinIn && (
         <div className="panel stack">
@@ -1263,13 +1266,15 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               or not: SENDS.anyPending), it never says to free or allow site data, present or past (freeing it erases those records) */}
           {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (
             <p role="alert" className="hint" data-kind="error">
-              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending())}
+              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending(rec.chainId))}
             </p>
           )}
           {/* TWENTY-FIFTH REVIEW: THE HOLD LINE NAMES WHAT IT HOLDS: under the hold words, each send they are about, one line (what, wallet,
               network, the page that shows it; this page is in the export while it is shown); "keep this tab open" only beside a send this
               tab holds live */}
-          {heldUnderRefusal && <HeldSends sends={SENDS.heldSends()} live={(id) => SENDS.isLive(id)} drawPage />}
+          {/* TWENTY-SIXTH REVIEW: Ethereum's sends only (the hold is real ETH's), "on this page" for this page's own, no link beside a send this
+              tab holds live; drawn once: the badge panel inside leaves the list to this one while it is shown (heldByPage) */}
+          {heldUnderRefusal && <HeldSends sends={SENDS.heldSends(rec.chainId)} live={(id) => SENDS.isLive(id)} drawPage here="draw" unread={SENDS.unreadable().length} />}
           {repaired && (
             <p role="status" className="hint">
               {REPAIRED_WORDS}

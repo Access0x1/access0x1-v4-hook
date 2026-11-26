@@ -196,7 +196,7 @@ export function StockJoinPanel({ rec = stocks }: { rec?: StockRecord }) {
         </a>
         .
       </p>
-      {!on && <Banner tone="info">Opens when Mandate is live on {STOCK_NETWORK.chainName}: nothing to press here yet.</Banner>}
+      {!on && <Banner tone="info">Mandate's record on {STOCK_NETWORK.chainName} names no Stock Token door: there is nothing to press here.</Banner>}
       {on && (
         <>
           {rec.pools.length > 1 && (

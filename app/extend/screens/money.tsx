@@ -25,7 +25,7 @@ import { BuilderCodeNote, EXIT_HREF, PageFrame, ReadState, Source, WalletLine } 
 import { FloorSalePanel } from "../components/floor-sale-panel";
 import { StockJoinPanel } from "../components/stock-join-panel";
 import { PUBLIC_URL } from "../components/site";
-import { mandate, type MandateRecord, type PoolKey } from "../deployment";
+import { mandate, stocks, stocksReadable, type MandateRecord, type PoolKey } from "../deployment";
 import { allowanceOf, balanceOf, head, holdingOf, receiptOf, rehearseCalls, type Reading, type Rehearsal } from "../lens";
 import { joinBlocker, joinBlockerNow, joinInputs, priceAge, ticksAsPercent, type PoolView } from "../pool-view";
 import { feeCeiling, restorePlan, restoredInputs, type RestoreSwap } from "../restore";
@@ -707,8 +707,10 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
           </p>
         )}
       </div>
-      <StockJoinPanel />
-      <FloorSalePanel rec={rec} />
+      {/* a part that does not run is not on the page: the Stock Token door only where its record is deployed, the floor sale only where the
+          record names one */}
+      {stocksReadable(stocks) && <StockJoinPanel />}
+      {rec.floorToDollars !== null && <FloorSalePanel rec={rec} />}
     </PageFrame>
   );
 }

@@ -4333,6 +4333,10 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): held is a send a wallet 
       [tip, "jar", 1, B.toLowerCase()],
       [claim, "claim", 1301, A.toLowerCase()],
     ]);
+    // TWENTY-SIXTH REVIEW: by network: the pages ask for Ethereum's only, so the valueless test-network claim never holds the remedy back
+    expect(L.heldSends(1).map((e) => e.id)).toEqual([tip]);
+    expect(L.heldSends(1301).map((e) => e.id)).toEqual([claim]);
+    expect(L.anyPending(1)).toBe(true);
     expect(got.some(([id]) => id === read)).toBe(false);
   });
 

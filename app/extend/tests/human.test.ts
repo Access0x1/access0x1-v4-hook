@@ -45,8 +45,7 @@ describe("the verified humans page before the check", () => {
   it("the live test network's record, whatever the run wrote: no pot says so; a pot on test badges says TEST and names them; nothing to press before the check", () => {
     const html = draw(HumanPage, { rec: mandate });
     if (mandate.pot === null) {
-      expect(html).toContain("Not on Unichain Sepolia yet");
-      expect(html).toContain("Verification opens when this network&#x27;s badge issuer is live.");
+      expect(html).toContain("Unichain Sepolia&#x27;s record names no pot: there is nothing to press here.");
     } else {
       expect(html).toContain("Checking these contracts on the chain before anything is shown");
       if (mandate.badgesTest) {
@@ -66,10 +65,10 @@ describe("the verified humans page before the check", () => {
     expect(test).toContain("TEST list the owner keeps by hand");
     expect(test).toContain("not World ID");
     expect(test).toContain(`(${BADGES})`);
-    expect(test).not.toContain("Verification opens when");
+    expect(test).not.toContain("names no badge issuer");
     const real = draw(HumanPage, { rec: REC });
     expect(real).not.toContain('data-test-badges="true"');
-    expect(real).toContain("Verification opens when this network&#x27;s badge issuer is live.");
+    expect(real).toContain("record names no badge issuer: there is no verifying here.");
   });
 
   it("a network with nothing deployed says not deployed, and has nothing to press", () => {
@@ -131,7 +130,7 @@ describe("the record check the page waits for", () => {
     const noPot = partRRecord({ pot: null, pools: POOLS });
     const s = { ...startOf(noPot), checking: false, check: liveFor(noPot), read: goodRead(noPot), block: 7n };
     expect(partRSentence(s, noPot.chainName).live).toBe(true);
-    expect(potSentence(s, noPot)).toEqual({ live: false, tone: "info", words: "Not on Unichain Sepolia yet: this network's record names no pot, so there is nothing to press here." });
+    expect(potSentence(s, noPot)).toEqual({ live: false, tone: "info", words: "Unichain Sepolia's record names no pot: there is nothing to press here." });
   });
 });
 

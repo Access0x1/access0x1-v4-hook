@@ -92,7 +92,7 @@ const addressOf = (rec: MandateRecord, n: PartRName): Address | null => (n === "
  */
 export function checkPartR(rec: MandateRecord, read: PartRRead | null): PartRCheck {
   const named = PART_R.filter((n) => addressOf(rec, n) !== null);
-  if (named.length === 0) return { live: false, named, rows: [], says: "Not on this network yet: the record names no part R contract." };
+  if (named.length === 0) return { live: false, named, rows: [], says: "This network's record names no part R contract." };
   if (read === null) return { live: false, named, rows: [], says: "The record names part R contracts; the chain was not read, so nothing is shown." };
   const rows: PartRRow[] = [];
   const row = (name: string, ok: boolean, says: string) => rows.push({ name, ok, says });
@@ -152,7 +152,7 @@ export type DrawRead = {
 export type DrawCheck = { live: boolean; ready: boolean; settingUp: boolean; rows: PartRRow[]; says: string };
 
 export function checkDraw(rec: DrawRecord, read: DrawRead | null): DrawCheck {
-  if (!rec.tipJar) return { live: false, ready: false, settingUp: false, rows: [], says: "Not on Ethereum yet: the draw record names no tip jar." };
+  if (!rec.tipJar) return { live: false, ready: false, settingUp: false, rows: [], says: "The draw record names no tip jar." };
   if (read === null) return { live: false, ready: false, settingUp: false, rows: [], says: "The draw record names a tip jar; Ethereum was not read, so nothing is shown." };
   const rows: PartRRow[] = [];
   const row = (name: string, ok: boolean, says: string) => rows.push({ name, ok, says });

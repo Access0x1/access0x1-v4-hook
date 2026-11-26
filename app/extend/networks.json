@@ -1,0 +1,37 @@
+[
+  {
+    "chainId": 1,
+    "name": "Ethereum",
+    "status": "live",
+    "hook": "0x77A34CD9FB3347b4af9894e83bb395c36F2428c8",
+    "explorer": "https://etherscan.io"
+  },
+  {
+    "chainId": 8453,
+    "name": "Base",
+    "status": "rehearsed",
+    "hook": null,
+    "explorer": "https://basescan.org"
+  },
+  {
+    "chainId": 130,
+    "name": "Unichain",
+    "status": "rehearsed",
+    "hook": null,
+    "explorer": "https://uniscan.xyz"
+  },
+  {
+    "chainId": 57073,
+    "name": "Ink",
+    "status": "rehearsed",
+    "hook": null,
+    "explorer": "https://explorer.inkonchain.com"
+  },
+  {
+    "chainId": 4663,
+    "name": "Robinhood Chain",
+    "status": "rehearsed",
+    "hook": null,
+    "explorer": "https://robinhoodchain.blockscout.com"
+  }
+]

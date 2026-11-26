@@ -85,6 +85,9 @@ cd "$repo/app"
 # (react) left to the app's own copy (extend/.npmrc legacy-peer-deps), so the pages carry one React.
 npm ci --prefix extend --no-audit --no-fund >/dev/null
 if [ -d extend/node_modules/react ]; then echo "STOP: extend/node_modules holds its own react: the widget would run on a second copy" >&2; exit 1; fi
+# TWENTY-SIXTH REVIEW: the draw record's jarSetAt turns the draw page on only once the chain agrees (the jar's human() and subId() at that
+# block): read back first, or nothing is built (it passes, reading nothing, while the draw cannot run)
+node extend/draw-readback.mjs || { echo "STOP: the draw record's jarSetAt does not read back from the chain (extend/draw-readback.mjs)" >&2; exit 1; }
 NEXT_BASE_PATH="$base" nice npx next build extend --webpack
 check "$repo/app/extend/out"
 

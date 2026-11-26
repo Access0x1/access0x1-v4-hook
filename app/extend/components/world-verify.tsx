@@ -377,31 +377,49 @@ export const heldWhat = (e: Pick<SendEntry, "kind"> & { call?: { name?: string }
 export const heldNetwork = (chainId: number): string =>
   chainId === DRAW_NETWORK.chainId ? DRAW_NETWORK.chainName : chainId === NETWORK.chainId ? `the ${NETWORK.chainName} test network` : `network ${chainId}`;
 const shortWallet = (a: string): string => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
-/** THE HELD SENDS, ONE LINE EACH (twenty-fifth review): what it is, its wallet, its network, and the page that shows it (the draw page for an
- *  Ethereum jar send, only where that page is in the export: `drawPage`; Verified humans for a badge claim); "Keep this tab open" only for a
- *  send this tab holds live. */
-export function HeldSends({ sends, live, drawPage }: { sends: SendEntry[]; live: (id: string) => boolean; drawPage: boolean }) {
-  if (sends.length === 0) return null;
+/** The page that shows, checks and unlocks a held send (twenty-sixth review: BY ITS NETWORK, never by its kind alone): every Ethereum send,
+ *  a jar send or a badge claim, is finished inside the draw page (its badge panel runs there with the draw record), and only where that
+ *  page is in the export (`drawPage`); a badge claim on the record's test network on Verified humans (its panel reads that network only);
+ *  anything else on no page of this site. */
+export type HeldPage = "draw" | "human";
+export const heldPage = (e: Pick<SendEntry, "kind" | "chainId">, drawPage: boolean): HeldPage | null =>
+  e.chainId === DRAW_NETWORK.chainId ? (drawPage ? "draw" : null) : e.kind === "claim" && e.chainId === NETWORK.chainId ? "human" : null;
+const HELD_LINK: Record<HeldPage, { path: string; label: string }> = {
+  draw: { path: "/draw/", label: "the Daily draw page" },
+  human: { path: "/human/", label: "the Verified humans page" },
+};
+/** THE HELD SENDS, ONE LINE EACH (twenty-fifth review): what it is, its wallet, its network, and the page that finishes it.
+ *  TWENTY-SIXTH REVIEW: the page is chosen by the send's network (`heldPage`); on that page itself (`here`) the line says "on this page"
+ *  and links nowhere; a send this tab holds live gets NO link at all (following one is a navigation, which drops this tab's hold on it as a
+ *  reload would): it says only that this tab holds it and to keep the tab open. `unread`: records of sends this page cannot read, which
+ *  hold the storage remedy back too: with nothing else held, the one line says so, so the hold words never point at an empty list. */
+export function HeldSends({ sends, live, drawPage, here = null, unread = 0 }: { sends: SendEntry[]; live: (id: string) => boolean; drawPage: boolean; here?: HeldPage | null; unread?: number }) {
+  if (sends.length === 0 && unread === 0) return null;
   return (
     <ul className="hint" data-held-sends="true">
       {sends.map((e) => {
         const head = `${heldWhat(e as SendEntry & { call?: { name?: string } })} from ${shortWallet(e.account)} on ${heldNetwork(e.chainId)}: `;
-        const keep = live(e.id) ? " Keep this tab open: this tab holds it." : "";
-        const page = e.kind === "claim" ? { href: at("/human/"), label: "the Verified humans page" } : e.chainId === DRAW_NETWORK.chainId && drawPage ? { href: at("/draw/"), label: "the Daily draw page" } : null;
+        if (live(e.id)) return <li key={e.id}>{`${head}this tab holds it. Keep this tab open until it ends.`}</li>;
+        const page = heldPage(e, drawPage);
         return (
           <li key={e.id}>
-            {page ? (
+            {page === null ? (
+              `${head}the page that finishes it is not on this site now; it stays held until it ends.`
+            ) : page === here ? (
+              `${head}finish or unlock it with that wallet on this page.`
+            ) : (
               <>
                 {`${head}finish or unlock it with that wallet on `}
-                <a href={page.href}>{page.label}</a>
-                {`.${keep}`}
+                <a href={at(HELD_LINK[page].path)}>{HELD_LINK[page].label}</a>
+                {"."}
               </>
-            ) : (
-              `${head}the page that finishes it is not on this site now; it stays held until it ends.${keep}`
             )}
           </li>
         );
       })}
+      {unread > 0 && (
+        <li key="unread">{`${unread === 1 ? "A record" : `${unread} records`} of a send in site data cannot be read: forget ${unread === 1 ? "it" : "them"} where this page shows ${unread === 1 ? "it" : "them"}.`}</li>
+      )}
     </ul>
   );
 }
@@ -1661,7 +1679,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   /** on Ethereum, every pending send this page holds whose facts could not be saved, of any wallet (thirteenth review: page-wide) */
   const notSavedAll = () => (realEth ? sends.unsavedSends(rec.chainId) : []);
   /** a send is pending anywhere in the ledger (twenty-fourth review: every wallet, kind and network, saved or not): no "free site data" */
-  const anyPending = () => typeof sends.anyPending === "function" && sends.anyPending();
+  // TWENTY-SIXTH REVIEW: the hold is Ethereum's (real ETH): a valueless claim on the test network never holds the storage remedy back
+  const anyPending = () => typeof sends.anyPending === "function" && sends.anyPending(DRAW_NETWORK.chainId);
   /** "Check again" of one unsaved send by its id (fourteenth review), any wallet connected: its receipt read twice, a few seconds apart */
   async function checkSaved(id: string) {
     const none = new Set(store.get().unsavedNone ?? []);
@@ -1750,7 +1769,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
 }
 
 /** The panel as drawn from its state. */
-export function PanelView({ rec, account, s, act, inPage = false }: { rec: MandateRecord | DrawRecord; account: string | null; s: PanelState; act: ReturnType<typeof panelActions>; inPage?: boolean }) {
+export function PanelView({ rec, account, s, act, inPage = false, heldByPage = false }: { rec: MandateRecord | DrawRecord; account: string | null; s: PanelState; act: ReturnType<typeof panelActions>; inPage?: boolean; heldByPage?: boolean }) {
   const onDraw = isDrawRecord(rec);
   const explorer = onDraw ? DRAW_NETWORK.explorer : NETWORK.explorer;
   const explorerName = onDraw ? "Etherscan" : "the explorer";
@@ -1788,8 +1807,16 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   const pendingAny = typeof act?.anyPending === "function" && act.anyPending();
   // TWENTY-FIFTH REVIEW: the sends the hold words are about, one line each; inside the draw page its page is in the export, on its own
   // page only while the draw can run
-  const heldHere = pendingAny && typeof act?.ledger?.heldSends === "function" && (
-    <HeldSends sends={act.ledger.heldSends()} live={(id) => typeof act.ledger?.isLive === "function" && act.ledger.isLive(id)} drawPage={inPage || drawCanRun(drawOfRecord)} />
+  // TWENTY-SIXTH REVIEW: drawn once: inside the draw page, not while the page itself lists them under its own refusal (`heldByPage`);
+  // only the sends of Ethereum, where the hold is (`heldSends(DRAW_NETWORK.chainId)`); "on this page" for the page it is drawn on
+  const heldHere = pendingAny && !heldByPage && typeof act?.ledger?.heldSends === "function" && (
+    <HeldSends
+      sends={act.ledger.heldSends(DRAW_NETWORK.chainId)}
+      live={(id) => typeof act.ledger?.isLive === "function" && act.ledger.isLive(id)}
+      drawPage={inPage || drawCanRun(drawOfRecord)}
+      here={inPage ? "draw" : "human"}
+      unread={typeof act.ledger.unreadable === "function" ? act.ledger.unreadable().length : 0}
+    />
   );
   // THE REPAIR BUTTON IS DRAWN WHEREVER ITS WORDS ARE (seventeenth review): the panel draws "Repair that record" for its own kept claim
   // when the page-wide lines do not (off Ethereum they list nothing: /human and /hook/human on Unichain Sepolia); inside the draw page the
@@ -1991,7 +2018,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
 }
 
 /** `inPage`: drawn inside the draw page, which says NOT_SAVED once for the whole page. */
-export function WorldVerify({ rec, account, connect, onDone, inPage = false }: { rec: MandateRecord | DrawRecord; account: string | null; connect: () => void; onDone?: () => void; inPage?: boolean }) {
+export function WorldVerify({ rec, account, connect, onDone, inPage = false, heldByPage = false }: { rec: MandateRecord | DrawRecord; account: string | null; connect: () => void; onDone?: () => void; inPage?: boolean; heldByPage?: boolean }) {
   // each network's own reads: Ethereum's for the draw, Unichain Sepolia's for the pot
   const onDraw = isDrawRecord(rec);
   const reader = onDraw ? drawClient() : lensClient();
@@ -2039,5 +2066,5 @@ export function WorldVerify({ rec, account, connect, onDone, inPage = false }: {
     return () => clearTimeout(t);
   });
 
-  return <PanelView rec={rec} account={account} s={store.get()} act={act} inPage={inPage} />;
+  return <PanelView rec={rec} account={account} s={store.get()} act={act} inPage={inPage} heldByPage={heldByPage} />;
 }
