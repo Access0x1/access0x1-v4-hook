@@ -57,7 +57,7 @@ waits for the step named.
 | Anyone | Park a token to be filled by swaps the other way at Chainlink's price, with a price limit and an expiry, and take back what is left. | `park`, `takeBack` | live |
 | Anyone | Settle the curator's pay (clawback, vesting, fee). It needs a live price. | `settle` | live |
 | Anyone | Give coins to the pool's in-range providers at once. | TipJar `donate` | live |
-| A verified human (World ID) | Swap through the pot and get part of the fee back: up to a tenth of the pool's lowest fee on that swap, in the coin the swap spent, up to a daily cap per person. | HumanRebate `swap`, `rebateOf` | built: the pot fills now, and pays out once the Safe names the human check (`setHuman`, World ID's own stage: `script/mainnet.sh ethereum check human`, then `live human`) |
+| A verified human (World ID) | Swap through the pot and get part of the fee back: up to a tenth of the pool's lowest fee on that swap, in the coin the swap spent, up to a daily cap per person. | HumanRebate `swap`, `rebateOf` | set on Ethereum: the Safe named the human check on the pot at block 26502116 (`setHuman`, once for ever); a wallet counts once it holds the badge, and no page on this site hands out an Ethereum badge yet |
 | A verified human | Enter the free daily draw, once a day; the prize is the tips. Anyone may tip, and a tip never buys an entry. | TipJar `enter`, `tip`, `close`, `claim` | built: waits for the draw stage (VRF subscription, and the jar's `setHuman` naming the same check as the pot) |
 | A curator | Open a pool at Chainlink's price, with settings and payout lists that never change, and sign ranges inside the pool's bounds. Their pay is capped, vests, and is clawed back if a share's value falls. | `open`, `openWith`, `steer` | live |
 | An app | Earn a share of the swap fee (at most 30%, up to 8 wallets, fixed at open) and claim it. | `claimShare` | live |
@@ -69,13 +69,15 @@ waits for the step named.
 **Where World ID's 10% comes from.** The pot (`HumanRebate`) is named at 1,000 of 10,000 (10%) on both of the pool's payout lists:
 the swap-fee share and the curator split. So 10% of everything those lists earn goes to the pot, and only verified humans are paid
 from it. On Ethereum the pool's terms are rate 1,000 (a rebate of a tenth of the lowest fee) with caps of 2957796382169749 wei and
-5000649 raw USDC a person a day, read from the pot on 2026-11-26. The pot's `human()` reads zero on Ethereum the same day, so it
-fills and pays nobody back until the Safe names the human check. That is its own stage, before and apart from the draw (no VRF
-subscription): `script/mainnet.sh ethereum check human` rehearses it on a fork, `live human` sends its 4 transactions (the badge
-contract with the Safe as admin, the Safe's grant of the issuer role to the server's key-service key, HumanCheck, the Safe's
-`setHuman` on the pot, once for ever), and `read human` reads it back. What it sends is `script/HumanStage.sol`, the stage Unichain
-Sepolia ran: there the check has been named since block 68554360, and a badge comes from World ID verify at
-access0x1.com/hook/human.
+5000649 raw USDC a person a day, read from the pot on 2026-11-26. Since block 26502116 on Ethereum (2026-11-26) the pot's `human()` is the HumanCheck
+0xcF210904cD132cCDdC563C3cd3aeD1C312Bae900, which reads the badges 0x4722726F0b42c4Ab1ff1E5BF4e9c479A91654F1b: the pot pays back
+every wallet that holds the badge. That was its own stage, before and apart from the draw (no VRF subscription): `script/mainnet.sh
+ethereum check human` rehearsed it on a fork, `live human` sent its 4 transactions at nonces 74 to 77 (the badge contract with the
+Safe as admin, the Safe's grant of the issuer role to the server's key-service key, HumanCheck, the Safe's `setHuman` on the pot,
+once for ever; 2541400 gas, as rehearsed), both contracts are verified on Etherscan and Sourcify, and `read human` reads it back.
+What it sent is `script/HumanStage.sol`, the stage Unichain Sepolia ran: there the check has been named since block 68554360.
+The badges are minted only by a voucher the server signs with the issuer's key; on Ethereum the page that claims one is the draw
+page, which the site does not build while the draw cannot run, so until then the pot fills and no wallet on Ethereum holds a badge.
 
 ## The address bits
 
