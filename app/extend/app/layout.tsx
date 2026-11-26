@@ -4,7 +4,8 @@ import "../theme.css";
 import "../look.css";
 import { EXIT_HREF } from "../components/frame";
 import { SiteMenu } from "../components/site-menu";
-import { CONTENT_POLICY, NAV, at } from "../components/site";
+import { CONTENT_POLICY, NAV, at, footerWords } from "../components/site";
+import { draw, mandate, stocks } from "../deployment";
 
 export const metadata: Metadata = {
   title: { default: "Mandate", template: "%s · Mandate" },
@@ -35,8 +36,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
         </main>
         <footer>
           <p>
-            Testnet only: Unichain Sepolia. Every number is read from the chain, worked out from what was read, or marked Sample. Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in
-            the repository.
+            {footerWords(mandate, draw, stocks)} Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in the repository.
           </p>
         </footer>
       </body>

@@ -345,17 +345,32 @@ export function storageCause(f: StorageFault | null): string {
   return "site data for access0x1.com is blocked";
 }
 const NOT_SAVED_FIX: Record<StorageFault, string> = { full: "Free some site data and reload.", blocked: "Allow site data and reload.", unwritten: "Reload and try again." };
-/** The same while this page holds a send it could not save (twenty-first review): never "reload", which would lose that send's facts. */
+/** The same while this page holds a send it could not save (twenty-first review): never "reload", which would lose that send's facts.
+ *  TWENTY-SECOND REVIEW: ONE STORAGE INSTRUCTION AT A TIME: never "free" or "clear" site data either (the quota is the whole origin's, and
+ *  freeing it means clearing the site data that holds that send's record, which its own line forbids): finish or check that send first. */
 const NOT_SAVED_HOLD_FIX: Record<StorageFault, string> = {
-  full: "Free some site data, then try again; do not reload while this page holds a send it could not save.",
-  blocked: "Allow site data, then try again; do not reload while this page holds a send it could not save.",
-  unwritten: "Do not reload while this page holds a send it could not save.",
+  full: "Keep this page open, and finish or check the send it could not save first; free space only after that send is saved or ended. Do not reload meanwhile.",
+  blocked: "Keep this page open, and finish or check the send it could not save first; change the site data setting only after that send is saved or ended. Do not reload meanwhile.",
+  unwritten: "Keep this page open, and finish or check the send it could not save first. Do not reload meanwhile.",
 };
 /** On Ethereum, a storage that cannot hold the ledger of sends (eleventh review): the pages ask no wallet to send, said by what failed
  *  NOW (eighteenth review); for the badge claim, which carries no value (twelfth review), never "real ETH"; `hold`: this page holds a send
  *  it could not save, so never "reload" (twenty-first review). */
 export const notSavedWords = (f: StorageFault | null, claim = false, hold = false): string =>
   `This page cannot save what it sends here (${storageCause(f)}), so it will not ask your wallet to send ${claim ? "the claim" : "real ETH"}. ${(hold ? NOT_SAVED_HOLD_FIX : NOT_SAVED_FIX)[f ?? "blocked"]}`;
+/** What failed at the press, in the past (twenty-second review): a refusal kept on the page once a fresh probe passes and nothing this page
+ *  holds is unsaved, when "cannot save … is full" may no longer be true (the person freed or allowed site data since). */
+const NOT_SENT_CAUSE: Record<StorageFault, string> = {
+  full: "site data for access0x1.com was full",
+  blocked: "site data for access0x1.com was blocked",
+  unwritten: "a record written to site data for access0x1.com did not read back as written",
+};
+const NOT_SENT_FIX: Record<StorageFault, string> = { full: "Free some site data, then press again.", blocked: "Allow site data, then press again.", unwritten: "Press again." };
+export const notSentWords = (f: StorageFault | null, claim = false): string =>
+  `${claim ? "Your claim was not sent" : "Nothing was sent"}: this page could not save its record when you pressed (${NOT_SENT_CAUSE[f ?? "blocked"]}), so your wallet was asked nothing. ${NOT_SENT_FIX[f ?? "blocked"]}`;
+/** A refusal for storage as the draw page says it (twenty-second review): in the present while the storage fails a fresh probe NOW or this
+ *  page holds a send it could not save (`now`), else in the past. */
+export const refusedWords = (f: StorageFault | null, claim: boolean, now: boolean, hold: boolean): string => (now || hold ? notSavedWords(f, claim, hold) : notSentWords(f, claim));
 /** The cause those words name (twenty-first review: a refused press keeps its cause once the storage's own measure no longer has one). */
 export function notSavedCause(m: string | null | undefined): StorageFault | null {
   if (!isNotSavedWords(m)) return null;
@@ -471,9 +486,12 @@ export function repairFailedWords(f: StorageFault): string {
 export const REPAIRED_WORDS = "That record is repaired.";
 /** What a kept copy locks in the tab that keeps it (eighteenth review): only its own wallet's sends of its kind on this network; a tab that
  *  reads the spoiled record afresh cannot tell what it is, so it sends nothing at all until it is repaired. */
+/** TWENTY-SECOND REVIEW: named by what the last gate holds, which is keyed by kind: a draw send (kind 'jar') holds EVERY draw send of that
+ *  wallet, never only another one of its name. */
+const JAR_SENDS = ["tip", "enter", "close", "expire", "claimPrize", "approve"].map((name) => sendName({ kind: "jar", call: { name } }));
 export const keptLocksWords = (e: Pick<SendEntry, "kind" | "account"> & { call?: { name: string } }): string => {
-  const what = sendName(e);
-  return `Until it is repaired, this page sends no other ${what} from wallet ${e.account}; a new tab cannot read the record and sends nothing at all.`;
+  const what = e.kind === "jar" ? `none of the draw's sends (${JAR_SENDS.slice(0, -1).join(", ")} or ${JAR_SENDS[JAR_SENDS.length - 1]})` : `no other ${sendName(e)}`;
+  return `Until it is repaired, this page sends ${what} from wallet ${e.account}; a new tab cannot read the record and sends nothing at all.`;
 };
 export function RepairLine({ repair, busy, failed = null, locks, own = false }: { repair: () => void; busy: boolean; failed?: StorageFault | null; locks?: string; own?: boolean }) {
   return (
@@ -744,8 +762,6 @@ export const SWITCH_THERE_WORDS = "Another tab or an earlier visit of this page 
 export const READY_THERE_WORDS = "Another tab or an earlier visit is getting your wallet ready for a send. Wait for it there, or press Cancel there if it does not move on.";
 /** Inside the draw page, on a storage that cannot hold the ledger: why Verify is not offered (thirteenth review), never "reload". */
 export const VERIFY_HELD_WORDS = "Verify with World ID is not offered while site data for access0x1.com cannot be saved.";
-/** Inside the draw page, a claim refused for storage: claim words (it carries no value), never "real ETH" (thirteenth review). */
-export const CLAIM_NOT_SENT_WORDS = "Your claim was not sent: site data for access0x1.com cannot be saved, so this page will not ask your wallet to send the claim.";
 
 /** THE LAST GATE (twelfth review), shared by the jar sends and the badge claim, right before eth_sendTransaction: sends.ts lastGate, or
  *  nothing is sent and the words say exactly why (the entry is dropped: the wallet was never asked to send). `durable`: the storage must
@@ -1617,6 +1633,9 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   // measured now, else the one the refusal named
   const refused = isNotSavedWords(s.msg, true);
   const notSavedHere = ((unsaved && afterAll.length === 0) || refused) && !inPage;
+  // inside the draw page: whether the page holds a send it could not save (the page says those sends; the claim's refusal then never says
+  // "reload", "free" or "clear")
+  const holdInPage = inPage && refused && typeof act?.notSavedAll === "function" && act.notSavedAll().length > 0;
   const notSavedCauseNow = (typeof act?.ledger?.fault === "function" ? act.ledger.fault() : null) ?? notSavedCause(s.msg);
   // THE REPAIR BUTTON IS DRAWN WHEREVER ITS WORDS ARE (seventeenth review): the panel draws "Repair that record" for its own kept claim
   // when the page-wide lines do not (off Ethereum they list nothing: /human and /hook/human on Unichain Sepolia); inside the draw page the
@@ -1764,10 +1783,12 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           .
         </p>
       )}
-      {/* inside the draw page a claim refused for storage is said in claim words, never the page's "real ETH" (thirteenth review) */}
-      {inPage && isNotSavedWords(s.msg, true) && (
+      {/* inside the draw page a claim refused for storage is said in claim words, never the page's "real ETH" (thirteenth review), by its
+          cause and remedy like every other refusal (twenty-second review), in the present while the storage fails a fresh probe or the page
+          holds a send it could not save, else in the past */}
+      {inPage && refused && (
         <p role="alert" className="hint" data-kind="error">
-          {CLAIM_NOT_SENT_WORDS}
+          {refusedWords(notSavedCauseNow, true, unsaved, holdInPage)}
         </p>
       )}
       {s.msg &&

@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest";
 import { PAGE_META, canonicalOf, pageMetadata, type PageSlug } from "../components/page-meta";
 
 const APP = join(__dirname, "../app");
+// a page folder's file: page.tsx, or page.open.tsx (twenty-second review: the private page, a page only while the record names a privateSwap)
+const pageFile = (dir: string) => ["page.tsx", "page.open.tsx"].map((f) => join(APP, dir, f)).find((f) => existsSync(f));
 const folders = readdirSync(APP, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && existsSync(join(APP, d.name, "page.tsx")))
+  .filter((d) => d.isDirectory() && pageFile(d.name))
   .map((d) => d.name);
 const slugs = ["", ...folders] as PageSlug[];
 
@@ -45,7 +47,7 @@ describe("page descriptions and canonical addresses", () => {
     expect(home).toContain('export const metadata: Metadata = pageMetadata("");');
     expect(home).toContain('<Canonical slug="" />');
     for (const f of folders) {
-      const src = readFileSync(join(APP, f, "page.tsx"), "utf8");
+      const src = readFileSync(pageFile(f)!, "utf8");
       expect(src, f).toContain(`export const metadata: Metadata = pageMetadata("${f}");`);
       expect(src, f).toContain(`<Canonical slug="${f}" />`);
     }

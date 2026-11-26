@@ -7,7 +7,10 @@ import { PrivatePage } from "../../screens/private";
 
 export const metadata: Metadata = pageMetadata("private");
 
-// No privateSwap in the record: no page (the static export writes the 404 here). With one, the page as before; the desk check says open.
+// THIS FILE IS A PAGE ONLY WHILE THE RECORD NAMES A privateSwap (twenty-second review): its name ends in "open.tsx", which next.config.ts lists
+// among the page extensions only then, so without one `next build extend` builds no /private/ at all (notFound() alone still wrote
+// out/private/index.html, a page served 200; extend/export-check.mjs checks the real export). notFound() stays as a second fence. With a
+// privateSwap, the page as before; the desk check says open.
 export default function Page() {
   if (!privateOpen(mandate)) notFound();
   return (

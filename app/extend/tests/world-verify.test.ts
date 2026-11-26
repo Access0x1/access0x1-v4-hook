@@ -2842,3 +2842,52 @@ describe("the twenty-first review of G-D4 (2026-11-26): an ended send's words by
     expect(html).not.toContain("Keep this tab open");
   });
 });
+
+describe("the twenty-second review of G-D4 (2026-11-26): one storage instruction at a time; the Repair line's lock words; a refusal said in the past once nothing holds", () => {
+  const P = () => import("../components/world-verify");
+
+  for (const f of ["full", "blocked", "unwritten"] as const)
+    for (const claim of [false, true])
+      it(`words-tests (hold.py, hold+${f}${claim ? ", the claim" : ""}): while this page holds a send it could not save, the refusal never tells the person to free or clear site data, nor to reload: keep this page open, finish or check that send first`, async () => {
+        const p = await P();
+        const words = p.notSavedWords(f, claim, true);
+        const fix = words.slice(words.indexOf(").") + 2);
+        expect(fix).toContain("Keep this page open");
+        expect(fix).toContain("finish or check the send it could not save first");
+        expect(fix).not.toMatch(/\b(free|clear)\b[^.;]*site data/i);
+        expect(fix).not.toMatch(/Free some site data|Allow site data, then try again|and reload|Reload and/);
+        if (f === "full") expect(fix).toContain("free space only after that send is saved or ended");
+        // hold.py: the hold words and the unsaved send's own line never contradict each other
+        const contradiction = /free some site data/i.test(words) && (p.NOT_SAVED_AFTER_TAIL.includes("clear site data") || p.NOT_SAVED_CHECK_TAIL.includes("clear site data"));
+        expect(contradiction).toBe(false);
+      });
+
+  it("words-tests (with nothing held, the words still give the remedy): free or allow site data, or reload, as before", async () => {
+    const p = await P();
+    expect(p.notSavedWords("full")).toContain("Free some site data and reload.");
+    expect(p.notSavedWords("blocked", true)).toContain("Allow site data and reload.");
+  });
+
+  it("words-tests (locks.ts): the Repair line's lock words for a draw send name every draw send of that wallet the gate holds (tip, entry, close, expire, prize claim, approval), never 'no other tip'", async () => {
+    const p = await P();
+    const words = p.keptLocksWords({ kind: "jar", account: "0xab", call: { name: "tip" } });
+    for (const name of ["tip", "enter", "close", "expire", "claimPrize", "approve"]) expect(words, name).toContain(p.sendName({ kind: "jar", call: { name } }));
+    expect(words).not.toMatch(/no other tip/);
+    expect(words).toContain("0xab");
+    expect(p.keptLocksWords({ kind: "claim", account: "0xab" })).toContain("badge claim");
+  });
+
+  for (const f of ["full", "blocked", "unwritten"] as const)
+    for (const claim of [false, true])
+      it(`human-step (a refusal once a fresh probe passes and nothing is unsaved, ${f}${claim ? ", the claim" : ""}): said in the past, by the cause it named, with its remedy; never 'cannot save' in the present`, async () => {
+        const p = await P();
+        const words = p.notSentWords(f, claim);
+        expect(words).toMatch(claim ? /^Your claim was not sent: / : /^Nothing was sent: /);
+        expect(words).toContain("so your wallet was asked nothing");
+        expect(words).not.toContain("This page cannot save");
+        expect(words).not.toMatch(/\bis (full|blocked)\b/);
+        expect(words).toContain(f === "full" ? "was full" : f === "blocked" ? "was blocked" : "did not read back as written");
+        expect(words).toMatch(f === "full" ? /Free some site data, then press again\.$/ : f === "blocked" ? /Allow site data, then press again\.$/ : /Press again\./);
+        expect(p.isNotSavedWords(words)).toBe(false);
+      });
+});

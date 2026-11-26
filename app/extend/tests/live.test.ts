@@ -166,7 +166,7 @@ describe("the live words", () => {
 
   it("a failed re-read over an older reading says which block is shown", () => {
     expect(readFailedWords("node down", null)).toBe("node down");
-    expect(readFailedWords("node down", 68_429_417n)).toBe("The newest reading failed (node down); what you see is from block 68429417. It reads again on its own.");
+    expect(readFailedWords("node down", 68_429_417n)).toBe("The newest reading failed (node down); what you see is from block 68429417.");
   });
 });
 

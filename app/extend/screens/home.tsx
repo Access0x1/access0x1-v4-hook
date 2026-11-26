@@ -225,7 +225,10 @@ export function HomeBody({ view, router = null }: { view: PoolView; router?: Add
           <a href={at("/pool/")}>See the pool in detail</a>
         </p>
         <p className="muted">
-          Every number here is read from the chain or worked out from what was read, and marked Sample when it is not.
+          {/* twenty-second review: "marked Sample" only where the sample is shown */}
+          {view.sample
+            ? "Every number here is read from the chain or worked out from what was read, and marked Sample when it is not."
+            : "Every number here is read from the chain or worked out from what was read."}
         </p>
       </div>
     </>

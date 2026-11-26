@@ -110,10 +110,11 @@ export function poller<T>(o: PollerOptions<T>): Poller {
   };
 }
 
-/** The words for a failed read: with nothing shown yet, the failure; with an older reading shown, that it is older and from which block. */
+/** The words for a failed read: with nothing shown yet, the failure; with an older reading shown, that it is older and from which block.
+ *  Twenty-second review: one true thing beside the page's Read again button, never also "it reads again on its own". */
 export function readFailedWords(message: string, shownBlock: bigint | null): string {
   if (shownBlock === null) return message;
-  return `The newest reading failed (${message}); what you see is from block ${shownBlock.toString()}. It reads again on its own.`;
+  return `The newest reading failed (${message}); what you see is from block ${shownBlock.toString()}.`;
 }
 
 /** A span of seconds in words, exact to the second under an hour: "45 s", "12 min 5 s", "3 h 17 min 43 s", "48 h". */

@@ -3149,14 +3149,14 @@
   {
     "id": "SL25",
     "file": "extend/sends.ts",
-    "from": "        if (holding.has(id) || f.at >= now() - GRAVE_MS) put(s, f);",
-    "to": "        if (false) put(s, f);",
+    "from": "        put(s, f);\n      } else {",
+    "to": "        if (false) put(s, f);\n      } else {",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "eighth review of G-D4, 2026-11-24: an entry storage lacks is never written back: a pending send removed by a stale tab is gone (re-pointed in the eleventh review of G-D4, 2026-11-25)"
+    "note": "eighth review of G-D4, 2026-11-24: an entry storage lacks is never written back: a pending send removed by a stale tab is gone (re-pointed in the eleventh review of G-D4, 2026-11-25) (re-pointed in the twenty-second review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL26",
@@ -4339,28 +4339,16 @@
     "note": "eleventh review of G-D4, 2026-11-25: forget removes the key without checking it still holds the text the page showed: a stale tab erases a readable pending send with its hash (re-pointed in the thirteenth review of G-D4, 2026-11-25)"
   },
   {
-    "id": "SL75",
-    "file": "extend/sends.ts",
-    "from": "        if (holding.has(id) || f.at >= now() - GRAVE_MS) put(s, f);",
-    "to": "        put(s, f);",
-    "tests": [
-      "extend/tests/sends.test.ts",
-      "extend/tests/remount.test.ts",
-      "extend/tests/world-verify.test.ts"
-    ],
-    "note": "eleventh review of G-D4, 2026-11-25: a page frozen with a copy older than the 30-day tombstone horizon writes it back as pending"
-  },
-  {
     "id": "SL76",
     "file": "extend/sends.ts",
-    "from": "        if (holding.has(id) || f.at >= now() - GRAVE_MS) put(s, f);",
-    "to": "        if (f.at >= now() - GRAVE_MS) put(s, f);",
+    "from": "        put(s, f);\n      } else {",
+    "to": "        if (f.at >= now() - GRAVE_MS) put(s, f);\n      } else {",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "eleventh review of G-D4, 2026-11-25: a promise this page still holds, older than the horizon, is no longer written back when its key is lost"
+    "note": "eleventh review of G-D4, 2026-11-25: a promise this page still holds, older than the horizon, is no longer written back when its key is lost (re-pointed in the twenty-second review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL77",
@@ -5035,13 +5023,13 @@
   {
     "id": "S170",
     "file": "extend/screens/draw.tsx",
-    "from": "          {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false, unsavedAll.length > 0)}",
+    "from": "          {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0)}",
     "to": "          {(unsaved || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false)}",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
+    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26)"
   },
   {
     "id": "S171",
@@ -5265,13 +5253,13 @@
   {
     "id": "WV138",
     "file": "extend/components/world-verify.tsx",
-    "from": "      {inPage && isNotSavedWords(s.msg, true) && (",
+    "from": "      {inPage && refused && (",
     "to": "      {false && (",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "thirteenth review of G-D4, 2026-11-25: inside the draw page a claim refused for storage is said only with the page's 'real ETH' words"
+    "note": "thirteenth review of G-D4, 2026-11-25: inside the draw page a claim refused for storage is said only with the page's 'real ETH' words (re-pointed in the twenty-second review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV139",
@@ -6459,12 +6447,12 @@
   {
     "id": "S201",
     "file": "extend/screens/draw.tsx",
-    "from": "              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false, unsavedAll.length > 0)}",
-    "to": "              {notSavedWords(\"blocked\", false, unsavedAll.length > 0)}",
+    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0)}",
+    "to": "              {refusedWords(\"blocked\", false, unsaved, unsavedAll.length > 0)}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "eighteenth review of G-D4, 2026-11-25: the draw page's storage words name a cause other than the one that stands now (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
+    "note": "eighteenth review of G-D4, 2026-11-25: the draw page's storage words name a cause other than the one that stands now (re-pointed in the twenty-first review of G-D4, 2026-11-26) (re-pointed in the twenty-second review of G-D4, 2026-11-26)"
   },
   {
     "id": "S202",
@@ -7006,13 +6994,13 @@
   },
   {
     "id": "PG11",
-    "file": "extend/app/private/page.tsx",
+    "file": "extend/app/private/page.open.tsx",
     "from": "  if (!privateOpen(mandate)) notFound();",
     "to": "  if (false) notFound();",
     "tests": [
       "extend/tests/deployed-words.test.ts"
     ],
-    "note": "without a privateSwap the private route is a 404, so the static export writes no private page"
+    "note": "without a privateSwap the private route is a 404, so the static export writes no private page (its file renamed page.open.tsx in the twenty-second review of G-D4, 2026-11-26)"
   },
   {
     "id": "PG12",
@@ -7099,12 +7087,12 @@
   {
     "id": "S213",
     "file": "extend/screens/draw.tsx",
-    "from": "              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false, unsavedAll.length > 0)}",
-    "to": "              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false)}",
+    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0)}",
+    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, false)}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-first review of G-D4, 2026-11-26: a refused Tip's words advise a reload while this page holds a send it could not save (a reload loses its hash)"
+    "note": "twenty-first review of G-D4, 2026-11-26: a refused Tip's words advise a reload while this page holds a send it could not save (a reload loses its hash) (re-pointed in the twenty-second review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV201",
@@ -7220,5 +7208,251 @@
       "extend/tests/remount.test.ts"
     ],
     "note": "twenty-first review of G-D4, 2026-11-26: the page is not told when this tab lets go of a send whose key is spoiled: its ended line says 'Forget that record below' and no Forget is drawn (ownended.ts on the draw page)"
+  },
+  {
+    "id": "SL171",
+    "file": "extend/sends.ts",
+    "from": "        put(s, f);\n      } else {",
+    "to": "        if (holding.has(id) || f.at >= now() - GRAVE_MS) put(s, f);\n      } else {",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the write-back stops at the 30-day tombstone horizon again: an asked send whose key was cleared 31 days on lives in one tab only, and a new tab sends from that wallet (p31.ts)"
+  },
+  {
+    "id": "WV210",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  full: \"Keep this page open, and finish or check the send it could not save first; free space only after that send is saved or ended. Do not reload meanwhile.\",",
+    "to": "  full: \"Free some site data, then try again; do not reload while this page holds a send it could not save.\",",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: while a send is held unsaved the full-storage refusal tells the person to free site data, beside the line that forbids clearing it (hold.py)"
+  },
+  {
+    "id": "WV211",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  blocked: \"Keep this page open, and finish or check the send it could not save first; change the site data setting only after that send is saved or ended. Do not reload meanwhile.\",",
+    "to": "  blocked: \"Allow site data, then try again; do not reload while this page holds a send it could not save.\",",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: while a send is held unsaved the blocked-storage refusal gives a storage instruction first, not finish or check that send"
+  },
+  {
+    "id": "WV212",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  unwritten: \"Keep this page open, and finish or check the send it could not save first. Do not reload meanwhile.\",",
+    "to": "  unwritten: \"Do not reload while this page holds a send it could not save.\",",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: while a send is held unsaved the unwritten refusal no longer says to finish or check that send first"
+  },
+  {
+    "id": "WV213",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  const what = e.kind === \"jar\" ?",
+    "to": "  const what = false ?",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the Repair line's lock words say 'no other tip' while the gate holds every draw send of that wallet (locks.ts)"
+  },
+  {
+    "id": "WV214",
+    "file": "extend/components/world-verify.tsx",
+    "from": "(now || hold ? notSavedWords(f, claim, hold) : notSentWords(f, claim))",
+    "to": "notSavedWords(f, claim, hold)",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: a refusal kept on the draw page says 'cannot save … is full' in the present after the storage recovered"
+  },
+  {
+    "id": "WV215",
+    "file": "extend/components/world-verify.tsx",
+    "from": "          {refusedWords(notSavedCauseNow, true, unsaved, holdInPage)}",
+    "to": "          {refusedWords(null, true, unsaved, holdInPage)}",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: inside the draw page a claim refused for its own record names a cause other than its own"
+  },
+  {
+    "id": "WV216",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  const holdInPage = inPage && refused && typeof act?.notSavedAll === \"function\" && act.notSavedAll().length > 0;",
+    "to": "  const holdInPage = false;",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: inside the draw page a claim refused while another send is held unsaved tells the person to free site data and reload"
+  },
+  {
+    "id": "WV217",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  full: \"site data for access0x1.com was full\",",
+    "to": "  full: \"site data for access0x1.com is full\",",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the past-tense refusal names its cause in the present ('is full')"
+  },
+  {
+    "id": "S214",
+    "file": "extend/screens/draw.tsx",
+    "from": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0)}",
+    "to": "              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, true, unsavedAll.length > 0)}",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save … is blocked' after site data is allowed and nothing is unsaved"
+  },
+  {
+    "id": "PG13",
+    "file": "extend/live.ts",
+    "from": "return `The newest reading failed (${message}); what you see is from block ${shownBlock.toString()}.`;",
+    "to": "return `The newest reading failed (${message}); what you see is from block ${shownBlock.toString()}. It reads again on its own.`;",
+    "tests": [
+      "extend/tests/deployed-words.test.ts",
+      "extend/tests/live.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: a failed re-read says 'It reads again on its own' beside a Read again button"
+  },
+  {
+    "id": "PG14",
+    "file": "extend/components/frame.tsx",
+    "from": "{status === \"read\" ? problem : `Could not read: ${problem}`}",
+    "to": "{`Could not read: ${problem}`}",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: a failed re-read is drawn 'Could not read: The newest reading failed'"
+  },
+  {
+    "id": "PG15",
+    "file": "extend/components/site.ts",
+    "from": "  const numbers = rec.deployed ?",
+    "to": "  const numbers = false ?",
+    "tests": [
+      "extend/tests/deployed-words.test.ts",
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the footer says 'or marked Sample' on a deployed record"
+  },
+  {
+    "id": "PG16",
+    "file": "extend/components/site.ts",
+    "from": "    ...(drawRec.tipJar ? [",
+    "to": "    ...(false ? [",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the footer says the whole site runs on the test network while the draw runs on Ethereum with real ETH"
+  },
+  {
+    "id": "PG17",
+    "file": "extend/components/site.ts",
+    "from": "    ...(stocksReadable(stockRec) ? [",
+    "to": "    ...(false ? [",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the footer never names Robinhood Chain for Join with a Stock Token once its block can be read"
+  },
+  {
+    "id": "PG18",
+    "file": "extend/app/layout.tsx",
+    "from": "{footerWords(mandate, draw, stocks)}",
+    "to": "Testnet only: Unichain Sepolia. Every number is read from the chain, worked out from what was read, or marked Sample.",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the layout's footer says 'Testnet only' and 'or marked Sample' again"
+  },
+  {
+    "id": "PG19",
+    "file": "extend/screens/home.tsx",
+    "from": "          {view.sample\n",
+    "to": "          {true\n",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the home line under a read pool says 'marked Sample'"
+  },
+  {
+    "id": "PG20",
+    "file": "extend/next.config.ts",
+    "from": "privateSwap === null || privateSwap === undefined ? [\"tsx\", \"ts\", \"jsx\", \"js\"] :",
+    "to": "false ? [\"tsx\", \"ts\", \"jsx\", \"js\"] :",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the private page is built with no privateSwap in the record (its file is a page under every list)"
+  },
+  {
+    "id": "PG21",
+    "file": "extend/export-check.mjs",
+    "from": "if (deployed) rules.push(",
+    "to": "if (false) rules.push(",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the export check lets 'Sample' through on a deployed record"
+  },
+  {
+    "id": "PG22",
+    "file": "extend/export-check.mjs",
+    "from": "bad: /not open yet/i",
+    "to": "bad: /^\\u0000never$/",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the export check lets 'not open yet' through"
+  },
+  {
+    "id": "PG23",
+    "file": "extend/export-check.mjs",
+    "from": "|\"href\":\"[^\"]*\\/private\\/?\"/",
+    "to": "/",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the export check misses a link to /private/ in a page's RSC payload (the menu's links travel there)"
+  },
+  {
+    "id": "PG24",
+    "file": "extend/export-check.mjs",
+    "from": "bad: /href=[\"'][^\"']*\\/private\\/?[\"']|",
+    "to": "bad: /",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the export check misses an href to /private/ in the HTML"
+  },
+  {
+    "id": "PG25",
+    "file": "extend/export-check.mjs",
+    "from": "  if (existsSync(join(out, \"private\"))) fail(",
+    "to": "  if (false) fail(",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the export check lets a private/ folder through with no privateSwap"
+  },
+  {
+    "id": "PG26",
+    "file": "extend/export-check.mjs",
+    "from": "if (!pages.some((f) => relative(out, f) === \"index.html\")) {",
+    "to": "if (false) {",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "twenty-second review of G-D4, 2026-11-26: the export check passes an export folder with no page (nothing checked)"
   }
 ]

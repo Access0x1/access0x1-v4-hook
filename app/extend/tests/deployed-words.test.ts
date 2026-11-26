@@ -6,6 +6,7 @@
 //  2. While the record has no privateSwap, the private page does not exist: its route is a 404, the menu has no "Pay privately", no page
 //     links to it and its description says nothing about "not open yet". With a privateSwap, the page and the link are back as before.
 
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createElement, type FunctionComponent } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -15,12 +16,14 @@ import { NAV, navOf, privateOpen } from "../components/site";
 import { mandate } from "../deployment";
 import { CuratorsPage } from "../screens/curators";
 import { ExitPage } from "../screens/exit";
-import { HomePage, offerOf } from "../screens/home";
+import { HomeBody, HomePage, offerOf } from "../screens/home";
+import { ReadState } from "../components/frame";
+import { readFailedWords } from "../live";
 import { MoneyPage } from "../screens/money";
 import { PoolPage } from "../screens/pool";
 import { SignPage } from "../screens/sign";
 import { sampleView } from "../pool-view";
-import { DEPLOYED, NOT_DEPLOYED, draw, renderToStaticMarkup } from "./helpers";
+import { DEPLOYED, MADE_UP_HOOK as MADE, NOT_DEPLOYED, draw, renderToStaticMarkup } from "./helpers";
 
 // what only the sample shows: its tag, its banner, its made-up coins, its Source line, and the share part it holds (25 of 1,000 shares)
 const SAMPLE_MARKS = ["Sample data", "Not deployed yet", "SAMPLE-A", "SAMPLE-B", "sample: not read from any chain", "2.5%"];
@@ -140,8 +143,19 @@ describe("no private page while the record has no privateSwap", () => {
     expect(privateOpen(mandate)).toBe(false);
   });
 
-  it("the private route is a 404 (notFound), so the static export writes no private page", async () => {
-    const Private = await appPage("private");
+  it("twenty-second review: the private page's file is a page only while the record names a privateSwap (next.config's page extensions list 'open.tsx' only then), so `next build extend` builds no /private/ (proved on the real export by extend/export-check.mjs)", async () => {
+    const cfg = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] }; pageExtensionsFor: (privateSwap: string | null) => string[] };
+    expect(cfg.default.pageExtensions).toEqual(cfg.pageExtensionsFor(mandate.privateSwap));
+    expect(cfg.default.pageExtensions).toEqual(["tsx", "ts", "jsx", "js"]);
+    expect(cfg.pageExtensionsFor("0x00000000000000000000000000000000000d35c0")).toEqual(["tsx", "ts", "jsx", "js", "open.tsx"]);
+    // the file is named so that only "open.tsx" makes it a page: page.tsx would be one under any list
+    expect(existsSync(join(__dirname, "..", "app", "private", "page.tsx"))).toBe(false);
+    expect(existsSync(join(__dirname, "..", "app", "private", "page.open.tsx"))).toBe(true);
+    expect(/^page\.(?:tsx|ts|jsx|js)$/.test("page.open.tsx")).toBe(false);
+  });
+
+  it("the private page's file, if it is ever built without a privateSwap, is still a 404 (notFound): a second fence, not the export's", async () => {
+    const Private = (await import("../app/private/page.open")).default as FunctionComponent;
     expect(() => renderToStaticMarkup(createElement(Private))).toThrow(/NEXT_HTTP_ERROR_FALLBACK;404/);
   });
 
@@ -185,7 +199,7 @@ describe("with a privateSwap in the record the page and the link are back, exact
       return { ...real, mandate: { ...real.mandate, privateSwap: withDesk.privateSwap } };
     });
     try {
-      const Private = (await import("../app/private/page")).default as FunctionComponent;
+      const Private = (await import("../app/private/page.open")).default as FunctionComponent;
       const html = renderToStaticMarkup(createElement(Private));
       expect(html).toContain("<h1");
       expect(html).toContain("Pay privately");
@@ -197,5 +211,65 @@ describe("with a privateSwap in the record the page and the link are back, exact
       vi.doUnmock("../deployment");
       vi.resetModules();
     }
+  });
+});
+
+describe("twenty-second review: the footer says what is true, and the home line names no Sample on a deployed pool", () => {
+  const footerOf = async () => {
+    const Layout = (await import("../app/layout")).default as FunctionComponent<{ children: React.ReactNode }>;
+    const html = renderToStaticMarkup(createElement(Layout, null, createElement("p", null, "x")));
+    return html.slice(html.indexOf("<footer"));
+  };
+
+  it("the live record (deployed, the draw's jar on Ethereum): no 'marked Sample', no 'Testnet only' for the whole site; the draw on Ethereum with real ETH, every other part on the Unichain Sepolia test network", async () => {
+    expect(mandate.deployed).toBe(true);
+    const footer = await footerOf();
+    expect(footer).not.toContain("Sample");
+    expect(footer).not.toContain("Testnet only");
+    expect(footer).toContain("Every number is read from the chain or worked out from what was read.");
+    expect(footer).toContain("The daily draw runs on Ethereum and sends real ETH; every other part runs on the Unichain Sepolia test network.");
+  });
+
+  it("footerWords both ways: a record with nothing deployed keeps 'or marked Sample'; no jar on Ethereum names no Ethereum; a readable Robinhood Chain block names it", async () => {
+    const { footerWords } = (await import("../components/site")) as unknown as {
+      footerWords: (rec: typeof mandate, d: typeof import("../deployment").draw, st: typeof import("../deployment").stocks) => string;
+    };
+    const dep = await import("../deployment");
+    const noJar = { ...dep.draw, tipJar: null, badges: null, humanCheck: null };
+    expect(footerWords(NOT_DEPLOYED, dep.draw, dep.stocks)).toContain("Every number is read from the chain, worked out from what was read, or marked Sample.");
+    expect(footerWords(DEPLOYED, dep.draw, dep.stocks)).not.toContain("Sample");
+    expect(footerWords(DEPLOYED, noJar, dep.stocks)).not.toContain("Ethereum");
+    expect(footerWords(DEPLOYED, noJar, dep.stocks)).toContain("Every page runs on the Unichain Sepolia test network.");
+    const readable = { ...dep.stocks, deployed: true, hook: MADE as `0x${string}`, gate: MADE as `0x${string}` };
+    expect(dep.stocksReadable(readable)).toBe(true);
+    expect(footerWords(DEPLOYED, dep.draw, readable)).toContain("Join with a Stock Token runs on Robinhood Chain");
+    expect(footerWords(DEPLOYED, dep.draw, dep.stocks)).not.toContain("Robinhood");
+  });
+
+  it("the home line under the pool: 'marked Sample' only for the sample's view", () => {
+    expect(draw(HomeBody, { view: { ...sampleView(), sample: false } })).not.toContain("marked Sample");
+    expect(draw(HomeBody, { view: { ...sampleView(), sample: false } })).toContain("Every number here is read from the chain or worked out from what was read.");
+    expect(draw(HomeBody, { view: sampleView() })).toContain("marked Sample");
+  });
+});
+
+describe("twenty-second review: a failed re-read says one true thing", () => {
+  it("words-tests (a re-read fails over a shown reading): the newest reading failed and which block is shown, with Read again; never 'It reads again on its own' beside the button, and no 'Could not read:' in front", () => {
+    const words = readFailedWords("node down", 68_429_417n);
+    const html = draw(ReadState, { status: "read", chainName: "Unichain Sepolia", problem: words, retry: () => {} });
+    expect(html).toContain("The newest reading failed (node down); what you see is from block 68429417.");
+    expect(html).not.toMatch(/reads again on its own/i);
+    expect(html).not.toContain("Could not read:");
+    expect(html).toMatch(/<button type="button"[^>]*>Read again<\/button>/);
+  });
+
+  it("the pool page draws its own Read again: the re-read words claim nothing it does not do there either", () => {
+    expect(readFailedWords("node down", 5n)).not.toMatch(/on its own/);
+  });
+
+  it("a first read that fails: 'Could not read: …' with Read again", () => {
+    const html = draw(ReadState, { status: "failed", chainName: "Unichain Sepolia", problem: readFailedWords("node down", null), retry: () => {} });
+    expect(html).toContain("Could not read: node down");
+    expect(html).toMatch(/<button type="button"[^>]*>Read again<\/button>/);
   });
 });

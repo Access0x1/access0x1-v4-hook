@@ -118,6 +118,6 @@ describe("pages: one h1, at most one primary action, the exit link", () => {
   });
 
   it("every route renders one of our pages or the frame", () => {
-    for (const r of code.filter((p) => p.startsWith("app/") && p.endsWith("page.tsx"))) expect(readOurs(r), r).toMatch(r === "app/page.tsx" ? /from "\.\.\/screens\/\w+"/ : /from "\.\.\/(\.\.\/screens\/\w+|components\/frame)"/);
+    for (const r of code.filter((p) => p.startsWith("app/") && /(^|\/)page(\.open)?\.tsx$/.test(p))) expect(readOurs(r), r).toMatch(r === "app/page.tsx" ? /from "\.\.\/screens\/\w+"/ : /from "\.\.\/(\.\.\/screens\/\w+|components\/frame)"/);
   });
 });

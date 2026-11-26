@@ -53,8 +53,9 @@
 //    measured since the twentieth): `durable()` is a fresh probe at the moment of asking (a write, read and remove of a probe key outside
 //    hook.sends.), `fault()` its cause or the cause of this tab's last write that did not land, and `unsaved(id)` what storage holds for
 //    that entry now. On Ethereum the pages ask no wallet to send unless durable() is true and the send's own record read back.
-//  - A COPY OLDER THAN THE TOMBSTONE HORIZON (30 days, eleventh review) whose key is gone is never written back by a page that does not hold
-//    its promise (a page frozen with an old copy): it stays in that page's memory only.
+//  - A COPY WHOSE KEY IS GONE (eleventh review; twenty-second: whatever its age) is written back while keep() keeps it: a pending send that
+//    was asked or has a hash, at any age (a page frozen with an old copy brings it back pending, the safe direction: its receipt or the
+//    person's unlock ends it), or a never-asked one under a day old.
 //  - THE LAST GATE (twelfth review, 2026-11-25): `lastGate(id)`, run by every page right before eth_sendTransaction, after any network
 //    switch and wallet read: (a) every key read again; (b) its own entry still pending, not unlocked, not dropped, no hash; (c) no other
 //    entry of the same wallet, network and kind pending (a hash that came late to a send unlocked meanwhile, another tab's send) and no record
@@ -121,6 +122,9 @@
 //    erred send leaves only by the person's unlock or a stored end. A TAB'S OWN SPOILED KEY IS REPAIRED (`repairable`): `repair` writes this
 //    tab's own pending send's facts over its spoiled key as it does a kept copy's (setItem, nothing removed first, unreadable here until the
 //    read-back), so its hash no longer lives only in this page's memory.
+//  - TWENTY-SECOND REVIEW (2026-11-26): NO RELEASE BY AGE IN THE WRITE-BACK EITHER: the full read writes back EVERY entry keep() keeps
+//    whose key is absent, whatever its age (it wrote back only within the 30-day tombstone horizon, so a send asked 31 days before site
+//    data was cleared lived in one tab's memory and a new tab's send of that wallet passed the last gate).
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -1049,8 +1053,9 @@ export function sendLedger(
       const key = keyOf(id);
       if ((only && key !== only) || seenKeys.has(key)) continue;
       if (keep(f)) {
-        // a copy older than the tombstone horizon is written back only by the page that holds its promise; else it stays here only
-        if (holding.has(id) || f.at >= now() - GRAVE_MS) put(s, f);
+        // TWENTY-SECOND REVIEW: NO RELEASE BY AGE IN THE WRITE-BACK EITHER: every entry keep() keeps (pending, and asked or hashed, or a
+        // never-asked one under a day) is written back whatever its age, so a new tab reads it and its wallet stays locked there too
+        put(s, f);
       } else {
         mem.delete(id);
         changed = true;

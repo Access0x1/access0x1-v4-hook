@@ -1479,7 +1479,9 @@ describe("the eleventh review of G-D4 (2026-11-25): a storage that cannot hold t
     expect(a.l.everUnlocked(y.id)).toBe(true);
   });
 
-  it("ledger e: a page frozen with a copy older than the tombstone horizon (30 days) never writes it back when its key is gone; it stays in that page's memory only; a copy it still holds the promise of is written", () => {
+  // twenty-second review: NO RELEASE BY AGE IN THE WRITE-BACK EITHER: the copy older than the horizon is written back too (it was kept in
+  // that page's memory only, so a new tab's send of that wallet passed the last gate)
+  it("ledger e: a page frozen with a copy older than the tombstone horizon (30 days) writes it back when its key is gone (twenty-second review: whatever its age); so is one under the horizon, and a copy it still holds the promise of", () => {
     let t = T0;
     const { box, s } = storageOf();
     const l = sendLedger(() => s, undefined, () => t, { tab: "A", timer: () => () => {} });
@@ -1489,7 +1491,7 @@ describe("the eleventh review of G-D4 (2026-11-25): a storage that cannot hold t
     t += 31 * DAY;
     box.delete(keyOf(x.id));
     l.fresh();
-    expect(box.has(keyOf(x.id))).toBe(false);
+    expect(entryOf(box.get(keyOf(x.id)) ?? "")).toMatchObject({ id: x.id, hash: H1 });
     expect(l.get(x.id)).toMatchObject({ status: "pending", hash: H1 });
     expect(l.locked(1, A, "jar")).toBe(true);
     // under the horizon it is written back (a key lost outright), and so is one this page still holds
@@ -3529,5 +3531,102 @@ describe("the twenty-first review of G-D4 (2026-11-26): no release by age in kee
     expect(entryOf(d.box.get(keyOf(x)) ?? "")?.end?.block).toBe(3n);
     expect(T.unsavedSends(1)).toEqual([]);
     expect(T.locked(1, X, "jar")).toBe(false);
+  });
+});
+
+describe("the twenty-second review of G-D4 (2026-11-26): no release by age in the write-back either; the Repair line's lock words name what the gate holds", () => {
+  const X = A;
+  const DAY = 86_400_000;
+  const jarOf = (account: string, name = "tip") => ({ chainId: 1, account, kind: "jar" as const, call: { ...(call as object), name } as never, asked: false });
+  /** One storage every tab reads at once, one clock; `tell(tab, key)` brings that tab the 'storage' event of `key`. */
+  const disk = () => {
+    const box = new Map<string, string>();
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => void box.set(k, x),
+      removeItem: (k: string) => void box.delete(k),
+    };
+    let t = T0;
+    const ons = new Map<Ledger, (k?: string | null) => void>();
+    const tab = (name: string) => {
+      let on: (k?: string | null) => void = () => {};
+      const l = sendLedger(() => s, (f) => void (on = f), () => t, { tab: name, timer: () => () => {} });
+      ons.set(l, (k) => on(k));
+      return l;
+    };
+    return { box, tab, adv: (ms: number) => void (t += ms), tell: (l: Ledger, k: string) => ons.get(l)!(k) };
+  };
+  /** p31.ts: tab S asks its wallet for a Tip of X (the gate answers ok); the wallet errs with no hash, or gives a hash; S leaves. Tab T reads
+   *  it and stays open. `days` later every key of the site is cleared while T is open (T hears it), then a new tab U opens a Tip of X. */
+  const p31 = (days: number, hashed: boolean) => {
+    const d = disk();
+    const S = d.tab("S");
+    const T = d.tab("T");
+    const id = S.open(jarOf(X)).id;
+    expect(S.lastGate(id, { durable: true })).toBe("ok");
+    if (hashed) S.hashed(id, H1);
+    else S.errored(id);
+    S.leave(false);
+    T.fresh();
+    d.adv(days * DAY);
+    T.fresh();
+    d.box.clear();
+    d.tell(T, keyOf(id));
+    T.fresh();
+    const U = d.tab("U");
+    U.fresh();
+    const g = U.open(jarOf(X)).id;
+    return { d, T, U, id, gate: U.lastGate(g, { durable: true }) };
+  };
+
+  for (const days of [29, 31, 400])
+    for (const hashed of [false, true])
+      it(`money-network (p31.ts, day ${days}, ${hashed ? "hashed" : "erred, no hash"}): site data cleared while another tab holds the asked send: that tab writes its key back, so a new tab's Tip of that wallet does not pass the last gate`, () => {
+        const { d, T, U, id, gate } = p31(days, hashed);
+        expect(T.get(id)?.status).toBe("pending");
+        expect(d.box.has(keyOf(id))).toBe(true);
+        expect(entryOf(d.box.get(keyOf(id)) ?? "")).toMatchObject({ id, hash: hashed ? H1 : null });
+        expect(T.unsaved(id)).toBe(false);
+        expect(U.get(id)?.status).toBe("pending");
+        expect(U.locked(1, X, "jar")).toBe(true);
+        expect(gate).not.toBe("ok");
+      });
+
+  it("money-network (the write-back is the full read's too): an asked send whose key is gone 400 days after its last fact is written back by a plain full read, with nothing told", () => {
+    const d = disk();
+    const S = d.tab("S");
+    const T = d.tab("T");
+    const id = S.open(jarOf(X)).id;
+    expect(S.lastGate(id, { durable: true })).toBe("ok");
+    S.errored(id);
+    S.leave(false);
+    T.fresh();
+    d.adv(400 * DAY);
+    d.box.delete(keyOf(id));
+    T.fresh();
+    expect(entryOf(d.box.get(keyOf(id)) ?? "")).toMatchObject({ id, erred: true });
+    const U = d.tab("U");
+    U.fresh();
+    expect(U.locked(1, X, "jar")).toBe(true);
+  });
+
+  it("words-tests (locks.ts): the lock a Repair line names is the gate's: a Tip's spoiled record of wallet X holds every draw send of X (tip, entry, close, expire, prize claim, approval), and none of another wallet", () => {
+    const d = disk();
+    const T = d.tab("T");
+    const id = T.open(jarOf(X)).id;
+    expect(T.lastGate(id, { durable: true })).toBe("ok");
+    d.box.set(keyOf(id), "{spoiled");
+    T.hashed(id, H1);
+    expect(T.repairable(id)).toBe(true);
+    for (const name of ["tip", "enter", "close", "expire", "claimPrize", "approve"]) {
+      const g = T.open(jarOf(X, name)).id;
+      expect(T.lastGate(g, { durable: true }), name).not.toBe("ok");
+    }
+    const y = T.open(jarOf(B)).id;
+    expect(T.lastGate(y, { durable: true })).toBe("ok");
   });
 });

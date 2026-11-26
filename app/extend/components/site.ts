@@ -1,6 +1,6 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
-import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, mandate, type MandateRecord } from "../deployment";
+import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, mandate, stocksReadable, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
 
 // A static host cannot send headers, so the content policy is a meta tag. The page may talk to itself, to the network's RPC (and to a local
 // fork when MANDATE_RPC_URL names one) and to World's bridge for the Verify panel, nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
@@ -76,3 +76,19 @@ export const SHARE_LINKS = [
   { key: "home", label: "What Mandate is", link: PUBLIC_URL, words: "Mandate: one Uniswap pool whose price follows Chainlink, and you can take your money out any time." },
 ] as const;
 
+
+/** The footer's words (twenty-second review: the footer says what is true): "or marked Sample" only for a record with nothing deployed (a
+ *  deployed record never shows the sample), and which network each part runs on, never "testnet only" for the whole site: the daily draw
+ *  on Ethereum with real ETH while the draw record names its jar, Join with a Stock Token on Robinhood Chain while its block can be read,
+ *  every other part on the record's test network. */
+export function footerWords(rec: MandateRecord, drawRec: DrawRecord, stockRec: StockRecord): string {
+  const numbers = rec.deployed ? "Every number is read from the chain or worked out from what was read." : "Every number is read from the chain, worked out from what was read, or marked Sample.";
+  const parts = [
+    ...(drawRec.tipJar ? [`the daily draw runs on ${drawRec.chainName} and sends real ETH`] : []),
+    ...(stocksReadable(stockRec) ? [`Join with a Stock Token runs on ${stockRec.chainName}`] : []),
+  ];
+  const where = parts.length
+    ? `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}; every other part runs on the ${rec.chainName} test network.`
+    : `Every page runs on the ${rec.chainName} test network.`;
+  return `${where} ${numbers}`;
+}

@@ -2250,7 +2250,8 @@ describe("the thirteenth review of G-D4 (2026-11-25), on the pages as mounted: f
     await elapse();
     expect(w.sends).toBe(0);
     const html = m.html();
-    expect(html).toContain(P.CLAIM_NOT_SENT_WORDS);
+    // twenty-second review: by its cause and remedy, like every other refusal (never the bare 'cannot be saved' line)
+    expect(html).toContain(P.notSavedWords("full", true));
     expect(html).not.toMatch(/real ETH/);
   });
 });
@@ -3950,7 +3951,8 @@ describe("the twentieth review of G-D4 (2026-11-25), on the pages as mounted: sa
     expect(w.asked.slice(askedBefore)).toEqual([]);
     expect(w.sends).toBe(0);
     expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
-    expect(page.html()).toContain(esc(P.notSavedWords("unwritten")));
+    // twenty-second review: the probe passes and nothing is unsaved, so said in the past, by that cause
+    expect(page.html()).toContain(esc(P.notSentWords("unwritten")));
   });
 
   it("words-tests (forgetful.ts on the draw page): a Tip whose hash write is not held (dropped without a word) is said page-wide with its hash and 'do not reload', never with reload advice; with room again its facts are written back", async () => {
@@ -4048,8 +4050,9 @@ describe("the twenty-first review of G-D4 (2026-11-26), on the pages as mounted:
     expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
     expect([P.SENDS.durable(), P.SENDS.fault()]).toEqual([true, "full"]);
     const html = page.html();
-    expect(count(html, P.notSavedWords("full"))).toBe(1);
-    expect(html).toContain("(site data for access0x1.com is full)");
+    // twenty-second review: the probe passes and nothing is unsaved, so the refusal is said in the past (what failed at the press)
+    expect(count(html, P.notSentWords("full"))).toBe(1);
+    expect(html).toContain("(site data for access0x1.com was full)");
   });
 
   it("human-step/words-tests (forgetful-other.ts, the draw page): wallet A's tip hash is not held (the ledger's writes dropped, the probe key holding); switched to B, B's Tip is refused for its own record: the press asks the wallet nothing, and the words show by their cause beside the button, with no reload advice while A's tip is unsaved", async () => {
@@ -4142,5 +4145,176 @@ describe("the twenty-first review of G-D4 (2026-11-26), on the pages as mounted:
     type(page, "0.01");
     await elapse();
     expect(offered(page.html(), "Tip")).toBe(true);
+  });
+});
+
+describe("the twenty-second review of G-D4 (2026-11-26), on the draw page as mounted: one storage instruction at a time; the claim's refusal names its cause; a refusal said in the past once nothing holds", () => {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+  const count = (html: string, words: string) => html.split(esc(words)).length - 1;
+  /** A localStorage every tab hears, with a cap on what it holds (over it a write throws a quota error), a quota left only for the small
+   *  probe key (`sendsFull`: every write of a ledger key throws a quota error), or blocked (every call throws). */
+  const storageOf = () => {
+    const ctl = { cap: Infinity, blocked: false, sendsFull: false };
+    const used = () => [...kept].reduce((n, [k, x]) => n + k.length + x.length, 0);
+    const told = (k: string) =>
+      queueMicrotask(() => {
+        for (const f of [...tabs]) f({ key: k });
+      });
+    const shut = () => {
+      if (ctl.blocked) throw Object.assign(new Error("The operation is insecure."), { name: "SecurityError" });
+    };
+    vi.stubGlobal("localStorage", {
+      get length() {
+        shut();
+        return kept.size;
+      },
+      key: (i: number) => (shut(), [...kept.keys()][i] ?? null),
+      getItem: (k: string) => (shut(), kept.get(k) ?? null),
+      setItem: (k: string, x: string) => {
+        shut();
+        const before = kept.get(k);
+        if ((ctl.sendsFull && k.startsWith(SENDS_PREFIX)) || used() - (before === undefined ? 0 : k.length + before.length) + k.length + x.length > ctl.cap)
+          throw Object.assign(new Error("The quota has been exceeded."), { name: "QuotaExceededError", code: 22 });
+        kept.set(k, x);
+        told(k);
+      },
+      removeItem: (k: string) => {
+        shut();
+        kept.delete(k);
+        told(k);
+      },
+    });
+    return { ctl, used };
+  };
+  async function tipPage(P: Awaited<ReturnType<typeof load>>) {
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    return page;
+  }
+
+  it("words-tests (hold.py on the page, hold+full): wallet A's tip hash cannot be saved (site data full); B's Tip is refused for its own record: the refusal says keep this page open and finish or check A's tip first, never 'Free some site data', beside A's line that says do not clear site data", async () => {
+    const st = storageOf();
+    const P = await load();
+    const page = await tipPage(P);
+    w.onSend = async () => {
+      // room for the small probe, none for the ledger's records
+      st.ctl.sendsFull = true;
+      return HASH;
+    };
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    expect(P.SENDS.unsavedSends(1).map((e) => e.hash)).toEqual([HASH]);
+    w.to(B);
+    await elapse(125_000);
+    type(page, "0.01");
+    await elapse();
+    expect(P.SENDS.durable()).toBe(true);
+    const before = w.asked.length;
+    press(page, "Tip");
+    await elapse();
+    expect(w.asked.slice(before)).toEqual([]);
+    expect(P.SENDS.pending(1, B, "jar")).toEqual([]);
+    const html = page.html();
+    expect(count(html, P.notSavedWords("full", false, true))).toBe(1);
+    expect(html).toContain("Keep this page open");
+    expect(html).not.toContain("Free some site data");
+    expect(html).toContain(`sent this tip (hash <code>${HASH}</code>`);
+    expect(html).toContain("do not reload or clear site data");
+  });
+
+  it("human-step/words-tests (quota.ts for the badge claim, the panel as the draw page mounts it, inPage): the probe fits but the claim's own record does not: the wallet is asked nothing, and the panel names the cause and its remedy (never the bare 'cannot be saved' line)", async () => {
+    c.humans.clear();
+    const st = storageOf();
+    const P = await load();
+    // the panel as the draw page mounts it (inPage, the page's own ledger): the test harness runs one component's hooks per mount
+    const page = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {}, inPage: true });
+    await elapse();
+    const act = () => (page.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    kept.set("other.site.data", "x".repeat(4000));
+    st.ctl.cap = st.used() + 200;
+    expect(P.SENDS.durable()).toBe(true);
+    await act().claim();
+    await elapse();
+    expect(w.sends).toBe(0);
+    expect(w.asked).not.toContain("eth_sendTransaction");
+    expect(P.SENDS.pending(1, A, "claim")).toEqual([]);
+    const html = page.html();
+    expect(count(html, P.notSentWords("full", true))).toBe(1);
+    expect(html).toContain("site data for access0x1.com was full");
+    expect(html).toContain("Free some site data, then press again.");
+    expect(html).not.toContain("cannot be saved, so this page will not ask your wallet to send the claim");
+    expect(html).not.toMatch(/real ETH\. Free/);
+  });
+
+  it("words-tests (hold+full for the badge claim, the panel as the draw page mounts it): another wallet's tip hash cannot be saved; this wallet's claim is refused for its own record: the claim's words say keep this page open and finish or check that send first, never free, clear or reload", async () => {
+    c.humans.clear();
+    const st = storageOf();
+    const P = await load();
+    const tip = P.SENDS.open({ chainId: 1, account: B, kind: "jar", call: { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never, asked: false }).id;
+    expect(P.SENDS.lastGate(tip, { durable: true })).toBe("ok");
+    const page = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {}, inPage: true });
+    await elapse();
+    const act = () => (page.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    st.ctl.sendsFull = true;
+    P.SENDS.hashed(tip, HASH);
+    P.SENDS.answered(tip);
+    expect(P.SENDS.unsavedSends(1).map((e) => e.id)).toEqual([tip]);
+    await act().claim();
+    await elapse();
+    expect(w.sends).toBe(0);
+    const html = page.html();
+    expect(count(html, P.notSavedWords("full", true, true))).toBe(1);
+    expect(html).not.toContain("Free some site data");
+    expect(html).not.toMatch(/and reload|Reload and try again/);
+  });
+
+  it("human-step (draw.tsx refusal line): a Tip refused while site data is blocked says so in the present; once site data is allowed (a fresh probe passes, nothing unsaved) the line says what happened in the past, never 'cannot save' or 'is blocked'", async () => {
+    const st = storageOf();
+    const P = await load();
+    const page = await tipPage(P);
+    st.ctl.blocked = true;
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(0);
+    let html = page.html();
+    expect(count(html, P.notSavedWords("blocked"))).toBe(1);
+    st.ctl.blocked = false;
+    type(page, "0.02");
+    await elapse();
+    expect(P.SENDS.durable()).toBe(true);
+    expect(P.SENDS.unsavedSends(1)).toEqual([]);
+    html = page.html();
+    expect(html).not.toContain("This page cannot save what it sends here");
+    expect(html).not.toContain("site data for access0x1.com is blocked");
+    expect(count(html, P.notSentWords("blocked"))).toBe(1);
+  });
+
+  it("human-step (quota.ts, then room again): the refused Tip's line never says site data 'is full' once the probe passes and nothing is unsaved: it says the Tip was not sent because site data was full", async () => {
+    const st = storageOf();
+    const P = await load();
+    const page = await tipPage(P);
+    kept.set("other.site.data", "x".repeat(4000));
+    st.ctl.cap = st.used() + 200;
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(0);
+    expect([P.SENDS.durable(), P.SENDS.fault()]).toEqual([true, "full"]);
+    let html = page.html();
+    expect(count(html, P.notSentWords("full"))).toBe(1);
+    expect(html).not.toContain("site data for access0x1.com is full");
+    kept.delete("other.site.data");
+    st.ctl.cap = Infinity;
+    type(page, "0.02");
+    await elapse();
+    html = page.html();
+    expect(html).not.toContain("This page cannot save what it sends here");
+    expect(count(html, P.notSentWords("full"))).toBe(1);
   });
 });

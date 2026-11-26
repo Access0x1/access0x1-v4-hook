@@ -55,7 +55,9 @@ export function ReadState({ status, chainName, problem, retry, children }: { sta
       {children}
       {problem && (
         <p role="alert" className="hint" data-kind="error">
-          Could not read: {problem}
+          {/* a re-read that failed over a shown reading says so in its own words (twenty-second review: never "Could not read: The newest
+              reading failed") */}
+          {status === "read" ? problem : `Could not read: ${problem}`}
           {retry && (
             <>
               {" "}

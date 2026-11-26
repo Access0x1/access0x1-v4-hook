@@ -12,8 +12,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
 
+// THE PRIVATE PAGE IS BUILT ONLY WHILE THE RECORD NAMES A privateSwap (twenty-second review of G-D4, 2026-11-26): its file is
+// app/private/page.open.tsx, a page only when "open.tsx" is a page extension. notFound() in a page still makes the export write
+// out/private/index.html (served 200), and an empty generateStaticParams is refused with output 'export' in this next (16.4.6), so the file
+// is left out of the build instead. The record's privateSwap is read as deployment.ts reads it (null or missing: none).
+export const pageExtensionsFor = (privateSwap: unknown): string[] =>
+  privateSwap === null || privateSwap === undefined ? ["tsx", "ts", "jsx", "js"] : ["tsx", "ts", "jsx", "js", "open.tsx"];
+const record = JSON.parse(readFileSync(resolve(__dirname, "../deployment.json"), "utf8")) as { mandate?: { privateSwap?: unknown } };
+
 const nextConfig: NextConfig = {
   output: "export",
+  pageExtensions: pageExtensionsFor(record.mandate?.privateSwap),
   // Served under a folder of another site (access0x1.com/hook): the folder is read at build time and written into every link and asset address.
   basePath: process.env.NEXT_BASE_PATH ?? "",
   trailingSlash: true,
