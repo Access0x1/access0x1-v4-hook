@@ -266,6 +266,8 @@ export function HumanPage({ rec = mandate }: { rec?: MandateRecord }) {
           </p>
         ) : deployed && sentence.live && verifyOpen(rec) ? (
           <WorldVerify rec={rec} account={account} connect={connect} />
+        ) : deployed && verifyOpen(rec) ? (
+          <p data-verify-waits="true">Verifying opens here once the chain check above agrees with {rec.chainName}&apos;s record.</p>
         ) : (
           <p>{rec.chainName}&apos;s record names no badge issuer: there is no verifying here.</p>
         )}

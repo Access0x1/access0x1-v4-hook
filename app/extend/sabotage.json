@@ -8677,5 +8677,25 @@
       "extend/tests/agent.test.ts"
     ],
     "note": "twenty-sixth (2026-11-26): the agent file's approve names the Stock Token door though the record names no StockGate"
+  },
+  {
+    "id": "HV1",
+    "file": "extend/screens/human.tsx",
+    "from": "        ) : deployed && verifyOpen(rec) ? (",
+    "to": "        ) : false ? (",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "2026-11-26: before the chain check agrees, a record that names badges and a human check says it names no badge issuer"
+  },
+  {
+    "id": "HV2",
+    "file": "extend/screens/human.tsx",
+    "from": "        ) : deployed && verifyOpen(rec) ? (",
+    "to": "        ) : deployed ? (",
+    "tests": [
+      "extend/tests/human.test.ts"
+    ],
+    "note": "2026-11-26: a record with no badges or no human check says verifying opens soon instead of naming no badge issuer"
   }
 ]

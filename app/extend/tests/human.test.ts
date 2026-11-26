@@ -68,7 +68,17 @@ describe("the verified humans page before the check", () => {
     expect(test).not.toContain("names no badge issuer");
     const real = draw(HumanPage, { rec: REC });
     expect(real).not.toContain('data-test-badges="true"');
-    expect(real).toContain("record names no badge issuer: there is no verifying here.");
+    expect(real).not.toContain("names no badge issuer");
+    expect(real).toContain('data-verify-waits="true"');
+    expect(real).toContain("Verifying opens here once the chain check above agrees with Unichain Sepolia&#x27;s record.");
+  });
+
+  it("only a record that names no badges or no human check says there is no badge issuer", () => {
+    for (const rec of [partRRecord({ pools: POOLS, badges: null }), partRRecord({ pools: POOLS, humanCheck: null })]) {
+      const html = draw(HumanPage, { rec });
+      expect(html).toContain("record names no badge issuer: there is no verifying here.");
+      expect(html).not.toContain('data-verify-waits="true"');
+    }
   });
 
   it("a network with nothing deployed says not deployed, and has nothing to press", () => {
