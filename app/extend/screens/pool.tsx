@@ -9,7 +9,7 @@ import { SampleTag } from "../../components/kit/sample-tag";
 import { DonatePanel } from "../components/donate-panel";
 import { HookCheck } from "../components/hook-check";
 import { RangeBand } from "../components/range-band";
-import { NotDeployed, PageFrame, Source } from "../components/frame";
+import { PageFrame, ReadState, Source } from "../components/frame";
 import { mandate, type MandateRecord } from "../deployment";
 import { FLOW, feeParts, pipsToPercent, type FeeParts } from "../fee";
 import { bounds, priceAtTick } from "../math";
@@ -249,17 +249,12 @@ export function PoolBody({ view }: { view: PoolView }) {
 
 export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index] = useState(0);
-  const { view, status, problem, readAt, refresh } = usePool(rec, index);
+  const { view, status, problem, readAt, live: readsAgain, refresh } = usePool(rec, index);
   return (
     <PageFrame title="Pool" lead="Where the range sits against Chainlink's price, what a swap pays and why, and how old the price is.">
-      {status === "sample" && <NotDeployed chainName={rec.chainName} />}
-      {status === "reading" && <p role="status">Reading the chain…</p>}
-      <LiveLine view={view} readAt={readAt} />
-      {problem && (
-        <p role="alert" className="hint" data-kind="error">
-          Could not read: {problem}
-        </p>
-      )}
+      <ReadState status={status} chainName={rec.chainName} problem={problem}>
+        <LiveLine view={view} readAt={readAt} />
+      </ReadState>
       {view && <PoolBody view={view} />}
       {view && !view.sample && (
         <DonatePanel
@@ -272,7 +267,7 @@ export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
         />
       )}
       {view && <HookCheck address={view.sample ? null : rec.hook} permissions={view.permissions} sample={view.sample} />}
-      {status !== "sample" && (
+      {readsAgain && (
         <button type="button" onClick={refresh}>
           Read again
         </button>

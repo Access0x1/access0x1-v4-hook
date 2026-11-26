@@ -113,8 +113,14 @@
 //    AND its own open() read back; the last gate probes again and reads its ask back. An entry's unsaved state never locks a wallet but its
 //    own. NO RELEASE BY AGE: the old blob imports every entry whose key is absent, whatever its age, and SHRINKS: an entry leaves the blob
 //    once it is done here (written and read back, already that record, left to its tombstone, ended, or unreadable); the blob is rewritten
-//    with the rest and removed when none is left. So a landed send never comes back from the blob, and a pending hashed one is released only
-//    by its own receipt or the person's unlock.
+//    with the rest and removed when none is left. So a landed send never comes back from a blob this build shrank (a blob an earlier build
+//    kept whole can bring one back pending, the safe direction: Check again ends it), and a pending hashed one is released only by its own
+//    receipt or the person's unlock.
+//  - TWENTY-FIRST REVIEW (2026-11-26): NO RELEASE BY AGE IN keep() ITSELF: an entry storage lacks is kept and written back while it is
+//    pending and was asked (askedAt), with or without a hash, whatever its age; only a never-asked entry ages out (a day). An asked, hashless,
+//    erred send leaves only by the person's unlock or a stored end. A TAB'S OWN SPOILED KEY IS REPAIRED (`repairable`): `repair` writes this
+//    tab's own pending send's facts over its spoiled key as it does a kept copy's (setItem, nothing removed first, unreadable here until the
+//    read-back), so its hash no longer lives only in this page's memory.
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -264,6 +270,9 @@ export type Ledger = {
   /** a copy only read from another tab, with a hash or an ask, whose key spoiled: its facts are held in this page's memory (fifteenth
    *  review), said page-wide; never unlocked while its key is spoiled, only repaired (sixteenth review) */
   kept(id: string | null | undefined): boolean;
+  /** a record "Repair that record" writes back (twenty-first review): a `kept` copy, or this tab's own pending send whose key spoiled (its
+   *  facts, a hash among them, in this page's memory only until it is repaired) */
+  repairable(id: string | null | undefined): boolean;
   /** "Repair that record" of a `kept` copy (sixteenth review): its key read again at the press; only while it still holds exactly `shown`
    *  (or nothing), this tab's kept facts are written over it with setItem (a change: its `at` now), so the writer's heartbeats and hash land
    *  again. Seventeenth review: nothing is removed first; the key stops being unreadable here only once the write reads back equal; a write
@@ -652,9 +661,11 @@ export function sendLedger(
   // never prunes it (tenth review). A tab holding a promise keeps its entry fresh with every heartbeat, and keeps its facts aside (`held`)
   // for the hash that may still come.
   const stale = (f: SendFacts) => (statusOf(f) !== "pending" || (orphan(f) && !holding.has(f.id))) && f.at < now() - DAY_MS;
-  // An entry storage lacks (no key, not even a tombstone): written back when it is pending and either has a hash or changed within the day.
-  // A copy that is older than a day and has no hash is one this tab missed news of: it is dropped here too. A hash is always brought back.
-  const keep = (f: SendFacts) => statusOf(f) === "pending" && (f.hash !== null || f.at >= now() - DAY_MS);
+  // An entry storage lacks (no key, not even a tombstone): written back while it is pending. TWENTY-FIRST REVIEW: NO RELEASE BY AGE, HERE
+  // ITSELF: a send whose wallet was asked (askedAt), with or without a hash, erred or not, is kept whatever its age; it leaves only by its
+  // own end, a refusal, or the person's unlock. Only a never-asked entry (no ask, no hash) older than a day is dropped here: no wallet was
+  // asked to send it.
+  const keep = (f: SendFacts) => statusOf(f) === "pending" && (f.hash !== null || f.askedAt !== null || f.at >= now() - DAY_MS);
   const elsewhere = (f: SendFacts, t = now()) => Object.entries(f.live ?? {}).some(([k, until]) => k !== tab && until > t);
   /** the last heartbeat stored in an entry, by any tab (a heartbeat holds LIVE_MS from its beat; a 0 is final and says nothing) */
   const lastBeat = (f: SendFacts) => Math.max(0, ...Object.values(f.live ?? {}).map((until) => (until > 0 ? until - LIVE_MS : 0)));
@@ -685,6 +696,9 @@ export function sendLedger(
   };
   /** a copy only read from another tab, with a hash or an ask, whose key spoiled: its facts held here (fifteenth review) */
   const isKept = (id: string): boolean => keptRead.has(id) && mem.has(id) && junk.has(keyOf(id));
+  /** a record a Repair writes back (twenty-first review): a kept copy, or this tab's own pending send whose key spoiled (its facts, a hash
+   *  among them, live only in this page's memory until then) */
+  const isRepairable = (id: string): boolean => isKept(id) || (junk.has(keyOf(id)) && ownKey(keyOf(id)) && !!(mem.get(id) ?? held.get(id)));
   /** an unreadable key this tab knows the send of: its own pending send, or a kept copy (pending: it locks only its own wallet, network and
    *  kind; ended here by its own receipt or the person's unlock: it locks nothing here), never listed as unreadable here */
   const knownKey = (key: string): boolean => ownKey(key) || (key.startsWith(SENDS_PREFIX) && isKept(key.slice(SENDS_PREFIX.length)));
@@ -741,7 +755,7 @@ export function sendLedger(
   // SAVED IS MEASURED, NOT REMEMBERED (twentieth review): what storage holds for an entry's key NOW, against every fact this tab knows of
   // it: "saved" (the stored copy, or its tombstone, holds them all), "lacks" (no copy, or one without a fact this tab knows), "junk" (the key
   // holds text this page cannot read as that entry, or cannot be read at all); "none" when this tab holds no facts of it. A copy storage
-  // lacks that the ledger itself would not write back (resolved, or with no hash a day old: `keep`) holds no fact anyone needs: "saved".
+  // lacks that the ledger itself would not write back (resolved, or never asked and a day old: `keep`) holds no fact anyone needs: "saved".
   const measure = (id: string): "saved" | "lacks" | "junk" | "none" => {
     const f = mem.get(id) ?? (holding.has(id) ? held.get(id) : undefined);
     if (!f) return "none";
@@ -810,8 +824,10 @@ export function sendLedger(
   // its age (a pending hashed send is released only by its own receipt or the person's unlock), and an entry LEAVES the blob once it is
   // done here: written and read back, already that record, left to its tombstone, or ended (a final receipt), or not readable at all; the
   // blob is rewritten with only the entries still to import (a key that could not be read or written, or a spoiled key under a kept copy),
-  // and removed once none is left. So a landed send never comes back from the blob: it left the blob when it was first written. Answers
-  // the keys it read, and whether this tab's memory changed.
+  // and removed once none is left. So a landed send never comes back from a blob THIS BUILD SHRANK: it left the blob when it was first
+  // written (twenty-first review: a blob an earlier build kept whole can still hold a send that later landed here as pending; once its
+  // tombstone expired it comes back pending, the safe direction, and Check again ends it by its receipt). Answers the keys it read, and
+  // whether this tab's memory changed.
   const legacy = (s: KeyValue, raw: string): { keys: string[]; changed: boolean } => {
     const wrote: string[] = [];
     let changed = false;
@@ -964,6 +980,9 @@ export function sendLedger(
           const f = mem.get(jid)!;
           if (ownKey(key)) {
             // this tab's own send keeps its facts here (twentieth review: nothing is written onto that key; measured as not saved)
+          } else if (wrote.has(jid) && !keptRead.has(jid) && !!f.end) {
+            // this tab's own send ended here by its receipt (twenty-first review): its end is kept, said ended beside the record's Forget,
+            // which writes it back; a full read never drops it
           } else if ((keptRead.has(jid) || !wrote.has(jid)) && (f.hash !== null || f.askedAt !== null) && (statusOf(f) === "pending" || !!f.end)) {
             keptRead.add(jid);
           } else {
@@ -1138,6 +1157,9 @@ export function sendLedger(
     held.delete(id);
     // no longer this tab's: when another tab may unlock it, this tab is told too
     watchExpiry();
+    // a spoiled key this tab held the promise of may now be a record the page lists for its Forget (twenty-first review: an ended own send
+    // whose key cannot be read): the page is told, so it draws that Forget
+    if (junk.has(keyOf(id))) tell();
   };
   try {
     listen?.((key) => {
@@ -1404,6 +1426,10 @@ export function sendLedger(
       load();
       return !!id && isKept(id);
     },
+    repairable(id) {
+      load();
+      return !!id && isRepairable(id);
+    },
     repair(id, shown) {
       load();
       const key = keyOf(id);
@@ -1412,7 +1438,8 @@ export function sendLedger(
         tell();
         return a;
       };
-      if (!isKept(id)) {
+      // a kept copy, or this tab's own pending send whose key spoiled (twenty-first review)
+      if (!isRepairable(id)) {
         repairFull.delete(id);
         return answer("none");
       }
@@ -1438,7 +1465,7 @@ export function sendLedger(
       // change (its `at` now: the writer's next heartbeat and hash land on them, and the 60 s rule runs from the repair); nothing removed
       // first. The key stops being unreadable here only once that write reads back equal; a write that fails (site data full) leaves the
       // spoiled text, the key unreadable here, and the copy kept and pending
-      const f = mem.get(id)!;
+      const f = (mem.get(id) ?? held.get(id))!;
       const back: SendFacts = { ...f, at: Math.max(now(), f.at) };
       const text = textOf(back);
       // why it failed, by its cause (eighteenth review): no storage (blocked), the write refused (full or blocked), or not read back
@@ -1463,11 +1490,12 @@ export function sendLedger(
       writeFault = null;
       repairFull.delete(id);
       mem.set(id, back);
+      if (holding.has(id)) held.set(id, back);
       return answer("repaired");
     },
     repairFailed(id) {
       load();
-      return id && isKept(id) ? (repairFull.get(id) ?? null) : null;
+      return id && isRepairable(id) ? (repairFull.get(id) ?? null) : null;
     },
     unsavedSends(chainId) {
       load();

@@ -1,6 +1,6 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
-import { DRAW_NETWORK, NETWORK, STOCK_NETWORK } from "../deployment";
+import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, mandate, type MandateRecord } from "../deployment";
 
 // A static host cannot send headers, so the content policy is a meta tag. The page may talk to itself, to the network's RPC (and to a local
 // fork when MANDATE_RPC_URL names one) and to World's bridge for the Verify panel, nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
@@ -49,16 +49,25 @@ export const at = (path: string): string => `${BASE}${path}`;
 /** Where a shared link points: the live copy (next.config.ts PUBLIC_URL), so a link shared from a saved copy still reaches the real site. */
 export const PUBLIC_URL = process.env.PUBLIC_URL ?? "https://access0x1.com/hook/";
 
-export const NAV = [
-  { href: at("/pool/"), label: "The pool" },
-  { href: at("/money/"), label: "Put money in" },
-  { href: at("/curators/"), label: "Curators" },
-  { href: at("/sign/"), label: "Curator tools" },
-  { href: at("/human/"), label: "Verified humans" },
-  { href: at("/private/"), label: "Pay privately" },
-  { href: at("/draw/"), label: "Daily draw" },
-  { href: at("/share/"), label: "Send it" },
-] as const;
+/** Whether the private page exists: only while the record names a privateSwap (owner, 2026-11-25: "a part that does not run is not on the
+ *  page"). Without one, app/private/page.tsx is a 404 and no menu or page links to it; whether it is OPEN is still the desk check's answer
+ *  (screens/private.tsx `deskCheck`). */
+export const privateOpen = (rec: MandateRecord): boolean => rec.privateSwap !== null;
+
+/** The menu for a record: every page, the private one only while privateOpen. */
+export function navOf(rec: MandateRecord): { href: string; label: string }[] {
+  return [
+    { href: at("/pool/"), label: "The pool" },
+    { href: at("/money/"), label: "Put money in" },
+    { href: at("/curators/"), label: "Curators" },
+    { href: at("/sign/"), label: "Curator tools" },
+    { href: at("/human/"), label: "Verified humans" },
+    ...(privateOpen(rec) ? [{ href: at("/private/"), label: "Pay privately" }] : []),
+    { href: at("/draw/"), label: "Daily draw" },
+    { href: at("/share/"), label: "Send it" },
+  ];
+}
+export const NAV = navOf(mandate);
 
 /** The three links a person can send: each opens one page, so a shop can print "put money in" and "take it out" apart. */
 export const SHARE_LINKS = [

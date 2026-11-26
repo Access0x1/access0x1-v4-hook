@@ -318,11 +318,12 @@ export const BAD_ANSWER_HEAD = "Your wallet answered with something that is not 
 export const isBadAnswer = (said: string | null | undefined): said is string => typeof said === "string" && said.startsWith(BAD_ANSWER_HEAD);
 export function badAnswerWords(said: string, offered: boolean, left: number | null): string {
   const way = offered ? "you can unlock it" : left === null || left <= 0 ? "an unlock appears here in a moment" : `an unlock appears here in ${Math.ceil(left / 1000)} s`;
-  return `${said} Check your wallet's activity. If it shows this send done, or shows nothing, ${way}; if it shows it still pending, wait for it there first.`;
+  return `${said} Check your wallet's activity. If it shows this send still pending, wait for it there first. If it shows the send done, or shows nothing, ${way}.`;
 }
-/** The unlock of that send: the person's word that their wallet shows no such send (twentieth review: its own label, never the hashed
- *  send's receipt-first CHECKED_UNLOCK, so a page and its tests tell the two presses apart). */
-export const BAD_ANSWER_UNLOCK = "Unlock: my wallet shows no such send";
+/** The unlock of that send: the person's word that they checked their wallet's activity (twenty-first review: true for both cases its words
+ *  allow, done or nothing; its own label, never the hashed send's receipt-first CHECKED_UNLOCK nor NO_REQUEST_UNLOCK, so a page and its
+ *  tests tell the three presses apart). */
+export const BAD_ANSWER_UNLOCK = "Unlock: I checked my wallet's activity";
 /** The answer that is not a transaction hash an error carries (`notAHash`), as the ledger stores it, or undefined for any other error. */
 export const badAnswerOf = (e: unknown): string | undefined => {
   const bad = (e as { notAHash?: unknown } | null)?.notAHash;
@@ -344,10 +345,23 @@ export function storageCause(f: StorageFault | null): string {
   return "site data for access0x1.com is blocked";
 }
 const NOT_SAVED_FIX: Record<StorageFault, string> = { full: "Free some site data and reload.", blocked: "Allow site data and reload.", unwritten: "Reload and try again." };
+/** The same while this page holds a send it could not save (twenty-first review): never "reload", which would lose that send's facts. */
+const NOT_SAVED_HOLD_FIX: Record<StorageFault, string> = {
+  full: "Free some site data, then try again; do not reload while this page holds a send it could not save.",
+  blocked: "Allow site data, then try again; do not reload while this page holds a send it could not save.",
+  unwritten: "Do not reload while this page holds a send it could not save.",
+};
 /** On Ethereum, a storage that cannot hold the ledger of sends (eleventh review): the pages ask no wallet to send, said by what failed
- *  NOW (eighteenth review); for the badge claim, which carries no value (twelfth review), never "real ETH". */
-export const notSavedWords = (f: StorageFault | null, claim = false): string =>
-  `This page cannot save what it sends here (${storageCause(f)}), so it will not ask your wallet to send ${claim ? "the claim" : "real ETH"}. ${NOT_SAVED_FIX[f ?? "blocked"]}`;
+ *  NOW (eighteenth review); for the badge claim, which carries no value (twelfth review), never "real ETH"; `hold`: this page holds a send
+ *  it could not save, so never "reload" (twenty-first review). */
+export const notSavedWords = (f: StorageFault | null, claim = false, hold = false): string =>
+  `This page cannot save what it sends here (${storageCause(f)}), so it will not ask your wallet to send ${claim ? "the claim" : "real ETH"}. ${(hold ? NOT_SAVED_HOLD_FIX : NOT_SAVED_FIX)[f ?? "blocked"]}`;
+/** The cause those words name (twenty-first review: a refused press keeps its cause once the storage's own measure no longer has one). */
+export function notSavedCause(m: string | null | undefined): StorageFault | null {
+  if (!isNotSavedWords(m)) return null;
+  for (const f of ["full", "blocked", "unwritten"] as const) if (m!.startsWith(`This page cannot save what it sends here (${storageCause(f)})`)) return f;
+  return null;
+}
 /** Those words, whatever their cause: the claim's (`claim` true), the real-ETH send's (false), or either (undefined). */
 export function isNotSavedWords(m: string | null | undefined, claim?: boolean): boolean {
   if (typeof m !== "string" || !m.startsWith("This page cannot save what it sends here (")) return false;
@@ -382,6 +396,7 @@ export function NotSavedAfter({
   repair,
   repairFailed = null,
   locks,
+  repairOwn = false,
 }: {
   hash: Hex;
   what: string;
@@ -403,6 +418,8 @@ export function NotSavedAfter({
   repairFailed?: StorageFault | null;
   /** what this kept copy locks in this tab (eighteenth review), said beside its Repair */
   locks?: string;
+  /** the Repair is of this tab's own send (twenty-first review): OWN_REPAIR_WORDS beside it */
+  repairOwn?: boolean;
 }) {
   return (
     <>
@@ -427,18 +444,20 @@ export function NotSavedAfter({
           <p className="hint">{UNLOCK_WORDS}</p>
         </>
       )}
-      {repair && <RepairLine repair={repair} busy={busy} failed={repairFailed} locks={locks} />}
+      {repair && <RepairLine repair={repair} busy={busy} failed={repairFailed} locks={locks} own={repairOwn} />}
     </>
   );
 }
 /** A send that ended (its final receipt read here) whose record this page could not save, its key holding text this page cannot read
  *  (twentieth review): said page-wide as ended, never "keep this tab open" or Check again; a kept copy with its Repair, else with the
  *  Forget of that record beside it. */
-export const endedNotSavedWords = (e: Pick<SendEntry, "kind" | "account"> & { call?: { name: string } }, hash: Hex | null, kept: boolean): string =>
-  `The wallet ${e.account}'s ${sendName(e)}${hash ? ` (hash ${hash})` : ""} is done: its final receipt was read here, but this page could not save that, because its record cannot be read. ${kept ? "Repair that record to write it back." : "Forget that record below to send again."}`;
+export const endedNotSavedWords = (e: Pick<SendEntry, "kind" | "account"> & { call?: { name: string }; end?: SendEnd }, hash: Hex | null, kept: boolean): string =>
+  `The wallet ${e.account}'s ${sendName(e)}${hash ? ` (hash ${hash})` : ""} ${e.end?.status === "success" ? "is done" : e.end?.status === "reverted" ? "ended (it reverted, only the network fee was spent)" : "ended"}: its final receipt was read here, but this page could not save that, because its record cannot be read. ${kept ? "Repair that record to write it back." : "Forget that record below to send again."}`;
 /** A kept copy whose key is spoiled (sixteenth review): never an unlock, only its repair, which writes back what this page knows of it. */
 export const REPAIR_UNLOCK = "Repair that record";
 export const REPAIR_WORDS = "The record of this send could not be read: repairing writes back what this page knows of it.";
+/** Beside the Repair of this tab's own send whose key spoiled (twenty-first review): until it is repaired its facts live in this page only. */
+export const OWN_REPAIR_WORDS = "This page could not save the record of this send: keep this page open until it is repaired.";
 /** A Repair whose write did not reach the storage (seventeenth review): the record stays as it was, unreadable and held; never "reload";
  *  said by its cause (eighteenth review): site data full, blocked, or a write that did not read back. */
 export function repairFailedWords(f: StorageFault): string {
@@ -456,13 +475,18 @@ export const keptLocksWords = (e: Pick<SendEntry, "kind" | "account"> & { call?:
   const what = sendName(e);
   return `Until it is repaired, this page sends no other ${what} from wallet ${e.account}; a new tab cannot read the record and sends nothing at all.`;
 };
-export function RepairLine({ repair, busy, failed = null, locks }: { repair: () => void; busy: boolean; failed?: StorageFault | null; locks?: string }) {
+export function RepairLine({ repair, busy, failed = null, locks, own = false }: { repair: () => void; busy: boolean; failed?: StorageFault | null; locks?: string; own?: boolean }) {
   return (
     <>
       <button type="button" onClick={repair} disabled={busy}>
         {REPAIR_UNLOCK}
       </button>
       <p className="hint">{REPAIR_WORDS}</p>
+      {own && (
+        <p role="alert" className="hint" data-kind="error">
+          {OWN_REPAIR_WORDS}
+        </p>
+      )}
       {locks && <p className="hint">{locks}</p>}
       {failed && (
         <p role="alert" className="hint" data-kind="error">
@@ -510,6 +534,7 @@ export function UnsavedAskLine({
   repair,
   repairFailed = null,
   locks,
+  repairOwn = false,
   busy = false,
 }: {
   words: string;
@@ -519,6 +544,7 @@ export function UnsavedAskLine({
   repair?: () => void;
   repairFailed?: StorageFault | null;
   locks?: string;
+  repairOwn?: boolean;
   busy?: boolean;
 }) {
   return (
@@ -534,13 +560,13 @@ export function UnsavedAskLine({
           <p className="hint">{UNLOCK_WORDS}</p>
         </>
       )}
-      {repair && <RepairLine repair={repair} busy={busy} failed={repairFailed} locks={locks} />}
+      {repair && <RepairLine repair={repair} busy={busy} failed={repairFailed} locks={locks} own={repairOwn} />}
     </>
   );
 }
 /** What the unsaved lines read of the ledger: who holds a send's promise, its unlock on the 60 s rule of stored facts, and whether it is a
  *  kept copy whose key is spoiled (with that key's text as shown, for its repair). */
-type LineLedger = Pick<Ledger, "isLive" | "unlockable" | "unlockAt"> & Partial<Pick<Ledger, "kept" | "unreadText" | "repairFailed">>;
+type LineLedger = Pick<Ledger, "isLive" | "unlockable" | "unlockAt"> & Partial<Pick<Ledger, "kept" | "repairable" | "unreadText" | "repairFailed">>;
 /** The page-wide lines of every send this page holds whose facts could not be saved: a hash with its Check again once no watch runs, or no
  *  hash yet, said by its state (fourteenth and fifteenth reviews). The unlock of THAT send, with UNLOCK_WORDS beside it (sixteenth review),
  *  is drawn only where the ledger offers it: with no hash, on the 60 s rule (`unlockable`); with a hash, once its own Check again read the
@@ -578,9 +604,13 @@ export function UnsavedLines({
   const offered = (id: string, hash: Hex | null) =>
     !!ledger && !!unlock && !kept(id) && (hash === null ? ledger.unlockable(id) : none.has(id) && !failed?.has(id) && !isWatched(id));
   const drawn = (id: string, hash: Hex | null) => offered(id, hash) && !ownUnlock?.(id);
-  // the spoiled text as drawn now: the repair removes it only while it still holds exactly this
+  // THE REPAIR BUTTON IS DRAWN WHEREVER ITS WORDS ARE, for a kept copy and for this tab's own pending send whose key spoiled (twenty-first
+  // review: its facts, a hash among them, live in this page's memory only until it is repaired)
+  const repairable = (id: string) => (typeof ledger?.repairable === "function" ? ledger.repairable(id) : kept(id));
+  const ownSpoiled = (id: string) => repairable(id) && !kept(id);
+  // the spoiled text as drawn now: the repair writes over it only while it still holds exactly this
   const repairOf = (id: string) => {
-    const shown = kept(id) && repair ? (ledger?.unreadText?.(`${SENDS_PREFIX}${id}`) ?? null) : null;
+    const shown = repairable(id) && repair ? (ledger?.unreadText?.(`${SENDS_PREFIX}${id}`) ?? null) : null;
     return shown === null ? undefined : () => repair!(id, shown);
   };
   return (
@@ -613,7 +643,8 @@ export function UnsavedLines({
               unlock={drawn(e.id, hash) ? () => unlock!(e.id, hash) : undefined}
               repair={repairOf(e.id)}
               repairFailed={ledger?.repairFailed?.(e.id) ?? null}
-              locks={kept(e.id) ? keptLocksWords(e) : undefined}
+              locks={repairable(e.id) ? keptLocksWords(e) : undefined}
+              repairOwn={ownSpoiled(e.id)}
             />
           );
         }
@@ -635,7 +666,8 @@ export function UnsavedLines({
             label={e.erred && isBadAnswer(said) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}
             repair={repairOf(e.id)}
             repairFailed={ledger?.repairFailed?.(e.id) ?? null}
-            locks={kept(e.id) ? keptLocksWords(e) : undefined}
+            locks={repairable(e.id) ? keptLocksWords(e) : undefined}
+            repairOwn={ownSpoiled(e.id)}
             busy={checking !== null}
           />
         );
@@ -1580,8 +1612,12 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   // send this page holds could not be saved, with a hash or none yet (fifteenth review): a reload would lose this page's hold on it
   // twentieth review: a claim refused because its own record did not read back, while the probe holds (a write the storage does not keep), is
   // said too, by that cause, measured now
-  const notHeld = isNotSavedWords(s.msg, true) && typeof act?.ledger?.fault === "function" && act.ledger.fault() === "unwritten";
-  const notSavedHere = (unsaved || notHeld) && afterAll.length === 0 && !inPage;
+  // TWENTY-FIRST REVIEW: A REFUSED PRESS IS NEVER SILENT: a claim refused because its own record did not save is said beside the button
+  // whatever the cause (full, blocked, not held) and whatever other sends are unsaved (then never "reload"); the cause is the one
+  // measured now, else the one the refusal named
+  const refused = isNotSavedWords(s.msg, true);
+  const notSavedHere = ((unsaved && afterAll.length === 0) || refused) && !inPage;
+  const notSavedCauseNow = (typeof act?.ledger?.fault === "function" ? act.ledger.fault() : null) ?? notSavedCause(s.msg);
   // THE REPAIR BUTTON IS DRAWN WHEREVER ITS WORDS ARE (seventeenth review): the panel draws "Repair that record" for its own kept claim
   // when the page-wide lines do not (off Ethereum they list nothing: /human and /hook/human on Unichain Sepolia); inside the draw page the
   // page's own lines draw it
@@ -1698,7 +1734,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
       {/* said by what failed NOW (eighteenth review): a claim refused earlier for another cause is said as the storage stands */}
       {notSavedHere && (
         <p role="alert" className="hint" data-kind="error">
-          {notSavedWords(act.ledger?.fault?.() ?? null, true)}
+          {notSavedWords(notSavedCauseNow, true, afterAll.length > 0)}
         </p>
       )}
       {!!s.repaired && repairHere === null && act?.ledger?.get?.(s.repaired)?.status === "pending" && (

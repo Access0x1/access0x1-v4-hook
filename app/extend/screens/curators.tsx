@@ -9,7 +9,7 @@ import { useState } from "react";
 import { getAddress, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { buildSteer, builderCode, type Built } from "../calls";
-import { BuilderCodeNote, NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
+import { BuilderCodeNote, PageFrame, ReadState, Source, WalletLine } from "../components/frame";
 import { mandate, type MandateRecord } from "../deployment";
 import { pipsToPercent } from "../fee";
 import { bounds, inside } from "../math";
@@ -48,7 +48,7 @@ export function checkSteer(
 }
 
 export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
-  const { view, status, problem: readProblem, readAt } = usePool(rec, 0);
+  const { view, status, problem: readProblem, readAt, live: readsAgain, refresh } = usePool(rec, 0);
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, run } = useRunner();
   const [form, setForm] = useState({ lower: "", upper: "", deadline: "", sender: "", signature: "" });
@@ -77,13 +77,9 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
 
   return (
     <PageFrame title="Curators" lead="Who curates a pool, what they agreed to when it opened, and how its range moves: by the rule, or by a range the curator signed.">
-      {status === "sample" && <NotDeployed chainName={rec.chainName} />}
-      <LiveLine view={view} readAt={readAt} />
-      {readProblem && (
-        <p role="alert" className="hint" data-kind="error">
-          Could not read: {readProblem}
-        </p>
-      )}
+      <ReadState status={status} chainName={rec.chainName} problem={readProblem} retry={readsAgain ? refresh : undefined}>
+        <LiveLine view={view} readAt={readAt} />
+      </ReadState>
       {view && s && book && (
         <>
           <div className="panel stack">

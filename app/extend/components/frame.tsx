@@ -41,6 +41,35 @@ export function NotDeployed({ chainName }: { chainName: string }) {
   );
 }
 
+/**
+ * Where a pool's reading stands, in words: the sample's notice while nothing is deployed; while a deployed pool is being read, which network
+ * (no number: a deployed record never shows the sample, owner 2026-11-25); and a read that failed, with Read again when the page reads on
+ * its own (`retry`; left out where nothing would read again, or where the page draws its own button). `children` goes between the two (the
+ * live line).
+ */
+export function ReadState({ status, chainName, problem, retry, children }: { status: "sample" | "reading" | "read" | "failed"; chainName: string; problem: string | null; retry?: () => void; children?: ReactNode }) {
+  return (
+    <>
+      {status === "sample" && <NotDeployed chainName={chainName} />}
+      {status === "reading" && <p role="status">{`Reading ${chainName}…`}</p>}
+      {children}
+      {problem && (
+        <p role="alert" className="hint" data-kind="error">
+          Could not read: {problem}
+          {retry && (
+            <>
+              {" "}
+              <button type="button" onClick={retry}>
+                Read again
+              </button>
+            </>
+          )}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Where a number came from: its unit, the call, the block. A sample says it was read from nothing. */
 export function Source({ r, sample }: { r?: Pick<Reading<unknown>, "unit" | "call" | "block">; sample?: boolean }) {
   if (sample || !r) return <small className="muted reading">sample: not read from any chain</small>;

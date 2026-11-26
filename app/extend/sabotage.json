@@ -3161,14 +3161,14 @@
   {
     "id": "SL26",
     "file": "extend/sends.ts",
-    "from": "(f.hash !== null || f.at >= now() - DAY_MS)",
+    "from": "(f.hash !== null || f.askedAt !== null || f.at >= now() - DAY_MS)",
     "to": "(f.at >= now() - DAY_MS)",
     "tests": [
       "extend/tests/sends.test.ts",
       "extend/tests/remount.test.ts",
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "eighth review of G-D4, 2026-11-24: a hash older than a day that storage lacks is not brought back: a real send forgotten after a prune"
+    "note": "eighth review of G-D4, 2026-11-24: a hash older than a day that storage lacks is not brought back: a real send forgotten after a prune (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL27",
@@ -4602,13 +4602,13 @@
   {
     "id": "S158",
     "file": "extend/screens/draw.tsx",
-    "from": "          {(unsaved || (isNotSavedWords(problem) && SENDS.fault() === \"unwritten\")) && unsavedAll.length === 0 && (",
+    "from": "          {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (",
     "to": "          {false && (",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "eleventh review of G-D4, 2026-11-25: the draw page does not say its storage cannot hold what it sends (re-pointed in the twelfth review of G-D4, 2026-11-25) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25)"
+    "note": "eleventh review of G-D4, 2026-11-25: the draw page does not say its storage cannot hold what it sends (re-pointed in the twelfth review of G-D4, 2026-11-25) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "S159",
@@ -4936,13 +4936,13 @@
   {
     "id": "WV127",
     "file": "extend/components/world-verify.tsx",
-    "from": "  const notSavedHere = (unsaved || notHeld) && afterAll.length === 0 && !inPage;",
-    "to": "  const notSavedHere = (unsaved || notHeld) && afterAll.length === 0;",
+    "from": "  const notSavedHere = ((unsaved && afterAll.length === 0) || refused) && !inPage;",
+    "to": "  const notSavedHere = ((unsaved && afterAll.length === 0) || refused);",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: inside the draw page the panel says NOT_SAVED again (twice on the page) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25)"
+    "note": "twelfth review of G-D4, 2026-11-25: inside the draw page the panel says NOT_SAVED again (twice on the page) (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV128",
@@ -5035,13 +5035,13 @@
   {
     "id": "S170",
     "file": "extend/screens/draw.tsx",
-    "from": "(unsaved || (isNotSavedWords(problem) && SENDS.fault() === \"unwritten\")) && unsavedAll.length === 0 && (",
-    "to": "(unsaved || (isNotSavedWords(problem) && SENDS.fault() === \"unwritten\")) && (",
+    "from": "          {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false, unsavedAll.length > 0)}",
+    "to": "          {(unsaved || isNotSavedWords(problem)) && (\n            <p role=\"alert\" className=\"hint\" data-kind=\"error\">\n              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false)}",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25)"
+    "note": "twelfth review of G-D4, 2026-11-25: beside a Tip whose hash could not be saved the page says 'Allow site data and reload' (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "S171",
@@ -5068,13 +5068,13 @@
   {
     "id": "S173",
     "file": "extend/screens/draw.tsx",
-    "from": "(unsaved || (isNotSavedWords(problem) && SENDS.fault() === \"unwritten\")) && unsavedAll.length === 0 && (",
-    "to": "(unsaved || (isNotSavedWords(problem) && SENDS.fault() === \"unwritten\")) && unsavedAll.every((e) => e.kind === \"claim\") && (",
+    "from": "((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem))",
+    "to": "((unsaved && unsavedAll.every((e) => e.kind === \"claim\")) || isNotSavedWords(problem))",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twelfth review of G-D4, 2026-11-25: beside the claim's own 'could not save' words the page says NOT_SAVED a second time (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25)"
+    "note": "twelfth review of G-D4, 2026-11-25: beside the claim's own 'could not save' words the page says NOT_SAVED a second time (re-pointed in the thirteenth review of G-D4, 2026-11-25) (re-pointed in the fourteenth review of G-D4, 2026-11-25) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "S174",
@@ -5511,13 +5511,13 @@
   {
     "id": "WV146",
     "file": "extend/components/world-verify.tsx",
-    "from": "        return (\n          <UnsavedAskLine\n            key={e.id}\n            words={words}\n            unlock={drawn(e.id, null) ? () => unlock!(e.id, null) : undefined}\n            label={e.erred && isBadAnswer(said) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}\n            repair={repairOf(e.id)}\n            repairFailed={ledger?.repairFailed?.(e.id) ?? null}\n            locks={kept(e.id) ? keptLocksWords(e) : undefined}\n            busy={checking !== null}\n          />\n        );",
+    "from": "        return (\n          <UnsavedAskLine\n            key={e.id}\n            words={words}\n            unlock={drawn(e.id, null) ? () => unlock!(e.id, null) : undefined}\n            label={e.erred && isBadAnswer(said) ? BAD_ANSWER_UNLOCK : NO_REQUEST_UNLOCK}\n            repair={repairOf(e.id)}\n            repairFailed={ledger?.repairFailed?.(e.id) ?? null}\n            locks={repairable(e.id) ? keptLocksWords(e) : undefined}\n            repairOwn={ownSpoiled(e.id)}\n            busy={checking !== null}\n          />\n        );",
     "to": "        return null;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash is said nowhere: another wallet's buttons are disabled with no words (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the sixteenth review of G-D4, 2026-11-25) (re-pointed in the seventeenth review of G-D4, 2026-11-25)"
+    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash is said nowhere: another wallet's buttons are disabled with no words (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the sixteenth review of G-D4, 2026-11-25) (re-pointed in the seventeenth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV147",
@@ -5544,13 +5544,13 @@
   {
     "id": "S185",
     "file": "extend/screens/draw.tsx",
-    "from": "(unsaved || (isNotSavedWords(problem) && SENDS.fault() === \"unwritten\")) && unsavedAll.length === 0 && (",
-    "to": "(unsaved || (isNotSavedWords(problem) && SENDS.fault() === \"unwritten\")) && unsavedAll.filter((e) => !!e.hash).length === 0 && (",
+    "from": "((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem))",
+    "to": "((unsaved && unsavedAll.filter((e) => !!e.hash).length === 0) || isNotSavedWords(problem))",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash silences NOT_SAVED (the reload advice is hidden only beside a hash) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25)"
+    "note": "fourteenth review of G-D4, 2026-11-25: a send held only in memory with no hash silences NOT_SAVED (the reload advice is hidden only beside a hash) (re-pointed in the fifteenth review of G-D4, 2026-11-25) (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "S186",
@@ -5682,13 +5682,13 @@
   {
     "id": "WV151",
     "file": "extend/components/world-verify.tsx",
-    "from": "  const notSavedHere = (unsaved || notHeld) && afterAll.length === 0 && !inPage;",
-    "to": "  const notSavedHere = (unsaved || notHeld) && afterAll.filter((e) => !!e.hash).length === 0 && !inPage;",
+    "from": "  const notSavedHere = ((unsaved && afterAll.length === 0) || refused) && !inPage;",
+    "to": "  const notSavedHere = ((unsaved && afterAll.filter((e) => !!e.hash).length === 0) || refused) && !inPage;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "fifteenth review of G-D4, 2026-11-25: the panel's own page says 'Allow site data and reload' beside a hashless unsaved claim (re-pointed in the twentieth review of G-D4, 2026-11-25)"
+    "note": "fifteenth review of G-D4, 2026-11-25: the panel's own page says 'Allow site data and reload' beside a hashless unsaved claim (re-pointed in the twentieth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV153",
@@ -5918,12 +5918,12 @@
   {
     "id": "SL123",
     "file": "extend/sends.ts",
-    "from": "      if (!isKept(id)) {\n        repairFull.delete(id);\n        return answer(\"none\");\n      }\n",
+    "from": "      if (!isRepairable(id)) {\n        repairFull.delete(id);\n        return answer(\"none\");\n      }\n",
     "to": "",
     "tests": [
       "extend/tests/sends.test.ts"
     ],
-    "note": "sixteenth review of G-D4, 2026-11-25: Repair acts on a key that is not a kept copy's spoiled record (re-pointed in the seventeenth review of G-D4, 2026-11-25)"
+    "note": "sixteenth review of G-D4, 2026-11-25: Repair acts on a key that is not a kept copy's spoiled record (re-pointed in the seventeenth review of G-D4, 2026-11-25) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV165",
@@ -6399,12 +6399,12 @@
   {
     "id": "WV184",
     "file": "extend/components/world-verify.tsx",
-    "from": "              locks={kept(e.id) ? keptLocksWords(e) : undefined}\n            />",
-    "to": "              locks={undefined}\n            />",
+    "from": "              locks={repairable(e.id) ? keptLocksWords(e) : undefined}\n              repairOwn={ownSpoiled(e.id)}\n            />",
+    "to": "              locks={undefined}\n              repairOwn={ownSpoiled(e.id)}\n            />",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "eighteenth review of G-D4, 2026-11-25: a kept hashed copy's line never says what it locks in this tab"
+    "note": "eighteenth review of G-D4, 2026-11-25: a kept hashed copy's line never says what it locks in this tab (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV185",
@@ -6459,12 +6459,12 @@
   {
     "id": "S201",
     "file": "extend/screens/draw.tsx",
-    "from": "              {notSavedWords(SENDS.fault())}",
-    "to": "              {notSavedWords(\"blocked\")}",
+    "from": "              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false, unsavedAll.length > 0)}",
+    "to": "              {notSavedWords(\"blocked\", false, unsavedAll.length > 0)}",
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "eighteenth review of G-D4, 2026-11-25: the draw page's storage words name a cause other than the one that stands now"
+    "note": "eighteenth review of G-D4, 2026-11-25: the draw page's storage words name a cause other than the one that stands now (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "S202",
@@ -6624,24 +6624,24 @@
   {
     "id": "WV190",
     "file": "extend/components/world-verify.tsx",
-    "from": "export const BAD_ANSWER_UNLOCK = \"Unlock: my wallet shows no such send\";",
+    "from": "export const BAD_ANSWER_UNLOCK = \"Unlock: I checked my wallet's activity\";",
     "to": "export const BAD_ANSWER_UNLOCK = \"Unlock: I checked my wallet\";",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twentieth review of G-D4, 2026-11-25: the unlock of a wallet answer that is not a hash has the hashed send's receipt-first label: a page and its tests cannot tell the two presses apart (the nineteenth review's entry inverted)"
+    "note": "twentieth review of G-D4, 2026-11-25: the unlock of a wallet answer that is not a hash has the hashed send's receipt-first label: a page and its tests cannot tell the two presses apart (the nineteenth review's entry inverted) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV191",
     "file": "extend/components/world-verify.tsx",
-    "from": "If it shows this send done, or shows nothing, ${way}; if it shows it still pending, wait for it there first.",
+    "from": "If it shows this send still pending, wait for it there first. If it shows the send done, or shows nothing, ${way}.",
     "to": "if it shows this send, wait for it; if not, ${way}.",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "nineteenth review of G-D4, 2026-11-25: the words of a wallet answer that is not a hash are not reconciled with the only way out"
+    "note": "nineteenth review of G-D4, 2026-11-25: the words of a wallet answer that is not a hash are not reconciled with the only way out (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV192",
@@ -6815,24 +6815,24 @@
   {
     "id": "S210",
     "file": "extend/screens/draw.tsx",
-    "from": "(unsaved || (isNotSavedWords(problem) && SENDS.fault() === \"unwritten\")) && unsavedAll.length === 0 && (",
-    "to": "(unsaved) && unsavedAll.length === 0 && (",
+    "from": "((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem))",
+    "to": "((unsaved && unsavedAll.length === 0))",
     "tests": [
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "twentieth review of G-D4, 2026-11-25: a Tip refused because its own record did not read back (the probe holding) is said nowhere: the press looks as if it did nothing"
+    "note": "twentieth review of G-D4, 2026-11-25: a Tip refused because its own record did not read back (the probe holding) is said nowhere: the press looks as if it did nothing (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV198",
     "file": "extend/components/world-verify.tsx",
-    "from": "  const notSavedHere = (unsaved || notHeld) && afterAll.length === 0 && !inPage;",
-    "to": "  const notSavedHere = unsaved && afterAll.length === 0 && !inPage;",
+    "from": "  const notSavedHere = ((unsaved && afterAll.length === 0) || refused) && !inPage;",
+    "to": "  const notSavedHere = (unsaved && afterAll.length === 0) && !inPage;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twentieth review of G-D4, 2026-11-25: a badge claim refused because its own record did not read back (the probe holding) is said nowhere on the panel's own page"
+    "note": "twentieth review of G-D4, 2026-11-25: a badge claim refused because its own record did not read back (the probe holding) is said nowhere on the panel's own page (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "WV199",
@@ -6859,14 +6859,14 @@
   {
     "id": "SL160",
     "file": "extend/sends.ts",
-    "from": "  const put = (s: KeyValue, f: SendFacts) => {\n    // a key this page cannot read is never written over (a heartbeat included): its facts stay in this page's memory, and unsaved() measures\n    // them as not saved (thirteenth and twentieth reviews)\n    if (junk.has(keyOf(f.id))) return;\n    const text = textOf(f);\n    try {\n      s.setItem(keyOf(f.id), text);\n    } catch (e) {\n      // kept in memory; what storage holds says it is not saved\n      writeFault = faultOf(e);\n      return;\n    }\n    wroteBack(s, keyOf(f.id), text);\n  };\n  const putGrave = (s: KeyValue, g: Grave) => {\n    // nor by a tombstone: an unreadable key may hold a send this build cannot read\n    if (junk.has(keyOf(g.id))) return;\n    const text = graveText(g);\n    try {\n      s.setItem(keyOf(g.id), text);\n    } catch (e) {\n      writeFault = faultOf(e);\n      return;\n    }\n    wroteBack(s, keyOf(g.id), text);\n  };\n  // whether the storage holds what it is given: a write, a read and a remove of the probe key; null when it does, else why not\n  const probe = (): StorageFault | null => {\n    const s = box();\n    if (!s) return \"blocked\";\n    const token = `${tab}:${now()}`;\n    try {\n      s.setItem(PROBE_KEY, token);\n      const back = s.getItem(PROBE_KEY) === token;\n      s.removeItem?.(PROBE_KEY);\n      return back ? null : \"unwritten\";\n    } catch (e) {\n      return faultOf(e);\n    }\n  };\n  /** the storage holds what it is given NOW: a fresh probe at the moment of asking (twentieth review: never a flag kept from before) */\n  const holdsNow = (): boolean => probe() === null;\n  // SAVED IS MEASURED, NOT REMEMBERED (twentieth review): what storage holds for an entry's key NOW, against every fact this tab knows of\n  // it: \"saved\" (the stored copy, or its tombstone, holds them all), \"lacks\" (no copy, or one without a fact this tab knows), \"junk\" (the key\n  // holds text this page cannot read as that entry, or cannot be read at all); \"none\" when this tab holds no facts of it. A copy storage\n  // lacks that the ledger itself would not write back (resolved, or with no hash a day old: `keep`) holds no fact anyone needs: \"saved\".\n  const measure = (id: string): \"saved\" | \"lacks\" | \"junk\" | \"none\" => {\n    const f = mem.get(id) ?? (holding.has(id) ? held.get(id) : undefined);\n    if (!f) return \"none\";\n    const s = box();\n    let t: string | null = null;\n    if (s) {\n      try {\n        t = s.getItem(keyOf(id));\n      } catch {\n        return \"junk\";\n      }\n    }\n    if (t === null) return keep(f) ? \"lacks\" : \"saved\";\n    const g = graveOf(t);\n    if (g) return g.id !== id ? \"junk\" : \"back\" in intoGrave(f, g) ? \"lacks\" : \"saved\";\n    const e = entryOf(t);\n    if (!e || e.id !== id) return \"junk\";\n    return textOf(merge(e, f)) === textOf(e) ? \"saved\" : \"lacks\";\n  };",
-    "to": "  const put = (s: KeyValue, f: SendFacts) => {\n    // a key this page cannot read is never written over (a heartbeat included): its facts stay in this page's memory, and unsaved() measures\n    // them as not saved (thirteenth and twentieth reviews)\n    if (junk.has(keyOf(f.id))) return;\n    const text = textOf(f);\n    if (f.hash !== null && !f.end && !f.unlock) return;\n    try {\n      s.setItem(keyOf(f.id), text);\n    } catch (e) {\n      // kept in memory; what storage holds says it is not saved\n      writeFault = faultOf(e);\n      return;\n    }\n    wroteBack(s, keyOf(f.id), text);\n  };\n  const putGrave = (s: KeyValue, g: Grave) => {\n    // nor by a tombstone: an unreadable key may hold a send this build cannot read\n    if (junk.has(keyOf(g.id))) return;\n    const text = graveText(g);\n    try {\n      s.setItem(keyOf(g.id), text);\n    } catch (e) {\n      writeFault = faultOf(e);\n      return;\n    }\n    wroteBack(s, keyOf(g.id), text);\n  };\n  // whether the storage holds what it is given: a write, a read and a remove of the probe key; null when it does, else why not\n  const probe = (): StorageFault | null => {\n    const s = box();\n    if (!s) return \"blocked\";\n    const token = `${tab}:${now()}`;\n    try {\n      s.setItem(PROBE_KEY, token);\n      const back = s.getItem(PROBE_KEY) === token;\n      s.removeItem?.(PROBE_KEY);\n      return back ? null : \"unwritten\";\n    } catch (e) {\n      return faultOf(e);\n    }\n  };\n  /** the storage holds what it is given NOW: a fresh probe at the moment of asking (twentieth review: never a flag kept from before) */\n  const holdsNow = (): boolean => probe() === null;\n  // SAVED IS MEASURED, NOT REMEMBERED (twentieth review): what storage holds for an entry's key NOW, against every fact this tab knows of\n  // it: \"saved\" (the stored copy, or its tombstone, holds them all), \"lacks\" (no copy, or one without a fact this tab knows), \"junk\" (the key\n  // holds text this page cannot read as that entry, or cannot be read at all); \"none\" when this tab holds no facts of it. A copy storage\n  // lacks that the ledger itself would not write back (resolved, or with no hash a day old: `keep`) holds no fact anyone needs: \"saved\".\n  const measure = (id: string): \"saved\" | \"lacks\" | \"junk\" | \"none\" => {\n    const f = mem.get(id) ?? (holding.has(id) ? held.get(id) : undefined);\n    if (!f) return \"none\";\n    const s = box();\n    let t: string | null = null;\n    if (s) {\n      try {\n        t = s.getItem(keyOf(id));\n      } catch {\n        return \"junk\";\n      }\n    }\n    if (t === null) return keep(f) && f.hash === null ? \"lacks\" : \"saved\";\n    const g = graveOf(t);\n    if (g) return g.id !== id ? \"junk\" : \"back\" in intoGrave(f, g) ? \"lacks\" : \"saved\";\n    const e = entryOf(t);\n    if (!e || e.id !== id) return \"junk\";\n    return textOf(merge(e, f)) === textOf(e) || f.hash !== null ? \"saved\" : \"lacks\";\n  };",
+    "from": "  const put = (s: KeyValue, f: SendFacts) => {\n    // a key this page cannot read is never written over (a heartbeat included): its facts stay in this page's memory, and unsaved() measures\n    // them as not saved (thirteenth and twentieth reviews)\n    if (junk.has(keyOf(f.id))) return;\n    const text = textOf(f);\n    try {\n      s.setItem(keyOf(f.id), text);\n    } catch (e) {\n      // kept in memory; what storage holds says it is not saved\n      writeFault = faultOf(e);\n      return;\n    }\n    wroteBack(s, keyOf(f.id), text);\n  };\n  const putGrave = (s: KeyValue, g: Grave) => {\n    // nor by a tombstone: an unreadable key may hold a send this build cannot read\n    if (junk.has(keyOf(g.id))) return;\n    const text = graveText(g);\n    try {\n      s.setItem(keyOf(g.id), text);\n    } catch (e) {\n      writeFault = faultOf(e);\n      return;\n    }\n    wroteBack(s, keyOf(g.id), text);\n  };\n  // whether the storage holds what it is given: a write, a read and a remove of the probe key; null when it does, else why not\n  const probe = (): StorageFault | null => {\n    const s = box();\n    if (!s) return \"blocked\";\n    const token = `${tab}:${now()}`;\n    try {\n      s.setItem(PROBE_KEY, token);\n      const back = s.getItem(PROBE_KEY) === token;\n      s.removeItem?.(PROBE_KEY);\n      return back ? null : \"unwritten\";\n    } catch (e) {\n      return faultOf(e);\n    }\n  };\n  /** the storage holds what it is given NOW: a fresh probe at the moment of asking (twentieth review: never a flag kept from before) */\n  const holdsNow = (): boolean => probe() === null;\n  // SAVED IS MEASURED, NOT REMEMBERED (twentieth review): what storage holds for an entry's key NOW, against every fact this tab knows of\n  // it: \"saved\" (the stored copy, or its tombstone, holds them all), \"lacks\" (no copy, or one without a fact this tab knows), \"junk\" (the key\n  // holds text this page cannot read as that entry, or cannot be read at all); \"none\" when this tab holds no facts of it. A copy storage\n  // lacks that the ledger itself would not write back (resolved, or never asked and a day old: `keep`) holds no fact anyone needs: \"saved\".\n  const measure = (id: string): \"saved\" | \"lacks\" | \"junk\" | \"none\" => {\n    const f = mem.get(id) ?? (holding.has(id) ? held.get(id) : undefined);\n    if (!f) return \"none\";\n    const s = box();\n    let t: string | null = null;\n    if (s) {\n      try {\n        t = s.getItem(keyOf(id));\n      } catch {\n        return \"junk\";\n      }\n    }\n    if (t === null) return keep(f) ? \"lacks\" : \"saved\";\n    const g = graveOf(t);\n    if (g) return g.id !== id ? \"junk\" : \"back\" in intoGrave(f, g) ? \"lacks\" : \"saved\";\n    const e = entryOf(t);\n    if (!e || e.id !== id) return \"junk\";\n    return textOf(merge(e, f)) === textOf(e) ? \"saved\" : \"lacks\";\n  };",
+    "to": "  const put = (s: KeyValue, f: SendFacts) => {\n    // a key this page cannot read is never written over (a heartbeat included): its facts stay in this page's memory, and unsaved() measures\n    // them as not saved (thirteenth and twentieth reviews)\n    if (junk.has(keyOf(f.id))) return;\n    const text = textOf(f);\n    if (f.hash !== null && !f.end && !f.unlock) return;\n    try {\n      s.setItem(keyOf(f.id), text);\n    } catch (e) {\n      // kept in memory; what storage holds says it is not saved\n      writeFault = faultOf(e);\n      return;\n    }\n    wroteBack(s, keyOf(f.id), text);\n  };\n  const putGrave = (s: KeyValue, g: Grave) => {\n    // nor by a tombstone: an unreadable key may hold a send this build cannot read\n    if (junk.has(keyOf(g.id))) return;\n    const text = graveText(g);\n    try {\n      s.setItem(keyOf(g.id), text);\n    } catch (e) {\n      writeFault = faultOf(e);\n      return;\n    }\n    wroteBack(s, keyOf(g.id), text);\n  };\n  // whether the storage holds what it is given: a write, a read and a remove of the probe key; null when it does, else why not\n  const probe = (): StorageFault | null => {\n    const s = box();\n    if (!s) return \"blocked\";\n    const token = `${tab}:${now()}`;\n    try {\n      s.setItem(PROBE_KEY, token);\n      const back = s.getItem(PROBE_KEY) === token;\n      s.removeItem?.(PROBE_KEY);\n      return back ? null : \"unwritten\";\n    } catch (e) {\n      return faultOf(e);\n    }\n  };\n  /** the storage holds what it is given NOW: a fresh probe at the moment of asking (twentieth review: never a flag kept from before) */\n  const holdsNow = (): boolean => probe() === null;\n  // SAVED IS MEASURED, NOT REMEMBERED (twentieth review): what storage holds for an entry's key NOW, against every fact this tab knows of\n  // it: \"saved\" (the stored copy, or its tombstone, holds them all), \"lacks\" (no copy, or one without a fact this tab knows), \"junk\" (the key\n  // holds text this page cannot read as that entry, or cannot be read at all); \"none\" when this tab holds no facts of it. A copy storage\n  // lacks that the ledger itself would not write back (resolved, or never asked and a day old: `keep`) holds no fact anyone needs: \"saved\".\n  const measure = (id: string): \"saved\" | \"lacks\" | \"junk\" | \"none\" => {\n    const f = mem.get(id) ?? (holding.has(id) ? held.get(id) : undefined);\n    if (!f) return \"none\";\n    const s = box();\n    let t: string | null = null;\n    if (s) {\n      try {\n        t = s.getItem(keyOf(id));\n      } catch {\n        return \"junk\";\n      }\n    }\n    if (t === null) return keep(f) && f.hash === null ? \"lacks\" : \"saved\";\n    const g = graveOf(t);\n    if (g) return g.id !== id ? \"junk\" : \"back\" in intoGrave(f, g) ? \"lacks\" : \"saved\";\n    const e = entryOf(t);\n    if (!e || e.id !== id) return \"junk\";\n    return textOf(merge(e, f)) === textOf(e) || f.hash !== null ? \"saved\" : \"lacks\";\n  };",
     "tests": [
       "extend/tests/sends-prop.test.ts",
       "-t",
       "with Repair pressed too"
     ],
-    "note": "twentieth review of G-D4, 2026-11-25: the property check's excuse-flag assertion of run 2 (Repair pressed, no full disk) can fail: a ledger whose hash write silently does not land (put) and that does not know it (the measure) leaves excuses with no flag, which that assertion finds (run 2 makes no such break otherwise)"
+    "note": "twentieth review of G-D4, 2026-11-25: the property check's excuse-flag assertion of run 2 (Repair pressed, no full disk) can fail: a ledger whose hash write silently does not land (put) and that does not know it (the measure) leaves excuses with no flag, which that assertion finds (run 2 makes no such break otherwise) (re-pointed in the twenty-first review of G-D4, 2026-11-26)"
   },
   {
     "id": "SL161",
@@ -6903,5 +6903,322 @@
       "twentieth review"
     ],
     "note": "twentieth review of G-D4, 2026-11-25: the property check's excuse-flag assertion of run 5 (the four storage modes) can fail: a ledger that does not know a hashed send's facts are unsaved (its stored copy lacks the hash) leaves an excuse with no flag, which that assertion finds"
+  },
+  {
+    "id": "PG1",
+    "file": "extend/screens/home.tsx",
+    "from": "    sample: view?.sample ?? false,",
+    "to": "    sample: !view || view.sample,",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "the card people send is tagged Sample only when its view is the sample: a deployed pool still being read (no view) is never tagged"
+  },
+  {
+    "id": "PG2",
+    "file": "extend/components/frame.tsx",
+    "from": "{status === \"reading\" && <p role=\"status\">{`Reading ${chainName}…`}</p>}",
+    "to": "{status === \"reading\" && <p role=\"status\">Reading the chain…</p>}",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "while a deployed pool is read, the page says which network it is reading"
+  },
+  {
+    "id": "PG3",
+    "file": "extend/components/frame.tsx",
+    "from": "          {retry && (",
+    "to": "          {false && (",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "a read that failed draws Read again next to 'Could not read' where the page reads on its own"
+  },
+  {
+    "id": "PG4",
+    "file": "extend/screens/home.tsx",
+    "from": "retry={readsAgain ? refresh : undefined}",
+    "to": "retry={undefined}",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "the front page offers Read again when its read failed"
+  },
+  {
+    "id": "PG5",
+    "file": "extend/screens/home.tsx",
+    "from": "retry={readsAgain ? refresh : undefined}",
+    "to": "retry={refresh}",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "no Read again where nothing would read again (a deployed record that lists no pool)"
+  },
+  {
+    "id": "PG6",
+    "file": "extend/screens/pool.tsx",
+    "from": "      {readsAgain && (",
+    "to": "      {status !== \"sample\" && (",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "the pool page's Read again only where the page reads on its own, never on a record that lists no pool"
+  },
+  {
+    "id": "PG7",
+    "file": "extend/components/offer-card.tsx",
+    "from": "{pair ? `Mandate ${pair} pool` : \"Mandate pool\"}",
+    "to": "{`Mandate ${pair} pool`}",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "the card names no pair before the pool is read (no 'Mandate  pool' with a hole)"
+  },
+  {
+    "id": "PG8",
+    "file": "extend/components/site.ts",
+    "from": "export const privateOpen = (rec: MandateRecord): boolean => rec.privateSwap !== null;",
+    "to": "export const privateOpen = (rec: MandateRecord): boolean => rec.hook !== null;",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "the private page exists only while the record names a privateSwap"
+  },
+  {
+    "id": "PG9",
+    "file": "extend/components/site.ts",
+    "from": "    ...(privateOpen(rec) ? [{ href: at(\"/private/\"), label: \"Pay privately\" }] : []),",
+    "to": "    { href: at(\"/private/\"), label: \"Pay privately\" },",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "the menu draws Pay privately only while the private page exists"
+  },
+  {
+    "id": "PG10",
+    "file": "extend/components/site.ts",
+    "from": "    ...(privateOpen(rec) ? [{ href: at(\"/private/\"), label: \"Pay privately\" }] : []),",
+    "to": "    ...(privateOpen(rec) ? [] : []),",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "with a privateSwap the menu draws Pay privately again, in its old place"
+  },
+  {
+    "id": "PG11",
+    "file": "extend/app/private/page.tsx",
+    "from": "  if (!privateOpen(mandate)) notFound();",
+    "to": "  if (false) notFound();",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "without a privateSwap the private route is a 404, so the static export writes no private page"
+  },
+  {
+    "id": "PG12",
+    "file": "extend/components/page-meta.tsx",
+    "from": "\"Pay privately on Mandate: for verified people",
+    "to": "\"Pay privately on Mandate (not open yet): for verified people",
+    "tests": [
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "the private page's description says nothing about 'not open yet'"
+  },
+  {
+    "id": "SL164",
+    "file": "extend/sends.ts",
+    "from": "(f.hash !== null || f.askedAt !== null || f.at >= now() - DAY_MS)",
+    "to": "(f.hash !== null || f.at >= now() - DAY_MS)",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: keep() releases an asked, hashless (erred) send by its age: a day after its last fact, with its key gone, it is dropped and a new Tip of its wallet passes the last gate (s1.ts, s2.ts)"
+  },
+  {
+    "id": "SL165",
+    "file": "extend/sends.ts",
+    "from": "(f.hash !== null || f.askedAt !== null || f.at >= now() - DAY_MS)",
+    "to": "(true)",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: keep() keeps a never-asked entry whatever its age: a voucher read that never asked the wallet, a day old with its key gone, still locks its wallet"
+  },
+  {
+    "id": "SL166",
+    "file": "extend/sends.ts",
+    "from": "      if (!isRepairable(id)) {",
+    "to": "      if (!isKept(id)) {",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a tab's own send whose key spoiled cannot be repaired: Repair answers 'none', its hash stays in this page's memory only (the G break, seed 1775)"
+  },
+  {
+    "id": "SL167",
+    "file": "extend/sends.ts",
+    "from": "  const isRepairable = (id: string): boolean => isKept(id) || (junk.has(keyOf(id)) && ownKey(keyOf(id)) && !!(mem.get(id) ?? held.get(id)));",
+    "to": "  const isRepairable = (id: string): boolean => isKept(id);",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a tab's own pending send whose key spoiled is not repairable: no Repair is drawn for it and its hash cannot be written back"
+  },
+  {
+    "id": "SL168",
+    "file": "extend/sends.ts",
+    "from": "      return id && isRepairable(id) ? (repairFull.get(id) ?? null) : null;",
+    "to": "      return id && isKept(id) ? (repairFull.get(id) ?? null) : null;",
+    "tests": [
+      "extend/tests/sends.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a failed Repair of a tab's own spoiled send is not said by its cause (repairFailed null)"
+  },
+  {
+    "id": "S211",
+    "file": "extend/screens/draw.tsx",
+    "from": "((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem))",
+    "to": "((unsaved && unsavedAll.length === 0) || (isNotSavedWords(problem) && SENDS.fault() === \"unwritten\"))",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a Tip refused because its own record did not fit (site data nearly full: the probe fits, fault 'full') is said nowhere: the press looks as if it did nothing (quota.ts)"
+  },
+  {
+    "id": "S212",
+    "file": "extend/screens/draw.tsx",
+    "from": "((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem))",
+    "to": "((unsaved || isNotSavedWords(problem)) && unsavedAll.length === 0)",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a Tip refused for its own record while another wallet's send is unsaved is said nowhere (forgetful-other.ts)"
+  },
+  {
+    "id": "S213",
+    "file": "extend/screens/draw.tsx",
+    "from": "              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false, unsavedAll.length > 0)}",
+    "to": "              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false)}",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a refused Tip's words advise a reload while this page holds a send it could not save (a reload loses its hash)"
+  },
+  {
+    "id": "WV201",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  const notSavedHere = ((unsaved && afterAll.length === 0) || refused) && !inPage;",
+    "to": "  const notSavedHere = ((unsaved || refused) && afterAll.length === 0) && !inPage;",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a claim refused for its own record while another send is unsaved is said nowhere on the panel's own page (forgetful-other.ts)"
+  },
+  {
+    "id": "WV202",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  const refused = isNotSavedWords(s.msg, true);",
+    "to": "  const refused = isNotSavedWords(s.msg, true) && act?.ledger?.fault?.() === \"unwritten\";",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a claim refused because its own record did not fit (site data nearly full, fault 'full') is said nowhere on the panel's own page (quota.ts)"
+  },
+  {
+    "id": "WV203",
+    "file": "extend/components/world-verify.tsx",
+    "from": "{notSavedWords(notSavedCauseNow, true, afterAll.length > 0)}",
+    "to": "{notSavedWords(notSavedCauseNow, true)}",
+    "tests": [
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a refused claim's words advise a reload while this page holds a send it could not save"
+  },
+  {
+    "id": "WV204",
+    "file": "extend/components/world-verify.tsx",
+    "from": "    const shown = repairable(id) && repair ?",
+    "to": "    const shown = kept(id) && repair ?",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: no Repair button is drawn for a tab's own send whose key spoiled, where its words are"
+  },
+  {
+    "id": "WV205",
+    "file": "extend/components/world-verify.tsx",
+    "from": "              repairOwn={ownSpoiled(e.id)}\n            />",
+    "to": "              repairOwn={false}\n            />",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: the line of a tab's own unrepaired hashed send never says its record could not be saved and to keep this page open"
+  },
+  {
+    "id": "WV206",
+    "file": "extend/components/world-verify.tsx",
+    "from": "export const BAD_ANSWER_UNLOCK = \"Unlock: I checked my wallet's activity\";",
+    "to": "export const BAD_ANSWER_UNLOCK = \"Unlock: my wallet shows no such send\";",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: the bad-answer unlock's label contradicts its words (they allow it when the wallet shows the send done)"
+  },
+  {
+    "id": "WV207",
+    "file": "extend/components/world-verify.tsx",
+    "from": "If it shows this send still pending, wait for it there first. If it shows the send done, or shows nothing, ${way}.",
+    "to": "If it shows this send done, or shows nothing, ${way}; if it shows it still pending, wait for it there first.",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: the bad-answer words go back to the order the label did not agree with"
+  },
+  {
+    "id": "WV208",
+    "file": "extend/components/world-verify.tsx",
+    "from": "${e.end?.status === \"success\" ? \"is done\" : e.end?.status === \"reverted\" ? \"ended (it reverted, only the network fee was spent)\" : \"ended\"}",
+    "to": "is done",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a reverted send's ended line says it 'is done'"
+  },
+  {
+    "id": "WV209",
+    "file": "extend/components/world-verify.tsx",
+    "from": "\"Forget that record below to send again.\"",
+    "to": "\"Forget that record to send again.\"",
+    "tests": [
+      "extend/tests/world-verify.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: the kept=false ended line no longer points at the Forget line below it (ownended.ts)"
+  },
+  {
+    "id": "SL169",
+    "file": "extend/sends.ts",
+    "from": "          } else if (wrote.has(jid) && !keptRead.has(jid) && !!f.end) {",
+    "to": "          } else if (false) {",
+    "tests": [
+      "extend/tests/sends.test.ts",
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: a full read drops this tab's own send that ended here over a spoiled key: its ended line goes and the Forget writes no landed facts back"
+  },
+  {
+    "id": "SL170",
+    "file": "extend/sends.ts",
+    "from": "    if (junk.has(keyOf(id))) tell();\n",
+    "to": "",
+    "tests": [
+      "extend/tests/remount.test.ts"
+    ],
+    "note": "twenty-first review of G-D4, 2026-11-26: the page is not told when this tab lets go of a send whose key is spoiled: its ended line says 'Forget that record below' and no Forget is drawn (ownended.ts on the draw page)"
   }
 ]

@@ -8,7 +8,7 @@ import { ShareBar } from "../../components/kit/share";
 import { at } from "./site";
 
 export type Offer = {
-  /** "ETH/USDC" */
+  /** "ETH/USDC", or "" before the pool is read (the title then names no pair). */
   pair: string;
   /** The fee a swap pays now, as a percent ("0.05%"), or null when there is no reading. */
   fee: string | null;
@@ -32,7 +32,7 @@ export function OfferCard({ offer }: { offer: Offer }) {
         </span>
         {sample && <SampleTag />}
       </p>
-      <h2 id="offer-title">Mandate {pair} pool</h2>
+      <h2 id="offer-title">{pair ? `Mandate ${pair} pool` : "Mandate pool"}</h2>
       {fee ? (
         <p className="offer-number">
           <strong>{fee}</strong>

@@ -48,6 +48,7 @@ import {
   isBadAnswer,
   isNotSavedWords,
   notSavedWords,
+  notSavedCause,
   claimShown,
   onWatchChange,
   passLastGate,
@@ -1196,10 +1197,12 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
             ownUnlock={(id) => lost?.id === id || sent?.id === id || panelClaim(id)}
             repair={repairSaved}
           />
-          {/* by what failed NOW (eighteenth review): drawn while the storage does not hold the ledger, gone once a fresh probe passes */}
-          {(unsaved || (isNotSavedWords(problem) && SENDS.fault() === "unwritten")) && unsavedAll.length === 0 && (
+          {/* by what failed NOW (eighteenth review): drawn while the storage does not hold the ledger, gone once a fresh probe passes.
+              TWENTY-FIRST REVIEW: A REFUSED PRESS IS NEVER SILENT: a send refused because its own record did not save is said whatever the
+              cause and whatever other sends are unsaved (then never "reload"), by the cause measured now, else the one it named */}
+          {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (
             <p role="alert" className="hint" data-kind="error">
-              {notSavedWords(SENDS.fault())}
+              {notSavedWords(SENDS.fault() ?? notSavedCause(problem), false, unsavedAll.length > 0)}
             </p>
           )}
           {repaired && (

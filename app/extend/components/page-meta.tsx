@@ -38,7 +38,7 @@ export const PAGE_META = {
   private: {
     title: "Pay privately",
     description:
-      "Pay privately on Mandate (not open yet): for verified people only, the coins, the amount and who is paid stay hidden until the payment goes through.",
+      "Pay privately on Mandate: for verified people only, the coins, the amount and who is paid stay hidden until the payment goes through.",
   },
   draw: {
     title: "Daily draw",

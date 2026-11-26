@@ -21,7 +21,7 @@ import { SampleTag } from "../../components/kit/sample-tag";
 import { ShareBar } from "../../components/kit/share";
 import { buildApprove, buildJoin, buildRestore, builderCode, paysInEth, type Built, type Context, type RestoreCall } from "../calls";
 import { coinWords } from "../coins";
-import { BuilderCodeNote, EXIT_HREF, NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
+import { BuilderCodeNote, EXIT_HREF, PageFrame, ReadState, Source, WalletLine } from "../components/frame";
 import { FloorSalePanel } from "../components/floor-sale-panel";
 import { StockJoinPanel } from "../components/stock-join-panel";
 import { PUBLIC_URL } from "../components/site";
@@ -204,7 +204,7 @@ function CoinNote({ currency, symbol }: { currency: Address; symbol: string }) {
 
 export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index, setIndex] = useState(0);
-  const { view, status, problem: readProblem, readAt, refresh } = usePool(rec, index);
+  const { view, status, problem: readProblem, readAt, live: readsAgain, refresh } = usePool(rec, index);
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, busy, run } = useRunner();
   const [held, setHeld] = useState<Holding | null>(null);
@@ -453,14 +453,9 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
 
   return (
     <PageFrame title="Put money in" lead="Put money into a pool by typing one amount, and see your shares. Leaving is on the exit page, one click away, and needs no price.">
-      {status === "sample" && <NotDeployed chainName={rec.chainName} />}
-      {status === "reading" && <p role="status">Reading the chain…</p>}
-      <LiveLine view={view} readAt={readAt} />
-      {readProblem && (
-        <p role="alert" className="hint" data-kind="error">
-          Could not read: {readProblem}
-        </p>
-      )}
+      <ReadState status={status} chainName={rec.chainName} problem={readProblem} retry={readsAgain ? refresh : undefined}>
+        <LiveLine view={view} readAt={readAt} />
+      </ReadState>
 
       {rec.pools.length > 1 ? (
         <div className="panel stack">

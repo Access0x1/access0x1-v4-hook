@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { getAddress, isAddress, zeroAddress, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
-import { NotDeployed, PageFrame, WalletLine } from "../components/frame";
+import { PageFrame, ReadState, WalletLine } from "../components/frame";
 import { at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { inside } from "../math";
@@ -20,7 +20,7 @@ import { walletOrError } from "../wallet";
 const SAMPLE_HOOK = "0x00000000000000000000000000000000000028C8";
 
 export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
-  const { view, status, problem: readProblem, readAt } = usePool(rec, 0);
+  const { view, status, problem: readProblem, readAt, live: readsAgain, refresh } = usePool(rec, 0);
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, run } = useRunner();
   const [lower, setLower] = useState(view?.sample ? "-540" : "");
@@ -47,13 +47,9 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
 
   return (
     <PageFrame title="Sign" lead="The curator signs a range for a pool here, and sees exactly what is signed before the wallet asks. Signing sends nothing.">
-      {status === "sample" && <NotDeployed chainName={rec.chainName} />}
-      <LiveLine view={view} readAt={readAt} />
-      {readProblem && (
-        <p role="alert" className="hint" data-kind="error">
-          Could not read: {readProblem}
-        </p>
-      )}
+      <ReadState status={status} chainName={rec.chainName} problem={readProblem} retry={readsAgain ? refresh : undefined}>
+        <LiveLine view={view} readAt={readAt} />
+      </ReadState>
       <div className="panel stack">
         <h2>The range to sign</h2>
         {view?.sample && <SampleTag />}

@@ -8,7 +8,7 @@ import { useState } from "react";
 import type { Address } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { Stat, StatGrid } from "../../components/kit/stat";
-import { EXIT_HREF, NotDeployed, PageFrame } from "../components/frame";
+import { EXIT_HREF, PageFrame, ReadState } from "../components/frame";
 import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
@@ -195,7 +195,8 @@ export function offerOf(view: PoolView | null, chainName: string) {
     pair: view ? `${view.token0.value.symbol}/${view.token1.value.symbol}` : "",
     fee: h ? h.fee : null,
     chainName,
-    sample: !view || view.sample,
+    // no view is a deployed pool still being read (a record with nothing deployed always has the sample's view): never tagged Sample
+    sample: view?.sample ?? false,
     link: PUBLIC_URL,
     text: shareText(view),
   };
@@ -321,7 +322,7 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
 
 export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index] = useState(0);
-  const { view, status, problem, readAt } = usePool(rec, index);
+  const { view, status, problem, readAt, live: readsAgain, refresh } = usePool(rec, index);
   return (
     <PageFrame
       hero
@@ -329,14 +330,9 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
       title="A Uniswap pool that keeps your coins where the swaps are."
       lead="Mandate is a hook Uniswap v4 calls on every swap of its pools. Put two coins in, hold shares, collect your part of every swap's fee, and take your money out at any time."
     >
-      {status === "sample" && <NotDeployed chainName={rec.chainName} />}
-      {status === "reading" && <p role="status">Reading the chain…</p>}
-      <LiveLine view={view} readAt={readAt} />
-      {problem && (
-        <p role="alert" className="hint" data-kind="error">
-          Could not read: {problem}
-        </p>
-      )}
+      <ReadState status={status} chainName={rec.chainName} problem={problem} retry={readsAgain ? refresh : undefined}>
+        <LiveLine view={view} readAt={readAt} />
+      </ReadState>
       {view && <HomeBody view={view} router={rec.swapRouter} />}
       <UniswapPanels settings={view && !view.sample ? view.settings.value : null} hook={rec.hook} />
       <HowAndLimits />
