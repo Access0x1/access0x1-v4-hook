@@ -8,8 +8,9 @@
 # For each chain: the gas coin the stages NOT YET SENT may cost (the pin's kitGas + poolGas at twice the live gas price, plus
 # mainnet.sh's 0.0003 ETH L1 data fee allowance per such stage on the OP chains). A stage counts as sent when the wrapper wrote
 # its record: deployments/<id>.mandate.json exists after stage 1 (the kit), and holds "pool" (Robinhood: "pools") after stage 2.
-# A chain with both sent needs nothing for Mandate. The Ethereum draw stage is counted only once its pin carries drawGas;
-# until then the line says it is not counted. Then plus the pool's seed of coin0, against the deployer's balance; and
+# A chain with both sent needs nothing for Mandate. On Ethereum the two later stages, World ID's payback ("human") and the draw
+# ("draw"), are counted from the wrapper's own rehearsal on this machine (.forge/human-rehearsed.json, .forge/draw-rehearsed.json:
+# their fork gas, and the draw's subscription balance) until the record holds them; with no rehearsal the line says so. Then plus the pool's seed of coin0, against the deployer's balance; and
 # the seed of coin1 against its coin1 balance. The chain table and the deployer are read from script/mainnet.sh itself (one
 # source). The seed is 0 by default, as in mainnet.sh: the pool opens empty and anyone fills it through the public JOIN, so the
 # deployer needs gas only (owner, 2026-11-22). SEED0 / SEED1 add a seed, as they do there. Prints one line per need: ok, or SHORT
@@ -34,12 +35,13 @@ for m in re.finditer(r"^\s*(\w+)\)\s+ID=(\d+);\s+DEFAULT_RPC=(\S+);\s+COIN=(\w+)
     rows[name] = dict(id=int(cid), rpc=rpc, coin=coin, op=int(op), c0=c0, c1=c1, seed0=int(os.environ.get("SEED0", "0")), seed1=int(os.environ.get("SEED1", "0")))
 if (os.environ.get("SEED0", "0") == "0") != (os.environ.get("SEED1", "0") == "0"):
     sys.exit("STOP: SEED0 and SEED1: both set, or both 0 (the default) to open the pool empty")
-if len(rows) != 5:
-    sys.exit(f"STOP: read {len(rows)} chains from script/mainnet.sh, expected 5 (its table changed: fix this reader)")
+if len(rows) != 4:
+    sys.exit(f"STOP: read {len(rows)} chains from script/mainnet.sh, expected 4 (its table changed: fix this reader)")
 
-def left(pin, state, pool_key="pool", draw=False):
-    """(gas, stages, notes) still to send, from the pin and the wrapper's own record of what it sent."""
-    gas, stages, notes = 0, 0, []
+def left(pin, state, pool_key="pool", later=()):
+    """(gas, stages, notes, wei) still to send, from the pin, the later stages' rehearsals (key, rehearsal or None, its name) and
+    the wrapper's own record of what it sent; wei is what a later stage puts in besides gas (the draw's subscription)."""
+    gas, stages, notes, wei = 0, 0, [], 0
     if state is None:
         gas += int(pin["kitGas"]); stages += 1
     if state is None or pool_key not in state:
@@ -47,25 +49,30 @@ def left(pin, state, pool_key="pool", draw=False):
             notes.append("pool stage not pinned yet (run check pool), not counted")
         else:
             gas += int(pin["poolGas"]); stages += 1
-    if draw and (state is None or "draw" not in state):
-        if pin.get("drawGas") is None:
-            notes.append("draw stage not pinned yet, not counted")
+    for key, reh, what in later:
+        if state is not None and key in state:
+            continue
+        if reh is None:
+            notes.append(f"{what} not rehearsed on this machine (check {key}), not counted")
         else:
-            gas += int(pin["drawGas"]); stages += 1
-    return gas, stages, notes
+            gas += int(reh["gas"]); stages += 1; wei += int(reh.get("fundWei", 0))
+            notes.append(f"{what} counted from its rehearsal at nonce {reh['nonce']}")
+    return gas, stages, notes, wei
 
 if sys.argv[1:] == ["--self-test"]:
     pin = {"kitGas": 1000, "poolGas": 20}
-    assert left(pin, None) == (1020, 2, []), left(pin, None)                         # nothing sent: both stages
-    assert left(pin, {"hook": "0x1"}) == (20, 1, []), left(pin, {"hook": "0x1"})     # kit sent: the pool only
-    assert left(pin, {"hook": "0x1", "pool": {}}) == (0, 0, [])                      # both sent: nothing
-    assert left(pin, {"pools": {}}, "pools") == (0, 0, [])                           # Robinhood's key
+    assert left(pin, None) == (1020, 2, [], 0), left(pin, None)                      # nothing sent: both stages
+    assert left(pin, {"hook": "0x1"}) == (20, 1, [], 0)                              # kit sent: the pool only
+    assert left(pin, {"hook": "0x1", "pool": {}}) == (0, 0, [], 0)                   # both sent: nothing
+    assert left(pin, {"pools": {}}, "pools") == (0, 0, [], 0)                        # Robinhood's key
     assert left({"kitGas": 1000}, None)[0:2] == (1000, 1)                            # no pool pin: kit only, said aloud
     assert left({"kitGas": 1000}, None)[2] == ["pool stage not pinned yet (run check pool), not counted"]
-    assert left(pin, {"pool": {}}, draw=True)[2] == ["draw stage not pinned yet, not counted"]
-    assert left(dict(pin, drawGas=7), {"pool": {}}, draw=True)[0:2] == (7, 1)
-    assert left(dict(pin, drawGas=7), {"pool": {}, "draw": {}}, draw=True) == (0, 0, [])
-    print("self-test ok: 9 cases"); sys.exit(0)
+    h = {"gas": 7, "nonce": 74}; d = {"gas": 5, "nonce": 74, "fundWei": 9}
+    assert left(pin, {"pool": {}}, later=[("human", None, "World ID")])[2] == ["World ID not rehearsed on this machine (check human), not counted"]
+    assert left(pin, {"pool": {}}, later=[("human", h, "World ID")])[0:2] == (7, 1)
+    assert left(pin, {"pool": {}, "human": {}}, later=[("human", h, "World ID")]) == (0, 0, [], 0)
+    assert left(pin, {"pool": {}, "human": {}}, later=[("human", h, "World ID"), ("draw", d, "the draw")])[::3] == (5, 9)
+    print("self-test ok: 10 cases"); sys.exit(0)
 
 def state_of(cid):
     f = f"deployments/{cid}.mandate.json"
@@ -74,7 +81,11 @@ def state_of(cid):
 def cast(*a):
     return subprocess.run(["cast", *a], check=True, capture_output=True, text=True).stdout.strip().split()[0]
 
-has_draw = bool(re.search(r"^\s+draw\)", src, re.M))   # mainnet.sh's "check draw" / "live draw" stage (Ethereum only)
+def rehearsal(path):
+    return json.load(open(path)) if os.path.exists(path) else None
+# Ethereum's later stages, in mainnet.sh's order: World ID's payback first, then the draw
+ETH_LATER = [("human", rehearsal(".forge/human-rehearsed.json"), "World ID's payback"),
+             ("draw", rehearsal(".forge/draw-rehearsed.json"), "the draw")]
 rh = open("script/robinhood.sh", encoding="utf-8").read()
 rh_rpc = re.search(r'^RPC="\$\{RPC_URL:-(\S+?)\}"', rh, re.M).group(1)
 rh_deployer = re.search(r"^DEPLOYER=(0x[0-9a-fA-F]{40})", rh, re.M).group(1)
@@ -89,7 +100,7 @@ for name in want:
         if not os.path.exists(pin):
             print(f"skip robinhood: no {pin} (run bash script/robinhood.sh check, then check pools)"); continue
         p = json.load(open(pin))
-        gas, stages, notes = left(p, state_of(4663), "pools")
+        gas, stages, notes, _ = left(p, state_of(4663), "pools")
         for n in notes: print(f"note {name:9} {n}")
         if stages == 0:
             print(f"done {name:9} both stages sent (deployments/4663.mandate.json): nothing left to fund for Mandate"); continue
@@ -113,7 +124,7 @@ for name in want:
     if not os.path.exists(pin):
         print(f"skip {name}: no {pin} (run bash script/mainnet.sh {name} check first)"); continue
     p = json.load(open(pin))
-    gas, stages, notes = left(p, state_of(r["id"]), "pool", draw=(r["id"] == 1 and has_draw))
+    gas, stages, notes, put_in = left(p, state_of(r["id"]), "pool", ETH_LATER if r["id"] == 1 else ())
     for n in notes: print(f"note {name:9} {n}")
     if stages == 0:
         print(f"done {name:9} every stage sent (deployments/{r['id']}.mandate.json): nothing left to fund for Mandate"); continue
@@ -123,19 +134,18 @@ for name in want:
     price = int(cast("gas-price", "--rpc-url", rpc))
     held = int(cast("balance", deployer, "--rpc-url", rpc))
     gas_need = gas * price * 2 + r["op"] * stages * 300000000000000
-    native0 = r["c0"] == "0x" + "0" * 40
-    # Arc: the gas coin is USDC (18 decimals natively) and coin0 is the same USDC through its 6-decimal ERC-20 face
-    seed0_native = r["seed0"] if native0 else (r["seed0"] * 10**12 if r["id"] == 5042 else 0)
-    need = gas_need + seed0_native
+    if r["c0"] != "0x" + "0" * 40:
+        sys.exit(f"STOP: {name}'s coin0 is not the chain's ETH: this reader prices ETH pools only")
+    seed0_native = r["seed0"]
+    need = gas_need + seed0_native + put_in
     unit = Decimal(10) ** 18
     line = f"{name:9} {r['coin']}: holds {Decimal(held)/unit} , needs {Decimal(need)/unit} (gas for {gas:,}, {stages} stage(s) left, at twice {Decimal(price)/Decimal(10**9)} gwei"
-    line += (f", L1 allowance x{stages}" if r["op"] else "") + (f", seed0 {Decimal(seed0_native)/unit}" if seed0_native else "") + ")"
+    line += (f", L1 allowance x{stages}" if r["op"] else "") + (f", seed0 {Decimal(seed0_native)/unit}" if seed0_native else "")
+    line += (f", {Decimal(put_in)/unit} into the draw's subscription" if put_in else "") + ")"
     if held >= need:
         print(f"ok   {line}")
     else:
         short = 1; print(f"SHORT {line}: send {Decimal(need - held)/unit} {r['coin']} to {deployer} on {name}")
-    if not native0 and r["id"] != 5042:
-        sys.exit(f"STOP: {name}'s coin0 is a token this reader does not price")
     bal1 = int(cast("call", r["c1"], "balanceOf(address)(uint256)", deployer, "--rpc-url", rpc))
     dec1 = int(cast("call", r["c1"], "decimals()(uint8)", "--rpc-url", rpc))
     sym1 = subprocess.run(["cast", "call", r["c1"], "symbol()(string)", "--rpc-url", rpc], capture_output=True, text=True).stdout.strip().strip('"')

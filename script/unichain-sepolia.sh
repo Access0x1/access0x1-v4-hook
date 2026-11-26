@@ -316,7 +316,7 @@ balances() {
 
 clean_pot() {
   local dirty
-  dirty="$(git status --porcelain -- src script/UnichainSepoliaPot.s.sol script/UnichainSepoliaPool.s.sol script/utils foundry.toml foundry.lock lib)"
+  dirty="$(git status --porcelain -- src script/UnichainSepoliaPot.s.sol script/HumanStage.sol script/UnichainSepoliaPool.s.sol script/utils foundry.toml foundry.lock lib)"
   [ -z "$dirty" ] || stop "uncommitted changes in what gets deployed:
 $dirty"
   echo "ok   src, the pot script and foundry.toml are committed ($(git rev-parse --short HEAD))"
@@ -474,7 +474,7 @@ pot_stale() {
   [ -f "$POT_REHEARSED" ] || { echo "no rehearsal on this machine yet"; return; }
   commit="$(rehearsed commit)"
   git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "the rehearsal's commit ${commit:0:7} is not in this repository"; return; }
-  git diff --quiet "$commit" HEAD -- src script/UnichainSepoliaPot.s.sol script/utils script/unichain-sepolia.sh foundry.toml foundry.lock lib \
+  git diff --quiet "$commit" HEAD -- src script/UnichainSepoliaPot.s.sol script/HumanStage.sol script/utils script/unichain-sepolia.sh foundry.toml foundry.lock lib \
     || { echo "the pot stage's files changed since the rehearsal at ${commit:0:7}"; return; }
   n="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
   [ "$n" = "$(rehearsed nonce)" ] || echo "the deployer's nonce is $n, the rehearsal ran at $(rehearsed nonce)"
@@ -541,7 +541,7 @@ PY2
 
 clean_human() {
   local dirty
-  dirty="$(git status --porcelain -- src script/UnichainSepoliaHuman.s.sol script/UnichainSepoliaPot.s.sol script/UnichainSepoliaPool.s.sol script/utils foundry.toml foundry.lock lib)"
+  dirty="$(git status --porcelain -- src script/UnichainSepoliaHuman.s.sol script/UnichainSepoliaPot.s.sol script/HumanStage.sol script/UnichainSepoliaPool.s.sol script/utils foundry.toml foundry.lock lib)"
   [ -z "$dirty" ] || stop "uncommitted changes in what gets deployed:
 $dirty"
   dirty="$(git -C "$ACCESS0X1_REPO" status --porcelain -- src foundry.toml foundry.lock lib remappings.txt)"
@@ -641,7 +641,7 @@ human_stale() {
   [ -f "$HUMAN_REHEARSED" ] || { echo "no rehearsal on this machine yet"; return; }
   commit="$(human_rehearsed commit)"
   git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "the rehearsal's commit ${commit:0:7} is not in this repository"; return; }
-  git diff --quiet "$commit" HEAD -- src script/UnichainSepoliaHuman.s.sol script/UnichainSepoliaPot.s.sol script/utils script/unichain-sepolia.sh foundry.toml foundry.lock lib \
+  git diff --quiet "$commit" HEAD -- src script/UnichainSepoliaHuman.s.sol script/UnichainSepoliaPot.s.sol script/HumanStage.sol script/utils script/unichain-sepolia.sh foundry.toml foundry.lock lib \
     || { echo "the human stage's files changed since the rehearsal at ${commit:0:7}"; return; }
   [ "$(git -C "$ACCESS0X1_REPO" rev-parse HEAD)" = "$(human_rehearsed access0x1Commit)" ] || { echo "the badge's repository moved since the rehearsal"; return; }
   n="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"

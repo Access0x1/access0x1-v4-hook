@@ -16,7 +16,7 @@ import {HumanRebate} from "../src/helpers/HumanRebate.sol";
 import {StrategyRegistry} from "../src/helpers/StrategyRegistry.sol";
 import {MandateStats} from "../src/helpers/MandateStats.sol";
 import {UnichainSepoliaBase} from "./utils/UnichainSepoliaBase.sol";
-import {SafeOwner} from "./utils/SafeOwner.sol";
+import {HumanStage} from "./HumanStage.sol";
 import {PotLists} from "./utils/PotLists.sol";
 import {TestBadges} from "./utils/TestBadges.sol";
 
@@ -41,7 +41,7 @@ interface ISafeFactoryCode {
 ///               is named in place of World ID: a stranger is still paid nothing from a full pot, the listed deployer is paid exactly
 ///               what rebateOf said; the Safe RETIREs the pot and receives nothing; the deployer exits the new pool
 /// Run only through script/unichain-sepolia.sh (check pot, live pot). Nothing in this file holds a key or an address of the split.
-contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
+contract UnichainSepoliaPot is UnichainSepoliaBase, HumanStage {
     using PoolIdLibrary for PoolKey;
 
     int24 internal constant POT_SPACING = 40; // divides every width of settings(): 200, 2,000, and the offset 60 is at least it
@@ -173,6 +173,14 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
     uint256 internal constant STRANGER_IN = 0.0003 ether;
     uint256 internal constant HUMAN_IN = 0.0001 ether;
 
+    function _strangerIn() internal pure override returns (uint256) {
+        return STRANGER_IN;
+    }
+
+    function _humanIn() internal pure override returns (uint256) {
+        return HUMAN_IN;
+    }
+
     /// @notice After pot() on a fork: the four things the owner asked to see, each a require.
     function rehearse() external {
         require(block.chainid == 1301 && vm.envBool("FORK"), "on a fork of Unichain Sepolia only");
@@ -192,33 +200,7 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, SafeOwner {
         console2.log("REHEARSED: nobody paid before a World ID check, stranger paid nothing, listed human paid what rebateOf said, Safe received nothing, exit open");
     }
 
-    /// @dev 1. a wallet with no badge swaps both ways through the pot: every swap goes through and pays nothing back
-    function _strangerSwaps(HumanRebate rebate, PoolKey memory k, address stranger) internal {
-        for (uint256 i; i < 3; ++i) {
-            vm.startBroadcast(stranger);
-            (uint256 out, uint256 back) =
-                rebate.swap{value: STRANGER_IN}(k, true, STRANGER_IN, 1, block.timestamp + 1 hours);
-            require(out != 0 && back == 0, "a stranger's ETH swap");
-            IERC20(USDC).approve(address(rebate), out);
-            (uint256 out2, uint256 back2) = rebate.swap(k, false, out, 1, block.timestamp + 1 hours);
-            vm.stopBroadcast();
-            require(out2 != 0 && back2 == 0, "a stranger's USDC swap");
-        }
-    }
 
-    /// @dev 2. SETTLE UP (anyone) takes the swaps' fees out of the range and credits the share list; COLLECT (anyone) brings the
-    ///      pot's part into the pot's ledger for this pool
-    function _collect(Mandate hook, HumanRebate rebate, PoolKey memory k, address anyone) internal {
-        vm.startBroadcast(anyone);
-        hook.settle(k);
-        (uint256 got0, uint256 got1) = rebate.collect(k);
-        vm.stopBroadcast();
-        require(got0 != 0 && got1 != 0, "COLLECT brought nothing in one coin");
-        (uint128 held0, uint128 held1) = rebate.potOf(k.toId());
-        require(held0 >= got0 && held1 >= got1, "the pot's ledger did not grow");
-        console2.log("POT_HELD0_WEI", held0);
-        console2.log("POT_HELD1_UNITS", held1);
-    }
 
     /// @dev 2a. with coins in the pot and no check named, the deployer swaps too and is paid nothing: no one is paid before World ID
     function _nobodyBeforeWorldId(HumanRebate rebate, PoolKey memory k) internal {

@@ -57,8 +57,8 @@ waits for the step named.
 | Anyone | Park a token to be filled by swaps the other way at Chainlink's price, with a price limit and an expiry, and take back what is left. | `park`, `takeBack` | live |
 | Anyone | Settle the curator's pay (clawback, vesting, fee). It needs a live price. | `settle` | live |
 | Anyone | Give coins to the pool's in-range providers at once. | TipJar `donate` | live |
-| A verified human (World ID) | Swap through the pot and get part of the fee back: up to a tenth of the pool's lowest fee on that swap, in the coin the swap spent, up to a daily cap per person. | HumanRebate `swap`, `rebateOf` | built: the pot fills now, and pays out once the Safe names the human check (`setHuman`, the draw stage below) |
-| A verified human | Enter the free daily draw, once a day; the prize is the tips. Anyone may tip, and a tip never buys an entry. | TipJar `enter`, `tip`, `close`, `claim` | built: waits for the draw stage (VRF subscription and `setHuman`) |
+| A verified human (World ID) | Swap through the pot and get part of the fee back: up to a tenth of the pool's lowest fee on that swap, in the coin the swap spent, up to a daily cap per person. | HumanRebate `swap`, `rebateOf` | built: the pot fills now, and pays out once the Safe names the human check (`setHuman`, World ID's own stage: `script/mainnet.sh ethereum check human`, then `live human`) |
+| A verified human | Enter the free daily draw, once a day; the prize is the tips. Anyone may tip, and a tip never buys an entry. | TipJar `enter`, `tip`, `close`, `claim` | built: waits for the draw stage (VRF subscription, and the jar's `setHuman` naming the same check as the pot) |
 | A curator | Open a pool at Chainlink's price, with settings and payout lists that never change, and sign ranges inside the pool's bounds. Their pay is capped, vests, and is clawed back if a share's value falls. | `open`, `openWith`, `steer` | live |
 | An app | Earn a share of the swap fee (at most 30%, up to 8 wallets, fixed at open) and claim it. | `claimShare` | live |
 | Anyone, in a list pool | Admit an account that the pool's Merkle root (fixed at open) proves. Anyone may send the proof. | `admit` | built (Ethereum's pool is not a list pool) |
@@ -70,8 +70,12 @@ waits for the step named.
 the swap-fee share and the curator split. So 10% of everything those lists earn goes to the pot, and only verified humans are paid
 from it. On Ethereum the pool's terms are rate 1,000 (a rebate of a tenth of the lowest fee) with caps of 2957796382169749 wei and
 5000649 raw USDC a person a day, read from the pot on 2026-11-26. The pot's `human()` reads zero on Ethereum the same day, so it
-fills and pays nobody back until the Safe names the human check. On Unichain Sepolia the check has been named since block
-68554360, and a badge comes from World ID verify at access0x1.com/hook/human.
+fills and pays nobody back until the Safe names the human check. That is its own stage, before and apart from the draw (no VRF
+subscription): `script/mainnet.sh ethereum check human` rehearses it on a fork, `live human` sends its 4 transactions (the badge
+contract with the Safe as admin, the Safe's grant of the issuer role to the server's key-service key, HumanCheck, the Safe's
+`setHuman` on the pot, once for ever), and `read human` reads it back. What it sends is `script/HumanStage.sol`, the stage Unichain
+Sepolia ran: there the check has been named since block 68554360, and a badge comes from World ID verify at
+access0x1.com/hook/human.
 
 ## The address bits
 
