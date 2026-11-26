@@ -55,7 +55,8 @@ import { IDKitRequestWidget, proofOfHuman, type IDKitResult, type RpContext } fr
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
-import { DRAW_NETWORK, NETWORK, type DrawRecord, type MandateRecord } from "../deployment";
+import { DRAW_NETWORK, NETWORK, draw as drawOfRecord, type DrawRecord, type MandateRecord } from "../deployment";
+import { drawCanRun } from "../draw-runs.mjs";
 import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
 import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, answerText, isRefusal, isTxHash, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type StorageFault, type UnlockAnswer, type Voucher } from "../sends";
 import { problemOf } from "../use-account";
@@ -71,6 +72,10 @@ export const ONE_WALLET_WORDS =
  *  the only one that World ID can ever verify for the draw on Ethereum. Words only: nothing the panel sends changes. */
 export const TEST_WALLET_WORDS =
   "The wallet you verify here is the one wallet this World ID can use for the daily draw on Ethereum, which uses real ETH: verify with the wallet you mean to keep.";
+/** TWENTY-FOURTH REVIEW: those words only while the daily draw can run (draw-runs.mjs, the one rule): until then nothing about the draw or
+ *  real ETH, only the rule itself (the site keeps one ledger of people for every network). */
+export const TEST_WALLET_CLOSED_WORDS = "The wallet you verify here is the one wallet this World ID can use on every network this site verifies for: verify with the wallet you mean to keep.";
+export const testWalletWords = (d: Parameters<typeof drawCanRun>[0]): string => (drawCanRun(d) ? TEST_WALLET_WORDS : TEST_WALLET_CLOSED_WORDS);
 /** Added on the draw path to World's "rejected": World refuses a second proof for the same person, which is how a second wallet ends. */
 export const ONE_WALLET_REJECTED = "If this World ID already verified another wallet, only that wallet can enter: trying again with this wallet will not work, so connect that wallet.";
 
@@ -357,11 +362,17 @@ const NOT_SAVED_HOLD_FIX: Record<StorageFault, string> = {
   blocked: `${HOLD_KEEP_WORDS} Finish or check that send first. Do not reload meanwhile.`,
   unwritten: `${HOLD_KEEP_WORDS} Finish or check that send first. Do not reload meanwhile.`,
 };
+/** TWENTY-FOURTH REVIEW: HELD MEANS EVERY PENDING SEND, NOT ONLY THE UNSAVED ONES. While any send is pending in the ledger (every wallet,
+ *  kind and network, saved or not: `Ledger.anyPending`), freeing or clearing site data would erase its record and release it with no
+ *  receipt and no unlock, so no line says to: it says keep this tab open and finish or check that send first; the storage remedy is said
+ *  once nothing is pending. */
+export const PENDING_HOLD_WORDS = "A send is still pending, held by its record in site data: keep this tab open, and finish or check that send first. Once it has ended, this line says what to do about site data.";
 /** On Ethereum, a storage that cannot hold the ledger of sends (eleventh review): the pages ask no wallet to send, said by what failed
  *  NOW (eighteenth review); for the badge claim, which carries no value (twelfth review), never "real ETH"; `hold`: this page holds a send
- *  it could not save, so never "reload" (twenty-first review). */
-export const notSavedWords = (f: StorageFault | null, claim = false, hold = false): string =>
-  `This page cannot save what it sends here (${storageCause(f)}), so it will not ask your wallet to send ${claim ? "the claim" : "real ETH"}. ${(hold ? NOT_SAVED_HOLD_FIX : NOT_SAVED_FIX)[f ?? "blocked"]}`;
+ *  it could not save, so never "reload" (twenty-first review); `pending`: a send is pending anywhere in the ledger (twenty-fourth review),
+ *  so never "free" or "allow" site data, nor "reload". */
+export const notSavedWords = (f: StorageFault | null, claim = false, hold = false, pending = false): string =>
+  `This page cannot save what it sends here (${storageCause(f)}), so it will not ask your wallet to send ${claim ? "the claim" : "real ETH"}. ${hold ? NOT_SAVED_HOLD_FIX[f ?? "blocked"] : pending ? PENDING_HOLD_WORDS : NOT_SAVED_FIX[f ?? "blocked"]}`;
 /** What failed at the press, in the past (twenty-second review): a refusal kept on the page once a fresh probe passes and nothing this page
  *  holds is unsaved, when "cannot save … is full" may no longer be true (the person freed or allowed site data since). */
 const NOT_SENT_CAUSE: Record<StorageFault, string> = {
@@ -369,20 +380,23 @@ const NOT_SENT_CAUSE: Record<StorageFault, string> = {
   blocked: "site data for access0x1.com was blocked",
   unwritten: "a record written to site data for access0x1.com did not read back as written",
 };
-const NOT_SENT_FIX: Record<StorageFault, string> = { full: "Free some site data, then press again.", blocked: "Allow site data, then press again.", unwritten: "Press again." };
+// TWENTY-FOURTH REVIEW: "If site data is still full": the person may have freed it since the press (no write lands until they press again)
+const NOT_SENT_FIX: Record<StorageFault, string> = { full: "If site data is still full, free some, then press again.", blocked: "Allow site data, then press again.", unwritten: "Press again." };
 /** TWENTY-THIRD REVIEW: drawn only while nothing is held and a fresh probe passes; `gone`: the cause is gone (`causeGone`: the probe
  *  passes, so site data is not blocked now, and the last write that did not land was not a quota error), so the words give no "free" or
  *  "allow" step, only "Press again."; while a quota error is still this page's last word (the probe fits, a record may not: quota.ts),
  *  its remedy. Never "your wallet was asked nothing": it may have been asked to switch networks and for its accounts before the last gate
  *  refused; it was not asked to send. */
-export const notSentWords = (f: StorageFault | null, claim = false, gone = true): string =>
-  `${claim ? "Your claim was not sent" : "Nothing was sent"}: this page could not save its record when you pressed (${NOT_SENT_CAUSE[f ?? "blocked"]}), so your wallet was not asked to send. ${gone ? "Press again." : NOT_SENT_FIX[f ?? "blocked"]}`;
+export const notSentWords = (f: StorageFault | null, claim = false, gone = true, pending = false): string =>
+  `${claim ? "Your claim was not sent" : "Nothing was sent"}: this page could not save its record when you pressed (${NOT_SENT_CAUSE[f ?? "blocked"]}), so your wallet was not asked to send. ${pending ? PENDING_HOLD_WORDS : gone ? "Press again." : NOT_SENT_FIX[f ?? "blocked"]}`;
 /** A refusal for storage as the draw page says it (twenty-second review): in the present while the storage fails a fresh probe NOW or this
  *  page holds a send it could not save (`now`), else in the past. */
 /** The cause of a refusal is gone (twenty-third review): with a fresh probe passing (the only time the past tense is drawn), every cause
  *  but a quota error the ledger still has as its last write (`fault()`). */
 export const causeGone = (ledger: Pick<Ledger, "fault"> | undefined): boolean => (typeof ledger?.fault === "function" ? ledger.fault() !== "full" : true);
-export const refusedWords = (f: StorageFault | null, claim: boolean, now: boolean, hold: boolean, gone = true): string => (now || hold ? notSavedWords(f, claim, hold) : notSentWords(f, claim, gone));
+/** `pending` (twenty-fourth review): a send is pending anywhere in the ledger (`Ledger.anyPending`): no free or allow step, present or past. */
+export const refusedWords = (f: StorageFault | null, claim: boolean, now: boolean, hold: boolean, gone = true, pending = false): string =>
+  now || hold ? notSavedWords(f, claim, hold, pending) : notSentWords(f, claim, gone, pending || hold);
 /** The cause those words name (twenty-first review: a refused press keeps its cause once the storage's own measure no longer has one). */
 export function notSavedCause(m: string | null | undefined): StorageFault | null {
   if (!isNotSavedWords(m)) return null;
@@ -479,7 +493,7 @@ export function NotSavedAfter({
  *  (twentieth review): said page-wide as ended, never "keep this tab open" or Check again; a kept copy with its Repair, else with the
  *  Forget of that record beside it. */
 export const endedNotSavedWords = (e: Pick<SendEntry, "kind" | "account"> & { call?: { name: string }; end?: SendEnd }, hash: Hex | null, kept: boolean): string =>
-  `The wallet ${e.account}'s ${sendName(e)}${hash ? ` (hash ${hash})` : ""} ${e.end?.status === "success" ? "is done" : e.end?.status === "reverted" ? "ended (it reverted, only the network fee was spent)" : "ended"}: its final receipt was read here, but this page could not save that, because its record cannot be read. ${kept ? "Repair that record to write it back." : "Forget that record below to send again."}`;
+  `The wallet ${e.account}'s ${sendName(e)}${hash ? ` (hash ${hash})` : ""} ${e.end?.status === "success" ? "is done" : e.end?.status === "reverted" ? "ended (it reverted, only the network fee was spent)" : "ended"}: its final receipt was read here, but this page could not save that, because its record cannot be read. ${kept ? "Repair that record to write it back, or forget that record to send again." : "Forget that record below to send again."}`;
 /** A kept copy whose key is spoiled (sixteenth review): never an unlock, only its repair, which writes back what this page knows of it. */
 export const REPAIR_UNLOCK = "Repair that record";
 export const REPAIR_WORDS = "The record of this send could not be read: repairing writes back what this page knows of it.";
@@ -496,7 +510,7 @@ export function repairFailedWords(f: StorageFault): string {
       : f === "blocked"
         ? "site data for access0x1.com is blocked, so this page could not write it back"
         : "the record could not be written back (site data for access0x1.com did not read back what this page wrote)";
-  return `The record could not be repaired: ${why}. It stays held. ${HOLD_KEEP_WORDS} Press Repair that record again later; do not reload until it is repaired.`;
+  return `The record could not be repaired: ${why}. It stays held. ${HOLD_KEEP_WORDS} Press Repair that record again later; do not reload until it is repaired or it has ended.`;
 }
 /** A Repair that wrote the record back and read it back equal (eighteenth review). */
 export const REPAIRED_WORDS = "That record is repaired.";
@@ -618,6 +632,7 @@ export function UnsavedLines({
   unlock,
   ownUnlock,
   repair,
+  forget,
   now = Date.now,
 }: {
   sends: SendEntry[];
@@ -632,6 +647,9 @@ export function UnsavedLines({
   ownUnlock?: (id: string) => boolean;
   /** "Repair that record" of a kept copy, with the spoiled text as this line showed it */
   repair?: (id: string, shown: string) => void;
+  /** TWENTY-FOURTH REVIEW: the Forget of an ENDED kept copy's record (its send ended here by its final receipt, so its record is no longer
+   *  needed): with the spoiled text as this line showed it; the ledger removes it only while it still holds that text */
+  forget?: (id: string, shown: string) => void;
   now?: () => number;
 }) {
   const kept = (id: string) => !!ledger?.kept?.(id);
@@ -647,10 +665,16 @@ export function UnsavedLines({
     const shown = repairable(id) && repair ? (ledger?.unreadText?.(`${SENDS_PREFIX}${id}`) ?? null) : null;
     return shown === null ? undefined : () => repair!(id, shown);
   };
+  // an ended kept copy's Forget (twenty-fourth review), with the spoiled text as drawn now
+  const forgetOf = (id: string) => {
+    const shown = forget ? (ledger?.unreadText?.(`${SENDS_PREFIX}${id}`) ?? null) : null;
+    return shown === null ? undefined : () => forget!(id, shown);
+  };
   return (
     <>
       {sends.map((e) => {
-        // ended here, its record unreadable (twentieth review): said as ended, with its Repair when kept
+        // ended here, its record unreadable (twentieth review): said as ended, with its Repair when kept (and, twenty-fourth review, its
+        // Forget: the send ended, so its record is no longer needed)
         if (e.status !== "pending")
           return (
             <span key={e.id}>
@@ -658,6 +682,11 @@ export function UnsavedLines({
                 {endedNotSavedWords(e, e.hash, kept(e.id))}
               </p>
               {repairOf(e.id) && <RepairLine repair={repairOf(e.id)!} busy={checking !== null} failed={ledger?.repairFailed?.(e.id) ?? null} />}
+              {kept(e.id) && forgetOf(e.id) && (
+                <button type="button" onClick={forgetOf(e.id)} disabled={checking !== null}>
+                  {FORGET_UNLOCK}
+                </button>
+              )}
             </span>
           );
         if (e.hash) {
@@ -779,6 +808,17 @@ export const READY_THERE_WORDS = "Another tab or an earlier visit is getting you
 /** Inside the draw page, on a storage that cannot hold the ledger: why Verify is not offered (thirteenth review), never "reload". */
 export const VERIFY_HELD_WORDS = "Verify with World ID is not offered while site data for access0x1.com cannot be saved.";
 
+/** TWENTY-FOURTH REVIEW: THE LAST GATE SETTLES ACROSS TABS: another tab holds this wallet's send lock (sends.ts `sendLock`, Web Locks). */
+export const SENDING_ELSEWHERE_WORDS = "Another tab is sending from this wallet. Finish it there first.";
+/** The send lock of this entry's wallet, network and kind, taken right before the last gate (the pages' `prepare`, after the account pin):
+ *  another tab holds it, so nothing is sent (the entry dropped, the wallet never asked to send) and the words say so. */
+export async function takeSendLock(sends: Ledger, id: string): Promise<void> {
+  const got = typeof sends.sendLock === "function" ? await sends.sendLock(id) : "none";
+  if (got !== "busy") return;
+  sends.drop(id);
+  sends.shown(id);
+  throw new Error(SENDING_ELSEWHERE_WORDS);
+}
 /** THE LAST GATE (twelfth review), shared by the jar sends and the badge claim, right before eth_sendTransaction: sends.ts lastGate, or
  *  nothing is sent and the words say exactly why (the entry is dropped: the wallet was never asked to send). `durable`: the storage must
  *  hold the ledger (every send on Ethereum). */
@@ -789,6 +829,8 @@ export function passLastGate(sends: Ledger, id: string, o: { durable: boolean; c
   if (why === "waited") throw new Error(waitedWords(o.button ?? (o.claim ? "Claim my badge" : "the button")));
   if (why === "unlocked") throw new Error(UNLOCKED_BEFORE_SEND);
   if (why === "other") throw new Error(HELD_WORDS);
+  // twenty-fourth review: another tab holds this wallet's send lock (or none was taken)
+  if (why === "busy") throw new Error(SENDING_ELSEWHERE_WORDS);
   // a record this page cannot read (thirteenth review): its own words, said with its Forget
   if (why === "unread") throw new Error(UNREAD_WORDS);
   // by what failed now (eighteenth review)
@@ -856,10 +898,13 @@ export const REPAIR_FIRST_WORDS = "This page cannot read the record of this send
  *  their facts of that send and reads its record again before it unlocks anything). */
 export const UNLOCK_CHECKING_WORDS = "Checking… this page asks its other open tabs about this send before it unlocks it.";
 /** A settled press that did not unlock, by why: another open tab holds the send's wallet request, or a fact of it arrived meanwhile. */
-export function unlockRefusedWords(why: "held" | "changed"): string {
+/** TWENTY-FOURTH REVIEW: "changed" names no tab as its cause (this tab's own wallet may have answered meanwhile); when the change is
+ *  another tab's unlock of the same send (`status` unlocked after the press), the line says it is unlocked. */
+export function unlockRefusedWords(why: "held" | "changed", status?: SendEntry["status"]): string {
   if (why === "held")
     return "Not unlocked: another open tab of this page holds this send's wallet request. Answer or unlock it there, or close that tab and press again.";
-  return "Not unlocked: this send's record changed while this page checked it (another tab wrote to it). It is shown as it stands now.";
+  if (status === "unlocked") return "Unlocked: another tab unlocked this send while this page checked it. You can send again.";
+  return "Not unlocked: this send's record changed while this page checked it (its wallet answered, or another tab wrote to it). It is shown as it stands now.";
 }
 /** Said beside every "Unlock: I checked my wallet", the badge panel's and the draw page's. */
 export const UNLOCK_WORDS = "If your wallet sped up or cancelled this send, check its activity first: unlocking lets you send again.";
@@ -1364,6 +1409,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
       prepare: async () => {
         try {
           await pinAccount(w!.provider, account, sends, id, "Claim my badge");
+          // twenty-fourth review: the send lock, right before the gate (another tab sending a claim of this wallet: nothing is sent)
+          await takeSendLock(sends, id);
         } catch (err) {
           stopped(err);
           throw err;
@@ -1499,7 +1546,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     store.set({ unlocking: true, unlockSaid: null });
     try {
       const a = await sends.unlockSettled(id, saw);
-      store.set({ unlockSaid: a.why === "held" || a.why === "changed" ? unlockRefusedWords(a.why) : null });
+      store.set({ unlockSaid: a.why === "held" || a.why === "changed" ? unlockRefusedWords(a.why, a.entry?.status) : null });
       return a;
     } finally {
       store.set({ unlocking: false });
@@ -1574,6 +1621,8 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   const notSaved = (id: string | null) => realEth && !!id && sends.unsaved(id);
   /** on Ethereum, every pending send this page holds whose facts could not be saved, of any wallet (thirteenth review: page-wide) */
   const notSavedAll = () => (realEth ? sends.unsavedSends(rec.chainId) : []);
+  /** a send is pending anywhere in the ledger (twenty-fourth review: every wallet, kind and network, saved or not): no "free site data" */
+  const anyPending = () => typeof sends.anyPending === "function" && sends.anyPending();
   /** "Check again" of one unsaved send by its id (fourteenth review), any wallet connected: its receipt read twice, a few seconds apart */
   async function checkSaved(id: string) {
     const none = new Set(store.get().unsavedNone ?? []);
@@ -1613,6 +1662,11 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     if (after?.status === "unlocked") sends.shown(id);
     heldChanged();
   }
+  /** the Forget of an ended kept copy's record (twenty-fourth review): removed only while its key still holds the text the line showed */
+  function forgetSaved(id: string, shown: string) {
+    sends.forget(`${SENDS_PREFIX}${id}`, shown);
+    heldChanged();
+  }
   /** "Repair that record" of a kept copy (sixteenth review): removed only while its key still holds the text the line showed */
   function repairSaved(id: string, shown: string) {
     const done = sends.repair(id, shown);
@@ -1646,9 +1700,11 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     durable,
     notSaved,
     notSavedAll,
+    anyPending,
     checkSaved: acting(checkSaved),
     unlockSaved: acting(unlockSaved),
     repairSaved: acting(repairSaved),
+    forgetSaved: acting(forgetSaved),
     ledger: sends,
     now: clock,
   };
@@ -1689,6 +1745,8 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   // "reload", "free" or "clear")
   const holdInPage = inPage && refused && typeof act?.notSavedAll === "function" && act.notSavedAll().length > 0;
   const notSavedCauseNow = (typeof act?.ledger?.fault === "function" ? act.ledger.fault() : null) ?? notSavedCause(s.msg);
+  // TWENTY-FOURTH REVIEW: held means every pending send (any wallet, kind and network, saved or not): no line says to free site data then
+  const pendingAny = typeof act?.anyPending === "function" && act.anyPending();
   // THE REPAIR BUTTON IS DRAWN WHEREVER ITS WORDS ARE (seventeenth review): the panel draws "Repair that record" for its own kept claim
   // when the page-wide lines do not (off Ethereum they list nothing: /human and /hook/human on Unichain Sepolia); inside the draw page the
   // page's own lines draw it
@@ -1703,7 +1761,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
         One check, once: World ID shows that you are a real person. Your name, face and documents never reach this site; World answers yes or no,
         and the badge goes to your wallet. Your wallet sends the claim and pays its network fee.
       </p>
-      <p>{onDraw ? ONE_WALLET_WORDS : TEST_WALLET_WORDS}</p>
+      <p>{onDraw ? ONE_WALLET_WORDS : testWalletWords(drawOfRecord)}</p>
       {s.human && (
         <>
           <dl className="facts">
@@ -1800,12 +1858,13 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
         unlock={typeof act?.unlockSaved === "function" ? act.unlockSaved : undefined}
         ownUnlock={(id) => s.id === id}
         repair={typeof act?.repairSaved === "function" ? act.repairSaved : undefined}
+        forget={typeof act?.forgetSaved === "function" ? act.forgetSaved : undefined}
         now={typeof act?.now === "function" ? act.now : Date.now}
       />
       {/* said by what failed NOW (eighteenth review): a claim refused earlier for another cause is said as the storage stands */}
       {notSavedHere && (
         <p role="alert" className="hint" data-kind="error">
-          {notSavedWords(notSavedCauseNow, true, afterAll.length > 0)}
+          {notSavedWords(notSavedCauseNow, true, afterAll.length > 0, pendingAny)}
         </p>
       )}
       {!!s.repaired && repairHere === null && act?.ledger?.get?.(s.repaired)?.status === "pending" && (
@@ -1850,7 +1909,7 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
           holds a send it could not save, else in the past */}
       {inPage && refused && (
         <p role="alert" className="hint" data-kind="error">
-          {refusedWords(notSavedCauseNow, true, unsaved, holdInPage, causeGone(act?.ledger))}
+          {refusedWords(notSavedCauseNow, true, unsaved, holdInPage, causeGone(act?.ledger), pendingAny)}
         </p>
       )}
       {s.msg &&

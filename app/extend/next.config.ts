@@ -9,20 +9,37 @@
 // replaces the record's, and MANDATE_DRAW_RPC_URL the fork's address.
 
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
+
+// THE ONE RULE (draw-runs.mjs), loaded by its full path: Next evaluates this file compiled, from another folder, so a relative import of it
+// is not found there (the reads below use __dirname for the same reason)
+const { drawCanRun } = createRequire(resolve(__dirname, "next.config.ts"))(resolve(__dirname, "draw-runs.mjs")) as typeof import("./draw-runs.mjs");
 
 // THE PRIVATE PAGE IS BUILT ONLY WHILE THE RECORD NAMES A privateSwap (twenty-second review of G-D4, 2026-11-26): its file is
 // app/private/page.open.tsx, a page only when "open.tsx" is a page extension. notFound() in a page still makes the export write
 // out/private/index.html (served 200), and an empty generateStaticParams is refused with output 'export' in this next (16.4.6), so the file
 // is left out of the build instead. The record's privateSwap is read as deployment.ts reads it (null or missing: none).
-export const pageExtensionsFor = (privateSwap: unknown): string[] =>
-  privateSwap === null || privateSwap === undefined ? ["tsx", "ts", "jsx", "js"] : ["tsx", "ts", "jsx", "js", "open.tsx"];
-const record = JSON.parse(readFileSync(resolve(__dirname, "../deployment.json"), "utf8")) as { mandate?: { privateSwap?: unknown } };
+// THE DRAW PAGE IS BUILT ONLY WHILE THE DRAW CAN RUN (twenty-fourth review, the same way): its file is app/draw/page.draw.tsx, a page only
+// when "draw.tsx" is a page extension, which this ONE function adds only while the EFFECTIVE draw record can run (draw-runs.mjs: the jar
+// named and deployed with the draw, its badges and human check named). The effective record is the fork's (MANDATE_DRAW_FILE) when set,
+// else deployment.json's "draw", as deployment.ts reads it.
+export const pageExtensionsFor = (privateSwap: unknown, drawRuns = false): string[] => [
+  "tsx",
+  "ts",
+  "jsx",
+  "js",
+  ...(privateSwap === null || privateSwap === undefined ? [] : ["open.tsx"]),
+  ...(drawRuns ? ["draw.tsx"] : []),
+];
+const record = JSON.parse(readFileSync(resolve(__dirname, "../deployment.json"), "utf8")) as { mandate?: { privateSwap?: unknown }; draw?: unknown };
+/** The draw record the build uses: the fork's file (MANDATE_DRAW_FILE) when one is named, else deployment.json's "draw". */
+export const drawRecordFor = (env: Record<string, string | undefined>): unknown => (env.MANDATE_DRAW_FILE ? JSON.parse(readFileSync(env.MANDATE_DRAW_FILE, "utf8")) : record.draw);
 
 const nextConfig: NextConfig = {
   output: "export",
-  pageExtensions: pageExtensionsFor(record.mandate?.privateSwap),
+  pageExtensions: pageExtensionsFor(record.mandate?.privateSwap, drawCanRun(drawRecordFor(process.env))),
   // Served under a folder of another site (access0x1.com/hook): the folder is read at build time and written into every link and asset address.
   basePath: process.env.NEXT_BASE_PATH ?? "",
   trailingSlash: true,

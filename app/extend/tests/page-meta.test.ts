@@ -7,8 +7,9 @@ import { describe, expect, it } from "vitest";
 import { PAGE_META, canonicalOf, pageMetadata, type PageSlug } from "../components/page-meta";
 
 const APP = join(__dirname, "../app");
-// a page folder's file: page.tsx, or page.open.tsx (twenty-second review: the private page, a page only while the record names a privateSwap)
-const pageFile = (dir: string) => ["page.tsx", "page.open.tsx"].map((f) => join(APP, dir, f)).find((f) => existsSync(f));
+// a page folder's file: page.tsx, or page.open.tsx (twenty-second review: the private page, a page only while the record names a privateSwap),
+// or page.draw.tsx (twenty-fourth review: the draw page, a page only while the draw can run)
+const pageFile = (dir: string) => ["page.tsx", "page.open.tsx", "page.draw.tsx"].map((f) => join(APP, dir, f)).find((f) => existsSync(f));
 const folders = readdirSync(APP, { withFileTypes: true })
   .filter((d) => d.isDirectory() && pageFile(d.name))
   .map((d) => d.name);

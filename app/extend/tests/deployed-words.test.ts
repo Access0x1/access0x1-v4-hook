@@ -6,7 +6,8 @@
 //  2. While the record has no privateSwap, the private page does not exist: its route is a 404, the menu has no "Pay privately", no page
 //     links to it and its description says nothing about "not open yet". With a privateSwap, the page and the link are back as before.
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement, type FunctionComponent } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -142,7 +143,8 @@ describe("a read that fails says so and offers to read again", () => {
 });
 
 const appPage = async (dir: string) => (await import(join(__dirname, "..", "app", dir, "page.tsx"))).default as FunctionComponent;
-const PAGE_DIRS = ["", "pool", "money", "curators", "sign", "human", "draw", "share", "exit"];
+// twenty-fourth review: the draw page is a page only while the draw can run (app/draw/page.draw.tsx, below): not among the live pages
+const PAGE_DIRS = ["", "pool", "money", "curators", "sign", "human", "share", "exit"];
 
 describe("no private page while the record has no privateSwap", () => {
   it("the live record has no privateSwap (the law applies to it)", () => {
@@ -151,8 +153,8 @@ describe("no private page while the record has no privateSwap", () => {
   });
 
   it("twenty-second review: the private page's file is a page only while the record names a privateSwap (next.config's page extensions list 'open.tsx' only then), so `next build extend` builds no /private/ (proved on the real export by extend/export-check.mjs)", async () => {
-    const cfg = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] }; pageExtensionsFor: (privateSwap: string | null) => string[] };
-    expect(cfg.default.pageExtensions).toEqual(cfg.pageExtensionsFor(mandate.privateSwap));
+    const cfg = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] }; pageExtensionsFor: (privateSwap: string | null, drawRuns?: boolean) => string[] };
+    expect(cfg.default.pageExtensions).toEqual(cfg.pageExtensionsFor(mandate.privateSwap, false));
     expect(cfg.default.pageExtensions).toEqual(["tsx", "ts", "jsx", "js"]);
     expect(cfg.pageExtensionsFor("0x00000000000000000000000000000000000d35c0")).toEqual(["tsx", "ts", "jsx", "js", "open.tsx"]);
     // the file is named so that only "open.tsx" makes it a page: page.tsx would be one under any list
@@ -307,5 +309,104 @@ describe("twenty-second review: a failed re-read says one true thing", () => {
     const html = draw(ReadState, { status: "failed", chainName: "Unichain Sepolia", problem: readFailedWords("node down", null), retry: () => {} });
     expect(html).toContain("Could not read: node down");
     expect(html).toMatch(/<button type="button"[^>]*>Read again<\/button>/);
+  });
+});
+
+describe("twenty-fourth review: the draw page is not in the export while the draw cannot run (as /private), and nothing names it", () => {
+  type Cfg = { default: { pageExtensions?: string[] }; pageExtensionsFor: (privateSwap: string | null, drawRuns: boolean) => string[]; drawRecordFor: (env: Record<string, string | undefined>) => unknown };
+  const runs = async () => {
+    const dep = await import("../deployment");
+    return { ...dep.draw, tipJar: { address: dep.draw.tipJar!.address, draw: true }, badges: MADE as `0x${string}`, humanCheck: MADE as `0x${string}` };
+  };
+
+  it("one rule decides 'can run' (draw-runs.mjs, read by the menu, the footer, the panel's words, next.config and export-check): the jar named AND deployed with the draw AND badges AND human check named; the live record cannot run", async () => {
+    const { drawCanRun } = await import("../draw-runs.mjs");
+    const site = (await import("../components/site")) as unknown as { drawCanRun: (d: unknown) => boolean };
+    const dep = await import("../deployment");
+    const r = await runs();
+    for (const [d, can] of [
+      [dep.draw, false],
+      [r, true],
+      [{ ...r, tipJar: { ...r.tipJar, draw: false } }, false],
+      [{ ...r, tipJar: null }, false],
+      [{ ...r, badges: null }, false],
+      [{ ...r, humanCheck: null }, false],
+    ] as const) {
+      expect(drawCanRun(d), JSON.stringify(d)).toBe(can);
+      expect(site.drawCanRun(d), JSON.stringify(d)).toBe(can);
+    }
+    expect(readFileSync(join(__dirname, "..", "components", "site.ts"), "utf8")).toMatch(/reads (the jar's )?human\(\) and subId\(\)/);
+  });
+
+  it("next.config's ONE function decides both extensions, both ways: 'draw.tsx' is a page extension only while the effective draw record can run; the live record builds no /draw/; the file is app/draw/page.draw.tsx", async () => {
+    const cfg = (await import("../next.config")) as unknown as Cfg;
+    expect(cfg.pageExtensionsFor(null, false)).toEqual(["tsx", "ts", "jsx", "js"]);
+    expect(cfg.pageExtensionsFor(null, true)).toEqual(["tsx", "ts", "jsx", "js", "draw.tsx"]);
+    expect(cfg.pageExtensionsFor("0x00000000000000000000000000000000000d35c0", true)).toEqual(["tsx", "ts", "jsx", "js", "open.tsx", "draw.tsx"]);
+    expect(cfg.pageExtensionsFor("0x00000000000000000000000000000000000d35c0", false)).toEqual(["tsx", "ts", "jsx", "js", "open.tsx"]);
+    expect(cfg.default.pageExtensions).not.toContain("draw.tsx");
+    expect(existsSync(join(__dirname, "..", "app", "draw", "page.tsx"))).toBe(false);
+    expect(existsSync(join(__dirname, "..", "app", "draw", "page.draw.tsx"))).toBe(true);
+    expect(/^page\.(?:tsx|ts|jsx|js|open\.tsx)$/.test("page.draw.tsx")).toBe(false);
+  });
+
+  it("a fork record (MANDATE_DRAW_FILE, with badges and human check) still builds /draw: the effective record is the fork's when set, else deployment.json's", async () => {
+    const { drawCanRun } = await import("../draw-runs.mjs");
+    const cfg = (await import("../next.config")) as unknown as Cfg;
+    const dir = mkdtempSync(join(tmpdir(), "draw-fork-"));
+    try {
+      const file = join(dir, "draw.json");
+      writeFileSync(file, JSON.stringify(await runs()));
+      expect(drawCanRun(cfg.drawRecordFor({ MANDATE_DRAW_FILE: file }))).toBe(true);
+      expect(cfg.pageExtensionsFor(null, drawCanRun(cfg.drawRecordFor({ MANDATE_DRAW_FILE: file })))).toContain("draw.tsx");
+      expect(drawCanRun(cfg.drawRecordFor({}))).toBe(false);
+      writeFileSync(file, JSON.stringify({ ...(await runs()), badges: null, humanCheck: null }));
+      expect(drawCanRun(cfg.drawRecordFor({ MANDATE_DRAW_FILE: file }))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the menu: no 'Daily draw' and no link to /draw/ while the draw cannot run; with a record that can run it is back, in its old place (after Verified humans, before Send it)", async () => {
+    expect(NAV.map((l) => l.label)).not.toContain("Daily draw");
+    expect(NAV.some((l) => l.href.includes("/draw"))).toBe(false);
+    const nav = navOf as unknown as (rec: typeof mandate, d: unknown) => { href: string; label: string }[];
+    const labels = nav(DEPLOYED, await runs()).map((l) => l.label);
+    expect(labels).toContain("Daily draw");
+    expect(labels.indexOf("Daily draw")).toBe(labels.indexOf("Send it") - 1);
+    expect(nav(DEPLOYED, await runs()).find((l) => l.label === "Daily draw")?.href).toMatch(/\/draw\/$/);
+    const withDesk = { ...DEPLOYED, privateSwap: "0x00000000000000000000000000000000000d35c0" as `0x${string}` };
+    expect(nav(withDesk, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Curators", "Curator tools", "Verified humans", "Pay privately", "Daily draw", "Send it"]);
+  });
+
+  it("no rendered page of the live record, nor the layout around it, links to /draw/, names 'Daily draw', or says 'real ETH' (the human page's Verify words included)", async () => {
+    const Layout = (await import("../app/layout")).default as FunctionComponent<{ children: React.ReactNode }>;
+    for (const dir of PAGE_DIRS) {
+      const Page = await appPage(dir);
+      const html = renderToStaticMarkup(createElement(Layout, null, createElement(Page)));
+      expect(html, dir || "home").not.toMatch(/href="[^"]*\/draw\/?"/);
+      expect(html, dir || "home").not.toContain("Daily draw");
+      expect(html, dir || "home").not.toContain("real ETH");
+      expect(html, dir || "home").not.toMatch(/daily draw/i);
+    }
+  });
+
+  it("the draw page's file, if it is ever built while the draw cannot run, is still a 404 (notFound): a second fence; with a record that can run it renders the page", async () => {
+    const Draw = (await import("../app/draw/page.draw")).default as FunctionComponent;
+    expect(() => renderToStaticMarkup(createElement(Draw))).toThrow(/NEXT_HTTP_ERROR_FALLBACK;404/);
+    const r = await runs();
+    vi.resetModules();
+    vi.doMock("../deployment", async (orig) => ({ ...((await orig()) as object), draw: r }));
+    try {
+      const Again = (await import("../app/draw/page.draw")).default as FunctionComponent;
+      const html = renderToStaticMarkup(createElement(Again));
+      expect(html).toContain("<h1");
+      expect(html).toContain("Daily draw");
+      const site = (await import("../components/site")) as typeof import("../components/site");
+      expect(site.NAV.some((l) => l.label === "Daily draw")).toBe(true);
+    } finally {
+      vi.doUnmock("../deployment");
+      vi.resetModules();
+    }
   });
 });

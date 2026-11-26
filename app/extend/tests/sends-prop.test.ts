@@ -20,7 +20,14 @@ function rng(seed: number) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5
 type Truth = { lostUnsaved?: boolean; id: string; acct: string; kind: string; holder: any; gated: boolean; open: boolean; hash: string | null; end: boolean; refused: boolean; erred: boolean; unlock: { saw: string | null } | null; lost: boolean };
 type Found = Map<string, { len: number; trace: string[]; seed: number }>;
 /** The harness: `runs` seeded runs of `steps` steps each; `allow`: corrupt and freeze (reload and a full disk left out); `repair`: the person also presses Repair on a kept copy; `excuse` (seventeenth review): a break whose send's hash lives SOLELY in its sender's memory (no readable stored copy holds it, no other tab's memory holds it) is the documented limit: recorded apart, and the run goes on, so a later break in it is not hidden. Answers each invariant broken (not excused), with its shortest trace, and the excused ones apart. */
-function property(o: { runs: number; steps: number; allow: string[]; repair: boolean; excuse?: boolean; cached?: boolean; bare?: boolean }): { found: Found; excused: Found } {
+function property(o: { runs: number; steps: number; allow: string[]; repair: boolean; excuse?: boolean; cached?: boolean; bare?: boolean; stale?: boolean; locks?: boolean }): { found: Found; excused: Found } {
+// (twenty-fourth review) `stale`: the sixth mode: a gate runs from its tab's cache AS IT IS (it may not hold another tab's write of the same
+// few ms yet: two tabs opening a send of one wallet inside the sync window); `locks`: each tab has the browser's Web Locks (navigator.locks,
+// modelled: one exclusive lock per name across the tabs, answered at once, released when its holder lets go or its page goes away), and
+// every gate takes the send lock first, as the pages do. Bounds chosen (2026-11-26): a page that goes away (reload, crash) does so after its
+// writes reached the other caches (a write reaches a cache within ms; a crash inside those ms is past the lock as it is past the settle);
+// a cache takes another tab's writes IN THE ORDER THEY WERE MADE (as the browser sends them to each tab), so a cache that lags holds an
+// earlier state of the storage, never a mix no tab ever wrote.
 // (twenty-third review) `cached`: the fifth mode, DELAYED SYNC: each tab reads its own cached copy of the storage (as Chrome runs tabs); a
 // write goes to the disk and the writer's cache, and reaches another tab's cache only when its storage event is delivered (or lost: the
 // value still reaches the cache, the event does not). The page's BroadcastChannel joins the awake tabs. Every unlock press is the pages'
@@ -69,10 +76,15 @@ function runOne(seed: number) {
     const slot = { me, fn: null as ((e: { data?: unknown }) => void) | null };
     if (o.cached) channels.push(slot);
     const channel = o.cached ? { postMessage: (m: unknown) => { for (const c of channels) if (c !== slot && c.me.alive && !c.me.frozen && c.fn) c.fn({ data: JSON.parse(JSON.stringify(m)) }); }, addEventListener: (_: string, fn: any) => void (slot.fn = fn) } : null;
-    me.l = sendLedger(storage, (f: any) => (me.on = f), () => t, { tab: me.name, timer, channel });
+    const locks = o.locks ? { request(name: string, _o: unknown, cb: (lock: unknown) => unknown) { if (lockHeld.has(name)) return Promise.resolve(cb(null)); lockHeld.set(name, me.name); const done = cb({ name }); return Promise.resolve(done).finally(() => { if (lockHeld.get(name) === me.name) lockHeld.delete(name); }); } } : undefined;
+    me.l = sendLedger(storage, (f: any) => (me.on = f), () => t, { tab: me.name, timer, channel, ...(locks ? { locks } : {}) } as any);
     tabs.push(me); return me;
   };
   let forgetting = false;
+  /** (locks) the browser's Web Locks, by name: the tab that holds each */
+  const lockHeld = new Map<string, string>();
+  /** (locks) a page that goes away: the browser releases its locks; (stale) after its writes reached every cache */
+  const away = (tb: Tab) => { if (o.stale) for (const x of tabs) if (x.alive) x.cache = new Map(disk); for (const [n, h] of [...lockHeld]) if (h === tb.name) lockHeld.delete(n); };
   const channels: { me: Tab; fn: ((e: { data?: unknown }) => void) | null }[] = [];
   /** (cached) a key's change reaches this tab's cache: with its event (`hear`), or with the event lost */
   const reach = (tb: Tab, k: string) => { if (!o.cached) return; const v = disk.get(k); if (v === undefined) tb.cache.delete(k); else tb.cache.set(k, v); };
@@ -127,7 +139,9 @@ function runOne(seed: number) {
       truths.push({ id: e.id, acct, kind, holder: tb, gated: false, open: false, hash: null, end: false, refused: false, erred: false, unlock: null, lost: false });
       trace.push(`${tb.name}.open(${acct.slice(-2)},${kind}) -> ${e.id.slice(-4)}`); },
     gate() { const c = truths.filter((z) => !z.gated && z.holder.alive && !z.holder.frozen && !z.refused); if (!c.length) return; const z = pick(c);
-      if (o.cached) flush(z.holder);
+      if (o.cached && !o.stale) flush(z.holder);
+      // (locks) the pages take the send lock before the gate (a modelled lock answers at once)
+      if (o.locks) void z.holder.l.sendLock(z.id);
       const g = z.holder.l.lastGate(z.id, { durable: true }); trace.push(`${z.holder.name}.lastGate(${z.id.slice(-4)}) = ${g}`);
       if (g !== "ok") { z.refused = true; return; }
       for (const o of truths) if (o !== z && o.acct === z.acct && o.kind === z.kind && trulyPending(o)) {
@@ -153,10 +167,10 @@ function runOne(seed: number) {
       trace.push(`${tb.name}.unlock(${z.id.slice(-4)}, ${saw ? saw.slice(0, 6) : "null"}) -> ${res?.status}`); },
     shown() { const tb = pick(awake()); if (!tb || !truths.length) return; const z = pick(truths); tb.l.shown(z.id); trace.push(`${tb.name}.shown(${z.id.slice(-4)})`); },
     fresh() { const tb = pick(awake()); if (!tb) return; tb.l.fresh(); trace.push(`${tb.name}.fresh()`); },
-    deliver() { const tb = pick(awake().filter((x) => x.q.length)); if (!tb) return; const i = Math.floor(r() * tb.q.length); const [k] = tb.q.splice(i, 1); reach(tb, k); tb.on(k); trace.push(`${tb.name} hears ${k.slice(-4)}`); },
-    lose() { const tb = pick(live().filter((x) => x.q.length)); if (!tb) return; const [k] = tb.q.splice(Math.floor(r() * tb.q.length), 1); reach(tb, k); trace.push(`${tb.name} loses an event`); },
-    reload() { const tb = pick(awake()); if (!tb) return; goingAway(tb); for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.l.leave(false); tb.alive = false; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} reloads as ${n.name}`); },
-    crash() { const tb = pick(awake()); if (!tb) return; goingAway(tb); for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.alive = false; for (const x of tb.timers) x.dead = true; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} crashes (no pagehide) and is opened again as ${n.name}`); },
+    deliver() { const tb = pick(awake().filter((x) => x.q.length)); if (!tb) return; const i = o.stale ? 0 : Math.floor(r() * tb.q.length); const [k] = tb.q.splice(i, 1); reach(tb, k); tb.on(k); trace.push(`${tb.name} hears ${k.slice(-4)}`); },
+    lose() { const tb = pick(live().filter((x) => x.q.length)); if (!tb) return; const [k] = tb.q.splice(o.stale ? 0 : Math.floor(r() * tb.q.length), 1); reach(tb, k); trace.push(`${tb.name} loses an event`); },
+    reload() { const tb = pick(awake()); if (!tb) return; away(tb); goingAway(tb); for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.l.leave(false); tb.alive = false; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} reloads as ${n.name}`); },
+    crash() { const tb = pick(awake()); if (!tb) return; away(tb); goingAway(tb); for (const z of truths) if (z.holder === tb && tb.l.unsaved(z.id)) (z as any).lostUnsaved = true; tb.alive = false; for (const x of tb.timers) x.dead = true; for (const z of truths) if (z.holder === tb && z.open) { z.open = false; z.lost = true; } const n = mkTab(); trace.push(`${tb.name} crashes (no pagehide) and is opened again as ${n.name}`); },
     freeze() { const tb = pick(awake()); if (!tb || awake().length < 2) return; tb.l.leave(true); tb.frozen = true; trace.push(`${tb.name} frozen (bfcache)`); },
     thaw() { const tb = pick(live().filter((x) => x.frozen)); if (!tb) return; tb.frozen = false; tb.l.resume(); trace.push(`${tb.name} shown again`); },
     tick() { const ms = Math.floor(r() * 120_000); advance(ms); trace.push(`+${Math.round(ms / 1000)}s`); },
@@ -260,5 +274,16 @@ describe("the ledger's property check (sixteenth review of G-D4): seeded, corrup
   it("twenty-third review (the fifth mode's control): with the bare unlock the pages pressed before, the same delayed sync breaks the ledger (a hash erased by an unlock pressed from a stale cache)", () => {
     const { found } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze"], repair: false, cached: true, bare: true });
     expect([...found.keys()].some((k) => /^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toBe(true);
+  }, 300_000);
+
+  it("twenty-fourth review (the sixth mode, STALE GATES WITH WEB LOCKS: every mode of the fifth on, and a gate that runs from its tab's cache as it is, inside the sync window; each gate takes the send lock first, as the pages do): no gate passes beside a send truly pending, nothing but the documented limit breaks", () => {
+    const { found, excused } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze", "fullOn", "reload", "crash", "modes", "blob", "answer", "live7"], repair: true, excuse: true, cached: true, stale: true, locks: true });
+    expect([...found.keys()], JSON.stringify([...found.values()][0]?.trace?.slice(-30))).toEqual([]);
+    for (const k of excused.keys()) expect(k, k).toMatch(/\+holderUnsaved|\+frozenHolderSpoiled/);
+  }, 300_000);
+
+  it("twenty-fourth review (the sixth mode's control): a lock-less browser (no navigator.locks), the same stale gates: a gate passes beside a send truly pending (the limit the sends.ts header names)", () => {
+    const { found } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze"], repair: false, cached: true, stale: true });
+    expect([...found.keys()].some((k) => k.startsWith("G-gate-passed-beside-pending"))).toBe(true);
   }, 300_000);
 });

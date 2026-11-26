@@ -137,6 +137,20 @@
 //  - TWENTY-THIRD REVIEW (2026-11-26): AN UNLOCK SETTLES BEFORE IT RELEASES (above: what holds under per-tab caches). Every page's unlock
 //    button (no request, checked, a wallet's answer that is not a hash, an erred send) runs `unlockSettled`; the page says "Checking…"
 //    meanwhile, and a press that did not unlock says why (another tab holds the send, or its record changed).
+//  - TWENTY-FOURTH REVIEW (2026-11-26): THE LAST GATE SETTLES ACROSS TABS TOO. Under per-tab caches two tabs opening a send of the same
+//    wallet, network and kind within the few ms before each other's write reaches their cache would both pass the gate's step (c). So on
+//    Ethereum the gate holds the browser's Web Lock (navigator.locks) "hook.send.<chainId>.<wallet lower case>.<kind>", exclusive and taken
+//    only if available (`sendLock`, which every page awaits right before the gate; the gate itself answers "busy" for a chain-1 entry whose
+//    lock this tab does not hold): from the gate until this send's record has its hash saved (or the wallet refused, or erred and that is
+//    saved, or the send ended, was dropped or unlocked), then SETTLE_MS more, so every other tab's cache holds that record before another
+//    gate of that wallet and kind can pass. A press that cannot take the lock is refused, its wallet never asked to send. The browser
+//    releases a lock when its tab closes. `anyPending` says whether ANY send is pending in the ledger (every wallet, kind and network, saved
+//    or not, or a record this page cannot read): while it is, no page says to free or clear site data (freeing it erases those records).
+//    THE REMAINING LIMITS: (1) a browser WITHOUT navigator.locks (the Web Locks API) keeps the behaviour before this review: two tabs
+//    opening a send of one wallet inside the cache-sync window can both pass the gate; (2) a FROZEN HOLDER: a tab in the back/forward cache,
+//    or frozen by the browser, whose wallet request is still open, answers nothing over the channel and writes nothing, so the person's
+//    unlock press elsewhere releases that send by the rule (their word that the wallet shows no request); if that wallet answers after all,
+//    a late hash reopens it (the entry is pending again, said as sent after all).
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -179,7 +193,7 @@ export type SendFacts = JarFacts | ClaimFacts;
  *  tombstone lacks brings the entry back), and when it was pruned. */
 export type Grave = { id: string; chainId: number; account: string; hash: Hex | null; askedAt?: number; erred?: true; end?: SendEnd; refused?: true; unlock?: Unlock; gone: number };
 /** Why the last gate stopped a send (the entry is dropped), or "ok": its ask written (and read back where the storage must hold it). */
-export type GateAnswer = "ok" | "unlocked" | "gone" | "stopped" | "other" | "unsaved" | "unread" | "waited";
+export type GateAnswer = "ok" | "unlocked" | "gone" | "stopped" | "other" | "unsaved" | "unread" | "waited" | "busy";
 /** What a Repair did (seventeenth review): written back and read back equal; not written (site data full: the spoiled text stays, the copy
  *  stays kept); the key no longer held the text shown (read again, nothing written); or no kept copy of that id here. */
 export type RepairAnswer = "repaired" | StorageFault | "changed" | "none";
@@ -286,6 +300,14 @@ export type Ledger = {
    *  its wallet, network and kind pending and no record this page cannot read; then its ask written and, with `durable`, read back from
    *  storage. Any failure drops the entry (its wallet was never asked to send) and answers why. */
   lastGate(id: string, o: { durable: boolean }): GateAnswer;
+  /** TWENTY-FOURTH REVIEW: the send lock of this entry's wallet, network and kind (Web Locks, exclusive, only if available), taken right
+   *  before the last gate on Ethereum: "taken" (held from now until its hash is saved, it is refused or erred and that is saved, or it ended,
+   *  was dropped or unlocked, then SETTLE_MS more), "busy" (another tab holds it: the gate answers "busy"), "none" (no lock is needed: off
+   *  Ethereum, or a browser without navigator.locks, today's behaviour) */
+  sendLock(id: string): Promise<"taken" | "busy" | "none">;
+  /** TWENTY-FOURTH REVIEW: a send is pending in the ledger, of any wallet, kind and network, saved or not, or a record this page cannot read
+   *  (it may be one): while it is, no page says to free or clear site data */
+  anyPending(): boolean;
   /** measured when asked (twentieth review): this tab's facts of this entry are not all in what storage holds for its key now (a copy
    *  without one, a tombstone that lacks one, a key this page cannot read, or no copy where the ledger would write one back): they live in
    *  this page's memory only */
@@ -326,6 +348,11 @@ export type SendsChannel = { postMessage(m: unknown): void; addEventListener?(ty
 export const CHANNEL_NAME = "hook.sends";
 /** How long an unlock press waits for another tab's answer and for another tab's write to reach this tab's cached storage (a few ms). */
 export const SETTLE_MS = 750;
+/** The browser's Web Locks (navigator.locks) as the ledger uses them (twenty-fourth review): `cb` gets the lock, or null when it is not
+ *  available; the lock is held until the promise `cb` returns settles. */
+export type SendLocks = { request(name: string, opts: { mode: "exclusive"; ifAvailable: true }, cb: (lock: unknown) => unknown): Promise<unknown> };
+/** The send lock's name (twenty-fourth review): one per network, wallet and kind. */
+export const lockName = (chainId: number, account: string, kind: SendKind): string => `hook.send.${chainId}.${account.toLowerCase()}.${kind}`;
 
 type KeyValue = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem?(key: string): void; key?(i: number): string | null; readonly length?: number };
 type Timer = (fn: () => void, ms: number) => () => void;
@@ -635,11 +662,16 @@ export function sendLedger(
   storage: () => KeyValue | null | undefined = () => null,
   listen?: (changed: (key?: string | null) => void) => void,
   now: () => number = Date.now,
-  o: { tab?: string; timer?: Timer; channel?: SendsChannel | null; settle?: (ms: number) => Promise<void> } = {},
+  o: { tab?: string; timer?: Timer; channel?: SendsChannel | null; settle?: (ms: number) => Promise<void>; locks?: SendLocks | null } = {},
 ): Ledger {
   const tab = o.tab ?? newId();
   const settleWait = o.settle ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const channel = o.channel ?? null;
+  const locks = o.locks ?? null;
+  /** the send locks this tab holds, by entry id (twenty-fourth review): their release, and whether it is scheduled */
+  const lockHeld = new Map<string, { free: () => void; leaving: boolean }>();
+  /** entries whose lock request could not be made (the API threw): no lock is needed for them, as without the API */
+  const lockless = new Set<string>();
   /** this tab's unlock presses still settling, by their question: the answers other tabs sent (each tab's facts, and whether it holds
    *  that send's wallet request) */
   const asking = new Map<string, { text: string; holds: boolean }[]>();
@@ -1097,7 +1129,28 @@ export function sendLedger(
     }
     return changed;
   };
+  // THE SEND LOCK'S RELEASE (twenty-fourth review): once this tab's send has its hash saved, or a refusal, or an error saved, or it ended,
+  // was dropped or unlocked, the lock is held SETTLE_MS more (every other tab's cache then holds that record), then let go
+  const checkLocks = () => {
+    for (const [id, h] of lockHeld) {
+      if (h.leaving) continue;
+      const f = mem.get(id) ?? held.get(id);
+      const done = !f || graves.has(id) || statusOf(f) !== "pending" || ((f.hash !== null || !!f.erred) && measure(id) === "saved");
+      if (!done) continue;
+      h.leaving = true;
+      const let_go = () => {
+        lockHeld.delete(id);
+        h.free();
+      };
+      try {
+        timer(let_go, SETTLE_MS);
+      } catch {
+        let_go();
+      }
+    }
+  };
   const tell = () => {
+    checkLocks();
     for (const f of [...fns]) {
       try {
         f();
@@ -1163,6 +1216,7 @@ export function sendLedger(
     if (s) put(s, next);
     watchExpiry();
     if (!o2.quiet) tell();
+    else if (lockHeld.has(id)) checkLocks();
     return view(next);
   };
   const setLive = (id: string, until: number) => void write(id, (f) => ({ ...f, live: { ...(f.live ?? {}), [tab]: until } }), { quiet: true });
@@ -1538,6 +1592,10 @@ export function sendLedger(
       // opened more than a day ago in this page life (fifteenth review): a page frozen for days asks nothing
       const began = openedAt.get(id);
       if (began !== undefined && now() - began > DAY_MS) return stop("waited");
+      // (b2) TWENTY-FOURTH REVIEW: on Ethereum, with the browser's Web Locks, this tab holds this send's lock (taken by `sendLock` right
+      // before): another tab inside the cache-sync window holds it, or none was taken, and nothing is sent
+      const mine = mem.get(id)!;
+      if (locks && mine.chainId === 1 && !lockHeld.has(id) && !lockless.has(id)) return stop("busy");
       // (c) no other entry of this wallet, network and kind pending (a late hash for a send unlocked meanwhile, another tab's send, this
       // tab's own send whose key spoiled), and no record this page cannot read ("unread", said with its Forget; fourteenth review: this
       // tab's own spoiled send is in the list above, and locks only its own wallet and kind)
@@ -1552,6 +1610,44 @@ export function sendLedger(
         return stop("unsaved");
       }
       return "ok";
+    },
+    sendLock(id) {
+      load();
+      const f = mem.get(id);
+      if (!f || f.chainId !== 1 || !locks) return Promise.resolve("none" as const);
+      if (lockHeld.has(id)) return Promise.resolve("taken" as const);
+      return new Promise<"taken" | "busy" | "none">((answer) => {
+        let said = false;
+        const say = (a: "taken" | "busy" | "none") => {
+          if (said) return;
+          said = true;
+          answer(a);
+        };
+        try {
+          const asked = locks.request(lockName(f.chainId, f.account, f.kind), { mode: "exclusive", ifAvailable: true }, (lock) => {
+            if (!lock) return void say("busy");
+            // held until this tab lets go (checkLocks), or the browser releases it when the tab closes
+            return new Promise<void>((free) => {
+              lockHeld.set(id, { free, leaving: false });
+              say("taken");
+              checkLocks();
+            });
+          });
+          void Promise.resolve(asked).catch(() => {
+            if (!said) lockless.add(id);
+            say("none");
+          });
+        } catch {
+          // the API is there but refused the request: as without it (today's behaviour, the header's limit)
+          lockless.add(id);
+          say("none");
+        }
+      });
+    },
+    anyPending() {
+      load();
+      for (const f of [...mem.values(), ...[...holding.keys()].map((id) => held.get(id)).filter((x): x is SendFacts => !!x)]) if (statusOf(f) === "pending" && !graves.has(f.id) && !stale(f)) return true;
+      return ledger.unreadable().length > 0;
     },
     unsaved(id) {
       if (!id) return false;
@@ -1692,6 +1788,15 @@ export const SENDS: Ledger = sendLedger(
         // (Node's own, under the tests: it never keeps the process alive)
         c.unref?.();
         return c;
+      } catch {
+        return null;
+      }
+    })(),
+    // the browser's Web Locks (twenty-fourth review): the last gate on Ethereum holds its send lock; without them, today's behaviour
+    locks: (() => {
+      try {
+        const l = (globalThis as { navigator?: { locks?: SendLocks } }).navigator?.locks;
+        return l && typeof l.request === "function" ? l : null;
       } catch {
         return null;
       }

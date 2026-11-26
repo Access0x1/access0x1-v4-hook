@@ -6,7 +6,9 @@
 //    (twenty-third review: SAMPLE_MARKS, the one list in sample-marks.mjs the deployed-words test reads too: its tag, its banner, its
 //    made-up coins, its Source line, its share part), each said by itself
 //  - the record names no privateSwap: no private/ folder, no "not open yet", and no link to /private/ (an href in the HTML or in a payload)
-//  - the draw record cannot run (twenty-third review: its badges and human check not both named, or no jar): no "sends real ETH" anywhere
+//  - the draw record cannot run (twenty-fourth review: THE ONE RULE, draw-runs.mjs: the jar named and deployed with the draw, its badges and
+//    human check named; the EFFECTIVE record, MANDATE_DRAW_FILE's when set, as next.config.ts reads it): no draw/ folder, no link to /draw/
+//    (an href in the HTML or in a payload), no "Daily draw" (the menu's label), no "real ETH" anywhere ("sends real ETH" among it)
 // A missing export, or one with no page, fails: nothing checked is no pass.
 //
 //   node extend/export-check.mjs                     extend/out against ../deployment.json
@@ -16,6 +18,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SAMPLE_MARKS } from "./sample-marks.mjs";
+import { drawCanRun } from "./draw-runs.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = process.argv[2] ?? join(here, "out");
@@ -28,10 +31,9 @@ const fail = (why) => {
 
 const whole = JSON.parse(readFileSync(recordPath, "utf8"));
 const record = whole.mandate ?? {};
-const drawRec = whole.draw ?? {};
-// the same rule as components/site.ts drawCanRun: the jar, the badges and the human check all named
-const named = (v) => v !== null && v !== undefined;
-const drawRuns = named(drawRec.tipJar) && named(drawRec.badges) && named(drawRec.humanCheck);
+// the effective draw record, as next.config.ts reads it: the fork's file when one is named, else the record's own
+const drawRec = process.env.MANDATE_DRAW_FILE ? JSON.parse(readFileSync(process.env.MANDATE_DRAW_FILE, "utf8")) : (whole.draw ?? null);
+const drawRuns = drawCanRun(drawRec);
 const deployed = record.deployed === true;
 const privateSwap = record.privateSwap === null || record.privateSwap === undefined ? null : record.privateSwap;
 
@@ -66,7 +68,12 @@ if (deployed) {
   rules.push({ says: 'no "Sample" (a deployed record never shows the sample)', bad: /Sample/ });
   for (const mark of SAMPLE_MARKS) rules.push({ says: `no sample mark "${mark}" (a deployed record never shows the sample)`, bad: plain(mark) });
 }
-if (!drawRuns) rules.push({ says: 'no "sends real ETH" (the draw record cannot run: its badges and human check are not both named)', bad: /sends real ETH/ });
+if (!drawRuns) {
+  rules.push({ says: 'no "sends real ETH" (the draw cannot run)', bad: /sends real ETH/ });
+  rules.push({ says: 'no "real ETH" (the draw cannot run)', bad: /real ETH/ });
+  rules.push({ says: 'no "Daily draw" (the draw cannot run)', bad: /Daily draw/ });
+  rules.push({ says: "no link to /draw/ (the draw cannot run)", bad: /href=["'][^"']*\/draw\/?["']|"href":"[^"]*\/draw\/?"/ });
+}
 if (privateSwap === null) {
   rules.push({ says: 'no "not open yet" (no privateSwap)', bad: /not open yet/i });
   rules.push({ says: "no link to /private/ (no privateSwap)", bad: /href=["'][^"']*\/private\/?["']|"href":"[^"]*\/private\/?"/ });
@@ -79,6 +86,10 @@ for (const rule of rules) {
 if (privateSwap === null) {
   if (existsSync(join(out, "private"))) fail(`no private/ folder (no privateSwap): ${join(out, "private")} exists, with ${walk(join(out, "private")).map((f) => relative(out, f)).join(", ")}`);
   else console.log("ok    no private/ folder (no privateSwap)");
+}
+if (!drawRuns) {
+  if (existsSync(join(out, "draw"))) fail(`no draw/ folder (the draw cannot run): ${join(out, "draw")} exists, with ${walk(join(out, "draw")).map((f) => relative(out, f)).join(", ")}`);
+  else console.log("ok    no draw/ folder (the draw cannot run)");
 }
 if (process.exitCode) console.log("\nThe export is NOT clean.");
 else console.log("\nThe export is clean.");

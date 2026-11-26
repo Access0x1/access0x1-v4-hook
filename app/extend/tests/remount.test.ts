@@ -436,7 +436,9 @@ describe("a send the draw page has not seen resolve stays locked across a reload
     type(page, "0.01");
     await elapse();
     html = page.html();
-    expect(html).toContain(P.notSavedWords("full"));
+    // twenty-fourth review: that Tip is still pending (asked, its hash lost with the page that held it): held, so never "free some site data"
+    expect(html).toContain((P as unknown as { notSavedWords: (...a: unknown[]) => string }).notSavedWords("full", false, false, true));
+    expect(html).not.toContain("Free some site data");
     expect(offered(html, "Tip")).toBe(false);
     expect(offered(html, ENTER)).toBe(false);
     press(page, "Tip");
@@ -3585,7 +3587,9 @@ describe("the eighteenth review of G-D4 (2026-11-25), on the pages as mounted: S
     expect(P.SENDS.kept(x)).toBe(false);
     expect(P.SENDS.durable()).toBe(false);
     expect(html).toContain(P.REPAIRED_WORDS);
-    expect(count(html, P.notSavedWords("full"))).toBe(1);
+    // twenty-fourth review: B's send is still pending (saved again by the Repair): held, so the storage words never say to free site data
+    expect(count(html, (P.notSavedWords as (...a: unknown[]) => string)("full", false, false, true))).toBe(1);
+    expect(html).not.toContain("Free some site data");
     expect(offered(html, "Tip")).toBe(false);
   });
 });
@@ -4054,7 +4058,7 @@ describe("the twenty-first review of G-D4 (2026-11-26), on the pages as mounted:
     // twenty-third review: the quota error is still the ledger's last write, so its remedy stays (the probe fits, a record may not)
     expect(count(html, P.notSentWords("full", false, false))).toBe(1);
     expect(html).toContain("(site data for access0x1.com was full)");
-    expect(html).toContain("so your wallet was not asked to send. Free some site data, then press again.");
+    expect(html).toContain("so your wallet was not asked to send. If site data is still full, free some, then press again.");
   });
 
   it("human-step/words-tests (forgetful-other.ts, the draw page): wallet A's tip hash is not held (the ledger's writes dropped, the probe key holding); switched to B, B's Tip is refused for its own record: the press asks the wallet nothing, and the words show by their cause beside the button, with no reload advice while A's tip is unsaved", async () => {
@@ -4250,7 +4254,7 @@ describe("the twenty-second review of G-D4 (2026-11-26), on the draw page as mou
     expect(html).toContain("site data for access0x1.com was full");
     // twenty-third review: the claim's own write failed for a quota and no write landed since (fault() still 'full'): the cause is not
     // gone, so its remedy stays; "not asked to send", never "asked nothing"
-    expect(html).toContain("so your wallet was not asked to send. Free some site data, then press again.");
+    expect(html).toContain("so your wallet was not asked to send. If site data is still full, free some, then press again.");
     expect(html).not.toContain("cannot be saved, so this page will not ask your wallet to send the claim");
     expect(html).not.toMatch(/real ETH\. Free/);
   });
@@ -4320,6 +4324,9 @@ describe("the twenty-second review of G-D4 (2026-11-26), on the draw page as mou
     html = page.html();
     expect(html).not.toContain("This page cannot save what it sends here");
     expect(count(html, P.notSentWords("full", false, false))).toBe(1);
+    // twenty-fourth review (4b): never an unconditional "free": the person may have freed it already
+    expect(html).toContain("If site data is still full, free some, then press again.");
+    expect(html).not.toContain("Free some site data");
   });
 });
 
@@ -4472,5 +4479,272 @@ describe("the twenty-third review of G-D4 (2026-11-26), on the pages as mounted:
     await Promise.all([pressing, elapse(1000)]);
     expect(L.get(x)?.status).toBe("unlocked");
     expect(m.html()).not.toContain(esc(P.UNLOCK_CHECKING_WORDS));
+  });
+});
+
+describe("the twenty-fourth review of G-D4 (2026-11-26), on the pages as mounted: held means every pending send; the last gate settles across tabs", () => {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+  const count = (html: string, words: string) => html.split(esc(words)).length - 1;
+  /** a line that tells the person to free, clear or allow site data: an instruction, every "do not …" left out */
+  const advises = (html: string) => /\b(free|clear|allow|change)\b[^.;:<]*\b(site data|space|setting)\b/i.test(html.replace(/\bdo not\b[^.;<]*/gi, ""));
+  /** A localStorage every tab hears, with a cap on what it holds (key and value lengths; over it a write throws a quota error). */
+  const storageOf = () => {
+    const ctl = { cap: Infinity };
+    const used = () => [...kept].reduce((n, [k, x]) => n + k.length + x.length, 0);
+    const told = (k: string) =>
+      queueMicrotask(() => {
+        for (const f of [...tabs]) f({ key: k });
+      });
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return kept.size;
+      },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        const before = kept.get(k);
+        if (used() - (before === undefined ? 0 : k.length + before.length) + k.length + x.length > ctl.cap)
+          throw Object.assign(new Error("The quota has been exceeded."), { name: "QuotaExceededError", code: 22 });
+        kept.set(k, x);
+        told(k);
+      },
+      removeItem: (k: string) => {
+        kept.delete(k);
+        told(k);
+      },
+    });
+    return { ctl, used };
+  };
+  async function tipPage(P: Awaited<ReturnType<typeof load>>) {
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    return page;
+  }
+  type Words = { notSavedWords: (...a: unknown[]) => string; notSentWords: (...a: unknown[]) => string; PENDING_HOLD_WORDS: string };
+
+  it("money-network (full2.ts on the pages): wallet A's Tip is pending with its hash SAVED, then another part of access0x1.com fills site data: the draw page, the badge panel inside it and the panel on its own page say keep this tab open and finish or check that send first; no 'Free' anywhere; B's press is refused the same way; and the free + reload those words would have invited erases the record", async () => {
+    const st = storageOf();
+    const P = await load();
+    const page = await tipPage(P);
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    const [x] = P.SENDS.pending(1, A, "jar");
+    expect(x?.hash).toBe(HASH);
+    expect(P.SENDS.unsaved(x!.id)).toBe(false);
+    kept.set("other.app.cache", "x".repeat(4000));
+    st.ctl.cap = st.used() + 10;
+    type(page, "0.02");
+    await elapse();
+    expect([P.SENDS.durable(), P.SENDS.fault(), P.SENDS.unsavedSends(1).length]).toEqual([false, "full", 0]);
+    const W = P as unknown as Words;
+    let html = page.html();
+    expect(count(html, W.notSavedWords("full", false, false, true))).toBe(1);
+    expect(html).toContain(esc(W.PENDING_HOLD_WORDS));
+    expect(html).not.toMatch(/Free|free some/);
+    expect(advises(html)).toBe(false);
+    // wallet B (nothing of its own pending): its press is refused, and still no "free"
+    w.to(B);
+    await elapse(125_000);
+    type(page, "0.01");
+    await elapse();
+    const before = w.asked.length;
+    press(page, "Tip");
+    await elapse();
+    expect(w.asked.slice(before)).not.toContain("eth_sendTransaction");
+    html = page.html();
+    expect(count(html, W.notSavedWords("full", false, false, true))).toBe(1);
+    expect(html).not.toMatch(/Free|free some/);
+    expect(advises(html)).toBe(false);
+    // the badge panel, inside the draw page and on its own page
+    for (const inPage of [true, false]) {
+      const panel = mount(P.WorldVerify, { rec: REC, account: B, connect: () => {}, inPage });
+      await elapse();
+      expect(panel.html(), String(inPage)).not.toMatch(/Free|free some/);
+      expect(advises(panel.html()), String(inPage)).toBe(false);
+      panel.unmount();
+    }
+    // the free + reload no line invited: the page goes away, site data is cleared, and a new page's ledger holds nothing of A's Tip
+    page.unmount();
+    for (const f of hides.splice(0)) f();
+    tabs.length = 0;
+    kept.clear();
+    st.ctl.cap = Infinity;
+    const N = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "N", timer: () => () => {} });
+    expect(N.anyPending()).toBe(false);
+    expect(N.pending(1, A, "jar")).toEqual([]);
+  });
+
+  it("money-network (full.ts on the page): wallet B's Tip is pending and saved; site data then holds the probe but not a record; wallet A's press is refused for its own record: the past tense says so with the hold words, no free step", async () => {
+    w.account = B;
+    const st = storageOf();
+    const P = await load();
+    const page = await tipPage(P);
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    expect(P.SENDS.pending(1, B, "jar")[0]?.hash).toBe(HASH);
+    w.to(A);
+    await elapse(125_000);
+    type(page, "0.01");
+    await elapse();
+    kept.set("other.site.data", "x".repeat(4000));
+    st.ctl.cap = st.used() + 200;
+    expect(P.SENDS.durable()).toBe(true);
+    const before = w.asked.length;
+    press(page, "Tip");
+    await elapse();
+    expect(w.asked.slice(before)).toEqual([]);
+    expect(w.sends).toBe(1);
+    expect([P.SENDS.durable(), P.SENDS.fault(), P.SENDS.unsavedSends(1).length]).toEqual([true, "full", 0]);
+    const W = P as unknown as Words;
+    const html = page.html();
+    expect(count(html, W.notSentWords("full", false, false, true))).toBe(1);
+    expect(html).toContain("(site data for access0x1.com was full)");
+    expect(html).not.toMatch(/Free|free some/);
+    expect(advises(html)).toBe(false);
+  });
+
+  /** The browser's Web Locks as navigator.locks gives them to every tab of the origin: one exclusive lock per name, `ifAvailable` answered
+   *  null while another holder has it; released when the holder's callback promise settles or its page goes away. */
+  const lockModel = () => {
+    const held = new Map<string, string>();
+    const forTab = (tab: string) => ({
+      request(name: string, opts: { mode?: string; ifAvailable?: boolean }, cb: (lock: unknown) => unknown): Promise<unknown> {
+        if (held.has(name)) return Promise.resolve(cb(null));
+        held.set(name, tab);
+        return Promise.resolve(cb({ name, mode: opts.mode })).finally(() => {
+          if (held.get(name) === tab) held.delete(name);
+        });
+      },
+    });
+    return { held, forTab, close: (tab: string) => [...held].forEach(([n, t]) => t === tab && held.delete(n)) };
+  };
+
+  it("money-network (3, mounted): another tab holds the send lock of wallet A's draw sends (its Tip opened inside the cache-sync window, so this tab's ledger does not hold it yet): A's Tip here is refused with 'Another tab is sending from this wallet. Finish it there first.', its wallet never asked to send; once that tab closes (the browser releases its lock) the Tip goes, and its lock is held until its hash is saved and SETTLE_MS more", async () => {
+    const L = lockModel();
+    vi.stubGlobal("navigator", { locks: L.forTab("here") });
+    const name = `hook.send.1.${A.toLowerCase()}.jar`;
+    L.held.set(name, "there");
+    const P = await load();
+    const page = await tipPage(P);
+    press(page, "Tip");
+    await elapse();
+    expect(w.asked).not.toContain("eth_sendTransaction");
+    expect(w.sends).toBe(0);
+    expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
+    const words = (P as unknown as { SENDING_ELSEWHERE_WORDS: string }).SENDING_ELSEWHERE_WORDS;
+    expect(words).toBe("Another tab is sending from this wallet. Finish it there first.");
+    expect(count(page.html(), words)).toBe(1);
+    // that tab closes
+    L.close("there");
+    type(page, "0.02");
+    await elapse();
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    expect(page.html()).not.toContain(esc(words));
+    // the hash was saved at once: the lock is released SETTLE_MS later
+    expect(L.held.get(name)).toBe("here");
+    await elapse(1000);
+    expect(L.held.has(name)).toBe(false);
+  });
+
+  it("words-tests (4a, mounted): SentLine's unlock settles while ANOTHER TAB unlocks the same send: the page says it is unlocked (by that tab), never 'Not unlocked', and the Tip comes back", async () => {
+    const P0 = await load();
+    const first = mount(P0.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(first, "0.01");
+    await elapse();
+    press(first, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    first.unmount();
+    const P = await reload();
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    const [e] = P.SENDS.pending(1, A, "jar");
+    expect(e?.hash).toBe(HASH);
+    const T2 = await load({ alive: true });
+    T2.SENDS.fresh();
+    lineOf(page, P.SentLine)!.unlock();
+    for (let i = 0; i < 80 && !page.html().includes(esc(P.UNLOCK_CHECKING_WORDS)); i++) await elapse(100);
+    expect(page.html()).toContain(esc(P.UNLOCK_CHECKING_WORDS));
+    // tab 2's own unlock of the same send, on the same hash, while this press settles
+    expect(T2.SENDS.unlock(e!.id, HASH)?.status).toBe("unlocked");
+    await elapse(1000);
+    type(page, "0.01");
+    await elapse();
+    const html = page.html();
+    expect(P.SENDS.get(e!.id)?.status).toBe("unlocked");
+    expect(html).not.toContain("Not unlocked");
+    expect(html).toContain(esc((P.unlockRefusedWords as (...a: unknown[]) => string)("changed", "unlocked")));
+    expect(offered(html, "Tip")).toBe(true);
+  });
+
+  it("money-network (3, mounted, the badge claim): another tab holds the send lock of wallet A's claims: A's claim here is refused with the same words, its wallet never asked to send; once that tab closes the claim goes", async () => {
+    c.humans.clear();
+    const L = lockModel();
+    vi.stubGlobal("navigator", { locks: L.forTab("here") });
+    const name = `hook.send.1.${A.toLowerCase()}.claim`;
+    L.held.set(name, "there");
+    const P = await load();
+    const page = mount(P.WorldVerify, { rec: REC, account: A, connect: () => {}, inPage: true });
+    await elapse();
+    const act = () => (page.tree() as { props: { act: ReturnType<typeof P.panelActions> } }).props.act;
+    await act().begin();
+    await elapse();
+    void act().claim();
+    await elapse(1000);
+    expect(w.asked).not.toContain("eth_sendTransaction");
+    expect(w.sends).toBe(0);
+    expect(P.SENDS.pending(1, A, "claim")).toEqual([]);
+    const words = (P as unknown as { SENDING_ELSEWHERE_WORDS: string }).SENDING_ELSEWHERE_WORDS;
+    expect(count(page.html(), words)).toBe(1);
+    L.close("there");
+    void act().claim();
+    await elapse(1000);
+    expect(w.sends).toBe(1);
+  });
+
+  it("words-tests (4c, mounted): an ENDED kept copy (wallet B's tip, its key spoiled, its receipt found by the page-wide Check again) offers its Forget beside its Repair, on the draw page and on the panel's own page; the Forget removes the spoiled text and writes the ended facts back, and the line is gone", async () => {
+    const OTHER: Hex = `0x${"77".repeat(32)}`;
+    const TIP = { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never;
+    const buttons = (html: string, label: string) => html.split(`>${esc(label)}</button>`).length - 1;
+    for (const where of ["draw", "panel"] as const) {
+      kept.clear();
+      const P = await load();
+      const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+      const x = S.open({ chainId: 1, account: B, kind: where === "draw" ? "jar" : "claim", ...(where === "draw" ? { call: TIP } : { voucher: VOUCHER }), asked: false } as never).id;
+      expect(S.lastGate(x, { durable: true })).toBe("ok");
+      S.hashed(x, OTHER);
+      S.answered(x);
+      S.leave(false);
+      P.SENDS.fresh();
+      kept.set(`${SENDS_PREFIX}${x}`, "{spoiled");
+      P.SENDS.fresh();
+      expect(P.SENDS.kept(x)).toBe(true);
+      // its final receipt read here (as the page-wide Check again does)
+      P.SENDS.resolve(x, "landed", { status: "success", block: 50n });
+      const page = where === "draw" ? mount(P.DrawPage, { rec: REC, given: GIVEN }) : mount(P.WorldVerify, { rec: REC, account: A, connect: () => {} });
+      await elapse();
+      let html = page.html();
+      expect(buttons(html, P.REPAIR_UNLOCK), where).toBe(1);
+      expect(buttons(html, P.FORGET_UNLOCK), where).toBe(1);
+      expect(html, where).toContain("or forget that record to send again.");
+      // pressed as its button does: with the spoiled text the line shows
+      const shown = P.SENDS.unreadText(`${SENDS_PREFIX}${x}`)!;
+      if (where === "draw") (elements(page.tree()).find((e) => e.type === P.UnsavedLines)!.props as { forget: (id: string, shown: string) => void }).forget(x, shown);
+      else ((page.tree() as { props: { act: { forgetSaved: (id: string, shown: string) => void } } }).props.act).forgetSaved(x, shown);
+      await elapse();
+      html = page.html();
+      expect(P.SENDS.kept(x), where).toBe(false);
+      expect(entryOf(kept.get(`${SENDS_PREFIX}${x}`) ?? "")?.end?.status, where).toBe("success");
+      expect(buttons(html, P.FORGET_UNLOCK), where).toBe(0);
+      expect(html, where).not.toContain("or forget that record to send again.");
+      page.unmount();
+    }
   });
 });

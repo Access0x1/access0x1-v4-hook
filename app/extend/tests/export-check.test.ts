@@ -22,7 +22,8 @@ function exportOf(files: Record<string, string>, record: { deployed: boolean; pr
   const root = mkdtempSync(join(tmpdir(), "export-check-"));
   made.push(root);
   const out = join(root, "out");
-  const all = { "index.html": PAGE("Mandate pool"), "index.txt": '1:["$","p",null,{"children":"Mandate pool"}]', "draw/index.html": PAGE("Daily draw"), ...files };
+  // twenty-fourth review: no draw/ folder unless a test puts one there (the live record's draw cannot run, so the real export has none)
+  const all = { "index.html": PAGE("Mandate pool"), "index.txt": '1:["$","p",null,{"children":"Mandate pool"}]', ...files };
   for (const [path, text] of Object.entries(all)) {
     mkdirSync(dirname(join(out, path)), { recursive: true });
     writeFileSync(join(out, path), text);
@@ -31,8 +32,9 @@ function exportOf(files: Record<string, string>, record: { deployed: boolean; pr
   writeFileSync(rec, JSON.stringify({ mandate: { chainId: 1301, ...record }, ...(draw ? { draw } : {}) }));
   return { out, rec };
 }
-const run = (out: string, rec: string) => {
-  const r = spawnSync(process.execPath, [SCRIPT, out, rec], { encoding: "utf8" });
+const run = (out: string, rec: string, env: Record<string, string> = {}) => {
+  const { MANDATE_DRAW_FILE: _f, ...base } = process.env;
+  const r = spawnSync(process.execPath, [SCRIPT, out, rec], { encoding: "utf8", env: { ...base, ...env } });
   return { code: r.status, text: `${r.stdout}${r.stderr}` };
 };
 
@@ -41,7 +43,7 @@ describe("extend/export-check.mjs", () => {
     const e = exportOf({});
     const r = run(e.out, e.rec);
     expect(r.code, r.text).toBe(0);
-    expect(r.text).toMatch(/checked 3 page files/);
+    expect(r.text).toMatch(/checked 2 page files/);
     expect(r.text).toContain('no "Sample"');
     expect(r.text).toContain('no "not open yet"');
     expect(r.text).toContain("no private/ folder");
@@ -133,5 +135,66 @@ describe("extend/export-check.mjs", () => {
     const r = run(ok.out, ok.rec);
     expect(r.code, r.text).toBe(0);
     expect(r.text).not.toContain('no "sends real ETH"');
+  });
+
+  const JAR = { address: "0xb2467E28CA57987Cc4d58FD46902661D98bb951d", draw: true };
+  const CAN_RUN = { chainId: 1, tipJar: JAR, badges: "0x00000000000000000000000000000000000000b1", humanCheck: "0x00000000000000000000000000000000000000b2" };
+  const CANNOT = [
+    undefined,
+    { chainId: 1, tipJar: JAR, badges: null, humanCheck: null },
+    { chainId: 1, tipJar: null, badges: null, humanCheck: null },
+    // a jar deployed without the draw (no VRF coordinator): tips only, the draw cannot run however the rest is named
+    { ...CAN_RUN, tipJar: { ...JAR, draw: false } },
+  ];
+
+  it("twenty-fourth review: while the draw cannot run (no jar, a jar without the draw, or badges and human check not named), a draw/ folder fails, naming it", () => {
+    for (const draw of CANNOT) {
+      const e = exportOf({ "draw/index.html": PAGE("Checking the jar on Ethereum") }, { deployed: true, privateSwap: null }, draw);
+      const r = run(e.out, e.rec);
+      expect(r.code, JSON.stringify(draw)).toBe(1);
+      expect(r.text).toContain("FAIL  no draw/ folder (the draw cannot run)");
+    }
+    const ok = exportOf({ "draw/index.html": PAGE("Checking the jar on Ethereum") }, { deployed: true, privateSwap: null }, CAN_RUN);
+    const r = run(ok.out, ok.rec);
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain("draw can run true");
+  });
+
+  it("twenty-fourth review: while the draw cannot run, any link to /draw/ (an href in the HTML or in a payload), 'Daily draw' (the menu's label), and 'real ETH' anywhere fail, each naming the file; all pass once it can run", () => {
+    const cases: [string, string, string][] = [
+      ["index.html", PAGE('<nav><a href="/hook/draw/">Pool</a></nav>'), "no link to /draw/"],
+      ["index.txt", '1:["$","a",null,{"href":"/hook/draw/","children":"x"}]', "no link to /draw/"],
+      ["sign/index.txt", '2:{"links":[{"href":"/draw/","label":"x"}]}', "no link to /draw/"],
+      ["pool/index.html", PAGE("<nav>Daily draw</nav>"), 'no "Daily draw"'],
+      ["human/index.html", PAGE("the daily draw on Ethereum, which uses real ETH"), 'no "real ETH"'],
+      ["money/index.txt", '1:["$","p",null,{"children":"sends real ETH"}]', 'no "real ETH"'],
+    ];
+    for (const [path, text, rule] of cases) {
+      for (const draw of CANNOT) {
+        const e = exportOf({ [path]: text }, { deployed: true, privateSwap: null }, draw);
+        const r = run(e.out, e.rec);
+        expect(r.code, `${path} ${JSON.stringify(draw)}`).toBe(1);
+        expect(r.text, path).toContain(`FAIL  ${rule}`);
+        expect(r.text, path).toContain(path);
+      }
+      const ok = exportOf({ [path]: text, "draw/index.html": PAGE("Daily draw") }, { deployed: true, privateSwap: null }, CAN_RUN);
+      const r = run(ok.out, ok.rec);
+      expect(r.code, `${path}: ${r.text}`).toBe(0);
+    }
+  });
+
+  it("twenty-fourth review: the EFFECTIVE draw record decides, as next.config.ts reads it: a fork's MANDATE_DRAW_FILE that can run lets its export keep /draw/ while the record's own draw cannot; a fork record that cannot run fails though the record's can", () => {
+    const fork = join(mkdtempSync(join(tmpdir(), "export-check-fork-")), "draw.json");
+    made.push(dirname(fork));
+    writeFileSync(fork, JSON.stringify(CAN_RUN));
+    const e = exportOf({ "draw/index.html": PAGE("Daily draw"), "pool/index.html": PAGE('<a href="/hook/draw/">Daily draw</a>') }, { deployed: true, privateSwap: null }, CANNOT[1]);
+    expect(run(e.out, e.rec).code).toBe(1);
+    const r = run(e.out, e.rec, { MANDATE_DRAW_FILE: fork });
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain("draw can run true");
+    writeFileSync(fork, JSON.stringify(CANNOT[1]));
+    const c = exportOf({ "draw/index.html": PAGE("Daily draw") }, { deployed: true, privateSwap: null }, CAN_RUN);
+    expect(run(c.out, c.rec).code).toBe(0);
+    expect(run(c.out, c.rec, { MANDATE_DRAW_FILE: fork }).code).toBe(1);
   });
 });

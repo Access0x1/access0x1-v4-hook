@@ -57,6 +57,7 @@ import {
   onWatchChange,
   passLastGate,
   pinAccount,
+  takeSendLock,
   recheckById,
   watchingSend,
   keepSaid,
@@ -65,7 +66,7 @@ import {
   unlockWords,
   walletSaid,
 } from "../components/world-verify";
-import { SENDS, isRefusal, isTxHash, type JarEntry, type UnlockAnswer } from "../sends";
+import { SENDS, SENDS_PREFIX, isRefusal, isTxHash, type JarEntry, type UnlockAnswer } from "../sends";
 import { PageFrame, Source, WalletLine } from "../components/frame";
 
 /** What a person pays on Ethereum, said once, before the open page's first button. No gas figure (re-review of G-D4, 2026-11-24): the
@@ -618,7 +619,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // wallet changes, or the person's next action (nineteenth review)
   const [repaired, setRepaired] = useState<string | null>(null);
   // TWENTY-THIRD REVIEW: AN UNLOCK SETTLES BEFORE IT RELEASES: while a press settles (the other tabs asked, SETTLE_MS, the record read again)
-  // the page says "Checking…" and every send button waits; a press that did not unlock says why, until the next press
+  // the page says "Checking…" and the unlock buttons wait (LostLine's, SentLine's and the page-wide lines'); Tip, Enter and Claim do not
+  // look at it (twenty-fourth review: the send being unlocked stays pending until the press ends, so the ledger refuses a draw send of the
+  // same wallet meanwhile with HELD_WORDS); a press that did not unlock says why, until the next press
   const [unlocking, setUnlocking] = useState(false);
   const [unlockSaid, setUnlockSaid] = useState<string | null>(null);
   const show = (s: Sent | null) => {
@@ -854,6 +857,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     const prepare = async () => {
       if (!asked.id) return;
       await pinAccount(w!.provider, who, SENDS, asked.id, BUTTON_WORDS[call.name] ?? call.name);
+      // TWENTY-FOURTH REVIEW: the send lock of this wallet's draw sends (Web Locks), right before the gate: another tab sending one of
+      // them (inside the few ms before its record reaches this tab's storage) refuses this press, its wallet never asked to send
+      await takeSendLock(SENDS, asked.id);
     };
     const gate = () => {
       if (!asked.id) return;
@@ -932,7 +938,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     setUnlocking(true);
     try {
       const a = await SENDS.unlockSettled(id, saw);
-      if (alive.current) setUnlockSaid(a.why === "held" || a.why === "changed" ? unlockRefusedWords(a.why) : null);
+      if (alive.current) setUnlockSaid(a.why === "held" || a.why === "changed" ? unlockRefusedWords(a.why, a.entry?.status) : null);
       return a;
     } finally {
       if (alive.current) setUnlocking(false);
@@ -1052,6 +1058,12 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
   // wrote it back says so (eighteenth review)
   const repairSaved = (id: string, shown: string) => {
     setRepaired(SENDS.repair(id, shown) === "repaired" ? id : null);
+    sync();
+  };
+  // the Forget of an ended kept copy's record (twenty-fourth review): removed only while its key still holds the text the line showed
+  const forgetSaved = (id: string, shown: string) => {
+    setRepaired(null);
+    SENDS.forget(`${SENDS_PREFIX}${id}`, shown);
     sync();
   };
   // the ledger would take the person's unlock of the send SentLine shows (seventeenth review): pending on the hash it shows, not a kept copy
@@ -1232,6 +1244,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
             unlock={unlockSaved}
             ownUnlock={(id) => lost?.id === id || sent?.id === id || panelClaim(id)}
             repair={repairSaved}
+            forget={forgetSaved}
           />
           {/* by what failed NOW (eighteenth review): drawn while the storage does not hold the ledger (a fresh probe fails).
               TWENTY-FIRST REVIEW: A REFUSED PRESS IS NEVER SILENT: a send refused because its own record did not save is said whatever the
@@ -1239,10 +1252,12 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
               until the next press.
               TWENTY-SECOND REVIEW: once a fresh probe passes and nothing this page holds is unsaved, that refusal is said in the past (what
               failed at the press), never "cannot save … is full" in the present; while a send is held unsaved, it never says to free or
-              clear site data */}
+              clear site data.
+              TWENTY-FOURTH REVIEW: HELD MEANS EVERY PENDING SEND: while any send is pending in the ledger (every wallet, kind and network, saved
+              or not: SENDS.anyPending), it never says to free or allow site data, present or past (freeing it erases those records) */}
           {((unsaved && unsavedAll.length === 0) || isNotSavedWords(problem)) && (
             <p role="alert" className="hint" data-kind="error">
-              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS))}
+              {refusedWords(SENDS.fault() ?? notSavedCause(problem), false, unsaved, unsavedAll.length > 0, causeGone(SENDS), SENDS.anyPending())}
             </p>
           )}
           {repaired && (

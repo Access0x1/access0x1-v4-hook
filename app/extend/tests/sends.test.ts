@@ -3881,3 +3881,311 @@ describe("the twenty-third review of G-D4 (2026-11-26): an unlock settles before
     expect(src).toMatch(/new Channel\(CHANNEL_NAME\)/);
   });
 });
+
+describe("the twenty-fourth review of G-D4 (2026-11-26): held means every pending send; the last gate settles across tabs (Web Locks)", () => {
+  type Locked = { anyPending(): boolean; sendLock(id: string): Promise<"taken" | "busy" | "none"> };
+  const jarOf = (account: string) => ({ chainId: 1, account, kind: "jar" as const, call, asked: false });
+  /** localStorage with a quota (keys and values, as a browser counts them): over it a write throws a quota error */
+  const quota = () => {
+    const m = new Map<string, string>();
+    const ctl = { cap: Infinity };
+    const used = () => [...m].reduce((n, [k, v]) => n + k.length + v.length, 0);
+    const s = {
+      get length() {
+        return m.size;
+      },
+      key: (i: number) => [...m.keys()][i] ?? null,
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        const old = m.get(k);
+        if (used() - (old === undefined ? 0 : k.length + old.length) + k.length + v.length > ctl.cap) throw Object.assign(new Error("QuotaExceededError"), { name: "QuotaExceededError" });
+        m.set(k, v);
+      },
+      removeItem: (k: string) => void m.delete(k),
+    };
+    return { m, ctl, used, s };
+  };
+
+  it("money-network (full2.ts, the ledger): A's Tip is pending with its hash SAVED (not unsaved), then site data fills: the ledger says a send is held (anyPending), though unsavedSends lists nothing; freeing site data and reloading would erase its record (the next Tip passes the gate), which is why no line may say to", () => {
+    const q = quota();
+    let t = T0;
+    const L = sendLedger(() => q.s, undefined, () => t, { tab: "T", timer: () => () => {} }) as Ledger & Locked;
+    const X = L.open({ ...jarOf(A), asked: true }).id;
+    L.hashed(X, H1);
+    L.answered(X);
+    expect(q.m.has(keyOf(X))).toBe(true);
+    q.ctl.cap = q.used() + 10;
+    expect(L.durable()).toBe(false);
+    expect(L.fault()).toBe("full");
+    expect(L.unsavedSends(1)).toEqual([]);
+    expect(L.anyPending()).toBe(true);
+    // the hazard the words must never invite: site data cleared and the page reloaded
+    q.m.clear();
+    q.ctl.cap = Infinity;
+    const N = sendLedger(() => q.s, undefined, () => t, { tab: "N", timer: () => () => {} }) as Ledger & Locked;
+    expect(N.anyPending()).toBe(false);
+    expect(N.lastGate(N.open(jarOf(A)).id, { durable: true })).toBe("ok");
+  });
+
+  it("money-network (full.ts, the ledger): wallet B's Tip pending and saved, wallet A's press refused for its own record: held is true for every wallet, kind and network, saved or not; false once that send ended; a record this page cannot read is held too", () => {
+    const q = quota();
+    const t = T0;
+    const L = sendLedger(() => q.s, undefined, () => t, { tab: "T", timer: () => () => {} }) as Ledger & Locked;
+    expect(L.anyPending()).toBe(false);
+    const X = L.open({ ...jarOf(B), asked: true }).id;
+    L.hashed(X, H1);
+    L.answered(X);
+    expect(L.locked(1, A, "jar")).toBe(false);
+    expect(L.anyPending()).toBe(true);
+    // a claim on another network, pending, counts too
+    const C = L.open({ chainId: 1301, account: A, kind: "claim", voucher, asked: true }).id;
+    L.resolve(X, "landed", { status: "success", block: 9n });
+    expect(L.anyPending()).toBe(true);
+    L.resolve(C, "refused");
+    expect(L.anyPending()).toBe(false);
+    // a dropped (never asked) entry holds nothing
+    const D = L.open(jarOf(A)).id;
+    L.drop(D);
+    expect(L.anyPending()).toBe(false);
+    // a key under hook.sends. this page cannot read: it may be a pending send
+    q.m.set(`${SENDS_PREFIX}spoiled`, "{spoiled");
+    L.fresh();
+    expect(L.unreadable().length).toBe(1);
+    expect(L.anyPending()).toBe(true);
+  });
+
+  /** Tabs over one truth, each its own cached copy (synced only on sync()), with timers run by go(ms), and a model of the browser's Web
+   *  Locks (navigator.locks): an exclusive lock by name, held while its callback's promise is open; `ifAvailable` answers null when another
+   *  holder has it; a closed tab's locks are released (the browser does this). */
+  const world = () => {
+    const truth = new Map<string, string>();
+    let t = T0;
+    const timers: { at: number; fn: () => void; dead: boolean }[] = [];
+    const held = new Map<string, string>();
+    const asked: string[] = [];
+    const locksFor = (tab: string) => ({
+      request(name: string, opts: { mode: string; ifAvailable: boolean }, cb: (lock: unknown) => unknown): Promise<unknown> {
+        asked.push(`${tab}:${name}:${opts.mode}:${opts.ifAvailable}`);
+        if (held.has(name)) return Promise.resolve(cb(null));
+        held.set(name, tab);
+        return Promise.resolve(cb({ name, mode: opts.mode })).finally(() => {
+          if (held.get(name) === tab) held.delete(name);
+        });
+      },
+    });
+    const mk = (name: string, o: { locks?: boolean } = {}) => {
+      const cache = new Map(truth);
+      const view = {
+        get length() {
+          return cache.size;
+        },
+        key: (i: number) => [...cache.keys()][i] ?? null,
+        getItem: (k: string) => cache.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          cache.set(k, v);
+          truth.set(k, v);
+        },
+        removeItem: (k: string) => {
+          cache.delete(k);
+          truth.delete(k);
+        },
+      };
+      let on: (k?: string | null) => void = () => {};
+      const timer = (fn: () => void, ms: number) => {
+        const x = { at: t + ms, fn, dead: false };
+        timers.push(x);
+        return () => void (x.dead = true);
+      };
+      const l = sendLedger(() => view, (f) => (on = f), () => t, { tab: name, timer, ...(o.locks === false ? {} : { locks: locksFor(name) }) } as never) as Ledger & Locked;
+      const sync = () => {
+        cache.clear();
+        for (const [a, b] of truth) cache.set(a, b);
+        on(null);
+      };
+      const close = () => {
+        for (const [n, tb] of [...held]) if (tb === name) held.delete(n);
+      };
+      return { l, sync, close };
+    };
+    const go = async (ms: number) => {
+      const end = t + ms;
+      for (;;) {
+        const due = timers.filter((x) => !x.dead && x.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        t = Math.max(t, due.at);
+        due.dead = true;
+        due.fn();
+        await new Promise((r) => setImmediate(r));
+      }
+      t = end;
+      await new Promise((r) => setImmediate(r));
+    };
+    return { truth, held, asked, mk, go };
+  };
+  const nameOf = (account: string, kind = "jar") => `hook.send.1.${account.toLowerCase()}.${kind}`;
+  const X1 = A;
+  const X2 = B;
+
+  it("ledger (two tabs, the second within the cache-sync window, both with locks): T takes the send lock and passes the gate; U, whose cache has not taken T's entry yet, cannot take the lock, so its gate answers 'busy' and the entry is dropped (its wallet asked to send nothing); the lock asked is exclusive and only-if-available", async () => {
+    const w = world();
+    const T = w.mk("T");
+    const U = w.mk("U");
+    const x = T.l.open(jarOf(X1)).id;
+    expect(await T.l.sendLock(x)).toBe("taken");
+    expect(T.l.lastGate(x, { durable: true })).toBe("ok");
+    expect(w.held.get(nameOf(X1))).toBe("T");
+    // U's cache does not hold T's entry yet: without the lock its gate would pass (below)
+    const y = U.l.open(jarOf(X1)).id;
+    expect(U.l.pending(1, X1, "jar").map((e) => e.id)).toEqual([y]);
+    expect(await U.l.sendLock(y)).toBe("busy");
+    expect(U.l.lastGate(y, { durable: true })).toBe("busy");
+    expect(U.l.get(y)?.status).not.toBe("pending");
+    expect(w.asked).toEqual([`T:${nameOf(X1)}:exclusive:true`, `U:${nameOf(X1)}:exclusive:true`]);
+    // another wallet, or another kind, is another lock
+    const z = U.l.open(jarOf(X2)).id;
+    expect(await U.l.sendLock(z)).toBe("taken");
+  });
+
+  it("ledger (the lock's life): held from the gate until this send's hash is SAVED, then SETTLE_MS more; a hash that could not be saved keeps it until it is; a refusal or a drop frees it after SETTLE_MS; a closed tab's lock frees at once (the browser releases it)", async () => {
+    const w = world();
+    const T = w.mk("T");
+    const x = T.l.open(jarOf(X1)).id;
+    expect(await T.l.sendLock(x)).toBe("taken");
+    expect(T.l.lastGate(x, { durable: true })).toBe("ok");
+    await w.go(SETTLE_MS * 4);
+    expect(w.held.has(nameOf(X1))).toBe(true);
+    T.l.hashed(x, H1);
+    T.l.answered(x);
+    await w.go(SETTLE_MS - 1);
+    expect(w.held.has(nameOf(X1))).toBe(true);
+    await w.go(2);
+    expect(w.held.has(nameOf(X1))).toBe(false);
+    // a refused press: freed after SETTLE_MS
+    const r = T.l.open(jarOf(X2)).id;
+    expect(await T.l.sendLock(r)).toBe("taken");
+    expect(T.l.lastGate(r, { durable: true })).toBe("ok");
+    T.l.resolve(r, "refused");
+    T.l.answered(r);
+    await w.go(SETTLE_MS + 1);
+    expect(w.held.has(nameOf(X2))).toBe(false);
+    // a gate that stops (another send of that wallet and kind pending): freed too
+    const s = T.l.open(jarOf(X1)).id;
+    expect(await T.l.sendLock(s)).toBe("taken");
+    expect(T.l.lastGate(s, { durable: true })).toBe("other");
+    await w.go(SETTLE_MS + 1);
+    expect(w.held.has(nameOf(X1))).toBe(false);
+    // a closed tab: its lock is released, and another tab takes it
+    const U = w.mk("U");
+    const V = w.mk("V");
+    const c = U.l.open(jarOf(X2)).id;
+    expect(await U.l.sendLock(c)).toBe("taken");
+    U.close();
+    expect(await V.l.sendLock(V.l.open(jarOf(X2)).id)).toBe("taken");
+  });
+
+  it("ledger (a hash that could not be saved keeps the lock): site data full when the wallet answers; the lock stays past SETTLE_MS until the hash is saved, then SETTLE_MS more", async () => {
+    const w = world();
+    const box = new Map<string, string>();
+    let full = false;
+    let t = T0;
+    const timers: { at: number; fn: () => void; dead: boolean }[] = [];
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (full) throw Object.assign(new Error("QuotaExceededError"), { name: "QuotaExceededError" });
+        box.set(k, v);
+      },
+      removeItem: (k: string) => void box.delete(k),
+    };
+    const held = new Map<string, string>();
+    const locks = {
+      request(name: string, _o: unknown, cb: (lock: unknown) => unknown) {
+        if (held.has(name)) return Promise.resolve(cb(null));
+        held.set(name, "T");
+        return Promise.resolve(cb({ name })).finally(() => held.delete(name));
+      },
+    };
+    const timer = (fn: () => void, ms: number) => {
+      const x = { at: t + ms, fn, dead: false };
+      timers.push(x);
+      return () => void (x.dead = true);
+    };
+    const go = async (ms: number) => {
+      const end = t + ms;
+      for (;;) {
+        const due = timers.filter((x) => !x.dead && x.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        t = Math.max(t, due.at);
+        due.dead = true;
+        due.fn();
+        await new Promise((r) => setImmediate(r));
+      }
+      t = end;
+      await new Promise((r) => setImmediate(r));
+    };
+    void w;
+    const L = sendLedger(() => s, undefined, () => t, { tab: "T", timer, locks } as never) as Ledger & Locked;
+    const x = L.open(jarOf(X1)).id;
+    expect(await L.sendLock(x)).toBe("taken");
+    expect(L.lastGate(x, { durable: true })).toBe("ok");
+    full = true;
+    L.hashed(x, H1);
+    L.answered(x);
+    expect(L.unsaved(x)).toBe(true);
+    await go(SETTLE_MS * 10);
+    expect(held.size).toBe(1);
+    full = false;
+    // the next write of that entry lands (another tab's event, a heartbeat, Check again): saved
+    L.fresh();
+    L.hashed(x, H1);
+    expect(L.unsaved(x)).toBe(false);
+    await go(SETTLE_MS + 1);
+    expect(held.size).toBe(0);
+  });
+
+  it("ledger (a lock-less browser keeps today's behaviour, the documented limit): with no navigator.locks the gate does not ask for a lock, and U inside the window passes the gate beside T's send; with locks it is refused", async () => {
+    const w = world();
+    const T = w.mk("T", { locks: false });
+    const U = w.mk("U", { locks: false });
+    const x = T.l.open(jarOf(X1)).id;
+    expect(await T.l.sendLock(x)).toBe("none");
+    expect(T.l.lastGate(x, { durable: true })).toBe("ok");
+    const y = U.l.open(jarOf(X1)).id;
+    expect(await U.l.sendLock(y)).toBe("none");
+    expect(U.l.lastGate(y, { durable: true })).toBe("ok");
+    expect(w.asked).toEqual([]);
+    // the same with locks: refused
+    const w2 = world();
+    const T2 = w2.mk("T");
+    const U2 = w2.mk("U");
+    const a = T2.l.open(jarOf(X1)).id;
+    expect(await T2.l.sendLock(a)).toBe("taken");
+    expect(T2.l.lastGate(a, { durable: true })).toBe("ok");
+    const b = U2.l.open(jarOf(X1)).id;
+    expect(await U2.l.sendLock(b)).toBe("busy");
+    expect(U2.l.lastGate(b, { durable: true })).toBe("busy");
+  });
+
+  it("ledger (the gate holds the lock on Ethereum): with locks, a chain-1 gate asked without the lock taken answers 'busy'; a send off Ethereum is not locked (sendLock 'none', its gate as before)", async () => {
+    const w = world();
+    const T = w.mk("T");
+    const x = T.l.open(jarOf(X1)).id;
+    expect(T.l.lastGate(x, { durable: true })).toBe("busy");
+    const c = T.l.open({ chainId: 1301, account: X1, kind: "claim", voucher, asked: false }).id;
+    expect(await T.l.sendLock(c)).toBe("none");
+    expect(T.l.lastGate(c, { durable: false })).toBe("ok");
+    expect(w.asked).toEqual([]);
+  });
+
+  it("the sends.ts header names the remaining limits: a browser without navigator.locks, and a frozen holder whose wallet request is still open", () => {
+    const head = readOurs("sends.ts").split("import type")[0]!;
+    expect(head).toMatch(/navigator\.locks/);
+    expect(head).toMatch(/without (navigator\.locks|the Web Locks API)/i);
+    expect(head).toMatch(/back\/forward cache|frozen/);
+    expect(head).toMatch(/late hash reopens it|a late hash reopens/i);
+  });
+});

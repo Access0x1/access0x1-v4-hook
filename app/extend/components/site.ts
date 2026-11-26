@@ -1,6 +1,7 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
-import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, mandate, stocksReadable, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
+import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, draw, mandate, stocksReadable, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
+import { drawCanRun as drawRuns } from "../draw-runs.mjs";
 
 // A static host cannot send headers, so the content policy is a meta tag. The page may talk to itself, to the network's RPC (and to a local
 // fork when MANDATE_RPC_URL names one) and to World's bridge for the Verify panel, nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
@@ -55,8 +56,9 @@ export const PUBLIC_URL = process.env.PUBLIC_URL ?? "https://access0x1.com/hook/
  *  (screens/private.tsx `deskCheck`). */
 export const privateOpen = (rec: MandateRecord): boolean => rec.privateSwap !== null;
 
-/** The menu for a record: every page, the private one only while privateOpen. */
-export function navOf(rec: MandateRecord): { href: string; label: string }[] {
+/** The menu for a record: every page, the private one only while privateOpen, the daily draw only while its record can run (twenty-fourth
+ *  review: `drawCanRun`; until then its page is not in the export either). */
+export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw): { href: string; label: string }[] {
   return [
     { href: at("/pool/"), label: "The pool" },
     { href: at("/money/"), label: "Put money in" },
@@ -64,11 +66,11 @@ export function navOf(rec: MandateRecord): { href: string; label: string }[] {
     { href: at("/sign/"), label: "Curator tools" },
     { href: at("/human/"), label: "Verified humans" },
     ...(privateOpen(rec) ? [{ href: at("/private/"), label: "Pay privately" }] : []),
-    { href: at("/draw/"), label: "Daily draw" },
+    ...(drawCanRun(drawRec) ? [{ href: at("/draw/"), label: "Daily draw" }] : []),
     { href: at("/share/"), label: "Send it" },
   ];
 }
-export const NAV = navOf(mandate);
+export const NAV = navOf(mandate, draw);
 
 /** The three links a person can send: each opens one page, so a shop can print "put money in" and "take it out" apart. */
 export const SHARE_LINKS = [
@@ -78,10 +80,14 @@ export const SHARE_LINKS = [
 ] as const;
 
 
-/** Whether the draw record says the daily draw can run (twenty-third review): its jar, its badges and its human check all named, the record
- *  read back after G-D5's live sends; the draw page opens only then too. While badges and humanCheck are null, the footer says nothing
- *  about the draw (extend/export-check.mjs fails on "sends real ETH" then). */
-export const drawCanRun = (d: DrawRecord): boolean => d.tipJar !== null && d.badges !== null && d.humanCheck !== null;
+/** Whether the draw record says the daily draw can run (twenty-fourth review: THE ONE RULE, extend/draw-runs.mjs, read here, by the human
+ *  panel's words, by next.config.ts and by extend/export-check.mjs): its jar named and deployed with the draw (tipJar.draw), its badges and
+ *  its human check both named (the record read back after G-D5's live sends). Only then is the draw page in the export, the menu's "Daily
+ *  draw" drawn, and the footer's draw sentence said. The page itself still reads the jar's human() and subId() from the chain before it
+ *  opens anything (record.ts `ready`): this rule only decides whether the page and every word about it exist. */
+export function drawCanRun(d: DrawRecord): boolean {
+  return drawRuns(d);
+}
 
 /** The footer's words (twenty-second review: the footer says what is true): "or marked Sample" only for a record with nothing deployed (a
  *  deployed record never shows the sample), and which network each part runs on, never "testnet only" for the whole site: the daily draw
