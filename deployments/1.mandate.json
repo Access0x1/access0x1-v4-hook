@@ -120,5 +120,36 @@
       "0xaf0ded3f42a10c013fed488ca087cf6076fae3ef534be3cdc7f989f4b6ddd43b",
       "0xadf9f13f8d1bae3fb1a6daaec59816c67546c55d46e96a69a8c9184e8870e1b8"
     ]
+  },
+  "human": {
+    "badges": "0x4722726F0b42c4Ab1ff1E5BF4e9c479A91654F1b",
+    "humanCheck": "0xcF210904cD132cCDdC563C3cd3aeD1C312Bae900",
+    "issuer": "0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a",
+    "transactions": [
+      {
+        "hash": "0x581f5f6c33f250e80d9f96c640694ed7f61001d24c9732e5f013412a808fd1e0",
+        "function": null,
+        "to": null,
+        "address": "0x4722726f0b42c4ab1ff1e5bf4e9c479a91654f1b"
+      },
+      {
+        "hash": "0x0a11678749182b612cb4f2412cdb26d39cce90bbcbb2e7b380bf75c105d19c3e",
+        "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)",
+        "to": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+        "address": "0x303dd8247d4f33e57564714e410cedf66af65c12"
+      },
+      {
+        "hash": "0x6b4b459f70cb5cd7d59609ca8b920f258bf6876f69d60fbd4e44e35bfde674b6",
+        "function": null,
+        "to": null,
+        "address": "0xcf210904cd132ccddc563c3cd3aed1c312bae900"
+      },
+      {
+        "hash": "0xde9bd8998fae7da579e603086c06a14137e2909f9e1b29c7be4832252ac4fc18",
+        "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)",
+        "to": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+        "address": "0x303dd8247d4f33e57564714e410cedf66af65c12"
+      }
+    ]
   }
 }
