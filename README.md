@@ -8,6 +8,22 @@ It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), writt
 
 **Use it:** [access0x1.com/hook](https://access0x1.com/hook) runs on Unichain Sepolia, a test network. You can join and leave with free test coins, and every page reads the pool from the chain. On Ethereum the hook and its helpers are live since 2026-11-24 (hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8`, source-verified on Etherscan and Sourcify); its ETH/USDC pool is open since 2026-11-26, empty until providers join. Every deployed address is in [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md).
 
+## Where it runs, and why
+
+Five main networks. The hook is the same contract on each, at an address mined for the same bits (`0x28C8`), with its own price
+source owned by its own Safe. Every address is read from the chain records (`deployments/<chain id>.mandate.json` once sent,
+`deployments/<chain id>.rehearsal.json` before), never typed here.
+
+| Network | What runs there | Why there | Now |
+|---|---|---|---|
+| Ethereum (1) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | The deepest ETH and USDC on any network, and Chainlink's ETH / USD and USDC / USD feeds. Its sends go through Flashbots Protect, because it is the one network of the five with a public mempool | live: kit 2026-11-24, pool 2026-11-26 (`docs/ON-CHAIN.md`) |
+| Base (8453) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | Where Access0x1, the first app to route through the hook, takes wallet payments; the Arrakis private-vault test passed on a Base fork | rehearsed on a fork, not sent |
+| Unichain (130) | the hook, an ETH/USDC pool, the pot, the tip jar | Uniswap's own network, a Hookathon partner, and the main network of the live test pool on Unichain Sepolia | rehearsed on a fork, not sent |
+| Ink (57073) | the hook, an ETH/USDC pool, the pot, the tip jar | A Hookathon partner; Blockscout, which the Uniswap hooklist reads there | rehearsed on a fork, not sent |
+| Robinhood Chain (4663) | the hook with the stock satellite: StockGate (the price source and the way in with any listed token), StockDoor (one transaction in), StockLens (what a holder sees before acting), StockShelf (one stock as a ladder of limit orders), AgentFloat (an AI agent's money inside its owner's caps); the pot, the tip jar; NVDA/USDG and TSLA/USDG pools | Robinhood's Stock Tokens with Chainlink feeds for each stock. A stock pool is the one place where "Chainlink is the only price" matters most: the market closes, the feed stops, and joins stop while exits stay open | rehearsed on a fork, not sent ([`docs/ROBINHOOD.md`](docs/ROBINHOOD.md)) |
+
+The live test pool stays on Unichain Sepolia, where anyone can try the pages with free test coins.
+
 ## What it adds to a v4 pool
 
 Each line names the callback or the verb that does it.
@@ -26,6 +42,36 @@ Each line names the callback or the verb that does it.
 | A curator inside fixed limits | The curator moves the range only inside the bounds. They are paid at most the pool's fee cap (at most 20%) of the gain above the high-water mark, in shares, released over a vesting period. What is not yet released is burned if the value of a share falls. | `steer`, `settle` |
 
 For a swapper, the quote is what the swap pays. Uniswap's own `V4Quoter` quotes every path to the unit, and `test/Mandate.quoter.t.sol` checks this. No swap needs hook data.
+
+## Who can do what
+
+Each line names the call. "Live" means it works on Ethereum's pool today; "built" means the code is deployed or in the kit but
+waits for the step named.
+
+| Who | What they can do | Call | On Ethereum |
+|---|---|---|---|
+| A swapper | Swap through any Uniswap router. No hook data is needed, and the quote is what the swap pays. | the PoolManager's `swap` | live |
+| A provider | Join at Chainlink's price; leave at any time, with no price and no permission; move to another pool of the same pair in one call; send or approve their shares like a token. | `join`, `exit`, `switchPool`, `transfer`, `approve`, `setOperator` | live |
+| A provider | Sign a standing order: leave when Chainlink's price crosses a level. Anyone runs it for a tip of at most 0.2%. Cancel every order at once. | `runOrder`, `cancelOrders` | live |
+| Anyone | Place a limit order one tick spacing wide (for themselves or for someone else), cancel it, and take what it filled. | `place`, `placeFor`, `cancel`, `take`, `takeFor` | live |
+| Anyone | Park a token to be filled by swaps the other way at Chainlink's price, with a price limit and an expiry, and take back what is left. | `park`, `takeBack` | live |
+| Anyone | Settle the curator's pay (clawback, vesting, fee). It needs a live price. | `settle` | live |
+| Anyone | Give coins to the pool's in-range providers at once. | TipJar `donate` | live |
+| A verified human (World ID) | Swap through the pot and get part of the fee back: up to a tenth of the pool's lowest fee on that swap, in the coin the swap spent, up to a daily cap per person. | HumanRebate `swap`, `rebateOf` | built: the pot fills now, and pays out once the Safe names the human check (`setHuman`, the draw stage below) |
+| A verified human | Enter the free daily draw, once a day; the prize is the tips. Anyone may tip, and a tip never buys an entry. | TipJar `enter`, `tip`, `close`, `claim` | built: waits for the draw stage (VRF subscription and `setHuman`) |
+| A curator | Open a pool at Chainlink's price, with settings and payout lists that never change, and sign ranges inside the pool's bounds. Their pay is capped, vests, and is clawed back if a share's value falls. | `open`, `openWith`, `steer` | live |
+| An app | Earn a share of the swap fee (at most 30%, up to 8 wallets, fixed at open) and claim it. | `claimShare` | live |
+| Anyone, in a list pool | Admit an account that the pool's Merkle root (fixed at open) proves. Anyone may send the proof. | `admit` | built (Ethereum's pool is not a list pool) |
+| The Safe | Add a coin's price feed to the source (add only, after a public wait), set the pot's rate and caps, name the human check once, cash the pot's pool shares into coins, or give a pot to its pool's providers. It can never take the pot's coins. | the price source, HumanRebate `setTerms`, `setHuman`, `cashOut`, `retire` | live |
+| A holder of a stock token (Robinhood Chain) | Join a stock pool with one token they hold; read the stock's feed, pauses, share multiplier and what an exit pays now; place one stock as a ladder of limit orders while the market is closed. | StockGate `enter`, `enterWithPermit`; StockDoor `join`, `joinOne`; StockLens; StockShelf | built: in the Robinhood Chain kit, not sent |
+| An AI agent's owner (Robinhood Chain) | Let an agent pay for services in dollars and move idle dollars into stocks and pools and back, only inside limits the owner set, checked on chain. The coins stay in the owner's wallet. | AgentFloat | built: in the Robinhood Chain kit, not sent |
+
+**Where World ID's 10% comes from.** The pot (`HumanRebate`) is named at 1,000 of 10,000 (10%) on both of the pool's payout lists:
+the swap-fee share and the curator split. So 10% of everything those lists earn goes to the pot, and only verified humans are paid
+from it. On Ethereum the pool's terms are rate 1,000 (a rebate of a tenth of the lowest fee) with caps of 2957796382169749 wei and
+5000649 raw USDC a person a day, read from the pot on 2026-11-26. The pot's `human()` reads zero on Ethereum the same day, so it
+fills and pays nobody back until the Safe names the human check. On Unichain Sepolia the check has been named since block
+68554360, and a badge comes from World ID verify at access0x1.com/hook/human.
 
 ## The address bits
 

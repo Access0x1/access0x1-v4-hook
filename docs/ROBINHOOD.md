@@ -1,8 +1,9 @@
 # Tokenized stocks on Robinhood Chain (4663)
 
-The helpers around the hook for tokenized stocks: `StockDoor`, `StockGate`, `StockLens`, `StockShelf` and `AgentFloat`. None is deployed. The hook itself is in [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md).
+The helpers around the hook for tokenized stocks: `StockDoor`, `StockGate`, `StockLens`, `StockShelf` and `AgentFloat`. All five are in
+the Robinhood Chain kit (`script/RobinhoodChain.s.sol`, sent by `script/robinhood.sh`), rehearsed on a fork of the live chain; none is sent yet. The hook itself is in [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md).
 
-Not deployed. `src/helpers/StockDoor.sol` is a helper around the hook for a pool of a stock token against a dollar token: no owner, no state, and it holds nothing between calls. The hook address is its one constructor argument; no token or chain address is in the code.
+In the Robinhood Chain kit, not sent yet. `src/helpers/StockDoor.sol` is a helper around the hook for a pool of a stock token against a dollar token: no owner, no state, and it holds nothing between calls. The hook address is its one constructor argument; no token or chain address is in the code.
 
 ```mermaid
 flowchart TD
@@ -27,7 +28,7 @@ What the code does today:
 
 ## StockGate: the price and the way in, in one contract
 
-Not deployed. `src/helpers/StockGate.sol` is the one contract Robinhood Chain needs beside the hook and the door (21,395 bytes of runtime, `python3 script/sizes.py .forge/out`). It has three jobs (the third, `swap`, is described further down):
+In the Robinhood Chain kit, not sent yet. `src/helpers/StockGate.sol` is the one contract Robinhood Chain needs beside the hook and the door (21,395 bytes of runtime, `python3 script/sizes.py .forge/out`). It has three jobs (the third, `swap`, is described further down):
 
 - **The price.** A pool opened with `source` = the gate reads its price from the gate, and the gate is the hook's sources list on that chain (the hook is built naming it; it vouches only for itself). Each coin has one Chainlink USD feed. For a stock token it first reads `oraclePaused()` and `effectiveAt()` (ERC-8056), each with exactly 40,000 gas and room for one 32-byte word: a call that fails or answers less than a word reads as no answer, and a longer answer is never copied. There is no price while the issuer pauses its oracle, within `window` seconds of a multiplier change, or after a change has applied while the feed is still older than it. A feed answer more than `jumpBps` from either of the two rounds before it is no price either (an odd value printed twice is still refused; printed three times it is the new level). Each stock coin is added with a print limit of at most 12 hours: an answer older than that is no price, whatever the pool's `maxAge` (which has to be longer than the feeds' one-day heartbeat). So a closed market's last print stops pricing joins, waiting swaps and standing orders within hours, not days; swaps and exits carry on. A call left with too little gas for the reads gets no price, so the gas a caller picks cannot choose the answer (a test sweeps the gas from 20,000 to 120,000 in steps of 50 against a token that reverts when short).
 - **The way in.** `enter(key, payIn0, tokenIn, amountIn, minShares, deadline)` takes any token the gate lists, native ETH included. The token goes through the one route pinned for its pair (up to three v4 pools, each hookless or on this hook, every one taking the whole amount). What arrives must be at least Chainlink's price less the band (`BelowFeed`). Then `StockDoor.joinOne` joins with it. The shares go to the person and the rest comes back to the person; the gate holds nothing after a call. The gate never sends ETH: native ETH only comes in, as the amount, and is paid to the PoolManager in the same call; a native-ETH pool and native ETH as `swap`'s token out are refused (`NotForNative`).
@@ -90,7 +91,7 @@ What an issuer's pause does. A token whose issuer can pause it is the one except
 
 ## AgentFloat: an agent's money, kept by its owner
 
-Not deployed. `src/helpers/AgentFloat.sol` (24,261 bytes of runtime, plus the linked library `src/helpers/FloatBook.sol`, 11,490 bytes, both from `python3 script/sizes.py .forge/out`) lets an owner give an AI agent a float: dollars the agent may move inside limits the owner set, checked on chain. Every coin and every share stays in the owner's wallet. The contract moves them from the owner to the owner (dollars to a stock and back, dollars to pool shares and back) or from the owner to a payee, and holds nothing after a call. The agent's own key holds nothing.
+In the Robinhood Chain kit, not sent yet. `src/helpers/AgentFloat.sol` (24,261 bytes of runtime, plus the linked library `src/helpers/FloatBook.sol`, 11,490 bytes, both from `python3 script/sizes.py .forge/out`) lets an owner give an AI agent a float: dollars the agent may move inside limits the owner set, checked on chain. Every coin and every share stays in the owner's wallet. The contract moves them from the owner to the owner (dollars to a stock and back, dollars to pool shares and back) or from the owner to a payee, and holds nothing after a call. The agent's own key holds nothing.
 
 - `open(terms)`: the owner names the agent, the dollar token, an expiry, a period with a spend cap and a trade cap, the most one trade may move, the most the float's trades may lose, a short burst window with its own cap (for example $10 a minute, so an agent stuck in a loop cannot spend the period's cap in seconds), a buffer of dollars that `buy` and `joinPool` must leave in the wallet, and a slip under Chainlink's price (at most 1,000 basis points). The terms never change; `close(id)` ends the agent's power at once.
 - `pay(id, to, amount, ref)`: dollars from the owner to a payee the owner allowed (or to anyone, if the owner chose `anyPayee`), never to the agent itself.
