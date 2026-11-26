@@ -25,6 +25,9 @@ import {StockGate, IChainlinkFeed} from "../src/helpers/StockGate.sol";
 import {MandateStats} from "../src/helpers/MandateStats.sol";
 import {HumanRebate} from "../src/helpers/HumanRebate.sol";
 import {TipJar} from "../src/helpers/TipJar.sol";
+import {StockLens} from "../src/helpers/StockLens.sol";
+import {StockShelf} from "../src/helpers/StockShelf.sol";
+import {AgentFloat} from "../src/helpers/AgentFloat.sol";
 import {SafeOwner} from "./utils/SafeOwner.sol";
 import {PotLists} from "./utils/PotLists.sol";
 
@@ -43,7 +46,9 @@ interface IBeacon {
 ///            their Chainlink feeds, and the four pinned routes to USDG (the live hookless pools), the pot (HumanRebate, plan 08 part R),
 ///            which must exist before the pools open because a pool's lists are fixed then, and last the tip jar (TipJar,
 ///            part R3: DONATE only, since Chainlink's VRF v2.5 does not list Robinhood Chain), so DONATE works from the pools'
-///            first block (22 transactions; script/robinhood.sh check pins what they produce)
+///            first block, then the three helpers around the stock pools, none with an owner or a setting: StockLens (what
+///            a holder should see before acting), StockShelf (one stock as a ladder of limit orders) and AgentFloat (an AI
+///            agent's money inside caps its owner sets) (script/robinhood.sh check pins what the transactions produce)
 ///   pools()  a day later, on a weekday while the stock feeds print: the NVDA/USDG and TSLA/USDG pools, every switch on,
 ///            the pot at 1,000 of 10,000 on both lists of each, each seeded with at most the amounts the owner sets; then
 ///            through the Safe the pot's terms for each pool
@@ -159,6 +164,7 @@ contract RobinhoodChain is SafeOwner {
         // no VRF v2.5 on this chain (docs.chain.link/vrf/v2-5/supported-networks, read 2026-11-21): no coordinator, no lane, no
         // prize coins, so the jar only donates
         tipJar = new TipJar(hook, safe, IVRFCoordinatorV2Plus(address(0)), bytes32(0), 0, new Currency[](0));
+        _satellite(hook, door, gate);
         vm.stopBroadcast();
         _readKit(hook, door, gate, stats, safe);
         _checkPot(pot, hook, safe);
@@ -170,6 +176,23 @@ contract RobinhoodChain is SafeOwner {
         console2.log("STATS", address(stats));
         console2.log("POT", address(pot));
         console2.log("TIPJAR", address(tipJar));
+    }
+
+    /// The helpers around the stock pools, last in stage 1 so every earlier address is unchanged: each names only the hook,
+    /// the door or the gate, set once in its constructor, and none has an owner. Read back before the stage ends; the wrapper
+    /// takes their addresses from the transactions by contract name.
+    function _satellite(Mandate hook, StockDoor door, StockGate gate) internal {
+        StockLens lens = new StockLens(gate);
+        StockShelf shelf = new StockShelf(hook);
+        AgentFloat float_ = new AgentFloat(gate);
+        require(address(lens.gate()) == address(gate) && address(lens.hook()) == address(hook), "the lens");
+        require(address(lens.manager()) == address(MANAGER), "the lens's PoolManager");
+        require(address(shelf.hook()) == address(hook), "the shelf");
+        require(address(float_.gate()) == address(gate) && address(float_.hook()) == address(hook), "the float");
+        require(address(float_.door()) == address(door) && address(float_.manager()) == address(MANAGER), "the float's door and PoolManager");
+        console2.log("LENS", address(lens));
+        console2.log("SHELF", address(shelf));
+        console2.log("FLOAT", address(float_));
     }
 
     /// Read back: the tip jar donates through this hook only, the Safe is its one setter, it has no draw (no coordinator, key

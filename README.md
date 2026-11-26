@@ -6,7 +6,7 @@ Mandate is one Uniswap v4 hook for curated liquidity. A curator opens a pool and
 
 It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), written from the start of the Hookathon. Licence: proprietary, all rights reserved (`LICENSE`).
 
-**Use it:** [access0x1.com/hook](https://access0x1.com/hook) runs on Unichain Sepolia, a test network. You can join and leave with free test coins, and every page reads the pool from the chain. On Ethereum the hook and its helpers are live since 2026-11-24 (hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8`, source-verified on Etherscan and Sourcify); its pool opens empty in the second stage, not sent yet. Every deployed address is in [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md).
+**Use it:** [access0x1.com/hook](https://access0x1.com/hook) runs on Unichain Sepolia, a test network. You can join and leave with free test coins, and every page reads the pool from the chain. On Ethereum the hook and its helpers are live since 2026-11-24 (hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8`, source-verified on Etherscan and Sourcify); its ETH/USDC pool is open since 2026-11-26, empty until providers join. Every deployed address is in [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md).
 
 ## What it adds to a v4 pool
 

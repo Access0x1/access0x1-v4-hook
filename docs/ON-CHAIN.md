@@ -4,12 +4,14 @@ Every contract named here is immutable: nothing in this repository, and no key, 
 a chain record (`deployments/1.mandate.json` for Ethereum, `deployments/1301.mandate.json` for Unichain Sepolia) or from that file's
 git history, never typed; `python3 script/on-chain-check.py` fails when this page lacks an address of any record.
 
-## Ethereum (chain 1): the main network, stage 1
+## Ethereum (chain 1): the main network
 
 Live since 2026-11-24. Built from commit `2d46345`; every deployed file is identical to the pinned commit's (`V1` pin). The
 deployer sent 15 transactions at nonces 57 to 71 (blocks 26,484,914 to 26,484,929, all status 1) through Flashbots Protect; their
 hashes are `kitTransactions` in `deployments/1.mandate.json`. Every contract's live code hash equals its pin, and all 12 are
-source-verified on Etherscan and on Sourcify. Stage 2 (the ETH/USDC pool, opened empty: no seed, gas only) is not sent yet.
+source-verified on Etherscan and on Sourcify. Stage 2 is live since 2026-11-26: the deployer's nonces 72 and 73 (blocks 26,501,010
+and 26,501,011, both status 1, through Flashbots Protect) opened the ETH/USDC pool empty (no seed, gas only) and set the pot's terms
+through the Safe; their hashes are `pool.transactions` in the record.
 
 | Contract | Address |
 |---|---|
@@ -28,6 +30,11 @@ source-verified on Etherscan and on Sourcify. Stage 2 (the ETH/USDC pool, opened
 | The Safe (owner of the pot's terms; made by stage 1's first Safe call) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
 | The deployer | `0xa121e1ef31bbf0826aa67dc01e7977e80af58d73` |
 | Uniswap v4 PoolManager (Uniswap's own) | `0x000000000004444c5dc75cB358380D2e3dE08A90` |
+
+**The pool**: pool id `0xea94caa75dba33710235f42b3b767041bfeb4ea74b13e71ddb7c3dfcda853e6f`: native ETH and Circle's USDC
+(`0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`), a changing fee (`0x800000`), tick spacing 10. It opened empty: anyone fills it through the
+public JOIN. The pot's terms for it, read back from the chain: a rate of 1000, caps of 2957796382169749 wei of ETH and 5000649 raw USDC a
+caller a day (`bash script/mainnet.sh ethereum read`).
 
 ## Unichain Sepolia (chain 1301): the test network, the hook the pages use
 

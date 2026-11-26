@@ -11,7 +11,8 @@
 #                                         mined for 0x28C8, the door, the gate, the stats helper, then through the Safe the five
 #                                         coins (NVDA, TSLA, USDG, native ETH, WETH) with their Chainlink feeds and the four routes, then the pot (src/helpers/HumanRebate.sol,
 #                                         owned by the Safe: verified humans are paid back a tenth of the lowest fee from it), and
-#                                         last the tip jar (src/helpers/TipJar.sol: DONATE only, no VRF on this chain);
+#                                         the tip jar (src/helpers/TipJar.sol: DONATE only, no VRF on this chain), and last the
+#                                         three helpers around the stock pools (StockLens, StockShelf, AgentFloat: no owner, no setting);
 #                                         verifies every contract on Sourcify
 #                                         and on Blockscout (the explorer the Uniswap hooklist reads on 4663; HOOKLIST.md)
 #   (wait a day: a coin the gate lists counts a day after it is added; send stage 2 on a weekday while the stock feeds print)
@@ -66,14 +67,17 @@ FEEDS="0x379EC4f7C378F34a1B47E4F3cbeBCbAC3E8E9F15 0x4A1166a659A55625345e9515b32a
 # the pins and fails when one drifts. How the addresses follow from the nonces: the six libraries go to their CREATE2 addresses (salt
 # 0, nonces 0-5), the Safe is the proxy factory's CREATE2 of the script's salt (nonce 6), the hook a call to the CREATE2 deployer
 # (nonce 7) at an address mined for 0x28C8 that names the gate, the door a plain create at nonce 8, the gate at nonce 9, the stats
-# helper at 10, five calls through the Safe (11-15), the pot at 16 and the tip jar at 17.
+# helper at 10, the Safe's calls for the gate's tables, the pot, the tip jar, then StockLens, StockShelf and AgentFloat, the last three
+# plain creates (their addresses come from the fork's record by contract name).
 PIN=deployments/4663.rehearsal.json
 pin_get() { python3 -c "import json,sys;v=json.load(open('$PIN')).get(sys.argv[1]);print('' if v is None else v)" "$1"; }
 EXPECT_SAFE=""; EXPECT_HOOK=""; EXPECT_DOOR=""; EXPECT_GATE=""; EXPECT_STATS=""; EXPECT_POT=""; EXPECT_TIPJAR=""
+EXPECT_LENS=""; EXPECT_SHELF=""; EXPECT_FLOAT=""
 load_pin() {
   [ -f "$PIN" ] || return 1
   EXPECT_SAFE="$(pin_get safe)"; EXPECT_HOOK="$(pin_get hook)"; EXPECT_DOOR="$(pin_get door)"; EXPECT_GATE="$(pin_get gate)"
   EXPECT_STATS="$(pin_get stats)"; EXPECT_POT="$(pin_get pot)"; EXPECT_TIPJAR="$(pin_get tipJar)"
+  EXPECT_LENS="$(pin_get lens)"; EXPECT_SHELF="$(pin_get shelf)"; EXPECT_FLOAT="$(pin_get float)"
   NONCE_KIT="$(pin_get nonceKit)"; NONCE_KIT_END="$(pin_get nonceKitEnd)"; NONCE_POOLS="$(pin_get noncePools)"
   [ -n "$NONCE_POOLS" ] || NONCE_POOLS="$NONCE_KIT_END"
   [ -z "$(pin_get nonceEndEmpty)" ] || NONCE_END_EMPTY="$(pin_get nonceEndEmpty)"
@@ -244,18 +248,25 @@ holdings() {
 
 # stage 1's public record into deployments/4663.mandate.json
 write_kit() {
-  python3 - "$KIT_RECORD" "$STATE" "$EXPECT_HOOK" "$EXPECT_SAFE" "$EXPECT_DOOR" "$EXPECT_GATE" "$EXPECT_STATS" "$EXPECT_POT" "$EXPECT_TIPJAR" <<'PY2'
+  python3 - "$KIT_RECORD" "$STATE" "$EXPECT_HOOK" "$EXPECT_SAFE" "$EXPECT_DOOR" "$EXPECT_GATE" "$EXPECT_STATS" "$EXPECT_POT" "$EXPECT_TIPJAR" \
+    "$EXPECT_LENS" "$EXPECT_SHELF" "$EXPECT_FLOAT" <<'PY2'
 import json, sys
 rec_path, state_path, *expect = sys.argv[1:]
 rec = json.load(open(rec_path))
 r = rec["returns"]
+def created(name):
+    found = [t["contractAddress"] for t in rec["transactions"] if t.get("transactionType") == "CREATE" and t.get("contractName") == name]
+    if len(found) != 1:
+        sys.exit(f"STOP: stage 1's record has {len(found)} creations of {name}, not 1; nothing written")
+    return found[0]
 got = [r["hook"]["value"], r["safe"]["value"], r["door"]["value"], r["gate"]["value"], r["stats"]["value"], r["pot"]["value"],
-       r["tipJar"]["value"]]
-for name, g, e in zip(("hook", "safe", "door", "gate", "stats", "pot", "tipJar"), got, expect):
+       r["tipJar"]["value"], created("StockLens"), created("StockShelf"), created("AgentFloat")]
+for name, g, e in zip(("hook", "safe", "door", "gate", "stats", "pot", "tipJar", "lens", "shelf", "float"), got, expect):
     if g.lower() != e.lower():
         sys.exit(f"STOP: stage 1's record names the {name} {g}, the rehearsal predicted {e}; nothing written")
 state = {"chainId": 4663, "deployer": rec["transactions"][0]["transaction"]["from"], "commit": rec.get("commit"),
          "hook": got[0], "safe": got[1], "door": got[2], "gate": got[3], "stats": got[4], "pot": got[5], "tipJar": got[6],
+         "lens": got[7], "shelf": got[8], "float": got[9],
          "libraries": rec.get("libraries", []),
          "kitTransactions": [{"hash": t["hash"], "contract": t.get("contractName"), "address": t.get("contractAddress"),
                               "function": t.get("function")} for t in rec["transactions"]]}
@@ -303,20 +314,23 @@ fork_up() {
 kit_on_fork() {
   forge script "$SCRIPT" --sig 'kit()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > .forge/rh-kit.out 2>&1 || { cat .forge/rh-kit.out; stop "stage 1 failed on the fork"; }
-  grep -E "^ *(SAFE|HOOK|DOOR|GATE|STATS|POT|TIPJAR) " .forge/rh-kit.out
+  grep -E "^ *(SAFE|HOOK|DOOR|GATE|STATS|POT|TIPJAR|LENS|SHELF|FLOAT) " .forge/rh-kit.out
   got() { grep -E "^ *$1 +0x" .forge/rh-kit.out | head -1 | grep -oE '0x[0-9a-fA-F]{40}'; }
   fork_safe="$(got SAFE)"; fork_hook="$(got HOOK)"; fork_door="$(got DOOR)"; fork_gate="$(got GATE)"
   fork_stats="$(got STATS)"; fork_pot="$(got POT)"; fork_tipjar="$(got TIPJAR)"
-  for v in fork_safe fork_hook fork_door fork_gate fork_stats fork_pot fork_tipjar; do [ -n "${!v}" ] || stop "the fork's stage 1 printed no ${v#fork_}"; done
+  fork_lens="$(got LENS)"; fork_shelf="$(got SHELF)"; fork_float="$(got FLOAT)"
+  for v in fork_safe fork_hook fork_door fork_gate fork_stats fork_pot fork_tipjar fork_lens fork_shelf fork_float; do [ -n "${!v}" ] || stop "the fork's stage 1 printed no ${v#fork_}"; done
   if [ -n "$EXPECT_HOOK" ]; then
     for pair in "safe $EXPECT_SAFE $fork_safe" "hook $EXPECT_HOOK $fork_hook" "door $EXPECT_DOOR $fork_door" "gate $EXPECT_GATE $fork_gate" \
-      "stats $EXPECT_STATS $fork_stats" "pot $EXPECT_POT $fork_pot" "tipJar $EXPECT_TIPJAR $fork_tipjar"; do
+      "stats $EXPECT_STATS $fork_stats" "pot $EXPECT_POT $fork_pot" "tipJar $EXPECT_TIPJAR $fork_tipjar" \
+      "lens ${EXPECT_LENS:-none} $fork_lens" "shelf ${EXPECT_SHELF:-none} $fork_shelf" "float ${EXPECT_FLOAT:-none} $fork_float"; do
       set -- $pair
       same "$2" "$3" || echo "MOVED $1: the pin says $2, this rehearsal gives $3 (check writes the new pin; commit it)"
     done
   fi
   EXPECT_SAFE="$fork_safe"; EXPECT_HOOK="$fork_hook"; EXPECT_DOOR="$fork_door"; EXPECT_GATE="$fork_gate"
   EXPECT_STATS="$fork_stats"; EXPECT_POT="$fork_pot"; EXPECT_TIPJAR="$fork_tipjar"
+  EXPECT_LENS="$fork_lens"; EXPECT_SHELF="$fork_shelf"; EXPECT_FLOAT="$fork_float"
   rm -f .forge/rh-kit.out
   fork_kit_end="$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")"
   local sent; sent="$(python3 -c "import json;print(len(json.load(open('$LOCAL_DIR/kit-latest.json'))['transactions']))")"
@@ -329,12 +343,13 @@ kit_on_fork() {
 write_pin() {
   python3 - "$PIN" "$(git rev-parse HEAD)" "$(cast block-number --rpc-url "$RPC")" "$DEPLOYER" "$NONCE_KIT" "$fork_kit_end" \
     "$EXPECT_SAFE" "$EXPECT_HOOK" "$EXPECT_DOOR" "$EXPECT_GATE" "$EXPECT_STATS" "$EXPECT_POT" "$EXPECT_TIPJAR" "$1" \
-    .forge/rh-code.json <<'PY2'
+    .forge/rh-code.json "$EXPECT_LENS" "$EXPECT_SHELF" "$EXPECT_FLOAT" <<'PY2'
 import json, sys
-path, commit, block, deployer, n0, n1, safe, hook, door, gate, stats, pot, jar, gas, code = sys.argv[1:]
+path, commit, block, deployer, n0, n1, safe, hook, door, gate, stats, pot, jar, gas, code, lens, shelf, flt = sys.argv[1:]
 json.dump({"chainId": 4663, "chain": "robinhood", "rehearsedAtCommit": commit, "rehearsedAtBlock": int(block), "deployer": deployer,
            "nonceKit": int(n0), "nonceKitEnd": int(n1), "safe": safe, "hook": hook, "door": door, "gate": gate, "stats": stats,
-           "pot": pot, "tipJar": jar, "kitGas": int(gas), "code": json.load(open(code))}, open(path, "w"), indent=2)
+           "pot": pot, "tipJar": jar, "lens": lens, "shelf": shelf, "float": flt, "kitGas": int(gas), "code": json.load(open(code))},
+          open(path, "w"), indent=2)
 open(path, "a").write("\n")
 print("wrote", path)
 PY2
@@ -506,6 +521,15 @@ read_back() {
   same "$(cast call "$jar" 'coordinator()(address)' --rpc-url "$rpc")" 0x0000000000000000000000000000000000000000 || stop "the tip jar has a VRF coordinator on a chain with no VRF"
   [ "$(cast call "$jar" 'coins()(address[])' --rpc-url "$rpc")" = "[]" ] || stop "the tip jar has prize coins on a chain with no draw"
   echo "ok   the tip jar $jar donates through the hook (no draw on this chain: no coordinator, no prize coins)"
+  [ -n "$EXPECT_LENS" ] || stop "the pin names no StockLens, StockShelf or AgentFloat: run check"
+  for a in "$EXPECT_LENS" "$EXPECT_SHELF" "$EXPECT_FLOAT"; do [ "$(cast codesize "$a" --rpc-url "$rpc")" -gt 0 ] || stop "no code at $a"; done
+  same "$(cast call "$EXPECT_LENS" 'gate()(address)' --rpc-url "$rpc")" "$gate" || stop "the lens's gate"
+  same "$(cast call "$EXPECT_LENS" 'hook()(address)' --rpc-url "$rpc")" "$hook" || stop "the lens's hook"
+  same "$(cast call "$EXPECT_SHELF" 'hook()(address)' --rpc-url "$rpc")" "$hook" || stop "the shelf's hook"
+  same "$(cast call "$EXPECT_FLOAT" 'gate()(address)' --rpc-url "$rpc")" "$gate" || stop "the float's gate"
+  same "$(cast call "$EXPECT_FLOAT" 'hook()(address)' --rpc-url "$rpc")" "$hook" || stop "the float's hook"
+  same "$(cast call "$EXPECT_FLOAT" 'door()(address)' --rpc-url "$rpc")" "$EXPECT_DOOR" || stop "the float's door"
+  echo "ok   StockLens $EXPECT_LENS and AgentFloat $EXPECT_FLOAT name the gate and the hook; StockShelf $EXPECT_SHELF names the hook"
   echo "ok   the gate's owner is the Safe $safe: owners $(cast call "$safe" 'getOwners()(address[])' --rpc-url "$rpc"), threshold $(cast call "$safe" 'getThreshold()(uint256)' --rpc-url "$rpc")"
   for coin in "NVDA $NVDA" "TSLA $TSLA" "USDG $USDG" "ETH 0x0000000000000000000000000000000000000000" "WETH $WETH"; do
     set -- $coin
@@ -524,7 +548,7 @@ read_back() {
 
 sourcify() {
   local a status bad=0
-  for a in $EXPECT_HOOK $EXPECT_DOOR $EXPECT_GATE $EXPECT_STATS $EXPECT_POT $EXPECT_TIPJAR $(python3 -c "import json;[print(l.split(':')[-1]) for l in json.load(open('$STATE')).get('libraries',[])]" 2>/dev/null); do
+  for a in $EXPECT_HOOK $EXPECT_DOOR $EXPECT_GATE $EXPECT_STATS $EXPECT_POT $EXPECT_TIPJAR $EXPECT_LENS $EXPECT_SHELF $EXPECT_FLOAT $(python3 -c "import json;[print(l.split(':')[-1]) for l in json.load(open('$STATE')).get('libraries',[])]" 2>/dev/null); do
     status="$(curl -sS --max-time 15 "https://sourcify.dev/server/v2/contract/4663/$a" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('match') or d.get('error') or d.get('message') or 'unknown')" 2>/dev/null || echo unreachable)"
     case "$status" in exact_match|match) echo "ok   Sourcify $a: $status";; *) echo "MISS Sourcify $a: $status"; bad=1;; esac
   done
@@ -585,7 +609,7 @@ case "${1:-}" in
     case "${2:-}" in
       kit)
         clean "$PIN"; fresh_pin kit; need_pin; guard "$NONCE_KIT"; ceiling live
-        confirm "stage 1 (libraries, the Safe, the hook mined for 0x28C8, the door, the gate, the stats helper, the gate's coins and routes, the pot, the tip jar)"
+        confirm "stage 1 (libraries, the Safe, the hook mined for 0x28C8, the door, the gate, the stats helper, the gate's coins and routes, the pot, the tip jar, StockLens, StockShelf, AgentFloat)"
         forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow \
           --verify --verifier sourcify --chain 4663 -vv
         write_kit

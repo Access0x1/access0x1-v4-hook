@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RECORDS = sorted((ROOT / "deployments").glob("*.mandate.json"))
 DOC = ROOT / "docs" / "ON-CHAIN.md"
 # A main network's record: the contracts the kit sent, each at the top level (the deployer and the Safe are named too).
-MAIN_KEYS = ("deployer", "safe", "source", "hook", "stats", "pot", "tipJar", "floor", "door", "gate")
+MAIN_KEYS = ("deployer", "safe", "source", "hook", "stats", "pot", "tipJar", "floor", "door", "gate", "lens", "shelf", "float")
 
 
 def wanted(record: dict) -> list[tuple[str, str]]:
