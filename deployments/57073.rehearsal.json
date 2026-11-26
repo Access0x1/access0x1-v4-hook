@@ -1,8 +1,8 @@
 {
   "chainId": 57073,
   "chain": "ink",
-  "rehearsedAtCommit": "19095a93ed47358febfae993c1ce50019378a0f4",
-  "rehearsedAtBlock": 62233822,
+  "rehearsedAtCommit": "307e1bf10f76e98b41e538cfdd99f4237071c583",
+  "rehearsedAtBlock": 62236852,
   "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
   "nonceKit": 0,
   "nonceKitEnd": 14,
