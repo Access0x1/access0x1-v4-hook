@@ -796,7 +796,9 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     const id = SENDS.open({ chainId: rec.chainId, account: who, kind: "jar", call, asked: false }).id;
     // real ETH only over a storage that holds the ledger (eleventh review): open() reads its own entry back, and one that did not hold (or
     // a storage blocked, full or missing) is dropped with the wallet asked nothing
-    if (!SENDS.durable()) {
+    // twentieth review: the storage holds what it is given NOW (a fresh probe) AND this entry's own open() read back (measured, not saved
+    // otherwise)
+    if (!SENDS.durable() || SENDS.unsaved(id)) {
       SENDS.drop(id);
       SENDS.shown(id);
       throw new Error(notSavedWords(SENDS.fault()));
@@ -1195,7 +1197,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
             repair={repairSaved}
           />
           {/* by what failed NOW (eighteenth review): drawn while the storage does not hold the ledger, gone once a fresh probe passes */}
-          {unsaved && unsavedAll.length === 0 && (
+          {(unsaved || (isNotSavedWords(problem) && SENDS.fault() === "unwritten")) && unsavedAll.length === 0 && (
             <p role="alert" className="hint" data-kind="error">
               {notSavedWords(SENDS.fault())}
             </p>

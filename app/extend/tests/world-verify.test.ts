@@ -2406,6 +2406,21 @@ describe("the eleventh review of G-D4 (2026-11-25): the panel on a storage that 
     expect(p.html()).not.toContain(WAITED_WORDS);
   });
 
+  it("twentieth review (the badge claim over a storage that does not keep what it is given, the probe key still holding): durable() is true now, but the claim's own record did not read back, so the wallet is asked nothing and the panel on its own page says why, by that cause", async () => {
+    const st = fillable();
+    const forgetful = { ...st.storage, setItem: (k: string, x: string) => void (k.startsWith("hook.sends.") ? undefined : st.ctl.box.set(k, x)) };
+    const claims = sendLedger(() => forgetful as never);
+    const w = switcher();
+    const p = on(ETH, claims, w);
+    expect(claims.durable()).toBe(true);
+    await p.act.claim();
+    await settle();
+    expect(w.ctl.asked).toEqual([]);
+    expect(p.get()).toMatchObject({ step: "claim", id: null, msg: notSavedWords("unwritten", true) });
+    expect(claims.pending(1, ME, "claim")).toEqual([]);
+    expect(p.html()).toContain(notSavedWords("unwritten", true));
+  });
+
   it("words-tests nit: on Ethereum, Verify is not offered beside the claim's NOT_SAVED words; on 1301 it is", () => {
     const quota = { length: 0, key: () => null, getItem: () => null, setItem: () => void (() => { throw new Error("QuotaExceededError"); })(), removeItem: () => {} };
     const verifyOn = (html: string) => /<button[^>]*data-primary="true"(?![^>]*disabled)[^>]*>Verify with World ID</.test(html);
@@ -2695,7 +2710,9 @@ describe("the nineteenth review of G-D4 (2026-11-25): a wallet's answer that is 
       `${SAID} Check your wallet's activity. If it shows this send done, or shows nothing, an unlock appears here in 30 s; if it shows it still pending, wait for it there first.`,
     );
     expect(P.badAnswerWords(SAID, false, null)).toContain("or shows nothing, an unlock appears here in a moment; if it shows");
-    expect(P.BAD_ANSWER_UNLOCK).toBe("Unlock: I checked my wallet");
+    // twentieth review: its own label, never the hashed send's receipt-first "Unlock: I checked my wallet"
+    expect(P.BAD_ANSWER_UNLOCK).toBe("Unlock: my wallet shows no such send");
+    expect(P.BAD_ANSWER_UNLOCK).not.toBe(P.CHECKED_UNLOCK);
     // the answer as the ledger stores it: the same text the error carries, bounded
     expect((P.notAHash({ big: "z".repeat(400) }) as Error & { notAHash: string }).notAHash.length).toBe(200);
     expect(P.badAnswerOf(P.notAHash("0x1234"))).toBe('"0x1234"');
@@ -2708,7 +2725,9 @@ describe("the nineteenth review of G-D4 (2026-11-25): a wallet's answer that is 
     const props = { sends: [e] as never[], connected: null, checkAgain: () => {}, checking: null, none: new Set<string>(), unlock: () => {}, now: () => 0 };
     let html = draw(P.UnsavedLines, { ...props, ledger: ledger(true) });
     expect(html).toContain(esc(`A tip from wallet ${X} was asked, and this page could not save it. ${P.badAnswerWords(SAID, true, null)}`));
-    expect(html).toContain(`>${P.BAD_ANSWER_UNLOCK}</button>`);
+    expect(html.split(`>${P.BAD_ANSWER_UNLOCK}</button>`).length - 1).toBe(1);
+    // twentieth review: the two unlocks are told apart by label: this line never draws the hashed send's receipt-first unlock
+    expect(html).not.toContain(`>${P.CHECKED_UNLOCK}</button>`);
     expect(html).not.toContain(P.NO_REQUEST_UNLOCK);
     expect(html).not.toContain("Your wallet gave an error");
     html = draw(P.UnsavedLines, { ...props, ledger: ledger(false) });

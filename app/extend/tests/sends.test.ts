@@ -1346,14 +1346,16 @@ describe("the eleventh review of G-D4 (2026-11-25): a storage that cannot hold t
     expect(sendLedger(() => null).durable()).toBe(false);
   });
 
-  it("ledger D3: open() re-checks by reading back its own entry, and a later put (hashed, asked) that fails turns durable() false; the send stays locked in this page's memory", () => {
+  it("ledger D3 (rule changed by the twentieth review: measured): open()'s own entry that does not read back is unsaved, and the cause says the record was not held; a later put (hashed, asked) that fails is measured so too; the send stays locked in this page's memory", () => {
     // the probe key holds, an entry silently does not (a storage that drops what it is given): open's own entry does not read back
     const { box, s } = storageOf();
     const tight = { ...s, setItem: (k: string, x: string) => void (k.startsWith(SENDS_PREFIX) ? undefined : box.set(k, x)) };
     const l = sendLedger(() => tight);
     expect(l.durable()).toBe(true);
     const e = l.open(jar);
-    expect(l.durable()).toBe(false);
+    // the probe still holds; the entry does not: no page asks a wallet for it
+    expect(l.unsaved(e.id)).toBe(true);
+    expect(l.fault()).toBe("unwritten");
     expect(l.locked(1, A, "jar")).toBe(true);
     // the open fits, the hash does not
     const two = storageOf();
@@ -1365,6 +1367,7 @@ describe("the eleventh review of G-D4 (2026-11-25): a storage that cannot hold t
     full = true;
     m.hashed(x.id, H1);
     expect(m.durable()).toBe(false);
+    expect(m.unsaved(x.id)).toBe(true);
     expect(m.get(x.id)).toMatchObject({ status: "pending", hash: H1 });
     expect(m.locked(1, A, "jar")).toBe(true);
     expect(e.id).not.toBe(x.id);
@@ -1600,7 +1603,8 @@ describe("the twelfth review of G-D4 (2026-11-25): one last gate before every se
     quiet.s.setItem = (k: string, x: string) => (k === keyOf(z) ? undefined : keep(k, x));
     t2 += 1000;
     expect(m.lastGate(z, { durable: true })).toBe("unsaved");
-    expect(m.durable()).toBe(false);
+    // twentieth review: the probe still holds; the cause is the record that was not held
+    expect(m.fault()).toBe("unwritten");
     // a write that failed earlier (a heartbeat during the switch prompt), then the storage holds again (eighteenth review: the rule changed):
     // the gate's own write of that entry lands again with every fact this tab holds, and a fresh probe passes, so the storage holds the
     // ledger again; the ask is written and read back
@@ -1938,7 +1942,7 @@ describe("the thirteenth review of G-D4 (2026-11-25): facts only in memory are p
     expect(tab(st, "R", () => t).locked(1, A, "jar")).toBe(false);
   });
 
-  it("money-network nit (rule changed by the eighteenth review): the storage failure flag stays set once any write failed, a later open() included, until a later write lands with every fact of this tab and a fresh probe passes", () => {
+  it("money-network nit (rule changed by the twentieth review: measured, not remembered): the storage is measured at the moment of asking, so room again is trusted at once; what this tab knows that storage lacks is measured per entry, and saved once a write of it lands", () => {
     const t = T0;
     const st = shared();
     const l = tab(st, "A", () => t);
@@ -1947,17 +1951,21 @@ describe("the thirteenth review of G-D4 (2026-11-25): facts only in memory are p
     st.o.full = true;
     l.switching(x, true);
     expect(l.durable()).toBe(false);
-    l.open(jar);
+    expect(l.unsaved(x)).toBe(true);
+    const y = l.open(jar).id;
     expect(l.durable()).toBe(false);
+    expect(l.unsaved(y)).toBe(true);
     st.o.full = false;
-    l.drop(x);
-    expect(l.durable()).toBe(false);
-    // a new open() whose own entry reads back does not make it hold while the earlier entry's facts are still unsaved
-    l.open(jar);
-    expect(l.durable()).toBe(false);
-    l.fresh();
-    l.open(jar);
     expect(l.durable()).toBe(true);
+    expect(l.unsaved(x)).toBe(true);
+    l.drop(x);
+    expect(l.unsaved(x)).toBe(false);
+    // y's facts go back with the next full read (a pending entry storage lacks is written back)
+    l.fresh();
+    expect(l.unsaved(y)).toBe(false);
+    const z = l.open(jar).id;
+    expect(l.unsaved(z)).toBe(false);
+    expect([l.durable(), l.fault()]).toEqual([true, null]);
   });
 });
 
@@ -2099,13 +2107,14 @@ describe("the fifteenth review of G-D4 (2026-11-25): a mirrored copy's known fac
     expect(C.pending(1, X, "jar").map((e) => e.hash)).toEqual([H1]);
   });
 
-  it("words-tests (spoiled key of a mirrored hashed send → its receipt read frees it): the final receipt ends it here, and the key locks nothing here", () => {
+  it("words-tests (spoiled key of a mirrored hashed send → its receipt read frees it): the final receipt ends it here, and the key locks nothing here; its end, in this page's memory only, is said page-wide with its Repair (twentieth review)", () => {
     const { T, x } = spoiledMirror();
     T.resolve(x, "landed", { status: "success", block: 9n });
     expect(T.get(x)?.status).toBe("landed");
     expect(T.locked(1, X, "jar")).toBe(false);
     expect(T.unreadable()).toEqual([]);
-    expect(T.unsavedSends(1)).toEqual([]);
+    expect(T.kept(x)).toBe(true);
+    expect(T.unsavedSends(1).map((e) => [e.id, e.status])).toEqual([[x, "landed"]]);
   });
 
   it("words-tests (spoiled key of a mirrored hashed send → no unlock while its key is spoiled, sixteenth review): never unlockable, a press unlocks nothing, however long; Repair writes its facts back, then its own unlock (the hash it shows) frees it", () => {
@@ -2689,7 +2698,7 @@ describe("the eighteenth review of G-D4 (2026-11-25): the old blob never writes 
     expect(T.lastGate(y, { durable: true })).toBe("ok");
   });
 
-  it("ledger (never trusted without the probe): a Repair that lands while the probe key still does not hold leaves the storage marked as not holding, by its cause", () => {
+  it("ledger (never trusted without the probe): a Repair that lands while the probe key still does not hold leaves the storage measured as not holding, by the cause measured now (twentieth review)", () => {
     const d = disk();
     const S = d.tab("S");
     const T = d.tab("T");
@@ -2707,9 +2716,13 @@ describe("the eighteenth review of G-D4 (2026-11-25): the old blob never writes 
     d.o.probeDrops = true;
     expect(T.repair(x, "{spoiled")).toBe("repaired");
     expect(T.durable()).toBe(false);
-    expect(T.fault()).toBe("full");
-    // the probe holds again: the next write that lands makes it hold
+    expect(T.fault()).toBe("unwritten");
+    // the last gate measures the storage at the moment of asking: its own ask reads back, but the probe does not hold, so nothing is sent
+    const q = T.open(jarOf(Y)).id;
+    expect(T.lastGate(q, { durable: true })).toBe("unsaved");
+    // the probe holds again: measured at once
     d.o.probeDrops = false;
+    expect([T.durable(), T.fault()]).toEqual([true, null]);
     T.resolve(x, "landed", { status: "success", block: 3n });
     expect(T.durable()).toBe(true);
   });
@@ -2751,7 +2764,7 @@ describe("the eighteenth review of G-D4 (2026-11-25): the old blob never writes 
     expect(disk().tab("K").fault()).toBeNull();
   });
 
-  it("ledger (any later write): a hash whose write failed keeps the storage marked as not holding while any fact of this tab is still unsaved; once every one landed and a fresh probe passes, it holds again", () => {
+  it("ledger (any later write; rule changed by the twentieth review: another entry's unsaved state never locks a wallet but its own): a hash whose write failed is measured unsaved and said page-wide while the storage holds what else it is given; another wallet's send passes the gate; once a write of it lands it is saved", () => {
     const d = disk();
     const T = d.tab("T");
     const x = T.open(jarOf(X)).id;
@@ -2760,14 +2773,17 @@ describe("the eighteenth review of G-D4 (2026-11-25): the old blob never writes 
     expect(T.lastGate(z, { durable: true })).toBe("ok");
     d.o.refuse.add(keyOf(x));
     T.hashed(x, H1);
-    expect(T.durable()).toBe(false);
+    expect(T.fault()).toBe("full");
     expect(T.unsaved(x)).toBe(true);
-    // another entry's write lands, but x's hash is still in this page's memory only
+    // another entry's write lands, but x's hash is still in this page's memory only: said page-wide, it locks only its own wallet
     T.hashed(z, H2);
-    expect(T.durable()).toBe(false);
-    // a third wallet's send: its own ask lands and reads back, but x's hash is still unsaved, so nothing is sent on Ethereum
+    expect(T.durable()).toBe(true);
+    expect(T.unsaved(z)).toBe(false);
+    expect(T.unsavedSends(1).map((e) => [e.id, e.hash])).toEqual([[x, H1]]);
+    expect(T.locked(1, X, "jar")).toBe(true);
+    // a third wallet's send: its own ask lands and reads back, so it passes
     const q = T.open(jarOf("0x00000000000000000000000000000000000000E5")).id;
-    expect(T.lastGate(q, { durable: true })).toBe("unsaved");
+    expect(T.lastGate(q, { durable: true })).toBe("ok");
     d.o.refuse.clear();
     T.answered(x);
     expect(T.unsaved(x)).toBe(false);
@@ -2954,7 +2970,7 @@ describe("the nineteenth review of G-D4 (2026-11-25): a kept copy never blocks t
     expect(T.lastGate(z, { durable: true })).toBe("ok");
   });
 
-  it("ledger (the refuted finding, now tested: recover() reads back the key it just wrote): a write that does not throw but is not held (the ledger's keys dropped without a word, the probe key still holding) never makes the storage trusted again; once a write holds, it is", () => {
+  it("ledger (the refuted finding; corrected by the twentieth review): a write that does not throw but is not held (the ledger's keys dropped without a word, the probe key still holding) leaves the hash in this page's memory only: unsaved, listed page-wide, fault 'unwritten'; once a write holds, it is saved", () => {
     const d = disk();
     const T = d.tab("T");
     const x = T.open(jarOf(X)).id;
@@ -2964,13 +2980,14 @@ describe("the nineteenth review of G-D4 (2026-11-25): a kept copy never blocks t
     expect(T.durable()).toBe(false);
     d.o.mode = "forgetful";
     T.answered(x);
-    expect(T.unsaved(x)).toBe(false);
+    expect(T.unsaved(x)).toBe(true);
+    expect(T.unsavedSends(1).map((e) => e.hash)).toEqual([H1]);
     expect(entryOf(d.box.get(keyOf(x)) ?? "")?.hash).toBeNull();
-    expect(T.durable()).toBe(false);
-    expect(T.fault()).toBe("full");
+    expect(T.fault()).toBe("unwritten");
     d.o.mode = "ok";
     T.resolve(x, "landed", { status: "success", block: 2n });
     expect(entryOf(d.box.get(keyOf(x)) ?? "")?.hash).toBe(H1);
+    expect(T.unsaved(x)).toBe(false);
     expect(T.durable()).toBe(true);
   });
 
@@ -3013,14 +3030,15 @@ describe("the nineteenth review of G-D4 (2026-11-25): a kept copy never blocks t
     expect(entryOf(textOf({ ...f, badAnswer: "y".repeat(201) }))).toBeNull();
   });
 
-  it("money-network/ledger/words-tests nit (the old blob past the tombstone horizon, day 32): a landed send's tombstone expires while the blob is kept for an unrepaired spoiled entry; a new tab never imports the blob's stale copy (its last fact is older than 30 days), so the wallet is not locked again; the blob stays as it was", () => {
+  it("money-network/ledger/words-tests nit (the old blob, day 32; rule changed by the twentieth review: no release by age): a landed send's entry leaves the blob when it is first written, so once its tombstone expired a new tab never brings it back; the blob keeps only the entry it could not write (b, over a spoiled key), and is removed once that one is gone", () => {
     const d = disk();
-    const blob = JSON.stringify({ a: old("a", H1, X), b: old("b", H2, Y) });
     d.box.set(keyOf("b"), "{spoiled");
-    d.box.set(LEGACY_KEY, blob);
+    d.box.set(LEGACY_KEY, JSON.stringify({ a: old("a", H1, X), b: old("b", H2, Y) }));
     const T = d.tab("T");
     T.fresh();
     expect(T.get("a")).toMatchObject({ status: "pending", hash: H1 });
+    // a was written and read back: the blob is rewritten without it; b is kept (its key spoiled) and stays in the blob
+    expect(Object.keys(JSON.parse(d.box.get(LEGACY_KEY) ?? "{}"))).toEqual(["b"]);
     T.resolve("a", "landed", { status: "success", block: 5n });
     T.shown("a");
     d.adv(DAY + 1000);
@@ -3036,26 +3054,291 @@ describe("the nineteenth review of G-D4 (2026-11-25): a kept copy never blocks t
     expect(U.get("a")).toBeUndefined();
     expect(U.pending(1, X, "jar")).toEqual([]);
     expect(d.box.has(keyOf("a"))).toBe(false);
-    expect(d.box.get(LEGACY_KEY)).toBe(blob);
-    // b's blob copy is as old: not imported either, so its spoiled key is a record this page cannot read, with its Forget
-    expect(U.kept("b")).toBe(false);
-    expect(U.unreadable()).toEqual([keyOf("b")]);
-    U.forget(keyOf("b"), "{spoiled");
-    U.fresh();
-    expect(U.get("a")).toBeUndefined();
+    // b is as old, and still imported (no release by age): kept over its spoiled key, locking only Y, with its Repair
+    expect(U.kept("b")).toBe(true);
+    expect(U.locked(1, Y, "jar")).toBe(true);
     expect(U.locked(1, X, "jar")).toBe(false);
     const g = U.open(jarOf(X)).id;
     expect(U.lastGate(g, { durable: true })).toBe("ok");
-    expect(d.box.get(LEGACY_KEY)).toBe(blob);
-    // and on day 32 a blob entry within the horizon still comes in (the cut is the entry's own last fact)
-    const d2 = disk();
-    d2.adv(32 * DAY);
-    d2.box.set(LEGACY_KEY, JSON.stringify({ c: old("c", H1, X, d2.now() - 29 * DAY), e: old("e", H2, Y, d2.now() - 31 * DAY) }));
-    const V = d2.tab("V");
+    expect(U.repair("b", "{spoiled")).toBe("repaired");
+    expect(d.box.has(LEGACY_KEY)).toBe(true);
+    // the next page life finds b's record stands: b leaves the blob, and the empty blob is removed
+    const V = d.tab("V");
     V.fresh();
-    expect(V.get("c")).toMatchObject({ status: "pending", hash: H1 });
-    expect(V.get("e")).toBeUndefined();
-    expect(d2.box.has(keyOf("e"))).toBe(false);
-    expect(d2.box.has(LEGACY_KEY)).toBe(true);
+    expect(V.get("b")).toMatchObject({ status: "pending", hash: H2 });
+    expect(d.box.has(LEGACY_KEY)).toBe(false);
+  });
+});
+
+describe("the twentieth review of G-D4 (2026-11-25): saved is measured, not remembered; no release by age", () => {
+  const X = A;
+  const Y = B;
+  const Z = "0x00000000000000000000000000000000000000E5";
+  const DAY = 86_400_000;
+  const jarOf = (account: string) => ({ chainId: 1, account, kind: "jar" as const, call, asked: false });
+  /** One storage every tab reads at once, one clock. `mode`: every write lands ("ok"), throws a quota error ("full"), the storage itself is
+   *  refused ("blocked": the localStorage getter throws), or a write of the ledger's keys is dropped without a word ("forgetful"; the probe
+   *  key still holds). */
+  const disk = () => {
+    const box = new Map<string, string>();
+    const o = { mode: "ok" as "ok" | "full" | "blocked" | "forgetful" };
+    const s = {
+      get length() {
+        return box.size;
+      },
+      key: (i: number) => [...box.keys()][i] ?? null,
+      getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (o.mode === "full") throw Object.assign(new Error("The quota has been exceeded."), { name: "QuotaExceededError", code: 22 });
+        if (o.mode === "forgetful" && k.startsWith(SENDS_PREFIX)) return;
+        box.set(k, x);
+      },
+      removeItem: (k: string) => void box.delete(k),
+    };
+    const storage = () => {
+      if (o.mode === "blocked") throw Object.assign(new Error("The operation is insecure."), { name: "SecurityError" });
+      return s;
+    };
+    let t = T0;
+    const tab = (name: string) => sendLedger(storage, undefined, () => t, { tab: name, timer: () => () => {} });
+    return { box, o, tab, adv: (ms: number) => void (t += ms), now: () => t };
+  };
+  /** The seventh build's blob entry, in its old shape, its last fact at `at`. */
+  const old = (id: string, hash: Hex | null, account: string, at = T0 - 5000) =>
+    JSON.stringify({ id, kind: "jar", chainId: 1, account: account.toLowerCase(), hash, askedAt: at, at, call: { name: "tip", to: X, data: "0x12", value: "1", suffix: null, words: "w" }, status: "pending" });
+  /** The draw page's ask() (twentieth review): storage read again, the lock, open, then the wallet is asked only while the storage holds
+   *  what it is given NOW (durable(), a fresh probe) AND the entry's own open() read back (not unsaved); else it is dropped, asked nothing. */
+  const ask = (l: Ledger, who: string): { id: string; sent: boolean; durable: boolean; fault: string | null } => {
+    l.fresh();
+    if (l.locked(1, who, "jar")) throw new Error("held");
+    const id = l.open(jarOf(who)).id;
+    const durable = l.durable();
+    const sent = durable && !l.unsaved(id);
+    if (!sent) {
+      l.drop(id);
+      l.shown(id);
+    }
+    return { id, sent, durable, fault: l.fault() };
+  };
+  /** Wallet Y's hashed tip, kept here: from the old blob over a spoiled key, or another tab's hashed send whose key spoiled after this tab
+   *  read it. */
+  const keptY = (d: ReturnType<typeof disk>, from: "blob" | "tab") => {
+    if (from === "blob") {
+      d.box.set(keyOf("b"), "{spoiled");
+      d.box.set(LEGACY_KEY, JSON.stringify({ b: old("b", H2, Y) }));
+      const T = d.tab("T");
+      T.fresh();
+      return { T, k: "b" };
+    }
+    const S = d.tab("S");
+    const k = S.open(jarOf(Y)).id;
+    expect(S.lastGate(k, { durable: true })).toBe("ok");
+    S.hashed(k, H2);
+    S.answered(k);
+    S.leave(false);
+    const T = d.tab("T");
+    T.fresh();
+    d.box.set(keyOf(k), "{spoiled");
+    T.fresh();
+    return { T, k };
+  };
+
+  for (const from of ["blob", "tab"] as const) {
+    it(`money-network/human-step/ledger/words-tests (kept-resolved.ts, keptend.ts, kept-landed.ts, checked.ts; Y's copy kept from ${from === "blob" ? "the old blob" : "another tab"}): Check again ends the kept copy by its receipt; one quota error; with room again the FIRST ask of X is trusted and passes the gate, so does Z's, and two days later; the ended copy is listed page-wide with its Repair`, () => {
+      const d = disk();
+      const { T, k } = keptY(d, from);
+      expect(T.kept(k)).toBe(true);
+      // the page-wide line's Check again found its final receipt (recheckById then resolve)
+      T.resolve(k, "landed", { status: "success", block: 5n });
+      T.shown(k);
+      expect(T.get(k)?.status).toBe("landed");
+      expect(T.kept(k)).toBe(true);
+      expect(T.locked(1, Y, "jar")).toBe(false);
+      // its end is in this page's memory only (its key is spoiled): measured so, and listed page-wide with its Repair
+      expect(T.unsaved(k)).toBe(true);
+      expect(T.unsavedSends(1).map((e) => [e.id, e.status, e.hash])).toEqual([[k, "landed", H2]]);
+      d.o.mode = "full";
+      expect(ask(T, X)).toMatchObject({ sent: false, durable: false, fault: "full" });
+      d.o.mode = "ok";
+      d.adv(60_000);
+      const x = ask(T, X);
+      expect([x.sent, x.durable, x.fault]).toEqual([true, true, null]);
+      expect(T.lastGate(x.id, { durable: true })).toBe("ok");
+      const z = ask(T, Z);
+      expect(z.sent).toBe(true);
+      expect(T.lastGate(z.id, { durable: true })).toBe("ok");
+      T.resolve(z.id, "refused");
+      d.adv(2 * DAY);
+      const z2 = ask(T, Z);
+      expect([z2.sent, z2.fault]).toEqual([true, null]);
+      expect(T.lastGate(z2.id, { durable: true })).toBe("ok");
+      // the copy still says it could not be saved, with its Repair; the Repair writes it back and the line goes
+      expect(T.unsavedSends(1).map((e) => e.id)).toEqual([k]);
+      expect(T.repair(k, "{spoiled")).toBe("repaired");
+      expect(T.unsaved(k)).toBe(false);
+      expect(T.unsavedSends(1)).toEqual([]);
+      expect(entryOf(d.box.get(keyOf(k)) ?? "")?.end?.block).toBe(5n);
+    });
+  }
+
+  it("ledger (same-facts.ts): T's write of S's receipt meets a quota error; S's own watch then stores the SAME receipt; T measures its facts as saved, and its first ask of X with room is trusted and passes the gate", () => {
+    const d = disk();
+    const S = d.tab("S");
+    const k = S.open(jarOf(Y)).id;
+    expect(S.lastGate(k, { durable: true })).toBe("ok");
+    S.hashed(k, H2);
+    const T = d.tab("T");
+    T.fresh();
+    d.o.mode = "full";
+    T.resolve(k, "landed", { status: "success", block: 9n });
+    expect(T.unsaved(k)).toBe(true);
+    expect(T.durable()).toBe(false);
+    expect(T.fault()).toBe("full");
+    d.o.mode = "ok";
+    d.adv(2000);
+    S.resolve(k, "landed", { status: "success", block: 9n });
+    S.answered(k);
+    d.adv(1000);
+    // what storage holds for k now holds every fact T knows: saved, whatever T's own write did
+    expect(T.unsaved(k)).toBe(false);
+    d.adv(60_000);
+    const x = ask(T, X);
+    expect([x.sent, x.durable, x.fault]).toEqual([true, true, null]);
+    expect(T.lastGate(x.id, { durable: true })).toBe("ok");
+    expect(T.unsavedSends(1)).toEqual([]);
+  });
+
+  it("words-tests (refused.ts, the nineteenth review's documented limit is gone): a Tip refused while site data is full holds no fact anyone needs, so it is not unsaved; with room again, without any other write, the next ask of X is trusted and passes the gate, and the day after", () => {
+    const d = disk();
+    const T = d.tab("T");
+    T.fresh();
+    const y = T.open(jarOf(Y)).id;
+    expect(T.lastGate(y, { durable: true })).toBe("ok");
+    T.hashed(y, H2);
+    T.answered(y);
+    d.o.mode = "full";
+    const x = ask(T, X);
+    expect(x).toMatchObject({ sent: false, durable: false, fault: "full" });
+    expect(T.get(x.id)?.status).toBe("refused");
+    expect(T.unsaved(x.id)).toBe(false);
+    expect(T.unsavedSends(1)).toEqual([]);
+    d.o.mode = "ok";
+    d.adv(5000);
+    expect(T.durable()).toBe(true);
+    const x2 = ask(T, X);
+    expect([x2.sent, x2.fault]).toEqual([true, null]);
+    expect(T.lastGate(x2.id, { durable: true })).toBe("ok");
+    T.resolve(x2.id, "refused");
+    T.resolve(y, "landed", { status: "success", block: 7n });
+    d.adv(25 * 3600_000);
+    T.fresh();
+    expect(ask(T, X).sent).toBe(true);
+  });
+
+  it("words-tests (forgetful.ts; the nineteenth review's 'refuted finding' test was wrong): a hash whose write is not held lives in this page's memory only, so it IS unsaved and listed page-wide (its line says do not reload, never reload); fault() says the record was not held; no new send is asked over it; with room again the first read writes it back and an unrelated wallet's first ask passes the gate", () => {
+    const d = disk();
+    const T = d.tab("T");
+    const x = T.open(jarOf(X)).id;
+    expect(T.lastGate(x, { durable: true })).toBe("ok");
+    d.o.mode = "full";
+    T.hashed(x, H1);
+    expect(T.durable()).toBe(false);
+    d.o.mode = "forgetful";
+    T.answered(x);
+    expect(entryOf(d.box.get(keyOf(x)) ?? "")?.hash).toBeNull();
+    expect(T.unsaved(x)).toBe(true);
+    expect(T.unsavedSends(1).map((e) => [e.id, e.hash])).toEqual([[x, H1]]);
+    expect(T.fault()).toBe("unwritten");
+    // an unrelated wallet's ask: its own open() does not read back, so the wallet is asked nothing
+    const z = ask(T, Z);
+    expect(z).toMatchObject({ sent: false, fault: "unwritten" });
+    d.o.mode = "ok";
+    d.adv(1000);
+    const z2 = ask(T, Z);
+    expect([z2.sent, z2.durable, z2.fault]).toEqual([true, true, null]);
+    expect(T.lastGate(z2.id, { durable: true })).toBe("ok");
+    expect(entryOf(d.box.get(keyOf(x)) ?? "")?.hash).toBe(H1);
+    expect(T.unsaved(x)).toBe(false);
+    expect(T.unsavedSends(1)).toEqual([]);
+    const N = d.tab("N");
+    N.fresh();
+    expect(N.get(x)).toMatchObject({ status: "pending", hash: H1 });
+  });
+
+  it("ledger (durable() is measured at the moment of asking): full, blocked or forgetful site data says so at once, with its cause; room again is trusted at once, with no write of this tab needed; another wallet's unsaved send never locks a wallet but its own", () => {
+    const d = disk();
+    const T = d.tab("T");
+    expect([T.durable(), T.fault()]).toEqual([true, null]);
+    d.o.mode = "full";
+    expect([T.durable(), T.fault()]).toEqual([false, "full"]);
+    d.o.mode = "blocked";
+    expect([T.durable(), T.fault()]).toEqual([false, "blocked"]);
+    d.o.mode = "ok";
+    expect([T.durable(), T.fault()]).toEqual([true, null]);
+    // Y's hash is not saved (its key spoiled under this tab's own send): Y is locked, X is not
+    const y = T.open(jarOf(Y)).id;
+    expect(T.lastGate(y, { durable: true })).toBe("ok");
+    d.box.set(keyOf(y), "{spoiled");
+    T.fresh();
+    T.hashed(y, H2);
+    expect(T.unsaved(y)).toBe(true);
+    expect(T.durable()).toBe(true);
+    expect(T.locked(1, Y, "jar")).toBe(true);
+    const x = ask(T, X);
+    expect(x.sent).toBe(true);
+    expect(T.lastGate(x.id, { durable: true })).toBe("ok");
+  });
+
+  it("ledger (measured against a tombstone): T's request, unlocked elsewhere on 'no request' and pruned there into a tombstone, gets its hash while site data is full; the tombstone lacks that hash, so T's facts are unsaved and said page-wide; with room again the next read brings the send back, pending, for every tab", () => {
+    const d = disk();
+    const T = d.tab("T");
+    const x = T.open(jarOf(X)).id;
+    expect(T.lastGate(x, { durable: true })).toBe("ok");
+    const S = d.tab("S");
+    S.fresh();
+    d.adv(100_000);
+    S.fresh();
+    expect(S.unlock(x, null)?.status).toBe("unlocked");
+    d.adv(DAY + 1000);
+    S.fresh();
+    expect(graveOf(d.box.get(keyOf(x)) ?? "")).toMatchObject({ id: x, hash: null });
+    d.o.mode = "full";
+    T.hashed(x, H1);
+    expect(graveOf(d.box.get(keyOf(x)) ?? "")?.hash).toBeNull();
+    expect(T.unsaved(x)).toBe(true);
+    expect(T.unsavedSends(1).map((e) => [e.id, e.hash])).toEqual([[x, H1]]);
+    d.o.mode = "ok";
+    T.fresh();
+    expect(T.unsaved(x)).toBe(false);
+    expect(entryOf(d.box.get(keyOf(x)) ?? "")?.hash).toBe(H1);
+    const N = d.tab("N");
+    N.fresh();
+    expect(N.get(x)).toMatchObject({ status: "pending", hash: H1 });
+  });
+
+  it("the law (the old blob, no release by age): a 31-day-old pending hashed blob entry is imported and locks its wallet; a new Tip of that wallet does not pass the gate; only its own final receipt or the person's unlock of that hash releases it", () => {
+    for (const how of ["receipt", "unlock"] as const) {
+      const d = disk();
+      d.adv(32 * DAY);
+      d.box.set(LEGACY_KEY, JSON.stringify({ e: old("e", H2, Y, d.now() - 31 * DAY) }));
+      const T = d.tab("T");
+      T.fresh();
+      expect(T.get("e"), how).toMatchObject({ status: "pending", hash: H2 });
+      expect(entryOf(d.box.get(keyOf("e")) ?? "")?.hash).toBe(H2);
+      expect(d.box.has(LEGACY_KEY)).toBe(false);
+      expect(T.locked(1, Y, "jar")).toBe(true);
+      const g = T.open(jarOf(Y)).id;
+      expect(T.lastGate(g, { durable: true })).toBe("other");
+      // a day later, and in a new page life: still held
+      d.adv(DAY + 1000);
+      const U = d.tab("U");
+      U.fresh();
+      expect(U.locked(1, Y, "jar")).toBe(true);
+      if (how === "receipt") U.resolve("e", "landed", { status: "success", block: 4n });
+      else expect(U.unlock("e", H2)?.status).toBe("unlocked");
+      expect(U.locked(1, Y, "jar")).toBe(false);
+      const h = U.open(jarOf(Y)).id;
+      expect(U.lastGate(h, { durable: true })).toBe("ok");
+    }
   });
 });

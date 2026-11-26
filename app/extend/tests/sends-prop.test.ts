@@ -29,7 +29,9 @@ const found: Found = new Map();
 const excused: Found = new Map();
 function runOne(seed: number) {
   const r = rng(seed); const pick = <T,>(a: T[]): T => a[Math.floor(r() * a.length)];
-  let t = 1_700_000_000_000; let full = false; let hashN = 0; let tabN = 0;
+  // (twentieth review) the storage's mode, toggled over time: every write lands ("ok"), a quota error ("full"), the storage itself refused
+  // ("blocked": the localStorage getter throws), or a write of the ledger's keys dropped without a word ("forgetful": the probe key holds)
+  let t = 1_700_000_000_000; let mode: "ok" | "full" | "blocked" | "forgetful" = "ok"; let hashN = 0; let tabN = 0;
   const disk = new Map<string, string>(); const corrupt = new Map<string, string>();
   const trace: string[] = []; const truths: Truth[] = [];
   type Tab = { name: string; l: any; alive: boolean; frozen: boolean; q: string[]; on: (k?: string | null) => void; timers: { at: number; fn: () => void; dead: boolean }[] };
@@ -41,18 +43,20 @@ function runOne(seed: number) {
     const s = {
       get length() { return disk.size; }, key: (i: number) => [...disk.keys()][i] ?? null, getItem: (k: string) => disk.get(k) ?? null,
       setItem(k: string, v: string) {
-        if (full) throw new Error("QuotaExceeded");
+        if (mode === "full") throw new Error("QuotaExceeded");
         if (k.startsWith(SENDS_PREFIX)) { // I2: a write carries its own id only
           const id = k.slice(SENDS_PREFIX.length); const e = entryOf(v) ?? graveOf(v);
           if (!e || e.id !== id) fail("I2-foreign-write", `${me.name} wrote ${k} with ${v.slice(0, 60)}`);
           if (corrupt.has(k) && !forgetting) fail("I5-unreadable-overwritten", `${me.name} wrote over unreadable ${k} :: ${String(new Error().stack).split("\n").slice(2, 9).map((x) => x.trim().replace(/\(.*\//, "(")).join(" < ")}`);
         }
+        if (mode === "forgetful" && k.startsWith(SENDS_PREFIX)) return;
         disk.set(k, v); for (const o of tabs) if (o !== me && o.alive) o.q.push(k);
       },
       removeItem(k: string) { if (corrupt.has(k) && !forgetting) fail("I5-unreadable-erased", `${me.name} removed unreadable ${k}`); disk.delete(k); for (const o of tabs) if (o !== me && o.alive) o.q.push(k); },
     };
     const timer = (fn: () => void, ms: number) => { const x = { at: t + ms, fn, dead: false }; me.timers.push(x); return () => void (x.dead = true); };
-    me.l = sendLedger(() => s, (f: any) => (me.on = f), () => t, { tab: me.name, timer });
+    const storage = () => { if (mode === "blocked") throw Object.assign(new Error("The operation is insecure."), { name: "SecurityError" }); return s; };
+    me.l = sendLedger(storage, (f: any) => (me.on = f), () => t, { tab: me.name, timer });
     tabs.push(me); return me;
   };
   let forgetting = false;
@@ -83,8 +87,9 @@ function runOne(seed: number) {
           const holderUnsaved = z.lostUnsaved || (z.holder.alive && z.holder.l.unsaved(z.id)) ;
           const frozenSpoiled = (z as any).spoiledHash && (z.holder.frozen || !z.holder.alive) && onlyInMemory(z);
           const inv = z.hash ? "I1/I3-hashed-not-pending" : "I4-asked-not-pending";
-          // (nineteenth review) excused only where the ledger KNEW: it said that send unsaved, or its holder's one stored copy spoiled
-          fail(`${inv}${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${tb.name} sees ${z.id.slice(-4)} as ${e ? `${e.status} hash=${e.hash?.slice(0, 6)}` : "absent"}; truth hash=${z.hash?.slice(0, 6)} unlockSaw=${z.unlock ? z.unlock.saw?.slice(0, 6) ?? "null" : "-"}`, solely(z) && !!(holderUnsaved || frozenSpoiled));
+          // (twentieth review) excused only as the documented limit (the hash solely in its sender's memory); what the ledger KNEW (it
+          // measured that send unsaved, or its holder's one stored copy spoiled) is in the name, and every excuse must carry it (asserted)
+          fail(`${inv}${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${tb.name} sees ${z.id.slice(-4)} as ${e ? `${e.status} hash=${e.hash?.slice(0, 6)}` : "absent"}; truth hash=${z.hash?.slice(0, 6)} unlockSaw=${z.unlock ? z.unlock.saw?.slice(0, 6) ?? "null" : "-"}`, solely(z));
         }
       }
     }
@@ -104,7 +109,7 @@ function runOne(seed: number) {
       for (const o of truths) if (o !== z && o.acct === z.acct && o.kind === z.kind && trulyPending(o)) {
         const holderUnsaved = !!(o.lostUnsaved || (o.holder.alive && o.holder.l.unsaved(o.id)));
         const frozenSpoiled = !!((o as any).spoiledHash && (o.holder.frozen || !o.holder.alive) && onlyInMemory(o));
-        fail(`G-gate-passed-beside-pending${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${z.id.slice(-4)} ok while ${o.id.slice(-4)} truly pending (hash=${o.hash?.slice(0, 6)} unlockSaw=${o.unlock ? o.unlock.saw?.slice(0, 6) ?? "null" : "-"})`, solely(o) && (holderUnsaved || frozenSpoiled));
+        fail(`G-gate-passed-beside-pending${corrupt.size ? "+corrupt" : ""}${holderUnsaved ? "+holderUnsaved" : ""}${frozenSpoiled ? "+frozenHolderSpoiled" : ""}`, `${z.id.slice(-4)} ok while ${o.id.slice(-4)} truly pending (hash=${o.hash?.slice(0, 6)} unlockSaw=${o.unlock ? o.unlock.saw?.slice(0, 6) ?? "null" : "-"})`, solely(o));
       }
       z.gated = true; z.open = true; },
     hash() { const c = truths.filter((z) => z.open && z.holder.alive && !z.holder.frozen); if (!c.length) return; const z = pick(c);
@@ -133,12 +138,31 @@ function runOne(seed: number) {
     corrupt() { const ks = [...disk.keys()].filter((k) => k.startsWith(SENDS_PREFIX) && !corrupt.has(k)); if (!ks.length) return; const k = pick(ks); const v = `{bad${k.slice(-4)}`; { const was = entryOf(disk.get(k) ?? ""); const z = truths.find((q) => keyOf(q.id) === k); if (z && was && z.hash && was.hash === z.hash) (z as any).spoiledHash = true; } disk.set(k, v); corrupt.set(k, v); for (const o of tabs) if (o.alive && r() < 0.5) o.q.push(k); trace.push(`disk: ${k.slice(-4)} spoiled`); },
     forget() { const tb = pick(awake()); if (!tb) return; const u: string[] = tb.l.unreadable(); if (!u.length) return; const k = pick(u); const txt = tb.l.unreadText(k); forgetting = true; try { tb.l.forget(k, txt); } finally { forgetting = false; } if (!disk.has(k) || disk.get(k) !== corrupt.get(k)) { corrupt.delete(k); const z = truths.find((q) => keyOf(q.id) === k); if (z) { z.unlock = { saw: z.hash }; ((z as any).saws ??= []).push(z.hash); } } trace.push(`${tb.name}.forget(${k.slice(-4)})`); },
     repair() { const tb = pick(awake()); if (!tb) return; const c = truths.filter((z) => tb.l.kept(z.id)); if (!c.length) return; const z = pick(c); const k = keyOf(z.id); const txt = tb.l.unreadText(k); forgetting = true; try { tb.l.repair(z.id, txt); } finally { forgetting = false; } if (!disk.has(k) || disk.get(k) !== corrupt.get(k)) corrupt.delete(k); trace.push(`${tb.name}.repair(${k.slice(-4)})`); },
-    fullOn() { full = true; trace.push("disk full"); }, fullOff() { full = false; trace.push("disk has room"); },
-    check() { syncCheck(); trace.push("sync+check"); },
+    fullOn() { mode = ALLOW.includes("modes") ? pick(["full", "blocked", "forgetful"] as const) : "full"; trace.push(`disk ${mode}`); }, fullOff() { mode = "ok"; trace.push("disk has room"); },
+    // (twentieth review) a wallet's answer that is not a hash, or an error with an answer
+    answer() { const c = truths.filter((z) => z.open && z.holder.alive && !z.holder.frozen); if (!c.length) return; const z = pick(c);
+      if (r() < 0.5) z.holder.l.hashed(z.id, "not-a-hash\n" + "x".repeat(Math.floor(r() * 300))); else z.holder.l.errored(z.id, "0xbad\u2028" + "y".repeat(Math.floor(r() * 300)));
+      z.holder.l.answered(z.id); z.open = false; z.erred = true; trace.push(`${z.holder.name}.badAnswer(${z.id.slice(-4)})`); },
+    // (twentieth review) I7, SAVED IS MEASURED: with room, every awake tab's ask of an unrelated wallet is trusted (durable() now, and its own
+    // open() read back), whatever any other entry did before; never excused
+    live7() { if (mode !== "ok") return; for (const tb of awake()) { tb.l.fresh(); const P = "0x00000000000000000000000000000000000000f9"; const e = tb.l.open({ chainId: 1, account: P, kind: "jar", call, asked: false });
+      const ok = tb.l.durable() && !tb.l.unsaved(e.id); tb.l.drop(e.id); tb.l.shown(e.id);
+      if (!ok) fail("I7-never-trusted-again", `${tb.name} durable=${tb.l.durable()} fault=${tb.l.fault()} with room`); } trace.push("live7"); },
+    // (twentieth review) while the storage itself is refused, no tab can read what another sent (and none can send on Ethereum): checked
+    // again once it is not
+    check() { if (mode === "blocked") return void trace.push("check skipped (storage blocked)"); syncCheck(); trace.push("sync+check"); },
   };
-  const weights: [string, number][] = [["open", 8], ["gate", 8], ["hash", 5], ["refuse", 1], ["erred", 1], ["receipt", 2], ["unlock", 4], ["shown", 2], ["fresh", 3], ["deliver", 6], ["lose", 2], ["reload", 1], ["crash", 1], ["freeze", 1], ["thaw", 1], ["tick", 5], ["day", 1], ["corrupt", 1], ["forget", 2], ["repair", o.repair ? 2 : 0], ["fullOn", 0.5], ["fullOff", 1], ["check", 3]];
+  const weights: [string, number][] = [["open", 8], ["gate", 8], ["hash", 5], ["refuse", 1], ["erred", 1], ["receipt", 2], ["unlock", 4], ["shown", 2], ["fresh", 3], ["deliver", 6], ["lose", 2], ["reload", 1], ["crash", 1], ["freeze", 1], ["thaw", 1], ["tick", 5], ["day", 1], ["corrupt", 1], ["forget", 2], ["repair", o.repair ? 2 : 0], ["fullOn", 0.5], ["fullOff", 1], ["check", 3], ["answer", ALLOW.includes("answer") ? 2 : 0], ["live7", ALLOW.includes("live7") ? 2 : 0]];
   const W2 = weights.filter(([n]) => ALLOW.includes("all") || ALLOW.includes(n) || !["corrupt", "fullOn", "reload", "crash", "freeze"].includes(n));
   const tot = W2.reduce((a, [, w]) => a + w, 0);
+  // (twentieth review) the seventh build's blob, there before any page life of this build: hashed entries are sends truly pending (their
+  // sender, the seventh build's page, is gone); some keys already spoiled
+  if (ALLOW.includes("blob")) { const ghost: any = { name: "old", alive: false, frozen: false, l: null }; const all: Record<string, string> = {}; const n = 1 + Math.floor(r() * 3);
+    for (let i = 0; i < n; i++) { const id = `old${i}`; const acct = pick(ACCTS); const h = r() < 0.7 ? "0x" + (i + 1).toString(16).padStart(64, "b") : null; const at = t - Math.floor(r() * 5) * 10 * DAY - 5000;
+      all[id] = JSON.stringify({ id, kind: "jar", chainId: 1, account: acct, hash: h, askedAt: at, at, call: { name: "tip", to: ACCTS[0], data: "0x1234", value: "1", suffix: null, words: "w" }, status: "pending" });
+      if (r() < 0.3) { const k = keyOf(id); const v = `{bad${id}`; disk.set(k, v); corrupt.set(k, v); }
+      truths.push({ id, acct, kind: "jar", holder: ghost, gated: h !== null, open: false, hash: h, end: false, refused: false, erred: false, unlock: null, lost: false }); }
+    disk.set("hook.sends", JSON.stringify(all)); trace.push(`blob ${Object.keys(all).join(",")}`); }
   mkTab(); mkTab();
   try {
     for (let i = 0; i < STEPS; i++) {
@@ -147,7 +171,7 @@ function runOne(seed: number) {
       // I5 after every step: a spoiled key keeps its text until a Forget of it
       for (const [k, v] of corrupt) if (disk.get(k) !== v) fail("I5-unreadable-changed", `${k.slice(-4)} now ${String(disk.get(k)).slice(0, 40)}`);
     }
-    full = false; syncCheck();
+    mode = "ok"; syncCheck();
   } catch (e: any) { if (e.message !== "stop") { const prev = found.get("CRASH"); const tr = [...trace, String(e.stack).split("\n").slice(0, 3).join(" | ")]; if (!prev || tr.length < prev.len) found.set("CRASH", { len: tr.length, trace: tr, seed }); } }
 }
 for (let s = 1; s <= o.runs; s++) runOne(s * 7919);
@@ -155,8 +179,10 @@ return { found, excused };
 }
 
 
-// NINETEENTH REVIEW (2026-11-25): an excuse asks what the ledger knew: a break is excused only when it carries +holderUnsaved (the ledger said
-// that send unsaved) or +frozenHolderSpoiled (its holder's one stored copy spoiled while it was frozen or gone); anything else is found.
+// NINETEENTH REVIEW (2026-11-25): an excuse asks what the ledger knew. TWENTIETH REVIEW (2026-11-25): a break is excused only as the
+// documented limit (its hash solely in its sender's memory), and the excuse's name says what the ledger knew (+holderUnsaved: it measured
+// that send unsaved; +frozenHolderSpoiled: its holder's one stored copy spoiled while it was frozen or gone); every run that excuses asserts
+// each excuse carries one, so a ledger that did not know is red there (each assertion has its own sabotage entry).
 describe("the ledger's property check (sixteenth review of G-D4): seeded, corrupt + freeze", () => {
   it("ledger (prop.ts, 4000 seeded runs of 80 steps, spoiled keys and frozen tabs, Forget pressed): no invariant is broken", () => {
     const { found } = property({ runs: 4000, steps: 80, allow: ["corrupt", "freeze"], repair: false });
@@ -173,8 +199,10 @@ describe("the ledger's property check (sixteenth review of G-D4): seeded, corrup
   }, 120_000);
 
   it("words-tests (the property check with a full disk too, 3000 seeded runs of 120 steps, seventeenth review; red on HEAD with seeds 14412580, 19932123, 21420895): Repair pressed while site data is full breaks nothing but the documented limit (a hash held by another tab's memory too, or in a readable stored copy, is never excused)", () => {
-    const { found } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze", "fullOn"], repair: true, excuse: true });
+    const { found, excused } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze", "fullOn"], repair: true, excuse: true });
     expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
+    // twentieth review: every excuse carries what the ledger knew (it measured that send unsaved, or its holder's stored copy spoiled)
+    expect([...excused.keys()].filter((k) => !/\+(holderUnsaved|frozenHolderSpoiled)/.test(k))).toEqual([]);
   }, 120_000);
 
   it("ledger (the property check with reloads and tab crashes too, 3000 seeded runs of 120 steps, eighteenth review): a full disk, spoiled keys, frozen tabs, Repair and Forget pressed, pages reloaded or crashed with no pagehide; only the documented limit breaks, exactly: a hash that lived solely in its sender's memory (alive, or gone with it)", () => {
@@ -182,6 +210,13 @@ describe("the ledger's property check (sixteenth review of G-D4): seeded, corrup
     expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
     expect([...excused.keys()].filter((k) => !/^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toEqual([]);
     // nineteenth review: every excuse carries what the ledger knew (it said that send unsaved, or its holder's stored copy spoiled)
+    expect([...excused.keys()].filter((k) => !/\+(holderUnsaved|frozenHolderSpoiled)/.test(k))).toEqual([]);
+  }, 300_000);
+
+  it("twentieth review (saved is measured, not remembered): the four storage modes toggled over time (a quota error, blocked, a write not held, room), the seventh build's blob there first (any age, some keys spoiled), wallets' answers that are not a hash, reloads, crashes, spoiled keys, frozen tabs, Repair and Forget; with room, every tab's ask of an unrelated wallet is trusted at once (I7, never excused); only the documented limit breaks otherwise, each excuse carrying what the ledger knew", () => {
+    const { found, excused } = property({ runs: 3000, steps: 120, allow: ["corrupt", "freeze", "fullOn", "reload", "crash", "modes", "blob", "answer", "live7"], repair: true, excuse: true });
+    expect([...found].map(([k, v]) => `${k} (seed ${v.seed})\n${v.trace.join("\n")}`)).toEqual([]);
+    expect([...excused.keys()].filter((k) => !/^(I1\/I3-hashed-not-pending|G-gate-passed-beside-pending)/.test(k))).toEqual([]);
     expect([...excused.keys()].filter((k) => !/\+(holderUnsaved|frozenHolderSpoiled)/.test(k))).toEqual([]);
   }, 300_000);
 });

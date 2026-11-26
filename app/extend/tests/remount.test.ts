@@ -3692,6 +3692,8 @@ describe("the nineteenth review of G-D4 (2026-11-25), on the pages as mounted: a
       expect(html).not.toContain("Your wallet gave an error");
       expect(html).not.toContain(esc(Q.NO_REQUEST_UNLOCK));
       expect(buttons(html, Q.BAD_ANSWER_UNLOCK)).toBe(offeredNow ? 1 : 0);
+      // twentieth review: told apart from the hashed send's receipt-first unlock by its own label
+      expect(buttons(html, Q.CHECKED_UNLOCK)).toBe(0);
       if (offeredNow) expect(html).toContain(esc(Q.badAnswerWords(SAID, true, null)));
     };
     await check(P, first, false);
@@ -3737,6 +3739,7 @@ describe("the nineteenth review of G-D4 (2026-11-25), on the pages as mounted: a
     expect(html).toContain(esc(`A tip from wallet ${a} was asked, and this page could not save it. ${P.badAnswerWords(SAID, true, null)}`));
     expect(buttons(html, P.BAD_ANSWER_UNLOCK)).toBe(1);
     expect(buttons(html, P.NO_REQUEST_UNLOCK)).toBe(0);
+    expect(buttons(html, P.CHECKED_UNLOCK)).toBe(0);
   });
 
   it("human-step nit (the draw page): 'That record is repaired.' clears when the wallet changes, on the next action, and when that record's send resolves", async () => {
@@ -3835,5 +3838,143 @@ describe("the nineteenth review of G-D4 (2026-11-25), on the pages as mounted: a
     await elapse(5000);
     expect(P.SENDS.get(x)?.status).toBe("landed");
     expect(m.html()).not.toContain(P.REPAIRED_WORDS);
+  });
+});
+
+describe("the twentieth review of G-D4 (2026-11-25), on the pages as mounted: saved is measured, not remembered", () => {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+  const count = (html: string, words: string) => html.split(esc(words)).length - 1;
+  const buttons = (html: string, label: string) => html.split(`>${esc(label)}</button>`).length - 1;
+  const OTHER: Hex = `0x${"77".repeat(32)}`;
+  const NEXT: Hex = `0x${"88".repeat(32)}`;
+  const TIP = { name: "tip", to: A, data: "0x1234", value: 10n ** 16n, suffix: null, words: "w" } as never;
+  /** A localStorage every tab hears: every write lands ("ok"), throws a quota error ("full"), or is dropped without a word for the ledger's
+   *  keys ("forgetful": the probe key still holds). */
+  const storageOf = () => {
+    const ctl = { mode: "ok" as "ok" | "full" | "forgetful" };
+    const told = (k: string) =>
+      queueMicrotask(() => {
+        for (const f of [...tabs]) f({ key: k });
+      });
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return kept.size;
+      },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, x: string) => {
+        if (ctl.mode === "full") throw Object.assign(new Error("The quota has been exceeded."), { name: "QuotaExceededError" });
+        if (ctl.mode === "forgetful" && k.startsWith(SENDS_PREFIX)) return;
+        kept.set(k, x);
+        told(k);
+      },
+      removeItem: (k: string) => {
+        kept.delete(k);
+        told(k);
+      },
+    });
+    return ctl;
+  };
+  async function tipPage(P: Awaited<ReturnType<typeof load>>) {
+    const page = mount(P.DrawPage, { rec: REC, given: GIVEN });
+    await elapse();
+    type(page, "0.01");
+    await elapse();
+    return page;
+  }
+
+  it("money-network/human-step/ledger/words-tests (kept-resolved.ts on the draw page): wallet B's kept copy is ended by the page-wide Check again (its receipt found); the line says it ended, with its Repair and no Check again; A's Tip then meets full site data at its hash; with room again its watch lands the receipt and A's next Tip is offered and goes to the wallet", async () => {
+    const st = storageOf();
+    const P = await load();
+    const S = P.sendLedger(() => localStorage, undefined, () => Date.now(), { tab: "S", timer: () => () => {} });
+    const x = S.open({ chainId: 1, account: B, kind: "jar", call: TIP, asked: false }).id;
+    expect(S.lastGate(x, { durable: true })).toBe("ok");
+    S.hashed(x, OTHER);
+    S.answered(x);
+    S.leave(false);
+    P.SENDS.fresh();
+    kept.set(`${SENDS_PREFIX}${x}`, "{spoiled");
+    P.SENDS.fresh();
+    expect(P.SENDS.kept(x)).toBe(true);
+    const page = await tipPage(P);
+    c.receipts.set(OTHER, { status: "success", blockNumber: 50n });
+    const lines = () => elements(page.tree()).find((e) => e.type === P.UnsavedLines)!.props as { sends: { id: string }[]; checkAgain: (id: string) => void };
+    lines().checkAgain(x);
+    await elapse(5000);
+    expect(P.SENDS.get(x)?.status).toBe("landed");
+    let html = page.html();
+    const ended = P.endedNotSavedWords({ kind: "jar", account: B.toLowerCase(), call: { name: "tip" } }, OTHER, true);
+    expect(count(html, ended)).toBe(1);
+    expect(buttons(html, P.REPAIR_UNLOCK)).toBe(1);
+    expect(html).not.toContain("Keep this tab open until it is seen on the chain");
+    expect(offered(html, "Tip")).toBe(true);
+    // one quota error at A's hash, then room again: A's watch lands its receipt, and the storage is measured again at once
+    w.onSend = async () => {
+      st.mode = "full";
+      return HASH;
+    };
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    expect(offered(page.html(), "Tip")).toBe(false);
+    st.mode = "ok";
+    c.receipts.set(HASH, { status: "success", blockNumber: 91n });
+    await elapse(10_000);
+    type(page, "0.01");
+    await elapse();
+    html = page.html();
+    expect(P.SENDS.durable()).toBe(true);
+    expect(P.SENDS.fault()).toBeNull();
+    expect(html).not.toContain("This page cannot save what it sends here");
+    expect(count(html, ended)).toBe(1);
+    expect(offered(html, "Tip")).toBe(true);
+    w.onSend = async () => NEXT;
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(2);
+  });
+
+  it("twentieth review (a Tip over a storage that does not keep what it is given, the probe key still holding): durable() is true now, but the Tip's own record did not read back, so the wallet is asked nothing at all and the page says why, by that cause", async () => {
+    const st = storageOf();
+    const P = await load();
+    const page = await tipPage(P);
+    st.mode = "forgetful";
+    expect(P.SENDS.durable()).toBe(true);
+    const askedBefore = w.asked.length;
+    press(page, "Tip");
+    await elapse();
+    expect(w.asked.slice(askedBefore)).toEqual([]);
+    expect(w.sends).toBe(0);
+    expect(P.SENDS.pending(1, A, "jar")).toEqual([]);
+    expect(page.html()).toContain(esc(P.notSavedWords("unwritten")));
+  });
+
+  it("words-tests (forgetful.ts on the draw page): a Tip whose hash write is not held (dropped without a word) is said page-wide with its hash and 'do not reload', never with reload advice; with room again its facts are written back", async () => {
+    const st = storageOf();
+    const P = await load();
+    const page = await tipPage(P);
+    w.onSend = async () => {
+      st.mode = "forgetful";
+      return HASH;
+    };
+    press(page, "Tip");
+    await elapse();
+    expect(w.sends).toBe(1);
+    const [tip] = P.SENDS.pending(1, A, "jar");
+    expect(entryOf(kept.get(`${SENDS_PREFIX}${tip!.id}`) ?? "")?.hash).toBeNull();
+    expect(P.SENDS.unsaved(tip!.id)).toBe(true);
+    expect(P.SENDS.unsavedSends(1).map((e) => e.hash)).toEqual([HASH]);
+    expect(P.SENDS.fault()).toBe("unwritten");
+    w.to(B);
+    await elapse();
+    const html = page.html();
+    expect(html).toContain(`The wallet <code>${A.toLowerCase()}</code> sent this tip (hash <code>${HASH}</code>`);
+    expect(html).toContain("do not reload");
+    expect(html).not.toContain("This page cannot save what it sends here");
+    expect(html).not.toMatch(/and reload|Reload and try again/);
+    st.mode = "ok";
+    P.SENDS.fresh();
+    expect(entryOf(kept.get(`${SENDS_PREFIX}${tip!.id}`) ?? "")?.hash).toBe(HASH);
+    expect(P.SENDS.unsaved(tip!.id)).toBe(false);
   });
 });

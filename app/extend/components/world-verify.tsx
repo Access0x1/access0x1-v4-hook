@@ -320,8 +320,9 @@ export function badAnswerWords(said: string, offered: boolean, left: number | nu
   const way = offered ? "you can unlock it" : left === null || left <= 0 ? "an unlock appears here in a moment" : `an unlock appears here in ${Math.ceil(left / 1000)} s`;
   return `${said} Check your wallet's activity. If it shows this send done, or shows nothing, ${way}; if it shows it still pending, wait for it there first.`;
 }
-/** The unlock of that send: the person's word that they checked their wallet (nineteenth review). */
-export const BAD_ANSWER_UNLOCK = "Unlock: I checked my wallet";
+/** The unlock of that send: the person's word that their wallet shows no such send (twentieth review: its own label, never the hashed
+ *  send's receipt-first CHECKED_UNLOCK, so a page and its tests tell the two presses apart). */
+export const BAD_ANSWER_UNLOCK = "Unlock: my wallet shows no such send";
 /** The answer that is not a transaction hash an error carries (`notAHash`), as the ledger stores it, or undefined for any other error. */
 export const badAnswerOf = (e: unknown): string | undefined => {
   const bad = (e as { notAHash?: unknown } | null)?.notAHash;
@@ -430,6 +431,11 @@ export function NotSavedAfter({
     </>
   );
 }
+/** A send that ended (its final receipt read here) whose record this page could not save, its key holding text this page cannot read
+ *  (twentieth review): said page-wide as ended, never "keep this tab open" or Check again; a kept copy with its Repair, else with the
+ *  Forget of that record beside it. */
+export const endedNotSavedWords = (e: Pick<SendEntry, "kind" | "account"> & { call?: { name: string } }, hash: Hex | null, kept: boolean): string =>
+  `The wallet ${e.account}'s ${sendName(e)}${hash ? ` (hash ${hash})` : ""} is done: its final receipt was read here, but this page could not save that, because its record cannot be read. ${kept ? "Repair that record to write it back." : "Forget that record below to send again."}`;
 /** A kept copy whose key is spoiled (sixteenth review): never an unlock, only its repair, which writes back what this page knows of it. */
 export const REPAIR_UNLOCK = "Repair that record";
 export const REPAIR_WORDS = "The record of this send could not be read: repairing writes back what this page knows of it.";
@@ -482,8 +488,8 @@ export function unsavedAskWords(
 ): string {
   const what = sendName(e);
   const a = `${article(what)} ${what} from wallet ${e.account}`;
-  // never asked (sixteenth review): the last gate can never send an entry whose write failed (the storage is marked as not holding the
-  // ledger for the page life), so it is said as stopped, never "finish" or "being prepared"
+  // never asked (sixteenth review): the last gate never sends an entry whose own record does not read back (twentieth review: measured at
+  // the moment of asking), so it is said as stopped, never "finish" or "being prepared"
   if (e.askedAt === null)
     return `${a} was stopped before your wallet was asked to send it, because this page could not save it. Nothing was sent; if your wallet shows a network prompt, cancel it.`;
   // a kept copy whose key is spoiled (sixteenth review): no unlock is offered, its record is repaired first (said beside its button)
@@ -580,6 +586,16 @@ export function UnsavedLines({
   return (
     <>
       {sends.map((e) => {
+        // ended here, its record unreadable (twentieth review): said as ended, with its Repair when kept
+        if (e.status !== "pending")
+          return (
+            <span key={e.id}>
+              <p role="alert" className="hint" data-kind="error">
+                {endedNotSavedWords(e, e.hash, kept(e.id))}
+              </p>
+              {repairOf(e.id) && <RepairLine repair={repairOf(e.id)!} busy={checking !== null} failed={ledger?.repairFailed?.(e.id) ?? null} />}
+            </span>
+          );
         if (e.hash) {
           const hash = e.hash;
           return (
@@ -1220,7 +1236,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
     const id = e.id;
     // real ETH only over a storage that holds the ledger (eleventh review): open() reads its own entry back, and one that did not hold (or
     // a storage blocked, full or missing) drops the claim with the wallet asked nothing
-    if (!durable()) {
+    if (!durable() || (realEth && sends.unsaved(id))) {
       sends.drop(id);
       sends.shown(id);
       return set({ id: null, wait: null, noRequest: false, step: "claim", msg: notSavedWords(sends.fault?.() ?? null, true) });
@@ -1562,7 +1578,10 @@ export function PanelView({ rec, account, s, act, inPage = false }: { rec: Manda
   const afterAll = !inPage && typeof act?.notSavedAll === "function" ? act.notSavedAll() : [];
   // inside the draw page, the page says NOT_SAVED once for the whole page (twelfth review): the panel does not say it again; never while ANY
   // send this page holds could not be saved, with a hash or none yet (fifteenth review): a reload would lose this page's hold on it
-  const notSavedHere = unsaved && afterAll.length === 0 && !inPage;
+  // twentieth review: a claim refused because its own record did not read back, while the probe holds (a write the storage does not keep), is
+  // said too, by that cause, measured now
+  const notHeld = isNotSavedWords(s.msg, true) && typeof act?.ledger?.fault === "function" && act.ledger.fault() === "unwritten";
+  const notSavedHere = (unsaved || notHeld) && afterAll.length === 0 && !inPage;
   // THE REPAIR BUTTON IS DRAWN WHEREVER ITS WORDS ARE (seventeenth review): the panel draws "Repair that record" for its own kept claim
   // when the page-wide lines do not (off Ethereum they list nothing: /human and /hook/human on Unichain Sepolia); inside the draw page the
   // page's own lines draw it

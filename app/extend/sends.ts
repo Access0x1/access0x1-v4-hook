@@ -47,12 +47,12 @@
 //    or compaction writes to it), except by its own unlock (`forget`), which removes that key only.
 //  - THE SEVENTH BUILD'S ONE BLOB (`hook.sends`, never deployed): read once in its old shape; every entry with no final receipt comes in
 //    as its own entry with its old status as facts (pending, with or without a hash, its askedAt kept; an unlock as that unlock; a refusal
-//    with no hash as that refusal), and the blob is removed; an entry with a final receipt is done, and a blob or entry that cannot be read
-//    is removed with it. It never locks another wallet.
-//  - A storage that is missing, blocked or broken changes nothing but that: the ledger works in memory, and says so (eleventh review):
-//    `durable()` is false when the storage cannot hold it (the localStorage getter throws, setItem throws, or a write does not read back),
-//    probed once per page life with a write, read and remove of a probe key outside hook.sends., and checked again by every open(), which
-//    must read back its own entry; any later write that fails turns it false. On Ethereum the pages ask no wallet to send then.
+//    with no hash as that refusal), whatever its age, and leaves the blob once it is done here (twentieth review: the blob shrinks); an
+//    entry with a final receipt is done, and an entry that cannot be read leaves with it. It never locks another wallet.
+//  - A storage that is missing, blocked or broken changes nothing but that: the ledger works in memory, and says so (eleventh review;
+//    measured since the twentieth): `durable()` is a fresh probe at the moment of asking (a write, read and remove of a probe key outside
+//    hook.sends.), `fault()` its cause or the cause of this tab's last write that did not land, and `unsaved(id)` what storage holds for
+//    that entry now. On Ethereum the pages ask no wallet to send unless durable() is true and the send's own record read back.
 //  - A COPY OLDER THAN THE TOMBSTONE HORIZON (30 days, eleventh review) whose key is gone is never written back by a page that does not hold
 //    its promise (a page frozen with an old copy): it stays in that page's memory only.
 //  - THE LAST GATE (twelfth review, 2026-11-25): `lastGate(id)`, run by every page right before eth_sendTransaction, after any network
@@ -64,11 +64,12 @@
 //    error or an end the tombstone does not hold brings the entry back, merged.
 //  - THE SWITCH PROMPT IS A FACT TOO (`switching`, per tab: 1 while that tab's wallet is asked to switch networks for the entry, 0 once that
 //    ended, final), mirrored so another tab says the wallet is asked to switch, never that the send is read on the chain (a hint for words).
-//  - A WRITE THAT DID NOT REACH THE STORAGE is remembered per entry (`unsaved(id)`): its facts (a hash) live in this page's memory only.
-//  - THIRTEENTH REVIEW (2026-11-25): those entries are listed page-wide (`unsavedSends`), whatever wallet the page shows; a write onto a key
-//    that turned unreadable counts as one that did not reach the storage; a key whose id this tab holds the facts of a pending send for is
-//    never offered for Forget here (its facts go back once it is forgotten elsewhere); a full read drops every unreadable key no longer in
-//    storage; the storage failure flag is sticky for the page life; a gate stop leaves no pending copy of the never-asked entry in storage.
+//  - FACTS STORAGE DOES NOT HOLD are said per entry (`unsaved(id)`, measured since the twentieth review): its facts (a hash) live in this
+//    page's memory only.
+//  - THIRTEENTH REVIEW (2026-11-25): those entries are listed page-wide (`unsavedSends`), whatever wallet the page shows; a key that turned
+//    unreadable holds none of this tab's facts; a key whose id this tab holds the facts of a pending send for is never offered for Forget
+//    here (its facts go back once it is forgotten elsewhere); a full read drops every unreadable key no longer in storage; a gate stop leaves
+//    no pending copy of the never-asked entry in storage.
 //  - FOURTEENTH REVIEW (2026-11-25): "holds the facts of" means facts THIS TAB WROTE (`wrote`): an entry it opened, or one it wrote an ask,
 //    a hash, an unlock, an error or an end of. A copy only READ from another tab is not this tab's: when its key spoils, the copy is dropped
 //    here and the key is listed by unreadable() with its Forget, like any record this page cannot read. A key of this tab's own send that
@@ -95,15 +96,25 @@
 //    absent; a key holding a tombstone is left to the tombstone's law (a hash it resolved stays resolved; only a hash it did not resolve
 //    brings the entry back, as write() does); a key holding text this page cannot read is never written over: the blob's copy is kept here
 //    (a kept copy: it locks only its own wallet, network and kind, and is repaired by the person). The blob is read at most once per page
-//    life. THE STORAGE IS TRUSTED AGAIN ONLY AFTER A FRESH PROBE: once every fact this tab wrote has landed again (its last write read back
-//    as written) and a fresh probe (write, read, remove) passes, `durable()` is true again; until then it is false, and `fault()` says why
-//    (`StorageFault`: site data full, blocked, or a write that did not read back). A failed Repair answers by that cause too.
-//  - NINETEENTH REVIEW (2026-11-25): A KEPT COPY NEVER BLOCKS THE STORAGE'S TRUST. A kept copy (a copy read from another tab, or the old
-//    blob's copy, over a spoiled key: facts this tab did not write) is never counted when the storage is trusted again: once every fact THIS
-//    TAB WROTE has landed and read back and a fresh probe passes, `durable()` is true, while the kept copy still locks only its own wallet,
-//    network and kind until its Repair. A WALLET'S ANSWER THAT IS NOT A HASH IS A STORED FACT (`badAnswer`, set once, plain text of at most
-//    ANSWER_MAX characters), so a reload or another tab says the same words. The old blob never imports an entry whose last fact is older
-//    than the tombstone horizon (30 days): it stays in the blob, untouched, so a landed send cannot come back after its tombstone expired.
+//    life. `fault()` says what failed (`StorageFault`: site data full, blocked, or a write that did not read back); a failed Repair answers
+//    by that cause too.
+//  - NINETEENTH REVIEW (2026-11-25): A WALLET'S ANSWER THAT IS NOT A HASH IS A STORED FACT (`badAnswer`, set once, plain text of at most
+//    ANSWER_MAX characters), so a reload or another tab says the same words.
+//  - TWENTIETH REVIEW (2026-11-25): SAVED IS MEASURED, NOT REMEMBERED. Five rounds in a row found a new way for a set of ids whose write
+//    once failed to lock the storage's trust for good (a kept copy, Check again on one, another tab storing the same facts, a refused entry
+//    nobody writes again, a write that did not hold): it recorded a PAST event and was cleared only by a later write of the same id. It is
+//    gone, with every flag kept from before. Now: `durable()` is a fresh probe at the moment of asking (no flag, no cache); `fault()` is
+//    that probe's cause, else the cause of this tab's last write that did not land (cleared by the next one that lands and reads back);
+//    `unsaved(id)` is derived when asked: this tab's facts of that entry are not all in what storage holds for its key NOW (a stored copy
+//    without one of them, a tombstone that lacks one, a key this page cannot read, or no copy where the ledger would write one back), so
+//    another tab storing the same facts clears it, a write that did not hold shows it, and a refused, never-asked entry (no fact anyone
+//    needs) is not unsaved. `unsavedSends` lists every pending entry so measured, kept copies too, and every entry ended here whose key
+//    cannot be read (with its Repair, or said ended beside its Forget). A Tip or a claim on Ethereum is asked only while durable() is true
+//    AND its own open() read back; the last gate probes again and reads its ask back. An entry's unsaved state never locks a wallet but its
+//    own. NO RELEASE BY AGE: the old blob imports every entry whose key is absent, whatever its age, and SHRINKS: an entry leaves the blob
+//    once it is done here (written and read back, already that record, left to its tombstone, ended, or unreadable); the blob is rewritten
+//    with the rest and removed when none is left. So a landed send never comes back from the blob, and a pending hashed one is released only
+//    by its own receipt or the person's unlock.
 
 import type { Hex } from "viem";
 import type { Built } from "./calls";
@@ -228,11 +239,11 @@ export type Ledger = {
   /** the person's unlock of a record this page cannot read, pressed where the page showed `shown`: that key is read again at the press and
    *  removed only while it still holds exactly that text; otherwise nothing is done (the record changed) and the page is told */
   forget(key: string, shown: string): void;
-  /** the storage holds the ledger: false when it is missing or blocked, a write throws, or a write does not read back (probed at the start
-   *  of the page life, checked again by every open(), turned false by any write that fails); true again only once every fact this tab wrote
-   *  landed again and a fresh probe passes (eighteenth review) */
+  /** the storage holds what it is given NOW: a fresh probe (write, read, remove of the probe key) at the moment of asking, never a flag kept
+   *  from before (twentieth review); false when it is missing or blocked, the write throws, or it does not read back */
   durable(): boolean;
-  /** why the storage does not hold the ledger now (eighteenth review), or null while it does */
+  /** why the storage does not hold what it is given: the fresh probe's cause, else the cause of this tab's last write that did not land
+   *  (until the next one that lands and reads back), else null (twentieth review) */
   fault(): StorageFault | null;
   /** this entry holds an unlock fact (in memory, in the promise this tab holds, or in its tombstone) */
   everUnlocked(id: string | null | undefined): boolean;
@@ -246,7 +257,9 @@ export type Ledger = {
    *  its wallet, network and kind pending and no record this page cannot read; then its ask written and, with `durable`, read back from
    *  storage. Any failure drops the entry (its wallet was never asked to send) and answers why. */
   lastGate(id: string, o: { durable: boolean }): GateAnswer;
-  /** this tab's last write of this entry did not reach the storage: its facts (a hash) are in this page's memory only */
+  /** measured when asked (twentieth review): this tab's facts of this entry are not all in what storage holds for its key now (a copy
+   *  without one, a tombstone that lacks one, a key this page cannot read, or no copy where the ledger would write one back): they live in
+   *  this page's memory only */
   unsaved(id: string | null | undefined): boolean;
   /** a copy only read from another tab, with a hash or an ask, whose key spoiled: its facts are held in this page's memory (fifteenth
    *  review), said page-wide; never unlocked while its key is spoiled, only repaired (sixteenth review) */
@@ -259,8 +272,9 @@ export type Ledger = {
   repair(id: string, shown: string): RepairAnswer;
   /** this kept copy's last Repair could not write, by its cause (eighteenth review), or null: said beside its Repair button */
   repairFailed(id: string | null | undefined): StorageFault | null;
-  /** every pending entry of this network this page holds whose last write did not reach the storage, of any wallet and kind (thirteenth
-   *  review: said page-wide, whatever wallet the page shows now), oldest first */
+  /** every pending entry of this network this page holds that is `unsaved`, of any wallet and kind (thirteenth review: said page-wide,
+   *  whatever wallet the page shows now), kept copies too, and every entry ended here (its final receipt) whose key cannot be read (twentieth
+   *  review: with its Repair, or said ended beside its Forget), oldest first */
   unsavedSends(chainId: number): SendEntry[];
   /** the page goes away (pagehide): its timers stop; `persisted` (the back/forward cache) writes nothing, else every heartbeat of this
    *  tab ends, final */
@@ -603,8 +617,6 @@ export function sendLedger(
   const shownHere = new Set<string>();
   /** entries whose wallet this tab asked to switch network, no send asked yet */
   const switchingHere = new Set<string>();
-  /** entries whose last write by this tab did not reach the storage: their facts are in this page's memory only */
-  const failed = new Set<string>();
   /** entries this tab wrote a fact of (opened, asked, hashed, unlocked, erred, ended): its own, never a copy it only read */
   const wrote = new Set<string>();
   /** copies only read from another tab, with a hash or an ask, kept here when their key spoiled (fifteenth review) */
@@ -613,10 +625,9 @@ export function sendLedger(
   const repairFull = new Map<string, StorageFault>();
   /** when this page life opened each entry it opened (its own clock): the last gate refuses one opened more than a day ago */
   const openedAt = new Map<string, number>();
-  /** the storage holds the ledger (null: not probed yet) */
-  let holds: boolean | null = null;
-  /** why it does not (eighteenth review) */
-  let fault: StorageFault | null = null;
+  /** the cause of this tab's last write to the storage that did not land (a refusal by its cause, or a write that did not read back), until
+   *  the next one that lands and reads back: a measure of the storage, never a record of which entries failed (twentieth review) */
+  let writeFault: StorageFault | null = null;
   /** the seventh build's blob was read in this page life (eighteenth review: at most once) */
   let legacyRead = false;
   const fns = new Set<() => void>();
@@ -677,21 +688,27 @@ export function sendLedger(
   /** an unreadable key this tab knows the send of: its own pending send, or a kept copy (pending: it locks only its own wallet, network and
    *  kind; ended here by its own receipt or the person's unlock: it locks nothing here), never listed as unreadable here */
   const knownKey = (key: string): boolean => ownKey(key) || (key.startsWith(SENDS_PREFIX) && isKept(key.slice(SENDS_PREFIX.length)));
+  // a write that was refused, by its cause; or one that landed, read back: as written, or not (the record was not held)
+  const wroteBack = (s: KeyValue, key: string, text: string): void => {
+    try {
+      writeFault = s.getItem(key) === text ? null : "unwritten";
+    } catch (e) {
+      writeFault = faultOf(e);
+    }
+  };
   const put = (s: KeyValue, f: SendFacts) => {
-    // a key this page cannot read is never written over (a heartbeat included): the facts did not reach the storage (thirteenth review)
-    if (junk.has(keyOf(f.id))) return void failed.add(f.id);
+    // a key this page cannot read is never written over (a heartbeat included): its facts stay in this page's memory, and unsaved() measures
+    // them as not saved (thirteenth and twentieth reviews)
+    if (junk.has(keyOf(f.id))) return;
     const text = textOf(f);
     try {
       s.setItem(keyOf(f.id), text);
-      failed.delete(f.id);
     } catch (e) {
-      // kept in memory; the storage no longer holds the ledger
-      holds = false;
-      fault = faultOf(e);
-      failed.add(f.id);
+      // kept in memory; what storage holds says it is not saved
+      writeFault = faultOf(e);
       return;
     }
-    recover(s, keyOf(f.id), text);
+    wroteBack(s, keyOf(f.id), text);
   };
   const putGrave = (s: KeyValue, g: Grave) => {
     // nor by a tombstone: an unreadable key may hold a send this build cannot read
@@ -699,14 +716,11 @@ export function sendLedger(
     const text = graveText(g);
     try {
       s.setItem(keyOf(g.id), text);
-      failed.delete(g.id);
     } catch (e) {
-      holds = false;
-      fault = faultOf(e);
-      failed.add(g.id);
+      writeFault = faultOf(e);
       return;
     }
-    recover(s, keyOf(g.id), text);
+    wroteBack(s, keyOf(g.id), text);
   };
   // whether the storage holds what it is given: a write, a read and a remove of the probe key; null when it does, else why not
   const probe = (): StorageFault | null => {
@@ -722,24 +736,31 @@ export function sendLedger(
       return faultOf(e);
     }
   };
-  // THE STORAGE IS TRUSTED AGAIN ONLY AFTER A FRESH PROBE (eighteenth review): after a write of this tab that landed (it reads back as
-  // written), once no fact this tab wrote is left unsaved, a fresh probe decides; never trusted without it. A kept copy is not a fact this
-  // tab wrote (nineteenth review)
-  function recover(s: KeyValue, key: string, text: string): void {
-    if (holds !== false) return;
-    // a kept copy (facts this tab did not write) is never counted (nineteenth review): it locks only its own wallet until its Repair
-    if ([...failed].some((id) => !(keptRead.has(id) && !wrote.has(id)) && (mem.has(id) || held.has(id)))) return;
-    try {
-      if (s.getItem(key) !== text) return;
-    } catch {
-      return;
+  /** the storage holds what it is given NOW: a fresh probe at the moment of asking (twentieth review: never a flag kept from before) */
+  const holdsNow = (): boolean => probe() === null;
+  // SAVED IS MEASURED, NOT REMEMBERED (twentieth review): what storage holds for an entry's key NOW, against every fact this tab knows of
+  // it: "saved" (the stored copy, or its tombstone, holds them all), "lacks" (no copy, or one without a fact this tab knows), "junk" (the key
+  // holds text this page cannot read as that entry, or cannot be read at all); "none" when this tab holds no facts of it. A copy storage
+  // lacks that the ledger itself would not write back (resolved, or with no hash a day old: `keep`) holds no fact anyone needs: "saved".
+  const measure = (id: string): "saved" | "lacks" | "junk" | "none" => {
+    const f = mem.get(id) ?? (holding.has(id) ? held.get(id) : undefined);
+    if (!f) return "none";
+    const s = box();
+    let t: string | null = null;
+    if (s) {
+      try {
+        t = s.getItem(keyOf(id));
+      } catch {
+        return "junk";
+      }
     }
-    const p = probe();
-    if (p === null) {
-      holds = true;
-      fault = null;
-    }
-  }
+    if (t === null) return keep(f) ? "lacks" : "saved";
+    const g = graveOf(t);
+    if (g) return g.id !== id ? "junk" : "back" in intoGrave(f, g) ? "lacks" : "saved";
+    const e = entryOf(t);
+    if (!e || e.id !== id) return "junk";
+    return textOf(merge(e, f)) === textOf(e) ? "saved" : "lacks";
+  };
   // the stored copy of an entry holds its ask (the last gate's read-back on Ethereum)
   const askedBack = (id: string): boolean => {
     const s = box();
@@ -781,16 +802,18 @@ export function sendLedger(
   };
   // The seventh build's one blob, in its old shape ({id: entry text}, each with its status): each entry with no final receipt comes in as its
   // own entry, its old status as facts (pending as it was, with or without a hash, askedAt kept; unlocked as an unlock of the hash it had;
-  // refused with no hash as that refusal), nothing dropped silently; then the blob is removed, also when it cannot be read at all, but only
-  // once every entry it carried was written and read back (seventeenth review: a write that failed keeps the blob, so no tab loses the
-  // entry). EIGHTEENTH REVIEW: IT NEVER WRITES OVER WHAT IT DOES NOT OWN. An entry is written only where its key is absent; a key holding a
-  // tombstone is left to the tombstone's law (a hash it resolved stays resolved; only one it did not resolve brings the entry back, as
-  // write() does); a key holding the entry already is that record; a key holding text this page cannot read is never written over: the
-  // blob's copy (with a hash or an ask) is kept here, as a copy read from another tab is when its key spoils. Answers the keys it read, and
-  // whether this tab's memory changed.
+  // refused with no hash as that refusal), nothing dropped silently. EIGHTEENTH REVIEW: IT NEVER WRITES OVER WHAT IT DOES NOT OWN. An entry
+  // is written only where its key is absent; a key holding a tombstone is left to the tombstone's law (a hash it resolved stays resolved;
+  // only one it did not resolve brings the entry back, as write() does); a key holding the entry already is that record; a key holding text
+  // this page cannot read is never written over: the blob's copy (with a hash or an ask) is kept here, as a copy read from another tab is
+  // when its key spoils. TWENTIETH REVIEW: NO RELEASE BY AGE, AND THE BLOB SHRINKS. Every entry is imported where its key is absent, whatever
+  // its age (a pending hashed send is released only by its own receipt or the person's unlock), and an entry LEAVES the blob once it is
+  // done here: written and read back, already that record, left to its tombstone, or ended (a final receipt), or not readable at all; the
+  // blob is rewritten with only the entries still to import (a key that could not be read or written, or a spoiled key under a kept copy),
+  // and removed once none is left. So a landed send never comes back from the blob: it left the blob when it was first written. Answers
+  // the keys it read, and whether this tab's memory changed.
   const legacy = (s: KeyValue, raw: string): { keys: string[]; changed: boolean } => {
     const wrote: string[] = [];
-    let landed = true;
     let changed = false;
     let all: unknown = null;
     try {
@@ -798,8 +821,12 @@ export function sendLedger(
     } catch {
       // not readable: removed (it predates every deploy)
     }
+    /** the blob's entries still to import, by their blob key, as they were */
+    const left: Record<string, unknown> = {};
+    let size = 0;
     if (all && typeof all === "object" && !Array.isArray(all)) {
-      for (const text of Object.values(all as Record<string, unknown>)) {
+      for (const [bid, text] of Object.entries(all as Record<string, unknown>)) {
+        size++;
         const e = typeof text === "string" ? entryOf(text) : null;
         if (!e || e.end) continue;
         let was: unknown;
@@ -811,12 +838,6 @@ export function sendLedger(
         const { live: _l, ...f0 } = e;
         const f: SendFacts =
           was === "unlocked" && !f0.unlock ? { ...f0, unlock: { at: f0.at, sawHash: f0.hash } } : was === "refused" && !f0.hash ? { ...f0, refused: true } : f0;
-        // older than the tombstone horizon (nineteenth review): never imported, it stays in the blob untouched (its tombstone may have
-        // expired: a landed send never comes back)
-        if (f.at < now() - GRAVE_MS) {
-          landed = false;
-          continue;
-        }
         const key = keyOf(f.id);
         wrote.push(key);
         const mine = mem.get(f.id);
@@ -825,11 +846,10 @@ export function sendLedger(
         try {
           t = s.getItem(key);
         } catch {
-          // not read: nothing is written over what this page cannot see; the copy is held in this page's memory, said as not saved
+          // not read: nothing is written over what this page cannot see; the copy is held in this page's memory (measured as not saved)
           if (!mine || textOf(mine) !== textOf(copy)) changed = true;
           mem.set(f.id, copy);
-          failed.add(f.id);
-          landed = false;
+          left[bid] = text;
           continue;
         }
         if (t !== null) {
@@ -843,7 +863,7 @@ export function sendLedger(
               mem.set(f.id, law.back);
               put(s, law.back);
               changed = true;
-              if (!readsBack(law.back)) landed = false;
+              if (!readsBack(law.back)) left[bid] = text;
             } else {
               graves.set(f.id, law.grave);
               if (mine) {
@@ -857,28 +877,35 @@ export function sendLedger(
           // the entry itself (imported before): that record stands, the full read takes it in
           if (stored && stored.id === f.id) continue;
           // text this page cannot read: never written over; the blob's copy is kept here (it locks only its own wallet, network and kind,
-          // and is repaired by the person), or, with neither a hash nor an ask, that record stays what locks
+          // and is repaired by the person), or, with neither a hash nor an ask, that record stays what locks; the entry stays in the blob
           if (junk.get(key) !== t) changed = true;
           junk.set(key, t);
           if (copy.hash !== null || copy.askedAt !== null) {
             if (!mine || textOf(mine) !== textOf(copy)) changed = true;
             mem.set(f.id, copy);
             keptRead.add(f.id);
-            failed.add(f.id);
           }
-          landed = false;
+          left[bid] = text;
           continue;
         }
-        // absent: written, and read back
+        // absent: written, and read back, whatever its age (twentieth review)
         if (!mine || textOf(mine) !== textOf(copy)) changed = true;
         mem.set(f.id, copy);
         put(s, copy);
-        if (!readsBack(copy)) landed = false;
+        if (!readsBack(copy)) left[bid] = text;
       }
     }
-    if (landed) {
+    const rest = Object.keys(left).length;
+    if (rest === 0) {
       remove(s, LEGACY_KEY);
       changed = true;
+    } else if (rest < size) {
+      // the blob shrinks: what was done here leaves it (a refusal keeps it whole: every entry is still found there)
+      try {
+        s.setItem(LEGACY_KEY, JSON.stringify(left));
+      } catch {
+        // kept whole; each entry done here is that record or its tombstone, which a later read finds first
+      }
     }
     return { keys: wrote, changed };
   };
@@ -926,8 +953,8 @@ export function sendLedger(
       if (!id || keyOf(id) !== key) {
         if (junk.get(key) !== raw) changed = true;
         junk.set(key, raw);
-        // the key of an entry this page holds (fourteenth review): this tab's own send keeps its facts, in memory only (its write onto the
-        // unreadable key is refused and counts as not saved); a copy only read from another tab with a hash or an ask is kept too
+        // the key of an entry this page holds (fourteenth review): this tab's own send keeps its facts, in memory only (measured as not
+        // saved); a copy only read from another tab with a hash or an ask is kept too
         // (fifteenth review: a known hash is never thrown away), not saved, locking only its own wallet, while it is pending or ended by
         // its final receipt (sixteenth review: a copy unlocked elsewhere is not final, its writer may still hold a hash this tab cannot
         // hear of, so it is that record, unreadable); one with neither is that record, now unreadable: dropped here, so it never locks
@@ -935,10 +962,10 @@ export function sendLedger(
         const jid = key.startsWith(SENDS_PREFIX) ? key.slice(SENDS_PREFIX.length) : null;
         if (jid && mem.has(jid)) {
           const f = mem.get(jid)!;
-          if (ownKey(key)) put(s, f);
-          else if ((keptRead.has(jid) || !wrote.has(jid)) && (f.hash !== null || f.askedAt !== null) && (statusOf(f) === "pending" || !!f.end)) {
+          if (ownKey(key)) {
+            // this tab's own send keeps its facts here (twentieth review: nothing is written onto that key; measured as not saved)
+          } else if ((keptRead.has(jid) || !wrote.has(jid)) && (f.hash !== null || f.askedAt !== null) && (statusOf(f) === "pending" || !!f.end)) {
             keptRead.add(jid);
-            put(s, f);
           } else {
             mem.delete(jid);
             changed = true;
@@ -1047,8 +1074,6 @@ export function sendLedger(
   const load = () => {
     if (loaded) return;
     loaded = true;
-    fault = probe();
-    holds = fault === null;
     pull();
     watchExpiry();
   };
@@ -1068,7 +1093,6 @@ export function sendLedger(
         if (holding.has(id)) held.set(id, next);
         const s = box();
         if (s) putGrave(s, into.grave);
-        else failed.add(id);
         if (!o2.quiet) tell();
         return undefined;
       }
@@ -1079,7 +1103,6 @@ export function sendLedger(
     if (holding.has(id)) held.set(id, next);
     const s = box();
     if (s) put(s, next);
-    else failed.add(id);
     watchExpiry();
     if (!o2.quiet) tell();
     return view(next);
@@ -1165,13 +1188,7 @@ export function sendLedger(
       openedAt.set(f.id, t);
       const s = box();
       if (s) put(s, f);
-      else failed.add(f.id);
-      // checked again: the entry reads back as written, or the storage does not hold the ledger; once any write failed, for the page life
-      // (thirteenth review)
-      if (holds === true && !readsBack(f)) {
-        holds = false;
-        fault = "unwritten";
-      }
+      // whether it read back is measured by unsaved(id) when a page asks (twentieth review): a send is asked only where it did
       hold(f.id);
       tell();
       return view(mem.get(f.id)!);
@@ -1312,11 +1329,11 @@ export function sendLedger(
     },
     durable() {
       load();
-      return holds === true;
+      return holdsNow();
     },
     fault() {
       load();
-      return holds === true ? null : (fault ?? "blocked");
+      return probe() ?? writeFault;
     },
     everUnlocked(id) {
       if (!id) return false;
@@ -1370,14 +1387,19 @@ export function sendLedger(
       if (ledger.unreadable().length > 0) return stop("unread");
       // (d) its ask written; where the storage must hold the ledger, read back from storage
       ledger.asked(id);
-      if (o.durable && !(holds === true && askedBack(id))) {
-        if (holds === true) fault = "unwritten";
-        holds = false;
+      if (o.durable && !(holdsNow() && askedBack(id))) {
+        // a storage that holds what it is given now, but not this ask: that record was not held
+        if (holdsNow() && writeFault === null) writeFault = "unwritten";
         return stop("unsaved");
       }
       return "ok";
     },
-    unsaved: (id) => !!id && failed.has(id),
+    unsaved(id) {
+      if (!id) return false;
+      load();
+      const m = measure(id);
+      return m === "lacks" || m === "junk";
+    },
     kept(id) {
       load();
       return !!id && isKept(id);
@@ -1402,8 +1424,7 @@ export function sendLedger(
       } catch (e) {
         // the storage refused even the read: by its cause (eighteenth review)
         const why = faultOf(e);
-        holds = false;
-        fault = why;
+        writeFault = why;
         repairFull.set(id, why);
         return answer(why);
       }
@@ -1434,18 +1455,14 @@ export function sendLedger(
         }
       }
       if (!ok) {
-        holds = false;
-        fault = why;
-        failed.add(id);
+        writeFault = why;
         repairFull.set(id, why);
         return answer(why);
       }
       junk.delete(key);
-      failed.delete(id);
+      writeFault = null;
       repairFull.delete(id);
       mem.set(id, back);
-      // the storage is trusted again only after a fresh probe (eighteenth review)
-      if (s) recover(s, key, text);
       return answer("repaired");
     },
     repairFailed(id) {
@@ -1454,12 +1471,17 @@ export function sendLedger(
     },
     unsavedSends(chainId) {
       load();
+      // measured now (twentieth review): every pending entry whose facts storage does not hold, and every ended one whose end this tab
+      // knows while its key holds text this page cannot read (a kept copy, with its Repair; else said as ended, beside its Forget)
       const out: SendEntry[] = [];
-      for (const id of failed) {
+      const ids = new Set([...mem.keys(), ...[...holding.keys()].filter((id) => held.has(id))]);
+      for (const id of ids) {
         const f = mem.get(id) ?? held.get(id);
         if (!f || f.chainId !== chainId) continue;
+        const m = measure(id);
+        if (m !== "lacks" && m !== "junk") continue;
         const v = view(f);
-        if (v.status === "pending") out.push(v);
+        if (v.status === "pending" || (!!f.end && m === "junk")) out.push(v);
       }
       return out.sort((a, b) => (a.askedAt ?? a.at) - (b.askedAt ?? b.at));
     },
