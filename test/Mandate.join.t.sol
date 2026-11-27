@@ -145,18 +145,19 @@ contract MandateJoinTest is Fixture {
     function test_join_aboveTheCapacity_reverts() public {
         PoolKey memory small = _keyWith(500, 10);
         Store.Settings memory s = _settings();
-        s.capacity = 5000;
+        // a first deposit holds at least 1,000 of each coin (plan 16, D3): 400,000 liquidity in 200 ticks holds about 1,995
+        s.capacity = 500_000;
         s.widthMin = 100;
         s.widthMax = 1000;
         s.offsetMax = 20;
         _openPool(small, s, 200);
         vm.prank(alice);
-        hook.join(small, 4000, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        hook.join(small, 400_000, type(uint256).max, type(uint256).max, alice, block.timestamp);
         vm.prank(alice);
         vm.expectRevert(IMandate.OverCapacity.selector);
-        hook.join(small, 1001, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        hook.join(small, 100_001, type(uint256).max, type(uint256).max, alice, block.timestamp);
         vm.prank(alice);
-        hook.join(small, 1000, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        hook.join(small, 100_000, type(uint256).max, type(uint256).max, alice, block.timestamp);
     }
 
     // ---- NEVER ----
@@ -194,7 +195,8 @@ contract MandateJoinTest is Fixture {
         uint256 max0,
         uint256 max1
     ) public {
-        first = bound(first, 1001, 1e27);
+        // the least first deposit holds 1,000 of each coin (plan 16, D3): about 33,800 liquidity in 1,200 ticks at one for one
+        first = bound(first, 1e5, 1e27);
         shares = bound(shares, 1, 1e27);
         _join(alice, first);
         uint256 before0 = token0.balanceOf(bob);
