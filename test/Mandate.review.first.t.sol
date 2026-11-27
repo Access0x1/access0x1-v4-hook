@@ -214,6 +214,36 @@ contract MandateReviewFirstTest is Fixture {
         assertLe(b0 - token0.balanceOf(bob), paid0);
     }
 
+    /// The same, with the order standing NEAR Chainlink's price: the hook's swap would stop inside it only 50 ticks short,
+    /// which a join's own price check (120 ticks) lets through. So it is the swap's own rule that must stop it: the
+    /// alignment may move no coin. Without it the join would go on with a coin of the order's in the hook's hands.
+    function test_first_aLimitOrderInTheWayNearChainlinksPrice_stillStopsIt_andNoCoinMoves() public {
+        _start(WIDTH);
+        int24 tick = ETH_USDC_TICK + 250;
+        uint256 b0 = token0.balanceOf(bob);
+        uint256 b1 = token1.balanceOf(bob);
+        vm.prank(bob);
+        hook.place(key, tick, true, 1e15); // sells token0 just under where Chainlink is about to be
+        (uint160 spotBefore,) = _poolPrice();
+        uint256 a0 = token0.balanceOf(alice);
+        uint256 a1 = token1.balanceOf(alice);
+
+        _chainlinkAt(ETH_USDC_TICK + 300); // the order is 50 ticks from Chainlink's price: inside a join's 120
+        vm.prank(alice);
+        vm.expectRevert(IMandate.PoolPriceOff.selector);
+        hook.join(key, DEPOSIT, MAX, MAX, alice, block.timestamp);
+
+        (uint160 spot,) = _poolPrice();
+        assertEq(spot, spotBefore, "the pool's price did not move");
+        // must never happen: the alignment trades against someone's order, or the joiner pays for it
+        assertEq(token0.balanceOf(alice), a0, "the joiner paid nothing");
+        assertEq(token1.balanceOf(alice), a1, "the joiner paid nothing");
+        vm.prank(bob);
+        hook.cancel(key, tick, true);
+        assertEq(token1.balanceOf(bob), b1, "the order was never filled");
+        assertApproxEqAbs(b0 - token0.balanceOf(bob), 0, 1, "it comes back whole");
+    }
+
     /// A pool that holds liquidity of its own (someone added it outside the hook) is never swapped by the hook.
     function test_first_aPoolWithLiquidityOfItsOwn_isNeverSwapped() public {
         _start(WIDTH);
@@ -281,6 +311,36 @@ contract MandateReviewFirstTest is Fixture {
         }
         assertGt(lo, 1001);
         vm.prank(stranger);
+        vm.expectRevert(IMandate.BadFirstDeposit.selector);
+        hook.join(key, lo - 1, MAX, MAX, stranger, block.timestamp);
+        vm.prank(stranger);
+        hook.join(key, lo, MAX, MAX, stranger, block.timestamp);
+        b = hook.bookOf(id);
+        assertGe(b.hold0, 1000);
+        assertGe(b.hold1, 1000);
+    }
+
+    /// The same rule from the other side. In a pool where one unit of token0 is the dear one (the mirror price), it is the
+    /// token0 half of the basket that a small deposit rounds away: one liquidity under the least accepted, the basket still
+    /// holds over 1,000 of token1 and under 1,000 of token0, and it is refused all the same.
+    function test_first_theSmallestAcceptedFirstDeposit_whereToken0IsTheDearCoin() public {
+        _chainlinkAt(-ETH_USDC_TICK);
+        _start(WIDTH);
+        Store.Book memory b = hook.bookOf(id);
+        uint160 ref = source.sqrtPriceX96();
+        uint256 lo = 1001;
+        uint256 hi = 1e15;
+        while (lo < hi) {
+            uint256 mid = (lo + hi) / 2;
+            (uint256 h0, uint256 h1) = Range.amountsAt(ref, b.lower, b.upper, uint128(mid));
+            if (h0 >= 1000 && h1 >= 1000) hi = mid;
+            else lo = mid + 1;
+        }
+        (uint256 under0, uint256 under1) = Range.amountsAt(ref, b.lower, b.upper, uint128(lo - 1));
+        assertLt(under0, 1000, "one under the least, token0 is the half that is short");
+        assertGe(under1, 1000, "and token1 is not");
+        vm.prank(stranger);
+        // must never happen: a first deposit whose basket holds under 1,000 of token0 is taken
         vm.expectRevert(IMandate.BadFirstDeposit.selector);
         hook.join(key, lo - 1, MAX, MAX, stranger, block.timestamp);
         vm.prank(stranger);
