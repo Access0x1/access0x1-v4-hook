@@ -1429,5 +1429,16 @@ mutate stockdoor-keeps-one-wei-of-token0 src/helpers/StockDoor.sol \
   "_back(token0, back0);" "_back(token0, back0 > 0 ? back0 - 1 : 0);" "test/StockDoor.one.t.sol"
 mutate stockshelf-keeps-one-wei-of-the-rest src/helpers/StockShelf.sol \
   "if (rest != 0) token.safeTransfer(msg.sender, rest);" "if (rest > 1) token.safeTransfer(msg.sender, rest - 1);" "test/StockShelf.t.sol"
+# Fix round S7 (review finding 8, 2026-11-27): each feed is read against its OWN age limit, and a stamp after the block is no
+# price, judged feed by feed. Read at all, read against the right feed, the edge exact, the limit kept and announced, never zero.
+CR=test/ChainlinkSource.review.t.sol
+mutate feed-limits-not-read $CSS 'return updatedAt > block.timestamp || block.timestamp - updatedAt > limit;' 'return updatedAt > block.timestamp;' "$CR"
+mutate feed-limits-swapped $CSS 'if (_tooOld(at0, f0.ageLimit) || _tooOld(at1, f1.ageLimit)) return (0, 0);' 'if (_tooOld(at0, f1.ageLimit) || _tooOld(at1, f0.ageLimit)) return (0, 0);' "$CR"
+mutate feed-only-the-first-is-checked $CSS 'if (_tooOld(at0, f0.ageLimit) || _tooOld(at1, f1.ageLimit)) return (0, 0);' 'if (_tooOld(at0, f0.ageLimit)) return (0, 0);' "$CR"
+mutate feed-future-stamp-counts $CSS 'return updatedAt > block.timestamp || block.timestamp - updatedAt > limit;' 'return updatedAt <= block.timestamp && block.timestamp - updatedAt > limit;' "$CR"
+mutate feed-at-its-limit-is-stale $CSS 'block.timestamp - updatedAt > limit;' 'block.timestamp - updatedAt >= limit;' "$CR"
+mutate feed-zero-limit-taken $CSS 'if (ageLimit == 0) revert BadAgeLimit();' '' "$CR"
+mutate feed-limit-not-kept $CSS 'feeds[coin] = Feed(aggregator, feedDecimals, tokenDecimals, activeAt, ageLimit);' 'feeds[coin] = Feed(aggregator, feedDecimals, tokenDecimals, activeAt, type(uint32).max);' "$CR"
+mutate feed-event-drops-the-limit $CSS 'emit CoinAdded(coin, address(aggregator), ageLimit, activeAt);' 'emit CoinAdded(coin, address(aggregator), 0, activeAt);' "$CR"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
