@@ -255,11 +255,20 @@
 .reads-status[data-status="direct"] {
   color: var(--color-text);
 }
-.link-button {
-  min-height: var(--hit);
+/* A text button inside a sentence. The template gives every <button> a raised body: inline-flex, a minimum height, a rim, a rounded
+   shape, a shadow, and a lift on hover. As a word in a line that drew an oval over the line above and stretched the line
+   (access0x1.com/hook/sign on a phone, 2026-11-26). So every part of that body is taken off, in each pose; the focus ring stays. */
+.link-button,
+button.link-button:hover:not(:disabled):not(:active),
+button.link-button:active:not(:disabled) {
+  display: inline;
+  min-height: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: none;
+  box-shadow: none;
+  transform: none;
   color: var(--color-accent);
   font: inherit;
   text-decoration: underline;

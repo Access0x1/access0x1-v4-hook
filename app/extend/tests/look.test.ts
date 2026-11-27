@@ -31,6 +31,19 @@ describe("extend/look.css", () => {
     expect(css).not.toMatch(/nth-child\(\s*(2|3)\s*\)/);
   });
 
+  it("a text button in a sentence takes off every part of the template's raised button, at rest, on hover and when pressed", () => {
+    // What the template's raised button puts on every <button> (app/globals.css): read from its rule, never typed here.
+    const raised = globals.match(/\nbutton,\n\.btn \{([^}]*)\}/)?.[1] ?? "";
+    for (const part of ["display: inline-flex", "min-height: var(--hit)", "border-radius:", "box-shadow:"]) expect(raised, part).toContain(part);
+    const lift = globals.match(/button:hover:not\(:disabled\):not\(:active\)[^{]*\{([^}]*)\}/)?.[1] ?? "";
+    expect(lift).toContain("transform:");
+    // Ours: one rule for the three poses, each selector at least as specific as the template's for that pose, undoing each part.
+    const ours = css.match(/\.link-button,\s*button\.link-button:hover:not\(:disabled\):not\(:active\),\s*button\.link-button:active:not\(:disabled\)\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(ours, "the three poses in one rule").not.toBe("");
+    for (const undo of ["display: inline;", "min-height: 0;", "border-radius: 0;", "box-shadow: none;", "transform: none;", "border: 0;", "background: none;", "font: inherit;"]) expect(ours, undo).toContain(undo);
+    expect(ours).not.toContain("var(--hit)");
+  });
+
   it("the rules can fail: a planted colour and an unknown variable are found", () => {
     expect("a { color: #fff }").toMatch(COLOUR);
     expect("a { color: white }").toMatch(COLOUR);
