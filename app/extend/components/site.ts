@@ -1,10 +1,11 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
 import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, draw, mandate, stocksReadable, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
+import { BOOTSTRAP_RPC, TOR_BUNDLE_ORIGIN } from "../anon";
 import { drawCanRun as drawRuns } from "../draw-runs.mjs";
 
 // A static host cannot send headers, so the content policy is a meta tag. The page may talk to itself, to the network's RPC (and to a local
-// fork when MANDATE_RPC_URL names one) and to World's bridge for the Verify panel, nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
+// fork when MANDATE_RPC_URL names one), to what private reads need (anon.ts) and to World's bridge for the Verify panel, nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
 const origin = (url: string): string | null => {
   try {
     return new URL(url).origin;
@@ -22,7 +23,10 @@ const rpcOrigins = [
   origin(process.env.MANDATE_STOCKS_RPC_URL ?? ""),
   ...DRAW_NETWORK.rpcUrls.map(origin),
   origin(process.env.MANDATE_DRAW_RPC_URL ?? ""),
-].filter((o): o is string => o !== null);
+  // Private reads (anon.ts): the one plain read of the specifier contract, and the Tor client's bundle (checked by its hash before it runs).
+  origin(BOOTSTRAP_RPC),
+  TOR_BUNDLE_ORIGIN,
+].filter((o, i, all): o is string => o !== null && all.indexOf(o) === i);
 /** World's bridge: the World ID widget on the Verify panel asks it for the proof the person's World App sends (IDKit 4.6.0). */
 export const WORLD_BRIDGE = "https://bridge.worldcoin.org";
 /**

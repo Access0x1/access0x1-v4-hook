@@ -3,6 +3,7 @@ import "../../app/globals.css";
 import "../theme.css";
 import "../look.css";
 import { EXIT_HREF } from "../components/frame";
+import { ReadsBadge } from "../components/reads-badge";
 import { SiteMenu } from "../components/site-menu";
 import { CONTENT_POLICY, NAV, at, footerWords } from "../components/site";
 import { draw, mandate, stocks } from "../deployment";
@@ -31,6 +32,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
             <SiteMenu links={[...NAV, { href: EXIT_HREF, label: "Withdraw my money", exit: true }]} />
           </div>
         </header>
+        <ReadsBadge />
         <main id="main" tabIndex={-1}>
           {children}
         </main>

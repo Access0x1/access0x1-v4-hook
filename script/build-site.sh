@@ -39,6 +39,12 @@ for p in sorted(pages):
                 problems.append(f"{os.path.relpath(p, out)} asks for {path}, which the export does not hold")
 if loads == 0:
     problems.append(f"no page loads anything from {folder}/_next/")
+# Private reads (app/extend/anon.ts): the sandbox page and its script must be in the export, the page asking for the script by a relative path
+sandbox = os.path.join(out, "anon-rpc-iframe.html")
+if not os.path.isfile(sandbox) or not os.path.isfile(os.path.join(out, "anon-rpc-iframe.js")):
+    problems.append("the private-reads sandbox (anon-rpc-iframe.html and .js) is not in the export")
+elif '<script src="anon-rpc-iframe.js"></script>' not in open(sandbox, encoding="utf-8").read():
+    problems.append("anon-rpc-iframe.html does not load anon-rpc-iframe.js by a relative path")
 # What a search engine reads (app/extend/components/page-meta.tsx): every page carries one description of its own and one canonical, its own
 # address on access0x1.com. Until 2026-11-23 all ten shared one description and had no canonical.
 desc_re = re.compile(r'<meta name="description" content="([^"]*)"')
@@ -88,6 +94,8 @@ if [ -d extend/node_modules/react ]; then echo "STOP: extend/node_modules holds 
 # TWENTY-SIXTH REVIEW: the draw record's jarSetAt turns the draw page on only once the chain agrees (the jar's human() and subId() at that
 # block): read back first, or nothing is built (it passes, reading nothing, while the draw cannot run)
 node extend/draw-readback.mjs || { echo "STOP: the draw record's jarSetAt does not read back from the chain (extend/draw-readback.mjs)" >&2; exit 1; }
+# PRIVATE READS: the sandbox page the Tor worker runs in (extend/anon.ts), copied from the harness's own package, not typed
+node extend/copy-anon-iframe.mjs
 NEXT_BASE_PATH="$base" nice npx next build extend --webpack
 check "$repo/app/extend/out"
 

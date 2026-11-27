@@ -3,7 +3,8 @@
 // and the pool's price source. extend/tests/gates.test.ts fails the build if any other file of ours makes a client or calls the network.
 //
 // The network: Unichain Sepolia (chain 1301), read through the two public addresses in deployment.ts NETWORK, the second when the first
-// fails. MANDATE_RPC_URL (set at build time) replaces both, for a local fork. Every read of one page is pinned to one block number, so the numbers on a page belong together.
+// fails. MANDATE_RPC_URL (set at build time) replaces both, for a local fork. In a visitor's browser every read goes through Tor (anon.ts):
+// the provider sees a Tor exit, not the visitor, and a read that cannot go that way fails rather than going direct. Every read of one page is pinned to one block number, so the numbers on a page belong together.
 
 import {
   AbiDecodingDataSizeTooSmallError,
@@ -24,6 +25,7 @@ import {
   type Hex,
 } from "viem";
 import { mainnet, robinhood, unichainSepolia } from "viem/chains";
+import { BOOTSTRAP_RPC, READY_TIMEOUT_MS, REQUEST_TIMEOUT_MS, reads } from "./anon";
 import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI } from "./calls";
 import { DRAW_NETWORK, NETWORK, PART_R, STOCK_NETWORK, type DrawRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
 import type { DrawRead, PartRRead, Permissions } from "./record";
@@ -32,31 +34,50 @@ import { permitDomainSeparator, type PermitDomain } from "./sign";
 export type Reading<T> = { value: T; unit: string; call: string; block: bigint };
 
 export type Reader = Pick<ReturnType<typeof createPublicClient>, "readContract" | "getBlock" | "getBlockNumber" | "simulateContract" | "getBalance" | "getTransactionReceipt">;
+/** A client as clientOf makes it: a Reader that can also send a raw request (only the Tor worker's bootstrap uses that). */
+type Client = Reader & Pick<ReturnType<typeof createPublicClient>, "request">;
 
-/** One client per network, each made once, on first use, by the one line below that makes a client. */
-const clients = new Map<number, Reader>();
-function clientOf(chain: typeof unichainSepolia | typeof robinhood | typeof mainnet, urls: readonly string[], timeout: number): Reader {
-  let c = clients.get(chain.id);
+/** How a client reads. "private": in a visitor's browser, every request goes through anon.ts's Tor worker (fails closed). "plain": while the
+ *  pages are built (no visitor) or against a fork's address. "bootstrap": the one plain read of Ethereum the Tor worker itself needs. */
+type Mode = "private" | "plain" | "bootstrap";
+const modeFor = (fork: string | undefined): Mode => (!fork && typeof window !== "undefined" ? "private" : "plain");
+
+/** One client per network and mode, each made once, on first use, by the one line below that makes a client. */
+const clients = new Map<string, Client>();
+function clientOf(chain: typeof unichainSepolia | typeof robinhood | typeof mainnet, urls: readonly string[], timeout: number, mode: Mode): Client {
+  const key = `${chain.id}:${mode}`;
+  let c = clients.get(key);
   if (!c) {
-    c = createPublicClient({ chain, transport: fallback(urls.map((u) => http(u, { timeout, retryCount: 1 }))) }) as unknown as Reader;
-    clients.set(chain.id, c);
+    // A private read waits for Tor to come up and then for its own answer; anon.ts times both out, so viem's own limit sits above them.
+    const t = mode === "private" ? READY_TIMEOUT_MS + REQUEST_TIMEOUT_MS + 5_000 : timeout;
+    const opts = mode === "private" ? { timeout: t, retryCount: 1, fetchFn: reads.fetch } : { timeout: t, retryCount: 1 };
+    c = createPublicClient({ chain, transport: fallback(urls.map((u) => http(u, opts))) }) as unknown as Client;
+    clients.set(key, c);
   }
   return c;
 }
 /** The one client of Unichain Sepolia. */
 export function lensClient(): Reader {
   // A fork's address when one is set; otherwise both public addresses, the second tried when the first fails or is slow.
-  return clientOf(unichainSepolia, process.env.MANDATE_RPC_URL ? [process.env.MANDATE_RPC_URL] : NETWORK.rpcUrls, 4000);
+  const fork = process.env.MANDATE_RPC_URL;
+  return clientOf(unichainSepolia, fork ? [fork] : NETWORK.rpcUrls, 4000, modeFor(fork));
 }
 /** The one client of Robinhood Chain (Join with a Stock Token): MANDATE_STOCKS_RPC_URL for a fork, else the public address. A route through
  *  Uniswap and a join run as one rehearsal, so it waits longer than the Unichain reads. */
 export function stockClient(): Reader {
-  return clientOf(robinhood, process.env.MANDATE_STOCKS_RPC_URL ? [process.env.MANDATE_STOCKS_RPC_URL] : STOCK_NETWORK.rpcUrls, 15000);
+  const fork = process.env.MANDATE_STOCKS_RPC_URL;
+  return clientOf(robinhood, fork ? [fork] : STOCK_NETWORK.rpcUrls, 15000, modeFor(fork));
 }
 /** The one client of Ethereum (the daily draw, plan 08 R4): MANDATE_DRAW_RPC_URL for a fork, else both public reads in turn. Every read of the
  *  draw page and its human step goes through it, never through Unichain Sepolia's. */
 export function drawClient(): Reader {
-  return clientOf(mainnet, process.env.MANDATE_DRAW_RPC_URL ? [process.env.MANDATE_DRAW_RPC_URL] : DRAW_NETWORK.rpcUrls, 8000);
+  const fork = process.env.MANDATE_DRAW_RPC_URL;
+  return clientOf(mainnet, fork ? [fork] : DRAW_NETWORK.rpcUrls, 8000, modeFor(fork));
+}
+/** The Tor worker's one plain read: the anon-rpc specifier contract on Ethereum (anon.ts BOOTSTRAP_RPC says what it reveals). */
+export function bootstrapProvider(): { request: (args: { method: string; params?: unknown }) => Promise<unknown> } {
+  const c = clientOf(mainnet, [BOOTSTRAP_RPC], 15000, "bootstrap");
+  return { request: (args) => c.request(args as never) };
 }
 
 const POOL_MANAGER_ABI = parseAbi(["function extsload(bytes32 slot) view returns (bytes32)"]);

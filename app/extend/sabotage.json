@@ -8697,5 +8697,93 @@
       "extend/tests/human.test.ts"
     ],
     "note": "2026-11-26: a record with no badges or no human check says verifying opens soon instead of naming no badge issuer"
+  },
+  {
+    "id": "AN1",
+    "file": "extend/anon.ts",
+    "from": "      throw new AnonUnavailable(e instanceof Error ? e.message : \"the request failed\");",
+    "to": "      return deps.direct(input, init);",
+    "tests": [
+      "extend/tests/anon.test.ts",
+      "extend/tests/gates.test.ts"
+    ],
+    "note": "a read that fails inside the Tor worker fails; it never quietly goes direct"
+  },
+  {
+    "id": "AN2",
+    "file": "extend/anon.ts",
+    "from": "          throw new AnonUnavailable(e instanceof Error ? e.message : \"the worker did not start\");",
+    "to": "          return { fetch: deps.direct, ready: Promise.resolve(), close: () => undefined };",
+    "tests": [
+      "extend/tests/anon.test.ts",
+      "extend/tests/gates.test.ts"
+    ],
+    "note": "a Tor worker that does not start is a failed read, never a direct worker"
+  },
+  {
+    "id": "AN3",
+    "file": "extend/lens.ts",
+    "from": "    const opts = mode === \"private\" ? { timeout: t, retryCount: 1, fetchFn: reads.fetch } : { timeout: t, retryCount: 1 };",
+    "to": "    const opts = { timeout: t, retryCount: 1 };",
+    "tests": [
+      "extend/tests/anon.test.ts",
+      "extend/tests/gates.test.ts"
+    ],
+    "note": "in a visitor's browser every read client carries anon.ts's fetch"
+  },
+  {
+    "id": "AN4",
+    "file": "extend/lens.ts",
+    "from": "const modeFor = (fork: string | undefined): Mode => (!fork && typeof window !== \"undefined\" ? \"private\" : \"plain\");",
+    "to": "const modeFor = (fork: string | undefined): Mode => (!fork && typeof window !== \"undefined\" ? \"plain\" : \"plain\");",
+    "tests": [
+      "extend/tests/anon.test.ts",
+      "extend/tests/gates.test.ts"
+    ],
+    "note": "a visitor's browser reads privately; plain only at build time or on a fork"
+  },
+  {
+    "id": "AN5",
+    "file": "extend/anon.ts",
+    "from": "      if (++strikes >= MAX_STRIKES) {",
+    "to": "      if (++strikes >= Infinity) {",
+    "tests": [
+      "extend/tests/anon.test.ts",
+      "extend/tests/gates.test.ts"
+    ],
+    "note": "three failed reads in a row replace a dead worker"
+  },
+  {
+    "id": "AN6",
+    "file": "extend/anon.ts",
+    "from": "      const res = await within(w.fetch(input, init), deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);",
+    "to": "      const res = await w.fetch(input, init);",
+    "tests": [
+      "extend/tests/anon.test.ts",
+      "extend/tests/gates.test.ts"
+    ],
+    "note": "a read that hangs after the worker is up times out as a failed read"
+  },
+  {
+    "id": "AN7",
+    "file": "extend/components/site.ts",
+    "from": "  TOR_BUNDLE_ORIGIN,",
+    "to": "",
+    "tests": [
+      "extend/tests/anon.test.ts",
+      "extend/tests/gates.test.ts"
+    ],
+    "note": "the pages' policy lets the Tor client's bundle in"
+  },
+  {
+    "id": "AN8",
+    "file": "extend/anon.ts",
+    "from": "      if (!direct) set(\"private\");",
+    "to": "      set(\"private\");",
+    "tests": [
+      "extend/tests/anon.test.ts",
+      "extend/tests/gates.test.ts"
+    ],
+    "note": "a visitor who chose direct reads while Tor started is never told the reads are private"
   }
 ]

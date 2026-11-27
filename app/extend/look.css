@@ -243,3 +243,29 @@
 .ask-answer p {
   overflow-wrap: anywhere;
 }
+
+/* ---- How this page reads (components/reads-badge.tsx): one quiet line under the bar, its switch a plain text button ---- */
+.reads-status {
+  margin: 0 auto;
+  padding: var(--space-1) var(--space-3);
+  max-width: var(--shell);
+  font-size: 0.875rem;
+}
+.reads-status[data-status="failed"],
+.reads-status[data-status="direct"] {
+  color: var(--color-text);
+}
+.link-button {
+  min-height: var(--hit);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.link-button:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 3px;
+}

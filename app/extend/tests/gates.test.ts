@@ -22,7 +22,25 @@ describe("one read client", () => {
   it("only extend/lens.ts makes a client, exactly once, and only it names a transport", () => {
     expect(holding(MAKES_CLIENT)).toEqual(["lens.ts"]);
     expect(text("lens.ts").match(new RegExp(MAKES_CLIENT.source, "g"))?.length).toBe(1);
-    expect(holding(NETWORK)).toEqual(["lens.ts"]);
+    // anon.ts is the other door: the Tor worker's fetch, and the plain fetch only behind the visitor's own "read directly" choice.
+    expect(holding(NETWORK)).toEqual(["anon.ts", "lens.ts"]);
+  });
+
+  it("in anon.ts the only network calls are the worker's fetch and the visitor-chosen direct fetch", () => {
+    const anon = text("anon.ts");
+    // each call named by what it is called on: `w.fetch(` is the worker's, `window.fetch(` the plain one
+    const calls = [...anon.matchAll(new RegExp(NETWORK.source, "g"))].map((m) => `${anon.slice(0, m.index).match(/(\w+)\.$/)?.[1] ?? "?"}.${m[0]}`);
+    expect(calls).toEqual(["w.fetch(", "window.fetch("]);
+    // and the direct fetch is reached only while the visitor chose it
+    expect(anon).toMatch(/if \(direct\) return deps\.direct\(input, init\);/);
+  });
+
+  it("in a visitor's browser every read client carries anon.ts's fetch; a plain one only at build time, on a fork, or for the bootstrap", () => {
+    const lens = text("lens.ts");
+    expect(lens).toMatch(/mode === "private" \? \{ timeout: t, retryCount: 1, fetchFn: reads\.fetch \}/);
+    expect(lens).toMatch(/const modeFor = \(fork: string \| undefined\): Mode => \(!fork && typeof window !== "undefined" \? "private" : "plain"\);/);
+    for (const f of ["lensClient", "stockClient", "drawClient"]) expect(lens, f).toMatch(new RegExp(`export function ${f}\\(\\)[^]*?modeFor\\(fork\\)\\);`));
+    expect([...lens.matchAll(/"bootstrap"\)/g)].length).toBe(1);
   });
 
   it("every page reads through the lens, never through viem's client directly", () => {

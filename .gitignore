@@ -19,3 +19,6 @@ broadcast/MainnetKit.s.sol/*/run-*.json
 broadcast/UnichainSepoliaPot.s.sol/
 # fork rehearsals write here; a stopped one can leave a run with the split's wallets behind
 broadcast/local/
+# private reads sandbox page, copied from the harness package by app/extend/copy-anon-iframe.mjs (never typed, never committed)
+app/extend/public/anon-rpc-iframe.html
+app/extend/public/anon-rpc-iframe.js
