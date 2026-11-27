@@ -8,6 +8,7 @@ import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
@@ -185,7 +186,7 @@ library Curation {
         Range.collect(manager, key, id, book);
         settle(manager, id, sqrtRefX96);
         (uint256 total0, uint256 total1) = _takeOut(manager, key, id, book, sqrtRefX96);
-        _near(manager, id, sqrtRefX96, set.offsetMax); // a signed move: the pool's price near Chainlink's
+        _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // a signed move: the pool's price near Chainlink's
         (int24 lower, int24 upper) = _place(manager, key, id, book, width, total0, total1);
         emit IMandate.Moved(id, lower, upper, true);
     }
@@ -206,13 +207,16 @@ library Curation {
         returns (bool moved)
     {
         PoolId id = key.toId();
-        Store.Layout storage s = Store.store();
-        Store.Book storage book = s.book[id];
-        Store.Settings storage set = s.settings[id];
-        (bool due, uint160 sqrtRefX96) = _due(manager, key, id, book, set, zeroForOne, limit);
-        if (!due) return false;
+        Store.Book storage book = Store.store().book[id];
+        Store.Settings storage set = Store.store().settings[id];
+        uint160 sqrtRefX96;
+        {
+            bool due;
+            (due, sqrtRefX96) = _due(manager, key, id, book, set, zeroForOne, limit);
+            if (!due) return false;
+        }
         (uint256 total0, uint256 total1) = _takeOut(manager, key, id, book, sqrtRefX96);
-        _near(manager, id, sqrtRefX96, set.offsetMax); // the rule's move: the pool's price near Chainlink's
+        _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // the rule's move: the pool's price near Chainlink's
         (int24 lower, int24 upper) = _place(manager, key, id, book, book.upper - book.lower, total0, total1);
         emit IMandate.Moved(id, lower, upper, false);
         return true;
@@ -277,8 +281,18 @@ library Curation {
         }
     }
 
-    /// @dev A move's step 3: the pool's own price must be within `limit` ticks of Chainlink's. The range is placed at
-    ///      the pool's price, so placing it while that price is pushed away would let the pusher trade against it.
+    /// @dev D1 (plan 16): how far, in ticks, a move's pool price may be from Chainlink's: the base fee in pips / 50
+    ///      (a fee-curve pool: settings.feeBase; a fixed-fee pool: key.fee), twice the base fee in price. A pusher who
+    ///      moves the price d below Chainlink's, has the range re-placed k times denser there and trades back gains at
+    ///      most x*d*(k-1)/2 and pays at least fee*x*(k+1) in fees: with d <= 2*fee never more than the fees. A join
+    ///      is not a move and keeps offsetMax.
+    function _moveGap(uint24 fee, Store.Settings storage set) private view returns (int24) {
+        return int24((LPFeeLibrary.isDynamicFee(fee) ? set.feeBase : fee) / 50);
+    }
+
+    /// @dev A move's step 3: the pool's own price must be within `limit` ticks (moveGap) of Chainlink's. The range is
+    ///      placed at the pool's price, so placing it while that price is pushed away would let the pusher trade
+    ///      against it.
     function _near(IPoolManager manager, PoolId id, uint160 sqrtRefX96, int24 limit) private view {
         (, int24 spot,,) = StateLibrary.getSlot0(manager, id);
         int256 gap = int256(spot) - TickMath.getTickAtSqrtPrice(sqrtRefX96);

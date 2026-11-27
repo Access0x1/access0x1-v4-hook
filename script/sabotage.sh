@@ -251,6 +251,19 @@ mutate steer-width-off-the-grid src/libraries/Compass.sol \
   "width <= b.widthMax && width % spacing == 0;" "width <= b.widthMax;" "$RP"
 mutate steer-digest-without-the-width src/libraries/Intents.sol \
   "abi.encode(WIDTH_TYPEHASH, PoolId.unwrap(id), width, sender, nonce, deadline)" "abi.encode(WIDTH_TYPEHASH, PoolId.unwrap(id), sender, nonce, deadline)" "$RP"
+# 2026-11-27 (fix round, plan 16 D1, slice S6; FIXES.md): every move needs the pool's tick within moveGap ticks of
+# Chainlink's (the base fee in pips / 50); a join keeps offsetMax
+RG=test/Mandate.review.gap.t.sol
+mutate gap-dropped-for-the-rule src/libraries/Curation.sol \
+  "        _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // the rule's move: the pool's price near Chainlink's" "" "$RG"
+mutate gap-dropped-for-a-signed-move src/libraries/Curation.sol \
+  "        _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // a signed move: the pool's price near Chainlink's" "" "$RG"
+mutate gap-uses-offsetMax src/libraries/Curation.sol \
+  "return int24((LPFeeLibrary.isDynamicFee(fee) ? set.feeBase : fee) / 50);" "return set.offsetMax;" "$RG"
+mutate gap-of-a-curve-pool-read-from-the-key src/libraries/Curation.sol \
+  "return int24((LPFeeLibrary.isDynamicFee(fee) ? set.feeBase : fee) / 50);" "return int24(fee / 50);" "$RG"
+mutate gap-one-tick-wider src/libraries/Curation.sol \
+  "return int24((LPFeeLibrary.isDynamicFee(fee) ? set.feeBase : fee) / 50);" "return int24((LPFeeLibrary.isDynamicFee(fee) ? set.feeBase : fee) / 50) + 1;" "$RG"
 
 # ---- the invariants (random sequences) must catch broken accounting too ------------------------
 mutate invariant-exit-waits-for-a-price src/libraries/Money.sol \

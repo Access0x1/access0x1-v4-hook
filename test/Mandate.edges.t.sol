@@ -10,6 +10,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {Intents} from "../src/libraries/Intents.sol";
@@ -208,6 +209,44 @@ contract MandateEdgesTest is Fixture {
         assertEq(b.upper - b.lower, 600);
         assertLe(b.lower, 900);
         assertGe(b.upper, 840);
+    }
+
+    /// The case where the rule WOULD be due right after a signed move in the same block. The market follows Chainlink
+    /// to 2000, out of the range: the pool holds token1 only and floats. The curator's width is placed next to the
+    /// price, under it. Chainlink then moves 45 ticks up in the same block (inside moveGap, but onto the next grid
+    /// step), so the rule looks at Chainlink's tick and is due. The block's first swap must not move the signed range
+    /// again; the next block's first swap does (the control that the rule was due).
+    function test_aSignedRangeNextToAFloatingPrice_isNotMovedAgainByTheBlocksFirstSwap() public {
+        _ready();
+        _chainlinkAt(2000);
+        vm.roll(block.number + 1);
+        _arbitrage(swapper); // the pool now holds token1 only, its price 2000, outside the range
+        vm.roll(block.number + 1);
+        hook.steer(key, 600, address(0), block.timestamp, _signed(600, 0, block.timestamp));
+        Store.Book memory placed = hook.bookOf(id);
+        assertLe(placed.upper, 1980, "control: a token1-only pool's range is placed under the price");
+        _chainlinkAt(2045);
+
+        vm.recordLogs();
+        vm.prank(swapper); // the block's first swap, aimed past Chainlink's price so a reset would be allowed
+        router.swap(
+            key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(2100)}), _plain(), ""
+        );
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            // MUST NEVER HAPPEN: the rule moves a range a signed width placed in the same block
+            assertTrue(logs[i].emitter != address(hook) || logs[i].topics[0] != IMandate.Moved.selector, "moved twice in a block");
+        }
+        Store.Book memory b = hook.bookOf(id);
+        assertEq(b.lower, placed.lower, "the signed range was moved again");
+        assertEq(b.upper, placed.upper);
+
+        vm.roll(block.number + 1); // control: the next block's first swap is the rule's, and it is due
+        vm.prank(swapper);
+        router.swap(
+            key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(2100)}), _plain(), ""
+        );
+        assertTrue(hook.bookOf(id).upper != placed.upper, "control: the rule was not due after all");
     }
 
     /// A swap of one unit, its limit one step past the pool's price: it asks the rule and moves (almost) nothing.
