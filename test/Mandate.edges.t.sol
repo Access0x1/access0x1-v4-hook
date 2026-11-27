@@ -206,12 +206,20 @@ contract MandateEdgesTest is Fixture {
     /// At the edge of the tick range the rule cannot centre the range on Chainlink's price without leaving the ticks
     /// v4 allows. It then leaves the range where it is, says why, and the swap goes on. Chainlink is walked down 100
     /// ticks a block, each block's arbitrage pulling the pool after it, until the rule meets the edge.
+    /// The pool cannot be JOINED at the edge: a first deposit holds at least 1,000 of each coin (plan 16, D3), and there
+    /// 1,000 of token1 are worth more token0 than v4 can count. So it opens at one for one with an honest deposit, and
+    /// Chainlink then falls to just above the edge: the arbitrage takes the pool's token1 and the price follows for nothing.
     function test_atTheEdgeOfTheTickRange_theRuleSaysWhyAndLeavesTheRange() public {
-        _chainlinkAt(-886_200);
-        _open(); // range -886,800..-885,600
+        _open(); // Chainlink at 0, range -600..600
         _fund(alice);
         _fundSwapper(swapper);
-        _join(alice, 1e12); // little liquidity: near the edge a token0 is worth almost nothing
+        _join(alice, 1e12);
+        _chainlinkAt(-886_200);
+        vm.roll(block.number + 1);
+        vm.warp(block.timestamp + 12);
+        _arbitrage(swapper);
+        (, int24 walked) = _poolPrice();
+        assertEq(walked, -886_200); // the pool is just above the edge, as Chainlink is
         bool skipped;
         int24 ref = -886_200;
         for (uint256 i; i < 12 && !skipped; ++i) {

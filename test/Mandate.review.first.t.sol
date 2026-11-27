@@ -125,6 +125,29 @@ contract MandateReviewFirstTest is Fixture {
         _firstAfterDrift(700);
     }
 
+    /// No drift: the pool already stands at Chainlink's price with its range centred there. The first deposit then moves
+    /// neither, and must not SAY it moved the range: the Moved log is the curator's record and the pages' history.
+    function test_first_atChainlinksPrice_movesNothing_andSaysNothing() public {
+        _start(WIDTH);
+        Store.Book memory before = hook.bookOf(id);
+        (uint160 spotBefore,) = _poolPrice();
+        vm.roll(block.number + 1);
+        vm.recordLogs();
+        _join(alice, DEPOSIT);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (logs[i].topics.length == 0) continue;
+            // must never happen: a first deposit that moved no range is logged as a move
+            assertTrue(logs[i].topics[0] != IMandate.Moved.selector, "a Moved log with nothing moved");
+        }
+        Store.Book memory b = hook.bookOf(id);
+        assertEq(b.lower, before.lower, "the range stays");
+        assertEq(b.upper, before.upper, "the range stays");
+        (uint160 spot,) = _poolPrice();
+        assertEq(spot, spotBefore, "the price stays");
+        assertEq(_rangeLiquidity(), DEPOSIT, "all of it in the range");
+    }
+
     /// The alignment is a swap of nothing: no coin moves but the deposit.
     function test_first_theAlignmentMovesNoCoin_onlyTheDepositArrives() public {
         _start(WIDTH);

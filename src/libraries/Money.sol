@@ -21,6 +21,7 @@ import {Pay} from "./Pay.sol";
 import {Standing} from "./Standing.sol";
 import {Gate} from "./Gate.sol";
 import {Plugins} from "./Plugins.sol";
+import {Opening} from "./Opening.sol";
 
 /// @title Money
 /// @notice JOIN and the exit (LEAVE). Runs by DELEGATECALL from the hook.
@@ -237,6 +238,9 @@ library Money {
         // new money needs a trusted price
         (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
         if (!live) revert IMandate.NoPrice();
+        uint256 shareId = uint256(PoolId.unwrap(id));
+        // the first deposit opens an empty pool at Chainlink's price, its range centred there (plan 16, D3)
+        if (s.totalSupply[shareId] == 0) Opening.align(manager, c.key, sqrtRefX96, c.shares);
         _near(manager, id, set.offsetMax, sqrtRefX96);
 
         Store.Book storage book = s.book[id];
@@ -244,7 +248,6 @@ library Money {
         // settle the curator's fee first, so a newcomer never pays for an old gain
         uint256 before = Curation.settle(manager, id, sqrtRefX96);
 
-        uint256 shareId = uint256(PoolId.unwrap(id));
         uint256 supply = s.totalSupply[shareId];
         (owed0, owed1) = supply == 0 ? _first(manager, c, id, book, sqrtRefX96) : _more(manager, c, id, book, supply);
         if (owed0 == 0 && owed1 == 0) revert IMandate.NothingPaid();
@@ -273,7 +276,7 @@ library Money {
         private
         returns (uint256 owed0, uint256 owed1)
     {
-        if (c.shares <= PoolMath.LOCKED_SHARES || c.shares > type(uint128).max) revert IMandate.BadFirstDeposit();
+        // its size was checked by Opening.align, before the pool's price (BadFirstDeposit)
         (owed0, owed1) = Range.add(manager, c.key, id, book, c.shares);
         (uint256 hold0, uint256 hold1) = Range.amountsAt(sqrtRefX96, book.lower, book.upper, uint128(c.shares));
         (book.hold0, book.hold1) = (SafeCast.toUint128(hold0), SafeCast.toUint128(hold1));

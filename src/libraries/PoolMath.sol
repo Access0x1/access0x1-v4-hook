@@ -11,6 +11,10 @@ library PoolMath {
     /// @notice The shares the first deposit locks for ever (the inflation attack needs them gone).
     uint256 internal constant LOCKED_SHARES = 1000;
 
+    /// @notice The least of each coin the first deposit's hold basket may hold (raw units): the basket's split is then
+    ///         right to a thousandth, and no coin of it is rounded to nothing (plan 16, D3).
+    uint256 internal constant MIN_HOLD = 1000;
+
     /// @notice A value ratio of exactly one, and the scale of every ratio.
     uint256 internal constant ONE = 1e18;
 

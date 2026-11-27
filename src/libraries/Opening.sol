@@ -5,6 +5,9 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {ISources} from "../interfaces/IReferencePrice.sol";
@@ -15,6 +18,7 @@ import {Compass} from "./Compass.sol";
 import {FeeBook} from "./FeeBook.sol";
 import {PoolMath} from "./PoolMath.sol";
 import {Price} from "./Price.sol";
+import {Range} from "./Range.sol";
 import {Receipts} from "./Receipts.sol";
 import {FeeCurve} from "./FeeCurve.sol";
 import {FeeSplit} from "./FeeSplit.sol";
@@ -131,6 +135,39 @@ library Opening {
         }
         if (settings.plugin != address(0) && settings.plugin.code.length == 0) revert IMandate.BadPlugin();
         Gate.check(settings);
+    }
+
+    /// @notice The first deposit's opening (plan 16, D3): an EMPTY pool's price follows Chainlink's only when someone
+    ///         swaps, and nobody swaps in a pool with no liquidity, so a pool that sat empty while the market moved could
+    ///         never be joined. Called by JOIN only while the pool has no shares, before its price is checked: when the
+    ///         PoolManager holds no liquidity for the pool, the hook swaps its price onto Chainlink's (a swap of one unit
+    ///         that, with nothing in the way, takes and gives nothing; v4 calls no hook callback for the hook's own swap),
+    ///         and the empty range is centred on Chainlink's tick, keeping its width.
+    ///         It also admits the deposit's size: more than the locked shares, and never dust (the hold basket the
+    ///         first deposit will start, at Chainlink's price in the centred range, has at least MIN_HOLD of each coin;
+    ///         a basket rounded to nothing in one coin would pay the curator on the price's direction).
+    /// @dev Reverts PoolPriceOff when the swap met liquidity (a waiting order in the way): then nothing is moved.
+    function align(IPoolManager manager, PoolKey calldata key, uint160 sqrtRefX96, uint256 shares) external {
+        if (shares <= PoolMath.LOCKED_SHARES || shares > type(uint128).max) revert IMandate.BadFirstDeposit();
+        PoolId id = key.toId();
+        (uint160 spot,,,) = StateLibrary.getSlot0(manager, id);
+        if (spot != sqrtRefX96 && StateLibrary.getLiquidity(manager, id) == 0) {
+            BalanceDelta moved = manager.swap(
+                key, SwapParams({zeroForOne: spot > sqrtRefX96, amountSpecified: -1, sqrtPriceLimitX96: sqrtRefX96}), ""
+            );
+            if (BalanceDelta.unwrap(moved) != 0) revert IMandate.PoolPriceOff();
+        }
+        Store.Book storage book = Store.store().book[id];
+        (int24 lower, int24 upper) =
+            Compass.centre(TickMath.getTickAtSqrtPrice(sqrtRefX96), book.upper - book.lower, key.tickSpacing);
+        // the width is kept, so the range moved exactly when its lower tick did; a range already there is left unwritten and unsaid
+        if (lower != book.lower) {
+            (book.lower, book.upper) = (lower, upper);
+            emit IMandate.Moved(id, lower, upper, false);
+        }
+        // the same basket Money._first stores, from the same price, range and shares
+        (uint256 hold0, uint256 hold1) = Range.amountsAt(sqrtRefX96, lower, upper, uint128(shares));
+        if (hold0 < PoolMath.MIN_HOLD || hold1 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();
     }
 
     /// @notice ADMIT: anyone records an account a LIST pool's root proves.
