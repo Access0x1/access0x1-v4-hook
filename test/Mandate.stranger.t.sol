@@ -236,22 +236,21 @@ contract MandateStrangerTest is Fixture {
 
     // ---- signatures ----
 
-    function _rangeSig(uint256 pk, int24 lower, int24 upper, uint256 deadline) internal view returns (bytes memory) {
+    function _widthSig(uint256 pk, int24 width, uint256 deadline) internal view returns (bytes memory) {
         bytes32 domain = keccak256(
             abi.encode(Intents.DOMAIN_TYPEHASH, keccak256("Mandate"), keccak256("1"), block.chainid, address(hook))
         );
-        bytes32 range =
-            keccak256(abi.encode(Intents.RANGE_TYPEHASH, PoolId.unwrap(id), lower, upper, address(0), 0, deadline));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, range)));
+        bytes32 data = keccak256(abi.encode(Intents.WIDTH_TYPEHASH, PoolId.unwrap(id), width, address(0), 0, deadline));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, data)));
         return abi.encodePacked(r, s, v);
     }
 
     function test_stranger_cannotSteerAPoolWithHisOwnSignature() public {
         uint256 deadline = block.timestamp + 1 hours;
-        bytes memory sig = _rangeSig(strangerKey, -720, 600, deadline);
+        bytes memory sig = _widthSig(strangerKey, 600, deadline);
         vm.prank(stranger);
         vm.expectRevert(IMandate.BadSignature.selector);
-        hook.steer(key, -720, 600, address(0), deadline, sig);
+        hook.steer(key, 600, address(0), deadline, sig);
     }
 
     function _order(address owner, uint256 shares) internal view returns (Standing.Order memory) {

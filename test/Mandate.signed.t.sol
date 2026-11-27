@@ -8,7 +8,7 @@ import {IMandate} from "../src/interfaces/IMandate.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {Intents} from "../src/libraries/Intents.sol";
 
-/// STEER by a signed range, and SWITCH: one focused test each, on what guards money.
+/// STEER by a signed width, and SWITCH: one focused test each, on what guards money.
 contract MandateSignedAndSwitchTest is Fixture {
     using PoolIdLibrary for PoolKey;
 
@@ -29,16 +29,13 @@ contract MandateSignedAndSwitchTest is Fixture {
         _join(bob, 1e18);
     }
 
-    function _sign(uint256 pk, int24 lower, int24 upper, uint256 nonce, uint256 deadline)
-        internal
-        view
-        returns (bytes memory)
-    {
-        return _signFor(pk, lower, upper, address(0), nonce, deadline);
+    function _sign(uint256 pk, int24 width, uint256 nonce, uint256 deadline) internal view returns (bytes memory) {
+        return _signFor(pk, width, address(0), nonce, deadline);
     }
 
-    /// The type string written out here, not read from the hook, so a change on one side shows.
-    function _signFor(uint256 pk, int24 lower, int24 upper, address sender, uint256 nonce, uint256 deadline)
+    /// The type string written out here, not read from the hook, so a change on one side shows. Since plan 16 D2 the
+    /// curator signs a WIDTH and the hook places the range.
+    function _signFor(uint256 pk, int24 width, address sender, uint256 nonce, uint256 deadline)
         internal
         view
         returns (bytes memory)
@@ -46,61 +43,61 @@ contract MandateSignedAndSwitchTest is Fixture {
         bytes32 domain = keccak256(
             abi.encode(Intents.DOMAIN_TYPEHASH, keccak256("Mandate"), keccak256("1"), block.chainid, address(hook))
         );
-        bytes32 typehash =
-            keccak256("Range(bytes32 pool,int24 lower,int24 upper,address sender,uint256 nonce,uint256 deadline)");
-        bytes32 range = keccak256(abi.encode(typehash, PoolId.unwrap(id), lower, upper, sender, nonce, deadline));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, range)));
+        bytes32 typehash = keccak256("Width(bytes32 pool,int24 width,address sender,uint256 nonce,uint256 deadline)");
+        bytes32 data = keccak256(abi.encode(typehash, PoolId.unwrap(id), width, sender, nonce, deadline));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, data)));
         return abi.encodePacked(r, s, v);
     }
 
-    /// F2 A6: a range signed for one sender can be sent only by it; the signature cannot be moved to another sender.
-    function test_steer_aRangeSignedForOneSender_isRefusedFromAnyoneElse() public {
+    /// F2 A6: a width signed for one sender can be sent only by it; the signature cannot be moved to another sender.
+    function test_steer_aWidthSignedForOneSender_isRefusedFromAnyoneElse() public {
         uint256 deadline = block.timestamp + 1 hours;
         address relay = makeAddr("relay");
-        bytes memory sig = _signFor(curatorKey, -720, 600, relay, 0, deadline);
+        bytes memory sig = _signFor(curatorKey, 600, relay, 0, deadline);
         vm.prank(stranger);
         vm.expectRevert(IMandate.NotSender.selector);
-        hook.steer(key, -720, 600, relay, deadline, sig);
+        hook.steer(key, 600, relay, deadline, sig);
         vm.prank(stranger);
         vm.expectRevert(IMandate.BadSignature.selector); // naming no sender does not free it
-        hook.steer(key, -720, 600, address(0), deadline, sig);
+        hook.steer(key, 600, address(0), deadline, sig);
         vm.prank(relay);
-        hook.steer(key, -720, 600, relay, deadline, sig);
-        assertEq(hook.bookOf(id).lower, -720);
+        hook.steer(key, 600, relay, deadline, sig);
+        Store.Book memory b = hook.bookOf(id);
+        assertEq(b.upper - b.lower, 600);
     }
 
-    function test_steer_aRangeTheCuratorSigned_movesOnce_andNothingElseDoes() public {
+    function test_steer_aWidthTheCuratorSigned_movesOnce_andNothingElseDoes() public {
         uint256 deadline = block.timestamp + 1 hours;
-        bytes memory good = _sign(curatorKey, -720, 600, 0, deadline);
+        bytes memory good = _sign(curatorKey, 600, 0, deadline);
 
         vm.expectRevert(IMandate.BadSignature.selector); // a stranger's signature
-        hook.steer(key, -720, 600, address(0), deadline, _sign(0xBAD, -720, 600, 0, deadline));
-        vm.expectRevert(IMandate.BadSignature.selector); // the curator's signature over another range
-        hook.steer(key, -600, 720, address(0), deadline, good);
+        hook.steer(key, 600, address(0), deadline, _sign(0xBAD, 600, 0, deadline));
+        vm.expectRevert(IMandate.BadSignature.selector); // the curator's signature over another width
+        hook.steer(key, 720, address(0), deadline, good);
         vm.expectRevert(IMandate.BadSignature.selector); // the same signature on another pool
-        hook.steer(other, -720, 600, address(0), deadline, good);
-        vm.expectRevert(IMandate.OutOfBounds.selector); // signed, but outside the pool's bounds
-        hook.steer(key, -6000, 6000, address(0), deadline, _sign(curatorKey, -6000, 6000, 0, deadline));
+        hook.steer(other, 600, address(0), deadline, good);
+        vm.expectRevert(IMandate.OutOfBounds.selector); // signed, but wider than the pool's bounds
+        hook.steer(key, 12_000, address(0), deadline, _sign(curatorKey, 12_000, 0, deadline));
 
-        vm.prank(stranger); // anyone may send it
+        vm.prank(stranger); // anyone may send it; a balanced pool gets the centred range
         vm.expectEmit(address(hook));
-        emit IMandate.Moved(id, -720, 600, true);
-        hook.steer(key, -720, 600, address(0), deadline, good);
+        emit IMandate.Moved(id, -300, 300, true);
+        hook.steer(key, 600, address(0), deadline, good);
         Store.Book memory b = hook.bookOf(id);
-        assertEq(b.lower, -720);
+        assertEq(b.lower, -300);
         assertEq(b.nonce, 1);
         assertGt(_rangeLiquidity(), 0);
 
         vm.roll(block.number + 1);
         vm.expectRevert(IMandate.BadSignature.selector); // used once
-        hook.steer(key, -720, 600, address(0), deadline, good);
-        bytes memory next = _sign(curatorKey, -600, 600, 1, deadline);
-        hook.steer(key, -600, 600, address(0), deadline, next);
+        hook.steer(key, 600, address(0), deadline, good);
+        bytes memory next = _sign(curatorKey, 1200, 1, deadline);
+        hook.steer(key, 1200, address(0), deadline, next);
         vm.expectRevert(IMandate.AlreadyMoved.selector); // one move per block
-        hook.steer(key, -720, 600, address(0), deadline, _sign(curatorKey, -720, 600, 2, deadline));
+        hook.steer(key, 600, address(0), deadline, _sign(curatorKey, 600, 2, deadline));
         vm.warp(deadline + 1);
         vm.expectRevert(IMandate.Expired.selector);
-        hook.steer(key, -720, 600, address(0), deadline, good);
+        hook.steer(key, 600, address(0), deadline, good);
         // the holders can still leave with everything
         vm.warp(deadline);
         _exit(bob, 1e18);

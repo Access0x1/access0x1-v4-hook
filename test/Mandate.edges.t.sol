@@ -9,6 +9,7 @@ import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {Intents} from "../src/libraries/Intents.sol";
@@ -45,7 +46,7 @@ contract EveryVerbToken is MockERC20("Every", "EV", 18) {
 
 /// Mandate's edges, from the outside: every verb is shut while another runs; a pool that was never opened is refused
 /// by every verb that reaches its books; an empty wait, a late switch and a switch between two pairs are refused; and
-/// a range the curator signed is not moved again by the rule in the same block.
+/// a range the curator's signed width placed is not moved again by the rule in the same block.
 contract MandateEdgesTest is Fixture {
     using PoolIdLibrary for PoolKey;
 
@@ -78,7 +79,7 @@ contract MandateEdgesTest is Fixture {
         c[2] = abi.encodeCall(Mandate.join, (k, 1e18, type(uint256).max, type(uint256).max, alice, t));
         c[3] = abi.encodeCall(Mandate.exit, (k, 1, 0, 0, alice, t));
         c[4] = abi.encodeCall(Mandate.switchPool, (k, k, 1, 1, 0, 0, t));
-        c[5] = abi.encodeCall(Mandate.steer, (k, -600, 600, address(0), t, ""));
+        c[5] = abi.encodeCall(Mandate.steer, (k, 600, address(0), t, ""));
         c[6] = abi.encodeCall(Mandate.admit, (k, alice, new bytes32[](0)));
         c[7] = abi.encodeCall(Mandate.runOrder, (o, ""));
         c[8] = abi.encodeCall(Mandate.cancelOrders, ());
@@ -138,7 +139,7 @@ contract MandateEdgesTest is Fixture {
         vm.expectRevert(IMandate.UnknownPool.selector);
         hook.takeFor(never, 0, true, 0, bob);
         vm.expectRevert(IMandate.UnknownPool.selector);
-        hook.steer(never, -600, 600, address(0), block.timestamp, "");
+        hook.steer(never, 600, address(0), block.timestamp, "");
         vm.expectRevert(IMandate.UnknownPool.selector);
         hook.runOrder(o, "");
         vm.stopPrank();
@@ -172,35 +173,48 @@ contract MandateEdgesTest is Fixture {
         assertEq(_shares(alice), held);
     }
 
-    function _signed(int24 lower, int24 upper, uint256 nonce, uint256 deadline) internal view returns (bytes memory) {
+    function _signed(int24 width, uint256 nonce, uint256 deadline) internal view returns (bytes memory) {
         bytes32 domain = keccak256(
             abi.encode(Intents.DOMAIN_TYPEHASH, keccak256("Mandate"), keccak256("1"), block.chainid, address(hook))
         );
-        bytes32 typehash =
-            keccak256("Range(bytes32 pool,int24 lower,int24 upper,address sender,uint256 nonce,uint256 deadline)");
-        bytes32 range = keccak256(abi.encode(typehash, PoolId.unwrap(id), lower, upper, address(0), nonce, deadline));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(CURATOR_KEY, keccak256(abi.encodePacked("\x19\x01", domain, range)));
+        bytes32 typehash = keccak256("Width(bytes32 pool,int24 width,address sender,uint256 nonce,uint256 deadline)");
+        bytes32 data = keccak256(abi.encode(typehash, PoolId.unwrap(id), width, address(0), nonce, deadline));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(CURATOR_KEY, keccak256(abi.encodePacked("\x19\x01", domain, data)));
         return abi.encodePacked(r, s, v);
     }
 
-    /// The curator signs a range; Chainlink then moves in the same block, far enough that the signed range is outside
-    /// the bounds around it but near enough that the rule could re-centre. The swaps of that block keep the signed
-    /// range (the rule does not move it again); the first swap of the next block re-centres on Chainlink.
+    /// The curator signs a width and the hook places it (-300..300 in this balanced pool). Chainlink then moves in the
+    /// same block and the market follows it out of that range, so the rule would be due (plan 16, D2). The swaps of
+    /// that block keep the signed range (the rule does not move it again); the first swap of the next block moves it,
+    /// next to the price.
     function test_aSignedRange_isNotMovedAgainByTheRuleInItsOwnBlock() public {
         _ready();
         vm.roll(block.number + 1);
-        hook.steer(key, -720, 600, address(0), block.timestamp, _signed(-720, 600, 0, block.timestamp));
-        _chainlinkAt(100); // the range's centre -60 is 160 ticks off (limit 120); the pool's price 0 is 100 off (limit 120)
-        _swap(swapper, true, 1e12);
+        hook.steer(key, 600, address(0), block.timestamp, _signed(600, 0, block.timestamp));
         Store.Book memory b = hook.bookOf(id);
-        assertEq(b.lower, -720);
-        assertEq(b.upper, 600);
-        vm.roll(block.number + 1);
-        _chainlinkAt(100);
-        _swap(swapper, true, 1e12);
+        assertEq(b.lower, -300);
+        assertEq(b.upper, 300);
+        _chainlinkAt(900);
+        _arbitrage(swapper); // the price leaves the signed range in the same block
+        _nudge();
         b = hook.bookOf(id);
-        assertEq(b.lower, -600);
-        assertEq(b.upper, 720);
+        assertEq(b.lower, -300);
+        assertEq(b.upper, 300);
+        vm.roll(block.number + 1);
+        _chainlinkAt(900);
+        _nudge();
+        b = hook.bookOf(id);
+        assertTrue(b.lower != -300, "the next block's first swap did not move the range");
+        assertEq(b.upper - b.lower, 600);
+        assertLe(b.lower, 900);
+        assertGe(b.upper, 840);
+    }
+
+    /// A swap of one unit, its limit one step past the pool's price: it asks the rule and moves (almost) nothing.
+    function _nudge() internal {
+        (uint160 p,) = _poolPrice();
+        vm.prank(swapper);
+        router.swap(key, SwapParams({zeroForOne: true, amountSpecified: -1, sqrtPriceLimitX96: p - 1}), _plain(), "");
     }
 
     /// At the edge of the tick range the rule cannot centre the range on Chainlink's price without leaving the ticks
@@ -228,8 +242,12 @@ contract MandateEdgesTest is Fixture {
             vm.warp(block.timestamp + 12);
             _chainlinkAt(ref);
             Store.Book memory was = hook.bookOf(id);
-            vm.recordLogs();
+            // the arbitrage, its limit at Chainlink's price, is never refused: the move waits for the next swap
+            // (plan 16, D2), and the next block's first swap, one unit, asks the rule with the pool at Chainlink's price
             _arbitrage(swapper);
+            vm.roll(block.number + 1);
+            vm.recordLogs();
+            _nudge();
             Vm.Log[] memory logs = vm.getRecordedLogs();
             for (uint256 j; j < logs.length; ++j) {
                 if (logs[j].emitter != address(hook) || logs[j].topics[0] != IMandate.RecentreSkipped.selector) continue;
@@ -242,7 +260,7 @@ contract MandateEdgesTest is Fixture {
                 assertEq(nowB.upper, was.upper);
                 assertGe(nowB.lower, -887_220); // and still inside what v4 allows
                 (, int24 tick) = _poolPrice();
-                assertEq(tick, ref); // the swap went on, to Chainlink's price
+                assertTrue(tick == ref || tick == ref - 1, "the swap did not go on"); // the one-unit swap went on, a wei under Chainlink's price
             }
         }
         assertTrue(skipped);

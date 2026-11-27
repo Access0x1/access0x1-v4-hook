@@ -92,13 +92,14 @@ contract MandateQuoterTest is Fixture {
         _quoteIsTheSwap_out(false, 1e15);
     }
 
-    /// The first swap of a block re-centres the range on Chainlink's price inside beforeSwap. The quote runs that
-    /// re-centre too, so it prices the swap against the moved range, as the swap itself is.
+    /// The first swap of a block moves the range inside beforeSwap when the market has left it (plan 16, D2: here the
+    /// market follows Chainlink 900 ticks, out of the range; the case used 300 before D2, which no longer moves).
+    /// The quote runs that move too, so it prices the swap against the moved range, as the swap itself is.
     function test_quote_isTheSwap_whenTheSwapReCentresTheRange() public {
         _open();
         _join(alice, 1e18);
-        _chainlinkAt(300);
-        _arbitrage(swapper); // the market follows Chainlink
+        _chainlinkAt(900);
+        _arbitrage(swapper); // the market follows Chainlink, out of the range
         vm.roll(block.number + 1); // a new block: its first swap asks the rule
         int24 lowerBefore = hook.bookOf(id).lower;
 

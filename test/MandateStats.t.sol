@@ -81,7 +81,9 @@ contract MandateStatsTest is Fixture {
     /// After a move, what does not fit the new range is idle: counted in the reserves (it is the providers'),
     /// not in the effective liquidity (a swap cannot take it); with one pool, the hook's claims are exactly that.
     function test_idleMoney_isInTheReserves_notInTheEffectiveLiquidity() public {
-        _chainlinkAt(300);
+        // the market leaves the range (plan 16, D2: a price inside the range no longer moves it), the rule moves it and
+        // what does not fit (under a grid step, and the fees the move collected) stays idle
+        _chainlinkAt(900);
         _arbitrage(swapper);
         vm.roll(block.number + 1);
         _swap(swapper, true, 1e12);

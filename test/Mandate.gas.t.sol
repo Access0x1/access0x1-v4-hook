@@ -56,12 +56,13 @@ contract MandateGasTest is Fixture {
         hook.exit(key, 1e17, 0, 0, bob, block.timestamp);
         vm.snapshotGasLastFrame("mandate", "exit");
 
-        // Chainlink moves 300 ticks, the market follows, a new block: its first swap re-centres the range
-        _chainlinkAt(300);
+        // Chainlink moves 900 ticks, the market follows it out of the range, a new block: its first swap moves the range
+        // next to the price with everything the pool holds (plan 16, D2; before, 300 ticks inside the range moved it)
+        _chainlinkAt(900);
         _arbitrage(swapper);
         vm.roll(block.number + 1);
         _swap(swapper, true, 1e12);
         vm.snapshotGasLastFrame("mandate", "swap_recentre");
-        assertEq(hook.bookOf(id).lower, -300, "the range moved, so the snapshot is of a re-centre");
+        assertTrue(hook.bookOf(id).lower != -600, "the range moved, so the snapshot is of a move");
     }
 }

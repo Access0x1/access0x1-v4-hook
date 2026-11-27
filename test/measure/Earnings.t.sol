@@ -119,6 +119,8 @@ contract EarningsTest is Fixture {
         uint256 offered; // stream legs offered to this pool
         uint256 taken; // stream legs it traded
         uint256 expectFee; // the fee the next swap is expected to pay, read from the outside before it
+        uint256 expectMove; // the move term of that fee, read before it (the hook's own swap does not change it)
+        bool expectZeroForOne; // that swap's direction
         uint256[3] vol; // USDC side of the router's swaps by source (none, arbitrage, stream), from the PoolManager's Swap events
         uint256[3] feeVol; // the same, each swap times its fee in pips
         uint256 fees0; // the provider's fees: a plain position's collected fees; Mandate's FeesCollected less ShareCredited
@@ -434,18 +436,27 @@ contract EarningsTest is Fixture {
     /// setting charges. Every swap then checks that the PoolManager's Swap event carried exactly this fee.
     function _fee(Pool storage pl, bool zeroForOne) internal view returns (uint24) {
         if (!pl.hooked) return pl.key.fee;
+        (, int24 spot,,) = StateLibrary.getSlot0(pl.pm, pl.id);
+        return _feeAt(pl, zeroForOne, spot, _move(pl));
+    }
+
+    /// The fee curve at a given pool tick. Plan 16, D2: the hook's rule runs before the fee is read, so when its own
+    /// swap sets a floating pool's price to Chainlink's, the user's swap pays the curve at that price.
+    function _feeAt(Pool storage pl, bool zeroForOne, int24 spot, uint256 move) internal view returns (uint24) {
         Store.Settings memory s = hook.settingsOf(pl.id);
+        int24 refTick = TickMath.getTickAtSqrtPrice(oracleP);
+        uint256 gap = FeeCurve.gap(s.flow, spot, refTick, zeroForOne);
+        return FeeCurve.lpFee(s.feeBase, s.feeCap, s.gapSlope, s.moveSlope, gap, move);
+    }
+
+    function _move(Pool storage pl) internal view returns (uint256 move) {
         Store.Book memory b = hook.bookOf(pl.id);
         int24 refTick = TickMath.getTickAtSqrtPrice(oracleP);
-        (, int24 spot,,) = StateLibrary.getSlot0(pl.pm, pl.id);
         // the hook's own rule (Swapping._curve, MOVE_BLOCKS = 5): a later swap of a block pays the block's running move;
         // the first swap of a block counts Chainlink's move only when the pool's last swap is at most 5 blocks back
-        uint256 move;
         if (b.lookedBlock == block.number) move = b.moveTicks + _dist(refTick, b.lastRefTick);
         else if (b.lookedBlock != 0 && b.lookedBlock < block.number && block.number - b.lookedBlock <= 5) move = _dist(refTick, b.lastRefTick);
         if (move > type(uint24).max) move = type(uint24).max;
-        uint256 gap = FeeCurve.gap(s.flow, spot, refTick, zeroForOne);
-        return FeeCurve.lpFee(s.feeBase, s.feeCap, s.gapSlope, s.moveSlope, gap, move);
     }
 
     function _stream(Pool storage pl, uint160 ref) internal {
@@ -484,6 +495,10 @@ contract EarningsTest is Fixture {
     {
         _rule(pl);
         pl.expectFee = _fee(pl, zeroForOne);
+        if (pl.hooked) {
+            pl.expectMove = _move(pl);
+            pl.expectZeroForOne = zeroForOne;
+        }
         bool first;
         uint48 movedBefore;
         if (pl.hooked) {
@@ -610,6 +625,19 @@ contract EarningsTest is Fixture {
     }
 
     function _swapLog(Vm.Log memory l, uint8 src) internal {
+        // plan 16, D2: the hook's own swap that sets a floating pool's price to Chainlink's; it moves no coin
+        if (l.topics[2] == bytes32(uint256(uint160(address(hook))))) {
+            (int128 h0, int128 h1,,, int24 landed,) = abi.decode(l.data, (int128, int128, uint160, uint128, int24, uint24));
+            assertEq(h0, 0, "the hook's own swap moved token0");
+            assertEq(h1, 0, "the hook's own swap moved token1");
+            // the router's swap that follows starts at the price the hook's swap landed on, and pays the curve there
+            for (uint256 k; k < POOLS; ++k) {
+                Pool storage hp = pools[k];
+                if (l.topics[1] != PoolId.unwrap(hp.id) || !hp.hooked) continue;
+                hp.expectFee = _feeAt(hp, hp.expectZeroForOne, landed, hp.expectMove);
+            }
+            return;
+        }
         assertEq(l.topics[2], bytes32(uint256(uint160(address(router)))), "a swap not sent by the test router");
         (, int128 a1,,,, uint24 fee) = abi.decode(l.data, (int128, int128, uint160, uint128, int24, uint24));
         for (uint256 k; k < POOLS; ++k) {

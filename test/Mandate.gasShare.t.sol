@@ -67,7 +67,8 @@ contract MandateGasShareTest is Fixture {
         assertLt(hookC - plainC, CEILING, "swap filled by a wait: inside the guide's ceiling");
     }
 
-    /// The re-centre: the first swap of a block after Chainlink moved the range out of its bounds pays for moving the
+    /// The move: the first swap of a block after the market left the range (plan 16, D2: Chainlink 900 ticks away and
+    /// the market following it out of the range; before, 300 ticks inside the range moved it) pays for moving the
     /// hook's whole range (one remove and one add of liquidity inside the swap). It happens at most once per block per pool.
     function test_gasShare_ofARecentre() public {
         _fund(alice);
@@ -78,14 +79,14 @@ contract MandateGasShareTest is Fixture {
         hook.join(key, 1e18, type(uint256).max, type(uint256).max, alice, block.timestamp);
         _plainTwin();
 
-        _chainlinkAt(300);
+        _chainlinkAt(900);
         _arbitrage(swapper);
         _plainArbitrage();
         vm.roll(block.number + 1);
         uint256 plainR = _plainSwap(true, 1e12, "plain_afterMove");
         _swap(swapper, true, 1e12);
         uint256 hookR = vm.snapshotGasLastFrame("mandate-share", "mandate_recentre");
-        assertEq(hook.bookOf(id).lower, -300, "the range moved, so this is the gas of a re-centre");
+        assertTrue(hook.bookOf(id).lower != -600, "the range moved, so this is the gas of a move");
         vm.snapshotValue("mandate-share", "share_recentre", hookR - plainR);
         emit log_named_uint("hook share, swap that re-centres", hookR - plainR);
     }
