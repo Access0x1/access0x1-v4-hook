@@ -4,13 +4,13 @@
 
 /** What `forge test`, the coverage script and the sabotage script printed at the hook commit named here, on 2026-11-27 (docs/PROOF.md). */
 export const PROOF = {
-  commit: "08c48bb",
-  tests: 789,
+  commit: "142c7cf",
+  tests: 801,
   lines: { hit: 2671, of: 2672 },
   branches: { hit: 652, of: 661 },
   functions: { hit: 398, of: 398 },
   /** `ANCHORS_ONLY=1 bash script/sabotage.sh`: the mutations of src/ the script holds, each run and red. */
-  mutations: 627,
+  mutations: 633,
   forks: [
     { what: "Robinhood Chain: stocks and Chainlink's stock feeds", passed: 15, of: 15, block: 119_593_279, on: "2026-11-20" },
     { what: "Arrakis managing a position beside the hook, on Ethereum and Base", passed: 2, of: 2, block: null, on: "2026-11-21" },

@@ -4,7 +4,7 @@ Every number here was printed by the command next to it on 2026-11-22 at hook co
 
 ## Tests
 
-On 2026-11-27, at commit `08c48bb`, `forge test` printed `Ran 78 test suites in 151.22s (1060.82s CPU time): 789 tests passed, 0 failed, 0 skipped (789 total tests)`. The 19 added that day: the float's worth of a leave against what the exit pays (Chainlink below the range, above it, at any price, and a price stale for the pool: `test/FloatBook.outOfRange.t.sol`), the limit-order fuzzes and the pinned epoch test, the helpers' native-ETH tests, and the six earnings runs of `test/measure/` ([`EARNINGS.md`](EARNINGS.md)).
+On 2026-11-27, at commit `142c7cf`, `forge test` printed `Ran 78 test suites in 207.81s (1397.41s CPU time): 801 tests passed, 0 failed, 0 skipped (801 total tests)`. The 12 added since `08c48bb` that morning are guideline G14 for the last six helper suites: every test of `test/AgentFloat.t.sol`, `test/TipJar.edges.t.sol`, `test/PrivateSwap.edges.t.sol`, `test/HumanRebate.edges.t.sol`, `test/StockDoor.one.t.sol` and `test/StockShelf.t.sol` now ends by asserting that the helper holds nothing (no coin, no ETH, no pool share, no PoolManager claim, no open approval) or, for the jar and the pot, exactly what its own public books say, and each suite fuzzes its ERC-20 path and native ETH or proves that ETH is refused. No existing line of those suites changed, and no helper was found holding anything. Earlier that day, at commit `08c48bb`, it printed `Ran 78 test suites in 151.22s (1060.82s CPU time): 789 tests passed, 0 failed, 0 skipped (789 total tests)`. The 19 added by then: the float's worth of a leave against what the exit pays (Chainlink below the range, above it, at any price, and a price stale for the pool: `test/FloatBook.outOfRange.t.sol`), the limit-order fuzzes and the pinned epoch test, the helpers' native-ETH tests, and the six earnings runs of `test/measure/` ([`EARNINGS.md`](EARNINGS.md)).
 
 On 2026-11-26, at commit `affb435` (`src/` and `test/` unchanged since `29a4ad6`), `forge test` printed `Ran 75 test suites in 169.03s (1040.85s CPU time): 770 tests passed, 0 failed, 0 skipped (770 total tests)`.
 
@@ -20,7 +20,7 @@ On 2026-11-22, at `f3cc7aa`, `forge test` printed `Ran 68 test suites in 205.16s
 
 | Suite | Tests |
 |---|---|
-| `test/AgentFloat.t.sol` | 82 (2026-11-24) |
+| `test/AgentFloat.t.sol` | 85 (2026-11-27; 82 on 2026-11-24) |
 | `test/Attribution.t.sol` | 1 |
 | `test/ChainlinkSource.edges.t.sol` | 6 |
 | `test/ChainlinkSource.t.sol` | 4 |
@@ -31,7 +31,7 @@ On 2026-11-22, at `f3cc7aa`, `forge test` printed `Ran 68 test suites in 205.16s
 | `test/FeeSplit.t.sol` | 7 |
 | `test/FloorToDollars.t.sol` | 21 |
 | `test/HumanCheck.t.sol` | 9 |
-| `test/HumanRebate.edges.t.sol` | 6 |
+| `test/HumanRebate.edges.t.sol` | 8 (2026-11-27) |
 | `test/HumanRebate.t.sol` | 19 |
 | `test/Ledger.t.sol` | 14 |
 | `test/Mandate.address.t.sol` | 6 |
@@ -71,13 +71,13 @@ On 2026-11-22, at `f3cc7aa`, `forge test` printed `Ran 68 test suites in 205.16s
 | `test/PriceRelay.t.sol` | 3 |
 | `test/Range.key.t.sol` | 2 |
 | `test/Stock.paused.t.sol` | 4 |
-| `test/StockDoor.one.t.sol` | 12 |
+| `test/StockDoor.one.t.sol` | 13 (2026-11-27) |
 | `test/StockDoor.t.sol` | 3 |
 | `test/StockGate.enter.t.sol` | 31 |
 | `test/StockGate.price.t.sol` | 36 |
 | `test/StockLens.t.sol` | 10 |
-| `test/StockShelf.t.sol` | 7 |
-| `test/TipJar.edges.t.sol` | 8 |
+| `test/StockShelf.t.sol` | 9 (2026-11-27) |
+| `test/TipJar.edges.t.sol` | 10 (2026-11-27) |
 | `test/TipJar.t.sol` | 24 |
 | `test/fork/Arrakis.fork.t.sol` | 2 |
 | `test/fork/Draw.fork.t.sol` | 2 |
@@ -91,13 +91,13 @@ The 68 suites are in 65 files; a file with more than one test contract is counte
 
 ## Coverage
 
-`bash script/coverage.sh` runs `forge coverage --report lcov` over every test but the fork suites and sums the files under `src/`. On 2026-11-27, at commit `08c48bb`, it printed `coverage of src/: lines 2,671 of 2,672, branches 652 of 661, functions 398 of 398` (under coverage, 763 tests in 71 suites passed, 0 failed). The one line no test runs is `src/libraries/Orders.sol:76`, a refusal that cannot be reached. Earlier the same day, at `4b13879`, it printed lines 2,659 of 2,662, branches 647 of 660 and functions 397 of 397: the two FloatBook lines unrun then (the float's valuation of a pool position when Chainlink's price is below or above the pool's range) are run by `test/FloatBook.outOfRange.t.sol` now, and that file found the fault recorded in `FIXES.md` (the rounded-up worth left out the range's uncollected fees and the clawback). On the report of commit `34c3ca2` (2026-11-22, before the AgentFloat limits were added) it printed `coverage of src/: lines 2,309 of 2,310, branches 566 of 572, functions 336 of 336`. `bash script/coverage.sh --sum <file>` sums a saved report again.
+`bash script/coverage.sh` runs `forge coverage --report lcov` over every test but the fork suites and sums the files under `src/`. On 2026-11-27, at commit `142c7cf`, it printed `coverage of src/: lines 2,671 of 2,672, branches 652 of 661, functions 398 of 398` (under coverage, 775 tests in 71 suites passed, 0 failed); at `08c48bb` that morning it printed the same three counts with 763 tests. The one line no test runs is `src/libraries/Orders.sol:76`, a refusal that cannot be reached. Earlier the same day, at `4b13879`, it printed lines 2,659 of 2,662, branches 647 of 660 and functions 397 of 397: the two FloatBook lines unrun then (the float's valuation of a pool position when Chainlink's price is below or above the pool's range) are run by `test/FloatBook.outOfRange.t.sol` now, and that file found the fault recorded in `FIXES.md` (the rounded-up worth left out the range's uncollected fees and the clawback). On the report of commit `34c3ca2` (2026-11-22, before the AgentFloat limits were added) it printed `coverage of src/: lines 2,309 of 2,310, branches 566 of 572, functions 336 of 336`. `bash script/coverage.sh --sum <file>` sums a saved report again.
 
 ## Sabotage
 
 `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test; a mutation that only breaks the compile does not count. It runs each mutation with 256 fuzz runs and 32 invariant runs.
 
-- `ANCHORS_ONLY=1 bash script/sabotage.sh` counts the mutations without running a test: `sabotage: 526 red, 0 not caught or not applied` (2026-11-22); `sabotage: 596 red, 0 not caught or not applied` (2026-11-24, with the AgentFloat limits); `sabotage: 617 red, 0 not caught or not applied` (2026-11-24, after the cold review's fixes to the limits, plan 11 G2); `sabotage: 627 red, 0 not caught or not applied` (2026-11-27, at `08c48bb`: the ten added that day, four `book-exit-` for the float's upper worth, four `order-` for the epoch and the take's rounding, one for a wei of PrivateSwap's ETH refund and one for extra ETH sent to StockGate, each run red that day). The 91 from 526 to 617: 35 added with PrivateSwap, `enterWithPermit` and TestBadges (26 `private-`, 5 `stockgate-`, 4 `testbadges-`), each set red in the commit that added it (`35e2e73`, `5be767c`, `485ddf6`), the per-trade cap and loss stop's own, and the cold review's 21. All 87 `float-`, `edge-float-` and `book-` mutations of AgentFloat and FloatBook, the 41 of 2026-11-21 among them, ran red in one run on 2026-11-24 (`sabotage: 76 red`, then the 11 `book-`); after the cold review's fixes, every mutation whose name holds `float` or `book` ran red again, 120 in all (`bash script/sabotage.sh float`: `sabotage: 90 red, 0 not caught or not applied`; `bash script/sabotage.sh book`: `sabotage: 37 red, 0 not caught or not applied`; the filter is a substring of the name, so the two runs share 7).
+- `ANCHORS_ONLY=1 bash script/sabotage.sh` counts the mutations without running a test: `sabotage: 526 red, 0 not caught or not applied` (2026-11-22); `sabotage: 596 red, 0 not caught or not applied` (2026-11-24, with the AgentFloat limits); `sabotage: 617 red, 0 not caught or not applied` (2026-11-24, after the cold review's fixes to the limits, plan 11 G2); `sabotage: 627 red, 0 not caught or not applied` (2026-11-27, at `08c48bb`: the ten added that day, four `book-exit-` for the float's upper worth, four `order-` for the epoch and the take's rounding, one for a wei of PrivateSwap's ETH refund and one for extra ETH sent to StockGate, each run red that day); `sabotage: 633 red, 0 not caught or not applied` (2026-11-27, at `142c7cf`: six more, one unit kept or booked short in each of AgentFloat, TipJar, PrivateSwap, HumanRebate, StockDoor and StockShelf, each run red that day at the suite's own nothing-held assertion). The 91 from 526 to 617: 35 added with PrivateSwap, `enterWithPermit` and TestBadges (26 `private-`, 5 `stockgate-`, 4 `testbadges-`), each set red in the commit that added it (`35e2e73`, `5be767c`, `485ddf6`), the per-trade cap and loss stop's own, and the cold review's 21. All 87 `float-`, `edge-float-` and `book-` mutations of AgentFloat and FloatBook, the 41 of 2026-11-21 among them, ran red in one run on 2026-11-24 (`sabotage: 76 red`, then the 11 `book-`); after the cold review's fixes, every mutation whose name holds `float` or `book` ran red again, 120 in all (`bash script/sabotage.sh float`: `sabotage: 90 red, 0 not caught or not applied`; `bash script/sabotage.sh book`: `sabotage: 37 red, 0 not caught or not applied`; the filter is a substring of the name, so the two runs share 7).
 - Every one of the 526 has been run and was red, though not all in one run and not all in this checkout: 372 have their red run in `.forge/sabotage/` here (the latest, the 66 `edge-` mutations of the lines coverage found unrun, at `34c3ca2`); the other 154 (`stockgate-`, `float-`, `wait-`, `shelf-`, `lens-`, `order-`, `onesided-`, `door-`) are among the 395 of 2026-11-21, each run red then (347 in one run on 2026-11-20, then the 41 `float-`, 2 lens, 3 `protocol-fee` and 2 `quote-` mutations, each set red), and their logs are not in this checkout. `bash script/sabotage.sh <prefix>` runs a set again.
 - `bash script/sabotage.sh <prefix>` runs only the mutations whose names start with the prefix.
 
@@ -105,7 +105,7 @@ The 68 suites are in 65 files; a file with more than one test contract is counte
 
 `bash script/analyze.sh` runs `forge lint`, slither and aderyn and compares every finding with `analysis/accepted.json`, where each accepted finding carries the reason it is not a defect. A new finding or an accepted one that no longer appears stops it. The same script checks the contract sizes, that the agent file `app/extend/public/mandate.agent.json` matches the build, and that [`ON-CHAIN.md`](ON-CHAIN.md) names every address of the chain record.
 
-On 2026-11-27, at commit `08c48bb` (after FloatBook's change), it printed `analysis: 690 findings from aderyn, forge-lint, slither; 690 reviewed with a reason, 0 new, 0 stale`. On 2026-11-26, at commit `affb435` (`src/` unchanged since `29a4ad6`), it printed the same line. On 2026-11-21 it printed `analysis: 609 findings from aderyn, forge-lint, slither; 609 reviewed with a reason, 0 new, 0 stale`; `script/mainnet.sh` runs it again before every rehearsal and it passed at `f3cc7aa` on 2026-11-22.
+On 2026-11-27, at commit `08c48bb` (after FloatBook's change) and again at `142c7cf` (tests only since), it printed `analysis: 690 findings from aderyn, forge-lint, slither; 690 reviewed with a reason, 0 new, 0 stale`. On 2026-11-26, at commit `affb435` (`src/` unchanged since `29a4ad6`), it printed the same line. On 2026-11-21 it printed `analysis: 609 findings from aderyn, forge-lint, slither; 609 reviewed with a reason, 0 new, 0 stale`; `script/mainnet.sh` runs it again before every rehearsal and it passed at `f3cc7aa` on 2026-11-22.
 
 ## Sizes
 
