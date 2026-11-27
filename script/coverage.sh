@@ -39,7 +39,9 @@ if [ "${1:-}" = "--sum" ]; then
 fi
 
 # A job WAITING for the machine's lock (lockf -k <lock> <command>) only names the tool in its command line; it is not running it.
-if [ -n "$(pgrep -fl 'forge (test|build|script|coverage)|anvil|vitest|next build' 2>/dev/null | grep -v 'lockf -k' || true)" ]; then
+# Nor is a shell whose command line merely names one of them (script/heavy-jobs.sh says how a job is told from its mention).
+. "$self_dir/heavy-jobs.sh"
+if [ -n "$(heavy_jobs 'forge (test|build|script|coverage)|anvil|vitest|next build')" ]; then
   echo "STOP: another heavy job is running (forge, anvil, vitest or next build); one at a time on this Mac" >&2
   exit 1
 fi

@@ -80,7 +80,9 @@ fi
 
 # A job WAITING for the machine's lock (lockf -k <lock> <command>) only names the tool in its command line; it is not running it, and it
 # cannot start while this job holds the lock. Counting it made this build refuse whenever anything was queued behind it (2026-11-27).
-running="$(pgrep -fl "next build|forge (test|build|script)|anvil|vitest" 2>/dev/null | grep -v "lockf -k" || true)"
+# Nor is a shell whose command line merely names one of them (script/heavy-jobs.sh says how a job is told from its mention).
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/heavy-jobs.sh"
+running="$(heavy_jobs "next build|forge (test|build|script)|anvil|vitest")"
 if [ -n "$running" ]; then
   echo "STOP: a heavy job is already running (one at a time):" >&2
   echo "$running" >&2
