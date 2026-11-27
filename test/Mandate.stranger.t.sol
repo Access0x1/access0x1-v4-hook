@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.38;
 
+import {Vm} from "forge-std/Vm.sol";
 import {Fixture} from "./utils/Fixture.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -9,6 +10,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {Standing} from "../src/libraries/Standing.sol";
 import {Intents} from "../src/libraries/Intents.sol";
@@ -181,19 +183,43 @@ contract MandateStrangerTest is Fixture {
 
     // ---- limit orders and waits: keyed by their owner ----
 
+    /// The epoch the last order placed since `vm.recordLogs()` went into, read from its OrderPlaced event (never typed).
+    function _placedEpoch() internal view returns (uint256 epoch) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool found;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == address(hook) && logs[i].topics[0] == IMandate.OrderPlaced.selector) {
+                (,, epoch,) = abi.decode(logs[i].data, (int24, bool, uint256, uint128));
+                found = true;
+            }
+        }
+        assertTrue(found, "no OrderPlaced event");
+    }
+
     function test_stranger_cannotCancelOrTakeSomeoneElsesLimitOrder() public {
+        vm.recordLogs();
         vm.prank(bob);
         hook.place(key, 120, true, 1e18);
-        vm.startPrank(stranger);
-        vm.expectRevert(IMandate.NoOrder.selector);
+        uint256 epoch = _placedEpoch();
+        vm.prank(stranger);
+        vm.expectRevert(IMandate.NoOrder.selector); // the order rests: only its owner may cancel it
         hook.cancel(key, 120, true);
+        // cross it first, so the bucket is filled and a stranger's take can fail only because the order is not his
+        address swapper = makeAddr("swapper");
+        _fundSwapper(swapper);
+        _swap(swapper, false, 1e17); // three providers' range: more than the orders suite needs to pass tick 180
+        (, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+        assertGt(tick, 180, "the swap did not cross the order");
+        vm.prank(stranger);
         vm.expectRevert(IMandate.NoOrder.selector);
-        hook.take(key, 120, true, 0);
-        vm.stopPrank();
-        uint256 b0 = token0.balanceOf(bob);
+        hook.take(key, 120, true, epoch); // bob's filled bucket, read from his event
+        vm.prank(stranger);
+        vm.expectRevert(IMandate.NoOrder.selector); // filled: nothing to cancel, for anyone
+        hook.cancel(key, 120, true);
+        uint256 b1 = token1.balanceOf(bob);
         vm.prank(bob);
-        hook.cancel(key, 120, true); // still bob's, whole
-        assertGt(token0.balanceOf(bob), b0);
+        hook.take(key, 120, true, epoch); // still bob's, whole
+        assertGt(token1.balanceOf(bob), b1, "the owner was not paid");
     }
 
     function test_stranger_cannotTakeBackSomeoneElsesWait() public {

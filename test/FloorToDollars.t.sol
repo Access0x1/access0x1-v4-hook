@@ -201,6 +201,7 @@ contract FloorToDollarsTest is FloorFixture {
         _sell(floorKey, 1e18, 0, seller);
         (uint256 g0After,) = StateLibrary.getFeeGrowthGlobals(manager, id);
         assertGt(g0After, g0Before, "the Mandate pool's providers earned the ETH leg's fee");
+        _holdsNothing();
     }
 
     function test_sell_worksWithFlEthOnEitherSideOfTheFloorPool() public {
@@ -247,6 +248,7 @@ contract FloorToDollarsTest is FloorFixture {
         f2d.sell(floorKey, key, 1e18, qOut + 1, carol, block.timestamp);
         (uint256 out,) = _sell(floorKey, 1e18, qOut, carol);
         assertEq(out, qOut);
+        _holdsNothing();
     }
 
     function test_sell_refusesAPassedDeadline_noRecipient_andNothing() public {
@@ -287,6 +289,7 @@ contract FloorToDollarsTest is FloorFixture {
         assertEq(floor.balanceOf(eve), 1e20, "eve's floor tokens never move");
         assertEq(sellerBefore - floor.balanceOf(seller), 1e18);
         assertEq(token1.balanceOf(eve), out);
+        _holdsNothing();
     }
 
     function test_aFloorTokenThatArrivesShort_isRefused() public {
@@ -453,6 +456,8 @@ contract FloorToDollarsTest is FloorFixture {
             assertEq(back.answer(), FloorToDollars.Locked.selector);
         }
         assertEq(token1.balanceOf(eve), 0);
+        assertEq(back.balanceOf(address(f2d)), 0, "the floor token stayed");
+        _holdsNothing();
     }
 
     function test_quote_ofARouteThatFails_saysWhyTheSaleWould() public {

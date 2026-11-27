@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.38;
 
+import {Vm} from "forge-std/Vm.sol";
 import {Fixture} from "./utils/Fixture.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -28,6 +29,9 @@ contract StockShelfTest is Fixture {
     StockShelf shelf;
     address swapper = makeAddr("swapper");
     uint256 constant RUNG = 1e18;
+    /// each rung's epoch, read from the OrderPlaced events the hook wrote while the shelf placed the ladder (never typed)
+    mapping(int24 => uint256) epochAt;
+    mapping(int24 => bool) placedAt;
 
     function setUp() public override {
         super.setUp();
@@ -43,8 +47,17 @@ contract StockShelfTest is Fixture {
     }
 
     function _ladder() internal returns (uint256 spent) {
+        vm.recordLogs();
         vm.prank(bob);
-        return shelf.shelve(key, true, 60, 10, RUNG, block.timestamp); // ten rungs, ticks 60 to 660
+        spent = shelf.shelve(key, true, 60, 10, RUNG, block.timestamp); // ten rungs, ticks 60 to 660
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != address(hook) || logs[i].topics[0] != IMandate.OrderPlaced.selector) continue;
+            assertEq(logs[i].topics[2], bytes32(uint256(uint160(bob))), "a rung placed for someone other than bob");
+            (int24 t,, uint256 e,) = abi.decode(logs[i].data, (int24, bool, uint256, uint128));
+            epochAt[t] = e;
+            placedAt[t] = true;
+        }
     }
 
     /// A buyer pushes the price up to `tick` and no further.
@@ -58,11 +71,14 @@ contract StockShelfTest is Fixture {
         );
     }
 
-    function _ticks(int24 first, uint256 n) internal pure returns (int24[] memory ticks, uint256[] memory epochs) {
+    /// `n` rungs of the ladder from `first`, each with the epoch its OrderPlaced event named.
+    function _ticks(int24 first, uint256 n) internal view returns (int24[] memory ticks, uint256[] memory epochs) {
         ticks = new int24[](n);
         epochs = new uint256[](n);
         for (uint256 i; i < n; ++i) {
             ticks[i] = first + int24(int256(i)) * 60;
+            assertTrue(placedAt[ticks[i]], "no rung was placed at this tick");
+            epochs[i] = epochAt[ticks[i]];
         }
     }
 
@@ -205,8 +221,9 @@ contract StockShelfTest is Fixture {
         vm.expectRevert(IMandate.BadOrder.selector); // off the tick grid
         shelf.shelve(key, true, 61, 10, RUNG, block.timestamp);
         vm.stopPrank();
-        (int24[] memory ticks,) = _ticks(60, 2);
-        vm.expectRevert(StockShelf.BadList.selector);
+        int24[] memory ticks = new int24[](2);
+        (ticks[0], ticks[1]) = (60, 120);
+        vm.expectRevert(StockShelf.BadList.selector); // two ticks, one epoch: the lists' lengths differ (no epoch is read)
         shelf.takeAll(key, true, ticks, new uint256[](1), bob);
         assertEq(token0.balanceOf(bob), 100e18);
     }
