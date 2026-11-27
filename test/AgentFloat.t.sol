@@ -2,6 +2,7 @@
 pragma solidity 0.8.38;
 
 import {Fixture} from "./utils/Fixture.sol";
+import {VmSafe} from "forge-std/Vm.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -1307,7 +1308,9 @@ contract AgentFloatTest is Fixture {
         vm.stopPrank();
         emit log_named_uint("buy gas, one position held", one);
         emit log_named_uint("buy gas, eight positions held", eight);
-        assertLt(eight, 1_000_000);
+        // Under `forge coverage` the build is instrumented and not optimised, so its gas is not the contract's (1,114,808 there on
+        // 2026-11-27, and script/coverage.sh stopped on this line): the ceiling is checked by `forge test`, where the build is the real one.
+        if (!vm.isContext(VmSafe.ForgeContext.Coverage)) assertLt(eight, 1_000_000);
     }
 
     /// Whatever the fall, no trade completes while the loss stands over the cap, and every trade under it does.
