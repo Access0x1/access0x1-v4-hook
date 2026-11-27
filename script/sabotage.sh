@@ -260,7 +260,21 @@ mutate wait-matched-around-the-protocol-fee src/libraries/Waits.sol \
 mutate wait-reads-the-other-directions-protocol-fee src/libraries/Waits.sol \
   "uint16 directionFee = params.zeroForOne" "uint16 directionFee = !params.zeroForOne" "test/Mandate.waits.t.sol"
 mutate wait-told-there-is-no-protocol-fee src/libraries/Swapping.sol \
-  "Waits.matchSwap(manager, key, sender, params, fee, protocolFee)" "Waits.matchSwap(manager, key, sender, params, fee, 0)" "test/Mandate.waits.t.sol"
+  "Waits.matchSwap(manager, key, sender, params, fee, protocolFee, sqrtPriceX96)" "Waits.matchSwap(manager, key, sender, params, fee, 0, sqrtPriceX96)" "test/Mandate.waits.t.sol"
+# 2026-11-27 (fix round, plan 16 D4 and D5; FIXES.md): a wait never fills a swap worse than the pool or past the swap's
+# own limit, and a dust swap moves no one in the line
+mutate wait-a-dust-swap-moves-the-line src/libraries/Waits.sol \
+  "if (gross == 0) return x == room ? 0 : SWAP_DUST;" "if (gross == 0) return 0;" "test/Mandate.review.waits.t.sol"
+mutate wait-fills-worse-than-the-pool src/libraries/Waits.sol \
+  "if (hi >= lo) return true;" "return true;" "test/Mandate.review.waits.t.sol"
+mutate wait-fills-past-the-limit-of-a-token0-seller src/libraries/Waits.sol \
+  "? sqrtRefX96 < params.sqrtPriceLimitX96 || !_noWorse(sqrtRefX96, sqrtPriceX96, fee)" "? !_noWorse(sqrtRefX96, sqrtPriceX96, fee)" "test/Mandate.review.waits.t.sol"
+mutate wait-fills-past-the-limit-of-a-token1-seller src/libraries/Waits.sol \
+  ": sqrtRefX96 > params.sqrtPriceLimitX96 || !_noWorse(sqrtPriceX96, sqrtRefX96, fee)" ": !_noWorse(sqrtPriceX96, sqrtRefX96, fee)" "test/Mandate.review.waits.t.sol"
+mutate wait-margin-wider-than-half-the-fee src/libraries/Waits.sol \
+  "uint256(lo) * (2_000_000 - 2 * uint256(fee))" "uint256(lo) * (2_000_000 - 4 * uint256(fee))" "test/Mandate.review.waits.t.sol"
+mutate wait-is-not-told-the-pools-price src/libraries/Swapping.sol \
+  "(sqrtPriceX96, tickBefore, protocolFee,) = StateLibrary.getSlot0(manager, id);" "(, tickBefore, protocolFee,) = StateLibrary.getSlot0(manager, id);" "test/Mandate.review.waits.t.sol"
 mutate relay-any-caller-reports src/price/PriceRelay.sol \
   "if (msg.sender != forwarder) revert NotForwarder();" "" "test/PriceRelay.t.sol"
 mutate relay-time-may-go-back src/price/PriceRelay.sol \
@@ -772,7 +786,7 @@ mutate wait-already-over-is-parked $W \
 mutate wait-the-terms-are-not-kept $W \
   $'Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, c.limit, c.expiry)' \
   $'Store.Wait(c.owner, c.zeroForOne, id, uint128(c.amount), 0, 0, 0)' "$WT"
-mutate wait-dust-that-gives-nothing-stays-at-the-head $W $'        if (gross == 0) return 0;\n' $'' "$WT"
+mutate wait-dust-that-gives-nothing-stays-at-the-head $W $'        if (gross == 0) return x == room ? 0 : SWAP_DUST;\n' $'' "$WT"
 mutate wait-limited-waits-stand-in-the-plain-line $W \
   $'return limited ? keccak256(abi.encode(id, zeroForOne, true)) : keccak256(abi.encode(id, zeroForOne));' \
   $'return keccak256(abi.encode(id, zeroForOne));' "$WT"
@@ -1039,11 +1053,11 @@ mutate book-prune-keeps-pool-units $FB $'            units[bytes32(pid)] = 0;\n'
 SW=src/libraries/Swapping.sol
 QT=test/Mandate.quoter.t.sol
 mutate quote-skips-the-waits $SW \
-  $'        try Waits.matchSwap(manager, key, sender, params, fee, protocolFee)' \
-  $'        if (sender.code.length > 7500) try Waits.matchSwap(manager, key, sender, params, fee, protocolFee)' "$QT"
+  $'        try Waits.matchSwap(manager, key, sender, params, fee, protocolFee, sqrtPriceX96)' \
+  $'        if (sender.code.length > 7500) try Waits.matchSwap(manager, key, sender, params, fee, protocolFee, sqrtPriceX96)' "$QT"
 mutate quote-at-a-higher-fee $SW \
-  $'        (fee, feeOverride, protocolFee) = _fee(manager, key, params.zeroForOne);\n' \
-  $'        (fee, feeOverride, protocolFee) = _fee(manager, key, params.zeroForOne);\n        if (sender.code.length < 7500 && feeOverride != 0) feeOverride += 100;\n' "$QT"
+  $'        (fee, feeOverride, protocolFee, sqrtPriceX96) = _fee(manager, key, params.zeroForOne);\n' \
+  $'        (fee, feeOverride, protocolFee, sqrtPriceX96) = _fee(manager, key, params.zeroForOne);\n        if (sender.code.length < 7500 && feeOverride != 0) feeOverride += 100;\n' "$QT"
 
 # ---- Part R (2026-11-21): the human check and the pot ----------------------------------------------------------
 # A rebate is the pool's lowest fee x a rate of at most a tenth, held to the day's cap and to the pot; only a verified

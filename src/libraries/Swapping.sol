@@ -38,10 +38,11 @@ library Swapping {
     {
         uint24 fee;
         uint24 protocolFee;
-        (fee, feeOverride, protocolFee) = _fee(manager, key, params.zeroForOne);
+        uint160 sqrtPriceX96;
+        (fee, feeOverride, protocolFee, sqrtPriceX96) = _fee(manager, key, params.zeroForOne);
         // waiting swaps the other way fill this one first; a failure only means the pool fills all of it
         BalanceDelta hookPart = BalanceDeltaLibrary.ZERO_DELTA;
-        try Waits.matchSwap(manager, key, sender, params, fee, protocolFee) returns (uint128 taken, uint128 given) {
+        try Waits.matchSwap(manager, key, sender, params, fee, protocolFee, sqrtPriceX96) returns (uint128 taken, uint128 given) {
             if (taken != 0) {
                 // both fit an int128: Waits._settle casts them with SafeCast before matchSwap returns them
                 delta = toBeforeSwapDelta(int128(taken), -int128(given));
@@ -66,23 +67,26 @@ library Swapping {
     }
 
     /// @dev The rule, then this swap's fee: (fee in pips, the override to hand the PoolManager, the pool's protocol
-    ///      fee from the same slot0 read, for the waits). A re-centre changes liquidity, never the protocol fee.
+    ///      fee and its sqrt price before the swap from the same slot0 read, for the waits). A re-centre changes
+    ///      liquidity, never the protocol fee or the price.
     function _fee(IPoolManager manager, PoolKey calldata key, bool zeroForOne)
         private
-        returns (uint24 fee, uint24 feeOverride, uint24 protocolFee)
+        returns (uint24 fee, uint24 feeOverride, uint24 protocolFee, uint160 sqrtPriceX96)
     {
         PoolId id = key.toId();
+        {
+            // the tick before the swap, for afterSwap: transient, keyed by the pool, gone when the transaction ends
+            int24 tickBefore;
+            (sqrtPriceX96, tickBefore, protocolFee,) = StateLibrary.getSlot0(manager, id);
+            assembly ("memory-safe") {
+                tstore(id, tickBefore)
+            }
+        }
         Store.Layout storage s = Store.store();
         Store.Book storage book = s.book[id];
-        // the tick before the swap, for afterSwap: transient, keyed by the pool, gone when the transaction ends
-        int24 tickBefore;
-        (, tickBefore, protocolFee,) = StateLibrary.getSlot0(manager, id);
-        assembly ("memory-safe") {
-            tstore(id, tickBefore)
-        }
         bool firstOfBlock = _rule(manager, key, id, book);
         Store.Settings storage set = s.settings[id];
-        if (set.feeCap == 0) return (key.fee, 0, protocolFee);
+        if (set.feeCap == 0) return (key.fee, 0, protocolFee, sqrtPriceX96);
         fee = _curve(manager, key, set, book, firstOfBlock, zeroForOne);
         feeOverride = fee | LPFeeLibrary.OVERRIDE_FEE_FLAG;
     }

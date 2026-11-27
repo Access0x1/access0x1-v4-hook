@@ -105,6 +105,7 @@ library Waits {
     /// @param fee the fee this swap pays the pool, in pips; the matched part pays half of it
     /// @param protocolFee the pool's protocol fee as the PoolManager's slot0 holds it before this swap (12 bits per
     ///        direction), from the read Swapping already makes for the tick
+    /// @param sqrtPriceX96 the pool's sqrt price before this swap, from the same slot0 read
     /// @return taken how much of the swap's input the waits took (the swap goes on for the rest)
     /// @return given how much of the output token the swapper is given for it
     function matchSwap(
@@ -113,7 +114,8 @@ library Waits {
         address sender,
         SwapParams calldata params,
         uint24 fee,
-        uint24 protocolFee
+        uint24 protocolFee,
+        uint160 sqrtPriceX96
     ) external returns (uint128 taken, uint128 given) {
         if (params.amountSpecified >= 0) return (0, 0); // exact input only
         PoolId id = key.toId();
@@ -124,6 +126,13 @@ library Waits {
         if (directionFee != 0) return (0, 0);
         uint160 sqrtRefX96 = _livePrice(key, id);
         if (sqrtRefX96 == 0) return (0, 0);
+        // fix round D4: a wait fills only at no worse for the swapper than the pool. The fill pays Chainlink's price
+        // less half the fee, the pool at best its own price less the whole fee; and never past the swap's own limit
+        if (
+            params.zeroForOne
+                ? sqrtRefX96 < params.sqrtPriceLimitX96 || !_noWorse(sqrtRefX96, sqrtPriceX96, fee)
+                : sqrtRefX96 > params.sqrtPriceLimitX96 || !_noWorse(sqrtPriceX96, sqrtRefX96, fee)
+        ) return (0, 0);
         Sum memory sum = _fill(id, Terms(sqrtRefX96, params.zeroForOne, fee), uint256(-params.amountSpecified));
         if (sum.taken == 0) return (0, 0);
         _settle(manager, key, id, sender, params.zeroForOne, sum);
@@ -159,6 +168,15 @@ library Waits {
     function _livePrice(PoolKey calldata key, PoolId id) private view returns (uint160 sqrtRefX96) {
         Store.Settings storage set = Store.store().settings[id];
         (, sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);
+    }
+
+    /// @dev hi^2 x (2,000,000 - fee) >= lo^2 x (2,000,000 - 2 x fee), exactly, with no square of a 160-bit price:
+    ///      when hi < lo the quotient below is under hi x 2^21, and the right side is a whole number, so the floor
+    ///      decides the same as the exact ratio. Selling token0 hi is Chainlink's price and lo the pool's; selling
+    ///      token1 the other way round. A fee is at most 1,000,000 pips, so neither factor goes under zero.
+    function _noWorse(uint160 hi, uint160 lo, uint24 fee) private pure returns (bool) {
+        if (hi >= lo) return true;
+        return FullMath.mulDiv(hi, uint256(hi) * (2_000_000 - uint256(fee)), lo) >= uint256(lo) * (2_000_000 - 2 * uint256(fee));
     }
 
     struct Terms {
@@ -218,6 +236,11 @@ library Waits {
                 continue;
             }
             uint256 x = state == OVER ? 0 : _one(w, terms, remaining, sum);
+            // fix round D5: what is left of the swap converts to nothing; the walk stops and no one moves
+            if (x == SWAP_DUST) {
+                steps = 0;
+                break;
+            }
             if (x == 0) {
                 if (line.cursor == line.head) ++line.head; // done: the head moves past it
                 ++line.cursor;
@@ -235,6 +258,9 @@ library Waits {
         bool moved;
     }
 
+    /// @dev _one's answer when the swap's remainder, not the wait, converts to nothing
+    uint256 private constant SWAP_DUST = type(uint256).max;
+
     uint256 private constant OPEN = 0;
     uint256 private constant OVER = 1;
     uint256 private constant UNMET = 2;
@@ -249,7 +275,8 @@ library Waits {
     }
 
     /// @dev One wait against the swap: `x` of the swap's input goes to the wait, part of the wait's parked
-    ///      token goes to the swapper, and the half fee (rounded up) goes to the providers.
+    ///      token goes to the swapper, and the half fee (rounded up) goes to the providers. Returns SWAP_DUST and
+    ///      changes nothing when the swap's remainder is smaller than the wait's room and converts to nothing.
     function _one(Store.Wait storage w, Terms memory terms, uint256 remaining, Sum memory sum) private returns (uint256 x) {
         // the most input this wait can absorb: what its parked token is worth, rounded down
         uint256 room = _convert(w.left, terms.sqrtRefX96, !terms.zeroForOne);
@@ -260,8 +287,9 @@ library Waits {
         x = remaining < room ? remaining : room;
         uint256 gross = _convert(x, terms.sqrtRefX96, terms.zeroForOne); // rounded down: never more than w.left
         // dust that can absorb a unit of input and has nothing to give for it is done, like an empty wait: left at the
-        // head it would take from every swap for nothing and hold up the line behind it for ever
-        if (gross == 0) return 0;
+        // head it would take from every swap for nothing and hold up the line behind it for ever. Only the wait's
+        // WHOLE room converting to nothing makes the wait dust; when it is the swap's remainder, the swap is the dust
+        if (gross == 0) return x == room ? 0 : SWAP_DUST;
         uint256 half = FullMath.mulDivRoundingUp(gross, terms.fee, 2_000_000);
         w.left -= uint128(gross);
         w.got += uint128(x);

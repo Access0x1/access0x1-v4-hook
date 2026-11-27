@@ -220,9 +220,12 @@ contract MandateWaitsTest is Fixture {
         limitTick = bound(limitTick, -100, 100);
         refTick = bound(refTick, -100, 100);
         uint160 limit = TickMath.getSqrtPriceAtTick(int24(limitTick));
+        // fix round D4 (2026-11-27): a wait fills only at no worse than the pool, so the pool follows Chainlink first,
+        // as the market would, and the test stays on the limit
+        _chainlinkAt(int24(refTick));
+        _arbitrage(swapper);
         vm.prank(bob);
         uint256 number = hook.park(key, sellsToken0, 1e15, limit, uint40(block.timestamp + 1 days));
-        _chainlinkAt(int24(refTick));
         uint160 ref = TickMath.getSqrtPriceAtTick(int24(refTick));
         _swap(swapper, !sellsToken0, 4e14);
         (uint256 back0, uint256 back1) = _back(bob, number);
@@ -263,6 +266,7 @@ contract MandateWaitsTest is Fixture {
     /// and anyone could park one unit to do exactly that.
     function test_wait_ofDustThatCanGiveNothing_isPassed_andNeverHoldsUpTheLine() public {
         _chainlinkAt(-60); // one token1 buys a little more than one token0, so one unit of token1 is worth under a unit
+        _arbitrage(swapper); // fix round D4 (2026-11-27): a wait fills only at no worse than the pool
         vm.prank(bob);
         uint256 dust = hook.park(key, false, 1, 0, 0);
         vm.prank(alice);
@@ -387,6 +391,8 @@ contract MandateWaitsTest is Fixture {
 
         // Chainlink's price falls to where the five accept it: each is filled, at that price
         _chainlinkAt(-60);
+        _arbitrage(swapper); // fix round D4 (2026-11-27): the pool follows, as the market would; no wait fills it
+        (priceBefore,) = _poolPrice();
         for (uint256 i; i < 5; ++i) {
             _swap(swapper, true, 5e13);
         }
@@ -399,6 +405,8 @@ contract MandateWaitsTest is Fixture {
             filled += g0;
         }
         assertEq(filled, 25e13, "the moved waits were not filled once their limit was met");
+        (uint160 priceAfter,) = _poolPrice();
+        assertEq(priceAfter, priceBefore, "the five swaps traded in the pool");
     }
 
     // ---- The PoolManager's protocol fee (decided 2026-11-21, FIXES.md) ----
