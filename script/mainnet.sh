@@ -416,7 +416,7 @@ fresh_feeds() {
   now="$(cast block latest --field timestamp --rpc-url "$local_rpc")"
   source="$(cast call "$1" 'sources()(address)' --rpc-url "$local_rpc")"
   for coin in "$C0" "$C1"; do
-    feed="$(cast call "$source" 'feeds(address)(address,uint8,uint8,uint64)' "$coin" --rpc-url "$local_rpc" | head -1)"
+    feed="$(cast call "$source" 'feeds(address)(address,uint8,uint8,uint40,uint32)' "$coin" --rpc-url "$local_rpc" | head -1)"
     read -r round answer _ updated _ <<< "$(cast call "$feed" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url "$local_rpc" | awk '{print $1}' | tr '\n' ' ')"
     if [ $((now - updated)) -le 3600 ]; then echo "ok   feed $feed printed $((now - updated)) s ago on the fork: kept"; continue; fi
     dec="$(cast call "$feed" 'decimals()(uint8)' --rpc-url "$local_rpc")"
@@ -532,7 +532,7 @@ read_back() {
   echo "ok   the Safe $safe: owners $(cast call "$safe" 'getOwners()(address[])' --rpc-url "$rpc"), threshold $(cast call "$safe" 'getThreshold()(uint256)' --rpc-url "$rpc")"
   echo "ok   the source waits $(cast call "$source" 'wait()(uint256)' --rpc-url "$rpc" | cut -d' ' -f1) s; sequencer feed $(cast call "$source" 'sequencer()(address)' --rpc-url "$rpc")"
   for coin in "$C0" "$C1"; do
-    echo "ok   source coin $coin: $(cast call "$source" 'feeds(address)(address,uint8,uint8,uint64)' "$coin" --rpc-url "$rpc" | tr '\n' ' ')"
+    echo "ok   source coin $coin: $(cast call "$source" 'feeds(address)(address,uint8,uint8,uint40,uint32)' "$coin" --rpc-url "$rpc" | tr '\n' ' ')"
   done
   if [ -f "$STATE" ] && python3 -c "import json,sys;sys.exit(0 if 'pool' in json.load(open('$STATE')) else 1)"; then
     pid="$(python3 -c "import json;print(json.load(open('$STATE'))['pool']['poolId'])")"

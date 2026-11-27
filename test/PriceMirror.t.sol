@@ -102,10 +102,10 @@ contract PriceMirrorTest is Test {
         Currency usdc = Currency.wrap(address(new SixDecimals()));
         ChainlinkSource direct = new ChainlinkSource(address(this), 0, IAggregator(address(0)));
         ChainlinkSource relayed = new ChainlinkSource(address(this), 0, IAggregator(address(0)));
-        direct.addCoin(eth, IAggregator(address(feed)));
-        direct.addCoin(usdc, IAggregator(address(usd)));
-        relayed.addCoin(eth, IAggregator(address(relay)));
-        relayed.addCoin(usdc, IAggregator(address(usd)));
+        direct.addCoin(eth, IAggregator(address(feed)), 1 days);
+        direct.addCoin(usdc, IAggregator(address(usd)), 1 days);
+        relayed.addCoin(eth, IAggregator(address(relay)), 1 days);
+        relayed.addCoin(usdc, IAggregator(address(usd)), 1 days);
         (uint160 a, uint256 atA) = direct.price(eth, usdc);
         (uint160 b, uint256 atB) = relayed.price(eth, usdc);
         assertGt(a, 0);

@@ -56,6 +56,10 @@ contract MainnetKit is SafeOwner {
     int24 internal constant WIDTH = 1200; // the opening range, about 6% each side of Chainlink's price
     uint32 internal constant MAX_AGE = 90_000; // the USDC / USD feeds print once a day (heartbeats 82,800 s and 86,400 s)
     uint256 internal constant LOCKED_SHARES = 1000;
+    /// Each feed's own age limit (ChainlinkSource.addCoin; finding 8 of the cold review of 2026-11-27) is set in net() beside the
+    /// feed's address: the feed's heartbeat plus a tenth (`_beat`). A heartbeat is the longest a feed stays silent while its price
+    /// does not move, so it shows as the largest gap between two answers in a row: script/feed-rhythm.sh reads that gap for every
+    /// feed below from its chain and stops when a gap is longer than the limit held here.
 
     /// One chain's kit. coin0 = address(0) is the chain's native coin (ETH). Every address below was read from its publisher on
     /// 2026-11-21 and then on its chain (script/mainnet.sh check reads them again): the PoolManager from Uniswap's v4 deployments
@@ -68,7 +72,9 @@ contract MainnetKit is SafeOwner {
         address coin0;
         address coin1;
         IAggregator feed0;
+        uint32 limit0; // feed0's own age limit, seconds
         IAggregator feed1;
+        uint32 limit1; // feed1's own age limit, seconds
         string desc0; // the feed's description(), checked before the coin is added
         string desc1;
         IAggregator sequencer; // Chainlink's L2 sequencer-uptime feed, or zero where Chainlink lists none
@@ -83,7 +89,9 @@ contract MainnetKit is SafeOwner {
                 address(0),
                 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48,
                 IAggregator(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419),
+                _beat(3600), // ETH / USD: heartbeat 3,600 s (measured 2026-11-27, script/feed-rhythm.sh, 30 rounds: largest gap 3,636 s)
                 IAggregator(0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6),
+                _beat(82_800), // USDC / USD: heartbeat 82,800 s (measured 2026-11-27, script/feed-rhythm.sh, 30 rounds: largest gap 82,848 s)
                 "ETH / USD",
                 "USDC / USD",
                 IAggregator(address(0))
@@ -97,7 +105,9 @@ contract MainnetKit is SafeOwner {
                 address(0),
                 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913,
                 IAggregator(0x50015f8b17fb2C290Dde41fDc246ed0dcEE93a8b),
+                _beat(1200), // ETH / USD shared SVR: heartbeat 1,200 s (measured 2026-11-27, script/feed-rhythm.sh, 30 rounds: largest gap 1,201 s)
                 IAggregator(0x7e860098F58bBFC8648a4311b374B1D669a2bc6B),
+                _beat(86_400), // USDC / USD: heartbeat 86,400 s (measured 2026-11-27, script/feed-rhythm.sh, 30 rounds: largest gap 86,428 s)
                 "ETH / USD",
                 "USDC / USD",
                 IAggregator(0xBCF85224fc0756B9Fa45aA7892530B47e10b6433)
@@ -111,7 +121,9 @@ contract MainnetKit is SafeOwner {
                 address(0),
                 0x078D782b760474a361dDA0AF3839290b0EF57AD6,
                 IAggregator(0xBcE70e194940a157f3A80566505a7E96f5238CCa),
+                _beat(86_400), // ETH / USD SVR: "a day's heartbeat" (above)
                 IAggregator(0xbd1cD1518eFB92a92100da62D4C488c810dFd75b),
+                _beat(86_400), // USDC / USD: heartbeat 86,400 s (measured 2026-11-27, script/feed-rhythm.sh, 30 rounds: largest gap 86,428 s)
                 "ETH / USD",
                 "USDC / USD",
                 IAggregator(0x495639D9914e7D270c5dCC641BfB1d807423F813)
@@ -125,7 +137,9 @@ contract MainnetKit is SafeOwner {
                 0x3600000000000000000000000000000000000000,
                 0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1,
                 IAggregator(0x84EA90AC252Dc437031461836DB5164219147905),
+                _beat(86_400), // USDC / USD shared SVR: heartbeat 86,400 s (measured 2026-11-27, script/feed-rhythm.sh, 30 rounds: largest gap 86,422 s)
                 IAggregator(0x361b95c10b76Ca3f35C686d423e43A951755Bf23),
+                _beat(86_400), // EURC / USD shared SVR: heartbeat 86,400 s (measured 2026-11-27, script/feed-rhythm.sh, 30 rounds: largest gap 86,422 s)
                 "USDC / USD",
                 "EURC / USD",
                 IAggregator(address(0))
@@ -139,13 +153,20 @@ contract MainnetKit is SafeOwner {
                 address(0),
                 0x2D270e6886d130D724215A266106e6832161EAEd,
                 IAggregator(0x963d5d3aD2Dfd3fe759d376fF62A0963176DBdF5),
+                _beat(3600), // ETH / USD: heartbeat 3,600 s (above)
                 IAggregator(0x89991637dbaCd0999dE1bc8e86330302EAd2CD89),
+                _beat(43_200), // USDC / USD: heartbeat 43,200 s (above)
                 "ETH / USD",
                 "USDC / USD",
                 IAggregator(0xFB6acA74A4069b69C4383e8BE8f7D34e4aFeC3Fb)
             );
         }
         revert("not Ethereum, Base, Unichain, Arc or Ink");
+    }
+
+    /// A feed's age limit from its stated heartbeat: the heartbeat plus a tenth.
+    function _beat(uint32 heartbeat) internal pure returns (uint32) {
+        return heartbeat + heartbeat / 10;
     }
 
     /// The daily draw on this chain (plan 08 part R4, WHERE THE DRAW RUNS). Chainlink's VRF v2.5 "Supported networks" page
@@ -216,19 +237,20 @@ contract MainnetKit is SafeOwner {
         require(n.coin0 < n.coin1, "the coins are not sorted");
         if (n.coin0 != address(0)) require(IERC20(n.coin0).decimals() == 6, "coin0 is not a 6-decimal coin");
         require(IERC20(n.coin1).decimals() == 6, "coin1 is not a 6-decimal coin");
-        _checkFeed(n.feed0, n.desc0);
-        _checkFeed(n.feed1, n.desc1);
+        _checkFeed(n.feed0, n.desc0, n.limit0);
+        _checkFeed(n.feed1, n.desc1, n.limit1);
         if (address(n.sequencer) != address(0)) {
             (, int256 down,,,) = n.sequencer.latestRoundData();
             require(down == 0, "the sequencer feed says down");
         }
     }
 
-    function _checkFeed(IAggregator feed, string memory desc) internal view {
+    function _checkFeed(IAggregator feed, string memory desc, uint32 limit) internal view {
         require(keccak256(bytes(_description(feed))) == keccak256(bytes(desc)), "a feed's description");
         (uint80 round, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
         require(round != 0 && answer > 0 && updatedAt <= block.timestamp, "a feed's answer");
         require(block.timestamp - updatedAt <= MAX_AGE, "a feed's last answer is older than the pools' maxAge");
+        require(block.timestamp - updatedAt <= limit, "a feed's last answer is older than its own age limit");
     }
 
     function _description(IAggregator feed) internal view returns (string memory) {
@@ -265,8 +287,8 @@ contract MainnetKit is SafeOwner {
         _expect("EXPECT_SOURCE", address(source));
         _expect("EXPECT_HOOK", address(hook));
         _expect("EXPECT_STATS", address(stats));
-        _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin0), n.feed0)));
-        _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin1), n.feed1)));
+        _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin0), n.feed0, n.limit0)));
+        _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin1), n.feed1, n.limit1)));
         pot = new HumanRebate(hook, safe);
         _expect("EXPECT_POT", address(pot));
         (tipJar, floor) = _jarAndFloor(hook, safe);
@@ -371,9 +393,10 @@ contract MainnetKit is SafeOwner {
             "the source"
         );
         _checkSafe(safe, 2);
-        (IAggregator f0,,, uint64 at0) = source.feeds(Currency.wrap(n.coin0));
-        (IAggregator f1,,, uint64 at1) = source.feeds(Currency.wrap(n.coin1));
+        (IAggregator f0,,, uint40 at0, uint32 l0) = source.feeds(Currency.wrap(n.coin0));
+        (IAggregator f1,,, uint40 at1, uint32 l1) = source.feeds(Currency.wrap(n.coin1));
         require(address(f0) == address(n.feed0) && address(f1) == address(n.feed1), "the coins' feeds");
+        require(l0 == n.limit0 && l1 == n.limit1, "the coins' feed age limits");
         require(at0 == block.timestamp + WAIT && at1 == block.timestamp + WAIT, "the coins' wait");
         require(stats.hook() == address(hook), "the stats helper");
     }

@@ -140,8 +140,8 @@ contract FloorToDollarsForkTest is Test {
 
         // the Mandate pool, as the kit opens it (no public wait on the source here: the coins count at once)
         ChainlinkSource source = new ChainlinkSource(address(this), 0, r.n.sequencer);
-        source.addCoin(Currency.wrap(address(0)), r.n.feed0);
-        source.addCoin(Currency.wrap(r.n.coin1), r.n.feed1);
+        source.addCoin(Currency.wrap(address(0)), r.n.feed0, r.n.limit0);
+        source.addCoin(Currency.wrap(r.n.coin1), r.n.feed1, r.n.limit1);
         (, bytes32 salt) =
             HookMiner.find(address(this), 0x28C8, type(Mandate).creationCode, abi.encode(r.n.manager, source));
         r.hook = new Mandate{salt: salt}(r.n.manager, source);

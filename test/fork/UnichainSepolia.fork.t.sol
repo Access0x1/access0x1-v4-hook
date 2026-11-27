@@ -26,6 +26,8 @@ contract UnichainSepoliaForkTest is Test {
     IPoolManager constant MANAGER = IPoolManager(0x00B036B58a818B1BC34d502D3fE730Db729e62AC);
     IAggregator constant ETH_USD = IAggregator(0xd9c93081210dFc33326B2af4C2c11848095E6a9a);
     IAggregator constant USDC_USD = IAggregator(0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC);
+    /// Each feed's own age limit here: this test's pool maxAge (2 days), so the pool's age decides as before.
+    uint32 constant FEED_LIMIT = 2 days;
 
     ChainlinkSource source;
     Mandate hook;
@@ -49,8 +51,8 @@ contract UnichainSepoliaForkTest is Test {
         MockERC20 eth = new MockERC20("Test ETH", "tETH", 18);
         MockERC20 usdc = new MockERC20("Test USDC", "tUSDC", 6);
         source = new ChainlinkSource(address(this), 0, IAggregator(address(0)));
-        source.addCoin(Currency.wrap(address(eth)), ETH_USD);
-        source.addCoin(Currency.wrap(address(usdc)), USDC_USD);
+        source.addCoin(Currency.wrap(address(eth)), ETH_USD, FEED_LIMIT);
+        source.addCoin(Currency.wrap(address(usdc)), USDC_USD, FEED_LIMIT);
         (token0, token1) = address(eth) < address(usdc) ? (eth, usdc) : (usdc, eth);
 
         (, bytes32 salt) =

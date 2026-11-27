@@ -30,6 +30,8 @@ contract StockGatePriceTest is Fixture {
     uint256 constant BAND = 200;
     /// A stock's print limit in these tests: four hours.
     uint256 constant PRINT = 4 hours;
+    /// The plain source's own age limit for every feed: the longest it takes, so it is the plain price with nothing guarding it.
+    uint32 constant NO_FEED_LIMIT = type(uint32).max;
 
     function setUp() public override {
         super.setUp();
@@ -58,7 +60,7 @@ contract StockGatePriceTest is Fixture {
     function _add(Currency coin, MockFeed feed) internal {
         vm.startPrank(safe);
         gate.addCoin(coin, IChainlinkFeed(address(feed)), _limit(coin));
-        plain.addCoin(coin, IAggregator(address(feed)));
+        plain.addCoin(coin, IAggregator(address(feed)), NO_FEED_LIMIT);
         vm.stopPrank();
     }
 
@@ -155,8 +157,8 @@ contract StockGatePriceTest is Fixture {
         f.set(answer, NOW);
         plain2 = new ChainlinkSource(safe, 0, IAggregator(address(0)));
         vm.startPrank(safe);
-        plain2.addCoin(c(tsla), IAggregator(address(f)));
-        plain2.addCoin(c(usdg), IAggregator(address(fUsdg)));
+        plain2.addCoin(c(tsla), IAggregator(address(f)), NO_FEED_LIMIT);
+        plain2.addCoin(c(usdg), IAggregator(address(fUsdg)), NO_FEED_LIMIT);
         vm.stopPrank();
     }
 

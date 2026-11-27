@@ -43,8 +43,8 @@ contract UnichainSepoliaPool is UnichainSepoliaBase {
         (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Mandate).creationCode, args));
         require(ok && expected.code.length != 0, "the hook's constructor refused the address");
         hook = Mandate(expected);
-        source.addCoin(Currency.wrap(address(0)), ETH_USD);
-        source.addCoin(Currency.wrap(USDC), USDC_USD);
+        source.addCoin(Currency.wrap(address(0)), ETH_USD, ETH_USD_AGE_LIMIT);
+        source.addCoin(Currency.wrap(USDC), USDC_USD, USDC_USD_LIMIT);
         vm.stopBroadcast();
 
         // read back: the address carries the permissions, the hook points at this PoolManager and this source

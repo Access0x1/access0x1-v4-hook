@@ -17,7 +17,12 @@ abstract contract UnichainSepoliaBase is Script {
     IPoolManager internal constant MANAGER = IPoolManager(0x00B036B58a818B1BC34d502D3fE730Db729e62AC); // Uniswap v4, Unichain Sepolia
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
     IAggregator internal constant ETH_USD = IAggregator(0xd9c93081210dFc33326B2af4C2c11848095E6a9a); // "ETH / USD", 8 decimals
+    // ETH / USD's own age limit (ChainlinkSource.addCoin): no heartbeat is stated in this repository for this feed (app/extend/live.ts
+    // measured only gaps, 30 s to 19,171 s), so the pool's maxAge (2 days, settings() below) until it is measured on chain
+    uint32 internal constant ETH_USD_AGE_LIMIT = 2 days;
     IAggregator internal constant USDC_USD = IAggregator(0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC); // "USDC / USD", 8 decimals
+    // USDC / USD's own age limit: its heartbeat (86,400 s, app/extend/live.ts: updates every 86,402 s to 86,429 s) plus a tenth
+    uint32 internal constant USDC_USD_LIMIT = 86_400 + 8640;
     uint160 internal constant MASK = 0x28C8;
     uint256 internal constant SOURCE_WAIT = 600; // testnet: 10 minutes before an added coin counts
     uint24 internal constant FEE = 500; // 0.05%, the hook's fee tier (chosen 2026-11-05)

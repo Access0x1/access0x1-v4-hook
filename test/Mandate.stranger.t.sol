@@ -397,7 +397,7 @@ contract MandateStrangerTest is Fixture {
         ChainlinkSource chainlink = new ChainlinkSource(address(this), 1 hours, IAggregator(address(0)));
         vm.prank(stranger);
         vm.expectRevert(ChainlinkSource.NotOwner.selector);
-        chainlink.addCoin(Currency.wrap(address(token0)), IAggregator(address(feed)));
+        chainlink.addCoin(Currency.wrap(address(token0)), IAggregator(address(feed)), 1 days);
 
         address ccipRouter = makeAddr("ccip router");
         PriceMirrorReceiver receiver = new PriceMirrorReceiver(ccipRouter, 1, makeAddr("sender"), relay);

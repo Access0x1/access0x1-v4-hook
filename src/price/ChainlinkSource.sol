@@ -28,13 +28,17 @@ interface IDecimals {
 ///      CCIP mirror of a Data Feed), for chains that have no feed of their own.
 ///      It answers "no price" (a zero) instead of reverting wherever it can; the hook also treats a revert as
 ///      no price. The time it reports is the OLDER of the two feeds: the hook compares it with the pool's maxAge.
+///      Each feed also has its OWN age limit, fixed when the coin is added (feeds beat at different rhythms: a pool's maxAge
+///      has to fit the slow one, so on its own it would let the fast one go stale). A feed older than its limit is no price
+///      (time 0), whatever age the pool allows; the pool's maxAge stays the outer limit.
 ///      It moves no money and holds none. The owner (a Safe) can only add.
 contract ChainlinkSource is IReferencePrice, ISources {
     struct Feed {
         IAggregator aggregator;
         uint8 feedDecimals;
         uint8 tokenDecimals;
-        uint64 activeAt; // when the coin starts to count (added + wait)
+        uint40 activeAt; // when the coin starts to count (added + wait)
+        uint32 ageLimit; // the oldest this feed's answer may be, in seconds; fixed with the feed, never changed
     }
 
     /// @notice The only account that may add a coin. It can do nothing else.
@@ -48,15 +52,16 @@ contract ChainlinkSource is IReferencePrice, ISources {
 
     mapping(Currency => Feed) public feeds;
 
-    event CoinAdded(Currency indexed coin, address aggregator, uint256 activeAt);
+    event CoinAdded(Currency indexed coin, address aggregator, uint256 ageLimit, uint256 activeAt);
 
     error NotOwner();
     error AlreadyAdded();
     error BadFeed();
     error BadWait();
+    error BadAgeLimit();
 
-    /// @dev A coin's start time is kept as a uint64: a wait above 2^32 seconds (136 years) is refused so that start
-    ///      can never wrap into the past; a zero owner is refused because nobody could ever add a coin.
+    /// @dev A coin's start time is kept as a uint40: a wait above 2^32 seconds (136 years) is refused so that start
+    ///      can never wrap into the past (the clock plus 2^32 fits 40 bits for some 34,000 years); a zero owner is refused because nobody could ever add a coin.
     constructor(address owner_, uint256 wait_, IAggregator sequencer_) {
         if (owner_ == address(0)) revert NotOwner();
         if (wait_ > type(uint32).max) revert BadWait();
@@ -65,10 +70,13 @@ contract ChainlinkSource is IReferencePrice, ISources {
         sequencer = sequencer_;
     }
 
-    /// @notice ADD COIN: the feed must answer right now with a positive price and sane decimals.
-    function addCoin(Currency coin, IAggregator aggregator) external {
+    /// @notice ADD COIN: the feed must answer right now with a positive price and sane decimals. `ageLimit` is the oldest
+    ///         its answer may be (the feed's heartbeat and a margin); it counts with the feed, after the same wait, and like
+    ///         the feed it can never be changed. Zero is refused.
+    function addCoin(Currency coin, IAggregator aggregator, uint32 ageLimit) external {
         if (msg.sender != owner) revert NotOwner();
         if (address(feeds[coin].aggregator) != address(0)) revert AlreadyAdded();
+        if (ageLimit == 0) revert BadAgeLimit();
         uint8 feedDecimals = aggregator.decimals();
         uint8 tokenDecimals = coin.isAddressZero() ? 18 : IDecimals(Currency.unwrap(coin)).decimals();
         (uint80 roundId, int256 answer,, uint256 updatedAt,) = aggregator.latestRoundData();
@@ -78,9 +86,9 @@ contract ChainlinkSource is IReferencePrice, ISources {
         ) {
             revert BadFeed();
         }
-        uint64 activeAt = uint64(block.timestamp + wait);
-        feeds[coin] = Feed(aggregator, feedDecimals, tokenDecimals, activeAt);
-        emit CoinAdded(coin, address(aggregator), activeAt);
+        uint40 activeAt = uint40(block.timestamp + wait);
+        feeds[coin] = Feed(aggregator, feedDecimals, tokenDecimals, activeAt, ageLimit);
+        emit CoinAdded(coin, address(aggregator), ageLimit, activeAt);
     }
 
     /// @notice This source vouches only for itself: a hook built with it as its list accepts it and nothing else.

@@ -29,6 +29,9 @@ contract ChainlinkSourceTest is Fixture {
     MockAggregator feed1 = new MockAggregator();
     Currency c0;
     Currency c1;
+    /// Each feed's own age limit in these tests: a day, longer than any age they use, so the pool's maxAge decides here
+    /// (test/ChainlinkSource.review.t.sol holds the limits themselves).
+    uint32 constant LIMIT = 1 days;
 
     function setUp() public override {
         super.setUp();
@@ -36,8 +39,8 @@ contract ChainlinkSourceTest is Fixture {
         (c0, c1) = (key.currency0, key.currency1);
         feed0.set(2000e8, NOW);
         feed1.set(1e8, NOW);
-        chainlink.addCoin(c0, IAggregator(address(feed0)));
-        chainlink.addCoin(c1, IAggregator(address(feed1)));
+        chainlink.addCoin(c0, IAggregator(address(feed0)), LIMIT);
+        chainlink.addCoin(c1, IAggregator(address(feed1)), LIMIT);
     }
 
     /// Static analysis 11-19 (forge lint unsafe-typecast): a coin's start time is kept as a uint64, so a wait too
@@ -52,8 +55,8 @@ contract ChainlinkSourceTest is Fixture {
         this.build(wait);
         // the longest wait it takes (2^32 - 1 seconds, 136 years) really waits
         ChainlinkSource src = new ChainlinkSource(address(this), type(uint32).max, IAggregator(address(0)));
-        src.addCoin(c0, IAggregator(address(feed0)));
-        src.addCoin(c1, IAggregator(address(feed1)));
+        src.addCoin(c0, IAggregator(address(feed0)), LIMIT);
+        src.addCoin(c1, IAggregator(address(feed1)), LIMIT);
         (bool live,) = Price.read(address(src), c0, c1, 3600);
         assertFalse(live, "a coin added now counted now");
     }
@@ -89,8 +92,8 @@ contract ChainlinkSourceTest is Fixture {
     function test_addCoin_isOwnerOnlyAndAddOnly() public {
         vm.prank(stranger);
         vm.expectRevert(ChainlinkSource.NotOwner.selector);
-        chainlink.addCoin(Currency.wrap(address(1)), IAggregator(address(feed0)));
+        chainlink.addCoin(Currency.wrap(address(1)), IAggregator(address(feed0)), LIMIT);
         vm.expectRevert(ChainlinkSource.AlreadyAdded.selector);
-        chainlink.addCoin(c0, IAggregator(address(feed1)));
+        chainlink.addCoin(c0, IAggregator(address(feed1)), LIMIT);
     }
 }

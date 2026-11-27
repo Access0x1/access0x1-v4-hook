@@ -38,6 +38,8 @@ contract ChainlinkSourceEdgesTest is Test {
     Currency c1;
     FullFeed f0;
     FullFeed f1;
+    /// Each feed's own age limit in these tests: a day (test/ChainlinkSource.review.t.sol holds the limits themselves).
+    uint32 constant LIMIT = 1 days;
 
     function setUp() public {
         vm.warp(NOW);
@@ -52,8 +54,8 @@ contract ChainlinkSourceEdgesTest is Test {
 
     function _source(IAggregator sequencer) internal returns (ChainlinkSource s) {
         s = new ChainlinkSource(address(this), 0, sequencer);
-        s.addCoin(c0, IAggregator(address(f0)));
-        s.addCoin(c1, IAggregator(address(f1)));
+        s.addCoin(c0, IAggregator(address(f0)), LIMIT);
+        s.addCoin(c1, IAggregator(address(f1)), LIMIT);
     }
 
     function _isPrice(ChainlinkSource s) internal view returns (bool) {
@@ -82,14 +84,14 @@ contract ChainlinkSourceEdgesTest is Test {
         bad.setDecimals(8);
         MockERC20 wide = new MockERC20("W", "W", 37);
         vm.expectRevert(ChainlinkSource.BadFeed.selector);
-        s.addCoin(Currency.wrap(address(wide)), IAggregator(address(bad)));
+        s.addCoin(Currency.wrap(address(wide)), IAggregator(address(bad)), LIMIT);
         // the same feed, fixed, is taken
-        s.addCoin(c0, IAggregator(address(bad)));
+        s.addCoin(c0, IAggregator(address(bad)), LIMIT);
     }
 
     function _refused(ChainlinkSource s, FullFeed bad) internal {
         vm.expectRevert(ChainlinkSource.BadFeed.selector);
-        s.addCoin(c0, IAggregator(address(bad)));
+        s.addCoin(c0, IAggregator(address(bad)), LIMIT);
     }
 
     /// The source vouches for itself and for nothing else.

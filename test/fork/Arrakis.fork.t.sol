@@ -304,8 +304,8 @@ contract ArrakisForkTest is Test {
         require(r.n.coin0 == address(0), "the kit's pool is not a native ETH pool");
         r.usdc = IERC20(r.n.coin1);
         ChainlinkSource source = new ChainlinkSource(address(this), 0, r.n.sequencer);
-        source.addCoin(Currency.wrap(address(0)), r.n.feed0);
-        source.addCoin(Currency.wrap(r.n.coin1), r.n.feed1);
+        source.addCoin(Currency.wrap(address(0)), r.n.feed0, r.n.limit0);
+        source.addCoin(Currency.wrap(r.n.coin1), r.n.feed1, r.n.limit1);
         (, bytes32 salt) =
             HookMiner.find(address(this), 0x28C8, type(Mandate).creationCode, abi.encode(r.n.manager, source));
         r.hook = new Mandate{salt: salt}(r.n.manager, source);
