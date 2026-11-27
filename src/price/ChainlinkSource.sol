@@ -107,6 +107,8 @@ contract ChainlinkSource is IReferencePrice, ISources {
         (uint80 round1, int256 usd1,, uint256 at1,) = f1.aggregator.latestRoundData();
         // an unanswered round or a non-positive answer is no price (answeredInRound is deprecated and not read)
         if (round0 == 0 || round1 == 0 || usd0 <= 0 || usd1 <= 0) return (0, 0);
+        // each feed against its own limit: one older than its limit is no price, however long the pool's maxAge
+        if (_tooOld(at0, f0.ageLimit) || _tooOld(at1, f1.ageLimit)) return (0, 0);
 
         // raw token1 per raw token0 = (usd0 / 10^feed0) / (usd1 / 10^feed1) x 10^token1 / 10^token0
         uint256 numerator = uint256(usd0) * 10 ** (uint256(f1.feedDecimals) + f1.tokenDecimals);
@@ -115,6 +117,12 @@ contract ChainlinkSource is IReferencePrice, ISources {
         if (numerator / denominator >= 2 ** 63) return (0, 0);
         uint256 sqrtPriceX96 = Math.sqrt(FullMath.mulDiv(numerator, 2 ** 192, denominator));
         return (uint160(sqrtPriceX96), at0 < at1 ? at0 : at1);
+    }
+
+    /// @dev A feed's answer is unusable when it is older than the feed's own limit, or stamped after this block: the pair's
+    ///      reported time is the OLDER of the two, so one feed stamped in the future would otherwise hide behind the other.
+    function _tooOld(uint256 updatedAt, uint256 limit) private view returns (bool) {
+        return updatedAt > block.timestamp || block.timestamp - updatedAt > limit;
     }
 
     function _sequencerUp() private view returns (bool) {
