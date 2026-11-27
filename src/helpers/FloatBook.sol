@@ -13,6 +13,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {Store} from "../libraries/Store.sol";
 import {Range} from "../libraries/Range.sol";
+import {FeeBook} from "../libraries/FeeBook.sol";
 import {Mandate} from "../Mandate.sol";
 import {StockGate} from "./StockGate.sol";
 
@@ -24,6 +25,8 @@ library FloatBook {
     using StateLibrary for IPoolManager;
 
     uint256 private constant BPS = 10_000;
+    /// @dev 2^128, the scale of the PoolManager's fee growth (v4-core's FixedPoint128.Q128).
+    uint256 private constant Q128 = 1 << 128;
 
     /// @notice A position has no live Chainlink price, so it cannot be marked.
     error NoPrice();
@@ -43,7 +46,8 @@ library FloatBook {
 
     /// @notice What the positions are worth in `w.cash` at Chainlink's price, with no slip. A coin counts the lower of the
     ///         units the float bought and the owner's balance; a pool, the lower of the shares it joined and the owner's
-    ///         shares, valued as an exit would pay were the pool at Chainlink's price (fees not yet collected count 0).
+    ///         shares, valued as an exit would pay were the pool at Chainlink's price (the range's fees not yet collected
+    ///         count 0 here; the rounded-up worth `poolOut` gives a leave counts them).
     ///         The pool's own price never enters the book: one swap can move it, and anyone may call `trip`. Every
     ///         rounding and every lower-of errs toward a smaller worth, so the stop errs toward stopping.
     /// @dev Reverts (StockGate's `NoPrice`, or this library's) while a held position has no fresh price.
@@ -82,7 +86,8 @@ library FloatBook {
 
     /// @notice What `shares` of `key`'s pool are worth in `w.cash` as an exit would pay were the pool at Chainlink's
     ///         price, the curator fee it would mint first counted (rounded down, or with `up` rounded up), and what `own`
-    ///         of them are worth, rounded up.
+    ///         of them are worth, rounded up. Rounded down, the range's fees not yet collected count 0; rounded up, the
+    ///         shares' slice of them counts, as the exit collects them first and pays that slice.
     function poolOut(
         StockGate gate,
         Currency cash,
@@ -183,23 +188,25 @@ library FloatBook {
         returns (uint256 a0, uint256 a1)
     {
         PoolId pid = key.toId();
-        (Store.Book memory book, uint256 supply) = _book(w, key, pid);
+        (Store.Book memory book, uint256 supply) = _book(w, key, pid, false);
         (a0, a1) = Range.amountsAt(sqrtP, book.lower, book.upper, _slice(w, pid, book, shares, supply));
         a0 += FullMath.mulDiv(book.idle0, shares, supply);
         a1 += FullMath.mulDiv(book.idle1, shares, supply);
     }
 
-    /// @dev The same two amounts, every step rounded up: the most an exit of `shares` could pay at Chainlink's price.
+    /// @dev The same two amounts, every step rounded up, with the range's fees not yet collected counted: the most an exit
+    ///      of `shares` could pay at Chainlink's price. An exit first collects those fees into idle (`Range.collect`) and
+    ///      pays its slice of idle after; it credits the pool's named recipients their part (`shareBps`) first, which this
+    ///      counts as idle too, so the figure only rises. The supply is `_book`'s, from the ratio before that collect: the
+    ///      collect can only raise the ratio, so the curator fee the exit mints is at least the one counted here.
     function _amountsUp(Where memory w, uint160 sqrtP, PoolKey memory key, uint256 shares)
         private
         view
         returns (uint256 a0, uint256 a1)
     {
         PoolId pid = key.toId();
-        (Store.Book memory book, uint256 supply) = _book(w, key, pid);
-        uint128 range = w.manager.getPositionLiquidity(
-            pid, keccak256(abi.encodePacked(address(w.hook), book.lower, book.upper, bytes32(0)))
-        );
+        (Store.Book memory book, uint256 supply) = _book(w, key, pid, true);
+        (uint128 range, uint256 fees0, uint256 fees1) = _uncollected(w, pid, book);
         uint128 l = SafeCast.toUint128(FullMath.mulDivRoundingUp(range, shares, supply));
         uint160 a = TickMath.getSqrtPriceAtTick(book.lower);
         uint160 b = TickMath.getSqrtPriceAtTick(book.upper);
@@ -211,15 +218,39 @@ library FloatBook {
         } else {
             a1 = SqrtPriceMath.getAmount1Delta(a, b, l, true);
         }
-        a0 += FullMath.mulDivRoundingUp(book.idle0, shares, supply);
-        a1 += FullMath.mulDivRoundingUp(book.idle1, shares, supply);
+        a0 += FullMath.mulDivRoundingUp(book.idle0 + fees0, shares, supply);
+        a1 += FullMath.mulDivRoundingUp(book.idle1 + fees1, shares, supply);
+    }
+
+    /// @dev The hook's range liquidity, and the fees the range has earned and not yet collected: what the PoolManager pays
+    ///      at its next modifyLiquidity, (fee growth inside the range now - at the last one, wrapping as the PoolManager's
+    ///      subtraction does) x liquidity / 2^128, here rounded up (the PoolManager rounds down).
+    function _uncollected(Where memory w, PoolId pid, Store.Book memory book)
+        private
+        view
+        returns (uint128 range, uint256 fees0, uint256 fees1)
+    {
+        uint256 last0;
+        uint256 last1;
+        (range, last0, last1) = w.manager.getPositionInfo(
+            pid, keccak256(abi.encodePacked(address(w.hook), book.lower, book.upper, bytes32(0)))
+        );
+        (uint256 grown0, uint256 grown1) = w.manager.getFeeGrowthInside(pid, book.lower, book.upper);
+        unchecked {
+            grown0 -= last0;
+            grown1 -= last1;
+        }
+        fees0 = FullMath.mulDivRoundingUp(grown0, range, Q128);
+        fees1 = FullMath.mulDivRoundingUp(grown1, range, Q128);
     }
 
     /// @dev The pool's book, and its share supply plus the curator fee shares an exit's SETTLE UP would mint first at
     ///      Chainlink's ratio (FeeBook's formula: supply x feeCapBps / 10,000 x (ratio - hwm) / ratio, rounded down as
-    ///      the mint is). A clawback burns and a vest is a transfer: neither lowers what a holder is paid, so neither
-    ///      enters. Reverts `NoPrice` when the fee needs a ratio and the pool has no live price.
-    function _book(Where memory w, PoolKey memory key, PoolId pid)
+    ///      the mint is). A vest is a transfer and changes no supply. A clawback burns unvested fee shares, so it RAISES
+    ///      what a holder is paid: rounded down it is left out (a larger supply, a smaller worth); with `up` it is taken
+    ///      off first, as SETTLE UP does, at the ratio before the exit's collect: that collect can only raise the ratio,
+    ///      and a higher ratio burns no more. Reverts `NoPrice` when the fee needs a ratio and the pool has no live price.
+    function _book(Where memory w, PoolKey memory key, PoolId pid, bool up)
         private
         view
         returns (Store.Book memory book, uint256 supply)
@@ -227,9 +258,14 @@ library FloatBook {
         book = w.hook.bookOf(pid);
         supply = w.hook.totalSupply(uint256(PoolId.unwrap(pid)));
         uint256 capBps = w.hook.settingsOf(pid).feeCapBps;
-        if (capBps == 0) return (book, supply);
+        bool claw = up && book.marks.unvested != 0;
+        if (capBps == 0 && !claw) return (book, supply);
         (bool live, uint256 ratio) = w.hook.ratioOf(key);
-        if (!live) revert NoPrice();
+        if (!live) {
+            if (capBps != 0) revert NoPrice();
+            return (book, supply); // with no live price an exit's SETTLE UP does not run: nothing is burned
+        }
+        if (claw) supply -= FeeBook.clawback(book.marks, ratio);
         uint256 hwm = book.marks.hwm;
         if (ratio > hwm) supply += FullMath.mulDiv(FullMath.mulDiv(supply, capBps, BPS), ratio - hwm, ratio);
     }

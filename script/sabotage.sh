@@ -1008,6 +1008,20 @@ mutate book-leave-worth-rounds-down $FB \
 # row above rounds the whole pool worth down and is red (2026-11-24).
 mutate book-skips-the-pending-fee $FB \
   $'        if (ratio > hwm) supply += FullMath.mulDiv(FullMath.mulDiv(supply, capBps, BPS), ratio - hwm, ratio);\n' '' "$AT"
+# A leave's worth rounded up is the most an exit could pay (2026-11-27, test/FloatBook.outOfRange.t.sol): the exit collects
+# the range's fees first and pays their slice, and its SETTLE UP burns any clawback before it pays.
+OR="test/FloatBook.outOfRange.t.sol"
+mutate book-exit-fees-uncollected-dropped $FB \
+  $'        a0 += FullMath.mulDivRoundingUp(book.idle0 + fees0, shares, supply);\n        a1 += FullMath.mulDivRoundingUp(book.idle1 + fees1, shares, supply);' \
+  $'        a0 += FullMath.mulDivRoundingUp(book.idle0, shares, supply);\n        a1 += FullMath.mulDivRoundingUp(book.idle1, shares, supply);' "$OR"
+mutate book-exit-fees-wrong-token $FB \
+  $'        a0 += FullMath.mulDivRoundingUp(book.idle0 + fees0, shares, supply);\n        a1 += FullMath.mulDivRoundingUp(book.idle1 + fees1, shares, supply);' \
+  $'        a0 += FullMath.mulDivRoundingUp(book.idle0 + fees1, shares, supply);\n        a1 += FullMath.mulDivRoundingUp(book.idle1 + fees0, shares, supply);' "$OR"
+# Not a mutation: the uncollected fees rounded down, or their slice with idle rounded down (both SURVIVED, 2026-11-27). The
+# PoolManager rounds the fees it pays down, so the rounded-down figure is exactly what the exit collects; and the exit pays
+# its slice of idle rounded down (PoolMath.payoutOf), so the slice rounded down is the exit's own figure. Either way the worth
+# is still never under the exit: the rule holds, only its margin of a unit goes. The rounding up stays as a defence.
+mutate book-exit-clawback-skipped $FB $'        if (claw) supply -= FeeBook.clawback(book.marks, ratio);\n' '' "$OR"
 mutate book-prune-drops-held-coins $FB $'            if (IERC20(coin).balanceOf(owner) != 0) continue;\n' '' "$AT"
 mutate book-prune-drops-held-pools $FB $'            if (hook.balanceOf(owner, pid) != 0) continue;\n' '' "$AT"
 mutate book-prune-keeps-coin-units $FB $'            units[bytes32(uint256(uint160(coin)))] = 0;\n' '' "$AT"
