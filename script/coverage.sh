@@ -38,7 +38,8 @@ if [ "${1:-}" = "--sum" ]; then
   exit 0
 fi
 
-if pgrep -f 'forge (test|build|script|coverage)|anvil|vitest|next build' >/dev/null; then
+# A job WAITING for the machine's lock (lockf -k <lock> <command>) only names the tool in its command line; it is not running it.
+if [ -n "$(pgrep -fl 'forge (test|build|script|coverage)|anvil|vitest|next build' 2>/dev/null | grep -v 'lockf -k' || true)" ]; then
   echo "STOP: another heavy job is running (forge, anvil, vitest or next build); one at a time on this Mac" >&2
   exit 1
 fi

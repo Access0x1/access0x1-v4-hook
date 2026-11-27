@@ -78,9 +78,12 @@ if [ "${1:-}" = "--check" ]; then
   exit 0
 fi
 
-if pgrep -f "next build|forge (test|build|script)|anvil|vitest" >/dev/null 2>&1; then
+# A job WAITING for the machine's lock (lockf -k <lock> <command>) only names the tool in its command line; it is not running it, and it
+# cannot start while this job holds the lock. Counting it made this build refuse whenever anything was queued behind it (2026-11-27).
+running="$(pgrep -fl "next build|forge (test|build|script)|anvil|vitest" 2>/dev/null | grep -v "lockf -k" || true)"
+if [ -n "$running" ]; then
   echo "STOP: a heavy job is already running (one at a time):" >&2
-  pgrep -fl "next build|forge (test|build|script)|anvil|vitest" >&2 || true
+  echo "$running" >&2
   exit 1
 fi
 
