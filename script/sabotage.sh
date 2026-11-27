@@ -205,17 +205,52 @@ mutate transfer-a-stranger-spends-as-the-owner src/Mandate.sol \
 
 # ---- STEER A: the rule --------------------------------------------------------------------------
 mutate rule-moves-while-the-pools-price-is-off src/libraries/Curation.sol \
-  "if (gap > set.offsetMax) revert IMandate.PoolPriceOff();" "" "test/Mandate.steer.t.sol"
+  "if (gap > limit) revert IMandate.PoolPriceOff();" "" "test/Mandate.steer.t.sol"
 mutate rule-moves-more-than-once-a-block src/libraries/Swapping.sol \
   "if (previous == block.number) return 0; // only the first swap of a block asks" "" "test/Mandate.steer.t.sol"
+# plan 16 D2 (S5): "still inside" is now "next to the price": a range ending at the price's grid tick is not due
 mutate rule-moves-a-range-that-is-still-inside src/libraries/Curation.sol \
-  "if (Compass.inside(bounds, book.lower, book.upper, refTick, key.tickSpacing)) return false;" "" "test/Mandate.steer.t.sol"
+  "if (book.upper >= grid && book.lower" "if (book.upper > grid && book.lower" "test/Mandate.review.place.t.sol"
 mutate rule-failure-refuses-the-swap src/libraries/Swapping.sol \
   "emit IMandate.RecentreSkipped(id, bytes4(why));" "revert IMandate.NoPrice();" "test/Mandate.steer.t.sol"
 mutate move-forgets-idle-money src/libraries/Curation.sol \
-  "book.idle0 = SafeCast.toUint128(idle0 - in0);" "book.idle0 = 0;" "test/Mandate.steer.t.sol"
+  "book.idle0 = SafeCast.toUint128(total0 - in0);" "book.idle0 = 0;" "test/Mandate.review.place.t.sol"
 mutate move-books-more-idle-than-there-is src/libraries/Curation.sol \
-  "book.idle1 = SafeCast.toUint128(idle1 - in1);" "book.idle1 = SafeCast.toUint128(idle1);" "test/Mandate.*.t.sol"
+  "book.idle1 = SafeCast.toUint128(total1 - in1);" "book.idle1 = SafeCast.toUint128(total1);" "test/Mandate.*.t.sol"
+# 2026-11-27 (fix round, plan 16 D2, slice S5; FIXES.md): the range is placed by what the pool holds, the rule is due only
+# when the price has left the range by a grid step, a floating pool is set to Chainlink's price by the hook's own swap
+# that moves no coin, and the curator signs a width
+RP=test/Mandate.review.place.t.sol
+# both guards gone: the rule is due on every block's first swap, as the old re-centre was (dropping only the first is an
+# equivalent change: a price inside the range is always next to it)
+mutate rule-due-while-the-price-is-in-range src/libraries/Curation.sol \
+  $'        if (tick >= book.lower && tick < book.upper) return (false, 0); // inside the range: never due\n        if (book.idle0 == 0 && book.idle1 == 0 && Range.liquidity(manager, id, book) == 0) return (false, 0); // nothing to place\n        bool floats = StateLibrary.getLiquidity(manager, id) == 0;\n        if (floats) {\n            sqrtRefX96 = _live(key, set);\n            tick = TickMath.getTickAtSqrtPrice(sqrtRefX96);\n        }\n        int24 grid = Compass.floor(tick, key.tickSpacing);\n        if (book.upper >= grid && book.lower <= grid + key.tickSpacing) return (false, 0); // next to the price: not due\n' $'        if (book.idle0 == 0 && book.idle1 == 0 && Range.liquidity(manager, id, book) == 0) return (false, 0); // nothing to place\n        bool floats = StateLibrary.getLiquidity(manager, id) == 0;\n        if (floats) {\n            sqrtRefX96 = _live(key, set);\n            tick = TickMath.getTickAtSqrtPrice(sqrtRefX96);\n        }\n        int24 grid = Compass.floor(tick, key.tickSpacing);\n' "$RP"
+mutate rule-next-to-the-price-above-is-due src/libraries/Curation.sol \
+  "book.lower <= grid + key.tickSpacing) return (false, 0);" "book.lower < grid + key.tickSpacing) return (false, 0);" "$RP"
+mutate rule-looks-at-the-pools-price-while-it-floats src/libraries/Curation.sol \
+  $'            tick = TickMath.getTickAtSqrtPrice(sqrtRefX96);\n        }\n        int24 grid' $'        }\n        int24 grid' "$RP"
+mutate rule-reset-past-the-swaps-own-limit src/libraries/Curation.sol \
+  "else if (spot != sqrtRefX96 && (zeroForOne ? limit >= sqrtRefX96 : limit <= sqrtRefX96)) revert IMandate.PoolPriceOff();" "" "$RP"
+mutate move-floating-pool-not-reset src/libraries/Curation.sol \
+  "if (!wasIn && spot != sqrtRefX96 && StateLibrary.getLiquidity(manager, id) == 0) {" "if (false) {" "$RP"
+mutate move-reset-that-moved-coin-kept src/libraries/Curation.sol \
+  "if (BalanceDelta.unwrap(moved) != 0) revert IMandate.PoolPriceOff();" "" "$RP"
+mutate place-ignores-token0 src/libraries/Curation.sol \
+  "Compass.place(tick, spot, width, key.tickSpacing, total0, total1)" "Compass.place(tick, spot, width, key.tickSpacing, 0, total1)" "$RP"
+mutate place-ignores-token1 src/libraries/Curation.sol \
+  "Compass.place(tick, spot, width, key.tickSpacing, total0, total1)" "Compass.place(tick, spot, width, key.tickSpacing, total0, 0)" "$RP"
+mutate place-search-the-wrong-way src/libraries/Compass.sol \
+  "if (_token0Covers(int24(first + int256(mid) * spacing), width, sqrtSpot, total0, total1)) lo = mid;" "if (!_token0Covers(int24(first + int256(mid) * spacing), width, sqrtSpot, total0, total1)) lo = mid;" "test/Compass.place.t.sol"
+mutate place-keeps-the-neighbour-with-more-idle src/libraries/Compass.sol \
+  "return idleAbove < idleBelow ||" "return idleAbove > idleBelow ||" "test/Compass.place.t.sol"
+mutate place-low-price-loses-its-digits src/libraries/Compass.sol \
+  "uint256 x = FullMath.mulDiv(total0, from, FixedPoint96.Q96);
+            if (FullMath.mulDiv(x, b, MAX_LIQUIDITY) < b - from) l0 = FullMath.mulDiv(x, b, b - from);" "uint256 x = FullMath.mulDiv(from, b, FixedPoint96.Q96);
+            if (FullMath.mulDiv(total0, x, MAX_LIQUIDITY) < b - from) l0 = FullMath.mulDiv(total0, x, b - from);" "test/Compass.place.t.sol"
+mutate steer-width-off-the-grid src/libraries/Compass.sol \
+  "width <= b.widthMax && width % spacing == 0;" "width <= b.widthMax;" "$RP"
+mutate steer-digest-without-the-width src/libraries/Intents.sol \
+  "abi.encode(WIDTH_TYPEHASH, PoolId.unwrap(id), width, sender, nonce, deadline)" "abi.encode(WIDTH_TYPEHASH, PoolId.unwrap(id), sender, nonce, deadline)" "$RP"
 
 # ---- the invariants (random sequences) must catch broken accounting too ------------------------
 mutate invariant-exit-waits-for-a-price src/libraries/Money.sol \
@@ -252,9 +287,9 @@ mutate fee-a-block-number-that-went-back-stops-the-swap src/libraries/Swapping.s
 mutate steer-any-signature-will-do src/libraries/Curation.sol \
   "if (!SignatureChecker.isValidSignatureNow(set.curator, digest, c.signature)) revert IMandate.BadSignature();" "" "test/Mandate.signed.t.sol"
 mutate steer-a-signature-used-twice src/libraries/Curation.sol \
-  "book.nonce += 1; // a signed range is used once" "// a signed range is used once" "test/Mandate.signed.t.sol"
+  "book.nonce += 1; // a signed width is used once" "// a signed width is used once" "test/Mandate.signed.t.sol"
 mutate steer-signed-range-outside-the-bounds src/libraries/Curation.sol \
-  "if (!Compass.inside(bounds, c.lower, c.upper, refTick, c.key.tickSpacing)) revert IMandate.OutOfBounds();" "" "test/Mandate.signed.t.sol"
+  "if (!Compass.widthAllowed(bounds, c.width, c.key.tickSpacing)) revert IMandate.OutOfBounds();" "" "test/Mandate.signed.t.sol"
 mutate switch-the-join-may-cost-more-than-the-exit src/libraries/Money.sol \
   "if (owed0 > out0 || owed1 > out1) revert IMandate.Slippage();" "" "test/Mandate.signed.t.sol"
 mutate order-anyone-may-take src/libraries/Orders.sol \
@@ -595,7 +630,7 @@ mutate audit-a5-got-unbounded src/libraries/Waits.sol \
 mutate audit-a6-any-sender src/libraries/Curation.sol \
   $'if (sender != address(0) && sender != msg.sender) revert IMandate.NotSender();' $'' "test/Mandate.signed.t.sol"
 mutate audit-a6-sender-not-signed src/libraries/Curation.sol \
-  $'Intents.digest(address(this), id, c.lower, c.upper, c.sender, book.nonce, c.deadline)' $'Intents.digest(address(this), id, c.lower, c.upper, address(0), book.nonce, c.deadline)' "test/Mandate.signed.t.sol"
+  $'Intents.digest(address(this), id, c.width, c.sender, book.nonce, c.deadline)' $'Intents.digest(address(this), id, c.width, address(0), book.nonce, c.deadline)' "test/Mandate.signed.t.sol"
 mutate audit-a7-tokens-leave-before-the-book src/libraries/Money.sol \
   $'        (out0, out1) = _pay(manager, c, id, book, supply);\n' $'        (out0, out1) = _pay(manager, c, id, book, supply);\n        if (!c.held && out0 != 0) manager.take(c.key.currency0, c.to, out0);\n        if (!c.held && out1 != 0) manager.take(c.key.currency1, c.to, out1);\n        c.held = true;\n' "test/Mandate.native.t.sol"
 
@@ -1069,8 +1104,8 @@ mutate quote-skips-the-waits $SW \
   $'        try Waits.matchSwap(manager, key, sender, params, fee, protocolFee, sqrtPriceX96)' \
   $'        if (sender.code.length > 7500) try Waits.matchSwap(manager, key, sender, params, fee, protocolFee, sqrtPriceX96)' "$QT"
 mutate quote-at-a-higher-fee $SW \
-  $'        (fee, feeOverride, protocolFee, sqrtPriceX96) = _fee(manager, key, params.zeroForOne);\n' \
-  $'        (fee, feeOverride, protocolFee, sqrtPriceX96) = _fee(manager, key, params.zeroForOne);\n        if (sender.code.length < 7500 && feeOverride != 0) feeOverride += 100;\n' "$QT"
+  $'        (fee, feeOverride, protocolFee, sqrtPriceX96) = _fee(manager, key, params);\n' \
+  $'        (fee, feeOverride, protocolFee, sqrtPriceX96) = _fee(manager, key, params);\n        if (sender.code.length < 7500 && feeOverride != 0) feeOverride += 100;\n' "$QT"
 
 # ---- Part R (2026-11-21): the human check and the pot ----------------------------------------------------------
 # A rebate is the pool's lowest fee x a rate of at most a tenth, held to the day's cap and to the pot; only a verified
@@ -1247,8 +1282,8 @@ mutate edge-switch-between-pairs src/libraries/Money.sol \
   'if (!(from.currency0 == to.currency0) || !(from.currency1 == to.currency1)) revert IMandate.NotSamePair();' '' "$ED"
 mutate edge-rule-moves-a-signed-range-again src/libraries/Swapping.sol \
   'if (book.movedBlock == block.number) return since;' '' "$ED"
-mutate edge-rule-tick-edge-unchecked src/libraries/Curation.sol \
-  $'        if (!Compass.inside(bounds, lower, upper, refTick, key.tickSpacing)) revert IMandate.OutOfBounds();\n        _move(manager, key, id, book, lower, upper);' $'        _move(manager, key, id, book, lower, upper);' "$ED"
+mutate edge-rule-tick-edge-unchecked src/libraries/Compass.sol \
+  "if (first < low || first + int256(hi) * spacing + width > high) revert IMandate.OutOfBounds();" "" "$ED"
 mutate edge-move-wraps src/libraries/Swapping.sol \
   'if (move > type(uint24).max) move = type(uint24).max;' '' "test/Mandate.fee.t.sol"
 mutate edge-fill-not-caught src/libraries/Swapping.sol \

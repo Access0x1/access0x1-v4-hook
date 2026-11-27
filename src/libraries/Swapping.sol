@@ -30,7 +30,8 @@ library Swapping {
     ///      whole drift of a quiet stretch, so a router's quote on it shows the fee a real swap pays.
     uint256 private constant MOVE_BLOCKS = 5;
 
-    /// @notice Before a swap: on the first swap of a block, try to re-centre the range by the rule.
+    /// @notice Before a swap: on the first swap of a block, try the rule (it moves the range only when the price has
+    ///         left it).
     ///         If the move fails for ANY reason the swap goes on with the old range, and the reason is logged.
     /// @return delta what waiting swaps took of this swap and gave for it (zero when nothing matched)
     /// @return feeOverride zero for a fixed-fee pool; for a changing-fee pool the fee of THIS swap with
@@ -44,7 +45,7 @@ library Swapping {
         uint24 fee;
         uint24 protocolFee;
         uint160 sqrtPriceX96;
-        (fee, feeOverride, protocolFee, sqrtPriceX96) = _fee(manager, key, params.zeroForOne);
+        (fee, feeOverride, protocolFee, sqrtPriceX96) = _fee(manager, key, params);
         // waiting swaps the other way fill this one first; a failure only means the pool fills all of it
         BalanceDelta hookPart = BalanceDeltaLibrary.ZERO_DELTA;
         try Waits.matchSwap(manager, key, sender, params, fee, protocolFee, sqrtPriceX96) returns (uint128 taken, uint128 given) {
@@ -72,13 +73,16 @@ library Swapping {
     }
 
     /// @dev The rule, then this swap's fee: (fee in pips, the override to hand the PoolManager, the pool's protocol
-    ///      fee and its sqrt price before the swap from the same slot0 read, for the waits). A re-centre changes
-    ///      liquidity, never the protocol fee or the price.
-    function _fee(IPoolManager manager, PoolKey calldata key, bool zeroForOne)
+    ///      fee and its sqrt price before the swap from the same slot0 read, for the waits). The slot0 read comes AFTER
+    ///      the rule: a move may set a floating pool's price to Chainlink's (plan 16, D2), and this swap starts there.
+    function _fee(IPoolManager manager, PoolKey calldata key, SwapParams calldata params)
         private
         returns (uint24 fee, uint24 feeOverride, uint24 protocolFee, uint160 sqrtPriceX96)
     {
         PoolId id = key.toId();
+        Store.Layout storage s = Store.store();
+        Store.Book storage book = s.book[id];
+        uint256 since = _rule(manager, key, id, book, params);
         {
             // the tick before the swap, for afterSwap: transient, keyed by the pool, gone when the transaction ends
             int24 tickBefore;
@@ -87,12 +91,9 @@ library Swapping {
                 tstore(id, tickBefore)
             }
         }
-        Store.Layout storage s = Store.store();
-        Store.Book storage book = s.book[id];
-        uint256 since = _rule(manager, key, id, book);
         Store.Settings storage set = s.settings[id];
         if (set.feeCap == 0) return (key.fee, 0, protocolFee, sqrtPriceX96);
-        fee = _curve(manager, key, set, book, since, zeroForOne);
+        fee = _curve(manager, key, set, book, since, params.zeroForOne);
         feeOverride = fee | LPFeeLibrary.OVERRIDE_FEE_FLAG;
     }
 
@@ -161,7 +162,7 @@ library Swapping {
     ///         last looked at (its last swap), read before it is overwritten, and type(uint256).max for a pool never
     ///         swapped in (lookedBlock 0) or looked at in a block numbered above this one (a chain that renumbers its
     ///         blocks: never recent, and never a reason to stop a swap)
-    function _rule(IPoolManager manager, PoolKey calldata key, PoolId id, Store.Book storage book)
+    function _rule(IPoolManager manager, PoolKey calldata key, PoolId id, Store.Book storage book, SwapParams calldata params)
         private
         returns (uint256 since)
     {
@@ -172,7 +173,7 @@ library Swapping {
         if (book.movedBlock == block.number) return since; // a signed range already moved it in this block
         // no gas floor: a try that runs out of gas leaves 1/64 of it, too little to finish the swap, so the
         // transaction reverts as a whole and this block's attempt is not used up (a test sweeps the gas limits)
-        try Curation.recentre(manager, key) {}
+        try Curation.recentre(manager, key, params.zeroForOne, params.sqrtPriceLimitX96) {}
         catch (bytes memory why) {
             emit IMandate.RecentreSkipped(id, bytes4(why));
         }

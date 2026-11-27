@@ -1,14 +1,14 @@
 {
-  "mandate_filledByAWait": "233315",
-  "mandate_oneForZero": "188964",
-  "mandate_recentre": "499077",
-  "mandate_zeroForOne": "219599",
-  "plain_afterMove": "135287",
+  "mandate_filledByAWait": "233194",
+  "mandate_oneForZero": "188843",
+  "mandate_recentre": "516379",
+  "mandate_zeroForOne": "213924",
+  "plain_afterMove": "165910",
   "plain_oneForZero": "135399",
   "plain_smallZeroForOne": "123643",
   "plain_zeroForOne": "140723",
-  "share_filledByAWait": "109672",
-  "share_oneForZero": "53565",
-  "share_recentre": "363790",
-  "share_zeroForOne": "78876"
+  "share_filledByAWait": "109551",
+  "share_oneForZero": "53444",
+  "share_recentre": "350469",
+  "share_zeroForOne": "73201"
 }

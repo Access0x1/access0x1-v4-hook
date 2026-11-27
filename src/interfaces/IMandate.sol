@@ -99,18 +99,20 @@ interface IMandate {
     event SettleSkipped(PoolId indexed id);
 
     // ---- STEER ----
-    /// @notice The range moved, by the rule (from the first swap of a block) or by the curator's signed range.
+    /// @notice The range moved, by the rule (from the first swap of a block, when the price had left it) or by the
+    ///         curator's signed width; the hook placed it by what the pool holds.
     event Moved(PoolId indexed id, int24 lower, int24 upper, bool bySignature);
     /// @notice The rule could not move the range; the swap went on with the old one. `reason` is the error's selector.
     event RecentreSkipped(PoolId indexed id, bytes4 reason);
 
-    /// @notice The pool's own price is too far from Chainlink's to move the range safely.
+    /// @notice The pool's own price is too far from Chainlink's to move the range safely, or the hook's own swap to
+    ///         Chainlink's price for a floating pool would have moved a coin.
     error PoolPriceOff();
     /// @notice The range already moved in this block.
     error AlreadyMoved();
-    /// @notice The signature is not the curator's over this pool, range, nonce and deadline.
+    /// @notice The signature is not the curator's over this pool, width, sender, nonce and deadline.
     error BadSignature();
-    /// @notice A signed range names another sender (audit A6).
+    /// @notice A signed width names another sender (audit A6).
     error NotSender();
 
     // ---- limit orders ----

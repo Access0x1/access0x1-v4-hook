@@ -2,6 +2,11 @@
 pragma solidity 0.8.38;
 
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
+import {IMandate} from "../interfaces/IMandate.sol";
+import {PoolMath} from "./PoolMath.sol";
+import {Range} from "./Range.sol";
 
 /// @title Compass
 /// @notice Where a pool's range may be. The bounds are chosen when the pool opens and never change;
@@ -79,6 +84,112 @@ library Compass {
         if (mid > highest) mid = highest;
         newLower = _floor(mid - width / 2, spacing);
         newUpper = newLower + int24(width);
+    }
+
+    /// @notice A width the curator may sign: on the grid, between the pool's narrowest and widest (plan 16, D2).
+    function widthAllowed(Bounds memory b, int24 width, int24 spacing) internal pure returns (bool) {
+        return width >= b.widthMin && width <= b.widthMax && width % spacing == 0;
+    }
+
+    /// @notice Where a range of `width` ticks goes so that what the pool holds fits it best at the pool's price
+    ///         (plan 16, D2). The candidates are the ranges of that width on the grid, from the one that ends at the
+    ///         price's grid tick (it takes only token1) to the one that starts one spacing above it (it takes only
+    ///         token0). Going up that list, the liquidity token0 pays for falls and the liquidity token1 pays for rises;
+    ///         halving finds the two candidates around the point where they cross, and of those two the one that leaves
+    ///         less value idle at the pool's price is taken (on a tie, the one holding more liquidity, then the lower). So a pool with no token0 gets the
+    ///         range just under the price, a pool with no token1 the range just over it, a balanced pool the centred one.
+    /// @dev Reverts OutOfBounds when the candidates do not all fit inside the ticks v4 allows (the edge of the tick
+    ///      range): the range is then left where it is.
+    function place(int24 spotTick, uint160 sqrtSpot, int24 width, int24 spacing, uint256 total0, uint256 total1)
+        internal
+        pure
+        returns (int24 lower, int24 upper)
+    {
+        int256 first = int256(_floor(spotTick, spacing)) - width;
+        uint256 hi = uint256(int256(width / spacing + 1)); // candidates 0..hi; candidate k starts at first + k x spacing
+        {
+            (int24 low, int24 high) = usable(spacing);
+            if (first < low || first + int256(hi) * spacing + width > high) revert IMandate.OutOfBounds();
+        }
+        // candidate 0 takes only token1, so token0 pays for "everything" there; candidate hi takes only token0
+        uint256 lo;
+        while (hi - lo > 1) {
+            uint256 mid = (lo + hi) / 2;
+            if (_token0Covers(int24(first + int256(mid) * spacing), width, sqrtSpot, total0, total1)) lo = mid;
+            else hi = mid;
+        }
+        lower = int24(first + int256(lo) * spacing);
+        lower = _better(lower, int24(first + int256(hi) * spacing), width, sqrtSpot, total0, total1);
+        upper = lower + width;
+    }
+
+    /// @dev Of two neighbouring candidates, the one that leaves less value idle; on a tie in value (at an extreme price
+    ///      one coin's rest can be worth 0 of the other), the one holding more liquidity, then the lower.
+    function _better(int24 below, int24 above, int24 width, uint160 sqrtSpot, uint256 total0, uint256 total1)
+        private
+        pure
+        returns (int24)
+    {
+        (uint256 idleBelow, uint256 fitsBelow) = _idle(below, width, sqrtSpot, total0, total1);
+        (uint256 idleAbove, uint256 fitsAbove) = _idle(above, width, sqrtSpot, total0, total1);
+        return idleAbove < idleBelow || (idleAbove == idleBelow && fitsAbove > fitsBelow) ? above : below;
+    }
+
+    /// @dev True when the liquidity total0 pays for in the candidate is at least what total1 pays for.
+    function _token0Covers(int24 lower, int24 width, uint160 sqrtSpot, uint256 total0, uint256 total1)
+        private
+        pure
+        returns (bool)
+    {
+        (uint256 l0, uint256 l1) = _paysFor(lower, width, sqrtSpot, total0, total1);
+        return l0 >= l1;
+    }
+
+    /// @dev The most liquidity counted: more than v4 lets any pool hold, so a saturated count never decides wrongly.
+    uint256 private constant MAX_LIQUIDITY = 1 << 128;
+
+    /// @dev (the liquidity total0 pays for, the liquidity total1 pays for) in the range [lower, lower + width) at the
+    ///      price; a range that needs none of a coin counts as MAX_LIQUIDITY for it. Both capped at MAX_LIQUIDITY.
+    function _paysFor(int24 lower, int24 width, uint160 sqrtSpot, uint256 total0, uint256 total1)
+        private
+        pure
+        returns (uint256 l0, uint256 l1)
+    {
+        uint256 a = TickMath.getSqrtPriceAtTick(lower);
+        uint256 b = TickMath.getSqrtPriceAtTick(lower + width);
+        uint256 p = sqrtSpot;
+        l0 = MAX_LIQUIDITY;
+        if (p < b) {
+            uint256 from = p > a ? p : a;
+            // total0 x from x b / (2^96 x (b - from)), in this order so a low price keeps its digits (from x b / 2^96
+            // alone rounds to 0 near the lowest ticks), and saturated: checked first at a scale where it cannot overflow
+            uint256 x = FullMath.mulDiv(total0, from, FixedPoint96.Q96);
+            if (FullMath.mulDiv(x, b, MAX_LIQUIDITY) < b - from) l0 = FullMath.mulDiv(x, b, b - from);
+        }
+        l1 = MAX_LIQUIDITY;
+        if (p > a) {
+            l1 = FullMath.mulDiv(total1, FixedPoint96.Q96, (p < b ? p : b) - a);
+            if (l1 > MAX_LIQUIDITY) l1 = MAX_LIQUIDITY;
+        }
+    }
+
+    /// @dev The value, in token1 at the price, that a candidate leaves idle when it takes all the liquidity that fits,
+    ///      and that liquidity.
+    function _idle(int24 lower, int24 width, uint160 sqrtSpot, uint256 total0, uint256 total1)
+        private
+        pure
+        returns (uint256 value, uint256 fits)
+    {
+        (uint256 l0, uint256 l1) = _paysFor(lower, width, sqrtSpot, total0, total1);
+        fits = l0 < l1 ? l0 : l1;
+        if (fits > type(uint128).max) fits = type(uint128).max;
+        (uint256 used0, uint256 used1) = Range.amountsAt(sqrtSpot, lower, lower + width, uint128(fits));
+        value = PoolMath.valueOf(total0 > used0 ? total0 - used0 : 0, total1 > used1 ? total1 - used1 : 0, sqrtSpot);
+    }
+
+    /// @notice Rounds down to the tick grid (towards minus infinity, also for negative ticks).
+    function floor(int24 tick, int24 spacing) internal pure returns (int24) {
+        return _floor(tick, spacing);
     }
 
     /// @dev Rounds down to the tick grid (towards minus infinity, also for negative ticks).

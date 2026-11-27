@@ -123,17 +123,13 @@ contract Mandate is BaseHook, IMandate {
         return Money.switchPool(poolManager, from, to, sharesOut, sharesIn, min0, min1, deadline);
     }
 
-    /// @notice STEER by a signed range (EIP-712, used once): sent by the `sender` the curator signed in, or by
-    ///         anyone when the curator signed address zero.
-    function steer(
-        PoolKey calldata key,
-        int24 lower,
-        int24 upper,
-        address sender,
-        uint256 deadline,
-        bytes calldata signature
-    ) external guarded {
-        Curation.steer(poolManager, key, lower, upper, sender, deadline, signature);
+    /// @notice STEER by a signed width (EIP-712, used once): sent by the `sender` the curator signed in, or by
+    ///         anyone when the curator signed address zero. The hook places the range by what the pool holds.
+    function steer(PoolKey calldata key, int24 width, address sender, uint256 deadline, bytes calldata signature)
+        external
+        guarded
+    {
+        Curation.steer(poolManager, key, width, sender, deadline, signature);
     }
 
     /// @notice ADMIT: records an account a LIST pool's Merkle root proves; anyone may send the proof.
@@ -354,7 +350,7 @@ contract Mandate is BaseHook, IMandate {
         return IHooks.beforeAddLiquidity.selector;
     }
 
-    /// @dev Re-centres by the rule on the first swap of a block, and for a changing-fee pool returns this
+    /// @dev Moves the range by the rule on the first swap of a block when the price has left it, and for a changing-fee pool returns this
     ///      swap's fee as v4's LP-fee override. Waiting swaps the other way fill an exact-input swap first: that
     ///      is the returned delta. A swap is refused only while a hook action is under way.
     function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata params, bytes calldata)
