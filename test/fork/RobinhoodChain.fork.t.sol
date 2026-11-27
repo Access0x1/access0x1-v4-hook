@@ -2,6 +2,7 @@
 pragma solidity 0.8.38;
 
 import {Test, console} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -17,6 +18,7 @@ import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {Mandate} from "../../src/Mandate.sol";
+import {IMandate} from "../../src/interfaces/IMandate.sol";
 import {ISources} from "../../src/interfaces/IReferencePrice.sol";
 import {Store} from "../../src/libraries/Store.sol";
 import {StockDoor} from "../../src/helpers/StockDoor.sol";
@@ -593,8 +595,10 @@ contract RobinhoodChainForkTest is Test {
         _give(TSLA, dave, 100e18);
         vm.startPrank(dave);
         IERC20(TSLA).approve(address(shelf), 100e18);
+        vm.recordLogs();
         uint256 spent = shelf.shelve(tkey, true, first, 10, 10e18, block.timestamp);
         vm.stopPrank();
+        Vm.Log[] memory placed = vm.getRecordedLogs();
         assertEq(IERC20(USDG).balanceOf(dave), 0);
         assertEq(IERC20(TSLA).balanceOf(dave), 100e18 - spent);
         assertLe(100e18 - spent, 10_000, "more than the rounding of ten rungs came back");
@@ -613,19 +617,36 @@ contract RobinhoodChainForkTest is Test {
 
         int24[] memory ticks = new int24[](3);
         (ticks[0], ticks[1], ticks[2]) = (first, first + 60, first + 120);
-        shelf.takeAll(tkey, true, ticks, new uint256[](3), dave);
-        uint256 got = IERC20(USDG).balanceOf(dave);
-        // 30 TSLA at no less than the first rung's own price (USDG units per TSLA wei is 1.0001^tick)
-        uint256 p = uint256(TickMath.getSqrtPriceAtTick(first));
-        uint256 least = 30e18 * p / 2 ** 96 * p / 2 ** 96;
-        console.log("USDG paid for the three rungs (6 decimals):", got);
-        console.log("30 TSLA at the first rung's price:         ", least);
-        assertGe(got, least * 9999 / 10000, "paid under the rungs' own prices");
-        int24[] memory fourth = new int24[](1);
-        fourth[0] = first + 180;
+        shelf.takeAll(tkey, true, ticks, _epochsPlaced(placed, ticks), dave);
+        {
+            uint256 got = IERC20(USDG).balanceOf(dave);
+            // 30 TSLA at no less than the first rung's own price (USDG units per TSLA wei is 1.0001^tick)
+            uint256 p = uint256(TickMath.getSqrtPriceAtTick(first));
+            uint256 least = 30e18 * p / 2 ** 96 * p / 2 ** 96;
+            console.log("USDG paid for the three rungs (6 decimals):", got);
+            console.log("30 TSLA at the first rung's price:         ", least);
+            assertGe(got, least * 9999 / 10000, "paid under the rungs' own prices");
+        }
+        ticks = new int24[](1);
+        ticks[0] = first + 180;
+        uint256[] memory fourthEpoch = _epochsPlaced(placed, ticks);
         vm.expectRevert();
-        shelf.takeAll(tkey, true, fourth, new uint256[](1), dave);
+        shelf.takeAll(tkey, true, ticks, fourthEpoch, dave);
         assertEq(IERC20(USDG).balanceOf(address(shelf)) + IERC20(TSLA).balanceOf(address(shelf)), 0);
+    }
+
+    /// Each tick's epoch, read from the OrderPlaced events the hook wrote while the shelf placed the ladder (never typed).
+    function _epochsPlaced(Vm.Log[] memory logs, int24[] memory ticks) internal view returns (uint256[] memory epochs) {
+        epochs = new uint256[](ticks.length);
+        for (uint256 k; k < ticks.length; ++k) {
+            bool found;
+            for (uint256 i; i < logs.length; ++i) {
+                if (logs[i].emitter != address(hook) || logs[i].topics[0] != IMandate.OrderPlaced.selector) continue;
+                (int24 t,, uint256 e,) = abi.decode(logs[i].data, (int24, bool, uint256, uint128));
+                if (t == ticks[k]) (epochs[k], found) = (e, true);
+            }
+            assertTrue(found, "no rung was placed at this tick");
+        }
     }
 
     // ---- item 7: the one-call ceilings, measured (not arithmetic) ----

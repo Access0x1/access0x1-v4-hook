@@ -40,29 +40,46 @@ contract MandateAuditTest is Fixture {
         );
     }
 
+    /// The epoch the last order placed since `vm.recordLogs()` went into, read from its OrderPlaced event (never typed).
+    function _placedEpoch() internal view returns (uint256 epoch) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool found;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == address(hook) && logs[i].topics[0] == IMandate.OrderPlaced.selector) {
+                (,, epoch,) = abi.decode(logs[i].data, (int24, bool, uint256, uint128));
+                found = true;
+            }
+        }
+        assertTrue(found, "no OrderPlaced event");
+    }
+
     // ---- A1: a limit order crossed by two swaps is filled ----
 
     function test_A1_anOrderEnteredByOneSwap_andCrossedByTheNext_isFilled() public {
+        vm.recordLogs();
         vm.prank(bob);
         hook.place(key, 120, true, 1e18); // sells token0 between ticks 120 and 180
+        uint256 epoch = _placedEpoch();
         _swapTo(150); // the first swap stops inside the order
         _swapTo(240); // the second carries the price all the way across it
         (, int24 tick) = _poolPrice();
         assertGe(tick, 180);
         uint256 b1 = token1.balanceOf(bob);
         vm.prank(bob);
-        hook.take(key, 120, true, 0); // filled, so it can be taken
+        hook.take(key, 120, true, epoch); // filled, so it can be taken
         assertGt(token1.balanceOf(bob), b1);
     }
 
     function test_A1_fallingToo_anOrderEnteredByOneSwap_andCrossedByTheNext_isFilled() public {
+        vm.recordLogs();
         vm.prank(bob);
         hook.place(key, -180, false, 1e18); // sells token1 between ticks -180 and -120
+        uint256 epoch = _placedEpoch();
         _swapTo(-150);
         _swapTo(-240);
         uint256 b0 = token0.balanceOf(bob);
         vm.prank(bob);
-        hook.take(key, -180, false, 0);
+        hook.take(key, -180, false, epoch);
         assertGt(token0.balanceOf(bob), b0);
     }
 
@@ -103,15 +120,17 @@ contract MandateAuditTest is Fixture {
         hook.place(key, 120, true, 1e18);
         _swapTo(170);
         _swapTo(0); // fees earned while only bob was in
+        vm.recordLogs();
         vm.prank(carol);
-        hook.place(key, 120, true, 1e18); // same size, later
+        hook.place(key, 120, true, 1e18); // same size, later, in the same bucket as bob's
+        uint256 epoch = _placedEpoch();
         _swapTo(240); // fills the bucket
         uint256 b1 = token1.balanceOf(bob);
         uint256 c1 = token1.balanceOf(carol);
         vm.prank(bob);
-        hook.take(key, 120, true, 0);
+        hook.take(key, 120, true, epoch);
         vm.prank(carol);
-        hook.take(key, 120, true, 0);
+        hook.take(key, 120, true, epoch);
         uint256 bobGot = token1.balanceOf(bob) - b1;
         uint256 carolGot = token1.balanceOf(carol) - c1;
         assertGt(bobGot, carolGot); // bob was in for the first round trip, carol was not

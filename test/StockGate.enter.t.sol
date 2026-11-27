@@ -225,6 +225,15 @@ contract StockGateEnterTest is Fixture {
             assertEq(_shareOf(h), 0, "shares stayed");
         }
         assertEq(usdg.allowance(address(gate), address(door)) + nvda.allowance(address(gate), address(door)), 0);
+        assertEq(tsla.allowance(address(gate), address(door)), 0, "the gate left the door a TSLA approval");
+        for (uint256 i; i < 2; ++i) {
+            address h = helpers[i];
+            assertEq(
+                usdg.allowance(h, address(hook)) + nvda.allowance(h, address(hook)) + tsla.allowance(h, address(hook)),
+                0,
+                "an approval to the hook stayed open"
+            );
+        }
     }
 
     /// What `who` holds, in dollars at the feed prices (6 decimals).
@@ -551,6 +560,40 @@ contract StockGateEnterTest is Fixture {
         uint256 out = gate.swap(c(tsla), c(usdg), amount, 0, carol, block.timestamp);
         assertGe(out, gate.minOut(c(tsla), c(usdg), amount, 90_000));
         assertLe(out, amount * 400 / 1e12);
+        _nothingStays();
+    }
+
+    /// Native ETH, any amount: the person pays exactly the call's value, the shares are the person's, nothing stays.
+    function testFuzz_enter_withNativeETH_anyAmount_sharesToThePerson_nothingStays(uint256 amount) public {
+        amount = bound(amount, 2e15, 2e18); // $6 to $6,000 of ETH
+        uint256 ethBefore = carol.balance;
+        vm.prank(carol);
+        uint256 shares = gate.enter{value: amount}(mkey, usdgIs0, ETH, amount, 1, block.timestamp);
+        assertGt(shares, 0);
+        assertEq(_shareOf(carol), shares);
+        assertEq(ethBefore - carol.balance, amount, "the person paid other than the call's value");
+        _nothingStays();
+    }
+
+    /// Native ETH for the dollar, any amount: inside the band of Chainlink, paid to the named address, nothing stays.
+    function testFuzz_swap_withNativeETH_anyAmount_withinTheBand_nothingStays(uint256 amount) public {
+        amount = bound(amount, 1, 2e18); // from 1 wei: a dust amount either swaps or is refused whole
+        uint256 ethBefore = carol.balance;
+        uint256 usdgBefore = usdg.balanceOf(carol);
+        vm.prank(carol);
+        uint256 out;
+        try gate.swap{value: amount}(ETH, c(usdg), amount, 0, carol, block.timestamp) returns (uint256 got) {
+            out = got;
+        } catch {
+            assertEq(carol.balance, ethBefore, "a refused swap kept the person's ETH");
+            assertEq(usdg.balanceOf(carol), usdgBefore);
+            _nothingStays();
+            return;
+        }
+        assertEq(ethBefore - carol.balance, amount, "the person paid other than the call's value");
+        assertEq(usdg.balanceOf(carol) - usdgBefore, out, "the dollars did not reach the named address");
+        assertGe(out, gate.minOut(ETH, c(usdg), amount, 90_000));
+        assertLe(out, amount * 3000 / 1e12);
         _nothingStays();
     }
 
@@ -935,6 +978,7 @@ contract StockGateEnterTest is Fixture {
         StockGate.Permit memory p = _permit(key, dana, address(gate), 1e18, block.timestamp);
         vm.prank(dana);
         assertEq(gate.enterWithPermit(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp, p), viaApprove);
+        _nothingStays();
     }
 
     /// EIP-2612's known front-run: someone who saw the signed permit submits it first. The approval it made is there,

@@ -3,6 +3,7 @@ pragma solidity 0.8.38;
 
 import {Vm} from "forge-std/Vm.sol";
 import {Fixture} from "./utils/Fixture.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -97,6 +98,20 @@ abstract contract HumanRebateBase is Fixture {
         return (a0, a1);
     }
 
+    /// The pot holds exactly what its books say for the pool, of each coin, and no native ETH beyond them: a swap
+    /// through it leaves nothing behind, and nothing it pays out is still counted. (The pot is a holder by design, so
+    /// its zero is "nothing off the books", not an empty balance.)
+    function _booksMatch() internal view {
+        (uint256 h0, uint256 h1) = _held();
+        assertEq(_coinHeld(key.currency0), h0, "the pot's coin0 is off its books");
+        assertEq(_coinHeld(key.currency1), h1, "the pot's coin1 is off its books");
+        if (!key.currency0.isAddressZero()) assertEq(address(pot).balance, 0, "ETH in the pot, off its books");
+    }
+
+    function _coinHeld(Currency c) internal view returns (uint256) {
+        return c.isAddressZero() ? address(pot).balance : MockERC20(Currency.unwrap(c)).balanceOf(address(pot));
+    }
+
     function _formula(uint256 amountIn, uint256 fee, uint256 rate) internal pure returns (uint256) {
         return amountIn * fee * rate / 1e10;
     }
@@ -132,6 +147,7 @@ contract HumanRebateTest is HumanRebateBase {
         (uint256 used0, uint256 used1) = pot.usedToday(person, id);
         assertEq(used0, expected);
         assertEq(used1, 0);
+        _booksMatch();
     }
 
     function testFuzz_rebate_isTheFormula_heldToTheCapLeft_andThePot(
@@ -153,6 +169,7 @@ contract HumanRebateTest is HumanRebateBase {
         assertEq(rebate, expected);
         // never more than a tenth of the least fee this swap pays (half of it if a waiting swap filled it: a fifth)
         assertLe(rebate * 10 * 1e6, amountIn * FEE);
+        _booksMatch();
     }
 
     function test_theDayCap_holdsAcrossSwaps_andANewDayStartsAgain() public {
@@ -171,6 +188,7 @@ contract HumanRebateTest is HumanRebateBase {
         source.set(PRICE_ONE, block.timestamp);
         (, uint256 r5) = _potSwap(person, true, 5e15);
         assertEq(r5, 15e11, "a new day, a new cap");
+        _booksMatch();
     }
 
     function test_aChangingFeePool_paysBackOnItsBaseFee_evenWhenTheSwapPaysMore() public {
@@ -191,6 +209,7 @@ contract HumanRebateTest is HumanRebateBase {
         uint24 paid = _swapFee(vm.getRecordedLogs());
         assertGt(paid, 500, "this swap paid more than the base");
         assertEq(rebate, _formula(1e16, 500, 1_000), "the rebate is on the base, never on what this swap paid");
+        _booksMatch();
     }
 
     function _swapFee(Vm.Log[] memory logs) internal pure returns (uint24 fee) {
@@ -214,6 +233,7 @@ contract HumanRebateTest is HumanRebateBase {
         (uint160 sqrtP,,,) = manager.getSlot0(id);
         uint256 t1in0 = FullMath.mulDiv(FullMath.mulDiv(token1.balanceOf(person), 1 << 96, sqrtP), 1 << 96, sqrtP);
         assertLt(token0.balanceOf(person) + t1in0, amountIn, "a round trip never pays");
+        _booksMatch();
     }
 
     // ---- who is paid nothing, and the swap still goes through ----
@@ -229,6 +249,7 @@ contract HumanRebateTest is HumanRebateBase {
         assertEq(token0.balanceOf(bot), 0);
         (uint256 after0,) = _held();
         assertEq(after0, h0, "the pot paid nothing");
+        _booksMatch();
     }
 
     function test_aCheckThatReverts_burnsItsGas_answersInAnotherShape_orSaysTwo_isNo_andTheSwapGoesThrough() public {
@@ -260,6 +281,7 @@ contract HumanRebateTest is HumanRebateBase {
         assertLt(spent, 1_000_000, "the check burned at most its gas cap, not the swap's gas");
         assertGt(out, 0);
         assertEq(rebate, 0);
+        _booksMatch();
     }
 
     function test_noCheckNamed_noTerms_orAnEmptyPot_paysNothing_andTheSwapGoesThrough() public {
@@ -279,6 +301,7 @@ contract HumanRebateTest is HumanRebateBase {
         (out, rebate) = _potSwap(person, true, 1e16);
         assertGt(out, 0);
         assertEq(rebate, 0);
+        _booksMatch();
     }
 
     // ---- filling the pot ----
@@ -303,6 +326,7 @@ contract HumanRebateTest is HumanRebateBase {
         assertEq(token1.balanceOf(address(pot)), o1);
         (o0, o1) = hook.owedOf(id, address(pot));
         assertEq(o0 + o1, 0, "nothing left owed");
+        _booksMatch();
     }
 
     function test_cashOut_turnsTheSplitsShares_intoCoinsInThePot_onlyByTheSafe() public {
@@ -326,6 +350,7 @@ contract HumanRebateTest is HumanRebateBase {
         assertEq(n1, h1 + a1);
         assertEq(hook.balanceOf(address(pot), uint256(PoolId.unwrap(id))), 0);
         assertEq(token0.balanceOf(safe) + token1.balanceOf(safe), 0, "the Safe received nothing");
+        _booksMatch();
     }
 
     function test_retire_givesThePotToTheProviders_andTheSafeNothing() public {
@@ -358,6 +383,7 @@ contract HumanRebateTest is HumanRebateBase {
         vm.prank(safe);
         vm.expectRevert(HumanRebate.NothingHeld.selector);
         pot.retire(key);
+        _booksMatch();
     }
 
     // ---- the Safe's limits ----
@@ -479,6 +505,7 @@ contract HumanRebateNativeTest is HumanRebateBase {
         assertEq(rebate, _min(_formula(1e15, FEE, 1_000), h0));
         assertEq(person.balance, rebate, "the rebate came back in ETH");
         assertEq(address(pot).balance, h0 - rebate);
+        _booksMatch();
     }
 
     function test_aCallerWhoRefusesTheEth_swapsAnyway_andThePotKeepsItsBooks() public {
@@ -501,6 +528,7 @@ contract HumanRebateNativeTest is HumanRebateBase {
             if (logs[i].topics[0] == HumanRebate.RebateRefused.selector) told = true;
         }
         assertTrue(told, "the refusal is logged");
+        _booksMatch();
     }
 
     function test_ethIn_mustBeTheCallsValueExactly() public {
@@ -508,5 +536,66 @@ contract HumanRebateNativeTest is HumanRebateBase {
         vm.prank(person);
         vm.expectRevert(HumanRebate.BadValue.selector);
         pot.swap{value: 1e15 - 1}(key, true, 1e15, 0, block.timestamp);
+    }
+
+    /// Any amount, either way, on the native-ETH pool: the rebate is the formula held to what the pot holds, paid in the
+    /// coin spent (ETH for ETH in, the token for the token in), the output reaches the person, and the pot keeps its books.
+    function testFuzz_rebate_inAnEthPool_isTheFormula_inTheCoinSpent_andThePotKeepsItsBooks(
+        uint256 amountIn,
+        uint16 rate,
+        uint256 cap,
+        bool zeroForOne
+    ) public {
+        amountIn = bound(amountIn, 1e6, 1e15);
+        rate = uint16(bound(rate, 0, pot.MAX_RATE_BPS()));
+        cap = bound(cap, 0, 1e12);
+        _terms(rate, cap, cap);
+        (uint256 h0, uint256 h1) = _held();
+        uint256 expected = _min(_min(_formula(amountIn, FEE, rate), cap), zeroForOne ? h0 : h1);
+        assertEq(pot.rebateOf(key, zeroForOne, amountIn, person), expected, "the view says what the swap pays");
+        uint256 out;
+        uint256 rebate;
+        if (zeroForOne) {
+            vm.deal(person, amountIn);
+            vm.prank(person);
+            (out, rebate) = pot.swap{value: amountIn}(key, true, amountIn, 0, block.timestamp);
+            assertEq(person.balance, rebate, "the rebate came back in ETH");
+            assertEq(token1.balanceOf(person), out, "the output went to the person");
+        } else {
+            _give(person, 0, amountIn);
+            vm.prank(person);
+            (out, rebate) = pot.swap(key, false, amountIn, 0, block.timestamp);
+            assertEq(person.balance, out, "the output went to the person, in ETH");
+            assertEq(token1.balanceOf(person), rebate, "the rebate came back in the token");
+        }
+        assertEq(rebate, expected);
+        (uint256 n0, uint256 n1) = _held();
+        assertEq(n0, zeroForOne ? h0 - rebate : h0);
+        assertEq(n1, zeroForOne ? h1 : h1 - rebate);
+        (uint256 used0, uint256 used1) = pot.usedToday(person, id);
+        assertEq(used0, zeroForOne ? rebate : 0, "the day's ETH use is not the rebate paid");
+        assertEq(used1, zeroForOne ? 0 : rebate, "the day's token use is not the rebate paid");
+        _booksMatch();
+    }
+
+    /// The pot short: a swap whose formula is twice what the pot holds in ETH is paid exactly what it holds, the pot's
+    /// ETH books go to zero, and the person's day counts what was paid, not what the formula asked.
+    function test_thePotShort_inEth_paysWhatItHolds_andTheDayCountsThat() public {
+        (uint256 h0,) = _held();
+        assertGt(h0, 0);
+        uint256 amountIn = h0 * 1e10 / (FEE * 1_000) * 2 + 1;
+        assertGt(_formula(amountIn, FEE, 1_000), h0, "the case is not short");
+        vm.deal(person, amountIn);
+        vm.prank(person);
+        (uint256 out, uint256 rebate) = pot.swap{value: amountIn}(key, true, amountIn, 0, block.timestamp);
+        assertGt(out, 0);
+        assertEq(rebate, h0, "the min did not take what the pot holds");
+        assertEq(person.balance, h0, "the rebate came back in ETH");
+        (uint256 n0,) = _held();
+        assertEq(n0, 0);
+        (uint256 used0, uint256 used1) = pot.usedToday(person, id);
+        assertEq(used0, h0, "the day counted other than what was paid");
+        assertEq(used1, 0);
+        _booksMatch();
     }
 }

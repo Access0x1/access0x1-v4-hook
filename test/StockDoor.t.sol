@@ -38,6 +38,15 @@ contract StockDoorTest is Fixture {
         vm.stopPrank();
     }
 
+    /// The door keeps nothing after a join: no token, no shares, no approval left to the hook, and no ETH (it takes none:
+    /// a native pool is refused, see StockDoor.one).
+    function _doorKeepsNothing() internal view {
+        assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0, "a token stayed in the door");
+        assertEq(_shares(address(door)), 0, "shares stayed in the door");
+        assertEq(token0.allowance(address(door), address(hook)) + token1.allowance(address(door), address(hook)), 0, "an approval stayed open");
+        assertEq(address(door).balance, 0, "ETH stayed in the door");
+    }
+
     function test_joinThenLeave_returnsAtMostWhatWasPaid_andNothingStaysInTheDoor() public {
         uint256[2] memory sizes = [uint256(1e18), uint256(1)];
         for (uint256 i; i < 2; ++i) {
@@ -61,6 +70,7 @@ contract StockDoorTest is Fixture {
             assertEq(_shares(address(door)), 0);
             source.set(PRICE_ONE, block.timestamp);
         }
+        _doorKeepsNothing();
     }
 
     function test_join_withATokenThatKeepsAFeeOnTransfer_isRefused() public {
@@ -88,5 +98,6 @@ contract StockDoorTest is Fixture {
         assertEq(b0 - token0.balanceOf(bob), paid0);
         assertEq(b1 - token1.balanceOf(bob), paid1);
         assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);
+        _doorKeepsNothing();
     }
 }
