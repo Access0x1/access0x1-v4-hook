@@ -47,7 +47,9 @@ fi
 cd "$repo"
 out="$repo/.forge/lcov.info"
 mkdir -p "$repo/.forge"
-forge coverage --report lcov --report-file "$out" --no-match-path 'test/fork/*' >"$repo/.forge/coverage.log" 2>&1 || {
+# FORGE_SNAPSHOT_EMIT=false: the gas tests would otherwise rewrite snapshots/*.json with the INSTRUMENTED build's gas (a plain v4 swap
+# read 160,978 against 140,723 in a real build). That happened on 2026-11-27 and was caught before it was pushed.
+FORGE_SNAPSHOT_EMIT=false forge coverage --report lcov --report-file "$out" --no-match-path 'test/fork/*' >"$repo/.forge/coverage.log" 2>&1 || {
   echo "STOP: forge coverage failed; see .forge/coverage.log" >&2
   exit 1
 }
