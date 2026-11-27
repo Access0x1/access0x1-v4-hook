@@ -207,7 +207,7 @@ mutate transfer-a-stranger-spends-as-the-owner src/Mandate.sol \
 mutate rule-moves-while-the-pools-price-is-off src/libraries/Curation.sol \
   "if (gap > set.offsetMax) revert IMandate.PoolPriceOff();" "" "test/Mandate.steer.t.sol"
 mutate rule-moves-more-than-once-a-block src/libraries/Swapping.sol \
-  "if (book.lookedBlock == block.number) return false; // only the first swap of a block asks" "" "test/Mandate.steer.t.sol"
+  "if (previous == block.number) return 0; // only the first swap of a block asks" "" "test/Mandate.steer.t.sol"
 mutate rule-moves-a-range-that-is-still-inside src/libraries/Curation.sol \
   "if (Compass.inside(bounds, book.lower, book.upper, refTick, key.tickSpacing)) return false;" "" "test/Mandate.steer.t.sol"
 mutate rule-failure-refuses-the-swap src/libraries/Swapping.sol \
@@ -234,8 +234,21 @@ mutate invariant-burn-leaves-the-supply src/libraries/Ledger.sol \
 mutate fee-cap-ignored src/libraries/FeeCurve.sol \
   "return fee > cap ? cap : uint24(fee);" "return uint24(fee);" "test/Mandate.fee.t.sol"
 mutate fee-move-paid-by-the-first-swap-only src/libraries/Swapping.sol \
-  "uint256 move = (firstOfBlock ? 0 : book.moveTicks) + _distance(refTick, book.lastRefTick);" \
-  "uint256 move = _distance(refTick, book.lastRefTick);" "test/Mandate.fee.t.sol"
+  "if (since == 0) move = book.moveTicks + _distance(refTick, book.lastRefTick);" \
+  "if (since == 0) move = _distance(refTick, book.lastRefTick);" "test/Mandate.fee.t.sol"
+# 2026-11-27 (fix round, plan 16 D7; FIXES.md): the move term forgets a quiet stretch
+mutate fee-move-charged-after-a-quiet-stretch src/libraries/Swapping.sol \
+  "else if (since <= MOVE_BLOCKS) move = _distance(refTick, book.lastRefTick);" \
+  "else move = _distance(refTick, book.lastRefTick);" "test/Mandate.review.fee.t.sol"
+mutate fee-move-never-charged-to-a-first-swap src/libraries/Swapping.sol \
+  "else if (since <= MOVE_BLOCKS) move = _distance(refTick, book.lastRefTick);" "" "test/Mandate.review.fee.t.sol"
+mutate fee-move-window-a-block-wider src/libraries/Swapping.sol \
+  "uint256 private constant MOVE_BLOCKS = 5;" "uint256 private constant MOVE_BLOCKS = 6;" "test/Mandate.review.fee.t.sol"
+mutate fee-move-window-a-block-narrower src/libraries/Swapping.sol \
+  "uint256 private constant MOVE_BLOCKS = 5;" "uint256 private constant MOVE_BLOCKS = 4;" "test/Mandate.review.fee.t.sol"
+mutate fee-a-block-number-that-went-back-stops-the-swap src/libraries/Swapping.sol \
+  "since = (previous == 0 || previous > block.number) ? type(uint256).max : block.number - previous;" \
+  "since = previous == 0 ? type(uint256).max : block.number - previous;" "test/Mandate.review.fee.t.sol"
 mutate steer-any-signature-will-do src/libraries/Curation.sol \
   "if (!SignatureChecker.isValidSignatureNow(set.curator, digest, c.signature)) revert IMandate.BadSignature();" "" "test/Mandate.signed.t.sol"
 mutate steer-a-signature-used-twice src/libraries/Curation.sol \
@@ -1233,7 +1246,7 @@ mutate edge-switch-late src/libraries/Money.sol \
 mutate edge-switch-between-pairs src/libraries/Money.sol \
   'if (!(from.currency0 == to.currency0) || !(from.currency1 == to.currency1)) revert IMandate.NotSamePair();' '' "$ED"
 mutate edge-rule-moves-a-signed-range-again src/libraries/Swapping.sol \
-  'if (book.movedBlock == block.number) return true;' '' "$ED"
+  'if (book.movedBlock == block.number) return since;' '' "$ED"
 mutate edge-rule-tick-edge-unchecked src/libraries/Curation.sol \
   $'        if (!Compass.inside(bounds, lower, upper, refTick, key.tickSpacing)) revert IMandate.OutOfBounds();\n        _move(manager, key, id, book, lower, upper);' $'        _move(manager, key, id, book, lower, upper);' "$ED"
 mutate edge-move-wraps src/libraries/Swapping.sol \

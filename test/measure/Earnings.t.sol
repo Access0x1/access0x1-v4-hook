@@ -438,7 +438,11 @@ contract EarningsTest is Fixture {
         Store.Book memory b = hook.bookOf(pl.id);
         int24 refTick = TickMath.getTickAtSqrtPrice(oracleP);
         (, int24 spot,,) = StateLibrary.getSlot0(pl.pm, pl.id);
-        uint256 move = (b.lookedBlock == block.number ? b.moveTicks : 0) + _dist(refTick, b.lastRefTick);
+        // the hook's own rule (Swapping._curve, MOVE_BLOCKS = 5): a later swap of a block pays the block's running move;
+        // the first swap of a block counts Chainlink's move only when the pool's last swap is at most 5 blocks back
+        uint256 move;
+        if (b.lookedBlock == block.number) move = b.moveTicks + _dist(refTick, b.lastRefTick);
+        else if (b.lookedBlock != 0 && b.lookedBlock < block.number && block.number - b.lookedBlock <= 5) move = _dist(refTick, b.lastRefTick);
         if (move > type(uint24).max) move = type(uint24).max;
         uint256 gap = FeeCurve.gap(s.flow, spot, refTick, zeroForOne);
         return FeeCurve.lpFee(s.feeBase, s.feeCap, s.gapSlope, s.moveSlope, gap, move);
