@@ -418,6 +418,9 @@ contract StockGateEnterTest is Fixture {
         gate.enter{value: 1}(mkey, usdgIs0, c(tsla), 1e18, 1, block.timestamp);
         vm.expectRevert(StockGate.BadValue.selector);
         gate.enter{value: 0.1 ether}(mkey, usdgIs0, ETH, 0.2 ether, 1, block.timestamp);
+        // more ETH than the amount is refused too: the extra would stay in the gate, which must hold nothing
+        vm.expectRevert(StockGate.BadValue.selector);
+        gate.enter{value: 0.3 ether}(mkey, usdgIs0, ETH, 0.2 ether, 1, block.timestamp);
 
         vm.expectRevert(StockDoor.TooFewShares.selector);
         gate.enter(mkey, usdgIs0, c(tsla), 1e18, type(uint256).max, block.timestamp);
@@ -624,6 +627,8 @@ contract StockGateEnterTest is Fixture {
         gate.swap{value: 1}(c(tsla), c(usdg), 1e18, 0, carol, block.timestamp);
         vm.expectRevert(StockGate.BadValue.selector);
         gate.swap{value: 0.1 ether}(ETH, c(usdg), 0.2 ether, 0, carol, block.timestamp);
+        vm.expectRevert(StockGate.BadValue.selector); // and more than the amount: the extra would stay in the gate
+        gate.swap{value: 0.3 ether}(ETH, c(usdg), 0.2 ether, 0, carol, block.timestamp);
         vm.stopPrank();
     }
 
