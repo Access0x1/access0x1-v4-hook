@@ -88,6 +88,43 @@ contract HumanRebateEdgesTest is HumanRebateBase {
         k.hooks = IHooks(address(0));
     }
 
+    /// G14, the pot's custody rule: it holds money by design, so after every call its balance of each coin equals
+    /// exactly `potOf(id)` for the pool under test (native ETH included, zero when the pool has no ETH side), and it
+    /// holds none of any other coin this suite moves (token0, token1, the switch token).
+    function _potHoldsOnlyItsBooks() internal view {
+        _booksMatch();
+        address[3] memory coins = [address(token0), address(token1), address(sw)];
+        for (uint256 i; i < 3; ++i) {
+            address c = coins[i];
+            if (c == address(0) || c.code.length == 0) continue;
+            if (c == Currency.unwrap(key.currency0) || c == Currency.unwrap(key.currency1)) continue;
+            assertEq(MockERC20(c).balanceOf(address(pot)), 0, "the pot holds a coin no book of this pool counts");
+        }
+    }
+
+    /// The fixture's pool with native ETH as currency0 (it becomes `key`): the pot on both lists, a provider, swaps
+    /// both ways, fees collected into the pot, terms at the highest rate.
+    function _ethPool() internal {
+        key.currency0 = Currency.wrap(address(0));
+        id = key.toId();
+        _openWithPot(key, _settings());
+        _fund(alice);
+        vm.deal(alice, 1e30);
+        vm.prank(alice);
+        hook.join{value: 1e30}(key, 1e18, type(uint256).max, type(uint256).max, alice, block.timestamp);
+        _fundSwapper(swapper);
+        vm.deal(swapper, 1e30);
+        for (uint256 i; i < 3; ++i) {
+            vm.prank(swapper);
+            router.swap{value: 1e15}(key, _params(true, 1e15), _plain(), "");
+            vm.prank(swapper);
+            router.swap(key, _params(false, 1e15), _plain(), "");
+        }
+        hook.settle(key);
+        pot.collect(key);
+        _terms(1_000, BIG, BIG);
+    }
+
     /// Another hook's pool, and a pool of this hook that was never opened (even with terms set), pay nothing back.
     function test_aPoolOfAnotherHook_orOneNeverOpened_paysNothingBack() public {
         _ready(1e16, 20);
@@ -99,6 +136,7 @@ contract HumanRebateEdgesTest is HumanRebateBase {
         pot.setTerms(never, 1_000, uint112(BIG), uint112(BIG));
         assertEq(pot.lowestFee(never), 0);
         assertEq(pot.rebateOf(never, true, 1e16, person), 0);
+        _potHoldsOnlyItsBooks();
     }
 
     /// Swap, collect, cash out, terms and retire all refuse a pool of another hook.
@@ -117,6 +155,7 @@ contract HumanRebateEdgesTest is HumanRebateBase {
         vm.expectRevert(HumanRebate.NotMandate.selector);
         pot.retire(other);
         vm.stopPrank();
+        _potHoldsOnlyItsBooks();
     }
 
     /// A rebate in the second coin that the coin refuses to pay: the swap goes through, the pot and the day are as
@@ -137,6 +176,7 @@ contract HumanRebateEdgesTest is HumanRebateBase {
         assertEq(a1, b1);
         (, uint256 used1) = pot.usedToday(person, id);
         assertEq(used1, 0);
+        _potHoldsOnlyItsBooks();
     }
 
     /// While the pot pays a rebate, the coin cannot bring anyone back into the pot: Locked, and the rebate is paid once.
@@ -149,6 +189,7 @@ contract HumanRebateEdgesTest is HumanRebateBase {
         (, uint256 rebate) = pot.swap(key, false, 1e16, 0, block.timestamp);
         assertEq(rebate, due);
         assertEq(bytes4(sw.inside()), HumanRebate.Locked.selector);
+        _potHoldsOnlyItsBooks();
     }
 
     /// A coin that delivers less than the swap needs is refused whole: nothing moves.
@@ -162,6 +203,7 @@ contract HumanRebateEdgesTest is HumanRebateBase {
         (uint128 a0, uint128 a1) = pot.potOf(id);
         assertEq(a0, b0);
         assertEq(a1, b1);
+        _potHoldsOnlyItsBooks();
     }
 
     /// A swap bigger than the pool can fill is refused whole, never filled in part.
@@ -171,5 +213,58 @@ contract HumanRebateEdgesTest is HumanRebateBase {
         vm.prank(person);
         vm.expectRevert(HumanRebate.PartFilled.selector);
         pot.swap(key, true, 1e30, 0, block.timestamp);
+        _potHoldsOnlyItsBooks();
+    }
+
+    /// G14, ERC-20: any amount, either way, on the switch-token pool, with the switch token refusing to pay the
+    /// person or not. When it refuses (only when the person spends it, so the rebate is due in it), the swap goes
+    /// through and nothing is paid back; otherwise the rebate is what the view said. Either way the pot's two coins
+    /// move by exactly the rebate paid and still equal its books.
+    function testFuzz_anyAmountEitherWay_refusedOrPaid_thePotHoldsOnlyItsBooks(
+        uint256 amountIn,
+        bool zeroForOne,
+        bool refuse
+    ) public {
+        amountIn = bound(amountIn, 1e6, 1e16);
+        _switchPool();
+        refuse = refuse && !zeroForOne; // a blocked person cannot receive sw as output, so refuse only the rebate
+        if (refuse) sw.block_(person);
+        (uint128 b0, uint128 b1) = pot.potOf(id);
+        uint256 due = pot.rebateOf(key, zeroForOne, amountIn, person);
+        vm.prank(person);
+        (uint256 out, uint256 rebate) = pot.swap(key, zeroForOne, amountIn, 0, block.timestamp);
+        assertGt(out, 0, "the swap went through");
+        assertEq(rebate, refuse ? 0 : due, "the rebate is not what the view said");
+        (uint128 a0, uint128 a1) = pot.potOf(id);
+        assertEq(uint256(a0), zeroForOne ? b0 - rebate : b0);
+        assertEq(uint256(a1), zeroForOne ? b1 : b1 - rebate);
+        _potHoldsOnlyItsBooks();
+    }
+
+    /// G14, native ETH: any amount, either way, on a pool of native ETH and a token. ETH in is paid back in ETH, the
+    /// token in is paid back in the token; the pot's ETH and token balances equal its books after the swap.
+    function testFuzz_anyAmountEitherWay_inAnEthPool_thePotHoldsOnlyItsBooks(uint256 amountIn, bool zeroForOne)
+        public
+    {
+        amountIn = bound(amountIn, 1e6, 1e15);
+        _ethPool();
+        (uint128 b0, uint128 b1) = pot.potOf(id);
+        assertEq(address(pot).balance, b0, "the pot's ETH is off its books before the swap");
+        uint256 due = pot.rebateOf(key, zeroForOne, amountIn, person);
+        uint256 rebate;
+        if (zeroForOne) {
+            vm.deal(person, amountIn);
+            vm.prank(person);
+            (, rebate) = pot.swap{value: amountIn}(key, true, amountIn, 0, block.timestamp);
+        } else {
+            _give(person, 0, amountIn);
+            vm.prank(person);
+            (, rebate) = pot.swap(key, false, amountIn, 0, block.timestamp);
+        }
+        assertEq(rebate, due, "the rebate is not what the view said");
+        (uint128 a0, uint128 a1) = pot.potOf(id);
+        assertEq(uint256(a0), zeroForOne ? b0 - rebate : b0);
+        assertEq(uint256(a1), zeroForOne ? b1 : b1 - rebate);
+        _potHoldsOnlyItsBooks();
     }
 }

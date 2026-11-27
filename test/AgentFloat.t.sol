@@ -296,6 +296,52 @@ contract AgentFloatTest is Fixture {
         return hook.balanceOf(who, uint256(PoolId.unwrap(mid)));
     }
 
+    /// Coins and pools a test brings in beyond USDG, TSLA, NVDA and the Mandate NVDA/USDG pool, so the G14 check covers
+    /// every coin and every share the test moves.
+    address[] internal _moreCoins;
+    uint256[] internal _morePools;
+
+    function _watch(address coin) internal {
+        _moreCoins.push(coin);
+    }
+
+    function _watchPool(PoolKey memory k) internal {
+        _morePools.push(uint256(PoolId.unwrap(k.toId())));
+    }
+
+    /// G14, the last line of every test: AgentFloat holds nothing between calls (src/helpers/AgentFloat.sol:21-23, "holds
+    /// nothing after a call"; :216, "Nothing is held here"). Neither the float contract nor the agent's key keeps native
+    /// ETH, any coin the test moved, any PoolManager claim, or any Mandate pool share, and the float leaves no approval
+    /// open to StockGate or StockDoor. `_nothingHeld` covers USDG, TSLA, NVDA and the main pool; this adds the rest.
+    function _floatHoldsNothing() internal view {
+        _nothingHeld();
+        address[2] memory holders = [address(float_), agent];
+        for (uint256 i; i < 2; ++i) {
+            address h = holders[i];
+            assertEq(h.balance, 0, "native ETH stayed");
+            assertEq(manager.balanceOf(h, 0), 0, "a native claim stayed");
+            assertEq(manager.balanceOf(h, uint256(uint160(address(usdg)))), 0, "a USDG claim stayed");
+            assertEq(manager.balanceOf(h, uint256(uint160(address(tsla)))), 0, "a TSLA claim stayed");
+            assertEq(manager.balanceOf(h, uint256(uint160(address(nvda)))), 0, "an NVDA claim stayed");
+            for (uint256 j; j < _moreCoins.length; ++j) {
+                address coin = _moreCoins[j];
+                assertEq(MockERC20(coin).balanceOf(h), 0, "another coin stayed");
+                assertEq(manager.balanceOf(h, uint256(uint160(coin))), 0, "another coin's claim stayed");
+            }
+            for (uint256 j; j < _morePools.length; ++j) {
+                assertEq(hook.balanceOf(h, _morePools[j]), 0, "another pool's shares stayed");
+            }
+        }
+        for (uint256 j; j < _moreCoins.length; ++j) {
+            MockERC20 coin = MockERC20(_moreCoins[j]);
+            assertEq(
+                coin.allowance(address(float_), address(gate)) + coin.allowance(address(float_), address(door)),
+                0,
+                "an approval of another coin stayed open"
+            );
+        }
+    }
+
     /// Nothing stays with the float contract or the agent: no token, no shares, no approval left open.
     function _nothingHeld() internal view {
         address[2] memory holders = [address(float_), agent];
@@ -326,6 +372,7 @@ contract AgentFloatTest is Fixture {
         _nothingHeld();
         (uint256 spendLeft,,) = float_.left(fid);
         assertEq(spendLeft, SPEND - 2_500_000);
+        _floatHoldsNothing();
     }
 
     function test_pay_refusesAPayeeTheOwnerDidNotName_theAgentItself_andAddressZero() public {
@@ -341,6 +388,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(owner);
         vm.expectRevert(AgentFloat.NotPayee.selector);
         float_.setPayee(fid, agent, true);
+        _floatHoldsNothing();
     }
 
     function test_pay_anyPayee_stillNeverTheAgent() public {
@@ -354,6 +402,7 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(AgentFloat.NotPayee.selector);
         float_.pay(open2, agent, 1e6, 0);
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     function test_pay_overThePeriodsCap_reverts_andTheNextPeriodStartsFromZero() public {
@@ -366,6 +415,7 @@ contract AgentFloatTest is Fixture {
         float_.pay(fid, api, SPEND, 0);
         vm.stopPrank();
         assertEq(usdg.balanceOf(api), 2 * uint256(SPEND));
+        _floatHoldsNothing();
     }
 
     /// Any order of payments in one period: they pass while the period's sum is at most the cap, and no later.
@@ -388,6 +438,7 @@ contract AgentFloatTest is Fixture {
         float_.pay(fid, api, SPEND, 0);
         vm.stopPrank();
         _nothingHeld();
+        _floatHoldsNothing();
     }
 
     // ---- who may act, and when ----
@@ -402,6 +453,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NotAgent.selector);
         float_.pay(fid + 1, api, 1e6, 0); // a float that does not exist
+        _floatHoldsNothing();
     }
 
     function test_onlyTheOwnerSetsAndCloses() public {
@@ -413,6 +465,7 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(AgentFloat.NotOwner.selector);
         float_.close(fid);
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     function test_closeAndExpiry_endTheAgentsPower() public {
@@ -430,6 +483,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.Over.selector);
         float_.pay(open2, api, 1e6, 0);
+        _floatHoldsNothing();
     }
 
     function test_open_refusesBadTerms() public {
@@ -478,6 +532,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(owner);
         vm.expectRevert(AgentFloat.BadTerms.selector);
         float_.open(t);
+        _floatHoldsNothing();
     }
 
     // ---- the burst window: an agent stuck in a loop ----
@@ -512,6 +567,7 @@ contract AgentFloatTest is Fixture {
         assertEq(usdg.balanceOf(api), 2 * uint256(BURST));
         (uint256 spendLeft,,) = float_.left(id);
         assertEq(spendLeft, SPEND - 2 * uint256(BURST), "the period counts every payment too");
+        _floatHoldsNothing();
     }
 
     /// The period's cap still binds when the windows do not: ten minutes of full bursts reach the day's $100 and stop.
@@ -528,6 +584,7 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(AgentFloat.OverSpend.selector);
         float_.pay(id, api, 1, 0);
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     /// Any payments at any times: no window ever pays more than the burst cap.
@@ -557,6 +614,7 @@ contract AgentFloatTest is Fixture {
             assertLe(inWindow, BURST);
         }
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     // ---- buy and sell stocks ----
@@ -569,10 +627,12 @@ contract AgentFloatTest is Fixture {
         assertGe(out, 2.5e18 * 99 / 100);
         assertEq(usdg.balanceOf(owner), 9_000e6);
         _nothingHeld();
+        _floatHoldsNothing();
     }
 
     function test_buy_refusesACoinTheOwnerDidNotAllow() public {
         MockStock amzn = new MockStock("Amazon", "AMZN");
+        _watch(address(amzn));
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NotCoin.selector);
         float_.buy(fid, Currency.wrap(address(amzn)), 1_000e6, 0, block.timestamp);
@@ -581,6 +641,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NotCoin.selector);
         float_.buy(fid, c(tsla), 1_000e6, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     function test_buy_neverSpendsTheBuffer() public {
@@ -588,6 +649,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.UnderBuffer.selector);
         float_.buy(fid, c(tsla), spendable + 1, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     function test_buy_refusesAStalePrice() public {
@@ -597,6 +659,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(StockGate.NoPrice.selector);
         float_.buy(fid, c(tsla), 1_000e6, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// Chainlink's TSLA moves 1% while the route's pool stays at $400, so the route pays about 98.7% of Chainlink's
@@ -614,10 +677,12 @@ contract AgentFloatTest is Fixture {
         vm.stopPrank();
         assertEq(usdg.balanceOf(owner), 10_000e6);
         assertEq(tsla.balanceOf(owner), 10e18);
+        _floatHoldsNothing();
     }
 
     function test_buy_refusesATokenThatArrivesShort() public {
         FeeCash fee = new FeeCash();
+        _watch(address(fee));
         fee.mint(owner, 10_000e6);
         AgentFloat.Terms memory t = _terms();
         t.cash = Currency.wrap(address(fee));
@@ -629,10 +694,12 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.ShortArrival.selector);
         float_.buy(open2, c(tsla), 1_000e6, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     function test_aSecondCallInsideACall_isRefused() public {
         ReenterCash cash = new ReenterCash();
+        _watch(address(cash));
         AgentFloat.Terms memory t = _terms();
         t.agent = address(cash); // the token is the agent, so its inner call passes the agent check
         t.cash = Currency.wrap(address(cash));
@@ -645,6 +712,7 @@ contract AgentFloatTest is Fixture {
         cash.aim(float_, open2, api);
         vm.expectRevert(AgentFloat.Busy.selector);
         cash.go();
+        _floatHoldsNothing();
     }
 
     function test_buy_refusesARouteThatPaysUnderTheSlip() public {
@@ -654,6 +722,7 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(); // StockGate's own floor or this contract's: either way nothing moves
         float_.buy(fid, c(tsla), 1_000e6, 0, block.timestamp);
         assertEq(usdg.balanceOf(owner), 10_000e6);
+        _floatHoldsNothing();
     }
 
     function test_sell_givesTheOwnerDollars_atChainlinkLessTheSlipAtWorst() public {
@@ -663,6 +732,7 @@ contract AgentFloatTest is Fixture {
         assertEq(usdg.balanceOf(owner), 10_000e6 + cashOut);
         assertEq(tsla.balanceOf(owner), 9e18);
         _nothingHeld();
+        _floatHoldsNothing();
     }
 
     function test_trades_countAgainstTheTradeCap() public {
@@ -671,6 +741,7 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(AgentFloat.OverTrade.selector);
         float_.buy(fid, c(tsla), 1_001e6, 0, block.timestamp);
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     // ---- join and leave a Mandate stock pool ----
@@ -690,6 +761,7 @@ contract AgentFloatTest is Fixture {
         // in and out again loses at most the slip on the stock part, the pools' fees and rounding: under 3%
         assertGe(cashOut, 2_000e6 * 97 / 100);
         _nothingHeld();
+        _floatHoldsNothing();
     }
 
     function test_join_refusesAPoolStandingOffChainlink_eitherWay() public {
@@ -703,6 +775,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.Away.selector);
         float_.joinPool(fid, mkey, 2_000e6, 1, block.timestamp);
+        _floatHoldsNothing();
     }
 
     function test_leave_refusesAPoolStandingOffChainlink() public {
@@ -713,6 +786,7 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(AgentFloat.Away.selector);
         float_.leavePool(fid, mkey, shares, 0, block.timestamp);
         assertEq(_midShares(owner), shares);
+        _floatHoldsNothing();
     }
 
     /// Chainlink's NVDA moves up 0.9%: the Mandate pool is still within the 1% slip, but the route sells NVDA for about
@@ -724,6 +798,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(StockGate.TooLittle.selector);
         float_.leavePool(fid, mkey, shares, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     function test_leave_refusesLessThanTheAgentsMinimum() public {
@@ -732,6 +807,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.TooLittle.selector);
         float_.leavePool(fid, mkey, shares, 2_000e6, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// Two hours after the last prints: StockGate still prices NVDA (its print limit is four hours) but the pool takes a
@@ -744,6 +820,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NoPrice.selector);
         float_.leavePool(fid, mkey, shares, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     function test_join_refusesAPoolWithoutTheFloatsDollars_orWithACoinNotAllowed() public {
@@ -755,12 +832,14 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NotCashPool.selector);
         float_.joinPool(fid, nkey, 2_000e6, 1, block.timestamp); // hookless: not a Mandate pool
+        _floatHoldsNothing();
     }
 
     function test_join_neverSpendsTheBuffer() public {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.UnderBuffer.selector);
         float_.joinPool(fid, mkey, 10_000e6 - BUFFER + 1e6, 1, block.timestamp);
+        _floatHoldsNothing();
     }
 
     function test_leave_needsTheOwnersShareApproval() public {
@@ -771,6 +850,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(IMandate.InsufficientAllowance.selector);
         float_.leavePool(fid, mkey, shares, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// The owner's own way out never goes through the float: with the float closed and the price stale, the owner exits
@@ -785,6 +865,7 @@ contract AgentFloatTest is Fixture {
         (uint256 out0, uint256 out1) = hook.exit(mkey, shares, 0, 0, owner, block.timestamp);
         assertGt(out0 + out1, 0);
         assertEq(_midShares(owner), 0);
+        _floatHoldsNothing();
     }
 
     // ---- the float rule ----
@@ -805,6 +886,7 @@ contract AgentFloatTest is Fixture {
         usdg.mint(owner, 200e6); // $350: between one and two buffers
         (, raise, spare) = float_.plan(fid);
         assertEq(raise + spare, 0);
+        _floatHoldsNothing();
     }
 
     // ---- edges ----
@@ -817,6 +899,7 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(AgentFloat.NotCoin.selector);
         float_.setCoin(fid, c(usdg), true);
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     /// Zero is never a payment, a sale, a buy, a join or a leave.
@@ -833,11 +916,13 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(AgentFloat.NothingIn.selector);
         float_.joinPool(fid, mkey, 0, 0, block.timestamp);
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     /// The agent cannot sell a coin the owner did not allow, nor one the owner stopped.
     function test_sell_refusesACoinTheOwnerDidNotAllow() public {
         MockStock amzn = new MockStock("Amazon", "AMZN");
+        _watch(address(amzn));
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NotCoin.selector);
         float_.sell(fid, Currency.wrap(address(amzn)), 1e18, 0, block.timestamp);
@@ -846,6 +931,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NotCoin.selector);
         float_.sell(fid, c(tsla), 1e18, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// A pool of the hook with the native coin, or with neither side in the float's dollars, is refused.
@@ -859,6 +945,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NotCashPool.selector);
         float_.joinPool(fid, stocks, 2_000e6, 1, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// A pool standing more than twice off Chainlink in the square root (four times in the price) is refused before
@@ -872,6 +959,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.Away.selector);
         float_.joinPool(fid, mkey, 2_000e6, 1, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// Moves a feed from `from` to `to` the way StockGate accepts it: steps of at most a fifth, each printed twice, so
@@ -899,6 +987,7 @@ contract AgentFloatTest is Fixture {
         uint256 out = float_.buy(wide, c(tsla), 1_000e6, 0, block.timestamp);
         assertGe(out, gateFloor);
         _nothingHeld();
+        _floatHoldsNothing();
     }
 
     /// The reads: a float's terms and owner as opened, and for a float that does not exist, nothing left to spend, no
@@ -919,6 +1008,7 @@ contract AgentFloatTest is Fixture {
         assertEq(payLeft + windowEnds, 0);
         (uint256 cashNow, uint256 raise, uint256 spare) = float_.plan(none);
         assertEq(cashNow + raise + spare, 0);
+        _floatHoldsNothing();
     }
 
     // ---- the per-trade cap and the loss stop (2026-11-24) ----
@@ -952,6 +1042,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(owner);
         vm.expectRevert(AgentFloat.BadTerms.selector);
         float_.open(t);
+        _floatHoldsNothing();
     }
 
     function test_aPayOnlyFloat_needsNoTradeLimits_paysAndNeverTrades() public {
@@ -970,6 +1061,7 @@ contract AgentFloatTest is Fixture {
         float_.buy(id, c(tsla), 1e6, 0, block.timestamp);
         vm.stopPrank();
         assertEq(usdg.balanceOf(api), 1e6);
+        _floatHoldsNothing();
     }
 
     function test_buy_overThePerTradeCap_reverts_andAtItPasses() public {
@@ -979,6 +1071,7 @@ contract AgentFloatTest is Fixture {
         float_.buy(id, c(tsla), 1_000e6 + 1, 0, block.timestamp);
         float_.buy(id, c(tsla), 1_000e6, 0, block.timestamp);
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     function test_sell_whoseDollarsPassThePerTradeCap_reverts() public {
@@ -990,6 +1083,7 @@ contract AgentFloatTest is Fixture {
         float_.sell(id, c(tsla), 2e18, 0, block.timestamp);
         vm.stopPrank();
         _nothingHeld();
+        _floatHoldsNothing();
     }
 
     function test_lossStop_aFallOverTheCap_stopsTrading_anyoneTrips_onlyTheOwnerResumes() public {
@@ -1050,6 +1144,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.LossOver.selector);
         float_.sell(id, c(tsla), 1e18, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// The owner's wallet held 10 TSLA before the float. Selling them must not count as the agent's winnings, or a
@@ -1069,6 +1164,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.LossOver.selector);
         float_.buy(id, c(tsla), 10e6, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     function test_lossStop_countsAPoolPosition_atChainlinksPrice() public {
@@ -1084,6 +1180,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.LossOver.selector);
         float_.buy(id, c(tsla), 10e6, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// Leaving a pool is a trade too: over the cap, and once tripped, the agent cannot take the owner's shares out (the
@@ -1109,6 +1206,7 @@ contract AgentFloatTest is Fixture {
         float_.leavePool(id, mkey, shares, 0, block.timestamp);
         vm.prank(owner);
         hook.exit(mkey, shares, 0, 0, owner, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// A pool share is marked at what an exit of it pays when the pool stands at Chainlink's price: its slice of the range
@@ -1146,6 +1244,7 @@ contract AgentFloatTest is Fixture {
         // one-sided: the mark rounds down, never above what the exit pays
         assertLe(worth, paid, "the mark is above what the exit pays");
         assertLe(paid - worth, 10, "the mark is further than 10 units under what the exit pays");
+        _floatHoldsNothing();
     }
 
     /// `amount` of `coin` in dollars at Chainlink's price: StockGate's floor with its band given back.
@@ -1192,6 +1291,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(dumper);
         vm.expectRevert(AgentFloat.NotOver.selector);
         float_.trip(id);
+        _floatHoldsNothing();
     }
 
     /// Coins the owner moves out of the wallet count as gone: the book errs toward stopping.
@@ -1206,6 +1306,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.LossOver.selector);
         float_.buy(id, c(tsla), 10e6, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// A pool left in full frees its place, and shares the owner moves out count as gone.
@@ -1225,6 +1326,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(owner);
         hook.transfer(dumper, uint256(PoolId.unwrap(mid)), shares);
         assertGt(float_.lossOf(id), held + 900e6, "shares the owner moved out still counted");
+        _floatHoldsNothing();
     }
 
     /// The owner's own shares in the same pool, joined without the float, hide none of the float's loss.
@@ -1237,6 +1339,7 @@ contract AgentFloatTest is Fixture {
         float_.joinPool(id, mkey, 2_000e6, 1, block.timestamp);
         _walk(fNvda, 180e8, 90e8);
         assertGt(float_.lossOf(id), 300e6, "the owner's own shares hid the loss");
+        _floatHoldsNothing();
     }
 
     function test_lossStop_aHeldCoinWithNoFreshPrice_stopsTrading_butNotPaying() public {
@@ -1253,6 +1356,7 @@ contract AgentFloatTest is Fixture {
         float_.joinPool(id, mkey, 100e6, 1, block.timestamp);
         float_.pay(id, api, 1e6, 0);
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     function test_lossStop_holdsAtMostEightPositions() public {
@@ -1279,6 +1383,7 @@ contract AgentFloatTest is Fixture {
         (,,, positions) = float_.bookOf(id);
         assertEq(positions, 8);
         _nothingHeld();
+        _floatHoldsNothing();
     }
 
     /// The stop marks every position before each trade. With all eight places full (seven coins and a pool) a buy still
@@ -1311,6 +1416,7 @@ contract AgentFloatTest is Fixture {
         // Under `forge coverage` the build is instrumented and not optimised, so its gas is not the contract's (1,114,808 there on
         // 2026-11-27, and script/coverage.sh stopped on this line): the ceiling is checked by `forge test`, where the build is the real one.
         if (!vm.isContext(VmSafe.ForgeContext.Coverage)) assertLt(eight, 1_000_000);
+        _floatHoldsNothing();
     }
 
     /// Whatever the fall, no trade completes while the loss stands over the cap, and every trade under it does.
@@ -1324,6 +1430,7 @@ contract AgentFloatTest is Fixture {
         if (loss > 300e6) vm.expectRevert(AgentFloat.LossOver.selector);
         vm.prank(agent);
         float_.sell(id, c(tsla), 1e17, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     // ---- the cold review of the limits (plan 11 G2, 2026-11-24) ----
@@ -1363,6 +1470,7 @@ contract AgentFloatTest is Fixture {
         s.source = address(gate);
         s.plugin = address(plug);
         _openPool(pkey, s, 1200);
+        _watchPool(pkey);
         vm.prank(alice);
         hook.join(pkey, 1e20, type(uint256).max, type(uint256).max, alice, block.timestamp);
         uint256 id = _float(TRADE, 300e6, TRADE);
@@ -1377,11 +1485,13 @@ contract AgentFloatTest is Fixture {
         assertEq(usdg.balanceOf(owner), before + cashOut);
         assertFalse(_stopped(id), "a plug-in tripped the float inside a leave");
         assertLe(float_.lossOf(id), 300e6);
+        _floatHoldsNothing();
     }
 
     /// D1: trip and resume take the float's lock, so a dollar token that is the agent cannot trip or resume mid-call.
     function test_D1_tripAndResume_refuseACallInsideACall() public {
         TripCash cash = new TripCash();
+        _watch(address(cash));
         AgentFloat.Terms memory t = _terms();
         t.agent = address(cash);
         t.cash = Currency.wrap(address(cash));
@@ -1396,6 +1506,7 @@ contract AgentFloatTest is Fixture {
         assertEq(cash.inner(), AgentFloat.Busy.selector, "trip ran inside a call");
         cash.go(true); // resume from inside pay (the token is not the owner, so only the lock can answer first)
         assertEq(cash.inner(), AgentFloat.Busy.selector, "resume ran inside a call");
+        _floatHoldsNothing();
     }
 
     /// D2: selling the owner's own earlier coins at the gate's floor loses against Chainlink, and the book sees it.
@@ -1413,6 +1524,7 @@ contract AgentFloatTest is Fixture {
         assertGe(float_.lossOf(id), shortfall, "the owner's own sale hid its loss");
         assertLe(float_.lossOf(id), shortfall + 2);
         assertEq(putIn, float_.lossOf(id));
+        _floatHoldsNothing();
     }
 
     /// D2: leaving the owner's own shares (joined by another float of the same wallet) at the floor shows the loss.
@@ -1428,6 +1540,7 @@ contract AgentFloatTest is Fixture {
         assertEq(tookOut, 0, "the owner's own shares earned the book credit");
         assertGt(float_.lossOf(id), 1e6, "the owner's own leave hid its loss");
         assertEq(putIn, float_.lossOf(id));
+        _floatHoldsNothing();
     }
 
     /// D3: a buy filled under Chainlink cannot carry the loss past the cap in one trade.
@@ -1446,6 +1559,7 @@ contract AgentFloatTest is Fixture {
         assertGe(float_.lossOf(room), 1_000e6 - _at(units, 394e8));
         assertGt(float_.lossOf(room), 10e6);
         assertLe(float_.lossOf(room), 30e6);
+        _floatHoldsNothing();
     }
 
     /// D3: a sale and a leave are held the same way: one trade that would end over the cap does not run.
@@ -1466,6 +1580,7 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(AgentFloat.LossOver.selector);
         float_.leavePool(leaver, mkey, shares, 0, block.timestamp);
         assertEq(_midShares(owner), shares);
+        _floatHoldsNothing();
     }
 
     /// D3: a trade's own check adds its shortfall to the loss the guard read before it. A buy whose own shortfall is under
@@ -1490,6 +1605,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         float_.buy(fresh, c(tsla), x, 0, block.timestamp);
         assertGt(float_.lossOf(fresh), cap - before, "the probe's own shortfall is not over the room");
+        _floatHoldsNothing();
     }
 
     /// D3: a join is held too: the dollars kept in the pool against the shares' worth at Chainlink.
@@ -1505,6 +1621,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         float_.joinPool(room, mkey, 2_000e6, 1, block.timestamp);
         assertGt(float_.lossOf(room), 1, "the join's shortfall is not over the tight cap");
+        _floatHoldsNothing();
     }
 
     /// D3: a sale's worth is rounded up. With the cap one unit under ceil(the true worth) less the dollars back, the sale
@@ -1531,6 +1648,7 @@ contract AgentFloatTest is Fixture {
         id = _floatSlip(TRADE, cap + 3, TRADE, 300);
         vm.prank(agent);
         float_.sell(id, c(tsla), amount, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// D3: a leave's worth is rounded up: with the cap at the shortfall against the down-rounded mark (read from the float
@@ -1555,6 +1673,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.LossOver.selector);
         float_.leavePool(id, mkey, shares, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// A join into a pool whose price is older than the pool allows is refused by the float itself, even when the float
@@ -1566,6 +1685,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NoPrice.selector);
         float_.joinPool(id, mkey, 2_000e6, 1, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// A pool with no curator fee needs no fresh ratio to be marked, and the hook's exit needs no price: the float's own
@@ -1578,6 +1698,7 @@ contract AgentFloatTest is Fixture {
         st.source = address(gate);
         st.feeCapBps = 0;
         _openPool(pkey, st, 1200);
+        _watchPool(pkey);
         vm.prank(alice);
         hook.join(pkey, 1e20, type(uint256).max, type(uint256).max, alice, block.timestamp);
         uint256 id = _float(TRADE, LOSS, TRADE);
@@ -1590,6 +1711,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NoPrice.selector);
         float_.leavePool(id, pkey, shares, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// D4: a pool position is marked at most at what its exit pays when a curator fee is pending. Fees are collected
@@ -1624,11 +1746,13 @@ contract AgentFloatTest is Fixture {
         hook.exit(mkey, shares, 0, 0, owner, block.timestamp);
         uint256 paid = usdg.balanceOf(owner) - cash0 + _at(nvda.balanceOf(owner) - coin0, 180e8);
         assertLe(worth, paid, "the mark is above what the exit pays");
+        _floatHoldsNothing();
     }
 
     /// D5: a coin that takes a fee on its way to the owner is booked at what arrived, not at the route's output.
     function test_D5_aFeeCoin_booksWhatArrived() public {
         FeeStock fs = new FeeStock(address(manager));
+        _watch(address(fs));
         MockFeed f = _feed(100e8);
         vm.prank(safe);
         gate.addCoin(c(fs), IChainlinkFeed(address(f)), 0);
@@ -1651,6 +1775,7 @@ contract AgentFloatTest is Fixture {
         assertLt(arrived, out, "the coin took no fee");
         assertEq(float_.unitsOf(id, bytes32(uint256(uint160(address(fs))))), arrived);
         assertGe(float_.lossOf(id), 1_000e6 - _at(arrived, 100e8), "the fee hid in the book");
+        _floatHoldsNothing();
     }
 
     /// D5: a join books the shares that reached the owner (the same as the door's here; the lower of the two counts).
@@ -1661,6 +1786,7 @@ contract AgentFloatTest is Fixture {
         uint256 shares = float_.joinPool(id, mkey, 1_000e6, 1, block.timestamp);
         assertEq(float_.unitsOf(id, PoolId.unwrap(mid)), _midShares(owner) - s0);
         assertEq(float_.unitsOf(id, PoolId.unwrap(mid)), shares);
+        _floatHoldsNothing();
     }
 
     /// D6: eight positions the owner moved out of the wallet no longer hold places: a ninth buy passes, and the loss,
@@ -1695,6 +1821,7 @@ contract AgentFloatTest is Fixture {
         assertEq(float_.unitsOf(id, bytes32(uint256(uint160(address(tsla))))), 0);
         assertGe(float_.lossOf(id), lossBefore);
         assertLe(float_.lossOf(id), lossBefore + 1e6);
+        _floatHoldsNothing();
     }
 
     /// A full book drops only the positions the owner holds none of: a coin moved out frees its place and the pool still
@@ -1734,6 +1861,7 @@ contract AgentFloatTest is Fixture {
         (,,, positions) = float_.bookOf(id);
         assertEq(positions, 8);
         assertEq(float_.unitsOf(id, PoolId.unwrap(mid)), 0, "a pool moved out kept its units");
+        _floatHoldsNothing();
     }
 
     /// The per-trade line on a join and a leave, and at the line on a sale: at it passes, one unit over reverts.
@@ -1788,6 +1916,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         float_.sell(atLine, c(tsla), 2e18, 0, block.timestamp);
         assertEq(usdg.balanceOf(owner) - cash0, out);
+        _floatHoldsNothing();
     }
 
     /// resume restarts the book: what was brought back before counts no more, and a fall of the cap and a dollar from
@@ -1821,6 +1950,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.LossOver.selector);
         float_.sell(id, c(tsla), 1e17, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// The line itself: a loss exactly at the cap still trades and cannot be tripped; one unit over cannot trade and
@@ -1858,6 +1988,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(dumper);
         float_.trip(id);
         assertTrue(_stopped(id));
+        _floatHoldsNothing();
     }
 
     /// Paying is not trading: it runs while the loss is over the cap and while the stop is tripped.
@@ -1874,6 +2005,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         float_.pay(id, api, 2e6, 0);
         assertEq(usdg.balanceOf(api), 3e6);
+        _floatHoldsNothing();
     }
 
     /// After close no trade of any kind runs.
@@ -1893,6 +2025,7 @@ contract AgentFloatTest is Fixture {
         vm.expectRevert(AgentFloat.Over.selector);
         float_.leavePool(id, mkey, shares, 0, block.timestamp);
         vm.stopPrank();
+        _floatHoldsNothing();
     }
 
     /// A held POOL position with no fresh price stops trading: probed with a buy, which never asks the pool's price.
@@ -1906,6 +2039,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(AgentFloat.NoPrice.selector);
         float_.buy(id, c(tsla), 10e6, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// A held COIN with no fresh price stops a buy of another coin too (the coin test above probes with a join).
@@ -1919,6 +2053,7 @@ contract AgentFloatTest is Fixture {
         vm.prank(agent);
         vm.expectRevert(StockGate.NoPrice.selector);
         float_.buy(id, c(nvda), 10e6, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// Any buy, any part of it sold back, any move of Chainlink's price up or down: the loss is worked out here, in
@@ -1958,11 +2093,13 @@ contract AgentFloatTest is Fixture {
         // the probe buys after a rise and sells after a fall, so it fills above Chainlink's price
         if (moveBps >= 0) float_.buy(id, c(tsla), 1_000, 0, block.timestamp);
         else float_.sell(id, c(tsla), 1e12, 0, block.timestamp);
+        _floatHoldsNothing();
     }
 
     /// One more listed stock, its own $100 feed, a seeded hookless pool against the dollar and a route each way.
     function _listedStock(uint256 i) internal returns (MockStock s) {
         s = new MockStock(string(abi.encodePacked("Stock ", bytes1(uint8(65 + i)))), "STK");
+        _watch(address(s));
         MockFeed f = _feed(100e8);
         vm.prank(safe);
         gate.addCoin(c(s), IChainlinkFeed(address(f)), 4 hours);
@@ -1974,6 +2111,77 @@ contract AgentFloatTest is Fixture {
         _route(c(s), k);
         _route(c(usdg), k);
         vm.stopPrank();
+    }
+
+    // ---- G14: the float holds nothing, whatever the amounts ----
+
+    /// ERC-20, a coin each way: any buy, then any part of what it bought sold back. The dollars and the coin pass through
+    /// the float on their way to StockGate and back to the owner; after both, the float and the agent hold nothing.
+    function testFuzz_buyThenSellAnyAmount_theFloatHoldsNothing(uint256 cashIn, uint256 sellBps) public {
+        cashIn = bound(cashIn, 10e6, 4_000e6);
+        sellBps = bound(sellBps, 1, 10_000);
+        uint256 id = _float(TRADE, LOSS, 2 * TRADE);
+        uint256 cash0 = usdg.balanceOf(owner);
+        uint256 coin0 = tsla.balanceOf(owner);
+        vm.prank(agent);
+        uint256 out = float_.buy(id, c(tsla), cashIn, 0, block.timestamp);
+        assertEq(usdg.balanceOf(owner), cash0 - cashIn, "the buy took other than its dollars");
+        assertEq(tsla.balanceOf(owner), coin0 + out, "the bought coin did not all reach the owner");
+        _floatHoldsNothing();
+        uint256 sold = out * sellBps / 10_000;
+        cash0 = usdg.balanceOf(owner);
+        vm.prank(agent);
+        uint256 back = float_.sell(id, c(tsla), sold, 0, block.timestamp);
+        assertEq(usdg.balanceOf(owner), cash0 + back, "the sale's dollars did not all reach the owner");
+        assertEq(tsla.balanceOf(owner), coin0 + out - sold, "the sale took other than its coin");
+        _floatHoldsNothing();
+    }
+
+    /// ERC-20 shares and both coins of a pool: any join, then any part of its shares left. A leave is the one call that
+    /// brings the owner's shares, the exit's two coins and the coin part's sale through the float itself; after it the
+    /// float and the agent hold nothing, and every dollar the leave reports reached the owner.
+    function testFuzz_joinThenLeaveAnyAmount_theFloatHoldsNothing(uint256 cashIn, uint256 leaveBps) public {
+        cashIn = bound(cashIn, 10e6, 4_000e6);
+        leaveBps = bound(leaveBps, 1, 10_000);
+        uint256 id = _float(TRADE, LOSS, 2 * TRADE);
+        uint256 cash0 = usdg.balanceOf(owner);
+        vm.prank(agent);
+        uint256 shares = float_.joinPool(id, mkey, cashIn, 1, block.timestamp);
+        assertEq(_midShares(owner), shares, "the shares did not all reach the owner");
+        assertLe(cash0 - usdg.balanceOf(owner), cashIn, "the join took more than its dollars");
+        _floatHoldsNothing();
+        uint256 leave = bound(shares * leaveBps / 10_000, 1, shares);
+        cash0 = usdg.balanceOf(owner);
+        uint256 coinBefore = nvda.balanceOf(owner);
+        vm.prank(agent);
+        uint256 back = float_.leavePool(id, mkey, leave, 0, block.timestamp);
+        assertEq(usdg.balanceOf(owner), cash0 + back, "the leave's dollars did not all reach the owner");
+        assertEq(nvda.balanceOf(owner), coinBefore, "the leave paid the owner in the coin");
+        assertEq(_midShares(owner), shares - leave, "the leave took other than its shares");
+        _floatHoldsNothing();
+    }
+
+    /// Native ETH: AgentFloat has no native path. It has no receive or fallback and no payable function, its terms refuse
+    /// the native coin as the dollars (src/helpers/AgentFloat.sol:205) and as a coin (:234), and a native pool is refused
+    /// (:513). Any amount sent, bare or with a call, bounces, and the float holds no ETH.
+    function testFuzz_native_anyAmountSent_isRefused_andTheFloatHoldsNothing(uint256 amount) public {
+        amount = bound(amount, 1, 1e24);
+        vm.deal(stranger, amount);
+        vm.deal(agent, amount);
+        vm.prank(stranger);
+        (bool ok,) = address(float_).call{value: amount}("");
+        assertFalse(ok, "the float took bare ETH");
+        vm.prank(agent);
+        (ok,) = address(float_).call{value: amount}(abi.encodeCall(AgentFloat.pay, (fid, api, 1e6, bytes32(0))));
+        assertFalse(ok, "the float took ETH with a payment");
+        vm.prank(agent);
+        (ok,) = address(float_).call{value: amount}(
+            abi.encodeCall(AgentFloat.buy, (fid, c(tsla), 1_000e6, 0, block.timestamp))
+        );
+        assertFalse(ok, "the float took ETH with a buy");
+        assertEq(stranger.balance, amount, "the bare ETH did not come back");
+        vm.deal(agent, 0); // the agent's key was handed ETH only to try sending it; it holds none after the test
+        _floatHoldsNothing();
     }
 
     // ---- helpers ----

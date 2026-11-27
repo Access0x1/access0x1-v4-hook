@@ -4,6 +4,7 @@ pragma solidity 0.8.38;
 import {Fixture} from "./utils/Fixture.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
@@ -14,6 +15,8 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 /// The one-sided join, from the outside: a holder of ONE token gets shares for it, the rest
 /// comes back small, nothing stays in the door, and the two guards (minShares, and the hook's own price rule) hold.
 contract StockDoorOneSidedTest is Fixture {
+    using PoolIdLibrary for PoolKey;
+
     StockDoor door;
     address swapper = makeAddr("swapper");
 
@@ -45,6 +48,17 @@ contract StockDoorOneSidedTest is Fixture {
             _plain(),
             ""
         );
+    }
+
+    /// The custody rule (StockDoor.sol:26, "it holds nothing between calls"): after any call, refused or not, the door
+    /// holds no token0, no token1, no shares of the pool, no approval to the hook, and no ETH.
+    function _doorHoldsNothing() internal view {
+        assertEq(token0.balanceOf(address(door)), 0, "token0 stayed in the door");
+        assertEq(token1.balanceOf(address(door)), 0, "token1 stayed in the door");
+        assertEq(_shares(address(door)), 0, "shares stayed in the door");
+        assertEq(token0.allowance(address(door), address(hook)), 0, "a token0 approval stayed open");
+        assertEq(token1.allowance(address(door), address(hook)), 0, "a token1 approval stayed open");
+        assertEq(address(door).balance, 0, "ETH stayed in the door");
     }
 
     struct Seen {
@@ -88,6 +102,7 @@ contract StockDoorOneSidedTest is Fixture {
         (uint256 out0, uint256 out1) = _exit(bob, s.shares);
         assertGe(out0 + out1 + s.back0 + s.back1, amount * 99 / 100);
         assertLe(out0 + out1 + s.back0 + s.back1, amount); // never more than was paid
+        _doorHoldsNothing();
     }
 
     function test_joinOne_withToken1Only_givesShares_andTheRestBackSmall() public {
@@ -97,6 +112,7 @@ contract StockDoorOneSidedTest is Fixture {
         (uint256 out0, uint256 out1) = _exit(bob, s.shares);
         assertGe(out0 + out1 + s.back0 + s.back1, amount * 99 / 100);
         assertLe(out0 + out1 + s.back0 + s.back1, amount);
+        _doorHoldsNothing();
     }
 
     function test_joinOne_refusesFewerSharesThanNamed_andAfterTheDeadline() public {
@@ -106,6 +122,7 @@ contract StockDoorOneSidedTest is Fixture {
         vm.expectRevert(IMandate.Expired.selector);
         door.joinOne(key, true, 1e17, 1, bob, block.timestamp - 1);
         vm.stopPrank();
+        _doorHoldsNothing();
     }
 
     /// A sandwich: the price is pushed past offsetMax just before. The hook's own rule refuses the join (F2 A3).
@@ -114,6 +131,7 @@ contract StockDoorOneSidedTest is Fixture {
         vm.prank(bob);
         vm.expectRevert(IMandate.PoolPriceOff.selector);
         door.joinOne(key, true, 1e17, 1, bob, block.timestamp);
+        _doorHoldsNothing();
     }
 
     /// A join so large that its own swap pushes the price past offsetMax is refused too: the rule working.
@@ -121,6 +139,7 @@ contract StockDoorOneSidedTest is Fixture {
         vm.prank(bob);
         vm.expectRevert(IMandate.PoolPriceOff.selector);
         door.joinOne(key, true, 1e19, 1, bob, block.timestamp);
+        _doorHoldsNothing();
     }
 
     function test_joinOne_refusesAnEmptyPool_andNativeETH() public {
@@ -135,6 +154,8 @@ contract StockDoorOneSidedTest is Fixture {
         vm.prank(bob);
         vm.expectRevert(StockDoor.NotForNative.selector);
         door.joinOne(native, true, 1e17, 1, bob, block.timestamp);
+        assertEq(hook.balanceOf(address(door), uint256(PoolId.unwrap(other.toId()))), 0, "shares of the empty pool stayed in the door");
+        _doorHoldsNothing();
     }
 
     /// Chainlink jumps 800 ticks at once: the rule cannot re-centre (the pool's own price is too far off it), so the
@@ -158,6 +179,7 @@ contract StockDoorOneSidedTest is Fixture {
         assertEq(token0.balanceOf(bob), before0);
         assertEq(token1.balanceOf(bob), before1 - 1e18 + back1);
         assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);
+        _doorHoldsNothing();
     }
 
     /// Only the PoolManager may call the door back: a stranger cannot make it swap or pay.
@@ -165,6 +187,7 @@ contract StockDoorOneSidedTest is Fixture {
         vm.prank(stranger);
         vm.expectRevert(StockDoor.NotManager.selector);
         door.unlockCallback(abi.encode(key, true, uint256(1e17)));
+        _doorHoldsNothing();
     }
 
     /// A helper that routes someone's payment names the person: the shares are the person's, the rest comes back to
@@ -183,6 +206,7 @@ contract StockDoorOneSidedTest is Fixture {
         assertEq(token1.balanceOf(bob) - b1, back1);
         assertEq(token0.balanceOf(person) + token1.balanceOf(person), 0);
         assertEq(token0.balanceOf(address(door)) + token1.balanceOf(address(door)), 0);
+        _doorHoldsNothing();
     }
 
     /// No owner is no join: the hook's own rule, reached through the door.
@@ -190,6 +214,7 @@ contract StockDoorOneSidedTest is Fixture {
         vm.prank(bob);
         vm.expectRevert(IMandate.BadRecipient.selector);
         door.joinOne(key, true, 1e17, 1, address(0), block.timestamp);
+        _doorHoldsNothing();
     }
 
     function test_joinOne_withAStalePrice_isRefused() public {
@@ -197,6 +222,7 @@ contract StockDoorOneSidedTest is Fixture {
         vm.prank(bob);
         vm.expectRevert(IMandate.NoPrice.selector);
         door.joinOne(key, true, 1e17, 1, bob, block.timestamp);
+        _doorHoldsNothing();
     }
 
     /// Any amount, either token, the pool's price anywhere inside offsetMax: shares out, the rest small, the door empty,
@@ -209,5 +235,23 @@ contract StockDoorOneSidedTest is Fixture {
         assertLe(s.back0 + s.back1, amount / 500 + 100);
         (uint256 out0, uint256 out1) = _exit(bob, s.shares);
         assertLe(out0 + out1 + s.back0 + s.back1, amount + amount / 100); // a price near one, so tokens count about even
+        _doorHoldsNothing();
+    }
+
+    /// The door has no native path: no receive, no fallback, nothing payable, and joinOne refuses a native pool
+    /// (StockDoor.sol:94). Any amount of ETH sent to it, bare or along with a join, is refused, and it holds nothing.
+    function testFuzz_ethSentToTheDoor_anyAmount_isRefused(uint256 amount) public {
+        amount = bound(amount, 1, 1e24);
+        vm.deal(bob, 2 * amount);
+        vm.prank(bob);
+        (bool bare,) = address(door).call{value: amount}("");
+        assertFalse(bare, "the door took bare ETH");
+        vm.prank(bob);
+        (bool withJoin,) = address(door).call{value: amount}(
+            abi.encodeCall(StockDoor.joinOne, (key, true, uint256(1e17), uint256(1), bob, block.timestamp))
+        );
+        assertFalse(withJoin, "the door took ETH with a join");
+        assertEq(bob.balance, 2 * amount, "the ETH did not stay with the sender");
+        _doorHoldsNothing();
     }
 }

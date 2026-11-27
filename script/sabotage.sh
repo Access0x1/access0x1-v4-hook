@@ -1387,5 +1387,20 @@ mutate privateswap-keeps-a-wei-of-the-refund src/helpers/PrivateSwap.sol \
   "(bool ok,) = wallet.call{value: back}(\"\");" "(bool ok,) = wallet.call{value: back - 1}(\"\");" "test/PrivateSwap.edges.t.sol"
 mutate stockgate-keeps-extra-eth src/helpers/StockGate.sol \
   "if (msg.value != amountIn) revert BadValue();" "if (msg.value < amountIn) revert BadValue();" "test/StockGate.enter.t.sol"
+# G14 for the last six helper suites (2026-11-27): every test of each suite ends by asserting the helper holds nothing (AgentFloat,
+# PrivateSwap, StockDoor, StockShelf) or holds exactly what its own books say (TipJar, HumanRebate). One unit kept, or booked short,
+# must turn each suite red at that assertion.
+mutate agentfloat-leave-keeps-one-coin-unit src/helpers/AgentFloat.sol \
+  "gate.swap(coin, cash, coinPart, _floor(f.terms.slipBps, coin, cash, coinPart), address(this), deadline);" "gate.swap(coin, cash, coinPart - 1, _floor(f.terms.slipBps, coin, cash, coinPart - 1), address(this), deadline);" "test/AgentFloat.t.sol"
+mutate tipjar-books-a-tip-one-wei-short src/helpers/TipJar.sol \
+  "open[coin] += got;" "open[coin] += got > 1 ? got - 1 : got;" "test/TipJar.edges.t.sol"
+mutate privateswap-refund-is-one-wei-short src/helpers/PrivateSwap.sol \
+  "uint256 back = order.amountIn - paid;" "uint256 back = order.amountIn - paid - (order.amountIn > paid ? 1 : 0);" "test/PrivateSwap.edges.t.sol"
+mutate humanrebate-pays-one-wei-less-than-it-books src/helpers/HumanRebate.sol \
+  "if (_tryPay(coin, caller, amount)) {" "if (_tryPay(coin, caller, amount - 1)) {" "test/HumanRebate.edges.t.sol"
+mutate stockdoor-keeps-one-wei-of-token0 src/helpers/StockDoor.sol \
+  "_back(token0, back0);" "_back(token0, back0 > 0 ? back0 - 1 : 0);" "test/StockDoor.one.t.sol"
+mutate stockshelf-keeps-one-wei-of-the-rest src/helpers/StockShelf.sol \
+  "if (rest != 0) token.safeTransfer(msg.sender, rest);" "if (rest > 1) token.safeTransfer(msg.sender, rest - 1);" "test/StockShelf.t.sol"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

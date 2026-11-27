@@ -55,6 +55,34 @@ contract NoEth {
 /// or lost to a wallet that refuses it, a coordinator answer for a request it never made or with no word changes
 /// nothing, a jar cannot be built on a coordinator or a coin that is not a contract, and the reads say what is there.
 contract TipJarEdgesTest is JarFixture {
+    /// The first day any jar in this test could have a prize: the day setUp ran.
+    uint256 internal _firstDay;
+
+    function setUp() public override {
+        super.setUp();
+        _firstDay = jar.today();
+    }
+
+    /// What the jar owes in `c` by its own public books: the open tips plus every day's prize not yet claimed.
+    function _owed(TipJar j, Currency c) internal view returns (uint256 owed) {
+        if (!j.isPrizeCoin(c)) return 0;
+        owed = j.open(c);
+        uint256 last = j.today();
+        for (uint256 d = _firstDay; d <= last; ++d) {
+            if (!j.claimed(d, c)) owed += j.prizeOf(d, c);
+        }
+    }
+
+    /// G14 for a jar that holds money by design: its balance of every coin this suite moves (token0, token1, native ETH)
+    /// equals exactly what its books say it owes, no more and no less. A coin that is not a prize coin is owed 0.
+    function _jarHoldsItsBooks(TipJar j) internal view {
+        Currency t0 = Currency.wrap(address(token0));
+        Currency t1 = Currency.wrap(address(token1));
+        assertEq(token0.balanceOf(address(j)), _owed(j, t0), "token0 held differs from the jar's books");
+        assertEq(token1.balanceOf(address(j)), _owed(j, t1), "token1 held differs from the jar's books");
+        assertEq(address(j).balance, _owed(j, ETH), "ETH held differs from the jar's books");
+    }
+
     function _wonBy(address winner) internal returns (uint256 day) {
         _enter(winner);
         _tipEth(1 ether);
@@ -78,6 +106,7 @@ contract TipJarEdgesTest is JarFixture {
         assertEq(bytes4(w.donateInside()), TipJar.Locked.selector);
         assertEq(bytes4(w.tipInside()), TipJar.Locked.selector);
         assertTrue(jar.claimed(day, ETH));
+        _jarHoldsItsBooks(jar);
     }
 
     /// A wallet that refuses ETH makes the claim fail as PayFailed, and the prize stays to be claimed elsewhere.
@@ -92,6 +121,7 @@ contract TipJarEdgesTest is JarFixture {
         vm.prank(address(w));
         jar.claim(day, ETH, elsewhere);
         assertEq(elsewhere.balance, 1 ether);
+        _jarHoldsItsBooks(jar);
     }
 
     /// A prize is never sent to the zero address.
@@ -100,6 +130,7 @@ contract TipJarEdgesTest is JarFixture {
         vm.prank(alice);
         vm.expectRevert(TipJar.NoRecipient.selector);
         jar.claim(day, ETH, address(0));
+        _jarHoldsItsBooks(jar);
     }
 
     /// The coordinator answering a request the jar never made, or with no word, changes nothing; the real answer then
@@ -119,6 +150,7 @@ contract TipJarEdgesTest is JarFixture {
         assertEq(jar.dayOf(day).winner, address(0));
         _answer(requestId, 0);
         assertEq(jar.dayOf(day).winner, alice);
+        _jarHoldsItsBooks(jar);
     }
 
     /// A jar is not built on a coordinator that is not a contract, or with a prize coin that is not one (ETH is).
@@ -131,6 +163,7 @@ contract TipJarEdgesTest is JarFixture {
         c[0] = Currency.wrap(makeAddr("not a token"));
         vm.expectRevert(TipJar.NoCode.selector);
         new TipJar(hook, safe, IVRFCoordinatorV2Plus(address(vrf)), LANE, 3, c);
+        _jarHoldsItsBooks(jar);
     }
 
     /// The Safe cannot name a human check that is not a contract.
@@ -139,6 +172,8 @@ contract TipJarEdgesTest is JarFixture {
         vm.prank(safe);
         vm.expectRevert(TipJar.NoCode.selector);
         fresh.setHuman(IHuman(makeAddr("no code")));
+        _jarHoldsItsBooks(fresh);
+        _jarHoldsItsBooks(jar);
     }
 
     /// A check that reverts, answers in the wrong shape, or answers 2 is "not human"; only a 32-byte 1 is yes.
@@ -150,9 +185,11 @@ contract TipJarEdgesTest is JarFixture {
             vm.prank(safe);
             fresh.setHuman(IHuman(checks[i]));
             assertFalse(fresh.isHuman(alice));
+            _jarHoldsItsBooks(fresh);
         }
         _human(alice);
         assertTrue(jar.isHuman(alice));
+        _jarHoldsItsBooks(jar);
     }
 
     /// The reads: who entered in which place, the prize coins in order, and the next day to close.
@@ -179,5 +216,73 @@ contract TipJarEdgesTest is JarFixture {
         jar.close();
         (any,) = jar.nextToClose();
         assertFalse(any);
+        _jarHoldsItsBooks(jar);
+    }
+
+    // ---- fuzz: the jar holds exactly its books ----
+
+    /// Any tip amounts in an ERC-20 and in native ETH, a day closed and won, then a claim of one coin, an expire of a
+    /// second day, and the rest claimed: after every call the jar holds exactly its books in token0, token1 and ETH.
+    function testFuzz_tipCloseClaimExpire_theJarHoldsExactlyItsBooks(uint256 t0, uint256 tEth, uint256 t1, uint256 eth2)
+        public
+    {
+        t0 = bound(t0, 1, 1e30);
+        tEth = bound(tEth, 1, 1e24);
+        t1 = bound(t1, 1, 1e30);
+        eth2 = bound(eth2, 1, 1e24);
+        _enter(alice);
+        _tipToken(token0, t0);
+        _jarHoldsItsBooks(jar);
+        _tipEth(tEth);
+        _jarHoldsItsBooks(jar);
+        uint256 day = jar.today();
+        _nextDay();
+        (, uint256 requestId) = jar.close();
+        _jarHoldsItsBooks(jar);
+        _answer(requestId, 0);
+        // new tips while the first prize waits: they belong to the open tips, not to the won day
+        _tipToken(token1, t1);
+        _tipEth(eth2);
+        _jarHoldsItsBooks(jar);
+        vm.prank(alice);
+        assertEq(jar.claim(day, ETH, alice), tEth);
+        _jarHoldsItsBooks(jar);
+        // a second day is asked and never answered: it expires and its prize goes back to the tips
+        _enter(bob);
+        uint256 day2 = jar.today();
+        _nextDay();
+        (, uint256 request2) = jar.close();
+        assertTrue(request2 != 0);
+        _jarHoldsItsBooks(jar);
+        vm.warp(block.timestamp + jar.ANSWER_WAIT());
+        jar.expire(day2);
+        _jarHoldsItsBooks(jar);
+        vm.prank(alice);
+        assertEq(jar.claim(day, Currency.wrap(address(token0)), alice), t0);
+        assertEq(token0.balanceOf(alice), t0);
+        assertEq(alice.balance, tEth);
+        assertEq(jar.open(Currency.wrap(address(token1))), t1);
+        assertEq(jar.open(ETH), eth2);
+        _jarHoldsItsBooks(jar);
+    }
+
+    /// Any donate amounts in the two ERC-20s: everything goes to the PoolManager and the jar keeps none of it.
+    function testFuzz_donate_theJarKeepsNoneOfIt(uint256 a0, uint256 a1) public {
+        a0 = bound(a0, 0, 1e24);
+        a1 = bound(a1, a0 == 0 ? 1 : 0, 1e24);
+        _open();
+        _fund(alice);
+        _join(alice, 1e18);
+        address donor = makeAddr("donor");
+        token0.mint(donor, a0);
+        token1.mint(donor, a1);
+        vm.startPrank(donor);
+        token0.approve(address(jar), a0);
+        token1.approve(address(jar), a1);
+        jar.donate(key, a0, a1);
+        vm.stopPrank();
+        assertEq(token0.balanceOf(donor), 0);
+        assertEq(token1.balanceOf(donor), 0);
+        _jarHoldsItsBooks(jar);
     }
 }

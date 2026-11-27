@@ -82,6 +82,25 @@ contract StockShelfTest is Fixture {
         }
     }
 
+    /// G14: the shelf holds nothing between calls (src/helpers/StockShelf.sol:20, "it holds nothing after a call"):
+    /// no token0, no token1, no ETH, and no approval left open to the hook.
+    function _shelfHoldsNothing() internal view {
+        assertEq(token0.balanceOf(address(shelf)), 0, "token0 stayed in the shelf");
+        assertEq(token1.balanceOf(address(shelf)), 0, "token1 stayed in the shelf");
+        assertEq(address(shelf).balance, 0, "ETH stayed in the shelf");
+        assertEq(token0.allowance(address(shelf), address(hook)), 0, "token0 approval left open");
+        assertEq(token1.allowance(address(shelf), address(hook)), 0, "token1 approval left open");
+    }
+
+    /// The same, and nothing of two more tokens a test brought in.
+    function _shelfHoldsNothing(address a, address b) internal view {
+        _shelfHoldsNothing();
+        assertEq(MockERC20(a).balanceOf(address(shelf)), 0, "a test token stayed in the shelf");
+        assertEq(MockERC20(b).balanceOf(address(shelf)), 0, "a test token stayed in the shelf");
+        assertEq(MockERC20(a).allowance(address(shelf), address(hook)), 0, "a test token approval left open");
+        assertEq(MockERC20(b).allowance(address(shelf), address(hook)), 0, "a test token approval left open");
+    }
+
     /// The ladder costs the stock only, at most what was named, and the shelf holds nothing and owns nothing after.
     function test_shelve_costsTheOneTokenOnly_andTheShelfKeepsNothing() public {
         uint256 b0 = token0.balanceOf(bob);
@@ -92,6 +111,7 @@ contract StockShelfTest is Fixture {
         assertEq(token1.balanceOf(bob), 0);
         assertEq(token0.balanceOf(address(shelf)) + token1.balanceOf(address(shelf)), 0, "the shelf kept a token");
         assertEq(token0.allowance(address(shelf), address(hook)), 0, "the shelf left an approval open");
+        _shelfHoldsNothing();
     }
 
     /// The one the owner asked for: a buyer carries the price across 3 of the 10 spacings. Bob is paid for exactly
@@ -142,6 +162,7 @@ contract StockShelfTest is Fixture {
         vm.prank(bob);
         hook.cancel(key, 240, true);
         assertGt(token1.balanceOf(bob), got1);
+        _shelfHoldsNothing();
     }
 
     /// Whatever the number of rungs and the amount, the shelf keeps nothing, never spends more than was named, and
@@ -161,6 +182,41 @@ contract StockShelfTest is Fixture {
         }
         assertGe(token0.balanceOf(bob) + 2 * rungs, b0, "a rung did not come back to the caller");
         assertLe(token0.balanceOf(bob), b0);
+        _shelfHoldsNothing();
+    }
+
+    /// Either direction, any rung count and amount: the token sold leaves bob by exactly what the orders cost, the
+    /// other token is untouched, and the shelf keeps nothing of either (nor ETH, nor an approval).
+    function testFuzz_shelve_eitherDirection_theShelfHoldsNothing(bool zeroForOne, uint256 rungs, uint256 amount) public {
+        rungs = bound(rungs, 1, 32);
+        amount = bound(amount, 1e9, 3e18);
+        token1.mint(bob, 100e18);
+        vm.prank(bob);
+        token1.approve(address(shelf), type(uint256).max);
+        (MockERC20 sold, MockERC20 kept) = zeroForOne ? (token0, token1) : (token1, token0);
+        uint256 s0 = sold.balanceOf(bob);
+        uint256 k0 = kept.balanceOf(bob);
+        vm.prank(bob);
+        // the far side of the price (tick 0): upward from 120 selling token0, downward from -180 selling token1
+        uint256 spent = shelf.shelve(key, zeroForOne, zeroForOne ? int24(120) : int24(-180), rungs, amount, block.timestamp);
+        assertLe(spent, rungs * amount, "spent more than named");
+        assertEq(s0 - sold.balanceOf(bob), spent, "bob paid other than what the orders cost");
+        assertEq(kept.balanceOf(bob), k0, "the other token moved");
+        _shelfHoldsNothing();
+    }
+
+    /// The shelf has no native path: it takes no ETH sent to it, and its only spending call is not payable.
+    function test_shelf_takesNoEth() public {
+        vm.deal(bob, 1 ether);
+        vm.prank(bob);
+        (bool ok,) = address(shelf).call{value: 1}("");
+        assertFalse(ok, "the shelf took ETH");
+        vm.prank(bob);
+        (ok,) = address(shelf).call{value: 1}(
+            abi.encodeCall(StockShelf.shelve, (key, true, int24(60), uint256(1), RUNG, block.timestamp))
+        );
+        assertFalse(ok, "shelve took ETH");
+        _shelfHoldsNothing();
     }
 
     /// A pool priced like a stock token of 18 decimals against a dollar of 6 (the pool's tick is near -200,000): there
@@ -178,6 +234,7 @@ contract StockShelfTest is Fixture {
         assertEq(b0 - token0.balanceOf(bob), spent, "the rest did not come back");
         assertEq(token0.balanceOf(address(shelf)), 0, "the shelf kept the rest");
         assertEq(token0.allowance(address(shelf), address(hook)), 0, "the shelf left an approval open");
+        _shelfHoldsNothing();
     }
 
     /// The other side: a holder of token1 only ladders downward from below the price.
@@ -197,6 +254,7 @@ contract StockShelfTest is Fixture {
         hook.cancel(key, -300, false);
         vm.stopPrank();
         assertGe(token1.balanceOf(bob), 10e18 - 6);
+        _shelfHoldsNothing();
     }
 
     function test_shelve_refusesTheWrongCall() public {
@@ -226,6 +284,7 @@ contract StockShelfTest is Fixture {
         vm.expectRevert(StockShelf.BadList.selector); // two ticks, one epoch: the lists' lengths differ (no epoch is read)
         shelf.takeAll(key, true, ticks, new uint256[](1), bob);
         assertEq(token0.balanceOf(bob), 100e18);
+        _shelfHoldsNothing();
     }
 
     function test_shelve_aTokenThatArrivesShort_isRefused() public {
@@ -241,5 +300,6 @@ contract StockShelfTest is Fixture {
         vm.expectRevert(StockShelf.ShortArrival.selector);
         shelf.shelve(k, Currency.unwrap(c0) == address(fee), 60, 1, RUNG, block.timestamp);
         vm.stopPrank();
+        _shelfHoldsNothing(address(fee), address(other));
     }
 }

@@ -120,6 +120,20 @@ contract PrivateSwapEdgesTest is Fixture {
         d.seal(c);
     }
 
+    /// The desk keeps no money between calls (src/helpers/PrivateSwap.sol:33): after every call, refused or not, it holds
+    /// neither of the pool's tokens and no native ETH.
+    function _holdsNothing(PrivateSwap d) internal view {
+        assertEq(token0.balanceOf(address(d)), 0, "token0 stayed in the desk");
+        assertEq(token1.balanceOf(address(d)), 0, "token1 stayed in the desk");
+        assertEq(address(d).balance, 0, "ETH stayed in the desk");
+    }
+
+    /// The same, and none of a third coin the test moved either.
+    function _holdsNothing(PrivateSwap d, MockERC20 extra) internal view {
+        assertEq(extra.balanceOf(address(d)), 0, "the extra token stayed in the desk");
+        _holdsNothing(d);
+    }
+
     // ---- the constructor ----
 
     function test_constructor_refusesAHookWithoutCode_aZeroIssuerOrGuardian_andAnEligibilityWithoutCode() public {
@@ -132,6 +146,7 @@ contract PrivateSwapEdgesTest is Fixture {
         new PrivateSwap(hook, me, address(0), IEligibility(address(0)));
         vm.expectRevert(PrivateSwap.BadSetup.selector);
         new PrivateSwap(hook, me, safe, IEligibility(makeAddr("no code")));
+        _holdsNothing(desk);
     }
 
     // ---- the hash, tied to the app side ----
@@ -152,6 +167,8 @@ contract PrivateSwapEdgesTest is Fixture {
         PrivateSwap.Order memory o = PrivateSwap.Order(k, true, 1e15, 2e6, 0x1111111111111111111111111111111111111111, 1_800_003_600);
         assertEq(PrivateSwap(at).commitmentOf(o, bytes32(uint256(7))), 0xc3ab06681ec1256f5f172e45e9134a5bafb9c124fee7575b1b227ab08d50d7f8);
         assertEq(PrivateSwap(at).commitmentOf(o, bytes32(uint256(7))), keccak256(abi.encode(uint256(1301), at, o, bytes32(uint256(7)))));
+        _holdsNothing(PrivateSwap(at));
+        _holdsNothing(desk);
     }
 
     // ---- bind, seal, cancel, block ----
@@ -163,6 +180,7 @@ contract PrivateSwapEdgesTest is Fixture {
         vm.prank(safe);
         vm.expectRevert(PrivateSwap.BadTag.selector);
         desk.blockTag(bytes32(0), bytes32(0));
+        _holdsNothing(desk);
     }
 
     function test_theSameSealTwice_andCancellingNothing_areRefused() public {
@@ -175,6 +193,7 @@ contract PrivateSwapEdgesTest is Fixture {
         vm.prank(bob);
         vm.expectRevert(PrivateSwap.NoSeal.selector);
         desk.cancel(keccak256("never"));
+        _holdsNothing(desk);
     }
 
     // ---- run's refusals ----
@@ -188,6 +207,7 @@ contract PrivateSwapEdgesTest is Fixture {
         vm.warp(block.timestamp + 11);
         vm.expectRevert(PrivateSwap.PastDeadline.selector);
         desk.run(bob, o, SALT);
+        _holdsNothing(desk);
     }
 
     function test_run_ofNothing_orToNobody_isRefused() public {
@@ -202,6 +222,7 @@ contract PrivateSwapEdgesTest is Fixture {
         desk.run(bob, zero, SALT);
         vm.expectRevert(PrivateSwap.BadOrder.selector);
         desk.run(bob, nobody, SALT);
+        _holdsNothing(desk);
     }
 
     function test_run_withEthForATokenIn_isRefused() public {
@@ -213,6 +234,7 @@ contract PrivateSwapEdgesTest is Fixture {
         vm.prank(bob);
         vm.expectRevert(PrivateSwap.WrongValue.selector);
         desk.run{value: 1}(bob, o, SALT);
+        _holdsNothing(desk);
     }
 
     function test_run_withATokenThatKeepsAFee_isRefused() public {
@@ -229,11 +251,13 @@ contract PrivateSwapEdgesTest is Fixture {
         vm.roll(block.number + 1);
         vm.expectRevert(PrivateSwap.ShortArrival.selector);
         desk.run(bob, o, SALT);
+        _holdsNothing(desk, fee);
     }
 
     function test_unlockCallback_fromAnyoneButThePoolManager_isRefused() public {
         vm.expectRevert(PrivateSwap.NotManager.selector);
         desk.unlockCallback("");
+        _holdsNothing(desk);
     }
 
     // ---- eligibility answers in the wrong shape ----
@@ -249,6 +273,28 @@ contract PrivateSwapEdgesTest is Fixture {
         vm.roll(block.number + 1);
         vm.expectRevert(PrivateSwap.NotEligible.selector);
         d.run(bob, o, SALT);
+        _holdsNothing(d);
+    }
+
+    // ---- G14: fuzzed amounts, ERC-20 either way, the desk keeps nothing ----
+
+    /// Any amount either way, up to far more than the range holds (the swap then stops at the price limit and the rest
+    /// goes back): the wallet pays exactly what the pool used, the recipient gets what the run returned, the desk keeps nothing.
+    function testFuzz_tokenRun_anyAmountEitherWay_theDeskKeepsNothing(uint128 amountIn, bool zeroForOne) public {
+        amountIn = uint128(bound(amountIn, 1, 1e30));
+        _bind(desk, bob);
+        PrivateSwap.Order memory o = _order(key, zeroForOne, amountIn);
+        _sealAs(desk, bob, o);
+        vm.roll(block.number + 1);
+        (MockERC20 tin, MockERC20 tout) = zeroForOne ? (token0, token1) : (token1, token0);
+        uint256 inBefore = tin.balanceOf(bob);
+        uint256 poolBefore = tin.balanceOf(address(manager));
+        uint256 got = desk.run(bob, o, SALT);
+        uint256 spent = inBefore - tin.balanceOf(bob);
+        assertLe(spent, amountIn, "the wallet paid more than amountIn");
+        assertEq(tin.balanceOf(address(manager)) - poolBefore, spent, "the wallet paid other than what the pool took");
+        assertEq(tout.balanceOf(payee), got, "the recipient was not paid what the run returned");
+        _holdsNothing(desk);
     }
 }
 
@@ -295,6 +341,14 @@ contract PrivateSwapNativeEdgesTest is Fixture {
         return abi.encodePacked(r, ss, v);
     }
 
+    /// The desk keeps no money between calls (src/helpers/PrivateSwap.sol:33): no native ETH, none of the pool's token,
+    /// and none of the fixture's other token.
+    function _holdsNothing(PrivateSwap d) internal view {
+        assertEq(address(d).balance, 0, "ETH stayed in the desk");
+        assertEq(token1.balanceOf(address(d)), 0, "token1 stayed in the desk");
+        assertEq(token0.balanceOf(address(d)), 0, "token0 stayed in the desk");
+    }
+
     function test_ethIsNeverRestricted_andWhatThePoolDidNotUse_comesBack() public {
         PrivateSwap d = new PrivateSwap(hook, vm.addr(ISSUER_KEY), safe, IEligibility(address(new Everyone())));
         uint64 t = uint64(block.timestamp);
@@ -315,6 +369,7 @@ contract PrivateSwapNativeEdgesTest is Fixture {
         assertGt(bob.balance, 0); // the unused ETH came back
         assertLt(bob.balance, huge);
         assertEq(address(d).balance, 0);
+        _holdsNothing(d);
     }
 
     function test_aWalletThatRefusesItsRefund_makesTheRunRevert() public {
@@ -329,5 +384,46 @@ contract PrivateSwapNativeEdgesTest is Fixture {
         vm.deal(address(this), huge);
         vm.expectRevert(PrivateSwap.RefundFailed.selector);
         w.run{value: huge}(d, o, SALT);
+        _holdsNothing(d);
+    }
+
+    // ---- G14: fuzzed amounts, native ETH either way, the desk keeps nothing ----
+
+    /// Any amount, ETH in or the token in, up to far more than the range holds: the wallet pays exactly what the pool used
+    /// (the rest comes back, in ETH by call), the recipient gets what the run returned, the desk keeps nothing.
+    function testFuzz_ethPool_anyAmountEitherWay_theDeskKeepsNothing(uint128 amountIn, bool ethIn) public {
+        amountIn = uint128(bound(amountIn, 1, 1e30));
+        PrivateSwap d = new PrivateSwap(hook, vm.addr(ISSUER_KEY), safe, IEligibility(address(0)));
+        uint64 t = uint64(block.timestamp);
+        bytes memory sig = _sig(d, bob, t, t + 1 days);
+        vm.prank(bob);
+        d.bind(TAG, t, t + 1 days, sig);
+        vm.deal(bob, 1e30);
+        token1.mint(bob, 1e30);
+        vm.prank(bob);
+        token1.approve(address(d), type(uint256).max);
+        PrivateSwap.Order memory o = PrivateSwap.Order(key, ethIn, amountIn, 0, payee, uint64(block.timestamp + 1 hours));
+        bytes32 c = d.commitmentOf(o, SALT);
+        vm.prank(bob);
+        d.seal(c);
+        vm.roll(block.number + 1);
+        uint256 eth = bob.balance;
+        uint256 tok = token1.balanceOf(bob);
+        uint256 poolEth = address(manager).balance;
+        uint256 poolTok = token1.balanceOf(address(manager));
+        uint256 got;
+        vm.prank(bob);
+        if (ethIn) got = d.run{value: amountIn}(bob, o, SALT);
+        else got = d.run(bob, o, SALT);
+        if (ethIn) {
+            assertLe(eth - bob.balance, amountIn, "the wallet paid more than amountIn in ETH");
+            assertEq(address(manager).balance - poolEth, eth - bob.balance, "the wallet paid other than what the pool took");
+            assertEq(token1.balanceOf(payee), got, "the recipient was not paid what the run returned");
+        } else {
+            assertLe(tok - token1.balanceOf(bob), amountIn, "the wallet paid more than amountIn of the token");
+            assertEq(token1.balanceOf(address(manager)) - poolTok, tok - token1.balanceOf(bob), "the wallet paid other than what the pool took");
+            assertEq(payee.balance, got, "the recipient was not paid what the run returned");
+        }
+        _holdsNothing(d);
     }
 }
