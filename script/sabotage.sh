@@ -1021,7 +1021,9 @@ mutate book-exit-fees-wrong-token $FB \
 # PoolManager rounds the fees it pays down, so the rounded-down figure is exactly what the exit collects; and the exit pays
 # its slice of idle rounded down (PoolMath.payoutOf), so the slice rounded down is the exit's own figure. Either way the worth
 # is still never under the exit: the rule holds, only its margin of a unit goes. The rounding up stays as a defence.
-mutate book-exit-clawback-skipped $FB $'        if (claw) supply -= FeeBook.clawback(book.marks, ratio);\n' '' "$OR"
+mutate book-exit-clawback-skipped $FB $'        if (up) supply -= FeeBook.clawback(book.marks, ratio);\n' '' "$OR"
+# A pool with no live ratio of its own is never marked: the fee and the clawback an exit would settle cannot be counted.
+mutate book-exit-stale-pool-ratio-is-used $FB $'        if (!live) revert NoPrice();\n        if (up) supply' '        if (up) supply' "$OR"
 mutate book-prune-drops-held-coins $FB $'            if (IERC20(coin).balanceOf(owner) != 0) continue;\n' '' "$AT"
 mutate book-prune-drops-held-pools $FB $'            if (hook.balanceOf(owner, pid) != 0) continue;\n' '' "$AT"
 mutate book-prune-keeps-coin-units $FB $'            units[bytes32(uint256(uint160(coin)))] = 0;\n' '' "$AT"
@@ -1368,5 +1370,22 @@ mutate private-commitment-drops-the-chain $PF 'keccak256(abi.encode(block.chaini
 mutate private-two-words-is-an-answer $PF 'answered := eq(returndatasize(), 0x20)' 'answered := gt(returndatasize(), 0x1f)' "$PE"
 mutate private-zero-tag-blockable $PF $'        if (tag == bytes32(0)) revert BadTag();\n        blocked[tag] = true;' '        blocked[tag] = true;' "$PE"
 mutate private-stranger-calls-back $PF $'        if (msg.sender != address(manager)) revert NotManager();\n        Order memory o' '        Order memory o' "$PE"
+# ---- 2026-11-27: the limit-order epoch and the helpers' ETH legs (the guidelines check's test gaps) ----------------
+# The epoch a placed order reports is the one it sits in, and a fill moves the tick to a new one (test/Mandate.orders.t.sol reads
+# every epoch from the OrderPlaced event and pins the numbers in one test).
+mutate order-event-epoch-off-by-one src/libraries/Orders.sol \
+  "emit IMandate.OrderPlaced(id, c.owner, c.tick, c.zeroForOne, epoch, uint128(c.amount));" "emit IMandate.OrderPlaced(id, c.owner, c.tick, c.zeroForOne, epoch + 1, uint128(c.amount));" "test/Mandate.orders.t.sol"
+mutate order-fill-keeps-the-epoch src/libraries/Orders.sol \
+  "s.orderEpoch[slot] = epoch + 1;" "s.orderEpoch[slot] = epoch;" "test/Mandate.orders.t.sol"
+# A filled order pays its share of the bucket rounded DOWN: rounded up, the last taker finds the bucket short (the orders fuzz).
+mutate order-take-rounds-up-0 src/libraries/Orders.sol \
+  "uint256 out0 = FullMath.mulDiv(bucket.amount0, size, bucket.liquidity);" "uint256 out0 = FullMath.mulDivRoundingUp(bucket.amount0, size, bucket.liquidity);" "test/Mandate.orders.fuzz.t.sol"
+mutate order-take-rounds-up-1 src/libraries/Orders.sol \
+  "uint256 out1 = FullMath.mulDiv(bucket.amount1, size, bucket.liquidity);" "uint256 out1 = FullMath.mulDivRoundingUp(bucket.amount1, size, bucket.liquidity);" "test/Mandate.orders.fuzz.t.sol"
+# The helpers end holding nothing, ETH included: a refund one wei short stays in PrivateSwap, and extra ETH sent to StockGate would stay there.
+mutate privateswap-keeps-a-wei-of-the-refund src/helpers/PrivateSwap.sol \
+  "(bool ok,) = wallet.call{value: back}(\"\");" "(bool ok,) = wallet.call{value: back - 1}(\"\");" "test/PrivateSwap.edges.t.sol"
+mutate stockgate-keeps-extra-eth src/helpers/StockGate.sol \
+  "if (msg.value != amountIn) revert BadValue();" "if (msg.value < amountIn) revert BadValue();" "test/StockGate.enter.t.sol"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
