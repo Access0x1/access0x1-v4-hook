@@ -140,7 +140,7 @@ mutate join-the-maximum-is-ignored src/libraries/Money.sol \
   "if (owed0 > c.limit0 || owed1 > c.limit1) revert IMandate.Slippage();" "" "test/Mandate.join.t.sol"
 mutate join-without-a-price src/libraries/Money.sol \
   "if (!live) revert IMandate.NoPrice();
-        _near(" "_near(" "test/Mandate.join.t.sol"
+        uint256 shareId" "uint256 shareId" "test/Mandate.join.t.sol"
 mutate join-capacity-is-ignored src/libraries/Money.sol \
   "if (s.totalSupply[shareId] > set.capacity) revert IMandate.OverCapacity();" "" "test/Mandate.join.t.sol"
 mutate join-a-free-share src/libraries/Money.sol \
@@ -1440,5 +1440,21 @@ mutate feed-at-its-limit-is-stale $CSS 'block.timestamp - updatedAt > limit;' 'b
 mutate feed-zero-limit-taken $CSS 'if (ageLimit == 0) revert BadAgeLimit();' '' "$CR"
 mutate feed-limit-not-kept $CSS 'feeds[coin] = Feed(aggregator, feedDecimals, tokenDecimals, activeAt, ageLimit);' 'feeds[coin] = Feed(aggregator, feedDecimals, tokenDecimals, activeAt, type(uint32).max);' "$CR"
 mutate feed-event-drops-the-limit $CSS 'emit CoinAdded(coin, address(aggregator), ageLimit, activeAt);' 'emit CoinAdded(coin, address(aggregator), 0, activeAt);' "$CR"
+# Fix round S4 (review findings 2 and 3, 2026-11-27): the first deposit opens an empty pool at Chainlink's price, its range
+# centred there, and never as dust. The hook's own swap only when the pool holds no liquidity, and only if it moves no coin.
+# Not a mutation: dropping `shares <= PoolMath.LOCKED_SHARES` from Opening.align. With 1,000 liquidity or less no range holds
+# 1,000 of BOTH coins (token0 needs the price's root at or under one, token1 needs it over one), so MIN_HOLD refuses the same
+# deposits with the same error; the line stays as the plain reading of the rule.
+RF=test/Mandate.review.first.t.sol
+OPS=src/libraries/Opening.sol
+mutate first-no-swap-to-chainlink $OPS 'if (spot != sqrtRefX96 && StateLibrary.getLiquidity(manager, id) == 0) {' 'if (false) {' "$RF"
+mutate first-swaps-a-pool-with-liquidity $OPS 'if (spot != sqrtRefX96 && StateLibrary.getLiquidity(manager, id) == 0) {' 'if (spot != sqrtRefX96) {' "$RF"
+mutate first-a-swap-that-moved-coin-is-kept $OPS 'if (BalanceDelta.unwrap(moved) != 0) revert IMandate.PoolPriceOff();' '' "$RF"
+mutate first-range-not-centred $OPS 'if (lower != book.lower) {' 'if (false) {' "$RF"
+mutate first-says-moved-when-nothing-moved $OPS 'if (lower != book.lower) {' '{' "$RF"
+mutate first-dust-of-token0-accepted $OPS 'if (hold0 < PoolMath.MIN_HOLD || hold1 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();' 'if (hold1 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();' "$RF"
+mutate first-dust-of-token1-accepted $OPS 'if (hold0 < PoolMath.MIN_HOLD || hold1 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();' 'if (hold0 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();' "$RF"
+mutate first-align-not-called src/libraries/Money.sol 'if (s.totalSupply[shareId] == 0) Opening.align(manager, c.key, sqrtRefX96, c.shares);' '' "$RF"
+mutate first-align-on-every-join src/libraries/Money.sol 'if (s.totalSupply[shareId] == 0) Opening.align(manager, c.key, sqrtRefX96, c.shares);' 'Opening.align(manager, c.key, sqrtRefX96, c.shares);' "$RF"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
