@@ -4,9 +4,9 @@ Every number here was printed by the command next to it on 2026-11-22 at hook co
 
 ## Tests
 
-`forge test` printed `Ran 68 test suites in 205.16s (1155.63s CPU time): 664 tests passed, 0 failed, 0 skipped (664 total tests)`.
+On 2026-11-26, at commit `affb435` (`src/` and `test/` unchanged since `29a4ad6`), `forge test` printed `Ran 75 test suites in 169.03s (1040.85s CPU time): 770 tests passed, 0 failed, 0 skipped (770 total tests)`.
 
-On 2026-11-24, with the AgentFloat limits and the cold review's fixes (the table below keeps the counts of 2026-11-22 but for the AgentFloat row), `forge test` printed `Ran 75 test suites in 173.82s (1081.32s CPU time): 770 tests passed, 0 failed, 0 skipped (770 total tests)`.
+On 2026-11-22, at `f3cc7aa`, `forge test` printed `Ran 68 test suites in 205.16s (1155.63s CPU time): 664 tests passed, 0 failed, 0 skipped (664 total tests)`: the counts of the table below. On 2026-11-24, with the AgentFloat limits and the cold review's fixes (the table below keeps the counts of 2026-11-22 but for the AgentFloat row), `forge test` printed `Ran 75 test suites in 173.82s (1081.32s CPU time): 770 tests passed, 0 failed, 0 skipped (770 total tests)`.
 
 - `test/Mandate.address.t.sol` is the first test of the hook: the flags read from the address are exactly `0x28C8`, and the constructor refuses any other address.
 - `test/Mandate.audit.t.sol` holds one test per finding of the cold audit of 2026-11-17 (A1 to A5; A6 and A7 are in the signed and native suites), each red on the code the audit read ([`FIXES.md`](../FIXES.md)).
@@ -89,7 +89,7 @@ The 68 suites are in 65 files; a file with more than one test contract is counte
 
 ## Coverage
 
-`bash script/coverage.sh` runs `forge coverage --report lcov` over every test but the fork suites and sums the files under `src/`. On the report of commit `34c3ca2` (2026-11-22; `src/` and `test/` have not changed since) it printed `coverage of src/: lines 2,309 of 2,310, branches 566 of 572, functions 336 of 336`. The one line no test runs is a refusal that cannot be reached; `bash script/coverage.sh --sum <file>` sums a saved report again.
+`bash script/coverage.sh` runs `forge coverage --report lcov` over every test but the fork suites and sums the files under `src/`. On 2026-11-27, at commit `4b13879`, it printed `coverage of src/: lines 2,659 of 2,662, branches 647 of 660, functions 397 of 397` (under coverage, 744 tests in 68 suites passed, 0 failed). The three lines no test runs: `src/libraries/Orders.sol:76`, a refusal that cannot be reached, and `src/helpers/FloatBook.sol:207` and `:212`, the float's valuation of a pool position when Chainlink's price is below or above the pool's range. On the report of commit `34c3ca2` (2026-11-22, before the AgentFloat limits were added) it printed `coverage of src/: lines 2,309 of 2,310, branches 566 of 572, functions 336 of 336`. `bash script/coverage.sh --sum <file>` sums a saved report again.
 
 ## Sabotage
 
@@ -103,7 +103,7 @@ The 68 suites are in 65 files; a file with more than one test contract is counte
 
 `bash script/analyze.sh` runs `forge lint`, slither and aderyn and compares every finding with `analysis/accepted.json`, where each accepted finding carries the reason it is not a defect. A new finding or an accepted one that no longer appears stops it. The same script checks the contract sizes, that the agent file `app/extend/public/mandate.agent.json` matches the build, and that [`ON-CHAIN.md`](ON-CHAIN.md) names every address of the chain record.
 
-On 2026-11-21 it printed `analysis: 609 findings from aderyn, forge-lint, slither; 609 reviewed with a reason, 0 new, 0 stale`; `script/mainnet.sh` runs it again before every rehearsal and it passed at `f3cc7aa` on 2026-11-22.
+On 2026-11-26, at commit `affb435` (`src/` unchanged since `29a4ad6`), it printed `analysis: 690 findings from aderyn, forge-lint, slither; 690 reviewed with a reason, 0 new, 0 stale`. On 2026-11-21 it printed `analysis: 609 findings from aderyn, forge-lint, slither; 609 reviewed with a reason, 0 new, 0 stale`; `script/mainnet.sh` runs it again before every rehearsal and it passed at `f3cc7aa` on 2026-11-22.
 
 ## Sizes
 
@@ -173,10 +173,10 @@ An ordinary swap is inside the guide's combined target (78,233 and 63,025 agains
 
 ## Not checked here
 
-- **Arrakis, live.** Arrakis's v4 module does accept a Mandate pool (mask `0x28C8`, return-delta bit and all): `test/fork/Arrakis.fork.t.sol` passed 2 of 2 on 2026-11-21 against the live Arrakis factory, manager and `UniV4StandardModuleV2Private` on an Ethereum fork (block 26,466,916) and a Base fork (block 60,575,660), commit `e82dc68`. Run it with `ETHEREUM_RPC` and `BASE_RPC` set; without them its tests return at once. What is not checked is a vault on a live Mandate pool: there is none, because Mandate is on no main network.
+- **Arrakis, live.** Arrakis's v4 module does accept a Mandate pool (mask `0x28C8`, return-delta bit and all): `test/fork/Arrakis.fork.t.sol` passed 2 of 2 on 2026-11-21 against the live Arrakis factory, manager and `UniV4StandardModuleV2Private` on an Ethereum fork (block 26,466,916) and a Base fork (block 60,575,660), commit `e82dc68`. Run it with `ETHEREUM_RPC` and `BASE_RPC` set; without them its tests return at once. What is not checked is a vault on a live Mandate pool: there is none; the one main-network pool, on Ethereum, opened empty on 2026-11-26 ([`ON-CHAIN.md`](ON-CHAIN.md)).
 - **The Mermaid diagrams** in [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md) were not rendered on the build machine.
 - **A clean clone** was last installed with `install-deps.sh` and tested when the suite had 192 tests, not since.
 - **The CCIP mirror and the CRE relay** were tested against Chainlink's mocks and a stand-in forwarder, never a real router or forwarder.
-- **Main networks.** Ethereum only, stage 1 (the hook, its price source, libraries, stats, pot, tip jar and floor helper; 15 transactions, all status 1, 2026-11-24); its pool is not opened yet. Base, Unichain, Ink, Arc and Robinhood Chain are rehearsed on forks and not sent. Every deployment, each rehearsed on a fork before it was sent and source-verified in the same run, is in [`ON-CHAIN.md`](ON-CHAIN.md).
+- **Main networks.** Ethereum only, stage 1 (the hook, its price source, libraries, stats, pot, tip jar and floor helper; 15 transactions, all status 1, 2026-11-24); stage 2 opened its ETH/USDC pool empty and set the pot's terms on 2026-11-26 (nonces 72 and 73, both status 1), and the human stage named World ID's check on the pot the same day (nonces 74 to 77). Base, Unichain, Ink, Arc and Robinhood Chain are rehearsed on forks and not sent. Every deployment, each rehearsed on a fork before it was sent and source-verified in the same run, is in [`ON-CHAIN.md`](ON-CHAIN.md).
 
 What the front end proves and does not is in `app/extend/PROVE.md`. Readings taken where the written design was silent are in [`FIXES.md`](../FIXES.md), one dated line each.

@@ -4,7 +4,7 @@
 
 Mandate is one Uniswap v4 hook for curated liquidity. A curator opens a pool and steers its range inside bounds that are fixed when the pool opens. Providers join and hold shares of that one range. Chainlink is the only price the hook trusts. The hook has no owner, no pause and no upgrade, and an exit needs nothing but the shares.
 
-It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), written from the start of the Hookathon. Licence: proprietary, all rights reserved (`LICENSE`).
+It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), written from the start of the Hookathon. Start: commit `311d999` (tag `HK-UHI11-1185`, 2026-11-15), the root of this history, which adds only a three-line README; the end commit is the one named in the submission. Licence: proprietary, all rights reserved (`LICENSE`).
 
 **Use it:** [access0x1.com/hook](https://access0x1.com/hook) runs on Unichain Sepolia, a test network. You can join and leave with free test coins, and every page reads the pool from the chain. On Ethereum the hook and its helpers are live since 2026-11-24 (hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8`, source-verified on Etherscan and Sourcify); its ETH/USDC pool is open since 2026-11-26, empty until providers join. Every deployed address is in [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md).
 
@@ -33,7 +33,7 @@ Each line names the callback or the verb that does it.
 |---|---|---|
 | The range follows the price | When the range has left its bounds around Chainlink's price, the first swap of a block centres it on Chainlink's tick again, at the same width. No keeper is needed. | `beforeSwap` |
 | The fee follows the market | In a changing-fee pool each swap pays `min(cap, base + gap x gapSlope + move x moveSlope)`, with the cap at most 1%. The fee is higher while the pool is away from Chainlink's price or Chainlink has just moved. It is set through v4's fee override. | `beforeSwap` |
-| Swaps meet waiting swaps first | An exact-input swap is first filled from coins waiting to swap the other way, at Chainlink's price, for half the fee, which goes to the providers. Only the rest runs through the pool. | `beforeSwapReturnDelta` |
+| Swaps meet waiting swaps first | An exact-input swap is first filled from coins waiting to swap the other way, at Chainlink's price, for half the fee, which goes to the providers. Only the rest runs through the pool, as an ordinary v4 swap: its price is bounded only by the swap's own price limit (`sqrtPriceLimitX96`) and any minimum the swapper's router checks; the hook adds no bound of its own. | `beforeSwapReturnDelta` |
 | Limit orders fill inside the pool | An order one tick-spacing wide, placed on the far side of the price, is filled when a swap carries the price across it. One swap fills at most 32 tick-spacings. | `afterSwap` |
 | It opens at Chainlink's price | A pool on this hook starts only through `open`, which reads Chainlink and starts the pool at that price. Every other start is refused. | `beforeInitialize` |
 | Outside money follows the pool's rules | An open pool takes outside liquidity as any v4 pool does. A gated or close-only pool refuses it, so money enters only through `join`, where the gate is asked. | `beforeAddLiquidity` |
@@ -114,7 +114,7 @@ bash script/sabotage.sh       # breaks one rule at a time in src/ and requires a
 bash script/analyze.sh        # forge lint, slither, aderyn, sizes, the agent file, the chain record
 ```
 
-On 2026-11-22, at commit `f3cc7aa`, `forge test` printed `664 tests passed, 0 failed, 0 skipped` across 68 suites. `script/coverage.sh` counts lines 2,309 of 2,310, branches 566 of 572 and functions 336 of 336 of `src/`. Every one of the 526 sabotage mutations was red, and `script/analyze.sh` reported 609 findings, each reviewed with a reason, 0 new and 0 stale. The full record, with the per-suite counts, the sizes and the gas of every path, is in [`docs/PROOF.md`](docs/PROOF.md).
+On 2026-11-26, at commit `affb435`, `forge test` printed `770 tests passed, 0 failed, 0 skipped` across 75 suites, and `script/analyze.sh` printed `analysis: 690 findings from aderyn, forge-lint, slither; 690 reviewed with a reason, 0 new, 0 stale` (`src/` and `test/` unchanged since `29a4ad6`). On 2026-11-27, at commit `4b13879`, `script/coverage.sh` counted lines 2,659 of 2,662, branches 647 of 660 and functions 397 of 397 of `src/` (`docs/PROOF.md` names the three lines no test runs). Every one of the 617 sabotage mutations was red (526 by 2026-11-22, 617 since 2026-11-24; `docs/PROOF.md` says which run holds each). The full record, with the per-suite counts, the sizes and the gas of every path, is in [`docs/PROOF.md`](docs/PROOF.md).
 
 ## Known limits
 
@@ -122,7 +122,7 @@ On 2026-11-22, at commit `f3cc7aa`, `forge test` printed `664 tests passed, 0 fa
 - **A re-centre costs the swap that triggers it.** It used 460,817 gas, against 218,960 for a first swap of a block that leaves the range alone (`snapshots/mandate.json`). It happens at most once per block, and only when the range has left its bounds.
 - **New money needs a fresh price and the pool near it.** JOIN, SETTLE UP, range moves and waiting-swap fills stop while a feed is stale. A test network has nobody trading the pool's price back to Chainlink's, so a join there pauses when the two are more than `offsetMax` ticks apart; the live site's join puts the price back in the same confirmation.
 - **Two contracts are close to the size limit.** `Money` is 368 bytes under 24,576 and the hook is 617 bytes under it.
-- **Arrakis is proven on forks, not live.** `test/fork/Arrakis.fork.t.sol` passed 2 of 2 on 2026-11-21 (Ethereum block 26,466,916, Base block 60,575,660; `e82dc68`): a private vault made by Arrakis's own factory, on its `UniV4StandardModuleV2Private` module, places a position in a Mandate pool beside the hook's range; one swap pays both at the same rate per unit of liquidity; the hook's books and shares do not move through the vault's deposit, placement or removal; the module ends empty; and the hook's provider still exits in full. No Arrakis vault sits on a live Mandate pool, because Mandate is not on a main network yet.
+- **Arrakis is proven on forks, not live.** `test/fork/Arrakis.fork.t.sol` passed 2 of 2 on 2026-11-21 (Ethereum block 26,466,916, Base block 60,575,660; `e82dc68`): a private vault made by Arrakis's own factory, on its `UniV4StandardModuleV2Private` module, places a position in a Mandate pool beside the hook's range; one swap pays both at the same rate per unit of liquidity; the hook's books and shares do not move through the vault's deposit, placement or removal; the module ends empty; and the hook's provider still exits in full. No Arrakis vault sits on a live Mandate pool: the one main-network pool, on Ethereum, opened empty on 2026-11-26 (`docs/ON-CHAIN.md`).
 
 ## Integrations
 
@@ -130,12 +130,15 @@ Only what runs today is listed.
 
 | Partner | What the hook uses | Where it runs |
 |---|---|---|
-| Uniswap v4 | The `PoolManager`, the hook interface through `v4-periphery`'s `BaseHook`, ERC-6909 claims for money held in the pool, and v4's fee override. Uniswap's `V4Quoter` quotes every swap path (`test/Mandate.quoter.t.sol`). The hook emits URC-2 `HookSwap` when waiting swaps fill part of a swap, and `MandateStats` answers URC-3 `IHookStats` | Unichain Sepolia, live |
-| Chainlink Data Feeds | The only price the hook trusts: one feed per coin, read through `latestRoundData` by `ChainlinkSource`. The live pool reads ETH / USD (`0xd9c93081210dFc33326B2af4C2c11848095E6a9a`) and USDC / USD (`0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC`) | Unichain Sepolia, live |
+| Uniswap v4 | The `PoolManager`, the hook interface through `v4-periphery`'s `BaseHook`, ERC-6909 claims for money held in the pool, and v4's fee override. Uniswap's `V4Quoter` quotes every swap path (`test/Mandate.quoter.t.sol`). The hook emits URC-2 `HookSwap` when waiting swaps fill part of a swap, and `MandateStats` answers URC-3 `IHookStats` | Ethereum, live (the ETH/USDC pool open since 2026-11-26, empty); Unichain Sepolia, live |
+| Chainlink Data Feeds | The only price the hook trusts: one feed per coin, read through `latestRoundData` by `ChainlinkSource`. The live pools read ETH / USD and USDC / USD: on Ethereum `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419` and `0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6` (the price source's `feeds`, read 2026-11-26), on Unichain Sepolia `0xd9c93081210dFc33326B2af4C2c11848095E6a9a` and `0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC` | Ethereum, live; Unichain Sepolia, live |
+| World ID | A wallet proves once with World ID; the server's issuer key signs a voucher and the wallet mints a badge (`CredentialSbt`), one per World ID per chain. `HumanCheck` reads the badge, and the pot (`HumanRebate`) pays a rebate only to a wallet it answers yes for | Unichain Sepolia, live since block 68554360 (access0x1.com/hook/human hands out the badge); Ethereum, the check named on the pot at block 26502116, no badge handed out yet |
+| Safe | A Safe made by Safe's own proxy factory (`createProxyWithNonce`) is the `owner` of the price source (it can only add a coin's feed, after a public wait) and the `safe` of the pot (its rate, caps and human check; it can never take the pot's coins) | Ethereum, live (`owner()` and `safe()` read 2026-11-26 at block 26504278); the pot on Unichain Sepolia (`deployments/1301.mandate.json`) |
 
 Built but not live:
 - `ChainlinkSource` checks a chain's sequencer-uptime feed where Chainlink publishes one. Unichain Sepolia has none, so the live source holds the zero address there.
 - `PriceRelay` and `PriceMirror` carry a price by Chainlink CCIP or CRE. They are tested against mocks only (`test/PriceRelay.t.sol`, `test/PriceMirror.t.sol`).
+- `FloorToDollars` sells a floor token of an NFTX v4 pool for flETH, unwraps it and sells the ETH for dollars in a Mandate ETH pool, in one transaction. It is deployed on Ethereum (`0x121D238f764f17211A4D1c8D147446150A89Af3b`, `deployments/1.mandate.json`), but a sale fills only once Ethereum's Mandate pool holds liquidity, and that pool is empty.
 
 ## Read more
 

@@ -324,8 +324,10 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
           {n(PROOF.tests)} tests pass (<code>forge test</code>, hook commit <code>{PROOF.commit}</code>).
         </li>
         <li>
-          Tests run {n(PROOF.lines.hit)} of the {n(PROOF.lines.of)} lines of the hook&apos;s source; the one left is a refusal that cannot be
-          reached. Branches {n(PROOF.branches.hit)} of {n(PROOF.branches.of)}, functions {n(PROOF.functions.hit)} of {n(PROOF.functions.of)}.
+          Tests run {n(PROOF.lines.hit)} of the {n(PROOF.lines.of)} lines of the hook&apos;s source
+          {/* said only while it is true: with exactly one line unrun, it is the refusal no call can reach (docs/PROOF.md names every unrun line) */}
+          {PROOF.lines.of - PROOF.lines.hit === 1 ? "; the one left is a refusal that cannot be reached" : ""}. Branches{" "}
+          {n(PROOF.branches.hit)} of {n(PROOF.branches.of)}, functions {n(PROOF.functions.hit)} of {n(PROOF.functions.of)}.
         </li>
         <li>
           Every guard was broken on purpose, one at a time, and a test failed each time ({n(PROOF.mutations)} breaks,{" "}

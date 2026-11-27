@@ -1,6 +1,6 @@
 # Security
 
-In-house only: no outside audit has looked at this code. Nothing is deployed. Report a problem privately to the repository's owner before saying it in public.
+In-house only: no outside audit has looked at this code. Mandate is deployed on Ethereum since 2026-11-24 (built from commit `2d46345`) and on the Unichain Sepolia test network (built from `d42bacb`); a deployed contract cannot be changed, and every address is in `docs/ON-CHAIN.md`. Report a problem privately to the repository's owner before saying it in public.
 
 ## The auditor's seven questions (Trail of Bits, "Building secure Uniswap v4 hooks")
 
@@ -26,7 +26,7 @@ In-house only: no outside audit has looked at this code. Nothing is deployed. Re
 
 ## Tokens
 
-Supported: plain ERC-20s. Refused: a token that keeps a fee on transfer (`ShortPayment`, `ShortArrival`). Not supported: rebasing tokens, and native ETH pools (`NativeNotSupported`). A token that calls back meets the lock. A token that can freeze the hook's or the PoolManager's address, or that its issuer can pause, blocks every exit that would pay any of that token while it lasts, the other token with it (an exit pays both in one call; `test/Stock.paused.t.sol` shows it): a stated limit.
+Supported: plain ERC-20s. Refused: a token that keeps a fee on transfer (`ShortPayment`, `ShortArrival`). Not supported: rebasing tokens. Native ETH (`address(0)`, always currency0) is supported since 2026-11-17: `join`, `place`, `placeFor` and `park` are payable and spend only the ETH that call sent (the hook notes its balance less `msg.value` before the action and refuses with `ShortPayment` if it ends below that), and the rest goes back to the caller by `call` (`src/Mandate.sol`, `test/Mandate.native.t.sol`). A token that calls back meets the lock. A token that can freeze the hook's or the PoolManager's address, or that its issuer can pause, blocks every exit that would pay any of that token while it lasts, the other token with it (an exit pays both in one call; `test/Stock.paused.t.sol` shows it): a stated limit.
 
 ## Known limits and open findings
 

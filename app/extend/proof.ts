@@ -2,15 +2,15 @@
 // extend/tests/proof.test.ts fails when the two differ, so the page cannot keep a count the repository has moved past. The networks are the
 // ones script/mainnet.sh and script/robinhood.sh deploy to; the page names no address on them until a live deploy was read back (the record).
 
-/** What `forge test` and the sabotage script printed at the hook commit named here; coverage was measured at 34c3ca2 (src/ and test/ unchanged since). */
+/** What `forge test` and the sabotage script printed at the hook commit named here; coverage was measured at 4b13879 on 2026-11-27 (docs/PROOF.md, Coverage). */
 export const PROOF = {
-  commit: "f3cc7aa",
-  tests: 664,
-  lines: { hit: 2309, of: 2310 },
-  branches: { hit: 566, of: 572 },
-  functions: { hit: 336, of: 336 },
+  commit: "affb435",
+  tests: 770,
+  lines: { hit: 2659, of: 2662 },
+  branches: { hit: 647, of: 660 },
+  functions: { hit: 397, of: 397 },
   /** `ANCHORS_ONLY=1 bash script/sabotage.sh`: the mutations of src/ the script holds, each run and red. */
-  mutations: 526,
+  mutations: 617,
   forks: [
     { what: "Robinhood Chain: stocks and Chainlink's stock feeds", passed: 15, of: 15, block: 119_593_279, on: "2026-11-20" },
     { what: "Arrakis managing a position beside the hook, on Ethereum and Base", passed: 2, of: 2, block: null, on: "2026-11-21" },
@@ -26,5 +26,5 @@ export const MAINNETS = networks as MainNetwork[];
 /** "A, B and C" */
 export const listed = (names: string[]): string => (names.length < 2 ? (names[0] ?? "") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
 
-/** A count with thousands written out, as the docs write it (2,309). */
+/** A count with thousands written out, as the docs write it (2,659). */
 export const n = (x: number): string => x.toLocaleString("en-US");

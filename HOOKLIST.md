@@ -1,6 +1,6 @@
 # Listing Mandate with Uniswap
 
-Nothing here has been filed. Both filings are made by the deployer, after a deployment on a main network whose source is verified. Ethereum's is (hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8`, live since 2026-11-24, [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md)), so the hooklist issue can be filed for it now; the routing form waits for a pool with liquidity. Every statement below is about the code at this commit.
+The hooklist issue for Ethereum is filed: [Uniswap/hooklist#12149](https://github.com/Uniswap/hooklist/issues/12149), "hook: Mandate", opened 2026-11-26; read the same day (`gh issue view 12149 --repo Uniswap/hooklist`), it is open with no label, so the hooklist's analysis (it runs on the `submission` label, below) has not run yet. The routing form is not sent: it waits for a pool with liquidity. Both filings are made by the deployer, after a deployment on a main network whose source is verified. Ethereum's is (hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8`, live since 2026-11-24, [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md)). Every statement below is about the code at this commit.
 
 1. **The hooklist** (github.com/Uniswap/hooklist, "Submit a Hook" issue). Only the chain and the hook address are required; the review reads the flag bits from the address and the verified source.
 2. **Uniswap's routing allowlist** (the form linked from the hooklist's README). Mandate's address has the `beforeSwapReturnDelta` bit, and Uniswap's routing sends swaps to a returns-delta hook only after it is allowlisted. Being on the hooklist does not allowlist a hook.
@@ -76,6 +76,6 @@ Uniswap's `v4-security-foundations` guide (uniswap-hooks 1.6.1) has a 13-point c
 
 ## Not true yet, so not claimed
 
-- Ethereum's pool is not opened yet (stage 2), and the routing form needs a pool with liquidity on the chain it routes; the other five main networks are not sent, so there is no address to file for them.
+- Ethereum's ETH/USDC pool is open since 2026-11-26 but empty (`docs/ON-CHAIN.md`), and the routing form needs a pool with liquidity on the chain it routes, so it is not sent; the other five main networks are not sent, so there is no address to file for them.
 - The hook on Unichain Sepolia was deployed before the protocol-fee rule for waiting swaps (`docs/ON-CHAIN.md`). A main-network deployment is built from code that has it.
 - The in-house proof is in `docs/PROOF.md`: the test counts, the sabotage mutations, static analysis, the sizes and the gas.

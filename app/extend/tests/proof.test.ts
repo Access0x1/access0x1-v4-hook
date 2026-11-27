@@ -25,6 +25,17 @@ describe("the proof on the front page", () => {
     expect(proofMd).toContain(line);
   });
 
+  it("the page calls the unrun line a refusal only while exactly one line is unrun, and PROOF.md names every unrun line", () => {
+    const left = PROOF.lines.of - PROOF.lines.hit;
+    const html = draw(WhereAndProof, { rec: DEPLOYED });
+    expect(html.includes("the one left is a refusal that cannot be reached")).toBe(left === 1);
+    expect(html).toContain(`${n(PROOF.lines.hit)} of the ${n(PROOF.lines.of)} lines`);
+    // every unrun line is named by file and line in the Coverage paragraph (src/<file>.sol:<line>, or :<line> after its file)
+    const para = proofMd.slice(proofMd.indexOf("## Coverage"), proofMd.indexOf("## Sabotage"));
+    const named = para.match(/src\/[\w/]+\.sol:\d+|` and `:\d+/g) ?? [];
+    expect(named.length, "unrun lines named in PROOF.md's Coverage paragraph").toBe(left);
+  });
+
   it("the mutation count is the one docs/PROOF.md prints", () => {
     expect(PROOF.mutations).toBeGreaterThan(0);
     expect(proofMd).toContain(`sabotage: ${PROOF.mutations} red, 0 not caught or not applied`);

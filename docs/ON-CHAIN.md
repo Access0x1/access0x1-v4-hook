@@ -27,6 +27,8 @@ through the Safe; their hashes are `pool.transactions` in the record.
 | HumanRebate (the pot) | `0x5fEC750b5cbaD073548B2d10ef40Af0Fc241C523` |
 | TipJar (donate; the draw once its coordinator is named) | `0xb2467E28CA57987Cc4d58FD46902661D98bb951d` |
 | FloorToDollars | `0x121D238f764f17211A4D1c8D147446150A89Af3b` |
+| CredentialSbt (the human badges, the Safe as admin; human stage, nonces 74 to 77, blocks 26,502,106 to 26,502,116) | `0x4722726F0b42c4Ab1ff1E5BF4e9c479A91654F1b` |
+| HumanCheck (named on the pot once, by the Safe's `setHuman`) | `0xcF210904cD132cCDdC563C3cd3aeD1C312Bae900` |
 | The Safe (owner of the pot's terms; made by stage 1's first Safe call) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
 | The deployer | `0xa121e1ef31bbf0826aa67dc01e7977e80af58d73` |
 | Uniswap v4 PoolManager (Uniswap's own) | `0x000000000004444c5dc75cB358380D2e3dE08A90` |
@@ -59,8 +61,8 @@ nonces 214 to 216 (block 68419169) opened and seeded the public test pool.
 **The public test pool**: pool id `0x60ab8c4b22144ca2af2160062505c7fefd4ef5ca996c2d14a6e278401c3b432f`: native ETH and Circle's test USDC
 (`0x31d0220469e10c4E71834a79b1f276d740d3768F`), a changing fee (`0x800000`), tick spacing 40, opened 2026-11-22 with the pot on its lists
 (7 owner-signed transactions, nonces 219 to 225, all status 1; their hashes are `ethUsdc.transactions` in the record). **The pot**
-(HumanRebate) `0xd11c2bD99Fff11C5C040c056776e05fa39c4316E`, owned by the Safe `0x303dD8247D4F33E57564714e410cEdF66af65c12`, names no
-human check yet: it fills from its list share and pays nobody until the Safe names one. The pages at
+(HumanRebate) `0xd11c2bD99Fff11C5C040c056776e05fa39c4316E`, owned by the Safe `0x303dD8247D4F33E57564714e410cEdF66af65c12`, names its
+human check since block 68554360 (nonces 226 to 229): HumanCheck `0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd`, which reads the badges `0x7a9ee6CD4705CE523454867d78A48C180c37B325`. The pages at
 [access0x1.com/hook](https://access0x1.com/hook) and `app/deployment.json` point at this pool.
 
 **Known about this deployment.** It was built before the rule that waiting swaps never fill while the PoolManager charges a protocol
