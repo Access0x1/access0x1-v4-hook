@@ -1,8 +1,8 @@
 {
   "chainId": 130,
   "chain": "unichain",
-  "rehearsedAtCommit": "307e1bf10f76e98b41e538cfdd99f4237071c583",
-  "rehearsedAtBlock": 64986834,
+  "rehearsedAtCommit": "61acb35323df2cfc641d620d4eaee33922c60c81",
+  "rehearsedAtBlock": 65021536,
   "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
   "nonceKit": 40,
   "nonceKitEnd": 54,
