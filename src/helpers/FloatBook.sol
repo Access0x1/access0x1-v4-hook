@@ -258,14 +258,12 @@ library FloatBook {
         book = w.hook.bookOf(pid);
         supply = w.hook.totalSupply(uint256(PoolId.unwrap(pid)));
         uint256 capBps = w.hook.settingsOf(pid).feeCapBps;
-        bool claw = up && book.marks.unvested != 0;
-        if (capBps == 0 && !claw) return (book, supply);
+        // A pool's settings are fixed when it opens (Opening) and fee shares are minted only under a fee cap: with no cap there
+        // is nothing to mint and nothing unvested to claw back.
+        if (capBps == 0) return (book, supply);
         (bool live, uint256 ratio) = w.hook.ratioOf(key);
-        if (!live) {
-            if (capBps != 0) revert NoPrice();
-            return (book, supply); // with no live price an exit's SETTLE UP does not run: nothing is burned
-        }
-        if (claw) supply -= FeeBook.clawback(book.marks, ratio);
+        if (!live) revert NoPrice();
+        if (up) supply -= FeeBook.clawback(book.marks, ratio);
         uint256 hwm = book.marks.hwm;
         if (ratio > hwm) supply += FullMath.mulDiv(FullMath.mulDiv(supply, capBps, BPS), ratio - hwm, ratio);
     }

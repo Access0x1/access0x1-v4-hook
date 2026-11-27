@@ -140,6 +140,36 @@ contract FloatBookOutOfRangeTest is Fixture {
         _theLeaveIsHeldToTheWorth(shares);
     }
 
+    /// A pool calls a price stale sooner than the gate does (the pool's own `maxAge`, one hour here, against the gate's
+    /// SWAP_MAX_AGE): in between, the gate still answers a price but the pool has no live ratio, so the curator fee and the
+    /// clawback an exit would settle cannot be counted. Must never happen: the float marks or leaves the position on that
+    /// ratio. The float's priced actions stop (`NoPrice`), and the owner's own exit stays open.
+    function test_aPriceStaleForThePool_isNotMarked_andTheOwnerStillExits() public {
+        uint256 shares = _joined();
+        vm.warp(NOW + 2 hours); // past the pool's maxAge (3,600 s); fresh for the gate (4 hours a coin, SWAP_MAX_AGE 90,000 s)
+        (uint160 sqrtP, uint256 oldest) = gate.price(mkey.currency0, mkey.currency1);
+        assertGt(sqrtP, 0, "CONTROL: the gate no longer answers a price");
+        assertLe(block.timestamp - oldest, gate.SWAP_MAX_AGE(), "CONTROL: the price is stale for the gate too");
+        (bool live,) = hook.ratioOf(mkey);
+        assertFalse(live, "CONTROL: the pool still calls its price live");
+
+        vm.expectRevert(FloatBook.NoPrice.selector);
+        FloatBook.poolOut(gate, c(usdg), owner, mkey, shares, 0, true);
+        vm.expectRevert(FloatBook.NoPrice.selector);
+        FloatBook.poolOut(gate, c(usdg), owner, mkey, shares, 0, false);
+
+        uint256 probe = _floatSlip(LOSS, 300);
+        vm.prank(agent);
+        vm.expectRevert(FloatBook.NoPrice.selector);
+        float_.leavePool(probe, mkey, shares, 0, block.timestamp);
+        assertEq(_midShares(owner), shares, "the shares moved");
+
+        // exits stay open: the owner leaves the pool directly, and that needs no price
+        vm.prank(owner);
+        hook.exit(mkey, shares, 0, 0, owner, block.timestamp);
+        assertEq(_midShares(owner), 0, "the owner could not leave");
+    }
+
     /// Any move of Chainlink's NVDA, up or down by up to half (bounded as the float's own loss fuzz bounds it), then an
     /// arbitrageur in the same block: below, inside or above the range, the worth the leave reads is never less than
     /// what an exit of the shares really pays at Chainlink's price.
