@@ -239,9 +239,10 @@ library Money {
         (bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);
         if (!live) revert IMandate.NoPrice();
         uint256 shareId = uint256(PoolId.unwrap(id));
-        // the first deposit opens an empty pool at Chainlink's price, its range centred there (plan 16, D3)
+        // the first deposit opens an empty pool at Chainlink's price, its range centred there (plan 16, D3), and needs
+        // the pool's price within the move gap (fix round D12); a later join needs it within offsetMax
         if (s.totalSupply[shareId] == 0) Opening.align(manager, c.key, sqrtRefX96, c.shares);
-        _near(manager, id, set.offsetMax, sqrtRefX96);
+        else _near(manager, id, set.offsetMax, sqrtRefX96);
 
         Store.Book storage book = s.book[id];
         Range.collect(manager, c.key, id, book);
@@ -279,7 +280,9 @@ library Money {
         // its size was checked by Opening.align, before the pool's price (BadFirstDeposit)
         (owed0, owed1) = Range.add(manager, c.key, id, book, c.shares);
         (uint256 hold0, uint256 hold1) = Range.amountsAt(sqrtRefX96, book.lower, book.upper, uint128(c.shares));
-        (book.hold0, book.hold1) = (SafeCast.toUint128(hold0), SafeCast.toUint128(hold1));
+        // idle from before anyone joined (a waiting order's fee, a range align took out: fix round D14) is the shares'
+        // from now on and counts in the basket, so the ratio starts at exactly one and no curator fee is paid on it
+        (book.hold0, book.hold1) = (SafeCast.toUint128(hold0 + book.idle0), SafeCast.toUint128(hold1 + book.idle1));
         uint256 shareId = uint256(PoolId.unwrap(id));
         Ledger.mint(c.actor, address(0), shareId, PoolMath.LOCKED_SHARES);
         Ledger.mint(c.actor, c.to, shareId, c.shares - PoolMath.LOCKED_SHARES);

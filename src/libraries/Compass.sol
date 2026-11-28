@@ -91,6 +91,80 @@ library Compass {
         return width >= b.widthMin && width <= b.widthMax && width % spacing == 0;
     }
 
+    /// @notice Where a range of `width` ticks goes when the pool holds ONE coin (fix round D11): on that coin's side of
+    ///         BOTH prices, next to the nearer one. All token1: it ends at the grid tick of the lower of the pool's tick
+    ///         and Chainlink's; all token0: it starts one spacing above the grid tick of the higher. It is traded only when
+    ///         the price comes to it, at prices no better for the trader than Chainlink's, so it needs no price set and
+    ///         no price check.
+    /// @dev Reverts OutOfBounds when it would leave the ticks v4 allows: the range is then left where it is.
+    function side(int24 spotTick, int24 refTick, int24 width, int24 spacing, bool token1)
+        internal
+        pure
+        returns (int24 lower, int24 upper)
+    {
+        bool fits;
+        (fits, lower) = _side(spotTick, refTick, width, spacing, token1);
+        if (!fits) revert IMandate.OutOfBounds();
+        upper = lower + width;
+    }
+
+    /// @dev Where `side` puts the range's lower tick, and whether the range fits inside the usable ticks.
+    function _side(int24 spotTick, int24 refTick, int24 width, int24 spacing, bool token1)
+        private
+        pure
+        returns (bool fits, int24 lower)
+    {
+        int256 start = token1
+            ? int256(_floor(spotTick < refTick ? spotTick : refTick, spacing)) - width
+            : int256(_floor(spotTick > refTick ? spotTick : refTick, spacing)) + spacing;
+        (int24 low, int24 high) = usable(spacing);
+        fits = start >= low && start + width <= high;
+        if (fits) lower = int24(start);
+    }
+
+    /// @notice Whether a pool holds ONE coin (fix round D11a), and which: 1 when token1 is the larger coin and
+    ///         token0's value at the pool's price is under one grid step's worth, 2 the other way round, 0 when it
+    ///         holds both coins in earnest. One grid step's worth is the invariant's measure of what a move may leave
+    ///         idle: L x (sqrtP - sqrtP x 1.0001^(-spacing/2)) / 2^96, at the pool's price, where L is the liquidity
+    ///         the larger coin makes in the range `side` places. Such a pool is placed by `side`; the trace of the
+    ///         smaller coin stays idle, within that bound. A range that would leave the usable ticks counts as both
+    ///         coins, unless the smaller coin is exactly zero (`side` then refuses it, as before).
+    function trace(
+        int24 spotTick,
+        uint160 sqrtSpot,
+        int24 refTick,
+        int24 width,
+        int24 spacing,
+        uint256 total0,
+        uint256 total1
+    ) internal pure returns (uint8 coin) {
+        uint256 small = PoolMath.valueOf(total0, 0, sqrtSpot);
+        bool token1 = total1 >= small;
+        if (!token1) small = total1;
+        coin = token1 ? 1 : 2;
+        if (small == 0) return coin;
+        (bool fits, int24 lower) = _side(spotTick, refTick, width, spacing, token1);
+        if (!fits || small >= _gridStep(lower, width, spacing, sqrtSpot, token1 ? 0 : total0, total1)) coin = 0;
+    }
+
+    /// @dev One grid step's worth, in token1 at the price: L x (sqrtP - sqrtP x 1.0001^(-spacing/2)) / 2^96, where L is
+    ///      the liquidity the larger coin makes in [lower, lower + width), a range wholly on its side of the price
+    ///      (`total0` zero: token1 is the larger coin).
+    function _gridStep(int24 lower, int24 width, int24 spacing, uint160 sqrtSpot, uint256 total0, uint256 total1)
+        private
+        pure
+        returns (uint256)
+    {
+        uint256 a = TickMath.getSqrtPriceAtTick(lower);
+        uint256 b = TickMath.getSqrtPriceAtTick(lower + width);
+        uint256 liq = total0 == 0
+            ? FullMath.mulDiv(total1, FixedPoint96.Q96, b - a)
+            : FullMath.mulDiv(FullMath.mulDiv(total0, a, FixedPoint96.Q96), b, b - a);
+        return FullMath.mulDiv(
+            liq, sqrtSpot - FullMath.mulDiv(sqrtSpot, TickMath.getSqrtPriceAtTick(-spacing), FixedPoint96.Q96), FixedPoint96.Q96
+        );
+    }
+
     /// @notice Where a range of `width` ticks goes so that what the pool holds fits it best at the pool's price
     ///         (plan 16, D2). The candidates are the ranges of that width on the grid, from the one that ends at the
     ///         price's grid tick (it takes only token1) to the one that starts one spacing above it (it takes only

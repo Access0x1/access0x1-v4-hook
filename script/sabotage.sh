@@ -224,21 +224,21 @@ RP=test/Mandate.review.place.t.sol
 # both guards gone: the rule is due on every block's first swap, as the old re-centre was (dropping only the first is an
 # equivalent change: a price inside the range is always next to it)
 mutate rule-due-while-the-price-is-in-range src/libraries/Curation.sol \
-  $'        if (tick >= book.lower && tick < book.upper) return (false, 0); // inside the range: never due\n        if (book.idle0 == 0 && book.idle1 == 0 && Range.liquidity(manager, id, book) == 0) return (false, 0); // nothing to place\n        bool floats = StateLibrary.getLiquidity(manager, id) == 0;\n        if (floats) {\n            sqrtRefX96 = _live(key, set);\n            tick = TickMath.getTickAtSqrtPrice(sqrtRefX96);\n        }\n        int24 grid = Compass.floor(tick, key.tickSpacing);\n        if (book.upper >= grid && book.lower <= grid + key.tickSpacing) return (false, 0); // next to the price: not due\n' $'        if (book.idle0 == 0 && book.idle1 == 0 && Range.liquidity(manager, id, book) == 0) return (false, 0); // nothing to place\n        bool floats = StateLibrary.getLiquidity(manager, id) == 0;\n        if (floats) {\n            sqrtRefX96 = _live(key, set);\n            tick = TickMath.getTickAtSqrtPrice(sqrtRefX96);\n        }\n        int24 grid = Compass.floor(tick, key.tickSpacing);\n' "$RP"
+  $'        if (tick >= book.lower && tick < book.upper) return (false, 0); // inside the range: never due\n        {\n            uint128 mine = Range.liquidity(manager, id, book);\n            if (book.idle0 == 0 && book.idle1 == 0 && mine == 0) return (false, 0); // nothing to place\n            // one coin (D11a: the other is worth under a grid step): its place is fixed by the two prices, so it is due\n            // only when the range is not there. A stale price leaves it to the test below (which then needs the price).\n            bool live;\n            (live, sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);\n            if (live) {\n                (bool one, bool away) = _sideDue(manager, key, id, book, sqrtRefX96);\n                if (one) return (away, sqrtRefX96);\n            }\n        }\n        bool floats = StateLibrary.getLiquidity(manager, id) == 0;\n        if (floats) {\n            sqrtRefX96 = _live(key, set);\n            tick = TickMath.getTickAtSqrtPrice(sqrtRefX96);\n        }\n        int24 grid = Compass.floor(tick, key.tickSpacing);\n        if (book.upper >= grid && book.lower <= grid + key.tickSpacing) return (false, 0); // next to the price: not due\n' $'        {\n            uint128 mine = Range.liquidity(manager, id, book);\n            if (book.idle0 == 0 && book.idle1 == 0 && mine == 0) return (false, 0); // nothing to place\n            // one coin (D11a: the other is worth under a grid step): its place is fixed by the two prices, so it is due\n            // only when the range is not there. A stale price leaves it to the test below (which then needs the price).\n            bool live;\n            (live, sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);\n            if (live) {\n                (bool one, bool away) = _sideDue(manager, key, id, book, sqrtRefX96);\n                if (one) return (away, sqrtRefX96);\n            }\n        }\n        bool floats = StateLibrary.getLiquidity(manager, id) == 0;\n        if (floats) {\n            sqrtRefX96 = _live(key, set);\n            tick = TickMath.getTickAtSqrtPrice(sqrtRefX96);\n        }\n        int24 grid = Compass.floor(tick, key.tickSpacing);\n' "$RP"
 mutate rule-next-to-the-price-above-is-due src/libraries/Curation.sol \
   "book.lower <= grid + key.tickSpacing) return (false, 0);" "book.lower < grid + key.tickSpacing) return (false, 0);" "$RP"
 mutate rule-looks-at-the-pools-price-while-it-floats src/libraries/Curation.sol \
   $'            tick = TickMath.getTickAtSqrtPrice(sqrtRefX96);\n        }\n        int24 grid' $'        }\n        int24 grid' "$RP"
 mutate rule-reset-past-the-swaps-own-limit src/libraries/Curation.sol \
-  "else if (spot != sqrtRefX96 && (zeroForOne ? limit >= sqrtRefX96 : limit <= sqrtRefX96)) revert IMandate.PoolPriceOff();" "" "$RP"
+  "if (zeroForOne ? limit >= sqrtRefX96 : limit <= sqrtRefX96) revert IMandate.PoolPriceOff();" "" "$RP"
 mutate move-floating-pool-not-reset src/libraries/Curation.sol \
-  "if (!wasIn && spot != sqrtRefX96 && StateLibrary.getLiquidity(manager, id) == 0) {" "if (false) {" "$RP"
+  "if (spot == sqrtRefX96 || StateLibrary.getLiquidity(manager, id) != 0) return;" "return;" "$RP"
 mutate move-reset-that-moved-coin-kept src/libraries/Curation.sol \
   "if (BalanceDelta.unwrap(moved) != 0) revert IMandate.PoolPriceOff();" "" "$RP"
 mutate place-ignores-token0 src/libraries/Curation.sol \
-  "Compass.place(tick, spot, width, key.tickSpacing, total0, total1)" "Compass.place(tick, spot, width, key.tickSpacing, 0, total1)" "$RP"
+  "Compass.place(tick, spot, width, spacing, total0, total1)" "Compass.place(tick, spot, width, spacing, 0, total1)" "$RP"
 mutate place-ignores-token1 src/libraries/Curation.sol \
-  "Compass.place(tick, spot, width, key.tickSpacing, total0, total1)" "Compass.place(tick, spot, width, key.tickSpacing, total0, 0)" "$RP"
+  "Compass.place(tick, spot, width, spacing, total0, total1)" "Compass.place(tick, spot, width, spacing, total0, 0)" "$RP"
 mutate place-search-the-wrong-way src/libraries/Compass.sol \
   "if (_token0Covers(int24(first + int256(mid) * spacing), width, sqrtSpot, total0, total1)) lo = mid;" "if (!_token0Covers(int24(first + int256(mid) * spacing), width, sqrtSpot, total0, total1)) lo = mid;" "test/Compass.place.t.sol"
 mutate place-keeps-the-neighbour-with-more-idle src/libraries/Compass.sol \
@@ -255,9 +255,9 @@ mutate steer-digest-without-the-width src/libraries/Intents.sol \
 # Chainlink's (the base fee in pips / 50); a join keeps offsetMax
 RG=test/Mandate.review.gap.t.sol
 mutate gap-dropped-for-the-rule src/libraries/Curation.sol \
-  "        _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // the rule's move: the pool's price near Chainlink's" "" "$RG"
+  "_near(manager, id, sqrtRefX96, _moveGap(key.fee, Store.store().settings[id])); // the rule's move: the pool's price near Chainlink's" "" "$RG"
 mutate gap-dropped-for-a-signed-move src/libraries/Curation.sol \
-  "        _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // a signed move: the pool's price near Chainlink's" "" "$RG"
+  "_near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // a signed move: the pool's price near Chainlink's" "" "$RG"
 mutate gap-uses-offsetMax src/libraries/Curation.sol \
   "return int24((LPFeeLibrary.isDynamicFee(fee) ? set.feeBase : fee) / 50);" "return set.offsetMax;" "$RG"
 mutate gap-of-a-curve-pool-read-from-the-key src/libraries/Curation.sol \
@@ -282,14 +282,15 @@ mutate invariant-burn-leaves-the-supply src/libraries/Ledger.sol \
 mutate fee-cap-ignored src/libraries/FeeCurve.sol \
   "return fee > cap ? cap : uint24(fee);" "return uint24(fee);" "test/Mandate.fee.t.sol"
 mutate fee-move-paid-by-the-first-swap-only src/libraries/Swapping.sol \
-  "if (since == 0) move = book.moveTicks + _distance(refTick, book.lastRefTick);" \
-  "if (since == 0) move = _distance(refTick, book.lastRefTick);" "test/Mandate.fee.t.sol"
+  "        move += book.moveTicks;" \
+  "        if (since != 0) move += book.moveTicks;" "test/Mandate.fee.t.sol"
 # 2026-11-27 (fix round, plan 16 D7; FIXES.md): the move term forgets a quiet stretch
 mutate fee-move-charged-after-a-quiet-stretch src/libraries/Swapping.sol \
-  "else if (since <= MOVE_BLOCKS) move = _distance(refTick, book.lastRefTick);" \
-  "else move = _distance(refTick, book.lastRefTick);" "test/Mandate.review.fee.t.sol"
+  "uint256 move = since <= MOVE_BLOCKS ? _distance(refTick, book.lastRefTick) : 0;" \
+  "uint256 move = _distance(refTick, book.lastRefTick);" "test/Mandate.review.fee.t.sol"
 mutate fee-move-never-charged-to-a-first-swap src/libraries/Swapping.sol \
-  "else if (since <= MOVE_BLOCKS) move = _distance(refTick, book.lastRefTick);" "" "test/Mandate.review.fee.t.sol"
+  "uint256 move = since <= MOVE_BLOCKS ? _distance(refTick, book.lastRefTick) : 0;" \
+  "uint256 move = since == 0 ? _distance(refTick, book.lastRefTick) : 0;" "test/Mandate.review.fee.t.sol"
 mutate fee-move-window-a-block-wider src/libraries/Swapping.sol \
   "uint256 private constant MOVE_BLOCKS = 5;" "uint256 private constant MOVE_BLOCKS = 6;" "test/Mandate.review.fee.t.sol"
 mutate fee-move-window-a-block-narrower src/libraries/Swapping.sol \
@@ -635,7 +636,7 @@ mutate audit-a2-a-new-owner-takes-old-fees src/libraries/Orders.sol \
 mutate audit-a2-fees-not-shared src/libraries/Orders.sol \
   $'bucket.growth1 += FullMath.mulDiv(fees1, Q128, liquidity);' $'' "test/Mandate.audit.t.sol"
 mutate audit-a3-join-at-a-pushed-price src/libraries/Money.sol \
-  $'        _near(manager, id, set.offsetMax, sqrtRefX96);\n' $'' "test/Mandate.audit.t.sol"
+  'else _near(manager, id, set.offsetMax, sqrtRefX96);' 'else {}' "test/Mandate.audit.t.sol"
 mutate audit-a3-switch-ignores-the-mins src/libraries/Money.sol \
   $'Call(from, msg.sender, msg.sender, sharesOut, min0, min1, true)' $'Call(from, msg.sender, msg.sender, sharesOut, 0, 0, true)' "test/Mandate.audit.t.sol"
 mutate audit-a5-got-unbounded src/libraries/Waits.sol \
@@ -1502,7 +1503,55 @@ mutate first-range-not-centred $OPS 'if (lower != book.lower) {' 'if (false) {' 
 mutate first-says-moved-when-nothing-moved $OPS 'if (lower != book.lower) {' '{' "$RF"
 mutate first-dust-of-token0-accepted $OPS 'if (hold0 < PoolMath.MIN_HOLD || hold1 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();' 'if (hold1 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();' "$RF"
 mutate first-dust-of-token1-accepted $OPS 'if (hold0 < PoolMath.MIN_HOLD || hold1 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();' 'if (hold0 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();' "$RF"
-mutate first-align-not-called src/libraries/Money.sol 'if (s.totalSupply[shareId] == 0) Opening.align(manager, c.key, sqrtRefX96, c.shares);' '' "$RF"
-mutate first-align-on-every-join src/libraries/Money.sol 'if (s.totalSupply[shareId] == 0) Opening.align(manager, c.key, sqrtRefX96, c.shares);' 'Opening.align(manager, c.key, sqrtRefX96, c.shares);' "$RF"
+mutate first-align-not-called src/libraries/Money.sol 'if (s.totalSupply[shareId] == 0) Opening.align(manager, c.key, sqrtRefX96, c.shares);' 'if (false) {}' "$RF"
+mutate first-align-on-every-join src/libraries/Money.sol 'if (s.totalSupply[shareId] == 0) Opening.align(manager, c.key, sqrtRefX96, c.shares);' 'if (true) Opening.align(manager, c.key, sqrtRefX96, c.shares);' "$RF"
+# Fix round S11 (plan 16 part H, the second cold review, 2026-11-27; FIXES.md): D10 the move stays owed MOVE_BLOCKS blocks
+# from the block it last grew in; D11 a one-coin pool is placed on that coin's side of both prices, never reset, never
+# checked against the gap; D12 the first deposit needs the move gap; D13 OPEN refuses a base fee under 50 pips; D14 align
+# takes the range out before it re-points the ticks, and the first deposit's basket counts the idle
+R2=test/Mandate.review2.t.sol
+mutate r2-move-forgotten-after-one-block src/libraries/Swapping.sol \
+  "block.number - book.moveBlock > MOVE_BLOCKS) book.moveTicks = 0;" "block.number - book.moveBlock > 0) book.moveTicks = 0;" "$R2"
+mutate r2-move-span-restarts-on-every-first-swap src/libraries/Swapping.sol \
+  "if (move != 0) book.moveBlock = uint40(block.number);" "book.moveBlock = uint40(block.number);" "$R2"
+mutate r2-move-span-not-restarted-when-it-grows src/libraries/Swapping.sol \
+  "if (move != 0) book.moveBlock = uint40(block.number);" "if (move != 0 && book.moveTicks == 0) book.moveBlock = uint40(block.number);" "$R2"
+mutate r2-one-coin-pool-reset-anyway src/libraries/Curation.sol \
+  $'        if (coin == 0) {\n            if (!wasIn) _reset(manager, key, id, sqrtRefX96, zeroForOne, limit);' \
+  $'        if (!wasIn) _reset(manager, key, id, sqrtRefX96, zeroForOne, limit);\n        if (coin == 0) {' "$R2"
+mutate r2-one-coin-pool-checked-against-the-gap-by-the-rule src/libraries/Curation.sol \
+  $'            _near(manager, id, sqrtRefX96, _moveGap(key.fee, Store.store().settings[id])); // the rule\'s move: the pool\'s price near Chainlink\'s\n        }' \
+  $'        }\n        _near(manager, id, sqrtRefX96, _moveGap(key.fee, Store.store().settings[id]));' "$R2"
+mutate r2-one-coin-pool-checked-against-the-gap-when-signed src/libraries/Curation.sol \
+  $'            _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // a signed move: the pool\'s price near Chainlink\'s\n        }' \
+  $'        }\n        _near(manager, id, sqrtRefX96, _moveGap(key.fee, set));' "$R2"
+mutate r2-one-coin-range-straddles-chainlinks-price src/libraries/Compass.sol \
+  "int256(_floor(spotTick < refTick ? spotTick : refTick, spacing)) - width" "int256(_floor(spotTick, spacing)) - width" "$R2"
+mutate r2-one-coin-range-straddles-the-pools-price src/libraries/Compass.sol \
+  "int256(_floor(spotTick > refTick ? spotTick : refTick, spacing)) + spacing;" "int256(_floor(spotTick > refTick ? spotTick : refTick, spacing));" "$R2"
+mutate r2-one-coin-range-placed-by-the-pair-search src/libraries/Curation.sol \
+  "if (coin == 0) return Compass.place(" "if (true) return Compass.place(" "$R2"
+mutate r2-one-coin-range-not-due-when-misplaced src/libraries/Curation.sol \
+  "return (true, lower != book.lower);" "return (true, false);" "$R2"
+mutate r2-first-deposit-checked-against-offsetMax $OPS \
+  "if (gap > int256(uint256(_baseFee(key.fee, Store.store().settings[id].feeBase) / 50))) revert IMandate.PoolPriceOff();" \
+  "if (gap > Store.store().settings[id].offsetMax) revert IMandate.PoolPriceOff();" "$R2"
+mutate r2-open-base-fee-of-49-accepted $OPS \
+  "if (_baseFee(key.fee, settings.feeBase) < MIN_BASE_FEE) revert IMandate.BadCurve();" \
+  "if (_baseFee(key.fee, settings.feeBase) < MIN_BASE_FEE - 1) revert IMandate.BadCurve();" "$R2"
+mutate r2-open-fixed-fee-read-as-the-curve src/libraries/Opening.sol \
+  "return LPFeeLibrary.isDynamicFee(keyFee) ? feeBase : keyFee;" "return feeBase;" "$R2"
+mutate r2-align-repoints-over-live-liquidity $OPS \
+  $'            _takeOut(manager, key, id, book);\n' '' "$R2"
+mutate r2-first-basket-leaves-out-the-idle src/libraries/Money.sol \
+  "(SafeCast.toUint128(hold0 + book.idle0), SafeCast.toUint128(hold1 + book.idle1))" "(SafeCast.toUint128(hold0), SafeCast.toUint128(hold1))" "$R2"
+# Fix round D11a (plan 16 part H, 2026-11-27): "one coin" means the other coin is worth under one grid step's worth at
+# the pool's price (the invariant's measure of what a move may leave idle), not exactly zero (Compass.trace)
+mutate r2a-trace-measure-dropped src/libraries/Compass.sol \
+  "if (!fits || small >= _gridStep(lower, width, spacing, sqrtSpot, token1 ? 0 : total0, total1)) coin = 0;" "coin = 0;" "$R2"
+mutate r2a-trace-measure-compared-the-wrong-way src/libraries/Compass.sol \
+  "if (!fits || small >= _gridStep(" "if (!fits || small < _gridStep(" "$R2"
+mutate r2a-trace-measure-of-the-larger-coin src/libraries/Compass.sol \
+  "if (!token1) small = total1;" "if (token1) small = total1;" "$R2"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

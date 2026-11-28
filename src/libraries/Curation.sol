@@ -173,7 +173,8 @@ library Curation {
         _signedMove(manager, c.key, id, set, book, c.width);
     }
 
-    /// @dev The move of a signed width: collect, SETTLE UP, then the move's four steps.
+    /// @dev The move of a signed width: collect, SETTLE UP, then the move's four steps (a pool holding one coin skips
+    ///      steps 2 and 3, fix round D11; one coin means the other is worth under a grid step, D11a).
     function _signedMove(
         IPoolManager manager,
         PoolKey memory key,
@@ -185,9 +186,14 @@ library Curation {
         uint160 sqrtRefX96 = _live(key, set);
         Range.collect(manager, key, id, book);
         settle(manager, id, sqrtRefX96);
-        (uint256 total0, uint256 total1) = _takeOut(manager, key, id, book, sqrtRefX96);
-        _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // a signed move: the pool's price near Chainlink's
-        (int24 lower, int24 upper) = _place(manager, key, id, book, width, total0, total1);
+        (uint256 total0, uint256 total1, bool wasIn) = _takeOut(manager, id, key, book);
+        uint8 coin = _coin(manager, id, width, key.tickSpacing, total0, total1, sqrtRefX96);
+        if (coin == 0) {
+            // no swap asks a signed move, so no limit binds the reset
+            if (!wasIn) _reset(manager, key, id, sqrtRefX96, false, type(uint160).max);
+            _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // a signed move: the pool's price near Chainlink's
+        }
+        (int24 lower, int24 upper) = _place(manager, key, id, book, width, total0, total1, sqrtRefX96, coin);
         emit IMandate.Moved(id, lower, upper, true);
     }
 
@@ -198,6 +204,10 @@ library Curation {
     ///         pool's own otherwise. Inside the range the range already holds everything and is left alone; a range
     ///         next to that tick (ending at its grid tick, or starting one spacing above it) is not due; nothing to place
     ///         is never due. A due move keeps the width and places the range by what the pool holds.
+    ///         A pool that holds ONE coin (fix round D11; D11a: the other coin, if any, is worth under one grid step's
+    ///         worth at the pool's price, Compass.trace) is due only when its range is not where that coin's placement
+    ///         puts it: next to the nearer of the pool's price and Chainlink's, on that coin's side of both. Its move sets
+    ///         no price and asks for no gap: a stranger's dust (a limit order, an outside position) cannot stop it.
     /// @return moved false when the rule was not due (the range is left alone)
     /// @param zeroForOne the direction of the swap that asks the rule, and `limit` its price limit: the hook's own swap
     ///        never sets a floating price at or past that limit, which would make v4 refuse the swap
@@ -208,16 +218,21 @@ library Curation {
     {
         PoolId id = key.toId();
         Store.Book storage book = Store.store().book[id];
-        Store.Settings storage set = Store.store().settings[id];
         uint160 sqrtRefX96;
         {
             bool due;
-            (due, sqrtRefX96) = _due(manager, key, id, book, set, zeroForOne, limit);
+            (due, sqrtRefX96) = _due(manager, key, id, book, Store.store().settings[id]);
             if (!due) return false;
         }
-        (uint256 total0, uint256 total1) = _takeOut(manager, key, id, book, sqrtRefX96);
-        _near(manager, id, sqrtRefX96, _moveGap(key.fee, set)); // the rule's move: the pool's price near Chainlink's
-        (int24 lower, int24 upper) = _place(manager, key, id, book, book.upper - book.lower, total0, total1);
+        (uint256 total0, uint256 total1, bool wasIn) = _takeOut(manager, id, key, book);
+        // the width is kept: the book's ticks are unchanged until _place writes them
+        uint8 coin = _coin(manager, id, book.upper - book.lower, key.tickSpacing, total0, total1, sqrtRefX96);
+        if (coin == 0) {
+            if (!wasIn) _reset(manager, key, id, sqrtRefX96, zeroForOne, limit);
+            _near(manager, id, sqrtRefX96, _moveGap(key.fee, Store.store().settings[id])); // the rule's move: the pool's price near Chainlink's
+        }
+        (int24 lower, int24 upper) =
+            _place(manager, key, id, book, book.upper - book.lower, total0, total1, sqrtRefX96, coin);
         emit IMandate.Moved(id, lower, upper, false);
         return true;
     }
@@ -228,13 +243,22 @@ library Curation {
         PoolKey calldata key,
         PoolId id,
         Store.Book storage book,
-        Store.Settings storage set,
-        bool zeroForOne,
-        uint160 limit
+        Store.Settings storage set
     ) private view returns (bool due, uint160 sqrtRefX96) {
-        (uint160 spot, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+        (, int24 tick,,) = StateLibrary.getSlot0(manager, id);
         if (tick >= book.lower && tick < book.upper) return (false, 0); // inside the range: never due
-        if (book.idle0 == 0 && book.idle1 == 0 && Range.liquidity(manager, id, book) == 0) return (false, 0); // nothing to place
+        {
+            uint128 mine = Range.liquidity(manager, id, book);
+            if (book.idle0 == 0 && book.idle1 == 0 && mine == 0) return (false, 0); // nothing to place
+            // one coin (D11a: the other is worth under a grid step): its place is fixed by the two prices, so it is due
+            // only when the range is not there. A stale price leaves it to the test below (which then needs the price).
+            bool live;
+            (live, sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);
+            if (live) {
+                (bool one, bool away) = _sideDue(manager, key, id, book, sqrtRefX96);
+                if (one) return (away, sqrtRefX96);
+            }
+        }
         bool floats = StateLibrary.getLiquidity(manager, id) == 0;
         if (floats) {
             sqrtRefX96 = _live(key, set);
@@ -243,9 +267,54 @@ library Curation {
         int24 grid = Compass.floor(tick, key.tickSpacing);
         if (book.upper >= grid && book.lower <= grid + key.tickSpacing) return (false, 0); // next to the price: not due
         if (!floats) sqrtRefX96 = _live(key, set);
-        // a floating price is set to Chainlink's in the move: only where the swap that asked may still start
-        else if (spot != sqrtRefX96 && (zeroForOne ? limit >= sqrtRefX96 : limit <= sqrtRefX96)) revert IMandate.PoolPriceOff();
+        // a floating price is set to Chainlink's in the move only where the swap that asked may still start (_reset)
         due = true;
+    }
+
+    /// @dev The rule for a pool that holds one coin (D11a), counting the range at the pool's price and idle (fees the
+    ///      range has not collected are counted by the move itself): whether it does, and whether its range is away
+    ///      from where Compass.side puts it.
+    function _sideDue(
+        IPoolManager manager,
+        PoolKey calldata key,
+        PoolId id,
+        Store.Book storage book,
+        uint160 sqrtRefX96
+    ) private view returns (bool one, bool away) {
+        int24 refTick = TickMath.getTickAtSqrtPrice(sqrtRefX96);
+        uint8 coin = _traceNow(manager, id, book, refTick, key.tickSpacing);
+        if (coin == 0) return (false, false);
+        (, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+        (int24 lower,) = Compass.side(tick, refTick, book.upper - book.lower, key.tickSpacing, coin == 1);
+        return (true, lower != book.lower);
+    }
+
+    /// @dev Compass.trace of what the pool holds now with the range in place: the range at the pool's price and idle.
+    function _traceNow(IPoolManager manager, PoolId id, Store.Book storage book, int24 refTick, int24 spacing)
+        private
+        view
+        returns (uint8)
+    {
+        (uint160 spot, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+        (uint256 t0, uint256 t1) = Range.amountsAt(spot, book.lower, book.upper, Range.liquidity(manager, id, book));
+        t0 += book.idle0;
+        t1 += book.idle1;
+        return Compass.trace(tick, spot, refTick, book.upper - book.lower, spacing, t0, t1);
+    }
+
+    /// @dev Whether the pool holds one coin once the range is out (Compass.trace, fix round D11a): 0 both, 1 token1, 2
+    ///      token0, measured at the pool's price.
+    function _coin(
+        IPoolManager manager,
+        PoolId id,
+        int24 width,
+        int24 spacing,
+        uint256 total0,
+        uint256 total1,
+        uint160 sqrtRefX96
+    ) private view returns (uint8) {
+        (uint160 spot, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+        return Compass.trace(tick, spot, TickMath.getTickAtSqrtPrice(sqrtRefX96), width, spacing, total0, total1);
     }
 
     /// @dev Chainlink's price, or NoPrice.
@@ -255,30 +324,46 @@ library Curation {
         if (!live) revert IMandate.NoPrice();
     }
 
-    /// @dev A move's steps 1 and 2. Notes whether the pool was in range, takes the whole range out into idle, and when
-    ///      the pool was NOT in range and now floats with a price that is not Chainlink's, the hook's own swap sets it
-    ///      there: one unit, its limit at Chainlink's price (v4 calls none of the hook's callbacks for it). With nothing
-    ///      in the way it takes and gives nothing; any coin moved (a limit order in the way) is PoolPriceOff, and the
-    ///      move is undone. A pool that was in range keeps its price: that price is the market's.
-    /// @return total0 everything the pool holds of token0 (range and idle), all of it idle now; total1 the same
-    function _takeOut(IPoolManager manager, PoolKey memory key, PoolId id, Store.Book storage book, uint160 sqrtRefX96)
+    /// @dev A move's step 1. Notes whether the pool was in range and takes the whole range out into idle.
+    /// @return total0 everything the pool holds of token0 (range and idle), all of it idle now
+    /// @return total1 the same for token1
+    /// @return wasIn whether the pool's price was inside a range that held liquidity
+    function _takeOut(IPoolManager manager, PoolId id, PoolKey memory key, Store.Book storage book)
         private
-        returns (uint256 total0, uint256 total1)
+        returns (uint256 total0, uint256 total1, bool wasIn)
     {
-        (uint160 spot, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+        (, int24 tick,,) = StateLibrary.getSlot0(manager, id);
         uint128 mine = Range.liquidity(manager, id, book);
-        bool wasIn = mine != 0 && tick >= book.lower && tick < book.upper;
+        wasIn = mine != 0 && tick >= book.lower && tick < book.upper;
         (uint256 out0, uint256 out1) = Range.remove(manager, key, id, book, mine);
         Range.park(manager, key.currency0, out0);
         Range.park(manager, key.currency1, out1);
         total0 = book.idle0 + out0;
         total1 = book.idle1 + out1;
-        if (!wasIn && spot != sqrtRefX96 && StateLibrary.getLiquidity(manager, id) == 0) {
-            BalanceDelta moved = manager.swap(
-                key, SwapParams({zeroForOne: spot > sqrtRefX96, amountSpecified: -1, sqrtPriceLimitX96: sqrtRefX96}), ""
-            );
-            if (BalanceDelta.unwrap(moved) != 0) revert IMandate.PoolPriceOff();
-        }
+    }
+
+    /// @dev A move's step 2, for a pool that holds both coins and was NOT in range: when it now floats with a price
+    ///      that is not Chainlink's, the hook's own swap sets it there: one unit, its limit at Chainlink's price (v4
+    ///      calls none of the hook's callbacks for it). With nothing in the way it takes and gives nothing; any coin
+    ///      moved (a limit order in the way) is PoolPriceOff, and the move is undone. Never at or past the limit of the
+    ///      swap that asked (`zeroForOne`, `limit`): v4 would then refuse that swap (PriceLimitAlreadyExceeded), so the
+    ///      move is skipped with PoolPriceOff and waits for a later swap. A pool that was in range keeps its price:
+    ///      that price is the market's. A pool that holds one coin is never reset (D11, D11a).
+    function _reset(
+        IPoolManager manager,
+        PoolKey memory key,
+        PoolId id,
+        uint160 sqrtRefX96,
+        bool zeroForOne,
+        uint160 limit
+    ) private {
+        (uint160 spot,,,) = StateLibrary.getSlot0(manager, id);
+        if (spot == sqrtRefX96 || StateLibrary.getLiquidity(manager, id) != 0) return;
+        if (zeroForOne ? limit >= sqrtRefX96 : limit <= sqrtRefX96) revert IMandate.PoolPriceOff();
+        BalanceDelta moved = manager.swap(
+            key, SwapParams({zeroForOne: spot > sqrtRefX96, amountSpecified: -1, sqrtPriceLimitX96: sqrtRefX96}), ""
+        );
+        if (BalanceDelta.unwrap(moved) != 0) revert IMandate.PoolPriceOff();
     }
 
     /// @dev D1 (plan 16): how far, in ticks, a move's pool price may be from Chainlink's: the base fee in pips / 50
@@ -302,7 +387,8 @@ library Curation {
 
     /// @dev A move's step 4: places a range of `width` by everything the pool holds, at the pool's price
     ///      (Compass.place), and puts back everything that fits. What stays idle is under a grid step's worth of one
-    ///      coin, still owned by the shares.
+    ///      coin, still owned by the shares. A pool that holds one coin (`coin` 1 token1, 2 token0) is placed on that
+    ///      coin's side of both prices (Compass.side, fix round D11); the other coin's trace stays idle (D11a).
     function _place(
         IPoolManager manager,
         PoolKey memory key,
@@ -310,13 +396,15 @@ library Curation {
         Store.Book storage book,
         int24 width,
         uint256 total0,
-        uint256 total1
+        uint256 total1,
+        uint160 sqrtRefX96,
+        uint8 coin
     ) private returns (int24 lower, int24 upper) {
-        (uint160 spot, int24 tick,,) = StateLibrary.getSlot0(manager, id);
-        (lower, upper) = Compass.place(tick, spot, width, key.tickSpacing, total0, total1);
+        (lower, upper) = _where(manager, id, key.tickSpacing, width, total0, total1, sqrtRefX96, coin);
+        (uint160 spot,,,) = StateLibrary.getSlot0(manager, id);
         book.lower = lower;
         book.upper = upper;
-        book.movedBlock = uint48(block.number);
+        book.movedBlock = uint40(block.number);
         // one wei of each is kept back: v4 rounds what a range costs up
         uint128 fits = LiquidityAmounts.getLiquidityForAmounts(
             spot,
@@ -330,6 +418,23 @@ library Curation {
         Range.unpark(manager, key.currency1, in1);
         book.idle0 = SafeCast.toUint128(total0 - in0);
         book.idle1 = SafeCast.toUint128(total1 - in1);
+    }
+
+    /// @dev Where a move's range goes: by both coins at the pool's price (Compass.place), or, for a pool that holds one
+    ///      coin, on that coin's side of both prices (Compass.side).
+    function _where(
+        IPoolManager manager,
+        PoolId id,
+        int24 spacing,
+        int24 width,
+        uint256 total0,
+        uint256 total1,
+        uint160 sqrtRefX96,
+        uint8 coin
+    ) private view returns (int24, int24) {
+        (uint160 spot, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+        if (coin == 0) return Compass.place(tick, spot, width, spacing, total0, total1);
+        return Compass.side(tick, TickMath.getTickAtSqrtPrice(sqrtRefX96), width, spacing, coin == 1);
     }
 
     /// @notice The pool's value ratio at Chainlink's price, for anyone who values a share.

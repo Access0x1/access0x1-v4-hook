@@ -69,7 +69,12 @@ library Store {
     /// @param movedBlock the last block in which the range moved (at most one move per block)
     /// @param nonce the curator's signing number: a signed range names it, and it is used once
     /// @param lastRefTick Chainlink's tick when the hook last looked (for the fee's move term)
-    /// @param moveTicks how far Chainlink's price has moved in the current block: every swap of that block pays it
+    /// @param moveTicks the running move of Chainlink's price the fee still charges: every swap pays it while it is owed
+    /// @param moveBlock the last block in which the running move grew; it stays owed MOVE_BLOCKS blocks from there
+    ///        (fix round D10), so a dust swap in the block of a move cannot take it from the swaps behind it
+    /// @dev The first slot holds lower to moveBlock, 256 bits: the block numbers and the nonce are 40 bits each (2^40
+    ///      blocks is 8,700 years at four blocks a second; 2^40 signed widths, at most one a block), so moveBlock took
+    ///      no new slot (fix round S11).
     /// @param idle0 token0 that does not fit the range, held as claims on the PoolManager
     /// @param idle1 the same for token1
     /// @param hold0 the hold basket: the token0 the providers would hold had nothing been done
@@ -81,11 +86,12 @@ library Store {
     struct Book {
         int24 lower;
         int24 upper;
-        uint48 lookedBlock;
-        uint48 movedBlock;
-        uint64 nonce;
+        uint40 lookedBlock;
+        uint40 movedBlock;
+        uint40 nonce;
         int24 lastRefTick;
         uint24 moveTicks;
+        uint40 moveBlock;
         uint128 idle0;
         uint128 idle1;
         uint128 hold0;

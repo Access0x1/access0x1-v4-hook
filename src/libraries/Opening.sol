@@ -9,6 +9,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {IMandate} from "../interfaces/IMandate.sol";
 import {ISources} from "../interfaces/IReferencePrice.sol";
 import {Store} from "./Store.sol";
@@ -31,6 +32,9 @@ library Opening {
 
     /// @notice A curator fee is released over at least one day (a fee released at once cannot be clawed back).
     uint256 internal constant MIN_VEST = 1 days;
+    /// @notice The lowest base fee a pool may open with, in pips (fix round D13): a move's gap is the base fee / 50
+    ///         ticks, so under 50 pips it would be 0 and no move could ever go through off Chainlink's exact tick.
+    uint24 internal constant MIN_BASE_FEE = 50;
 
     /// @param manager the PoolManager the hook serves
     /// @param sources the hook's approved list of price sources
@@ -121,6 +125,8 @@ library Opening {
         } else if (settings.feeBase | settings.feeCap | settings.gapSlope | settings.moveSlope != 0 || settings.flow != 0) {
             revert IMandate.BadCurve();
         }
+        // the base fee (a curve's feeBase, or the key's fixed fee) sets the move gap: under 50 pips it would be 0
+        if (_baseFee(key.fee, settings.feeBase) < MIN_BASE_FEE) revert IMandate.BadCurve();
         if (settings.feeCapBps > FeeBook.MAX_FEE_BPS) revert IMandate.FeeCapTooHigh();
         if (settings.feeCapBps != 0 && settings.vestPeriod < MIN_VEST) revert IMandate.VestTooShort();
         if (settings.maxAge == 0 || settings.maxAge > Price.MAX_PRICE_AGE) revert IMandate.BadMaxAge();
@@ -146,10 +152,25 @@ library Opening {
     ///         It also admits the deposit's size: more than the locked shares, and never dust (the hold basket the
     ///         first deposit will start, at Chainlink's price in the centred range, has at least MIN_HOLD of each coin;
     ///         a basket rounded to nothing in one coin would pay the curator on the price's direction).
-    /// @dev Reverts PoolPriceOff when the swap met liquidity (a waiting order in the way): then nothing is moved.
+    ///         The range's ticks are re-pointed only over no liquidity (fix round D14): a range that holds some (a waiting
+    ///         order's fee, idle before anyone joined, that the rule placed) is first taken out into idle, which the
+    ///         first deposit then owns and counts in its hold basket. Then the pool's tick must be within the move gap of
+    ///         Chainlink's (fix round D12: the base fee in pips / 50 ticks; after the hook's own swap it is Chainlink's
+    ///         tick), not offsetMax: a stranger's dust liquidity, which stops the swap, cannot price the first deposit.
+    /// @dev Reverts PoolPriceOff when the swap met liquidity (a waiting order in the way), or when the pool's price is
+    ///      beyond the move gap: then nothing is moved.
     function align(IPoolManager manager, PoolKey calldata key, uint160 sqrtRefX96, uint256 shares) external {
         if (shares <= PoolMath.LOCKED_SHARES || shares > type(uint128).max) revert IMandate.BadFirstDeposit();
         PoolId id = key.toId();
+        Store.Book storage book = Store.store().book[id];
+        int24 refTick = TickMath.getTickAtSqrtPrice(sqrtRefX96);
+        (int24 lower, int24 upper) = Compass.centre(refTick, book.upper - book.lower, key.tickSpacing);
+        // the width is kept, so the range moved exactly when its lower tick did; a range already there is left unwritten and unsaid
+        if (lower != book.lower) {
+            _takeOut(manager, key, id, book);
+            (book.lower, book.upper) = (lower, upper);
+            emit IMandate.Moved(id, lower, upper, false);
+        }
         (uint160 spot,,,) = StateLibrary.getSlot0(manager, id);
         if (spot != sqrtRefX96 && StateLibrary.getLiquidity(manager, id) == 0) {
             BalanceDelta moved = manager.swap(
@@ -157,17 +178,32 @@ library Opening {
             );
             if (BalanceDelta.unwrap(moved) != 0) revert IMandate.PoolPriceOff();
         }
-        Store.Book storage book = Store.store().book[id];
-        (int24 lower, int24 upper) =
-            Compass.centre(TickMath.getTickAtSqrtPrice(sqrtRefX96), book.upper - book.lower, key.tickSpacing);
-        // the width is kept, so the range moved exactly when its lower tick did; a range already there is left unwritten and unsaid
-        if (lower != book.lower) {
-            (book.lower, book.upper) = (lower, upper);
-            emit IMandate.Moved(id, lower, upper, false);
+        {
+            (, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+            int256 gap = int256(tick) - refTick;
+            if (gap < 0) gap = -gap;
+            if (gap > int256(uint256(_baseFee(key.fee, Store.store().settings[id].feeBase) / 50))) revert IMandate.PoolPriceOff();
         }
         // the same basket Money._first stores, from the same price, range and shares
         (uint256 hold0, uint256 hold1) = Range.amountsAt(sqrtRefX96, lower, upper, uint128(shares));
         if (hold0 < PoolMath.MIN_HOLD || hold1 < PoolMath.MIN_HOLD) revert IMandate.BadFirstDeposit();
+    }
+
+    /// @dev Takes all of the range's liquidity out into idle (D14), so its ticks can be re-pointed over nothing.
+    function _takeOut(IPoolManager manager, PoolKey calldata key, PoolId id, Store.Book storage book) private {
+        uint128 mine = Range.liquidity(manager, id, book);
+        if (mine == 0) return;
+        (uint256 out0, uint256 out1) = Range.remove(manager, key, id, book, mine);
+        Range.park(manager, key.currency0, out0);
+        Range.park(manager, key.currency1, out1);
+        book.idle0 += SafeCast.toUint128(out0);
+        book.idle1 += SafeCast.toUint128(out1);
+    }
+
+    /// @dev The fee a move's gap is counted from, in pips: a curve's feeBase, or the key's fixed fee (as
+    ///      Curation._moveGap reads it).
+    function _baseFee(uint24 keyFee, uint24 feeBase) private pure returns (uint24) {
+        return LPFeeLibrary.isDynamicFee(keyFee) ? feeBase : keyFee;
     }
 
     /// @notice ADMIT: anyone records an account a LIST pool's root proves.

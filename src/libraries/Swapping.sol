@@ -27,7 +27,8 @@ library Swapping {
 
     /// @dev How many blocks back the pool's last swap may be for the first swap of a block to pay Chainlink's move
     ///      since then. Further back, that swap's move term is 0: a quiet pool's first swap does not pay for the
-    ///      whole drift of a quiet stretch, so a router's quote on it shows the fee a real swap pays.
+    ///      whole drift of a quiet stretch, so a router's quote on it shows the fee a real swap pays. It is also how
+    ///      long a running move stays owed from the block it last grew in (fix round D10).
     uint256 private constant MOVE_BLOCKS = 5;
 
     /// @notice Before a swap: on the first swap of a block, try the rule (it moves the range only when the price has
@@ -110,12 +111,15 @@ library Swapping {
         if (!live) return set.feeBase;
         int24 refTick = TickMath.getTickAtSqrtPrice(sqrtRefX96);
         (, int24 spot,,) = StateLibrary.getSlot0(manager, key.toId());
-        // Chainlink's move is charged to EVERY swap of the block it is seen in, not only to the first:
-        // otherwise a dust swap sent first would pay it and the real swap behind it would not. The first swap of a
-        // block (since != 0) counts the move since the pool's last swap only when that swap is at most MOVE_BLOCKS back
-        uint256 move;
-        if (since == 0) move = book.moveTicks + _distance(refTick, book.lastRefTick);
-        else if (since <= MOVE_BLOCKS) move = _distance(refTick, book.lastRefTick);
+        // Chainlink's move is charged to EVERY swap while it is owed, not only to the first that sees it: otherwise a
+        // dust swap sent first would pay it and the real swap behind it would not. It stays owed for MOVE_BLOCKS blocks
+        // from the block it last grew in (fix round D10: a dust swap in the block of a move cannot take it from the
+        // next block's swap), then it is forgotten. The first swap of a block (since != 0) adds the move since the
+        // pool's last swap only when that swap is at most MOVE_BLOCKS back
+        if (book.moveBlock > block.number || block.number - book.moveBlock > MOVE_BLOCKS) book.moveTicks = 0; // forgotten
+        uint256 move = since <= MOVE_BLOCKS ? _distance(refTick, book.lastRefTick) : 0;
+        if (move != 0) book.moveBlock = uint40(block.number); // the running move grew in this block
+        move += book.moveTicks;
         if (move > type(uint24).max) move = type(uint24).max;
         book.moveTicks = uint24(move);
         book.lastRefTick = refTick;
@@ -169,7 +173,7 @@ library Swapping {
         uint256 previous = book.lookedBlock;
         if (previous == block.number) return 0; // only the first swap of a block asks
         since = (previous == 0 || previous > block.number) ? type(uint256).max : block.number - previous;
-        book.lookedBlock = uint48(block.number);
+        book.lookedBlock = uint40(block.number);
         if (book.movedBlock == block.number) return since; // a signed range already moved it in this block
         // no gas floor: a try that runs out of gas leaves 1/64 of it, too little to finish the swap, so the
         // transaction reverts as a whole and this block's attempt is not used up (a test sweeps the gas limits)
