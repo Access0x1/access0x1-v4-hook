@@ -1,89 +1,74 @@
 {
   "chainId": 1301,
   "deployer": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
-  "commit": "d42bacb",
-  "source": "0xEb058222b2BA213696D1E03CC0B96a7849Db4970",
-  "hook": "0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8",
+  "commit": "77950e1",
+  "source": "0xc1a6d246C2f3a4501790EE67d6B6B6a8a81487DD",
+  "hook": "0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8",
+  "registry": "0x6fBE0aDbb7CBF872212eE58a53a652B5b6AD9738",
+  "stats": "0x52De383357635b16B841C09368e1ABfe285298b3",
   "libraries": [
-    "src/libraries/Curation.sol:Curation:0x2D1d0C39Cbb0cCCb08E66E869a84Be1338424F27",
-    "src/libraries/Money.sol:Money:0xa4654bBd56D9452Aa17CED87fBbeDa765d38Da9A",
-    "src/libraries/Opening.sol:Opening:0xe0a7ca57c90D541d35E6AcC0Da68e1E9602A35C8",
+    "src/libraries/Curation.sol:Curation:0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+    "src/libraries/Money.sol:Money:0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+    "src/libraries/Opening.sol:Opening:0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
     "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
-    "src/libraries/Swapping.sol:Swapping:0x29548395Dab84D5Fc3E72F11eCCc42b27bB7afBe",
-    "src/libraries/Waits.sol:Waits:0xC81580d35bdA2845EED20221A63e6d24E8f8ce09"
+    "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+    "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
   ],
   "kitTransactions": [
     {
-      "hash": "0x872303e02a8b9720a5a7e8e41dc864a3d68c59853087c34289b77834519dd4dd",
+      "hash": "0x3f525901dc653506b9191e2934dd650c5f792d1b80933815d9eee0a15e228108",
+      "contract": "Curation",
+      "address": "0x06b95b98bb6fa359193b065478c5df562ea0fe29"
+    },
+    {
+      "hash": "0x3565f15c91c49054cdf534c772e17d37bbc97eba4e67ba4a8d3f7f54f12d1834",
       "contract": "Waits",
-      "address": "0xc81580d35bda2845eed20221a63e6d24e8f8ce09"
+      "address": "0x90dbc3a63630e85bf06f3613bdc7b34a501901f3"
     },
     {
-      "hash": "0xa5955d8e4cc4d5352af86d8d035706a4d5ffa8364ea02409653acf29ad51d0e7",
-      "contract": "Orders",
-      "address": "0x841e240463238662534da0c280873ff3610f9a33"
+      "hash": "0x2a50149b3a7f03f3c90fd6ccdfd43d3a6af861c9bc2ba4e5b2afb314082bab69",
+      "contract": "Opening",
+      "address": "0x60767f81c01396ec0acf751abf061d7b1ae948c6"
     },
     {
-      "hash": "0x02ffaaa624158463b129212334e0ff895740b1f50cce67f3593573a942940c54",
+      "hash": "0xc691711cb8adf4c7ec9a9933f7de37e6d396ce8d431f5064b0b9d0e4d7384dc9",
       "contract": "Swapping",
-      "address": "0x29548395dab84d5fc3e72f11eccc42b27bb7afbe"
+      "address": "0x2fea09f4963f862a7069a8fefa418fed931cd3b8"
     },
     {
-      "hash": "0x5dee08be586c98fd2427de7ed13164fb3a107edd2377913bb94ce8aba4ee638c",
+      "hash": "0x53f63d7ed4a9aa18ae5beb11b5eb22cfea6b354919913e02173b26c801e23177",
       "contract": "Money",
-      "address": "0xa4654bbd56d9452aa17ced87fbbeda765d38da9a"
+      "address": "0x5795e590366f58dbed4883b39ddbcc80f481249e"
     },
     {
-      "hash": "0x8c31af7ddb10f6ba518fcfd7e3b90e9a814788aaec12e880427cf6141b71342d",
+      "hash": "0x4639885391a248bafa07fbd46de9c1d83b1cdc4e337a4a3655b6c643e14ee5af",
       "contract": "ChainlinkSource",
-      "address": "0xeb058222b2ba213696d1e03cc0b96a7849db4970"
+      "address": "0xc1a6d246c2f3a4501790ee67d6b6b6a8a81487dd"
     },
     {
-      "hash": "0xd1940703fd6884fa18a2337a1f71c46ef3d242c07415efe3a1a2715362050053",
+      "hash": "0x114f23766f037ca8e77b10a18192cc8d4ca8113ba4491dd9ac50e20abbf7fb41",
       "contract": "Mandate",
-      "address": "0x2a66693f77b68fefaf8c4d4f5646fea3618968c8"
+      "address": "0x93cf29d3b67b89382a2e92585e3b1d10b543a8c8"
     },
     {
-      "hash": "0xd02fc657ca4c0744fe2d942236b4f2ce0d12810c739bd43c1b1fef4a4ae1ffc6",
+      "hash": "0x51939f61a0607f1eb2021427386b84f1ed4f6e54eccd7611e8b0886f067627cd",
       "contract": "ChainlinkSource",
-      "address": "0xeb058222b2ba213696d1e03cc0b96a7849db4970"
+      "address": "0xc1a6d246c2f3a4501790ee67d6b6b6a8a81487dd"
     },
     {
-      "hash": "0x3c161846b1a7d8eca83598b33af090f46d81702850010e71fe9adf8f92f55d5c",
+      "hash": "0x0f135493cc68ab3ad8e2fef2375f26cf8fbe9eadf6b57bca6ca8eddb55a48104",
       "contract": "ChainlinkSource",
-      "address": "0xeb058222b2ba213696d1e03cc0b96a7849db4970"
+      "address": "0xc1a6d246c2f3a4501790ee67d6b6b6a8a81487dd"
+    },
+    {
+      "hash": "0x59118a9995f299140bda48a07228a65e0254beb9e03793c96ee3064591d7b5c4",
+      "contract": "StrategyRegistry",
+      "address": "0x6fbe0adbb7cbf872212ee58a53a652b5b6ad9738"
+    },
+    {
+      "hash": "0x9e07a52d0274d98a7e341b487bf3f4c9478ab33e6ae900b02bf7c60acb1db570",
+      "contract": "MandateStats",
+      "address": "0x52de383357635b16b841c09368e1abfe285298b3"
     }
-  ],
-  "ethUsdc": {
-    "poolId": "0x60ab8c4b22144ca2af2160062505c7fefd4ef5ca996c2d14a6e278401c3b432f",
-    "registry": "0xbDfE238CDf0c5497Af008ba9CeC5dE8a1034f236",
-    "stats": "0x3140fC44ab369853D633e39e10698Dc14AA5628F",
-    "currency0": "0x0000000000000000000000000000000000000000",
-    "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
-    "fee": "0x800000",
-    "tickSpacing": 40,
-    "transactions": [
-      "0xd9eeec738f34d86e893c768c781287f3bbe1ef9e39de9c05e8c06d1d5daa6979",
-      "0x6345a4098a0aca2d3372636c8cdf2dfcce916f6ac0c6c4f5af053b232721b268",
-      "0xbfe1941cc754b4353f588225365d14b240a125e2427c8ae9a664ac14d4dd25e9",
-      "0x89cb12bcb1a00a5f11d93777bdc2f852cb00d7e7127757a879876f66051d9c53",
-      "0x657b10d88f82cad99293c0bff6b36d441eeaa001172f3ac6989b93c2a8c7f74d",
-      "0x6e05bf3f253b76f02ea28f609894231df5cfc3b76e5bc6f38341ca55057dd55e",
-      "0x3f1f529029f55c88b522c9ccfdeeab49e078596e25842b216a6ce196faa0c130"
-    ]
-  },
-  "pot": {
-    "address": "0xd11c2bD99Fff11C5C040c056776e05fa39c4316E",
-    "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
-    "humanCheck": "0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd",
-    "badges": "0x7a9ee6CD4705CE523454867d78A48C180c37B325",
-    "badgesAreTest": false,
-    "commit": "08177d9",
-    "rateBps": 1000,
-    "cap0": "2900597116131624",
-    "cap1": "5000691",
-    "lowestFeePips": 500,
-    "listWeightBps": 1000,
-    "issuer": "0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a"
-  }
+  ]
 }
