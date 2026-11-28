@@ -1856,7 +1856,7 @@ case "${1:-}" in
           forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow \
           --verify --verifier sourcify --chain "$ID" -vv
         write_kit
-        bash "$self" "$CHAIN" read
+        RPC_URL="$READ_RPC" bash "$self" "$CHAIN" read   # as live pool: the 2026-11-28 kit ended on a STOP from this read through the private endpoint
         sourcify || echo "NOTE a contract is not on Sourcify yet: run bash script/mainnet.sh $CHAIN sourcify again in a minute"
         python3 script/utils/explorer_verify.py verify "$KIT_RECORD" "$ID" \
           || echo "NOTE not every contract is on $EXPLORER yet: bash script/mainnet.sh $CHAIN explorer (the hooklist reads $EXPLORER, not Sourcify)"
@@ -1869,12 +1869,12 @@ case "${1:-}" in
         envs="$(split_env live)" || exit 1; eval "$envs"   # a refusal must stop here, not pass as an empty eval
         seeds live
         seed_plan "$RPC" "$(jget "$STATE" hook)"
-        holdings "$RPC"
+        holdings "$READ_RPC"   # eth_call: the private send endpoint refuses it (403, 2026-11-28)
         confirm "stage 2 (the pool with every switch on and the pot on both lists, its approvals and its first deposit of at most $MAX0 of coin0 and $MAX1 of coin1 in one run, the pot's terms)"
         HOOK="$(jget "$STATE" hook)" POT="$(jget "$STATE" pot)" forge script "$SCRIPT" --sig 'pool()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" \
           --broadcast --slow --chain "$ID" -vv
         write_pool
-        bash "$self" "$CHAIN" read
+        RPC_URL="$READ_RPC" bash "$self" "$CHAIN" read   # the read-back goes to the public node (the private endpoint refuses reads)
         ;;
       draw)
         draw_only
