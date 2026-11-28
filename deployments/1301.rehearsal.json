@@ -1,0 +1,14 @@
+{
+  "chainId": 1301,
+  "nonceKit": 230,
+  "nonceKitEnd": 241,
+  "source": "0xc1a6d246C2f3a4501790EE67d6B6B6a8a81487DD",
+  "hook": "0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8",
+  "registry": "0x6fBE0aDbb7CBF872212eE58a53a652B5b6AD9738",
+  "stats": "0x52De383357635b16B841C09368e1ABfe285298b3",
+  "rehearsedAtCommit": "559ff132b226d8716e5ed735ea02bcd45e330e52",
+  "noncePool": 241,
+  "nonceEnd": 244,
+  "poolId": "0xc86f6ee15e0f6a9e9d47e42ac09c2059113cb4e31040ae80a2360a67d01596ae",
+  "poolRehearsedAtCommit": "559ff132b226d8716e5ed735ea02bcd45e330e52"
+}
