@@ -171,19 +171,27 @@ print(json.dumps([m.build(dep)[3], m.build(can)[3]]))`,
     expect(can.rules.join(" ")).toContain("Tip, enter, close, expire and claim need the jar's draw (tipJar.draw true).");
     expect(can.rules.join(" ")).toContain("the tip jar (donate, tip, the daily draw)");
     expect(can.rules.join(" ")).toContain("a tip exactly its amount when the coin is ETH");
-    expect(can.rules.length).toBe(live.rules.length);
-    const differ = can.rules.map((r, i) => (r === live.rules[i] ? null : i)).filter((i) => i !== null);
-    expect(differ.length).toBe(2);
+    if (live.rules.length === can.rules.length) {
+      const differ = can.rules.map((r, i) => (r === live.rules[i] ? null : i)).filter((i) => i !== null);
+      expect(differ.length).toBe(2);
+    } else {
+      // a live record that names no part R contract (the fixed build's test kit, 2026-11-28) has the value rule alone, no part R rule
+      expect(can.rules.length).toBe(live.rules.length + 1);
+      expect(live.rules.filter((r) => !can.rules.includes(r)).length).toBe(1);
+      expect(can.rules.filter((r) => !live.rules.includes(r)).length).toBe(2);
+    }
     // twenty-sixth review: the draw also brings back its jar's ABI (the agent decodes tip and enter with it), and nothing else
     const canAbi = can.abi as Record<string, unknown>;
     const liveAbi = live.abi as Record<string, unknown>;
-    expect(Object.keys(canAbi).filter((k) => !(k in liveAbi))).toEqual("TipJar" in liveAbi ? [] : ["TipJar"]);
+    expect(Object.keys(canAbi).filter((k) => !(k in liveAbi))).toEqual(["HumanCheck", "TipJar"].filter((k) => !(k in liveAbi)).filter((k) => k in canAbi));
     expect(canAbi.TipJar).toEqual((partr as Record<string, unknown>).TipJar);
     const { draw: _d, writes: _w, rules: _r, abi: _a, ...canRest } = can;
     const { writes: _lw, rules: _lr, abi: _la, ...liveRest } = live;
     expect(canRest).toEqual(liveRest);
-    const { TipJar: _t, ...canAbiRest } = canAbi;
+    // the draw's ABIs (agent-file.py DRAW_ABIS: TipJar, HumanCheck) are the only ones it adds; HumanCheck is already in a live file that names one
+    const { TipJar: _t, ...canAbiRest0 } = canAbi;
     const { TipJar: _lt, ...liveAbiRest } = liveAbi;
+    const canAbiRest = Object.fromEntries(Object.entries(canAbiRest0).filter(([k]) => k !== "HumanCheck" || k in liveAbi));
     expect(canAbiRest).toEqual(liveAbiRest);
   });
 });

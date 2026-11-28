@@ -68,45 +68,68 @@ code at the same address in both deployments, so it is named once, above.
 
 ## Unichain Sepolia (chain 1301): the test network, the hook the pages use
 
-This hook was built before the fix round of 2026-11-27 (it places the range the old way, and its STEER takes a signed range, not a
-width). The fixed build replaces it at a new address once deployed; `deployments/1301.mandate.json` and `app/deployment.json` then name
-the new one.
-
-Built from commit `d42bacb`; the sent bytes equal a rebuild of it and every contract is source-verified. Deployer nonces 201 to 208
-(block 68409524) sent the hook, its price source and its libraries; nonces 209 and 210 the strategy registry and the stats helper;
-nonces 214 to 216 (block 68419169) opened and seeded the public test pool.
+**The fixed build's test kit, sent by the owner on 2026-11-28.** Built from commit `77950e1` (the pin rehearsed on a fork at
+`559ff13`). Deployer nonces 230 to 240 (block 69050179) sent the libraries, the price source, the hook, the strategy registry and the stats
+helper; nonces 241 to 243 (blocks 69052254 to 69052260) opened the public test pool and made its first deposit. This kit has no pot, no
+World ID check and no draw: the pages show none of those parts on this network.
 
 | Contract | Address |
+|---|---|
+| Mandate (the hook, address bits `0x28C8`) | `0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8` |
+| ChainlinkSource (the price source: native ETH and Circle's test USDC) | `0xc1a6d246C2f3a4501790EE67d6B6B6a8a81487DD` |
+| Curation (linked library, `src/libraries/Curation.sol`) | `0x06b95B98BB6Fa359193B065478c5dF562EA0fE29` |
+| Money (linked library, `src/libraries/Money.sol`) | `0x5795e590366f58Dbed4883b39DDbCC80f481249E` |
+| Opening (linked library, `src/libraries/Opening.sol`) | `0x60767f81C01396ec0acf751aBf061D7B1aE948C6` |
+| Orders (linked library, `src/libraries/Orders.sol`) | `0x841e240463238662534DA0C280873fF3610f9a33` |
+| Swapping (linked library, `src/libraries/Swapping.sol`) | `0x2FeA09f4963f862A7069A8fefA418fed931CD3B8` |
+| Waits (linked library, `src/libraries/Waits.sol`) | `0x90dbc3A63630e85BF06f3613bdC7B34A501901f3` |
+| StrategyRegistry | `0x6fBE0aDbb7CBF872212eE58a53a652B5b6AD9738` |
+| MandateStats (the stats helper) | `0x52De383357635b16B841C09368e1ABfe285298b3` |
+| Uniswap v4 PoolManager (Uniswap's own) | `0x00B036B58a818B1BC34d502D3fE730Db729e62AC` |
+
+**The public test pool**: pool id `0xc86f6ee15e0f6a9e9d47e42ac09c2059113cb4e31040ae80a2360a67d01596ae`: native ETH and Circle's test USDC
+(`0x31d0220469e10c4E71834a79b1f276d740d3768F`), a changing fee (`0x800000`), tick spacing 20, an opening range of 2,000 ticks (-203300 to
+-201300), opened with its first deposit of 0.000581813480720474 ETH and 0.990000 USDC for 492203319561 shares, 1,000 of them locked for
+ever (3 owner-signed transactions, all status 1; their hashes are `ethUsdc.transactions` in the record). The pages at
+[access0x1.com/hook](https://access0x1.com/hook) and `app/deployment.json` point at this pool.
+
+## Unichain Sepolia, replaced (still on chain, nothing points at it)
+
+**The earlier test deployment, live 2026-11-21 to 2026-11-28, is the build before the fix round of 2026-11-27** (it places the range the old
+way, and its STEER takes a signed range, not a width). The kit above replaced it; the pages cannot work with it. Built from commit `d42bacb`;
+the sent bytes equal a rebuild of it and every contract is source-verified. Deployer nonces 201 to 208 (block 68409524) sent the hook, its
+price source and its libraries; nonces 209 and 210 the strategy registry and the stats helper; nonces 214 to 216 (block 68419169) opened and
+seeded its first spacing-20 pool. The Orders library is the same code at the same address in both deployments, so it is named once, above.
+
+| Contract (earlier test deployment) | Address |
 |---|---|
 | Mandate (the hook, address bits `0x28C8`) | `0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8` |
 | ChainlinkSource (the price source: native ETH and Circle's test USDC) | `0xEb058222b2BA213696D1E03CC0B96a7849Db4970` |
 | Curation (linked library, `src/libraries/Curation.sol`) | `0x2D1d0C39Cbb0cCCb08E66E869a84Be1338424F27` |
 | Money (linked library, `src/libraries/Money.sol`) | `0xa4654bBd56D9452Aa17CED87fBbeDa765d38Da9A` |
 | Opening (linked library, `src/libraries/Opening.sol`) | `0xe0a7ca57c90D541d35E6AcC0Da68e1E9602A35C8` |
-| Orders (linked library, `src/libraries/Orders.sol`) | `0x841e240463238662534DA0C280873fF3610f9a33` |
 | Swapping (linked library, `src/libraries/Swapping.sol`) | `0x29548395Dab84D5Fc3E72F11eCCc42b27bB7afBe` |
 | Waits (linked library, `src/libraries/Waits.sol`) | `0xC81580d35bdA2845EED20221A63e6d24E8f8ce09` |
 | StrategyRegistry | `0xbDfE238CDf0c5497Af008ba9CeC5dE8a1034f236` |
 | MandateStats (the stats helper) | `0x3140fC44ab369853D633e39e10698Dc14AA5628F` |
-| Uniswap v4 PoolManager (Uniswap's own) | `0x00B036B58a818B1BC34d502D3fE730Db729e62AC` |
+| HumanRebate (the pot), owned by the Safe `0x303dD8247D4F33E57564714e410cEdF66af65c12` | `0xd11c2bD99Fff11C5C040c056776e05fa39c4316E` |
+| HumanCheck (named on the pot since block 68554360, nonces 226 to 229) | `0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd` |
+| The badges HumanCheck reads | `0x7a9ee6CD4705CE523454867d78A48C180c37B325` |
+| The voucher issuer the Safe granted the role on those badges (access0x1.com's KMS key, the same key on every network) | `0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a` |
 
-**The public test pool**: pool id `0x60ab8c4b22144ca2af2160062505c7fefd4ef5ca996c2d14a6e278401c3b432f`: native ETH and Circle's test USDC
-(`0x31d0220469e10c4E71834a79b1f276d740d3768F`), a changing fee (`0x800000`), tick spacing 40, opened 2026-11-22 with the pot on its lists
-(7 owner-signed transactions, nonces 219 to 225, all status 1; their hashes are `ethUsdc.transactions` in the record). **The pot**
-(HumanRebate) `0xd11c2bD99Fff11C5C040c056776e05fa39c4316E`, owned by the Safe `0x303dD8247D4F33E57564714e410cEdF66af65c12`, names its
-human check since block 68554360 (nonces 226 to 229): HumanCheck `0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd`, which reads the badges `0x7a9ee6CD4705CE523454867d78A48C180c37B325`. The pages at
-[access0x1.com/hook](https://access0x1.com/hook) and `app/deployment.json` point at this pool.
-
-**Known about this deployment.** It was built before the rule that waiting swaps never fill while the PoolManager charges a protocol
-fee in that direction (FIXES.md, 2026-11-21). The rule changes nothing on this pool: its protocol fee read 0 in both directions at block 68,432,514.
-A mainnet deployment is built from `main`, which has the rule.
+**Its pot's pool**: pool id `0x60ab8c4b22144ca2af2160062505c7fefd4ef5ca996c2d14a6e278401c3b432f`: native ETH and Circle's test USDC, a
+changing fee (`0x800000`), tick spacing 40, opened 2026-11-22 with the pot on its lists (7 owner-signed transactions, nonces 219 to 225).
+It was built before the rule that waiting swaps never fill while the PoolManager charges a protocol fee in that direction (FIXES.md,
+2026-11-21); its protocol fee read 0 in both directions at block 68,432,514.
 
 ## Superseded, still on chain (nothing points at them)
 
-1. **The spacing-20 ETH/USDC test pool** on the same hook: pool id `0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150`, a changing fee,
+On the earlier test deployment's hook, above:
+
+1. **The spacing-20 ETH/USDC test pool** on that hook: pool id `0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150`, a changing fee,
    tick spacing 20, an opening range of 2,000 ticks, seeded with 0.002351447814999798 ETH and 4.045420 USDC (nonces 214 to 216); replaced on
-   2026-11-22 by the pot's pool above.
-1. **The first ETH/USDC test pool** on the same hook: pool id `0x82c5b15645b1fd683408d2d14b3c48ce14b05de69fefc380d6b6a1861726e4a9`, tick spacing 10, a range of 400 ticks,
+   2026-11-22 by its pot's pool above.
+1. **The first ETH/USDC test pool** on that hook: pool id `0x82c5b15645b1fd683408d2d14b3c48ce14b05de69fefc380d6b6a1861726e4a9`, tick spacing 10, a range of 400 ticks,
    opened and seeded at nonces 211 to 213 (block 68410251) with 0.002364196797539964 ETH and 4.182618 USDC. Chainlink's price moved out of its range on 2026-11-21
    (pool 1,655.24, Chainlink 1,698.45, 258 ticks apart, limit 60), so joins pause there until Chainlink's price comes back inside; leaving stays open, as on every pool.
 2. **The 2026-11-20 deployment** (nonces 183 to 200): hook `0xAd281312445679356e73C34De46e36Bf77f628c8`, price source `0xa9C3AaA0bca5f894bD5099Ef0308E28881C21186`, demo coins

@@ -170,7 +170,7 @@ describe("extend/export-check.mjs", () => {
       ["index.txt", '1:["$","a",null,{"href":"/hook/draw/","children":"x"}]', "no link to /draw/"],
       ["sign/index.txt", '2:{"links":[{"href":"/draw/","label":"x"}]}', "no link to /draw/"],
       ["pool/index.html", PAGE("<nav>Daily draw</nav>"), 'no "Daily draw"'],
-      ["human/index.html", PAGE("the daily draw on Ethereum, which uses real ETH"), 'no "real ETH"'],
+      ["share/index.html", PAGE("the daily draw on Ethereum, which uses real ETH"), 'no "real ETH"'],
       ["money/index.txt", '1:["$","p",null,{"children":"sends real ETH"}]', 'no "real ETH"'],
     ];
     for (const [path, text, rule] of cases) {
@@ -211,8 +211,8 @@ describe("extend/export-check.mjs", () => {
       ["index.html", PAGE('<a href="/hook/draw/#tip">x</a>'), "no link to /draw/"],
       ["index.html", PAGE('<a href="https://access0x1.com/hook/draw/index.html">y</a>'), "no link to /draw/"],
       ["share/index.html", PAGE('<a href="/hook/draw?day=3">y</a>'), "no link to /draw/"],
-      ["human/index.html", PAGE('<a href="../draw/">y</a>'), "no link to /draw/"],
-      ["human/index.html", PAGE("<a href='draw/'>y</a>"), "no link to /draw/"],
+      ["share/index.html", PAGE('<a href="../draw/">y</a>'), "no link to /draw/"],
+      ["share/index.html", PAGE("<a href='draw/'>y</a>"), "no link to /draw/"],
       ["index.txt", '1:["$","a",null,{"href":"/hook/draw/#tip","children":"x"}]', "no link to /draw/"],
       ["index.html", PAGE('<script>self.__next_f.push([1,"{\\"href\\":\\"/hook/draw/\\"}"])</script>'), "no link to /draw/"],
       ["mandate.agent.json", agentLike, 'no "Daily draw"'],

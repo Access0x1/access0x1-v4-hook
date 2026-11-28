@@ -36,7 +36,7 @@ contract PrivateSwapForkTest is Test {
         if (bytes(rpc).length == 0) return; // offline: every test returns at once
         vm.createSelectFork(rpc);
         onFork = true;
-        hook = Mandate(vm.envOr("HOOK", address(0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8)));
+        hook = Mandate(vm.envOr("HOOK", address(0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8))); // deployments/1301.mandate.json "hook"
         key = PoolKey(
             Currency.wrap(vm.envOr("POOL_CURRENCY0", address(0))),
             Currency.wrap(vm.envOr("POOL_CURRENCY1", address(0x31d0220469e10c4E71834a79b1f276d740d3768F))),

@@ -142,9 +142,10 @@ describe("a read that fails says so and offers to read again", () => {
   });
 });
 
-const appPage = async (dir: string) => (await import(join(__dirname, "..", "app", dir, "page.tsx"))).default as FunctionComponent;
+const appPage = async (dir: string) => (await import(join(__dirname, "..", "app", dir, dir === "human" ? "page.pot.tsx" : "page.tsx"))).default as FunctionComponent;
 // twenty-fourth review: the draw page is a page only while the draw can run (app/draw/page.draw.tsx, below): not among the live pages
-const PAGE_DIRS = ["", "pool", "money", "curators", "sign", "human", "share", "exit"];
+// 2026-11-28: the Verified humans page is a page only while the record names a pot (app/human/page.pot.tsx): the live test kit names none
+const PAGE_DIRS = ["", "pool", "money", "curators", "sign", ...(mandate.pot === null ? [] : ["human"]), "share", "exit"];
 
 describe("no private page while the record has no privateSwap", () => {
   it("the live record has no privateSwap (the law applies to it)", () => {
@@ -191,7 +192,13 @@ describe("no private page while the record has no privateSwap", () => {
 });
 
 describe("with a privateSwap in the record the page and the link are back, exactly as before", () => {
-  const withDesk = { ...DEPLOYED, privateSwap: "0x00000000000000000000000000000000000d35c0" as `0x${string}` };
+  // a record that names a pot too, so Verified humans is in the menu (it is only while the record names one)
+  const withDesk = { ...DEPLOYED, pot: "0x00000000000000000000000000000000000000a7" as `0x${string}`, privateSwap: "0x00000000000000000000000000000000000d35c0" as `0x${string}` };
+
+  it("with no pot the menu has no Verified humans and no link to /human/ (a part that is off is not rendered)", () => {
+    expect(navOf(DEPLOYED).map((l) => l.label)).not.toContain("Verified humans");
+    expect(navOf(DEPLOYED).some((l) => l.href.includes("/human"))).toBe(false);
+  });
 
   it("the menu draws Pay privately, in its old place (after Verified humans)", () => {
     const labels = navOf(withDesk).map((l) => l.label);
@@ -384,8 +391,9 @@ describe("twenty-fourth review: the draw page is not in the export while the dra
     expect(labels).toContain("Daily draw");
     expect(labels.indexOf("Daily draw")).toBe(labels.indexOf("Send it") - 1);
     expect(nav(DEPLOYED, await runs()).find((l) => l.label === "Daily draw")?.href).toMatch(/\/draw\/$/);
-    const withDesk = { ...DEPLOYED, privateSwap: "0x00000000000000000000000000000000000d35c0" as `0x${string}` };
+    const withDesk = { ...DEPLOYED, pot: "0x00000000000000000000000000000000000000a7" as `0x${string}`, privateSwap: "0x00000000000000000000000000000000000d35c0" as `0x${string}` };
     expect(nav(withDesk, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Curators", "Curator tools", "Verified humans", "Pay privately", "Daily draw", "Send it"]);
+    expect(nav(DEPLOYED, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Curators", "Curator tools", "Daily draw", "Send it"]);
   });
 
   it("no rendered page of the live record, nor the layout around it, links to /draw/, names 'Daily draw', or says 'real ETH'; and the human panel itself (its Verify words, drawn on /human only after its chain reads, so mounted here on its own for the live record) says neither", async () => {
@@ -397,11 +405,13 @@ describe("twenty-fourth review: the draw page is not in the export while the dra
       expect(html, dir || "home").not.toContain("Daily draw");
       expect(html, dir || "home").not.toContain("real ETH");
       expect(html, dir || "home").not.toMatch(/daily draw/i);
+      // 2026-11-28: a record with no badges and no human check (the fixed build's test kit) renders no Verify panel on any page
+      if (mandate.badges === null) expect(html, dir || "home").not.toContain("data-world-verify");
     }
     // twenty-fifth review (5c): the static /human page shows only "Checking these contracts…"; the panel's Verify words are checked here
     const { WorldVerify, testWalletWords } = await import("../components/world-verify");
     const dep = await import("../deployment");
-    for (const account of [null, "0x00000000000000000000000000000000000000e1"]) {
+    for (const account of mandate.badges === null ? [] : [null, "0x00000000000000000000000000000000000000e1"]) {
       const panel = renderToStaticMarkup(createElement(WorldVerify as unknown as FunctionComponent<{ rec: unknown; account: string | null; connect: () => void }>, { rec: mandate, account, connect: () => {} }));
       expect(panel).toContain(testWalletWords(dep.draw).replace(/'/g, "&#x27;"));
       expect(panel).not.toMatch(/real[ -]ETH|daily draw/i);

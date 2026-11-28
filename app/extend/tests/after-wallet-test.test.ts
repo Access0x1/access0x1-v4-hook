@@ -1,4 +1,4 @@
-// WHAT THE LIVE WALLET TEST OF 2026-11-21 FOUND (one join, one exit, signed in MetaMask on the ETH/USDC pool of hook 0x2a66...68C8), each
+// WHAT THE LIVE WALLET TEST OF 2026-11-21 FOUND (one join, one exit, signed in MetaMask on the ETH/USDC pool of hook 0x2a66...68C8, the earlier test deployment, replaced 2026-11-28), each
 // pinned here so it cannot come back:
 //   1. "Your part of the pool" said 41.8746% after the join: the person's shares were read after it, the pool's total before it. True: 29.5152%.
 //   2. A wallet error printed "[object Object]": MetaMask's rejections are plain objects, and the page called String() on them.

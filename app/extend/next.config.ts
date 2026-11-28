@@ -26,21 +26,24 @@ const { drawCanRun } = createRequire(resolve(__dirname, "next.config.ts"))(resol
 // named and deployed with the draw, its badges and human check named, and, twenty-fifth review, the jar set and read back: jarSetAt). The
 // effective record is the fork's (MANDATE_DRAW_FILE) when set, else deployment.json's "draw", as deployment.ts reads it; a fork file that is
 // to build /draw names jarSetAt too (extend/tests/deployed-words.test.ts holds the default below to drawCanRun(drawRecordFor(env))).
-export const pageExtensionsFor = (privateSwap: unknown, drawRuns = false): string[] => [
+// THE VERIFIED HUMANS PAGE IS BUILT ONLY WHILE THE RECORD NAMES A pot (2026-11-28, the fixed build's test kit has none: a part that is off
+// is not rendered), the same way: its file is app/human/page.pot.tsx, a page only when "pot.tsx" is a page extension.
+export const pageExtensionsFor = (privateSwap: unknown, drawRuns = false, pot: unknown = null): string[] => [
   "tsx",
   "ts",
   "jsx",
   "js",
   ...(privateSwap === null || privateSwap === undefined ? [] : ["open.tsx"]),
   ...(drawRuns ? ["draw.tsx"] : []),
+  ...(pot === null || pot === undefined ? [] : ["pot.tsx"]),
 ];
-const record = JSON.parse(readFileSync(resolve(__dirname, "../deployment.json"), "utf8")) as { mandate?: { privateSwap?: unknown }; draw?: unknown };
+const record = JSON.parse(readFileSync(resolve(__dirname, "../deployment.json"), "utf8")) as { mandate?: { privateSwap?: unknown; pot?: unknown }; draw?: unknown };
 /** The draw record the build uses: the fork's file (MANDATE_DRAW_FILE) when one is named, else deployment.json's "draw". */
 export const drawRecordFor = (env: Record<string, string | undefined>): unknown => (env.MANDATE_DRAW_FILE ? JSON.parse(readFileSync(env.MANDATE_DRAW_FILE, "utf8")) : record.draw);
 
 const nextConfig: NextConfig = {
   output: "export",
-  pageExtensions: pageExtensionsFor(record.mandate?.privateSwap, drawCanRun(drawRecordFor(process.env))),
+  pageExtensions: pageExtensionsFor(record.mandate?.privateSwap, drawCanRun(drawRecordFor(process.env)), record.mandate?.pot),
   // Served under a folder of another site (access0x1.com/hook): the folder is read at build time and written into every link and asset address.
   basePath: process.env.NEXT_BASE_PATH ?? "",
   trailingSlash: true,

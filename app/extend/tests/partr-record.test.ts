@@ -55,10 +55,8 @@ const failing = async (rec: MandateRecord, world: World): Promise<string[]> => {
 
 describe("part R in the record", () => {
   it("a record that names none of them reads nothing, and every part says not on this network yet", async () => {
-    // the live test network names its pot (11-22) and its human check (Safe's setHuman, block 68554360); no tip jar, no floor helper
-    const live: Record<string, string | null> = { pot: mandate.pot, humanCheck: "0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd", badges: "0x7a9ee6CD4705CE523454867d78A48C180c37B325" };
-    for (const n of PART_R) expect(mandate[n], n).toBe(live[n] ?? null);
-    expect(mandate.pot).not.toBeNull();
+    // the fixed build's test kit (2026-11-28) names no part R contract: no pot, no human check, no tip jar, no floor helper
+    for (const n of PART_R) expect(mandate[n], n).toBeNull();
     const bare: MandateRecord = record({ humanCheck: null, badges: null, pot: null, tipJar: null, floorToDollars: null });
     const r = reader(goodWorld());
     const read = await partROf(bare, 9n, r.reader);

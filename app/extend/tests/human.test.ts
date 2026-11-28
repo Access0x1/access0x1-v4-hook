@@ -42,10 +42,15 @@ function chainOf(read: PartRRead, network?: Error) {
 const buttons = (html: string) => html.match(/<button\b[^>]*>/g) ?? [];
 
 describe("the verified humans page before the check", () => {
-  it("the live test network's record, whatever the run wrote: no pot says so; a pot on test badges says TEST and names them; nothing to press before the check", () => {
+  it("the live test network's record, whatever the run wrote: no pot leaves the page out of the menu and the build; a pot on test badges says TEST and names them; nothing to press before the check", async () => {
     const html = draw(HumanPage, { rec: mandate });
     if (mandate.pot === null) {
-      expect(html).toContain("Unichain Sepolia&#x27;s record names no pot: there is nothing to press here.");
+      // a part that is off is not rendered (2026-11-28, the fixed build's test kit has no pot): no menu link, no page in the export
+      const { navOf } = await import("../components/site");
+      expect(navOf(mandate).some((l) => l.href.includes("/human"))).toBe(false);
+      const cfg = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] } };
+      expect(cfg.default.pageExtensions).not.toContain("pot.tsx");
+      expect(html).toContain("Unichain Sepolia&#x27;s record names none of these contracts: there is nothing to press here.");
     } else {
       expect(html).toContain("Checking these contracts on the chain before anything is shown");
       if (mandate.badgesTest) {

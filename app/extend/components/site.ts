@@ -60,7 +60,11 @@ export const PUBLIC_URL = process.env.PUBLIC_URL ?? "https://access0x1.com/hook/
  *  (screens/private.tsx `deskCheck`). */
 export const privateOpen = (rec: MandateRecord): boolean => rec.privateSwap !== null;
 
-/** The menu for a record: every page, the private one only while privateOpen, the daily draw only while its record can run (twenty-fourth
+/** Whether the Verified humans page exists: only while the record names a pot (2026-11-28: the fixed build's test kit has no pot, so the
+ *  page is not in the export, app/human/page.pot.tsx, and no menu or page links to it). */
+export const humanOpen = (rec: MandateRecord): boolean => rec.pot !== null;
+
+/** The menu for a record: every page, Verified humans only while humanOpen, the private one only while privateOpen, the daily draw only while its record can run (twenty-fourth
  *  review: `drawCanRun`; until then its page is not in the export either). */
 export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw): { href: string; label: string }[] {
   return [
@@ -68,7 +72,7 @@ export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw): { href: s
     { href: at("/money/"), label: "Put money in" },
     { href: at("/curators/"), label: "Curators" },
     { href: at("/sign/"), label: "Curator tools" },
-    { href: at("/human/"), label: "Verified humans" },
+    ...(humanOpen(rec) ? [{ href: at("/human/"), label: "Verified humans" }] : []),
     ...(privateOpen(rec) ? [{ href: at("/private/"), label: "Pay privately" }] : []),
     ...(drawCanRun(drawRec) ? [{ href: at("/draw/"), label: "Daily draw" }] : []),
     { href: at("/share/"), label: "Send it" },

@@ -278,8 +278,8 @@ export type DrawRecord = {
 };
 
 /** The two addresses the Safe's draw batch names that the draw record does not hold (plan 08 G-D1): the pot on Ethereum (the chain's
- *  record, deployments/1.mandate.json "pot") and the voucher issuer access0x1.com signs with (deployments/1301.mandate.json "issuer", the
- *  same KMS key on every network). extend/tests/draw.test.ts holds both to those files. */
+ *  record, deployments/1.mandate.json "pot") and the voucher issuer access0x1.com signs with (the same KMS key on every network; named in
+ *  docs/ON-CHAIN.md, from the earlier test deployment's record, whose badges the Safe granted it). extend/tests/draw.test.ts holds both to those files. */
 export const DRAW_KIT = {
   pot: getAddress("0x791a9261e31Cb0fa15406086526aAb0914c218b3"),
   issuer: getAddress("0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a"),

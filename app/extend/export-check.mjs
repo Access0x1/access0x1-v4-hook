@@ -118,6 +118,11 @@ if (privateSwap === null) {
   rules.push({ says: 'no "not open yet" (no privateSwap)', bad: /not open yet/i });
   rules.push({ says: "no link to /private/ (no privateSwap)", bad: /href=["'][^"']*\/private\/?["']|"href":"[^"]*\/private\/?"/ });
 }
+// 2026-11-28: the record names no pot (the fixed build's test kit): the Verified humans page is not built, and nothing links to it
+if (!named(record.pot)) {
+  rules.push({ says: 'no "Verified humans" (the record names no pot)', bad: /verified humans/i });
+  rules.push({ says: "no link to /human/ (the record names no pot)", bad: /href=["'][^"']*\/human\/?["']|"href":"[^"]*\/human\/?"/ });
+}
 for (const rule of rules) {
   const hits = pages.filter((f) => rule.bad.test(texts.get(f))).map((f) => relative(out, f));
   if (hits.length) fail(`${rule.says}: found in ${hits.join(", ")}`);
@@ -126,6 +131,10 @@ for (const rule of rules) {
 if (privateSwap === null) {
   if (existsSync(join(out, "private"))) fail(`no private/ folder (no privateSwap): ${join(out, "private")} exists, with ${walk(join(out, "private")).map((f) => relative(out, f)).join(", ")}`);
   else console.log("ok    no private/ folder (no privateSwap)");
+}
+if (!named(record.pot)) {
+  if (existsSync(join(out, "human"))) fail(`no human/ folder (the record names no pot): ${join(out, "human")} exists, with ${walk(join(out, "human")).map((f) => relative(out, f)).join(", ")}`);
+  else console.log("ok    no human/ folder (the record names no pot)");
 }
 if (!drawRuns) {
   if (existsSync(join(out, "draw"))) fail(`no draw/ folder (the draw cannot run): ${join(out, "draw")} exists, with ${walk(join(out, "draw")).map((f) => relative(out, f)).join(", ")}`);

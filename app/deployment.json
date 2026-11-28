@@ -3,27 +3,27 @@
   "payout": null,
   "displayName": null,
   "mandate": {
-    "about": "The Mandate hook's record for these pages, live on Unichain Sepolia since 2026-11-21 (stage 1 nonces 201-208; the ETH/USDC pool with the wide range at 214-216). Every address was read back from the chain before it was written here, and equals deployments/1301.mandate.json at the repository root. A page still claims a live number only after its own read of the chain returned.",
+    "about": "The Mandate hook's record for these pages: the fixed build's test kit on Unichain Sepolia, sent by the owner 2026-11-28 (the kit, then the ETH/USDC pool opened with its first deposit from nonce 241). Written by a read of deployments/1301.mandate.json at the repository root and of the chain (the hook's poolManager() and sources(), the pool key hashed to the pool id, the pool's share supply), never typed. This kit has no pot, no World ID check and no draw: those names are null and those parts are not rendered. A page still claims a live number only after its own read of the chain returned.",
     "chainId": 1301,
     "chainName": "Unichain Sepolia",
     "deployed": true,
     "poolManager": "0x00B036B58a818B1BC34d502D3fE730Db729e62AC",
-    "hook": "0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8",
+    "hook": "0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8",
     "lens": null,
-    "priceSource": "0xEb058222b2BA213696D1E03CC0B96a7849Db4970",
+    "priceSource": "0xc1a6d246C2f3a4501790EE67d6B6B6a8a81487DD",
     "swapRouter": "0x9140a78c1A137c7fF1c151EC8231272aF78a99A4",
     "swapRouterNote": "Uniswap v4-core's PoolSwapTest on Unichain Sepolia, not ours and not part of the deployment. Uniswap's own record of deploying it is lib/uniswap-hooks/lib/v4-periphery/broadcast/03_PoolSwapTest.s.sol/1301/run-latest.json (tx 0x469d852bf62324c836c892872c26ec77cd5064ac546378da2b7c3c18f4c5cdb7, its one constructor argument the poolManager above). Read 2026-11-21 at block 68,427,691: manager() is the poolManager, 6,950 bytes of code, keccak of the code 0xe11512d4133feab3acf22ab6fbece6e4500f4a3b1574aad4acf2004d5e6cbc9d. script/nudge.sh uses the same router. The money page sends ONE swap through it, only to put the pool's price back at Chainlink's before a join (extend/restore.ts).",
     "mask": "0x28C8",
     "pools": [
       {
-        "id": "0x60ab8c4b22144ca2af2160062505c7fefd4ef5ca996c2d14a6e278401c3b432f",
+        "id": "0xc86f6ee15e0f6a9e9d47e42ac09c2059113cb4e31040ae80a2360a67d01596ae",
         "label": "ETH / USDC, changing fee",
         "note": "Native ETH and Circle's test USDC on Unichain Sepolia: anyone can get both for free (the links are beside each coin). Test coins, no value.",
         "key": {
           "currency0": "0x0000000000000000000000000000000000000000",
           "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
           "fee": 8388608,
-          "tickSpacing": 40
+          "tickSpacing": 20
         }
       }
     ],
@@ -43,9 +43,9 @@
         "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73"
       ]
     },
-    "pot": "0xd11c2bD99Fff11C5C040c056776e05fa39c4316E",
-    "humanCheck": "0x7f68c7ACf0D498C2476b1316ddDeFE0eEBdb43Cd",
-    "badges": "0x7a9ee6CD4705CE523454867d78A48C180c37B325",
+    "pot": null,
+    "humanCheck": null,
+    "badges": null,
     "badgesTest": false
   },
   "draw": {

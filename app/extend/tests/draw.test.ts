@@ -140,12 +140,13 @@ describe("the jar's check on Ethereum, and what is left", () => {
     expect(drawSentence(s, REC)).toEqual({ live: true, tone: "info", words: "Checked on Ethereum at block 7: the jar is the one the record names, and its human check and its VRF subscription are set." });
   });
 
-  it("the pot and the issuer the Safe's batch names are the chain's records: deployments/1.mandate.json's pot, 1301's issuer", () => {
+  it("the pot and the issuer the Safe's batch names are the chain's records: deployments/1.mandate.json's pot, the issuer docs/ON-CHAIN.md names", () => {
     const eth = JSON.parse(readFileSync(join(process.cwd(), "..", "deployments", "1.mandate.json"), "utf8"));
-    const test = JSON.parse(readFileSync(join(process.cwd(), "..", "deployments", "1301.mandate.json"), "utf8"));
     expect(DRAW_KIT.pot).toBe(getAddress(eth.pot));
     expect(DRAW_KIT.pot).toBe(getAddress("0x791a9261e31Cb0fa15406086526aAb0914c218b3"));
-    const issuers = JSON.stringify(test).match(/"issuer":\s*"(0x[0-9a-fA-F]{40})"/g) ?? [];
+    // the fixed build's test kit (2026-11-28) has no human stage, so its record names no issuer; the earlier test deployment's, in the doc
+    const doc = readFileSync(join(process.cwd(), "..", "docs", "ON-CHAIN.md"), "utf8");
+    const issuers = doc.match(/voucher issuer[^\n]*`(0x[0-9a-fA-F]{40})`/g) ?? [];
     expect(issuers.length).toBeGreaterThan(0);
     for (const i of issuers) expect(getAddress(i.slice(-43, -1))).toBe(DRAW_KIT.issuer);
     expect(DRAW_KIT.issuer).toBe(getAddress("0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a"));

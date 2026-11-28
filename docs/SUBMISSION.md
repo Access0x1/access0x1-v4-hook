@@ -61,3 +61,6 @@ Every fact below is copied from the file named beside it; when that file changes
 - **Not set up yet on this kit:** World ID's payback (the pot names no human check) and the daily draw (the tip jar names no human
   check and no VRF subscription).
 - The first Ethereum deployment (2026-11-24) is the build the first cold read faulted; it is replaced and named in `docs/ON-CHAIN.md`.
+- **The test pages, on Unichain Sepolia (from `deployments/1301.mandate.json`):** the fixed build's test kit, live since 2026-11-28:
+  hook `0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8`, its ETH/USDC pool `0xc86f6ee15e0f6a9e9d47e42ac09c2059113cb4e31040ae80a2360a67d01596ae` opened with its first deposit. That kit has no pot, no World ID check and no draw, so the
+  pages at access0x1.com/hook show none of them. The earlier test deployment there is replaced and named in `docs/ON-CHAIN.md`.

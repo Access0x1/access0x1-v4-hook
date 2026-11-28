@@ -1,32 +1,35 @@
 // WHAT A JOIN COSTS, worked out the way the PoolManager charges it (v4-core SqrtPriceMath and Pool.modifyLiquidity) and the hook prices a
-// later join (src/libraries/Money.sol `_more`). The pinned case is the live first join of the ETH/USDC pool on Unichain Sepolia: its
-// readings were taken at block 68419169 (the block it opened and was seeded in) and the amounts are what that join's receipt (its Joined
-// event) says the hook took.
+// later join (src/libraries/Money.sol `_more`). The pinned case is the live first join of the fixed build's ETH/USDC pool on Unichain
+// Sepolia (deployments/1301.mandate.json, sent 2026-11-28): opened at block 69052254, its first deposit at block 69052260; the readings
+// were taken at block 69052260 and the amounts are what that join's receipt (its Joined event) says the hook took.
 
 import { describe, expect, it } from "vitest";
 import { positionKeyOf, positionSlotOf, slot0SlotOf } from "../lens";
 import { amount0Delta, amount1Delta, amountsForLiquidity, sqrtAtTick } from "../math";
 import { formatAbout, joinCost, quoteJoin } from "../shares";
 
-// Unichain Sepolia, block 68419169, pool 0x28c7...0150 (ETH/USDC, spacing 20): slot0, the hook's range (its PoolOpened event), its position's
-// liquidity, its share supply.
-const LIVE = { sqrtPriceX96: 3257753198317094013496062n, tick: -201992, lower: -203000, upper: -201000, liquidity: 2n * 10n ** 12n, supply: 2n * 10n ** 12n };
-// The first join (one share per unit of liquidity, Money._first): what the hook took, rounded up by the PoolManager.
-const FIRST_JOIN_PAID: [bigint, bigint] = [2351447814999798n, 4045420n];
+// Unichain Sepolia, block 69052260, pool 0xc86f...96ae (ETH/USDC, spacing 20): slot0, the hook's range (its PoolOpened event), its position's
+// liquidity, its share supply (one share per unit of liquidity on the first join, Money._first).
+const LIVE = { sqrtPriceX96: 3210740850367016179172466n, tick: -202282, lower: -203300, upper: -201300, liquidity: 492203319561n, supply: 492203319561n };
+// The first join: what the hook took, rounded up by the PoolManager (the Joined event of tx 0x138c...4763).
+const FIRST_JOIN_PAID: [bigint, bigint] = [581813480720474n, 990000n];
+// The later-join arithmetic below keeps the round numbers of the EARLIER test deployment's first join (replaced 2026-11-28, docs/ON-CHAIN.md):
+// block 68419169, supply 2e12, so each slice is a plain fraction.
+const EARLIER = { sqrtPriceX96: 3257753198317094013496062n, tick: -201992, lower: -203000, upper: -201000, liquidity: 2n * 10n ** 12n, supply: 2n * 10n ** 12n };
 
 const Q96 = 1n << 96n;
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
 
 describe("the position the hook's range is", () => {
   // From `cast keccak $(cast abi-encode "f(bytes32,uint256)" <id> 6)` and `cast keccak $(cast concat-hex <key> <stateSlot + 6>)`; the
-  // PoolManager's storage at that slot at block 68419169 read 0x...01d1a94a2000 = 2e12, the liquidity above.
-  const HOOK = "0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8";
-  const POOL = "0x28c72b0e782b37cc59b91fae109b1aaec7e767ba38a6ba9a658a852349ad0150";
+  // PoolManager's storage at that slot at block 69052260 read 0x...72999aa109 = 492203319561, the liquidity above.
+  const HOOK = "0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8";
+  const POOL = "0xc86f6ee15e0f6a9e9d47e42ac09c2059113cb4e31040ae80a2360a67d01596ae";
   it("has the key and the storage slot v4 gives it", () => {
-    expect(slot0SlotOf(POOL)).toBe("0xc1fe2a521b1fa4567da6b5ec6d3a80efcfb6a21125eb7bf71a81495794760326");
+    expect(slot0SlotOf(POOL)).toBe("0x2c813b82c865a7a6e0555314126ef42c00e219133e7095ab06c3fea6ec9b0180");
     const key = positionKeyOf(HOOK, LIVE.lower, LIVE.upper);
-    expect(key).toBe("0xcd9131966fa48eaaebae3e4a764e8b23e0051a5c2e7cb60feecf7023432efdc1");
-    expect(positionSlotOf(POOL, key)).toBe("0x218e67341e38645feb8e5617f762d4da06eb1eb86fc7363202b5ea723dfdda60");
+    expect(key).toBe("0xe062a1ffb3dae2293c893a108d1f49614a64571cea7dd789df839ce56cd1c122");
+    expect(positionSlotOf(POOL, key)).toBe("0x1a5f14af7331312d9f1dcf8b88de7cb5cb4d5c0dd9a8818e428233146d5ed8fd");
     expect(positionKeyOf(HOOK, LIVE.lower, LIVE.upper + 20)).not.toBe(key);
   });
 });
@@ -65,11 +68,11 @@ describe("the amounts for a liquidity", () => {
 });
 
 describe("a later join", () => {
-  const pool = { ...LIVE, idle0: 0n, idle1: 0n };
+  const pool = { ...EARLIER, idle0: 0n, idle1: 0n };
 
   it("costs its slice of the range's liquidity, priced by the PoolManager, plus its slice of idle, each rounded up (Money._more)", () => {
     const [c0, c1] = joinCost(pool, 10n ** 11n);
-    expect([c0, c1]).toEqual(amountsForLiquidity(LIVE.sqrtPriceX96, LIVE.tick, LIVE.lower, LIVE.upper, 10n ** 11n));
+    expect([c0, c1]).toEqual(amountsForLiquidity(EARLIER.sqrtPriceX96, EARLIER.tick, EARLIER.lower, EARLIER.upper, 10n ** 11n));
     const withIdle = joinCost({ ...pool, idle0: 7n, idle1: 1_000_001n }, 10n ** 11n);
     expect(withIdle[0]).toBe(c0 + 1n); // 7 x 1e11 / 2e12 = 0.35, up to 1
     expect(withIdle[1]).toBe(c1 + 50_001n); // 1,000,001 x 1e11 / 2e12 = 50,000.05, up to 50,001
@@ -94,7 +97,7 @@ describe("a later join", () => {
     expect(quoteJoin({ ...pool, supply: 0n }, 0, 10n ** 16n)).toHaveProperty("problem");
     expect(quoteJoin(pool, 0, 1n)).toHaveProperty("problem"); // too little for one share
     // above the range the pool holds token1 only: an amount of token0 buys nothing
-    expect(quoteJoin({ ...pool, tick: LIVE.upper, sqrtPriceX96: sqrtAtTick(LIVE.upper) }, 0, 10n ** 16n)).toHaveProperty("problem");
+    expect(quoteJoin({ ...pool, tick: EARLIER.upper, sqrtPriceX96: sqrtAtTick(EARLIER.upper) }, 0, 10n ** 16n)).toHaveProperty("problem");
   });
 });
 

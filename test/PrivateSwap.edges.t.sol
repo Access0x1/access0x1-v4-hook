@@ -153,6 +153,7 @@ contract PrivateSwapEdgesTest is Fixture {
 
     /// The same vector as the fleet swap-pay package (private.test.ts), whose expected hash came from
     /// cast abi-encode, then cast keccak: one hash, three independent computations.
+    /// Its hook is the earlier Unichain Sepolia test deployment's (replaced 2026-11-28, docs/ON-CHAIN.md): kept, the vector is shared.
     function test_commitmentOf_isTheOneTheAppsComputeAndCastComputes() public {
         vm.chainId(1301);
         address at = 0x00000000000000000000000000000000000D35c0;
