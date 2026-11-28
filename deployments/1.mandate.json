@@ -1,0 +1,101 @@
+{
+  "chainId": 1,
+  "chain": "ethereum",
+  "deployer": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+  "commit": "329c327",
+  "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+  "source": "0xfdE89667752BAE3435b6F3DAb0396263576D2224",
+  "hook": "0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8",
+  "stats": "0x310B69e9F2e729f955246e7350E131590718cC7e",
+  "pot": "0x791a9261e31Cb0fa15406086526aAb0914c218b3",
+  "tipJar": "0x81BA421066119C88C3d7109A447e1ae35caB871C",
+  "floor": "0xE74B03D481315d8De205fFda33ec93734C16d6C8",
+  "libraries": [
+    "src/libraries/Curation.sol:Curation:0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+    "src/libraries/Money.sol:Money:0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+    "src/libraries/Opening.sol:Opening:0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+    "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
+    "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+    "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
+  ],
+  "kitTransactions": [
+    {
+      "hash": "0x4e8e01801def16977c9b2cb3bb5722fe141894cceda8049c18da40dcc4a0da65",
+      "contract": "Curation",
+      "address": "0x06b95b98bb6fa359193b065478c5df562ea0fe29",
+      "function": null
+    },
+    {
+      "hash": "0x2341bb6d1184147bb4ad0097b3b6a0ece8580d0bcdf7e502972040e3dd8f18f7",
+      "contract": "Waits",
+      "address": "0x90dbc3a63630e85bf06f3613bdc7b34a501901f3",
+      "function": null
+    },
+    {
+      "hash": "0x2817da879c4b6de0b81c209bd5e659e1e70eac96325c95b81e23acf700454137",
+      "contract": "Opening",
+      "address": "0x60767f81c01396ec0acf751abf061d7b1ae948c6",
+      "function": null
+    },
+    {
+      "hash": "0xebfe4bfe387ebdda6859cc48f22ffb87479aa7b6db48c47c6c371c7eac9e48e6",
+      "contract": "Swapping",
+      "address": "0x2fea09f4963f862a7069a8fefa418fed931cd3b8",
+      "function": null
+    },
+    {
+      "hash": "0x208fe82c9f44e0b3dae07019bc5015c99237d6d3d18a9359e8981942da5eabe1",
+      "contract": "Money",
+      "address": "0x5795e590366f58dbed4883b39ddbcc80f481249e",
+      "function": null
+    },
+    {
+      "hash": "0x481b5a9bf3718d88b2c2938d0c586383a2612b8c2caa30bb2643f24fb1c54b98",
+      "contract": "ChainlinkSource",
+      "address": "0xfde89667752bae3435b6f3dab0396263576d2224",
+      "function": null
+    },
+    {
+      "hash": "0x681ad48bfa96f9b1f3f716607f00fe139ef152bb914f89a487f6153926d78ce8",
+      "contract": "Mandate",
+      "address": "0xbd5a8f88c5e55a84b030c4d14ea21df4da1ca8c8",
+      "function": null
+    },
+    {
+      "hash": "0xecc76ed53523b3425e7987b82eeca645423d9f2622fb04deb5653996ae6a68e1",
+      "contract": "MandateStats",
+      "address": "0x310b69e9f2e729f955246e7350e131590718cc7e",
+      "function": null
+    },
+    {
+      "hash": "0x0cd961dd1d0905a703327da5e930938bbbe8d49a1602446b4f5f78e3c5ba5478",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0xb7639d611e031a397d07fb4b4100c62cc6a0b6fa56fb734536693b5050c4a7d9",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0x4182bc20b5a9d2ebcd15eac52925128ca6e03ef07bed307cc646d02ff273a27e",
+      "contract": "HumanRebate",
+      "address": "0x791a9261e31cb0fa15406086526aab0914c218b3",
+      "function": null
+    },
+    {
+      "hash": "0xc7728aaa71ca87f8e304320d67dca1af17c5cb5d40ce8d1f99e03ea23e76808c",
+      "contract": "TipJar",
+      "address": "0x81ba421066119c88c3d7109a447e1ae35cab871c",
+      "function": null
+    },
+    {
+      "hash": "0x921685b6bdd6532bb145e8b711c63e3697aef376f196d842c55fef9287fe4007",
+      "contract": "FloorToDollars",
+      "address": "0xe74b03d481315d8de205ffda33ec93734c16d6c8",
+      "function": null
+    }
+  ]
+}
