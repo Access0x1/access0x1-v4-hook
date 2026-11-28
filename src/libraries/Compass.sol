@@ -132,6 +132,12 @@ library Compass {
     ///         the range `side` places. Such a pool is placed by `side`; the trace of the smaller coin stays idle,
     ///         within that bound. A range that would leave the usable ticks counts as both coins, unless the smaller
     ///         coin is worth exactly zero (`side` then refuses it, as before).
+    ///         What the measure still takes from the pool (fourth cold read, L1): its PRICES are Chainlink's, but L is
+    ///         built in the range `side` places from both ticks, the pool's included, so the pool's tick fixes where
+    ///         that range sits. A free push of a floating pool toward the larger coin's side stops at the old range's
+    ///         edge, so after Chainlink has moved D ticks since the range was last placed the bound on what stays idle
+    ///         can grow by 1.0001^(D/2): nothing for a few thousand ticks, about 2.6 times at 19,400 ticks, about 10
+    ///         times at 46,000. It stays a bound and moves no principal; not changed (plan 16, part J).
     function trace(
         int24 spotTick,
         int24 refTick,
