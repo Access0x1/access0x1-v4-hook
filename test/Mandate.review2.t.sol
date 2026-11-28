@@ -771,9 +771,9 @@ contract MandateReview2TraceTest is Review2Base {
         }
     }
 
-    /// D11a's measure, written again from test/Mandate.invariant.t.sol: the smaller coin's value at the pool's price
+    /// D11a's measure, written again from test/Mandate.invariant.t.sol: the smaller coin's value at the sqrt price `p`
     /// against one grid step's worth, L x (sqrtP - sqrtP x 1.0001^(-spacing/2)) / 2^96, of the range the larger coin
-    /// makes on its side of both prices (the range a one-coin move places).
+    /// makes on its side of both prices (the range a one-coin move places). Since D15 (S13) `p` is Chainlink's price.
     function _measure(uint160 p, int24 tick, int24 ref, int24 width, uint256 t0, uint256 t1)
         internal
         pure
@@ -794,16 +794,17 @@ contract MandateReview2TraceTest is Review2Base {
         return token1 ? FullMath.mulDiv(t1, Q96, b - a) : FullMath.mulDiv(FullMath.mulDiv(t0, a, Q96), b, b - a);
     }
 
+    /// The measure now, at Chainlink's price (fix round D15: never the pool's, which a stranger moves for gas).
     function _measureNow() internal view returns (bool token1, uint256 small, uint256 step) {
         (uint256 t0, uint256 t1) = _holdings();
-        (uint160 p, int24 tick) = _poolPrice();
+        (, int24 tick) = _poolPrice();
         Store.Book memory b = hook.bookOf(id);
-        return _measure(p, tick, _refTick(), b.upper - b.lower, t0, t1);
+        return _measure(source.sqrtPriceX96(), tick, _refTick(), b.upper - b.lower, t0, t1);
     }
 
     /// A one-coin range on `token1`'s side of BOTH prices, next to the nearer one, with liquidity in it, and the idle
-    /// (the trace and the wei held back) within the invariant's bound at the price it was placed at.
-    function _assertTraceSide(bool token1, uint160 sqrtPool, int24 poolTick, int24 refTick, string memory where)
+    /// (the trace and the wei held back) within the invariant's bound, valued at Chainlink's price (D15).
+    function _assertTraceSide(bool token1, int24 poolTick, int24 refTick, string memory where)
         internal
         view
     {
@@ -821,11 +822,8 @@ contract MandateReview2TraceTest is Review2Base {
             assertEq(b.lower, _floor(_max(poolTick, refTick), SPACING) + SPACING, string.concat(where, ": not next to the nearer price"));
         }
         // MUST NEVER HAPPEN: more than one grid step's worth stays idle after a move (the invariant's bound)
-        assertLe(
-            _value(sqrtPool, b.idle0, b.idle1),
-            _step(sqrtPool, SPACING) + _rounding(sqrtPool),
-            string.concat(where, ": more than a grid step idle")
-        );
+        uint160 r = source.sqrtPriceX96();
+        assertLe(_value(r, b.idle0, b.idle1), _step(r, SPACING) + _rounding(r), string.concat(where, ": more than a grid step idle"));
     }
 
     /// The first swap of a new block, one unit toward Chainlink's price, its limit just past it (so the hook's own swap
@@ -873,12 +871,12 @@ contract MandateReview2TraceTest is Review2Base {
         (uint256 t0, uint256 t1) = _holdings();
         assertGt(t0, 0, "control: the pool holds token0 (fees)");
         assertGt(t1, 0, "control: the pool holds token1");
-        (uint160 p, int24 pushed) = _poolPrice();
+        (, int24 pushed) = _poolPrice();
 
         vm.recordLogs();
         _nudgeUp();
         _assertFreeMove(vm.getRecordedLogs(), "churned");
-        _assertTraceSide(true, p, pushed, 2000, "churned");
+        _assertTraceSide(true, pushed, 2000, "churned");
         assertGt(hook.bookOf(id).idle0, 0, "the trace did not stay idle");
 
         for (uint256 i; i < 19; ++i) {
@@ -893,7 +891,7 @@ contract MandateReview2TraceTest is Review2Base {
         // MUST NEVER HAPPEN: the curator's signed width is refused because of a stranger's dust
         assertTrue(ok, "the curator's steer was refused");
         assertEq(hook.bookOf(id).upper - hook.bookOf(id).lower, 1800);
-        _assertTraceSide(true, p, pushed, 2000, "after the steer");
+        _assertTraceSide(true, pushed, 2000, "after the steer");
     }
 
     /// R2-2b churned: an open pool with a stranger's dust full-range position (it never floats), the price pushed 100
@@ -915,12 +913,12 @@ contract MandateReview2TraceTest is Review2Base {
         );
         (uint256 t0,) = _holdings();
         assertGt(t0, 0, "control: the pool holds token0 (fees)");
-        (uint160 p, int24 pushed) = _poolPrice();
+        (, int24 pushed) = _poolPrice();
 
         vm.recordLogs();
         _nudgeUp();
         _assertFreeMove(vm.getRecordedLogs(), "outside position");
-        _assertTraceSide(true, p, pushed, 2000, "outside position");
+        _assertTraceSide(true, pushed, 2000, "outside position");
         vm.roll(block.number + 1);
         (bool ok,) = _steer(stranger, 1200);
         assertTrue(ok, "the curator's steer was refused");
@@ -952,12 +950,12 @@ contract MandateReview2TraceTest is Review2Base {
         (uint256 t0, uint256 t1) = _holdings();
         assertGt(t0, 0, "control: the pool holds token0");
         assertGt(t1, 0, "control: the pool holds the wei of token1");
-        (uint160 p, int24 pushed) = _poolPrice();
+        (, int24 pushed) = _poolPrice();
 
         vm.recordLogs();
         _nudgeUp();
         _assertFreeMove(vm.getRecordedLogs(), "held-back wei");
-        _assertTraceSide(false, p, pushed, 0, "held-back wei");
+        _assertTraceSide(false, pushed, 0, "held-back wei");
         vm.roll(block.number + 1);
         (bool ok,) = _steer(stranger, 1800);
         assertTrue(ok, "the curator's steer was refused");
@@ -980,12 +978,12 @@ contract MandateReview2TraceTest is Review2Base {
         _strangerPushesAndLeavesDust();
     }
 
-    /// The token0 that is exactly one grid step's worth in R2-2a's pool at its pushed price.
+    /// The token0 that is exactly one grid step's worth in R2-2a's pool, at Chainlink's price (D15).
     function _threshold0() internal returns (uint256 thr) {
         uint256 snap = vm.snapshotState();
         _r22a(0);
         (,, uint256 step) = _measureNow();
-        (uint160 p,) = _poolPrice();
+        uint160 p = source.sqrtPriceX96();
         thr = FullMath.mulDiv(FullMath.mulDiv(step, Q96, p), Q96, p);
         vm.revertToState(snap);
     }
@@ -996,11 +994,11 @@ contract MandateReview2TraceTest is Review2Base {
         (, uint256 small, uint256 step) = _measureNow();
         assertLt(small, step, "control: under the measure");
         assertGt(small * 100, step * 98, "control: just under");
-        (uint160 p, int24 pushed) = _poolPrice();
+        (, int24 pushed) = _poolPrice();
         vm.recordLogs();
         _nudgeUp();
         _assertFreeMove(vm.getRecordedLogs(), "just under");
-        _assertTraceSide(true, p, pushed, 2000, "just under");
+        _assertTraceSide(true, pushed, 2000, "just under");
     }
 
     /// Just over the measure the pool holds both coins in earnest: the move still sets the floating price to
@@ -1055,7 +1053,7 @@ contract MandateReview2TraceTest is Review2Base {
             uint256 snap = vm.snapshotState();
             _pushed(0);
             (,, uint256 s) = _measureNow();
-            (uint160 q,) = _poolPrice();
+            uint160 q = source.sqrtPriceX96();
             thr = FullMath.mulDiv(FullMath.mulDiv(s, Q96, q), Q96, q);
             vm.revertToState(snap);
         }
@@ -1099,7 +1097,7 @@ contract MandateReview2TraceTest is Review2Base {
         uint256 thr;
         {
             Store.Book memory b = hook.bookOf(id);
-            uint160 pAt = TickMath.getSqrtPriceAtTick((jump + push) * sign);
+            uint160 pAt = TickMath.getSqrtPriceAtTick(refAfter); // the measure is at Chainlink's price (D15)
             (uint256 r0, uint256 r1) = Range.amountsAt(up ? TickMath.MAX_SQRT_PRICE - 1 : TickMath.MIN_SQRT_PRICE, b.lower, b.upper, _rangeLiquidity());
             (,, thr) = _measure(pAt, (jump + push) * sign, refAfter, 1200, r0 + b.idle0, r1 + b.idle1);
             if (up) thr = FullMath.mulDiv(FullMath.mulDiv(thr, Q96, pAt), Q96, pAt);
@@ -1134,7 +1132,7 @@ contract MandateReview2TraceTest is Review2Base {
         // range already where the one-coin placement puts it is not due (it is on the safe side of both prices).
         if (small < step || _countMoved(logs) == 0) {
             assertFalse(_hookSwapped(logs), "a pool under the measure was reset");
-            _assertTraceSide(token1, p, poolTick, _refTick(), small < step ? "under" : "over, not due");
+            _assertTraceSide(token1, poolTick, _refTick(), small < step ? "under" : "over, not due");
         } else {
             // MUST NEVER HAPPEN: a pool over the measure is moved without its floating price set to Chainlink's
             if (p != r) assertTrue(_hookSwapped(logs), "a pool over the measure was not reset");
