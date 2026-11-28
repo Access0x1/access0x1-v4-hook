@@ -12,6 +12,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
+import {PoolDonateTest} from "@uniswap/v4-core/src/test/PoolDonateTest.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {V4PoolManagerDeployer} from "hookmate/artifacts/V4PoolManager.sol";
@@ -167,6 +168,18 @@ abstract contract Fixture is Test {
             BalanceDelta there = _swap(who, true, amountIn);
             _swap(who, false, uint256(uint128(there.amount1())));
         }
+    }
+
+    /// Gives the range a fee of `amount` of EACH coin while it holds the price (a donation through v4's own test
+    /// router), so the pool holds both coins in earnest once the market has left the range: over D11a's measure (the
+    /// other coin worth a grid step or more), where a move still sets a floating price and checks the gap.
+    function _feesInBothCoins(uint256 amount) internal {
+        PoolDonateTest donor = new PoolDonateTest(manager);
+        token0.mint(address(this), amount);
+        token1.mint(address(this), amount);
+        token0.approve(address(donor), amount);
+        token1.approve(address(donor), amount);
+        donor.donate(key, amount, amount, "");
     }
 
     /// Chainlink reports a new price, given as a tick.

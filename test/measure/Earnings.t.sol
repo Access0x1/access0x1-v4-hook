@@ -452,10 +452,14 @@ contract EarningsTest is Fixture {
     function _move(Pool storage pl) internal view returns (uint256 move) {
         Store.Book memory b = hook.bookOf(pl.id);
         int24 refTick = TickMath.getTickAtSqrtPrice(oracleP);
-        // the hook's own rule (Swapping._curve, MOVE_BLOCKS = 5): a later swap of a block pays the block's running move;
-        // the first swap of a block counts Chainlink's move only when the pool's last swap is at most 5 blocks back
-        if (b.lookedBlock == block.number) move = b.moveTicks + _dist(refTick, b.lastRefTick);
-        else if (b.lookedBlock != 0 && b.lookedBlock < block.number && block.number - b.lookedBlock <= 5) move = _dist(refTick, b.lastRefTick);
+        // the hook's own rule (Swapping._curve, MOVE_BLOCKS = 5): the running move stays owed 5 blocks from the block it
+        // last grew in (fix round D10); a swap adds Chainlink's move since the pool's last swap when that swap is in this
+        // block or at most 5 blocks back
+        uint256 since = b.lookedBlock == block.number
+            ? 0
+            : (b.lookedBlock == 0 || b.lookedBlock > block.number) ? type(uint256).max : block.number - b.lookedBlock;
+        if (since <= 5) move = _dist(refTick, b.lastRefTick);
+        if (b.moveBlock <= block.number && block.number - b.moveBlock <= 5) move += b.moveTicks;
         if (move > type(uint24).max) move = type(uint24).max;
     }
 

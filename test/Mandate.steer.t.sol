@@ -128,7 +128,11 @@ contract MandateSteerRuleTest is Fixture {
         assertEq(lower, -600);
         vm.roll(block.number + 1);
         _nudge();
-        assertTrue(_nextTo(900));
+        // the pool holds token1 and a trace of token0 (the first swap's fee, under a grid step's worth): a one-coin
+        // range (fix rounds D11, D11a), ending at the grid tick under the pool's price (899 after the first nudge)
+        (int24 movedLower, int24 movedUpper) = _range();
+        assertTrue(movedLower != -600, "the next block's first swap did not move the range");
+        assertEq(movedUpper, 840);
     }
 
     /// The price inside the range: the range already holds everything and is left alone, however far Chainlink is.
@@ -175,6 +179,10 @@ contract MandateSteerRuleTest is Fixture {
     /// price stands outside the range on someone else's liquidity (a limit order), so it is the market's and the pool
     /// does not float: the rule looks at the pool's own price, finds it far from Chainlink's, and does not move.
     function test_rule_whileThePoolsPriceIsFarFromChainlinks_theRangeDoesNotMove() public {
+        // fees in both coins, a third of the pool's size: the pool holds both in earnest once the price leaves the
+        // range (a pool whose other coin is worth under a grid step is placed with no gap check, fix rounds D11, D11a)
+        _churn(swapper, 1e15, 2);
+        _feesInBothCoins(1e16);
         vm.prank(bob);
         hook.place(key, 900, true, 1e18); // sells token0 one spacing wide at 900..960
         vm.roll(block.number + 1);
@@ -220,7 +228,12 @@ contract MandateSteerRuleTest is Fixture {
     /// "Only Chainlink moves the centre": swaps of any size and direction, Chainlink still, leave the range where it
     /// is. A swap that runs the price out of the range leaves it floating, and the rule then looks at Chainlink's
     /// price, which the range is still next to.
-    function testFuzz_rule_swapsAloneNeverMoveTheRange(uint256 amountIn, bool zeroForOne, uint8 blocks) public {
+    /// Swaps alone, with Chainlink still at tick 0: the range stays where it is, or, once a swap has taken the pool
+    /// through all of it (one coin left), it is placed on that coin's side of Chainlink's price, next to it (fix round
+    /// D11). Never across Chainlink's price, always of the same width.
+    function testFuzz_rule_swapsAloneNeverPutTheRangeAcrossChainlinksPrice(uint256 amountIn, bool zeroForOne, uint8 blocks)
+        public
+    {
         amountIn = bound(amountIn, 1e9, 1e30);
         for (uint256 i; i < bound(blocks, 1, 3); ++i) {
             vm.roll(block.number + 1);
@@ -231,23 +244,63 @@ contract MandateSteerRuleTest is Fixture {
             zeroForOne = !zeroForOne;
         }
         (int24 lower, int24 upper) = _range();
-        assertEq(lower, -600);
-        assertEq(upper, 600);
+        assertEq(upper - lower, 1200);
+        // MUST NEVER HAPPEN: swaps alone move the range anywhere but where it was or next to Chainlink's price, on one side
+        assertTrue((lower == -600 && upper == 600) || upper == 0 || lower == SPACING, "the range moved across Chainlink's price");
     }
 
     /// Wherever Chainlink goes and the market follows: after the rule ran, the range is unmoved (the price stayed
-    /// inside it) or it is next to the price, always of the same width.
+    /// inside it) or it is next to the price, always of the same width. "Inside" is the POOL's tick, as the plan's
+    /// words define in range (lower <= tick < upper, plan 16 "D2 AND D1 IN DETAIL"), not Chainlink's: a market that
+    /// falls to exactly the range's lower edge leaves v4's tick one under it (-601 for -600), outside the range.
     function testFuzz_rule_theRangeIsNextToThePriceOrUnmoved(int24 tick, uint256 amountIn) public {
         tick = int24(bound(tick, -20_000, 20_000));
         amountIn = bound(amountIn, 1e9, 1e12);
         _marketMovesTo(tick);
+        (, int24 poolTick) = _poolPrice();
         _swap(swapper, tick > 0, amountIn);
         (int24 lower, int24 upper) = _range();
         assertEq(upper - lower, 1200); // the rule keeps the width
-        if (tick >= -600 && tick < 600) {
+        if (poolTick >= -600 && poolTick < 600) {
             assertEq(lower, -600, "the price stayed inside, yet the range moved");
         } else {
             assertTrue(_nextTo(tick), "the market left the range, so the range must follow");
         }
+    }
+
+    /// The fuzz's edge, pinned (seed 0x3105...9a35, tick -600): the market falls to EXACTLY the range's lower edge.
+    /// v4 leaves the pool's tick at -601, outside the range (lower <= tick < upper), and the range no longer holds the
+    /// price (the PoolManager holds no liquidity there): the pool holds token0 and at most a trace of token1, so the rule
+    /// places it on token0's side of both prices (D11, D11a): lower = floor(max(-601, -600)) + 60 = -540.
+    function test_rule_theMarketExactlyOnTheLowerEdge_isOutside_andTheToken0RangeStepsAboveIt() public {
+        _marketMovesTo(-600);
+        (, int24 poolTick) = _poolPrice();
+        assertEq(poolTick, -601, "control: v4 puts an exact lower-edge price one tick under the range");
+        assertEq(StateLibrary.getLiquidity(manager, id), 0, "control: the range does not hold the price");
+        _swap(swapper, false, 1e9);
+        (int24 lower, int24 upper) = _range();
+        assertEq(lower, -540);
+        assertEq(upper, 660);
+        // MUST NEVER HAPPEN: a token0 range starts at or under either price
+        assertGt(lower, poolTick);
+        assertGt(lower, int24(-600));
+    }
+
+    /// The mirror edge: the market rises to EXACTLY the range's upper edge. v4's tick is 600, outside the range; the
+    /// pool holds token1, and token1's side of both prices ends at floor(min(600, 600)) = 600: the range is already
+    /// there, so the rule leaves it (not due).
+    function test_rule_theMarketExactlyOnTheUpperEdge_isOutside_andTheToken1RangeIsAlreadyInPlace() public {
+        _marketMovesTo(600);
+        (, int24 poolTick) = _poolPrice();
+        assertEq(poolTick, 600, "control: an exact upper-edge price is the upper tick itself");
+        vm.recordLogs();
+        _swap(swapper, true, 1e9);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(logs[i].emitter != address(hook) || logs[i].topics[0] != IMandate.Moved.selector, "moved");
+        }
+        (int24 lower, int24 upper) = _range();
+        assertEq(lower, -600);
+        assertEq(upper, 600);
     }
 }

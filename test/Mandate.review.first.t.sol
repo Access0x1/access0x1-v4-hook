@@ -261,7 +261,8 @@ contract MandateReviewFirstTest is Fixture {
         vm.stopPrank();
         (uint160 spotBefore,) = _poolPrice();
 
-        _chainlinkAt(ETH_USDC_TICK + 50); // near enough for _near
+        // inside the move gap (500 pips / 50 = 10 ticks): a first deposit needs it there, not offsetMax (fix round D12)
+        _chainlinkAt(ETH_USDC_TICK + 10);
         _join(alice, DEPOSIT);
         (uint160 spot,) = _poolPrice();
         assertEq(spot, spotBefore, "the hook never trades a pool that holds liquidity");

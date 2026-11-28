@@ -233,6 +233,11 @@ contract MandateReviewGapTest is Fixture {
     function test_gap_theRulesMoveBeyondTheGap_isSkipped_andTheSwapGoesThrough() public {
         _openFixed(1200);
         _join(alice, 1e18);
+        // the range earns fees in both coins, a third of the pool's size, so the pool holds both in earnest after the
+        // market leaves it: a pool whose other coin is worth under a grid step is placed with no gap check (fix rounds
+        // D11, D11a; test/Mandate.review2.t.sol)
+        _churn(swapper, 1e15, 2);
+        _feesInBothCoins(1e16);
         _chainlinkAt(900);
         vm.roll(block.number + 1);
         _arbitrage(swapper); // the market follows Chainlink to 900, through the whole range

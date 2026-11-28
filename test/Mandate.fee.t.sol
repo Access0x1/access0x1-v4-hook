@@ -47,7 +47,11 @@ contract MandateFeeTest is Fixture {
         // away from the real swap behind it
         assertEq(_feeOfASwap(), 500 + 101 * 10 + 100 * 5);
         vm.roll(block.number + 1);
-        assertEq(_feeOfASwap(), 500 + 101 * 10); // a new block, Chainlink has not moved again
+        // a new block, Chainlink has not moved again: the move stays owed MOVE_BLOCKS (5) blocks from the block it was
+        // seen in (fix round D10: a dust swap in that block cannot take it from the next block's swap) ...
+        assertEq(_feeOfASwap(), 500 + 101 * 10 + 100 * 5);
+        vm.roll(block.number + 5);
+        assertEq(_feeOfASwap(), 500 + 101 * 10); // ... and six blocks on it is forgotten
         _chainlinkAt(5000);
         assertEq(_feeOfASwap(), 10_000); // never above the cap
         vm.warp(block.timestamp + 3601);

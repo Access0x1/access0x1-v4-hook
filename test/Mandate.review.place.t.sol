@@ -149,6 +149,17 @@ contract MandateReviewPlaceTest is Fixture {
         _churn(swapper, 1e15, 2);
     }
 
+    function _gap(uint256 a, uint256 b) internal pure returns (uint256) {
+        return a > b ? a - b : b - a;
+    }
+
+    /// Funded, and fees in both coins of a third of the pool's size: once the market has left the range the pool holds
+    /// both in earnest (D11a: a pool whose other coin is worth under a grid step is never reset)
+    function _bothCoins() internal {
+        _funded();
+        _feesInBothCoins(1e16);
+    }
+
     // ---------------------------------------------------------------- T4b: one gap wider than half the range
 
     /// Chainlink gaps 700 ticks, the market follows through the whole range (it holds only token1 now), and the next
@@ -265,8 +276,9 @@ contract MandateReviewPlaceTest is Fixture {
     }
 
     function _floating(int24 sign) internal {
-        _open();
-        _join(alice, 1e18); // no churn: once the market has left the range the pool holds one coin only
+        // the range earns fees in both coins, so the pool holds both in earnest once the market has left the range. A
+        // pool that holds one coin is never reset (fix rounds D11, D11a; test/Mandate.review2.t.sol)
+        _bothCoins();
         _chainlinkAt(2000 * sign);
         vm.roll(block.number + 1);
         _arbitrage(swapper);
@@ -316,16 +328,20 @@ contract MandateReviewPlaceTest is Fixture {
             reset = true;
         }
         assertTrue(reset, "the hook did not set the floating pool's price");
-        assertEq(token0.balanceOf(address(manager)), held0, "a coin moved");
-        assertEq(token1.balanceOf(address(manager)), held1, "a coin moved");
-        assertEq(token0.balanceOf(swapper), swapper0);
-        assertEq(token1.balanceOf(swapper), swapper1);
+        // nothing else moved but the asking swap's own one unit, which may trade with the range just placed (the pool
+        // holds both coins in earnest, D11a, so the range reaches the price)
+        assertLe(_gap(token0.balanceOf(address(manager)), held0), 1, "a coin moved");
+        assertLe(_gap(token1.balanceOf(address(manager)), held1), 1, "a coin moved");
+        assertLe(_gap(token0.balanceOf(swapper), swapper0), 1);
+        assertLe(_gap(token1.balanceOf(swapper), swapper1), 1);
         // the range is placed next to Chainlink's price, with everything the pool holds
         assertTrue(_nextTo(2000 * sign, SPACING), "the range is not next to Chainlink's price");
         assertGt(_rangeLiquidity(), 0);
         (uint256 inAfter,) = _poolValueInRange(ref);
         assertGe(inAfter + _idleValue(ref) + _rounding(ref), valueBefore, "the pool's value fell in the move");
-        assertGe(inAfter * 100, (inAfter + _idleValue(ref)) * 99);
+        // what stays idle is under one grid step's worth (the invariant's bound; with fees of a third of the pool in
+        // both coins the remainder is 1.5% of the value here, not the under-1% of a pool holding one coin)
+        assertLe(_idleValue(ref), _step(ref, SPACING) + _rounding(ref), "more than one grid step's worth stays idle");
 
         // the next block: the price (1990) floats beside a range next to Chainlink's 2000. Not due: nothing moves.
         Store.Book memory placed = hook.bookOf(id);
@@ -373,8 +389,7 @@ contract MandateReviewPlaceTest is Fixture {
     /// (PriceLimitAlreadyExceeded). So that move waits: it is skipped with PoolPriceOff, the arbitrage goes through to
     /// Chainlink's price, and the next block's first swap moves the range there.
     function test_place_aFloatingPool_theArbitrageToChainlinkIsNeverRefused_andTheNextBlockMoves() public {
-        _open();
-        _join(alice, 1e18);
+        _bothCoins(); // both coins held in earnest (a one-coin pool is never reset, fix rounds D11, D11a)
         _chainlinkAt(2000);
         vm.roll(block.number + 1);
         _arbitrage(swapper);
@@ -397,8 +412,7 @@ contract MandateReviewPlaceTest is Fixture {
     /// Gate G-F1: a limit order in the way of the hook's own swap. The swap would trade it, so the move is skipped
     /// with PoolPriceOff, the order is untouched by the hook, and the swap that asked the rule still goes through.
     function test_place_aFloatingPoolWithALimitOrderInTheWay_theMoveIsSkipped_andTheSwapGoesThrough() public {
-        _open();
-        _join(alice, 1e18);
+        _bothCoins(); // both coins held in earnest (a one-coin pool is never reset, fix rounds D11, D11a)
         _chainlinkAt(2000);
         vm.roll(block.number + 1);
         _arbitrage(swapper);
@@ -429,8 +443,7 @@ contract MandateReviewPlaceTest is Fixture {
     /// past Chainlink's price, so the only thing that can refuse the move is the hook's own swap trading one unit into
     /// the order. The move is skipped with PoolPriceOff, the range and the order stay, the swap goes through.
     function test_place_aFloatingPoolWithALimitOrderNextToChainlink_theHooksSwapTouchesIt_andTheMoveIsSkipped() public {
-        _open();
-        _join(alice, 1e18);
+        _bothCoins(); // both coins held in earnest (a one-coin pool is never reset, fix rounds D11, D11a)
         _chainlinkAt(2000);
         vm.roll(block.number + 1);
         _arbitrage(swapper);
@@ -574,7 +587,9 @@ contract MandateReviewPlaceTest is Fixture {
         b = hook.bookOf(id);
         (uint160 p, int24 tick) = _poolPrice();
         assertEq(b.upper - b.lower, width);
-        assertTrue(_nextTo(tick, s), "the range is not next to the price");
+        // judged at the price's own tick too: a price exactly on a crossed tick reads one tick under it in slot0, and a
+        // one-coin pool is placed by the price (fix round D11)
+        assertTrue(_nextTo(tick, s) || _nextTo(TickMath.getTickAtSqrtPrice(p), s), "the range is not next to the price");
         assertGt(_rangeLiquidity(), 0);
         // MUST NEVER HAPPEN: a move leaves more than one grid step's worth of one coin idle
         assertLe(_idleValue(p), _step(p, s) + _rounding(p), "more than one grid step's worth stays idle");

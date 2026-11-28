@@ -213,9 +213,10 @@ contract MandateEdgesTest is Fixture {
 
     /// The case where the rule WOULD be due right after a signed move in the same block. The market follows Chainlink
     /// to 2000, out of the range: the pool holds token1 only and floats. The curator's width is placed next to the
-    /// price, under it. Chainlink then moves 45 ticks up in the same block (inside moveGap, but onto the next grid
-    /// step), so the rule looks at Chainlink's tick and is due. The block's first swap must not move the signed range
-    /// again; the next block's first swap does (the control that the rule was due).
+    /// price, under it. Chainlink then moves to 2,160 in the same block and the block's first swap takes the empty price
+    /// to 2,100, so the rule is due (a one-coin range belongs next to the nearer price, 2,100: fix round D11). The
+    /// block's first swap must not move the signed range again; the next block's first swap does (the control that the
+    /// rule was due).
     function test_aSignedRangeNextToAFloatingPrice_isNotMovedAgainByTheBlocksFirstSwap() public {
         _ready();
         _chainlinkAt(2000);
@@ -225,7 +226,7 @@ contract MandateEdgesTest is Fixture {
         hook.steer(key, 600, address(0), block.timestamp, _signed(600, 0, block.timestamp));
         Store.Book memory placed = hook.bookOf(id);
         assertLe(placed.upper, 1980, "control: a token1-only pool's range is placed under the price");
-        _chainlinkAt(2045);
+        _chainlinkAt(2160);
 
         vm.recordLogs();
         vm.prank(swapper); // the block's first swap, aimed past Chainlink's price so a reset would be allowed
@@ -244,7 +245,7 @@ contract MandateEdgesTest is Fixture {
         vm.roll(block.number + 1); // control: the next block's first swap is the rule's, and it is due
         vm.prank(swapper);
         router.swap(
-            key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(2100)}), _plain(), ""
+            key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(2200)}), _plain(), ""
         );
         assertTrue(hook.bookOf(id).upper != placed.upper, "control: the rule was not due after all");
     }
@@ -256,12 +257,12 @@ contract MandateEdgesTest is Fixture {
         router.swap(key, SwapParams({zeroForOne: true, amountSpecified: -1, sqrtPriceLimitX96: p - 1}), _plain(), "");
     }
 
-    /// At the edge of the tick range the rule cannot centre the range on Chainlink's price without leaving the ticks
-    /// v4 allows. It then leaves the range where it is, says why, and the swap goes on. Chainlink is walked down 100
-    /// ticks a block, each block's arbitrage pulling the pool after it, until the rule meets the edge.
-    /// The pool cannot be JOINED at the edge: a first deposit holds at least 1,000 of each coin (plan 16, D3), and there
-    /// 1,000 of token1 are worth more token0 than v4 can count. So it opens at one for one with an honest deposit, and
-    /// Chainlink then falls to just above the edge: the arbitrage takes the pool's token1 and the price follows for nothing.
+    /// At the edge of the tick range. The pool opens at one for one with an honest deposit (a first deposit holds at
+    /// least 1,000 of each coin, plan 16 D3, so it cannot be joined at the edge), and Chainlink then falls to just above
+    /// the lowest usable tick: the arbitrage takes the pool's token1 and the pool holds token0 only. Chainlink is walked
+    /// down 100 ticks a block, each block's arbitrage pulling the pool after it. A one-coin range is placed above both
+    /// prices (fix round D11), so it fits at this edge: every move keeps it inside the ticks v4 allows, above the price,
+    /// and any refusal is said (OutOfBounds) with the range left where it was and the swap going on.
     function test_atTheEdgeOfTheTickRange_theRuleSaysWhyAndLeavesTheRange() public {
         _open(); // Chainlink at 0, range -600..600
         _fund(alice);
@@ -273,35 +274,35 @@ contract MandateEdgesTest is Fixture {
         _arbitrage(swapper);
         (, int24 walked) = _poolPrice();
         assertEq(walked, -886_200); // the pool is just above the edge, as Chainlink is
-        bool skipped;
         int24 ref = -886_200;
-        for (uint256 i; i < 12 && !skipped; ++i) {
+        for (uint256 i; i < 9; ++i) {
             ref -= 100;
             vm.roll(block.number + 1);
             vm.warp(block.timestamp + 12);
             _chainlinkAt(ref);
             Store.Book memory was = hook.bookOf(id);
-            // the arbitrage, its limit at Chainlink's price, is never refused: the move waits for the next swap
-            // (plan 16, D2), and the next block's first swap, one unit, asks the rule with the pool at Chainlink's price
             _arbitrage(swapper);
             vm.roll(block.number + 1);
             vm.recordLogs();
             _nudge();
             Vm.Log[] memory logs = vm.getRecordedLogs();
+            bool skipped;
             for (uint256 j; j < logs.length; ++j) {
                 if (logs[j].emitter != address(hook) || logs[j].topics[0] != IMandate.RecentreSkipped.selector) continue;
                 assertEq(bytes4(abi.decode(logs[j].data, (bytes4))), IMandate.OutOfBounds.selector);
                 skipped = true;
             }
+            Store.Book memory nowB = hook.bookOf(id);
             if (skipped) {
-                Store.Book memory nowB = hook.bookOf(id);
                 assertEq(nowB.lower, was.lower); // left where it was
                 assertEq(nowB.upper, was.upper);
-                assertGe(nowB.lower, -887_220); // and still inside what v4 allows
-                (, int24 tick) = _poolPrice();
-                assertTrue(tick == ref || tick == ref - 1, "the swap did not go on"); // the one-unit swap went on, a wei under Chainlink's price
             }
+            // MUST NEVER HAPPEN: a range outside what v4 allows, or a token0 range under the price
+            assertGe(nowB.lower, -887_220);
+            assertLe(nowB.upper, 887_220);
+            (, int24 tick) = _poolPrice();
+            assertGt(nowB.lower, tick, "the token0 range is not above the price");
+            assertTrue(tick == ref || tick == ref - 1, "the swap did not go on"); // a wei under Chainlink's price
         }
-        assertTrue(skipped);
     }
 }
