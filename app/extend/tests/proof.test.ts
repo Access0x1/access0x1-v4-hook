@@ -84,6 +84,17 @@ describe("the proof on the front page", () => {
     expect(page).not.toContain("Nothing is live on them yet");
   });
 
+  it("a live network's pool is said open exactly when its record names the pool; with none, one sentence and no pool shown", () => {
+    for (const m of MAINNETS.filter((x) => x.status === "live")) {
+      const rec = JSON.parse(readFileSync(path.join(REPO, "deployments", `${m.chainId}.mandate.json`), "utf8"));
+      expect(m.pool, m.name).toBe(Boolean(rec.pool));
+    }
+    const page = draw(WhereAndProof, { rec: DEPLOYED });
+    const without = MAINNETS.filter((x) => x.status === "live" && !x.pool).map((x) => x.name);
+    if (without.length > 0) expect(page).toContain(`No pool is open on ${without.join(" and ")} yet`);
+    else expect(page).not.toContain("No pool is open on");
+  });
+
   it("the panel says the numbers and links the hook's source only when the record has a hook", () => {
     const live = draw(WhereAndProof, { rec: DEPLOYED });
     expect(live).toContain(`${n(PROOF.tests)} tests pass`);

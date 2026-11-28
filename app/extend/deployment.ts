@@ -281,7 +281,7 @@ export type DrawRecord = {
  *  record, deployments/1.mandate.json "pot") and the voucher issuer access0x1.com signs with (deployments/1301.mandate.json "issuer", the
  *  same KMS key on every network). extend/tests/draw.test.ts holds both to those files. */
 export const DRAW_KIT = {
-  pot: getAddress("0x5fEC750b5cbaD073548B2d10ef40Af0Fc241C523"),
+  pot: getAddress("0x791a9261e31Cb0fa15406086526aAb0914c218b3"),
   issuer: getAddress("0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a"),
 } as const;
 

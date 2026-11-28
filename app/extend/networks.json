@@ -3,8 +3,9 @@
     "chainId": 1,
     "name": "Ethereum",
     "status": "live",
-    "hook": "0x77A34CD9FB3347b4af9894e83bb395c36F2428c8",
-    "explorer": "https://etherscan.io"
+    "hook": "0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8",
+    "explorer": "https://etherscan.io",
+    "pool": false
   },
   {
     "chainId": 8453,

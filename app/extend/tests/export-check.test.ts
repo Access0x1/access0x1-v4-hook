@@ -123,7 +123,7 @@ describe("extend/export-check.mjs", () => {
 
   it("twenty-third review: 'sends real ETH' fails while the draw record's badges and human check are null (the draw cannot run), naming the file; it passes once both are named", () => {
     const foot = PAGE("x").replace("</footer>", " The daily draw runs on Ethereum and sends real ETH.</footer>");
-    const jar = { address: "0xb2467E28CA57987Cc4d58FD46902661D98bb951d", draw: true };
+    const jar = { address: "0x81BA421066119C88C3d7109A447e1ae35caB871C", draw: true };
     for (const draw of [undefined, { chainId: 1, tipJar: jar, badges: null, humanCheck: null }, { chainId: 1, tipJar: null, badges: null, humanCheck: null }]) {
       const e = exportOf({ "draw/index.html": foot }, { deployed: true, privateSwap: null }, draw);
       const r = run(e.out, e.rec);
@@ -138,7 +138,7 @@ describe("extend/export-check.mjs", () => {
     expect(r.text).not.toContain('no "sends real ETH"');
   });
 
-  const JAR = { address: "0xb2467E28CA57987Cc4d58FD46902661D98bb951d", draw: true };
+  const JAR = { address: "0x81BA421066119C88C3d7109A447e1ae35caB871C", draw: true };
   const CAN_RUN = { chainId: 1, tipJar: JAR, badges: "0x00000000000000000000000000000000000000b1", humanCheck: "0x00000000000000000000000000000000000000b2", jarSetAt: 26_487_200 };
   const CANNOT = [
     undefined,

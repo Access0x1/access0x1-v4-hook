@@ -15,7 +15,7 @@ Mandate: one Uniswap v4 hook (address bits `0x28C8`), Hookathon project HK-UHI11
 | `test/` | forge suites; `test/fork/` talks to a chain only when its RPC variables are set, else each test returns at once |
 | `script/` | deploy kits (`*.s.sol`), their wrappers (`*.sh`) and the checks (`*.py`) |
 | `app/` | the pages at access0x1.com/hook. Mandate's own code is `app/extend/`; every other file is GitHat's `immutable` template, byte for byte |
-| `deployments/` | the chain records (`<chain id>.mandate.json` once sent, `<chain id>.rehearsal.json` before) |
+| `deployments/` | the chain records (`<chain id>.mandate.json` once sent, `<chain id>.rehearsal.json` before). Ethereum's `1.mandate.json` is the fixed build's live kit of 2026-11-28 (hook, helpers, libraries; no `pool` yet: the pool and its first deposit follow a day later); read every address from it, never type one |
 | `docs/` | HOW-IT-WORKS, INTEGRATING, ON-CHAIN, PROOF, ROBINHOOD |
 | `analysis/` | the static-analysis gate and its reviewed list `accepted.json` (each entry with its reason) |
 | `sdk/`, `cre/price-relay/` | the attribution helper, the CRE price relay |

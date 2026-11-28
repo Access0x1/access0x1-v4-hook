@@ -75,7 +75,7 @@ describe("the draw record: Ethereum's, beside the Unichain Sepolia record", () =
     expect(drawRec).toEqual({
       chainId: 1,
       chainName: "Ethereum",
-      tipJar: { address: getAddress("0xb2467E28CA57987Cc4d58FD46902661D98bb951d"), draw: true },
+      tipJar: { address: getAddress("0x81BA421066119C88C3d7109A447e1ae35caB871C"), draw: true },
       badges: null,
       humanCheck: null,
     });
@@ -144,7 +144,7 @@ describe("the jar's check on Ethereum, and what is left", () => {
     const eth = JSON.parse(readFileSync(join(process.cwd(), "..", "deployments", "1.mandate.json"), "utf8"));
     const test = JSON.parse(readFileSync(join(process.cwd(), "..", "deployments", "1301.mandate.json"), "utf8"));
     expect(DRAW_KIT.pot).toBe(getAddress(eth.pot));
-    expect(DRAW_KIT.pot).toBe(getAddress("0x5fEC750b5cbaD073548B2d10ef40Af0Fc241C523"));
+    expect(DRAW_KIT.pot).toBe(getAddress("0x791a9261e31Cb0fa15406086526aAb0914c218b3"));
     const issuers = JSON.stringify(test).match(/"issuer":\s*"(0x[0-9a-fA-F]{40})"/g) ?? [];
     expect(issuers.length).toBeGreaterThan(0);
     for (const i of issuers) expect(getAddress(i.slice(-43, -1))).toBe(DRAW_KIT.issuer);

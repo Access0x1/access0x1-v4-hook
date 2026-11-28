@@ -345,7 +345,7 @@ a plain position.
 ## What this is, and what it is not
 
 This IS a replay of one real price path (nine days of Chainlink ETH / USD rounds) through four pools in one local chain, with the
-hook's own code, the live pool's settings, Uniswap's own PoolManager bytecode, an arbitrageur and a fixed stream of trades written
+hook's own code, the Ethereum kit's pool settings, Uniswap's own PoolManager bytecode, an arbitrageur and a fixed stream of trades written
 into the test, and two runs that change the test's two strongest assumptions one at a time.
 
 It is NOT live trading, and its assumptions decide a lot:
@@ -387,9 +387,9 @@ then restored):
 
 - The price path is 500 consecutive Chainlink ETH / USD rounds read once on 2026-11-27 with `getRoundData` through the feed's proxy `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`, by `eth_call` at Ethereum block 26504402 through `https://ethereum-rpc.publicnode.com` (public, no key); the file records each round id, answer, startedAt and updatedAt.
 - USDC is taken at exactly 1 USD: the test's price source answers ETH / USD alone (the live source divides by Chainlink's USDC / USD feed).
-- The coins are test tokens with 18 and 6 decimals, ETH as currency0 as in the live pool; the live pool uses native ETH.
+- The coins are test tokens with 18 and 6 decimals, ETH as currency0 as in the Ethereum kit's pool, which uses native ETH.
 - Mandate's settings are `MainnetKit.poolSettings` and its `WIDTH`, `SPACING` and `FEE_BASE`, read from `script/MainnetKit.s.sol` through a contract that inherits it. Their values are unchanged from commit `2d46345` (2026-11-24) to `ce7dd66` (`git diff 2d46345 HEAD -- script/MainnetKit.s.sol` adds a comment to `SPACING` and the fix round's checks before opening, and changes no value).
-- That the live pool holds these settings is the author's read of the chain, not something the test proves: `test/measure/live-settings.sh` (read only, one `eth_call`, no key) printed `settingsOf` of the live pool on the older hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8` (the build before the fix round) at Ethereum block 26504906 on 2026-11-27, and every one of the 26 fields was the kit's value or one of `poolSettings`' three arguments (curator, source, shareBps 1000). Anyone can run it again; the split file that sets the share is private and not in this repository.
+- That a pool the kit opened holds these settings is the author's read of the chain, not something the test proves: `test/measure/live-settings.sh` (read only, one `eth_call`, no key) printed `settingsOf` of the pool on the first Ethereum deployment's hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8` (the build before the fix round, since replaced; `docs/ON-CHAIN.md`) at Ethereum block 26504906 on 2026-11-27, and every one of the 26 fields was the kit's value or one of `poolSettings`' three arguments (curator, source, shareBps 1000). Anyone can run it again; the split file that sets the share is private and not in this repository.
 - The share list is one address at 10,000 bps of the slice; only the slice's size changes what the provider keeps.
 - The plain pools charge 0.05% flat, the Mandate pool's base, at spacing 10.
 - The same-width plain position sits on the exact ticks Mandate opened with and holds the same liquidity; the full-range position holds liquidity for the same dollars, half in each coin; the re-centred position starts as the same-width one.

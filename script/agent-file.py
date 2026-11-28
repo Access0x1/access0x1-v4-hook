@@ -379,13 +379,17 @@ def build(dep: "dict | None" = None) -> tuple[str, str, str, str]:
 
 
 def networks() -> list:
-    """Each main network: live (its record names a hook, with the address) or rehearsed (its pin exists); a network with neither STOPS."""
+    """Each main network: live (its record names a hook, with the address, and whether it names a pool yet) or rehearsed (its pin exists);
+    a network with neither STOPS."""
     out = []
     for cid, name, explorer in MAINNETS:
         rec, pin = ROOT / "deployments" / f"{cid}.mandate.json", ROOT / "deployments" / f"{cid}.rehearsal.json"
-        hook = json.loads(rec.read_text()).get("hook") if rec.exists() else None
+        data = json.loads(rec.read_text()) if rec.exists() else {}
+        hook = data.get("hook")
         if hook:
-            out.append({"chainId": cid, "name": name, "status": "live", "hook": hook, "explorer": explorer})
+            # "pool": the record names the pool once the pool stage was sent and read back (script/mainnet.sh writes "pool"); until then
+            # the hook is live with no pool open, and the page says so instead of showing a pool
+            out.append({"chainId": cid, "name": name, "status": "live", "hook": hook, "explorer": explorer, "pool": bool(data.get("pool"))})
         elif pin.exists():
             out.append({"chainId": cid, "name": name, "status": "rehearsed", "hook": None, "explorer": explorer})
         else:

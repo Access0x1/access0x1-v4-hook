@@ -6,7 +6,7 @@ Mandate is one Uniswap v4 hook for curated liquidity. A curator opens a pool and
 
 It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), written from the start of the Hookathon. Start: commit `311d999` (tag `HK-UHI11-1185`, 2026-11-15), the root of this history, which adds only a three-line README; the end commit is the one named in the submission. Licence: proprietary, all rights reserved (`LICENSE`).
 
-**Use it:** [access0x1.com/hook](https://access0x1.com/hook) runs on Unichain Sepolia, a test network. You can join and leave with free test coins, and every page reads the pool from the chain. On Ethereum the hook and its helpers are live since 2026-11-24 (hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8`, source-verified on Etherscan and Sourcify), and its ETH/USDC pool is open and empty since 2026-11-26. **That hook is the older build that the first in-house cold read of 2026-11-27 faulted** (2 high, 4 medium, 3 low; [`docs/PROOF.md`](docs/PROOF.md)): its pool is not seeded and not submitted for routing, and the fixed build in `src/` replaces it at a new address once that build is deployed. The hook on Unichain Sepolia is the older build too. Every deployed address is in [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md).
+**Use it:** [access0x1.com/hook](https://access0x1.com/hook) runs on Unichain Sepolia, a test network. You can join and leave with free test coins, and every page reads the pool from the chain. On Ethereum the fixed build's hook and its helpers are live since 2026-11-28 (hook `0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8`, source-verified on Etherscan and Sourcify). Its ETH/USDC pool is not open yet: the price source counts a coin one day after it is listed (from 2026-11-29 20:52:47 UTC, read from its `feeds`), so the pool and its first deposit follow about a day after the hook. World ID's payback and the daily draw are not set up yet on this kit. The first Ethereum deployment (2026-11-24), the build the first in-house cold read of 2026-11-27 faulted, is replaced and named once in [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md). The hook on Unichain Sepolia is an older build. Every deployed address is in [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md).
 
 ## Where it runs, and why
 
@@ -16,7 +16,7 @@ source owned by its own Safe. Every address is read from the chain records (`dep
 
 | Network | What runs there | Why there | Now |
 |---|---|---|---|
-| Ethereum (1) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | The deepest ETH and USDC on any network, and Chainlink's ETH / USD and USDC / USD feeds. Its sends go through Flashbots Protect, because its mempool is public | the older build is live (kit 2026-11-24, pool 2026-11-26, empty); the fixed build replaces it at a new address after its deployment (`docs/ON-CHAIN.md`) |
+| Ethereum (1) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | The deepest ETH and USDC on any network, and Chainlink's ETH / USD and USDC / USD feeds. Its sends go through Flashbots Protect, because its mempool is public | the fixed build's kit is live (2026-11-28, `docs/ON-CHAIN.md`); its pool and first deposit follow a day later |
 | Base (8453) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | Where Access0x1, the first app to route through the hook, takes wallet payments; the Arrakis private-vault test passed on a Base fork | rehearsed on a fork, not sent |
 | Unichain (130) | the hook, an ETH/USDC pool, the pot, the tip jar | Uniswap's own network, a Hookathon partner, and the main network of the live test pool on Unichain Sepolia | rehearsed on a fork, not sent |
 | Arc (5042) | the hook, a USDC/EURC pool, the pot, the tip jar (donate only: Chainlink's VRF is not on Arc) | The dollar network: Arc's own coin is USDC, so gas is paid in dollars and the pool's USDC side is the chain's money, not a bridged token; Circle's USDC and EURC with Chainlink's USDC / USD and EURC / USD feeds. | stage 1 rehearsed on a fork; its pool is rehearsed on Arc's test network, because a local copy of Arc refuses every token transfer (measured 2026-10-12) |
@@ -46,9 +46,8 @@ For a swapper, the quote is what the swap pays. Uniswap's own `V4Quoter` quotes 
 
 ## Who can do what
 
-Each line names the call. "Live" means it works on Ethereum's pool today, on the older build named above; the fixed build has the same
-calls, but `steer` takes a signed width and the price source's `addCoin` takes an age limit per feed. "Built" means the code is deployed
-or in the kit but waits for the step named.
+Each line names the call. "Live" means the call is on Ethereum's live hook (the fixed build); calls on a pool work once its pool is
+open, which follows the hook by a day. "Built" means the code is deployed or in the kit but waits for the step named.
 
 | Who | What they can do | Call | On Ethereum |
 |---|---|---|---|
@@ -59,8 +58,8 @@ or in the kit but waits for the step named.
 | Anyone | Park a token to be filled by swaps the other way at Chainlink's price, with a price limit and an expiry, and take back what is left. | `park`, `takeBack` | live |
 | Anyone | Settle the curator's pay (clawback, vesting, fee). It needs a live price. | `settle` | live |
 | Anyone | Give coins to the pool's in-range providers at once. | TipJar `donate` | live |
-| A verified human (World ID) | Swap through the pot and get part of the fee back: up to a tenth of the pool's lowest fee on that swap, in the coin the swap spent, up to a daily cap per person. | HumanRebate `swap`, `rebateOf` | set on Ethereum: the Safe named the human check on the pot at block 26502116 (`setHuman`, once for ever); a wallet counts once it holds the badge, and no page on this site hands out an Ethereum badge yet |
-| A verified human | Enter the free daily draw, once a day; the prize is the tips. Anyone may tip, and a tip never buys an entry. | TipJar `enter`, `tip`, `close`, `claim` | built: waits for the draw stage (VRF subscription, and the jar's `setHuman` naming the same check as the pot) |
+| A verified human (World ID) | Swap through the pot and get part of the fee back: up to a tenth of the pool's lowest fee on that swap, in the coin the swap spent, up to a daily cap per person. | HumanRebate `swap`, `rebateOf` | built: the pot is deployed on Ethereum, and its human check is not named yet on this kit (`human()` reads zero) |
+| A verified human | Enter the free daily draw, once a day; the prize is the tips. Anyone may tip, and a tip never buys an entry. | TipJar `enter`, `tip`, `close`, `claim` | built: the jar is deployed on Ethereum; the draw waits for its stage (the human check, a VRF subscription, and the jar's `setHuman` naming the same check as the pot) |
 | A curator | Open a pool at Chainlink's price, with settings and payout lists that never change, and sign a width inside the pool's bounds (the hook places the range). Their pay is capped, vests, and is clawed back if a share's value falls. | `open`, `openWith`, `steer` | live |
 | An app | Earn a share of the swap fee (at most 30%, up to 8 wallets, fixed at open) and claim it. | `claimShare` | live |
 | Anyone, in a list pool | Admit an account that the pool's Merkle root (fixed at open) proves. Anyone may send the proof. | `admit` | built (Ethereum's pool is not a list pool) |
@@ -70,16 +69,12 @@ or in the kit but waits for the step named.
 
 **Where World ID's 10% comes from.** The pot (`HumanRebate`) is named at 1,000 of 10,000 (10%) on both of the pool's payout lists:
 the swap-fee share and the curator split. So 10% of everything those lists earn goes to the pot, and only verified humans are paid
-from it. On Ethereum the pool's terms are rate 1,000 (a rebate of a tenth of the lowest fee) with caps of 2957796382169749 wei and
-5000649 raw USDC a person a day, read from the pot on 2026-11-26. Since block 26502116 on Ethereum (2026-11-26) the pot's `human()` is the HumanCheck
-0xcF210904cD132cCDdC563C3cd3aeD1C312Bae900, which reads the badges 0x4722726F0b42c4Ab1ff1E5BF4e9c479A91654F1b: the pot pays back
-every wallet that holds the badge. That was its own stage, before and apart from the draw (no VRF subscription): `script/mainnet.sh
-ethereum check human` rehearsed it on a fork, `live human` sent its 4 transactions at nonces 74 to 77 (the badge contract with the
+from it. On Ethereum the pot's terms are set through the Safe in the pool's stage, a day after the kit, and its human check is not named
+yet on the fixed build's kit, so no one on Ethereum is paid back yet. The human stage is its own, apart from the draw (no VRF
+subscription): `script/mainnet.sh ethereum check human` rehearses it on a fork and `live human` sends it (the badge contract with the
 Safe as admin, the Safe's grant of the issuer role to the server's key-service key, HumanCheck, the Safe's `setHuman` on the pot,
-once for ever; 2541400 gas, as rehearsed), both contracts are verified on Etherscan and Sourcify, and `read human` reads it back.
-What it sent is `script/HumanStage.sol`, the stage Unichain Sepolia ran: there the check has been named since block 68554360.
-The badges are minted only by a voucher the server signs with the issuer's key; on Ethereum the page that claims one is the draw
-page, which the site does not build while the draw cannot run, so until then the pot fills and no wallet on Ethereum holds a badge.
+once for ever). What it sends is `script/HumanStage.sol`, the stage Unichain Sepolia ran: there the check has been named since block
+68554360. The badges are minted only by a voucher the server signs with the issuer's key.
 
 ## The address bits
 
@@ -134,15 +129,15 @@ Only what runs today is listed.
 
 | Partner | What the hook uses | Where it runs |
 |---|---|---|
-| Uniswap v4 | The `PoolManager`, the hook interface through `v4-periphery`'s `BaseHook`, ERC-6909 claims for money held in the pool, and v4's fee override. Uniswap's `V4Quoter` quotes every swap path (`test/Mandate.quoter.t.sol`). The hook emits URC-2 `HookSwap` when waiting swaps fill part of a swap, and `MandateStats` answers URC-3 `IHookStats` | Ethereum, live (the ETH/USDC pool open since 2026-11-26, empty); Unichain Sepolia, live |
-| Chainlink Data Feeds | The only price the hook trusts: one feed per coin, read through `latestRoundData` by `ChainlinkSource`. The live pools read ETH / USD and USDC / USD: on Ethereum `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419` and `0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6` (the price source's `feeds`, read 2026-11-26), on Unichain Sepolia `0xd9c93081210dFc33326B2af4C2c11848095E6a9a` and `0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC` | Ethereum, live; Unichain Sepolia, live |
-| World ID | A wallet proves once with World ID; the server's issuer key signs a voucher and the wallet mints a badge (`CredentialSbt`), one per World ID per chain. `HumanCheck` reads the badge, and the pot (`HumanRebate`) pays a rebate only to a wallet it answers yes for | Unichain Sepolia, live since block 68554360 (access0x1.com/hook/human hands out the badge); Ethereum, the check named on the pot at block 26502116, no badge handed out yet |
-| Safe | A Safe made by Safe's own proxy factory (`createProxyWithNonce`) is the `owner` of the price source (it can only add a coin's feed, after a public wait) and the `safe` of the pot (its rate, caps and human check; it can never take the pot's coins) | Ethereum, live (`owner()` and `safe()` read 2026-11-26 at block 26504278); the pot on Unichain Sepolia (`deployments/1301.mandate.json`) |
+| Uniswap v4 | The `PoolManager`, the hook interface through `v4-periphery`'s `BaseHook`, ERC-6909 claims for money held in the pool, and v4's fee override. Uniswap's `V4Quoter` quotes every swap path (`test/Mandate.quoter.t.sol`). The hook emits URC-2 `HookSwap` when waiting swaps fill part of a swap, and `MandateStats` answers URC-3 `IHookStats` | Ethereum, the hook live since 2026-11-28 (its ETH/USDC pool follows a day later); Unichain Sepolia, live |
+| Chainlink Data Feeds | The only price the hook trusts: one feed per coin, read through `latestRoundData` by `ChainlinkSource`. The live pools read ETH / USD and USDC / USD: on Ethereum `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419` and `0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6` (the fixed build's price source's `feeds`, read 2026-11-28 at block 26516365), on Unichain Sepolia `0xd9c93081210dFc33326B2af4C2c11848095E6a9a` and `0x25DdD2fEd0d51fe79d292Da47dd9f10AbdB4b3EC` | Ethereum, live; Unichain Sepolia, live |
+| World ID | A wallet proves once with World ID; the server's issuer key signs a voucher and the wallet mints a badge (`CredentialSbt`), one per World ID per chain. `HumanCheck` reads the badge, and the pot (`HumanRebate`) pays a rebate only to a wallet it answers yes for | Unichain Sepolia, live since block 68554360 (access0x1.com/hook/human hands out the badge); Ethereum, the pot deployed, its human check not named yet on this kit |
+| Safe | A Safe made by Safe's own proxy factory (`createProxyWithNonce`) is the `owner` of the price source (it can only add a coin's feed, after a public wait) and the `safe` of the pot (its rate, caps and human check; it can never take the pot's coins) | Ethereum, live (the price source's `owner()` and the pot's `safe()` read 2026-11-28 at block 26516365); the pot on Unichain Sepolia (`deployments/1301.mandate.json`) |
 
 Built but not live:
 - `ChainlinkSource` checks a chain's sequencer-uptime feed where Chainlink publishes one. Unichain Sepolia has none, so the live source holds the zero address there.
 - `PriceRelay` and `PriceMirror` carry a price by Chainlink CCIP or CRE. They are tested against mocks only (`test/PriceRelay.t.sol`, `test/PriceMirror.t.sol`).
-- `FloorToDollars` sells a floor token of an NFTX v4 pool for flETH, unwraps it and sells the ETH for dollars in a Mandate ETH pool, in one transaction. It is deployed on Ethereum (`0x121D238f764f17211A4D1c8D147446150A89Af3b`, `deployments/1.mandate.json`), but a sale fills only once Ethereum's Mandate pool holds liquidity, and that pool is empty.
+- `FloorToDollars` sells a floor token of an NFTX v4 pool for flETH, unwraps it and sells the ETH for dollars in a Mandate ETH pool, in one transaction. It is deployed on Ethereum (`0xE74B03D481315d8De205fFda33ec93734C16d6C8`, `deployments/1.mandate.json`), but a sale fills only once Ethereum's Mandate pool holds liquidity, and that pool is not open yet.
 
 ## Read more
 

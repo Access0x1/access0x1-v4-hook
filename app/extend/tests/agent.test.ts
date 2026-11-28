@@ -120,7 +120,7 @@ const py = (code: string, ...args: string[]) => {
   if (r.status !== 0) throw new Error(`python3 stopped (${r.status}): ${r.stderr}`);
   return r.stdout;
 };
-const JAR = { address: "0xb2467E28CA57987Cc4d58FD46902661D98bb951d", draw: true };
+const JAR = { address: "0x81BA421066119C88C3d7109A447e1ae35caB871C", draw: true };
 const CAN = { chainId: 1, chainName: "Ethereum", tipJar: JAR, badges: "0x00000000000000000000000000000000000000b1", humanCheck: "0x00000000000000000000000000000000000000b2", jarSetAt: 26_487_200 };
 const DRAW_CALLS = ["tip", "enter", "close", "expire", "claimPrize"];
 

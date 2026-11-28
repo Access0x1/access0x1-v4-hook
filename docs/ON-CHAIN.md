@@ -6,26 +6,57 @@ git history, never typed; `python3 script/on-chain-check.py` fails when this pag
 
 ## Ethereum (chain 1): the main network
 
-**This is the build the first in-house cold read of 2026-11-27 faulted (2 high, 4 medium, 3 low; `docs/PROOF.md`, "The four cold
-reads").** Its contracts cannot change. Its pool is empty, and it is not seeded and not submitted for routing. The fixed build
-(this repository's `src/`) replaces it at a new hook address once that build is deployed: the address is written by that deployment's
-chain record, `deployments/1.mandate.json`, and copied here from it, never typed.
-
-Live since 2026-11-24. Built from commit `2d46345`; every deployed file is identical to the pinned commit's (`V1` pin). The
-deployer sent 15 transactions at nonces 57 to 71 (blocks 26,484,914 to 26,484,929, all status 1) through Flashbots Protect; their
-hashes are `kitTransactions` in `deployments/1.mandate.json`. Every contract's live code hash equals its pin, and all 12 are
-source-verified on Etherscan and on Sourcify. Stage 2 is live since 2026-11-26: the deployer's nonces 72 and 73 (blocks 26,501,010
-and 26,501,011, both status 1, through Flashbots Protect) opened the ETH/USDC pool empty (no seed, gas only) and set the pot's terms
-through the Safe; their hashes are `pool.transactions` in the record.
+**The fixed build's kit is live since 2026-11-28; its pool is not open yet.** This is the build the four in-house cold reads
+of 2026-11-27 read (`docs/PROOF.md`, "The four cold reads"; the fourth found no high and no medium). The deployer sent 13
+transactions at nonces 78 to 90 (blocks 26516234 to 26516252, all status 1) through a private send endpoint; their hashes are
+`kitTransactions` in `deployments/1.mandate.json`, the record's commit is `329c327`, and the hook's code on chain is 23973 bytes,
+the size of the build. All 12 contracts match on Sourcify; on Etherscan 9 were verified by the run, and the pot, the tip jar and the
+floor helper read as verified by their likeness to the first deployment's, shown with this deployment's constructor arguments.
+`python3 script/hooklist-check.py ethereum 0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8` printed `hooklist-check: 11 ok, 0 failed`.
 
 | Contract | Address |
+|---|---|
+| Mandate (the hook, address bits `0x28C8`) | `0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8` |
+| ChainlinkSource (the price source) | `0xfdE89667752BAE3435b6F3DAb0396263576D2224` |
+| Curation (linked library, `src/libraries/Curation.sol`) | `0x06b95B98BB6Fa359193B065478c5dF562EA0fE29` |
+| Money (linked library, `src/libraries/Money.sol`) | `0x5795e590366f58Dbed4883b39DDbCC80f481249E` |
+| Opening (linked library, `src/libraries/Opening.sol`) | `0x60767f81C01396ec0acf751aBf061D7B1aE948C6` |
+| Orders (linked library, `src/libraries/Orders.sol`) | `0x841e240463238662534DA0C280873fF3610f9a33` |
+| Swapping (linked library, `src/libraries/Swapping.sol`) | `0x2FeA09f4963f862A7069A8fefA418fed931CD3B8` |
+| Waits (linked library, `src/libraries/Waits.sol`) | `0x90dbc3A63630e85BF06f3613bdC7B34A501901f3` |
+| MandateStats (the stats helper) | `0x310B69e9F2e729f955246e7350E131590718cC7e` |
+| HumanRebate (the pot) | `0x791a9261e31Cb0fa15406086526aAb0914c218b3` |
+| TipJar (donate; the draw once its human check and VRF subscription are named) | `0x81BA421066119C88C3d7109A447e1ae35caB871C` |
+| FloorToDollars | `0xE74B03D481315d8De205fFda33ec93734C16d6C8` |
+| The Safe (owner of the price source and of the pot's terms; the same Safe as the first deployment's) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
+| The deployer | `0xa121e1ef31bbf0826aa67dc01e7977e80af58d73` |
+| Uniswap v4 PoolManager (Uniswap's own) | `0x000000000004444c5dc75cB358380D2e3dE08A90` |
+
+**The pool follows a day later.** The price source counts a coin one day after it is listed, so the ETH/USDC pool and its first
+deposit (stage 2: open, approve, join and the pot's terms through the Safe, in one run) go out about a day after the kit. Its id on the
+fork rehearsal is `0xa622ac6ec3d1bb6af09a0a253846f32ee2a918d48d1d532f87c584b733c646c8` (rehearsed, not live); the record names the
+pool once it is sent and read back.
+
+**Not set up yet on this kit.** World ID's payback: the pot's `human()` reads `0x0000000000000000000000000000000000000000` (read at
+block 26516365), so no swap through the pot is paid back until the Safe names a human check on it. The daily draw: the tip jar's
+`human()` and `subId()` read 0 at the same block, so the draw cannot run and the site does not build its page; the jar takes donations.
+
+## Ethereum, replaced (still on chain, nothing points at it)
+
+**The first deployment, live since 2026-11-24, is the build the first in-house cold read of 2026-11-27 faulted (2 high, 4 medium,
+3 low).** The kit above replaced it. Its contracts cannot change; its pool `0xea94caa75dba33710235f42b3b767041bfeb4ea74b13e71ddb7c3dfcda853e6f`
+(native ETH and Circle's USDC, a changing fee, tick spacing 10) is open and empty, and it is not seeded and not submitted for routing.
+Built from commit `2d46345`, sent at the deployer's nonces 57 to 73 (the kit, then the empty pool and the pot's terms on 2026-11-26),
+its human stage at nonces 74 to 77. Its record is at the git tag `ethereum-first-deployment-2026-11-24`. The Orders library is the same
+code at the same address in both deployments, so it is named once, above.
+
+| Contract (first deployment) | Address |
 |---|---|
 | Mandate (the hook, address bits `0x28C8`) | `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8` |
 | ChainlinkSource (the price source) | `0xFD714779A732770ca0eb14f95769B63542e3Ac9F` |
 | Curation (linked library, `src/libraries/Curation.sol`) | `0x2D1d0C39Cbb0cCCb08E66E869a84Be1338424F27` |
 | Money (linked library, `src/libraries/Money.sol`) | `0x2D60dbfB22835f61099A98Bef673221D546d5Ce1` |
 | Opening (linked library, `src/libraries/Opening.sol`) | `0xe0a7ca57c90D541d35E6AcC0Da68e1E9602A35C8` |
-| Orders (linked library, `src/libraries/Orders.sol`) | `0x841e240463238662534DA0C280873fF3610f9a33` |
 | Swapping (linked library, `src/libraries/Swapping.sol`) | `0xE780F756834F4c167245885F0dbF9134f99C8E9D` |
 | Waits (linked library, `src/libraries/Waits.sol`) | `0xC87eb1951a2902f7c4ffA8C6DA9FF89998116477` |
 | MandateStats (the stats helper) | `0x6f7c77bc50Fe6e062390DDb50052D88b1fE9f2Cf` |
@@ -34,14 +65,6 @@ through the Safe; their hashes are `pool.transactions` in the record.
 | FloorToDollars | `0x121D238f764f17211A4D1c8D147446150A89Af3b` |
 | CredentialSbt (the human badges, the Safe as admin; human stage, nonces 74 to 77, blocks 26,502,106 to 26,502,116) | `0x4722726F0b42c4Ab1ff1E5BF4e9c479A91654F1b` |
 | HumanCheck (named on the pot once, by the Safe's `setHuman`) | `0xcF210904cD132cCDdC563C3cd3aeD1C312Bae900` |
-| The Safe (owner of the pot's terms; made by stage 1's first Safe call) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
-| The deployer | `0xa121e1ef31bbf0826aa67dc01e7977e80af58d73` |
-| Uniswap v4 PoolManager (Uniswap's own) | `0x000000000004444c5dc75cB358380D2e3dE08A90` |
-
-**The pool**: pool id `0xea94caa75dba33710235f42b3b767041bfeb4ea74b13e71ddb7c3dfcda853e6f`: native ETH and Circle's USDC
-(`0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`), a changing fee (`0x800000`), tick spacing 10. It opened empty: anyone fills it through the
-public JOIN. The pot's terms for it, read back from the chain: a rate of 1000, caps of 2957796382169749 wei of ETH and 5000649 raw USDC a
-caller a day (`bash script/mainnet.sh ethereum read`).
 
 ## Unichain Sepolia (chain 1301): the test network, the hook the pages use
 
