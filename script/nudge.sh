@@ -9,9 +9,13 @@
 # What it sends, from the keystore account ACCOUNT (default "default", 0xA121...8D73), each one mined before the next is sent:
 #   1. the coin going in approved to v4's PoolSwapTest router for at most the plan's maximum (only when USDC goes in)
 #   2. the swap: exact input, its price limit at Chainlink's own price, so it stops there and takes only what it needs
-#   3. a swap of 1,000,000,000,000 wei of ETH, in a later block, its limit one tick past the price: the hook re-centres its range on
-#      Chainlink's price on the first swap of a block and only while the pool's price is near Chainlink's (src/libraries/Swapping.sol
-#      `_rule`, Curation.sol `_reference`), so the swap that moves the price cannot also move the range
+#   3. a swap of 1 unit, in a later block, its price limit one tick PAST Chainlink's price in its own direction (1 wei of ETH in when
+#      the pool's price is at or above Chainlink's, else 1 USDC unit in, approved for that unit alone): the hook asks its rule on the
+#      first swap of a block only (src/libraries/Swapping.sol `_rule`). A pool that holds both coins and floats (no liquidity at its
+#      price) is first reset to Chainlink's price by the hook's own swap, and that reset is refused with PoolPriceOff (0x324591dc)
+#      when the asking swap's limit is at or short of Chainlink's price (src/libraries/Curation.sol `_reset`). Step 2's limit is at
+#      Chainlink's price, as every arbitrage swap's is, so step 2 cannot move the range; this one can. The pool's price must then be
+#      within the move gap of Chainlink's (the base fee in pips / 50, Curation.sol `_near`). A pool that holds one coin is not reset.
 #   4. the approval back to 0 (only when USDC went in)
 #
 #   bash script/nudge.sh read    sends nothing: the gap, the range, whether a join is let in
@@ -31,20 +35,20 @@ cd "$(dirname "$self")/.."
 RPC="${RPC_URL:-https://sepolia.unichain.org}"
 ACCOUNT="${ACCOUNT:-default}"
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
-HOOK=0x2a66693F77B68fefAF8C4d4f5646FEa3618968C8
-STATE=deployments/1301.mandate.json # the pool is the one the deployment record names (script/unichain-sepolia.sh writes it)
-read -r POOL SPACING < <(python3 -c "
+STATE=deployments/1301.mandate.json # the hook and the pool are the ones the deployment record names (script/unichain-sepolia.sh writes it)
+read -r HOOK POOL SPACING BUILT < <(python3 -c "
 import json, sys
 d = json.load(open('$STATE'))
 e = d.get('ethUsdc') or sys.exit('STOP: $STATE names no ETH/USDC pool')
-d['hook'].lower() == '$HOOK'.lower() or sys.exit('STOP: $STATE names another hook')
-print(e['poolId'], e['tickSpacing'])") || exit 1
+print(d['hook'], e['poolId'], e['tickSpacing'], d.get('commit', '?'))") || exit 1
+echo "hook $HOOK (built at $BUILT, from $STATE), pool $POOL"
+
 MANAGER=0x00B036B58a818B1BC34d502D3fE730Db729e62AC
 ROUTER=0x9140a78c1A137c7fF1c151EC8231272aF78a99A4 # v4-core's PoolSwapTest on Unichain Sepolia; manager() is MANAGER (checked below)
 USDC=0x31d0220469e10c4E71834a79b1f276d740d3768F
 ETH=0x0000000000000000000000000000000000000000
 KEY="($ETH,$USDC,8388608,$SPACING,$HOOK)" # 8388608 = 0x800000, the changing-fee flag; the plan checks the key hashes to POOL
-POKE=1000000000000                  # step 3: 0.000001 ETH
+POKE=1                              # step 3: 1 unit (1 wei of ETH, or 1 USDC unit)
 SWAP_SIG='swap((address,address,uint24,int24,address),(bool,int256,uint160),(bool,bool),bytes)'
 PLAN=.forge/nudge-plan.json
 GAS=.forge/nudge-gas.json
@@ -131,11 +135,15 @@ if direction != "none" and not (sl <= sqrt_ref <= su):
     blocked = (f"Chainlink's tick {ref_tick} is outside the range [{lower}, {upper}]: a swap there would sell all of the range's "
                f"{'ETH' if direction == 'usdc_in' else 'USDC'} and leave the pool holding one coin, with no liquidity, for good. Nothing is sent; "
                f"joins open again by themselves when Chainlink's price comes back within {st['offsetMax']} ticks of the pool's ({tick}).")
-# step 3's limit: one tick past the price it starts at, so a re-centred range that holds little can never be swept by it
-poke_limit = int(sqrt_at((ref_tick if direction != "none" else tick) - 1))
+# step 3: one unit, its limit one tick past Chainlink's price in its own direction, so the hook's reset of a floating pool that holds
+# both coins is not refused by this swap's limit (Curation.sol `_reset`). After step 2 the pool sits at Chainlink's price: ETH in.
+poke_eth = direction != "none" or sqrt >= sqrt_ref
+poke_limit = int(sqrt_at(ref_tick - 1)) if poke_eth else int(sqrt_at(ref_tick + 1))
+if poke_eth and poke_limit >= sqrt_ref or not poke_eth and poke_limit <= sqrt_ref:
+    sys.exit("STOP step 3's limit is not past Chainlink's price")
 plan = dict(block=int(block), now=now, tick=tick, sqrt=sqrt, liquidity=liq, sqrtRef=sqrt_ref, refTick=ref_tick, priceAge=now - updated,
             maxAge=st["maxAge"], gap=gap, offsetMax=st["offsetMax"], near=near, lower=lower, upper=upper, inside=inside,
-            direction=direction, need=need, maxIn=max_in, feeCap=fee_cap, blocked=blocked, pokeLimit=poke_limit,
+            direction=direction, need=need, maxIn=max_in, feeCap=fee_cap, blocked=blocked, pokeLimit=poke_limit, pokeEth=poke_eth,
             usdc=int(cast("call", usdc, "balanceOf(address)(uint256)", sender, *b).split()[0]),
             eth=int(cast("balance", sender, "--block", block)),
             allowance=int(cast("call", usdc, "allowance(address,address)(uint256)", sender, router, *b).split()[0]))
@@ -191,13 +199,23 @@ steps() {
   elif [ "$dir" = eth_in ]; then
     tx "$node" "$(at)" swap "$ROUTER" "$SWAP_SIG" "$KEY" "(true,-$max,$sqrt_ref)" "(false,false)" 0x --value "$max"; k=$((k + 1))
   fi
-  tx "$node" "$(at)" recentre "$ROUTER" "$SWAP_SIG" "$KEY" "(true,-$POKE,$(field pokeLimit))" "(false,false)" 0x --value "$POKE"; k=$((k + 1))
-  if [ "$dir" = usdc_in ]; then
+  if [ "$(field pokeEth)" = True ]; then
+    tx "$node" "$(at)" recentre "$ROUTER" "$SWAP_SIG" "$KEY" "(true,-$POKE,$(field pokeLimit))" "(false,false)" 0x --value "$POKE"; k=$((k + 1))
+  else
+    tx "$node" "$(at)" approve "$USDC" 'approve(address,uint256)' "$ROUTER" "$POKE"; k=$((k + 1))
+    tx "$node" "$(at)" recentre "$ROUTER" "$SWAP_SIG" "$KEY" "(false,-$POKE,$(field pokeLimit))" "(false,false)" 0x; k=$((k + 1))
+  fi
+  if [ "$dir" = usdc_in ] || [ "$(field pokeEth)" = False ]; then
     tx "$node" "$(at)" unapprove "$USDC" 'approve(address,uint256)' "$ROUTER" 0
   fi
 }
 
-count() { if [ "$(field direction)" = usdc_in ]; then echo 4; else echo 2; fi; }
+count() {
+  local n=1
+  if [ "$(field direction)" = usdc_in ]; then n=$((n + 3)); elif [ "$(field direction)" = eth_in ]; then n=$((n + 1)); fi
+  if [ "$(field pokeEth)" = False ]; then n=$((n + 2)); fi
+  echo "$n"
+}
 
 # The read after a run: joins open, the range inside the bounds, nothing left approved, every step in its own block.
 verdict() {
@@ -276,5 +294,5 @@ case "${1:-}" in
     verdict "$RPC" .forge/nudge-live.log || stop "the steps were mined but the read above is not what the fork showed: paste the output"
     echo "live done: joins are open on the money page"
     ;;
-  *) sed -n 2,25p "$self"; exit 1 ;;
+  *) sed -n 2,30p "$self"; exit 1 ;;
 esac

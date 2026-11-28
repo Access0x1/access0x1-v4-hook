@@ -16,7 +16,7 @@
 // The join is then priced as the pool will stand after the swap (restoredInputs). extend/tests/restore.test.ts holds the rules.
 
 import type { Address } from "viem";
-import { amount0Delta, amount1Delta, inside, sqrtAtTick, tickAtSqrt } from "./math";
+import { amount0Delta, amount1Delta, sqrtAtTick, tickAtSqrt } from "./math";
 import type { PoolView } from "./pool-view";
 import type { JoinInputs } from "./shares";
 
@@ -34,7 +34,7 @@ export type RestoreSwap = {
   /** Pool tick minus Chainlink's tick, when read. */
   gap: number;
 };
-export type Restore = { kind: "none" } | { kind: "swap"; swap: RestoreSwap } | { kind: "refused"; reason: "cannot-swap" | "outside-range" };
+export type Restore = { kind: "none" } | { kind: "swap"; swap: RestoreSwap } | { kind: "refused"; reason: "cannot-swap" | "outside-range" | "range-moves" };
 
 const NONE: Restore = { kind: "none" };
 const MILLION = 1_000_000n;
@@ -66,11 +66,13 @@ export function restorePlan(view: PoolView, router: Address | null): Restore {
   const fee = feeCeiling(view);
   if (!router || fee === null || fee >= 1_000_000) return far ? { kind: "refused", reason: "cannot-swap" } : NONE;
   const { lower, upper } = view.book.value;
-  // A swap that is the first of its block re-centres the range first while the pool is near Chainlink's price and the range is not
-  // around it (Swapping.sol `_rule`, Curation.sol `recentre`): the join would meet another range than the one it was priced on. A near
-  // pool lets the join in anyway, so it is sent as it is. A far pool cannot be re-centred (Curation `_reference` refuses it), so its
-  // range stays where it is while the swap puts the price back.
-  if (!far && !inside({ widthMin: s.widthMin, widthMax: s.widthMax, offsetMax: s.offsetMax }, lower, upper, view.refTick, view.key.tickSpacing)) return NONE;
+  // The first swap of a block asks the rule (Swapping.sol `_rule`, Curation.sol `recentre` and `_due`). While the pool's tick is inside
+  // the hook's range the rule is never due, so the swap meets the range the join is priced on. With the tick outside it the rule may move
+  // the range in that swap (a pool holding one coin is placed on that coin's side of both prices with no price check; one holding both is
+  // placed by its holdings, after a floating price is set to Chainlink's): the join would meet another range. A near pool lets the join in
+  // anyway, so it is sent as it is; a far one is refused here and waits for a swap to bring the price back.
+  const tick = view.slot0.value.tick;
+  if (tick < lower || tick >= upper) return far ? { kind: "refused", reason: "range-moves" } : NONE;
   const sl = sqrtAtTick(lower);
   const su = sqrtAtTick(upper);
   const sqrt = view.slot0.value.sqrtPriceX96;
@@ -96,7 +98,7 @@ export function restorePlan(view: PoolView, router: Address | null): Restore {
 }
 
 /** The readings a join is priced from, as the pool stands after the swap: at Chainlink's price, the range and its liquidity unchanged (a
- *  swap moves no liquidity, and the hook re-centres only while the pool is near), the most fee the swap can pay added to idle. */
+ *  swap moves no liquidity, and the rule is never due while the pool's tick is inside the range), the most fee the swap can pay added to idle. */
 export function restoredInputs(view: PoolView, swap: RestoreSwap): JoinInputs {
   const b = view.book.value;
   return {

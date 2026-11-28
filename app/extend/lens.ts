@@ -125,6 +125,7 @@ export type Book = {
   nonce: bigint;
   lastRefTick: number;
   moveTicks: number;
+  moveBlock: bigint;
   idle0: bigint;
   idle1: bigint;
   hold0: bigint;

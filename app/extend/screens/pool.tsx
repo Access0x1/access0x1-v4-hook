@@ -39,7 +39,9 @@ export function feeOf(view: PoolView, live: boolean, zeroForOne?: boolean): FeeP
     refTick: view.refTick ?? 0,
     lastRefTick: view.book.value.lastRefTick,
     moveTicks: view.book.value.moveTicks,
-    sameBlock: false,
+    lookedBlock: view.book.value.lookedBlock,
+    moveBlock: view.book.value.moveBlock,
+    block: view.block + 1n,
     flow: s.flow,
     zeroForOne,
   });
@@ -63,7 +65,7 @@ export function feeSentence(f: FeeParts): string {
   const capped = f.capped > 0 ? ` The cap took ${pipsToPercent(f.capped)} off.` : "";
   return (
     `A swap in the next block pays ${pipsToPercent(f.fee)}: ${pipsToPercent(f.base)} base, ${pipsToPercent(f.gapPart)} because the pool is ${f.gapTicks} ticks from ` +
-    `Chainlink's price, and ${pipsToPercent(f.movePart)} because Chainlink's price moved ${f.moveTicks} ticks since the hook last looked.${capped} ` +
+    `Chainlink's price, and ${pipsToPercent(f.movePart)} because Chainlink's price moved ${f.moveTicks} ticks in the last few blocks (a move stays owed for five blocks).${capped} ` +
     `The most it can ever be is ${pipsToPercent(f.cap)}.`
   );
 }

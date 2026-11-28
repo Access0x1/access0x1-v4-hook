@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { fullKey, mandate } from "../deployment";
-import { amount0Delta, amount1Delta, inside, sqrtAtTick, tickAtSqrt } from "../math";
+import { amount0Delta, amount1Delta, sqrtAtTick, tickAtSqrt } from "../math";
 import { joinBlocker, joinBlockerNow, joinInputs, sampleView, type PoolView } from "../pool-view";
 import { feeCeiling, restoreFrom, restorePlan, restoredInputs, type RestoreSwap } from "../restore";
 import { batchSteps, joinSteps, nextStep, planJoin, preflightStop, rehearsalWords } from "../screens/money";
@@ -144,12 +144,15 @@ describe("when a join puts the price back first", () => {
     expect(restorePlan(w, ROUTER)).toEqual({ kind: "refused", reason: "outside-range" });
   });
 
-  it("near but the range is not around Chainlink's price: no swap (the first swap of a block would re-centre the range under the join)", () => {
-    const off = { lower: REF_TICK - 1000 + 200, upper: REF_TICK + 1000 + 200 }; // centre 200 ticks from Chainlink's, limit 60
-    expect(inside({ widthMin: 200, widthMax: 2000, offsetMax: 60 }, off.lower, off.upper, REF_TICK, 20)).toBe(false);
+  it("the pool's tick outside the hook's range: no swap (the first swap of a block may move the range under the join, Curation `_due`)", () => {
+    const off = { lower: REF_TICK + onGrid(100), upper: REF_TICK + onGrid(1100) }; // the pool's tick (Chainlink's + 45 or + 73) is below the range
     expect(restorePlan(view(45, off), ROUTER)).toEqual({ kind: "none" });
-    // far, the range cannot be re-centred (Curation `_reference` refuses a far pool), so the swap is planned on the range as it stands
-    expect(restorePlan(view(73, off), ROUTER).kind).toBe("swap");
+    // far: refused, the range may move in that swap, so nothing is sized on it
+    expect(restorePlan(view(73, off), ROUTER)).toEqual({ kind: "refused", reason: "range-moves" });
+    expect(joinBlocker(view(73, off), ROUTER)).toMatch(/outside the hook's range, so the next swap may first move the range/);
+    // the tick inside the range, its centre away from Chainlink's: the rule is never due, so the swap is planned on the range as it stands
+    const aside = { lower: REF_TICK - onGrid(800), upper: REF_TICK + onGrid(1200) };
+    expect(restorePlan(view(73, aside), ROUTER).kind).toBe("swap");
   });
 
   it("no live price, or the sample: nothing is planned (the price rule says why)", () => {

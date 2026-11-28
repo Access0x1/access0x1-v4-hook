@@ -262,7 +262,7 @@ def main():
             bad("beforeSwap's transient lock was not found where expected")
 
     print("expected classification: dynamicFee true, upgradeable false, requiresCustomSwapData false, vanillaSwap false "
-          "(the returns-delta bit, the fee override, the re-centre), swapAccess none")
+          "(the returns-delta bit, the fee override, the range move), swapAccess none")
     return finish()
 
 

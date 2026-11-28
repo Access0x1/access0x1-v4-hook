@@ -98,7 +98,7 @@ describe("the loader reads one pool at one block through the client it is given"
           case "settingsOf":
             return { ...SAMPLE_SETTINGS, source: "0x00000000000000000000000000000000000000d1" };
           case "bookOf":
-            return { lower: -480, upper: 720, lookedBlock: 770n, movedBlock: 700n, nonce: 1n, lastRefTick: 100, moveTicks: 0, idle0: 0n, idle1: 0n, hold0: 0n, hold1: 0n, marks: { hwm: 0n, clawBase: 0n, clawTop: 0n, unvested: 0n, vestLast: 0n, vestEnd: 0n } };
+            return { lower: -480, upper: 720, lookedBlock: 770n, movedBlock: 700n, nonce: 1n, lastRefTick: 100, moveTicks: 0, moveBlock: 770n, idle0: 0n, idle1: 0n, hold0: 0n, hold1: 0n, marks: { hwm: 0n, clawBase: 0n, clawTop: 0n, unvested: 0n, vestLast: 0n, vestEnd: 0n } };
           case "extsload":
             // slot0 at its slot; any other slot is the range's position: liquidity 4,321 in the low 128 bits, junk above them
             return (a.args?.[0] === slot0SlotOf(id) ? slot0Word : `0x${"ff".repeat(16)}${(4321).toString(16).padStart(32, "0")}`) as Hex;

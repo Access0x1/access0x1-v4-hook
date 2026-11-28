@@ -12,7 +12,11 @@ function plainFee(i: FeeInput): number {
   if (i.feeCap === 0) return i.keyFee;
   if (!i.live) return i.feeBase;
   const dist = (a: number, b: number) => (a > b ? a - b : b - a);
-  let move = (i.sameBlock ? i.moveTicks : 0) + dist(i.refTick, i.lastRefTick);
+  // Swapping._rule: since = 0 for a later swap of the block, max for a pool never swapped in or looked at in a later block
+  const since = i.lookedBlock === i.block ? 0n : i.lookedBlock === 0n || i.lookedBlock > i.block ? 2n ** 256n - 1n : i.block - i.lookedBlock;
+  // Swapping._curve: the running move is forgotten 5 blocks after it last grew; the distance counts only when since <= 5
+  const moveTicks = i.moveBlock > i.block || i.block - i.moveBlock > 5n ? 0 : i.moveTicks;
+  let move = (since <= 5n ? dist(i.refTick, i.lastRefTick) : 0) + moveTicks;
   if (move > 16777215) move = 16777215;
   // FeeCurve.gap: flow 0 every swap; else the swap pays the gap only when it is on the pool's side (away when the tick moves off ref)
   const flow = i.flow ?? 0;
@@ -43,10 +47,14 @@ describe("the fee: the page equals a plain reimplementation", () => {
     expect(src).toContain("uint24 internal constant MAX_SWAP_FEE = 10_000;");
     expect(src).toContain("bool away = (spot > ref) != zeroForOne;");
     expect(src).toContain("return (flow == AWAY) == away ? d : 0;");
+    const swapping = readFileSync(join(process.cwd(), "../src/libraries/Swapping.sol"), "utf8");
+    expect(swapping).toContain("uint256 private constant MOVE_BLOCKS = 5;");
+    expect(swapping).toContain("if (book.moveBlock > block.number || block.number - book.moveBlock > MOVE_BLOCKS) book.moveTicks = 0; // forgotten");
+    expect(swapping).toContain("uint256 move = since <= MOVE_BLOCKS ? _distance(refTick, book.lastRefTick) : 0;");
   });
 
   it("flow: above Chainlink's price a swap that raises the tick moves away; flow 1 charges it the gap, flow 2 the other side", () => {
-    const base: FeeInput = { feeBase: 500, feeCap: 10_000, gapSlope: 10, moveSlope: 20, keyFee: 8388608, live: true, poolTick: 160, refTick: 120, lastRefTick: 120, moveTicks: 0, sameBlock: false };
+    const base: FeeInput = { feeBase: 500, feeCap: 10_000, gapSlope: 10, moveSlope: 20, keyFee: 8388608, live: true, poolTick: 160, refTick: 120, lastRefTick: 120, moveTicks: 0, lookedBlock: 99n, moveBlock: 0n, block: 100n };
     expect(feeParts({ ...base, flow: 1, zeroForOne: false })).toMatchObject({ gapTicks: 40, fee: 900 }); // away
     expect(feeParts({ ...base, flow: 1, zeroForOne: true })).toMatchObject({ gapTicks: 0, fee: 500 }); // back toward
     expect(feeParts({ ...base, flow: 2, zeroForOne: true })).toMatchObject({ gapTicks: 40, fee: 900 });
@@ -60,9 +68,17 @@ describe("the fee: the page equals a plain reimplementation", () => {
   });
 
   it("fixed, stale and capped cases", () => {
-    const base: FeeInput = { feeBase: 500, feeCap: 10_000, gapSlope: 2, moveSlope: 5, keyFee: 3000, live: true, poolTick: 160, refTick: 120, lastRefTick: 100, moveTicks: 7, sameBlock: false };
+    const base: FeeInput = { feeBase: 500, feeCap: 10_000, gapSlope: 2, moveSlope: 5, keyFee: 3000, live: true, poolTick: 160, refTick: 120, lastRefTick: 100, moveTicks: 7, lookedBlock: 99n, moveBlock: 90n, block: 100n };
     expect(feeParts(base)).toMatchObject({ kind: "curve", fee: 680, gapTicks: 40, gapPart: 80, moveTicks: 20, movePart: 100, capped: 0 });
-    expect(feeParts({ ...base, sameBlock: true }).moveTicks).toBe(27);
+    // the running move is owed for 5 blocks from the block it last grew in, then forgotten (D10)
+    expect(feeParts({ ...base, moveBlock: 95n }).moveTicks).toBe(27);
+    expect(feeParts({ ...base, moveBlock: 94n }).moveTicks).toBe(20);
+    // the distance since the pool's last swap counts only when that swap is at most 5 blocks back (D7): a quiet pool pays the base
+    expect(feeParts({ ...base, lookedBlock: 94n }).moveTicks).toBe(0);
+    expect(feeParts({ ...base, lookedBlock: 95n }).moveTicks).toBe(20);
+    expect(feeParts({ ...base, lookedBlock: 0n }).moveTicks).toBe(0);
+    // a later swap of the same block: the distance from the last look (0 when Chainlink has not moved since) plus what is owed
+    expect(feeParts({ ...base, lookedBlock: 100n, moveBlock: 100n }).moveTicks).toBe(27);
     expect(feeParts({ ...base, feeCap: 0 })).toMatchObject({ kind: "fixed", fee: 3000 });
     expect(feeParts({ ...base, live: false })).toMatchObject({ kind: "base only: no live price", fee: 500 });
     expect(feeParts({ ...base, poolTick: 100_000 })).toMatchObject({ fee: 10_000 });
@@ -84,12 +100,14 @@ describe("the fee: the page equals a plain reimplementation", () => {
         refTick: r(200_000) - 100_000,
         lastRefTick: r(200_000) - 100_000,
         moveTicks: r(1000),
-        sameBlock: r(2) === 0,
+        lookedBlock: r(4) === 0 ? 0n : BigInt(990 + r(20)),
+        moveBlock: BigInt(990 + r(20)),
+        block: 1000n,
         flow: r(3),
         zeroForOne: r(2) === 0,
       };
       const p = feeParts(i);
-      expect(p.fee, JSON.stringify(i)).toBe(plainFee(i));
+      expect(p.fee, JSON.stringify(i, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toBe(plainFee(i));
       if (p.kind === "curve") expect(p.base + p.gapPart + p.movePart).toBe(p.fee + p.capped);
       if (feeCap !== 0) expect(p.fee).toBeLessThanOrEqual(feeCap);
     }

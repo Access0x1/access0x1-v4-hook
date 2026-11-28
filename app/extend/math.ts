@@ -4,7 +4,9 @@
 //   poolIdOf        v4-core PoolIdLibrary.toId: keccak256(abi.encode(key))
 //   sqrtAtTick      v4-core TickMath.getSqrtPriceAtTick (the same constants, the same rounding)
 //   tickAtSqrt      v4-core TickMath.getTickAtSqrtPrice: the largest tick whose square-root price is at most the given one
-//   usable, inside  src/libraries/Compass.sol: the range a curator may choose around Chainlink's tick
+//   usable, inside  src/libraries/Compass.sol: the ticks v4 allows, and the bounds a pool's first range must meet at OPEN
+//   widthAllowed    Compass.widthAllowed: a width the curator may sign (on the grid, between widthMin and widthMax)
+//   moveGap         Curation._moveGap: how far, in ticks, the pool's price may be from Chainlink's when a range is moved
 //   bounds          the outermost ticks a range can reach: the centre at most offsetMax from Chainlink's tick, the width at most widthMax
 //   amount0Delta    v4-core SqrtPriceMath.getAmount0Delta (unsigned): token0 for a liquidity between two square-root prices
 //   amount1Delta    v4-core SqrtPriceMath.getAmount1Delta (unsigned): token1 for the same
@@ -92,6 +94,19 @@ export function inside(b: Bounds, lower: number, upper: number, refTick: number,
   let offset = lower + sdiv(width, 2) - refTick;
   if (offset < 0) offset = -offset;
   return offset <= b.offsetMax;
+}
+
+/** Compass.widthAllowed: a width the curator may sign, on the grid and between the pool's narrowest and widest (plan 16, D2). */
+export function widthAllowed(b: Pick<Bounds, "widthMin" | "widthMax">, width: number, spacing: number): boolean {
+  return Number.isInteger(width) && width >= b.widthMin && width <= b.widthMax && width % spacing === 0;
+}
+
+/** v4's flag for a pool whose fee the hook sets (LPFeeLibrary.DYNAMIC_FEE_FLAG). */
+export const DYNAMIC_FEE_FLAG = 0x800000;
+
+/** Curation._moveGap: the base fee in pips / 50, rounded down (feeBase for a changing-fee pool, the key's fee for a fixed one). */
+export function moveGap(keyFee: number, feeBase: number): number {
+  return Math.floor((keyFee === DYNAMIC_FEE_FLAG ? feeBase : keyFee) / 50);
 }
 
 /** The outermost ticks any allowed range can touch, and the zone its centre must stay in. */

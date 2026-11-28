@@ -93,7 +93,7 @@ describe("what the table refuses", () => {
 
   it("join and steer go to the hook and pass", () => {
     expect(assertOurCall(DEPLOYED, buildJoin(DEPLOYED, key, { shares: 2000n, max0: 5n, max1: 6n, to: ME, deadline: 9n }, null)).name).toBe("join");
-    expect(assertOurCall(DEPLOYED, buildSteer(DEPLOYED, key, { lower: -60, upper: 60, sender: "0x0000000000000000000000000000000000000000", deadline: 9n, signature: "0x1234" }, null)).name).toBe("steer");
+    expect(assertOurCall(DEPLOYED, buildSteer(DEPLOYED, key, { width: 120, sender: "0x0000000000000000000000000000000000000000", deadline: 9n, signature: "0x1234" }, null)).name).toBe("steer");
   });
 
   it("a JOIN into an ETH pool carries exactly its ETH maximum, and nothing else carries value", () => {

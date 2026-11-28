@@ -43,7 +43,7 @@ export function uniswapAdds(s: Settings | null): Add[] {
   return [
     {
       title: "The range follows the price.",
-      here: "When the range has drifted out of the bounds around Chainlink's price, the first swap of a block centres it on Chainlink's price again, at the same width. No one has to send anything.",
+      here: "When the price has left the range, the first swap of a block puts the range back at the price with everything the pool holds, at the same width. With the fee curve on, a pool that floats counts as two coins, and its range then moves only on a block's first swap whose limit lies past Chainlink's price, or by the curator's signed width: arbitrage alone does not move it.",
       plain: "A plain v4 position stays where it was placed and earns nothing once the price leaves it, until its owner sends a transaction to move it.",
       by: { kind: "callback", name: "beforeSwap" },
     },
@@ -97,7 +97,7 @@ export function uniswapAdds(s: Settings | null): Add[] {
     },
     {
       title: "A curator, inside fixed limits.",
-      here: `A curator may move the range only inside bounds fixed when the pool opened, and is paid at most ${cap} of the gain above the pool's best mark, in shares, released over ${vest}. What is not yet released is burned if the value of a share falls.`,
+      here: `A curator sets only the range's width, inside bounds fixed when the pool opened; the hook places it. The curator is paid at most ${cap} of the gain above the pool's best mark, in shares, released over ${vest}. What is not yet released is burned if the value of a share falls.`,
       plain: "A plain v4 pool has no curator: each provider moves their own position.",
       by: { kind: "verb", name: "steer" },
     },
@@ -330,8 +330,8 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
           {n(PROOF.branches.hit)} of {n(PROOF.branches.of)}, functions {n(PROOF.functions.hit)} of {n(PROOF.functions.of)}.
         </li>
         <li>
-          Every guard was broken on purpose, one at a time, and a test failed each time ({n(PROOF.mutations)} breaks,{" "}
-          <code>script/sabotage.sh</code>).
+          Every guard is broken on purpose, one at a time, and must make a test fail ({n(PROOF.mutations)} breaks,{" "}
+          <code>script/sabotage.sh</code>; <code>docs/PROOF.md</code> says which runs hold each, and which did not).
         </li>
         {PROOF.forks.map((f) => (
           <li key={f.what}>

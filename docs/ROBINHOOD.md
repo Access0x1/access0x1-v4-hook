@@ -1,7 +1,7 @@
 # Tokenized stocks on Robinhood Chain (4663)
 
 The helpers around the hook for tokenized stocks: `StockDoor`, `StockGate`, `StockLens`, `StockShelf` and `AgentFloat`. All five are in
-the Robinhood Chain kit (`script/RobinhoodChain.s.sol`, sent by `script/robinhood.sh`), rehearsed on a fork of the live chain; none is sent yet. The hook itself is in [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md).
+the Robinhood Chain kit (`script/RobinhoodChain.s.sol`, sent by `script/robinhood.sh`), rehearsed on a fork of the live chain; none is sent yet. The kit opens each Mandate pool and makes its first deposit in the same run, so a send needs `SEED_NVDA_USDG` and `SEED_TSLA_USDG`, the USDG side of each first deposit in raw units (the stock side is its worth at the gate's price at run time; a first deposit needs at least 1,000 raw units of each coin); no pool is left open and empty. The hook itself is in [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md).
 
 In the Robinhood Chain kit, not sent yet. `src/helpers/StockDoor.sol` is a helper around the hook for a pool of a stock token against a dollar token: no owner, no state, and it holds nothing between calls. The hook address is its one constructor argument; no token or chain address is in the code.
 

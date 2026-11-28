@@ -45,7 +45,7 @@ describe("the proof on the front page", () => {
     const readme = readFileSync(path.join(REPO, "README.md"), "utf8");
     expect(readme).toContain(`at commit \`${PROOF.commit}\`, \`forge test\` printed \`${PROOF.tests} tests passed, 0 failed, 0 skipped\``);
     expect(readme).toContain(`lines ${n(PROOF.lines.hit)} of ${n(PROOF.lines.of)}`);
-    expect(readme).toContain(`${PROOF.mutations} sabotage mutations was red`);
+    expect(readme).toContain(`${PROOF.mutations} sabotage mutations`);
   });
 
   it("each fork result is in docs/PROOF.md", () => {

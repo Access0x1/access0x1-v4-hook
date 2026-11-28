@@ -986,18 +986,18 @@
           },
           {
             "name": "lookedBlock",
-            "type": "uint48",
-            "internalType": "uint48"
+            "type": "uint40",
+            "internalType": "uint40"
           },
           {
             "name": "movedBlock",
-            "type": "uint48",
-            "internalType": "uint48"
+            "type": "uint40",
+            "internalType": "uint40"
           },
           {
             "name": "nonce",
-            "type": "uint64",
-            "internalType": "uint64"
+            "type": "uint40",
+            "internalType": "uint40"
           },
           {
             "name": "lastRefTick",
@@ -1008,6 +1008,11 @@
             "name": "moveTicks",
             "type": "uint24",
             "internalType": "uint24"
+          },
+          {
+            "name": "moveBlock",
+            "type": "uint40",
+            "internalType": "uint40"
           },
           {
             "name": "idle0",
@@ -2669,12 +2674,7 @@
         ]
       },
       {
-        "name": "lower",
-        "type": "int24",
-        "internalType": "int24"
-      },
-      {
-        "name": "upper",
+        "name": "width",
         "type": "int24",
         "internalType": "int24"
       },

@@ -165,6 +165,13 @@ export function joinBlocker(view: PoolView, router: Address | null = null): stri
       `${ticksAsPercent(g.offsetMax)}% of Chainlink's price. It opens again as soon as Chainlink's price comes back inside the range. Leaving is always open.`
     );
   }
+  if (r.kind === "refused" && r.reason === "range-moves") {
+    return (
+      `Joining is paused: the pool prices ${t0.symbol} at ${pool} ${t1.symbol} and Chainlink at ${ref} ${t1.symbol}, ${ticksAsPercent(g.gap)}% apart, and the pool's price is ` +
+      `outside the hook's range, so the next swap may first move the range by what the pool holds. This pool takes new money only within ` +
+      `${ticksAsPercent(g.offsetMax)}% of Chainlink's price. It opens again as soon as a swap brings the two prices that close. Leaving is always open.`
+    );
+  }
   return (
     `Joining is paused: the pool prices ${t0.symbol} at ${pool} ${t1.symbol} and Chainlink at ${ref} ${t1.symbol}, ${ticksAsPercent(g.gap)}% apart. ` +
     `This pool takes new money only within ${ticksAsPercent(g.offsetMax)}% of Chainlink's price, so a deposit is never put in at a price that was pushed away. ` +

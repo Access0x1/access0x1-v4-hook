@@ -119,23 +119,19 @@
     },
     {
       "name": "steer",
-      "signature": "steer((address,address,uint24,int24,address),int24,int24,address,uint256,bytes)",
-      "selector": "0xaf30f6ae",
+      "signature": "steer((address,address,uint24,int24,address),int24,address,uint256,bytes)",
+      "selector": "0x87e0f62c",
       "target": "hook",
       "page": "curators",
       "needsPrice": true,
-      "words": "STEER: send a range the curator signed. Anyone may send it, or only the sender it names; it is used once.",
+      "words": "STEER: send a width the curator signed. The hook places the range of that width by what the pool holds, at the pool's price near Chainlink's. Anyone may send it, or only the sender it names; it is used once.",
       "inputs": [
         {
           "name": "key",
           "type": "(address,address,uint24,int24,address)"
         },
         {
-          "name": "lower",
-          "type": "int24"
-        },
-        {
-          "name": "upper",
+          "name": "width",
           "type": "int24"
         },
         {
@@ -326,7 +322,7 @@
       "outputs": [
         {
           "name": "",
-          "type": "(int24,int24,uint48,uint48,uint64,int24,uint24,uint128,uint128,uint128,uint128,(uint256,uint256,uint256,uint256,uint64,uint64))"
+          "type": "(int24,int24,uint40,uint40,uint40,int24,uint24,uint40,uint128,uint128,uint128,uint128,(uint256,uint256,uint256,uint256,uint64,uint64))"
         }
       ]
     },
@@ -1865,18 +1861,18 @@
               },
               {
                 "name": "lookedBlock",
-                "type": "uint48",
-                "internalType": "uint48"
+                "type": "uint40",
+                "internalType": "uint40"
               },
               {
                 "name": "movedBlock",
-                "type": "uint48",
-                "internalType": "uint48"
+                "type": "uint40",
+                "internalType": "uint40"
               },
               {
                 "name": "nonce",
-                "type": "uint64",
-                "internalType": "uint64"
+                "type": "uint40",
+                "internalType": "uint40"
               },
               {
                 "name": "lastRefTick",
@@ -1887,6 +1883,11 @@
                 "name": "moveTicks",
                 "type": "uint24",
                 "internalType": "uint24"
+              },
+              {
+                "name": "moveBlock",
+                "type": "uint40",
+                "internalType": "uint40"
               },
               {
                 "name": "idle0",
@@ -3548,12 +3549,7 @@
             ]
           },
           {
-            "name": "lower",
-            "type": "int24",
-            "internalType": "int24"
-          },
-          {
-            "name": "upper",
+            "name": "width",
             "type": "int24",
             "internalType": "int24"
           },
@@ -7037,6 +7033,11 @@
             "name": "aggregator",
             "type": "address",
             "internalType": "contract IAggregator"
+          },
+          {
+            "name": "ageLimit",
+            "type": "uint32",
+            "internalType": "uint32"
           }
         ],
         "outputs": [],
@@ -7070,8 +7071,13 @@
           },
           {
             "name": "activeAt",
-            "type": "uint64",
-            "internalType": "uint64"
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "ageLimit",
+            "type": "uint32",
+            "internalType": "uint32"
           }
         ],
         "stateMutability": "view"
@@ -7180,6 +7186,12 @@
             "internalType": "address"
           },
           {
+            "name": "ageLimit",
+            "type": "uint256",
+            "indexed": false,
+            "internalType": "uint256"
+          },
+          {
             "name": "activeAt",
             "type": "uint256",
             "indexed": false,
@@ -7191,6 +7203,11 @@
       {
         "type": "error",
         "name": "AlreadyAdded",
+        "inputs": []
+      },
+      {
+        "type": "error",
+        "name": "BadAgeLimit",
         "inputs": []
       },
       {

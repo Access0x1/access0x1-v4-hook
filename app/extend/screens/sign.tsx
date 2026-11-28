@@ -1,8 +1,9 @@
 "use client";
 
 // THE SIGN PAGE: the one place a signature is made. It shows EXACTLY what the wallet will be asked to sign (the typed data as JSON, and its
-// digest, the same digest the hook computes in Intents.digest), checks the range against the bounds first, and asks the wallet only when
-// "Sign in my wallet" is pressed. A signature sends nothing: it becomes a move only when someone sends it on the Curators page.
+// digest, the same digest the hook computes in Intents.digest), checks the width against the pool's bounds first, and asks the wallet only
+// when "Sign in my wallet" is pressed. The curator signs a WIDTH, never ticks: the hook places the range of that width by what the pool holds
+// (plan 16, D2). A signature sends nothing: it becomes a move only when someone sends it on the Curators page.
 
 import { useState } from "react";
 import { getAddress, isAddress, zeroAddress, type Hex } from "viem";
@@ -10,8 +11,8 @@ import { SampleTag } from "../../components/kit/sample-tag";
 import { PageFrame, ReadState, WalletLine } from "../components/frame";
 import { at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
-import { inside } from "../math";
-import { rangeDigest, signRange, typedDataJson, type RangeMessage } from "../sign";
+import { widthAllowed } from "../math";
+import { widthDigest, signWidth, typedDataJson, type WidthMessage } from "../sign";
 import { useAccount, useRunner } from "../use-account";
 import { LiveLine } from "../components/live-line";
 import { usePool } from "../use-pool";
@@ -23,8 +24,7 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
   const { view, status, problem: readProblem, readAt, live: readsAgain, refresh } = usePool(rec, 0);
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, run } = useRunner();
-  const [lower, setLower] = useState(view?.sample ? "-540" : "");
-  const [upper, setUpper] = useState(view?.sample ? "660" : "");
+  const [width, setWidth] = useState(view?.sample ? "1200" : "");
   const [minutes, setMinutes] = useState("30");
   const [sender, setSender] = useState("");
   const [signature, setSignature] = useState<Hex | null>(null);
@@ -32,34 +32,40 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
 
   const hook = rec.hook ?? getAddress(SAMPLE_HOOK);
   const named = sender.trim();
-  const valid = /^-?\d+$/.test(lower) && /^-?\d+$/.test(upper) && /^\d+$/.test(minutes) && (named === "" || isAddress(named));
-  const message: RangeMessage | null =
+  const valid = /^\d+$/.test(width) && /^\d+$/.test(minutes) && (named === "" || isAddress(named));
+  const message: WidthMessage | null =
     view && valid
-      ? { pool: view.poolId, lower: Number(lower), upper: Number(upper), sender: named === "" ? zeroAddress : getAddress(named), nonce: view.book.value.nonce, deadline: view.now.value + BigInt(minutes) * 60n }
+      ? { pool: view.poolId, width: Number(width), sender: named === "" ? zeroAddress : getAddress(named), nonce: view.book.value.nonce, deadline: view.now.value + BigInt(minutes) * 60n }
       : null;
-  const fits = view && message && view.refTick !== null ? inside(view.settings.value, message.lower, message.upper, view.refTick, view.key.tickSpacing) : false;
+  const fits = view && message ? widthAllowed(view.settings.value, message.width, view.key.tickSpacing) : false;
   const isCurator = account !== null && view !== null && getAddress(view.settings.value.curator) === account;
 
   const sign = run(async () => {
-    if (!account || !message) throw new Error("Connect the curator's wallet and fill in the range first.");
-    setSignature(await signRange(walletOrError(), account, rec.chainId, hook, message));
+    if (!account || !message) throw new Error("Connect the curator's wallet and fill in the width first.");
+    setSignature(await signWidth(walletOrError(), account, rec.chainId, hook, message));
   });
 
   return (
-    <PageFrame title="Sign" lead="The curator signs a range for a pool here, and sees exactly what is signed before the wallet asks. Signing sends nothing.">
+    <PageFrame title="Sign" lead="The curator signs a width for a pool's range here, and sees exactly what is signed before the wallet asks. Signing sends nothing.">
       <ReadState status={status} chainName={rec.chainName} problem={readProblem} retry={readsAgain ? refresh : undefined}>
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
       <div className="panel stack">
-        <h2>The range to sign</h2>
+        <h2>The width to sign</h2>
         {view?.sample && <SampleTag />}
+        <p>
+          The curator chooses how wide the range is; the hook chooses where it sits. When the signed width is sent, the hook takes the range out and
+          places a range of that width by everything the pool holds, at the pool&apos;s price, which must be near Chainlink&apos;s.
+        </p>
         <label className="field">
-          Lower tick
-          <input value={lower} onChange={(e) => setLower(e.target.value)} />
-        </label>
-        <label className="field">
-          Upper tick
-          <input value={upper} onChange={(e) => setUpper(e.target.value)} />
+          Width in ticks
+          {view && (
+            <span className="hint num">
+              {" "}
+              ({view.settings.value.widthMin} to {view.settings.value.widthMax}, a multiple of {view.key.tickSpacing})
+            </span>
+          )}
+          <input inputMode="numeric" value={width} onChange={(e) => setWidth(e.target.value)} />
         </label>
         <label className="field">
           Who may send it (blank: anyone; an address: only that one, so nobody can copy it from the mempool and send it first)
@@ -72,7 +78,7 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
         {message && (
           <p>
             <span className="chip" data-state={fits ? "ok" : "bad"}>
-              {fits ? "Inside the bounds" : "Outside the bounds: the hook would refuse it"}
+              {fits ? "A width the pool allows" : "Not a width the pool allows: the hook would refuse it (OutOfBounds)"}
             </span>
           </p>
         )}
@@ -88,7 +94,7 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
           </p>
           <pre data-typed-data="true">{typedDataJson(rec.chainId, hook, message)}</pre>
           <p>
-            Digest (what the hook recomputes): <code>{rangeDigest(rec.chainId, hook, message)}</code>
+            Digest (what the hook recomputes): <code>{widthDigest(rec.chainId, hook, message)}</code>
           </p>
         </div>
       )}
@@ -107,7 +113,7 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
         </button>
         {signature && (
           <p role="status">
-            Signature: <code>{signature}</code>. Take it, with the range, the sender {message?.sender} and the deadline {message?.deadline.toString()}, to the <a href={at("/curators/")}>Curators page</a> to send it.
+            Signature: <code>{signature}</code>. Take it, with the width {message?.width}, the sender {message?.sender} and the deadline {message?.deadline.toString()}, to the <a href={at("/curators/")}>Curators page</a> to send it.
           </p>
         )}
         {(problem || connectProblem) && (

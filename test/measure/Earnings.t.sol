@@ -55,7 +55,7 @@ contract KitNumbers is MainnetKit {
 ///               not when the pool's price is more than offsetMax from Chainlink's), its fees put back into the range at each move
 /// Each plain pool is on its own pair of the same coins, so the keys differ.
 /// Each step: a new block where Chainlink's answer is the round's and an arbitrageur trades each pool to the market; then a second
-/// block where a fixed stream of small trades crosses each pool both ways. Six runs vary one thing each (see the tests).
+/// block where a fixed stream of small trades crosses each pool both ways. Seven runs vary one thing each (see the tests).
 /// The table is printed with console2; nothing is written. Run: forge test --match-path "test/measure/*" -vv
 contract EarningsTest is Fixture {
     using PoolIdLibrary for PoolKey;
@@ -86,6 +86,7 @@ contract EarningsTest is Fixture {
         bool feeFixed; // Mandate's fee is fixed at FEE_BASE: its gap and move slopes are zero, the rest of its settings as live
         bool elastic; // a stream trade goes to an outside pool at FEE_BASE when this pool would charge it more
         bool lag; // the market is one round ahead of Chainlink: the hook sees round i - 1 while the market trades at round i
+        bool nudge; // block two opens with a 1-unit swap on Mandate's pool whose limit lies one tick past Chainlink's price
     }
 
     struct Pool {
@@ -141,6 +142,7 @@ contract EarningsTest is Fixture {
         uint256 share0; // every ShareCredited
         uint256 share1;
         uint256 skipped; // RecentreSkipped events
+        uint256 skippedOff; // of them, PoolPriceOff: the reset refused (the asking swap's limit at or short of Chainlink's price, or a coin moved) or the pool's price beyond the move gap
     }
 
     MockERC20 eth;
@@ -178,33 +180,41 @@ contract EarningsTest is Fixture {
 
     /// The arbitrageur trades every pool all the way to Chainlink's price, whatever the fee (as test/utils/Fixture.sol `_arbitrage`).
     function test_earnings_arbitrageToChainlink() public {
-        _run(Config("arbitrage trades to Chainlink's price", false, false, false, false));
+        _run(Config("arbitrage trades to Chainlink's price", false, false, false, false, false));
     }
 
     /// The arbitrageur stops where the fee eats the gain: the pool is left at Chainlink's price times (1 - fee) or over (1 - fee).
     function test_earnings_arbitrageStopsAtTheFee() public {
-        _run(Config("arbitrage stops where the fee eats the gain", true, false, false, false));
+        _run(Config("arbitrage stops where the fee eats the gain", true, false, false, false, false));
     }
 
     /// Control: Mandate with its fee fixed at the plain pools' fee, everything else as the first run. What is left of the gap to the
     /// plain positions is the range's management, not the fee.
     function test_earnings_feeFixedAtBase_arbitrageToChainlink() public {
-        _run(Config("CONTROL, Mandate's fee fixed at the plain fee; arbitrage trades to Chainlink's price", false, true, false, false));
+        _run(Config("CONTROL, Mandate's fee fixed at the plain fee; arbitrage trades to Chainlink's price", false, true, false, false, false));
     }
 
     /// Control: Mandate with its fee fixed at the plain pools' fee, everything else as the second run.
     function test_earnings_feeFixedAtBase_arbitrageStopsAtTheFee() public {
-        _run(Config("CONTROL, Mandate's fee fixed at the plain fee; arbitrage stops at the fee", true, true, false, false));
+        _run(Config("CONTROL, Mandate's fee fixed at the plain fee; arbitrage stops at the fee", true, true, false, false, false));
     }
 
     /// Demand that answers the fee: an outside pool charging the plain fee takes every stream trade a pool would charge more for.
     function test_earnings_streamGoesWhereTheFeeIsLower() public {
-        _run(Config("an outside pool at the plain fee takes any dearer stream trade; arbitrage stops at the fee", true, false, true, false));
+        _run(Config("an outside pool at the plain fee takes any dearer stream trade; arbitrage stops at the fee", true, false, true, false, false));
     }
 
     /// Chainlink one round behind the market: the arbitrageur trades to round i while the hook reads round i - 1.
     function test_earnings_chainlinkOneRoundBehindTheMarket() public {
-        _run(Config("Chainlink one round behind the market; arbitrage stops at the fee", true, false, false, true));
+        _run(Config("Chainlink one round behind the market; arbitrage stops at the fee", true, false, false, true, false));
+    }
+
+    /// As the second run, with one swap more: block two opens with a 1-unit swap on Mandate's pool whose price limit lies one
+    /// tick past Chainlink's price, before the stream. A two-coin pool that floats is first reset to Chainlink's price by the
+    /// hook's own swap, and that reset is refused when the asking swap's limit is at or short of Chainlink's price, which every
+    /// arbitrage swap's is; this swap's limit lies past it, so a due move can happen on it (as script/nudge.sh sends).
+    function test_earnings_arbitrageToChainlink_withANudgeEachBlock() public {
+        _run(Config("arbitrage trades to Chainlink's price; a 1-unit swap past Chainlink's price opens block two", false, false, false, false, true));
     }
 
     // ------------------------------------------------------------------ the run
@@ -241,6 +251,7 @@ contract EarningsTest is Fixture {
             t += BLOCK_SECONDS;
             vm.roll(block.number + 1);
             vm.warp(t);
+            if (cfg.nudge) _nudge(pools[0]);
             for (uint256 k; k < POOLS; ++k) {
                 _stream(pools[k], p);
             }
@@ -430,6 +441,16 @@ contract EarningsTest is Fixture {
         }
     }
 
+    /// One unit in, the price limit one tick past Chainlink's price in the swap's direction, so the hook's reset of a floating
+    /// two-coin pool is not refused by this swap's limit (Curation._reset refuses a limit at or short of Chainlink's price).
+    function _nudge(Pool storage pl) internal {
+        (uint160 spot,,,) = StateLibrary.getSlot0(pl.pm, pl.id);
+        int24 refTick = TickMath.getTickAtSqrtPrice(oracleP);
+        bool zeroForOne = spot >= oracleP;
+        uint160 limit = TickMath.getSqrtPriceAtTick(zeroForOne ? refTick - 1 : refTick + 1);
+        _swap(pl, flow, zeroForOne, 1, limit, NONE);
+    }
+
     /// The fee a swap in this direction will pay, read from the outside before it: a plain pool's fixed fee; for Mandate its curve
     /// as the hook computes it (src/libraries/Swapping.sol `_curve`): min(cap, base + gap x gapSlope + move x moveSlope), the move
     /// counted afresh on the first swap of a block and carried to the block's later swaps, the gap only on the side the flow
@@ -606,26 +627,47 @@ contract EarningsTest is Fixture {
     function _readLogs(uint8 src) internal {
         Vm.Log[] memory logs = vm.getRecordedLogs();
         bytes32 id = PoolId.unwrap(pools[0].id);
+        // The recorder keeps the logs of a call that later reverted. A skipped move (the rule's try reverted) takes the range
+        // out first, so its FeesCollected is in the record although nothing was collected: counted, the same unpaid fees
+        // came back at every skip (S9, 2026-11-28: 5832231.560591 against 73951.152017 charged). A FeesCollected is held
+        // until the router's swap that follows commits it, and dropped when a RecentreSkipped says its move was undone.
+        uint256 pending0;
+        uint256 pending1;
+        uint256 pendingShare0; // the share list's slice of those fees (Range._share, before FeesCollected): undone with them
+        uint256 pendingShare1;
         for (uint256 i; i < logs.length; ++i) {
             Vm.Log memory l = logs[i];
             if (l.topics.length == 0) continue;
             if (l.emitter == address(manager) && l.topics[0] == IPoolManager.Swap.selector) {
+                if (l.topics[2] != bytes32(uint256(uint160(address(hook))))) {
+                    g.gross0 += pending0;
+                    g.gross1 += pending1;
+                    g.share0 += pendingShare0;
+                    g.share1 += pendingShare1;
+                    (pending0, pending1, pendingShare0, pendingShare1) = (0, 0, 0, 0);
+                }
                 _swapLog(l, src);
                 continue;
             }
             if (l.emitter != address(hook) || l.topics.length < 2 || l.topics[1] != id) continue;
             if (l.topics[0] == IMandate.FeesCollected.selector) {
                 (uint256 a0, uint256 a1) = abi.decode(l.data, (uint256, uint256));
-                g.gross0 += a0;
-                g.gross1 += a1;
+                pending0 += a0;
+                pending1 += a1;
             } else if (l.topics[0] == IMandate.ShareCredited.selector) {
                 (uint256 a0, uint256 a1) = abi.decode(l.data, (uint256, uint256));
-                g.share0 += a0;
-                g.share1 += a1;
+                pendingShare0 += a0;
+                pendingShare1 += a1;
             } else if (l.topics[0] == IMandate.RecentreSkipped.selector) {
                 g.skipped++;
+                if (bytes4(abi.decode(l.data, (bytes4))) == IMandate.PoolPriceOff.selector) g.skippedOff++;
+                (pending0, pending1, pendingShare0, pendingShare1) = (0, 0, 0, 0); // the skipped move's collect was undone with it
             }
         }
+        g.gross0 += pending0;
+        g.gross1 += pending1;
+        g.share0 += pendingShare0;
+        g.share1 += pendingShare1;
     }
 
     function _swapLog(Vm.Log memory l, uint8 src) internal {
@@ -738,6 +780,7 @@ contract EarningsTest is Fixture {
         _row("fees charged on arbitrage (USDC side x fee)", p, 16);
         _row("fees charged on the stream (USDC side x fee)", p, 17);
         _row("position moves (skipped)", p, 18);
+        console2.log(string.concat("Mandate moves skipped with PoolPriceOff: ", vm.toString(g.skippedOff), " of ", vm.toString(g.skipped)));
         console2.log(
             string.concat(
                 "Mandate fees collected by the range, before the share list: ",

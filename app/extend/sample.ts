@@ -5,7 +5,7 @@
 import type { Book, RefPrice, Settings, Slot0 } from "./lens";
 import { sqrtAtTick } from "./math";
 
-export const SAMPLE_BLOCK = 0n;
+export const SAMPLE_BLOCK = 100n; // the block after the sample book last looked (99), so its move is still owed
 export const SAMPLE_NOW = 1_763_300_000n;
 export const SAMPLE_TOKENS = { token0: { symbol: "SAMPLE-A", decimals: 18 }, token1: { symbol: "SAMPLE-B", decimals: 18 } } as const;
 export const SAMPLE_KEY = {
@@ -53,6 +53,7 @@ export const SAMPLE_BOOK: Book = {
   nonce: 3n,
   lastRefTick: 100,
   moveTicks: 0,
+  moveBlock: 0n,
   idle0: 1_250_000_000_000_000_000n,
   idle1: 980_000_000_000_000_000n,
   hold0: 40_000_000_000_000_000_000n,

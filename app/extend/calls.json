@@ -22,12 +22,12 @@
     },
     {
       "name": "steer",
-      "signature": "steer((address,address,uint24,int24,address),int24,int24,address,uint256,bytes)",
-      "selector": "0xaf30f6ae",
+      "signature": "steer((address,address,uint24,int24,address),int24,address,uint256,bytes)",
+      "selector": "0x87e0f62c",
       "target": "hook",
       "page": "curators",
       "needsPrice": true,
-      "words": "STEER: send a range the curator signed. Anyone may send it, or only the sender it names; it is used once."
+      "words": "STEER: send a width the curator signed. The hook places the range of that width by what the pool holds, at the pool's price near Chainlink's. Anyone may send it, or only the sender it names; it is used once."
     },
     {
       "name": "approve",

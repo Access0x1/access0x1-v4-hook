@@ -6,6 +6,11 @@ git history, never typed; `python3 script/on-chain-check.py` fails when this pag
 
 ## Ethereum (chain 1): the main network
 
+**This is the build the first in-house cold read of 2026-11-27 faulted (2 high, 4 medium, 3 low; `docs/PROOF.md`, "The four cold
+reads").** Its contracts cannot change. Its pool is empty, and it is not seeded and not submitted for routing. The fixed build
+(this repository's `src/`) replaces it at a new hook address once that build is deployed: the address is written by that deployment's
+chain record, `deployments/1.mandate.json`, and copied here from it, never typed.
+
 Live since 2026-11-24. Built from commit `2d46345`; every deployed file is identical to the pinned commit's (`V1` pin). The
 deployer sent 15 transactions at nonces 57 to 71 (blocks 26,484,914 to 26,484,929, all status 1) through Flashbots Protect; their
 hashes are `kitTransactions` in `deployments/1.mandate.json`. Every contract's live code hash equals its pin, and all 12 are
@@ -39,6 +44,10 @@ public JOIN. The pot's terms for it, read back from the chain: a rate of 1000, c
 caller a day (`bash script/mainnet.sh ethereum read`).
 
 ## Unichain Sepolia (chain 1301): the test network, the hook the pages use
+
+This hook was built before the fix round of 2026-11-27 (it places the range the old way, and its STEER takes a signed range, not a
+width). The fixed build replaces it at a new address once deployed; `deployments/1301.mandate.json` and `app/deployment.json` then name
+the new one.
 
 Built from commit `d42bacb`; the sent bytes equal a rebuild of it and every contract is source-verified. Deployer nonces 201 to 208
 (block 68409524) sent the hook, its price source and its libraries; nonces 209 and 210 the strategy registry and the stats helper;

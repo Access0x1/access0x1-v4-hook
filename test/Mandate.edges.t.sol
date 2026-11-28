@@ -226,13 +226,16 @@ contract MandateEdgesTest is Fixture {
         hook.steer(key, 600, address(0), block.timestamp, _signed(600, 0, block.timestamp));
         Store.Book memory placed = hook.bookOf(id);
         assertLe(placed.upper, 1980, "control: a token1-only pool's range is placed under the price");
-        _chainlinkAt(2160);
+        // S9: Chainlink falls BELOW the pool's price in the same block. A token1-only range belongs next to the lower of
+        // the two prices (Compass.side, fix rounds D11 and D15), so the rule is now due; with Chainlink above the price
+        // (2,160, as this test had it) the lower price stayed the pool's and the rule was never due, so the guard was
+        // not held (sabotage row edge-rule-moves-a-signed-range-again survived).
+        _chainlinkAt(1880);
 
         vm.recordLogs();
-        vm.prank(swapper); // the block's first swap, aimed past Chainlink's price so a reset would be allowed
-        router.swap(
-            key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(2100)}), _plain(), ""
-        );
+        vm.prank(swapper); // the block's first swap: one unit, it only asks the rule
+        (uint160 p0,) = _poolPrice();
+        router.swap(key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: p0 + 1}), _plain(), "");
         Vm.Log[] memory logs = vm.getRecordedLogs();
         for (uint256 i; i < logs.length; ++i) {
             // MUST NEVER HAPPEN: the rule moves a range a signed width placed in the same block
@@ -243,10 +246,9 @@ contract MandateEdgesTest is Fixture {
         assertEq(b.upper, placed.upper);
 
         vm.roll(block.number + 1); // control: the next block's first swap is the rule's, and it is due
+        (uint160 p1,) = _poolPrice();
         vm.prank(swapper);
-        router.swap(
-            key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: TickMath.getSqrtPriceAtTick(2200)}), _plain(), ""
-        );
+        router.swap(key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: p1 + 1}), _plain(), "");
         assertTrue(hook.bookOf(id).upper != placed.upper, "control: the rule was not due after all");
     }
 

@@ -62,12 +62,12 @@
   {
     "id": "R7",
     "file": "extend/restore.ts",
-    "from": "if (!far && !inside({ widthMin: s.widthMin, widthMax: s.widthMax, offsetMax: s.offsetMax }, lower, upper, view.refTick, view.key.tickSpacing)) return NONE;",
+    "from": "if (tick < lower || tick >= upper) return far ? { kind: \"refused\", reason: \"range-moves\" } : NONE;",
     "to": "",
     "tests": [
       "extend/tests/restore.test.ts"
     ],
-    "note": "a near pool whose range is off-centre is not swapped: the swap would re-centre the range before the join"
+    "note": "a pool whose tick is outside the hook's range is not swapped: the first swap of a block may move the range before the join"
   },
   {
     "id": "R8",
