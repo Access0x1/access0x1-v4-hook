@@ -8,6 +8,7 @@ interface ISafeProxyFactory {
     function createProxyWithNonce(address singleton, bytes memory initializer, uint256 saltNonce)
         external
         returns (address proxy);
+    function proxyCreationCode() external pure returns (bytes memory);
 }
 
 interface ISafe {
@@ -57,6 +58,26 @@ abstract contract SafeOwner is Script {
         require(address(SAFE_FACTORY).codehash == SAFE_FACTORY_CODEHASH, "not Safe 1.4.1's proxy factory");
         require(SAFE_L2.codehash == SAFE_L2_CODEHASH, "not Safe 1.4.1's L2 singleton");
         require(SAFE_FALLBACK.codehash == SAFE_FALLBACK_CODEHASH, "not Safe 1.4.1's fallback handler");
+    }
+
+    /// The estate Safe's address for `owner` on this chain: the canonical factory's CREATE2 of the same singleton, setup and salt.
+    function safeAddress(address owner) public pure returns (address) {
+        address[] memory owners = new address[](1);
+        owners[0] = owner;
+        bytes memory setup = abi.encodeCall(
+            ISafe.setup, (owners, 1, address(0), "", SAFE_FALLBACK, address(0), 0, payable(address(0)))
+        );
+        bytes32 salt = keccak256(abi.encodePacked(keccak256(setup), SAFE_SALT));
+        bytes memory code = abi.encodePacked(SAFE_FACTORY.proxyCreationCode(), uint256(uint160(SAFE_L2)));
+        return vm.computeCreate2Address(salt, keccak256(code), address(SAFE_FACTORY));
+    }
+
+    /// The estate Safe, made in the caller's broadcast only when its address holds no code yet (a chain where an earlier kit made it
+    /// keeps it: one Safe for every kit, fix round S8), with the calls it had already made before this run.
+    function _estateSafe() internal returns (address safe, uint256 callsBefore) {
+        safe = safeAddress(msg.sender);
+        if (safe.code.length == 0) require(_safe() == safe, "the Safe landed elsewhere");
+        else callsBefore = ISafe(safe).nonce();
     }
 
     /// A Safe 1.4.1 (L2 singleton, the standard fallback handler) with the deployer as its one owner.

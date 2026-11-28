@@ -17,12 +17,11 @@ import {StrategyRegistry} from "../src/helpers/StrategyRegistry.sol";
 import {MandateStats} from "../src/helpers/MandateStats.sol";
 import {UnichainSepoliaBase} from "./utils/UnichainSepoliaBase.sol";
 import {HumanStage} from "./HumanStage.sol";
+import {ISafe} from "./utils/SafeOwner.sol";
 import {PotLists} from "./utils/PotLists.sol";
+import {KitPool} from "./utils/KitPool.sol";
 import {TestBadges} from "./utils/TestBadges.sol";
 
-interface ISafeFactoryCode {
-    function proxyCreationCode() external pure returns (bytes memory);
-}
 
 /// The verified-human pot (src/helpers/HumanRebate.sol, plan 08 part R) on Unichain Sepolia (1301), the way script/MainnetKit.s.sol
 /// puts it on the main networks: the estate Safe of script/utils/SafeOwner.sol (one address on every chain) sets its terms, and the
@@ -53,19 +52,6 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, HumanStage {
         );
     }
 
-    /// @notice The estate Safe's address on this chain: the canonical factory's CREATE2 of the same singleton, setup and salt.
-    function safeAddress(address owner) public pure returns (address) {
-        address[] memory owners = new address[](1);
-        owners[0] = owner;
-        bytes memory setup = abi.encodeCall(
-            ISafeSetup.setup, (owners, 1, address(0), "", SAFE_FALLBACK, address(0), 0, payable(address(0)))
-        );
-        bytes32 salt = keccak256(abi.encodePacked(keccak256(setup), SAFE_SALT));
-        bytes memory code =
-            abi.encodePacked(ISafeFactoryCode(address(SAFE_FACTORY)).proxyCreationCode(), uint256(uint160(SAFE_L2)));
-        return vm.computeCreate2Address(salt, keccak256(code), address(SAFE_FACTORY));
-    }
-
     /// @notice The lists with the pot: the split file's wallets at 9/10 of their weights, the pot last at 1,000.
     function potLists(address rebate) public view returns (Store.Lists memory l, uint16 shareBps) {
         (address[] memory to, uint16[] memory bps) =
@@ -86,6 +72,8 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, HumanStage {
         uint256 min1;
         uint112 cap0;
         uint112 cap1;
+        uint160 sqrtRef;
+        KitPool.Plan seed;
     }
 
     function pot() external returns (PoolId id, HumanRebate rebate, address safe) {
@@ -99,12 +87,13 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, HumanStage {
         p.shares = p.hook.balanceOf(msg.sender, uint256(PoolId.unwrap(p.old.toId())));
         (p.min0, p.min1) = _exitMins(p.hook, p.old, p.shares);
         (p.cap0, p.cap1) = _caps();
+        (p.sqrtRef, p.seed) = _potPlan(p.hook);
 
         vm.startBroadcast();
         if (p.safe.code.length == 0) require(_safe() == p.safe, "the Safe landed elsewhere");
         rebate = new HumanRebate(p.hook, p.safe);
         if (p.shares != 0) p.hook.exit(p.old, p.shares, p.min0, p.min1, msg.sender, block.timestamp + 1 hours);
-        id = _openAndSeed(p.hook, rebate);
+        id = _openAndSeed(p.hook, rebate, p.seed);
         _viaSafe(
             p.safe,
             address(rebate),
@@ -136,30 +125,34 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, HumanStage {
         cap1 = PotLists.dailyCap(USDC, address(USDC_USD), FEED_AGE);
     }
 
-    function _openAndSeed(Mandate hook, HumanRebate rebate) internal returns (PoolId id) {
+    /// The pot's pool opened AND given its first deposit in the same run (script/utils/KitPool.sol): SEED1 raw USDC, the ETH
+    /// side at Chainlink's price read now; the plan is made before the broadcast, so nothing is sent when it is refused.
+    function _potPlan(Mandate hook) internal view returns (uint160 sqrtRef, KitPool.Plan memory p) {
+        Store.Settings memory s = liveSettings(msg.sender, address(hook.sources()), vm.envAddress("REGISTRY"), 1);
+        int24[] memory none = new int24[](0);
+        (sqrtRef, p) = _firstDeposit(hook, potKey(address(hook)), s, none);
+    }
+
+    function _openAndSeed(Mandate hook, HumanRebate rebate, KitPool.Plan memory p) internal returns (PoolId id) {
         (Store.Lists memory lists, uint16 shareBps) = potLists(address(rebate));
-        PoolKey memory k = potKey(address(hook));
         Store.Settings memory s =
             liveSettings(msg.sender, address(hook.sources()), vm.envAddress("REGISTRY"), shareBps);
-        id = hook.openWith(k, s, WIDTH, lists);
-        IERC20(USDC).approve(address(hook), LIVE_MAX1);
-        hook.join{value: LIVE_MAX0}(k, LIVE_SHARES, LIVE_MAX0, LIVE_MAX1, msg.sender, block.timestamp + 1 hours);
+        (id,,) = KitPool.openAndSeed(hook, potKey(address(hook)), s, WIDTH, lists, p, msg.sender);
     }
 
     function _readBack(Plan memory p, PoolId id, HumanRebate rebate) internal view {
         Mandate hook = p.hook;
         address safe = p.safe;
-        _checkSafe(safe, ISafeNonce(safe).nonce()); // the deployer is the one owner, threshold 1
+        _checkSafe(safe, ISafe(safe).nonce()); // the deployer is the one owner, threshold 1
         require(address(rebate.hook()) == address(hook) && rebate.safe() == safe, "the pot's hook or Safe");
         require(address(rebate.human()) == address(0), "the pot names a human check: it must wait for World ID");
         require(!rebate.isHuman(msg.sender), "the pot counts someone as verified with no check named");
         (uint16 rate, uint112 c0, uint112 c1) = rebate.termsOf(id);
         require(rate == 1000 && c0 == p.cap0 && c1 == p.cap1, "the pot's terms");
         require(rebate.lowestFee(potKey(address(hook))) == 500, "the pool's lowest fee is not the base 0.05%");
-        require(
-            hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id))) == LIVE_SHARES - LOCKED_SHARES, "shares readback"
-        );
         Store.Settings memory got = hook.settingsOf(id);
+        KitPool.checkSeeded(hook, potKey(address(hook)), got, p.sqrtRef, p.seed, msg.sender);
+        _logPlan(p.seed);
         require(got.registry == vm.envAddress("REGISTRY") && got.feeCap == 10_000 && got.flow == 1, "settings readback");
         PotLists.check(hook.splitOf(id), vm.envAddress("SPLIT_TO", ","), vm.envUint("SPLIT_BPS", ","), address(rebate));
         PotLists.check(hook.shareOf(id), vm.envAddress("SPLIT_TO", ","), vm.envUint("SPLIT_BPS", ","), address(rebate));
@@ -280,19 +273,3 @@ contract UnichainSepoliaPot is UnichainSepoliaBase, HumanStage {
     }
 }
 
-interface ISafeSetup {
-    function setup(
-        address[] calldata owners,
-        uint256 threshold,
-        address to,
-        bytes calldata data,
-        address fallbackHandler,
-        address paymentToken,
-        uint256 payment,
-        address payable paymentReceiver
-    ) external;
-}
-
-interface ISafeNonce {
-    function nonce() external view returns (uint256);
-}

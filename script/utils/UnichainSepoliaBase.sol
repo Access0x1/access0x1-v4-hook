@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.38;
 
-import {Script} from "forge-std/Script.sol";
+import {Script, console2} from "forge-std/Script.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -9,6 +9,9 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {Store} from "../../src/libraries/Store.sol";
 import {IAggregator} from "../../src/price/ChainlinkSource.sol";
+import {IReferencePrice} from "../../src/interfaces/IReferencePrice.sol";
+import {Mandate} from "../../src/Mandate.sol";
+import {KitPool} from "./KitPool.sol";
 
 /// What every Unichain Sepolia (1301) stage shares: the chain's addresses, the pool's coins, settings and seed. Kept apart from
 /// script/UnichainSepoliaPool.s.sol, whose kit() carries the hook's creation code and with it the hook's linked libraries, so a stage
@@ -31,7 +34,6 @@ abstract contract UnichainSepoliaBase is Script {
     // drifts on a test network with nobody trading it back (script/nudge.sh moves it back only from inside; the first pool's range of 400
     // ticks was left behind on 2026-11-21, docs/ON-CHAIN.md)
     int24 internal constant WIDTH = 2000;
-    uint256 internal constant LOCKED_SHARES = 1000; // the first join leaves these with the pool for ever
 
     function settings(address curator, address source) public pure returns (Store.Settings memory s) {
         s.curator = curator;
@@ -49,10 +51,6 @@ abstract contract UnichainSepoliaBase is Script {
     // ---- the public test pool: native ETH and Circle's testnet USDC, every setting on ----
 
     address internal constant USDC = 0x31d0220469e10c4E71834a79b1f276d740d3768F; // Circle's USDC on Unichain Sepolia, 6 decimals
-    uint256 internal constant LIVE_SHARES = 2e12; // the seed: a first deposit gets one share per unit of liquidity (about 0.0024 ETH
-    // and 4 USDC over 2,000 ticks)
-    uint256 internal constant LIVE_MAX0 = 0.004 ether; // the most ETH the seed may spend; the hook sends the rest back
-    uint256 internal constant LIVE_MAX1 = 6e6; // the most USDC the seed may spend (6 USDC)
 
     /// @notice The changing-fee curve and every switch the hook has, on the first pool's bounds, age and capacity.
     function liveSettings(address curator, address source, address registry, uint16 shareBps)
@@ -78,6 +76,30 @@ abstract contract UnichainSepoliaBase is Script {
             PoolKey(
                 Currency.wrap(address(0)), Currency.wrap(USDC), LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(hook)
             );
+    }
+
+    /// The checks before any send and a pool's first deposit (fix round S8, script/utils/KitPool.sol): SEED1 raw USDC units (6
+    /// decimals), the ETH side its worth at the source's Chainlink price read now, in the range of WIDTH centred there.
+    function _firstDeposit(Mandate hook, PoolKey memory k, Store.Settings memory s, int24[] memory spacings)
+        internal
+        view
+        returns (uint160 sqrtRef, KitPool.Plan memory p)
+    {
+        KitPool.checkKey(k, s);
+        KitPool.checkFree(hook, k, s, WIDTH, spacings);
+        (sqrtRef,) = IReferencePrice(s.source).price(k.currency0, k.currency1);
+        require(sqrtRef != 0, "no price yet: the coins' wait has not passed, or a feed is stale");
+        p = KitPool.plan(sqrtRef, WIDTH, k.tickSpacing, true, vm.envUint("SEED1"));
+    }
+
+    function _logPlan(KitPool.Plan memory p) internal pure {
+        console2.log("SHARES", p.shares);
+        console2.log("MAX0", p.max0);
+        console2.log("MAX1", p.max1);
+        console2.log("HOLD0", p.hold0);
+        console2.log("HOLD1", p.hold1);
+        console2.log("LOWER", p.lower);
+        console2.log("UPPER", p.upper);
     }
 
 }

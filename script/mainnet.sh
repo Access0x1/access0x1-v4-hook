@@ -5,8 +5,10 @@
 #   bash script/mainnet.sh <chain> check        sends nothing: committed tree, chain, the deployer's nonce now, stage 1 on a local
 #                                               fork of the live chain, the live node's gas for it; writes what the rehearsal put
 #                                               where into deployments/<id>.rehearsal.json (commit it before the live stage)
-#   bash script/mainnet.sh <chain> check pool   sends nothing: stage 1 (or the live kit, once sent), a day passed, stage 2 with the
-#                                               real split file, and a swap each way through the new pool, all on a local fork
+#   bash script/mainnet.sh <chain> check pool   sends nothing: stage 1 (or the live kit, once sent and built from this tree's src), a
+#                                               day passed, stage 2 with the real split file (the pool opened AND given its first
+#                                               deposit in one run), a swap each way through the new pool, the pot's share, the
+#                                               pages' reads, and last the same read-back live pool ends by, all on a local fork
 #                                               (live kit runs check itself, and commits the new pin, when the pin is missing or stale:
 #                                               what gets deployed changed since it, or the nonce moved; every address follows)
 #   bash script/mainnet.sh <chain> live kit     SENDS stage 1 (14 transactions, 15 on Ethereum and Base): six linked libraries,
@@ -18,11 +20,14 @@
 #                                               the chain's Etherscan, Blockscout on Ink (the explorers the Uniswap hooklist reads;
 #                                               HOOKLIST.md)
 #   (wait a day: a coin the source lists counts a day after it is added)
-#   bash script/mainnet.sh <chain> live pool    SENDS stage 2 (2 transactions): the pool opened EMPTY with the pot at 1,000 of
-#                                               10,000 on both lists, then through the Safe the pot's terms (a tenth of the lowest
-#                                               fee, 5 dollars' worth of each coin a day). Anyone fills it through JOIN. With
-#                                               SEED0 and SEED1 set, also the coins' approvals and a seed from the deployer (4
-#                                               transactions with ETH, 5 on Arc)
+#   SEED1=<raw> bash script/mainnet.sh <chain> live pool
+#                                               SENDS stage 2 (4 transactions with ETH, 5 on Arc): the pool opened with the pot at
+#                                               1,000 of 10,000 on both lists, the coins' approvals and the first deposit, in ONE run
+#                                               (fix round S8: never an open and empty pool), then through the Safe the pot's terms (a
+#                                               tenth of the lowest fee, 5 dollars' worth of each coin a day). Refuses, before the
+#                                               SEND prompt, a key already open under another curator (and names the next free
+#                                               spacing: run again with KIT_SPACING set to it), a base fee under 50 pips, a spacing
+#                                               under 10 with a fee of 500 pips or more, and a first deposit the hook would refuse
 #   bash script/mainnet.sh ethereum check human sends nothing: World ID's payback on its own, before the draw (owner, 2026-11-26).
 #                                               Refuses when the pot already names a check, the record holds "human", or a live
 #                                               send's record exists. On a local fork of Ethereum: the 4 sends of live human (the
@@ -78,8 +83,12 @@
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-<id>.json), shaped like script/mandate-split.example.json.
-# No seed by default: the pool opens empty (the deployer buys nothing). SEED0 and SEED1, set together, are the most a seed from the
-# deployer may take, in raw units: SEED0 of coin0 (ETH in wei; USDC on Arc, 6 decimals) and SEED1 of coin1 (USDC, or EURC on Arc, 6 decimals). The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73).
+# The first deposit is the deployer's: SEED1, the most it may take of coin1 in raw units (USDC, or EURC on Arc, 6 decimals), set by the
+# owner for live pool (no default there; Ethereum's is the owner's 5 dollars, plan 16 part G: SEED1=2500000 and its worth of ETH), and
+# coin0's worth of it at Chainlink's price, read in the run (MainnetKit.seed() prints both most-amounts before the SEND prompt). A check
+# without SEED1 rehearses REHEARSAL_SEED1 (2.5 coins of coin1). The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73).
+# REHEARSE_UNCOMMITTED=1 lets a check (never a live stage) run on an uncommitted tree and then writes no pin: what it rehearsed is no
+# commit, so nothing may be held to it.
 # The live kit refuses unless the deployer's nonce, latest AND pending, is the one deployments/<id>.rehearsal.json was rehearsed at
 # (every address follows from it), and the run itself stops before sending if the source, the hook, the stats helper, the pot, the
 # tip jar or the floor helper would land anywhere else. Each live stage needs a terminal, the typed word SEND, then the keystore password.
@@ -93,19 +102,19 @@ shift || true
 case "$CHAIN" in
   ethereum) ID=1;    DEFAULT_RPC=https://ethereum-rpc.publicnode.com; COIN=ETH;  OP=0
             MANAGER=0x000000000004444c5dc75cB358380D2e3dE08A90; C0=0x0000000000000000000000000000000000000000; C1=0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
-            REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
+            REHEARSAL_SEED1=2500000; STANDIN_JOIN="JOIN0=30000000000000000 JOIN1=60000000";;
   base)     ID=8453; DEFAULT_RPC=https://mainnet.base.org; COIN=ETH; OP=1
             MANAGER=0x498581fF718922c3f8e6A244956aF099B2652b2b; C0=0x0000000000000000000000000000000000000000; C1=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
-            REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
+            REHEARSAL_SEED1=2500000; STANDIN_JOIN="JOIN0=30000000000000000 JOIN1=60000000";;
   unichain) ID=130;  DEFAULT_RPC=https://mainnet.unichain.org; COIN=ETH; OP=1
             MANAGER=0x1F98400000000000000000000000000000000004; C0=0x0000000000000000000000000000000000000000; C1=0x078D782b760474a361dDA0AF3839290b0EF57AD6
-            REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
+            REHEARSAL_SEED1=2500000; STANDIN_JOIN="JOIN0=30000000000000000 JOIN1=60000000";;
   arc)      ID=5042; DEFAULT_RPC=https://rpc.mainnet.arc.io; COIN=USDC; OP=0
             MANAGER=0x8366a39CC670B4001A1121B8F6A443A643e40951; C0=0x3600000000000000000000000000000000000000; C1=0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1
-            REHEARSAL_SEEDS="SEED0=50000000 SEED1=50000000";;
+            REHEARSAL_SEED1=2500000; STANDIN_JOIN="JOIN0=50000000 JOIN1=50000000";;
   ink)      ID=57073; DEFAULT_RPC=https://rpc-gel.inkonchain.com; COIN=ETH; OP=1
             MANAGER=0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32; C0=0x0000000000000000000000000000000000000000; C1=0x2D270e6886d130D724215A266106e6832161EAEd
-            REHEARSAL_SEEDS="SEED0=30000000000000000 SEED1=60000000";;
+            REHEARSAL_SEED1=2500000; STANDIN_JOIN="JOIN0=30000000000000000 JOIN1=60000000";;
   *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac
 
@@ -215,30 +224,33 @@ print(f"echo 'ok   split: {len(w)} wallets from {path}, {share} bps of the swap 
 PY2
 }
 
-# the seed: none by default, and the pool opens EMPTY (owner, 2026-11-22: the deployer buys nothing; anyone fills the pool through the
-# public JOIN). SEED0 and SEED1 set together give it a seed from the deployer's own coins. On a fork, an empty pool is then joined by a
-# stand-in provider with the rehearsal's amounts (JOIN0, JOIN1), so the swaps and gate G-R3 still run.
+# the first deposit: SEED1 (raw coin1) from the owner on a live stage, REHEARSAL_SEED1 on a check when unset; coin0 follows from it at
+# Chainlink's price in the run, never typed. A pool is never opened empty (fix round S8).
 seeds() {
-  if [ -z "${SEED0:-}" ] && [ -z "${SEED1:-}" ]; then SEED0=0 SEED1=0; fi
-  { [ -n "${SEED0:-}" ] && [ -n "${SEED1:-}" ]; } || stop "set both SEED0 and SEED1, or neither (the pool then opens empty)"
-  export SEED0 SEED1
-  if [ "$SEED0" = 0 ] && [ "$SEED1" = 0 ]; then
-    EMPTY=1
-    echo "ok   the pool opens EMPTY: no seed, the deployer buys nothing; anyone fills it through JOIN"
-    if [ "${1:-}" != live ]; then
-      eval "$(echo "$REHEARSAL_SEEDS" | sed 's/SEED/JOIN/g')"; export JOIN0 JOIN1
-      echo "note on the fork a stand-in provider ($STRANGER, no part in the kit) then joins with JOIN0=$JOIN0 JOIN1=$JOIN1"
-    fi
-  else
-    { [ "$SEED0" != 0 ] && [ "$SEED1" != 0 ]; } || stop "SEED0 and SEED1: both set, or both 0"
-    EMPTY=0
-    echo "ok   the pool opens with a seed of at most $SEED0 of coin0 and $SEED1 of coin1"
+  if [ -z "${SEED1:-}" ]; then
+    [ "${1:-}" = live ] && stop "set SEED1, the most the first deposit may take of coin1 in raw units (the pool opens with its first deposit, never empty)"
+    SEED1="$REHEARSAL_SEED1"
+    echo "note the rehearsal's first deposit is SEED1=$SEED1 raw units of coin1 and its worth of coin0 at Chainlink's price"
   fi
+  case "$SEED1" in ''|*[!0-9]*|0) stop "SEED1 must be a whole number of raw units above 0";; esac
+  export SEED1
 }
 
-# the fork's stand-in for any provider: an address no key of ours controls (keccak of a label), impersonated on the fork only
+# the first deposit's most-amounts now, from the kit's own plan (MainnetKit.seed(): SEED1 and Chainlink's price on this node); sends nothing
+seed_plan() {
+  local rpc="$1" hook="$2" out=.forge/mn-seed.out
+  HOOK="$hook" forge script "$SCRIPT" --sig 'seed()' --rpc-url "$rpc" > "$out" 2>&1 || { cat "$out"; stop "the first deposit cannot be planned (above)"; }
+  MAX0="$(awk '$1=="MAX0"{print $2}' "$out")"; MAX1="$(awk '$1=="MAX1"{print $2}' "$out")"
+  [ -n "$MAX0" ] && [ -n "$MAX1" ] || { cat "$out"; stop "the plan printed no most-amounts"; }
+  echo "ok   the first deposit takes at most $MAX0 of coin0 and $MAX1 of coin1 (shares $(awk '$1=="SHARES"{print $2}' "$out"), range $(awk '$1=="LOWER"{print $2}' "$out")..$(awk '$1=="UPPER"{print $2}' "$out"), at Chainlink's price now)"
+  rm -f "$out"
+}
+
+# the fork's stand-in for any provider (check human: a later join beside the first deposit, so the payback's swaps have depth): an
+# address no key of ours controls (keccak of a label), impersonated on the fork only, with STANDIN_JOIN's amounts
 STRANGER="0x$(cast keccak 'mandate.any-provider' | cut -c27-66)"
 fund_stranger() {
+  eval "$STANDIN_JOIN"; export JOIN0 JOIN1
   cast rpc anvil_setBalance "$STRANGER" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
   if ! same "$C0" 0x0000000000000000000000000000000000000000; then
     cast send "$C0" 'transfer(address,uint256)' "$STRANGER" "$JOIN0" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
@@ -249,19 +261,18 @@ fund_stranger() {
   echo "note the fork gives the stand-in provider its coins from the PoolManager (fork only)"
 }
 
-# the deployer's coins against the seed (refused below them on the live chain)
+# the deployer's coins against the first deposit's most-amounts (refused below them on the live chain, before the SEND prompt)
 holdings() {
   local rpc="$1" have
-  [ "${EMPTY:-0}" = 1 ] && { echo "ok   no seed: the pool opens empty and the deployer needs gas only"; return 0; }
   if same "$C0" 0x0000000000000000000000000000000000000000; then
     have="$(cast balance "$DEPLOYER" --rpc-url "$rpc")"
   else
     have="$(cast call "$C0" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$rpc" | cut -d' ' -f1)"
   fi
-  [ "$(python3 -c "print(int($have >= $SEED0))")" = 1 ] || stop "the deployer holds $have of coin0, the seed needs $SEED0"
+  [ "$(python3 -c "print(int($have >= $MAX0))")" = 1 ] || stop "the deployer holds $have of coin0, the first deposit may take $MAX0"
   have="$(cast call "$C1" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$rpc" | cut -d' ' -f1)"
-  [ "$(python3 -c "print(int($have >= $SEED1))")" = 1 ] || stop "the deployer holds $have of coin1, the seed needs $SEED1"
-  echo "ok   deployer holds the seed: at least $SEED0 of coin0 and $SEED1 of coin1"
+  [ "$(python3 -c "print(int($have >= $MAX1))")" = 1 ] || stop "the deployer holds $have of coin1, the first deposit may take $MAX1"
+  echo "ok   deployer holds the first deposit: at least $MAX0 of coin0 and $MAX1 of coin1"
 }
 
 # a local fork of the live chain at its head; a rehearsal never writes into the live records
@@ -298,7 +309,7 @@ kit_on_fork() {
   fork_start="$start"; fork_end="$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")"
   kit_txs="$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['transactions']))" "$LOCAL_DIR/kit-latest.json")"
   [ "$((fork_end - fork_start))" = "$kit_txs" ] || stop "the deployer's nonce moved $((fork_end - fork_start)) on the fork, the record holds $kit_txs transactions"
-  echo "ok   stage 1 on the fork: $kit_txs transactions from nonce $fork_start (14, 15 on Ethereum and Base, when no library is on the chain yet)"
+  echo "ok   stage 1 on the fork: $kit_txs transactions from nonce $fork_start (one more where no library is on the chain yet, one fewer where the estate Safe already is)"
 }
 
 # The gas each stage-1 transaction may use, against the limit actually sent (read from the node by hash: forge's record shows the
@@ -392,12 +403,13 @@ PY2
 
 # the pool's id into deployments/<id>.mandate.json (never the split's addresses: those are on chain only)
 write_pool() {
-  python3 - "$POOL_RECORD" "$STATE" "$C0" "$C1" <<'PY2'
+  python3 - "$POOL_RECORD" "$STATE" "$C0" "$C1" "${KIT_SPACING:-10}" <<'PY2'
 import json, sys
 rec_path, state_path, c0, c1 = sys.argv[1:5]
+spacing = int(sys.argv[5])
 rec = json.load(open(rec_path))
 state = json.load(open(state_path))
-state["pool"] = {"poolId": rec["returns"]["id"]["value"], "currency0": c0, "currency1": c1, "fee": "0x800000", "tickSpacing": 10,
+state["pool"] = {"poolId": rec["returns"]["id"]["value"], "currency0": c0, "currency1": c1, "fee": "0x800000", "tickSpacing": spacing,
                  "transactions": [t["hash"] for t in rec["transactions"]]}
 json.dump(state, open(state_path, "w"), indent=2)
 open(state_path, "a").write("\n")
@@ -430,29 +442,30 @@ fresh_feeds() {
   done
 }
 
-# the deployer's seed on the fork: ETH by the fork's own balance, the coins from the PoolManager's balance (FORK ONLY: the live stage
+# the deployer's first deposit on the fork: ETH by the fork's own balance, the coins from the PoolManager's balance (FORK ONLY: the live stage
 # needs the owner's own coins)
 fund_on_fork() {
   cast rpc anvil_setBalance "$MANAGER" 0xDE0B6B3A7640000 --rpc-url "$local_rpc" >/dev/null
   if ! same "$C0" 0x0000000000000000000000000000000000000000; then
-    cast send "$C0" 'transfer(address,uint256)' "$DEPLOYER" "$(add "$SEED0" 10000000)" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
+    cast send "$C0" 'transfer(address,uint256)' "$DEPLOYER" "$(add "$MAX0" 10000000)" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
       || stop "the fork could not move coin0 from the PoolManager"
   fi
-  cast send "$C1" 'transfer(address,uint256)' "$DEPLOYER" "$(add "$SEED1" 10000000)" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
+  cast send "$C1" 'transfer(address,uint256)' "$DEPLOYER" "$(add "$MAX1" 10000000)" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
     || stop "the fork could not move coin1 from the PoolManager"
-  if [ "${EMPTY:-0}" = 1 ]; then echo "note the fork moves a little of each coin for the swaps from the PoolManager to the deployer (fork only)"
-  else echo "note the fork moves the seed, and a little for the swaps, from the PoolManager to the deployer (fork only)"; fi
+  echo "note the fork moves the first deposit, and a little for the swaps, from the PoolManager to the deployer (fork only)"
 }
 
 pool_on_fork() {
   local out=.forge/mn-pool.out
   HOOK="$1" forge script "$SCRIPT" --sig 'pool()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > "$out" 2>&1 || { cat "$out"; stop "stage 2 failed on the fork"; }
-  grep -A1 -E "POOL_ID|SHARES" "$out"
+  grep -A1 POOL_ID "$out"
+  grep -E "^ *(SHARES|PAID0|PAID1|HOLD0|HOLD1|LOWER|UPPER|POT_CAP0|POT_CAP1) " "$out"
+  pool_id="$(grep -A1 POOL_ID "$out" | tail -1 | tr -d ' ')"
   used_gas pool > "$out.gas"
   grep -v '^GAS_TOTAL' "$out.gas"
   pool_gas="$(awk '$1=="GAS_TOTAL"{print $2}' "$out.gas")"; rm -f "$out.gas"
-  [ ! -f "$PIN" ] || python3 - "$PIN" "$pool_gas" <<'PY2'
+  [ ! -f "$PIN" ] || [ -n "${NO_PIN:-}" ] || python3 - "$PIN" "$pool_gas" <<'PY2'
 import json, sys
 path, gas = sys.argv[1], int(sys.argv[2])
 pin = json.load(open(path))
@@ -461,14 +474,7 @@ json.dump(pin, open(path, "w"), indent=2)
 open(path, "a").write("\n")
 print(f"ok   wrote poolGas {gas:,} into {path}")
 PY2
-  if [ "$EMPTY" = 1 ]; then
-    grep -q OPENED_EMPTY .forge/mn-pool.out || stop "the pool did not open empty"
-    fund_stranger
-    HOOK="$1" forge script "$SCRIPT" --sig 'joinAny()' --rpc-url "$local_rpc" --sender "$STRANGER" --unlocked --broadcast --slow -vv \
-      > "$out" 2>&1 || { cat "$out"; stop "the stand-in provider could not join the empty pool on the fork"; }
-    grep -A1 JOINED "$out"
-    echo "ok   an address with no part in the kit joined the empty pool through the public JOIN"
-  fi
+  echo "ok   the deployer's nonce after stage 2 on the fork: $(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")"
   HOOK="$1" forge script "$SCRIPT" --sig 'swaps()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > "$out" 2>&1 || { cat "$out"; stop "a swap through the new pool failed on the fork"; }
   grep -q "SWAPS 2" "$out" || stop "the swaps did not both run"
@@ -482,13 +488,18 @@ PY2
   owed="$(cast call "$1" 'owedOf(bytes32,address)(uint256,uint256)' "$pid" "$POT" --rpc-url "$local_rpc" | awk '{print $1}' | tr '\n' ' ')"
   [ "$owed" = "0 0 " ] || stop "after COLLECT the fork's hook still owes the pot $owed"
   rm -f "$out"
-  echo "ok   stage 2 on the fork: the pool open with every switch on and filled (by a stand-in provider when opened empty), a swap each way through it, and the pot collected exactly its credited share (gate G-R3)"
+  echo "ok   stage 2 on the fork: the pool opened with its first deposit in one run, every switch on, a swap each way through it, and the pot collected exactly its credited share (gate G-R3)"
 }
 
 # plan 13 M4: the pages' own reads on this fork, held to the contracts' answers at the same block
 # (app/extend/tests/partr.fork.test.ts). The facts file names only what the kit put on the fork: no split, no key; it goes with the fork.
 pages_on_fork() {
   local facts=.forge/mn-pages.json out=.forge/mn-pages.out
+  if [ ! -d app/node_modules ]; then
+    echo "NOTE the pages' own reads were NOT run: this tree has no app/node_modules (npm ci in app/ first; a live stage does not run them)"
+    pages_note=" (the pages' own reads NOT run: no app/node_modules)"
+    return 0
+  fi
   # the facts are addresses and the fork's first own block only: the test reads the pool's key from the PoolManager's own Initialize log
   # from that block on (every block in that range is local, so the read never goes to the public endpoint)
   python3 - "$facts" "$ID" "$CHAIN" "$MANAGER" "$@" "$C0" "$C1" "$fork_block" <<'PY2'
@@ -534,9 +545,15 @@ read_back() {
   for coin in "$C0" "$C1"; do
     echo "ok   source coin $coin: $(cast call "$source" 'feeds(address)(address,uint8,uint8,uint40,uint32)' "$coin" --rpc-url "$rpc" | tr '\n' ' ')"
   done
-  if [ -f "$STATE" ] && python3 -c "import json,sys;sys.exit(0 if 'pool' in json.load(open('$STATE')) else 1)"; then
+  # the pool: the record's, or the fork's (a ninth argument); a pool open and empty is a STOP (fix round S8)
+  pid="${9:-}"
+  if [ -z "$pid" ] && [ -f "$STATE" ] && python3 -c "import json,sys;sys.exit(0 if 'pool' in json.load(open('$STATE')) else 1)"; then
     pid="$(python3 -c "import json;print(json.load(open('$STATE'))['pool']['poolId'])")"
-    echo "ok   pool $pid: deployer shares $(cast call "$hook" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$(cast to-dec "$pid")" --rpc-url "$rpc")"
+  fi
+  if [ -n "$pid" ]; then
+    supply="$(cast call "$hook" 'totalSupply(uint256)(uint256)' "$(cast to-dec "$pid")" --rpc-url "$rpc" | cut -d' ' -f1)"
+    [ "$supply" != 0 ] || stop "pool $pid is open and EMPTY: no first deposit"
+    echo "ok   pool $pid: $supply shares (1,000 locked for ever), deployer shares $(cast call "$hook" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$(cast to-dec "$pid")" --rpc-url "$rpc" | cut -d' ' -f1)"
     echo "ok   the pot's terms for the pool (rate, cap0, cap1): $(cast call "$pot" 'termsOf(bytes32)(uint16,uint112,uint112)' "$pid" --rpc-url "$rpc" | tr '\n' ' ')"
   fi
 }
@@ -1595,7 +1612,12 @@ read_human() {
 
 case "${1:-}" in
   check)
-    clean
+    if [ "${REHEARSE_UNCOMMITTED:-}" = 1 ]; then
+      NO_PIN=1
+      echo "note REHEARSE_UNCOMMITTED=1: rehearsing the tree on disk ($(git status --porcelain -- src script | wc -l | tr -d ' ') paths uncommitted); no pin is written"
+    else
+      clean
+    fi
     forge build >/dev/null
     on_chain "$RPC"
     case "${2:-kit}" in
@@ -1625,15 +1647,27 @@ case "${1:-}" in
         python3 script/utils/explorer_verify.py free "$MANAGER" "$ID" || stop "verification on $EXPLORER is not free on $CHAIN today (above)"
         python3 script/utils/code_match.py "$LOCAL_DIR/kit-latest.json" "$local_rpc" "Mandate=$fork_hook" > .forge/mn-code.json \
           || stop "the fork's code is not this commit's build"
-        write_pin "$gas"
-        echo "check done: stage 1 passes on a fork of $CHAIN from nonce $n. Commit $PIN; the live kit sends $kit_txs transactions from nonce $n"
+        if [ -n "${NO_PIN:-}" ]; then
+          echo "check done: stage 1 passes on a fork of $CHAIN from nonce $n; NO pin written (an uncommitted tree): commit, then run check again"
+        else
+          write_pin "$gas"
+          echo "check done: stage 1 passes on a fork of $CHAIN from nonce $n. Commit $PIN; the live kit sends $kit_txs transactions from nonce $n"
+        fi
         ;;
       pool)
         [ "$CHAIN" = arc ] && stop "a local copy of Arc refuses every token transfer (measured 2026-10-12): Arc's pool is rehearsed on Arc's test network (plan 08 part Q, G-MN3)"
         envs="$(split_env check)" || exit 1; eval "$envs"
         seeds check
         fork_up
+        # the live kit is the start only when it is this tree's build: a kit sent from older src (Ethereum's 2026-11-24 kit, before the
+        # fix round) is replaced by a new one, so stage 1 runs on the fork first
+        live_kit=0
         if [ -f "$STATE" ]; then
+          kc="$(jget "$STATE" commit)"
+          git cat-file -e "$kc^{commit}" 2>/dev/null && git diff --quiet "$kc" -- src && live_kit=1
+          [ "$live_kit" = 1 ] || echo "note the live kit in $STATE was built from $kc, whose src is not this tree's: stage 1 runs on the fork first"
+        fi
+        if [ "$live_kit" = 1 ]; then
           hook="$(jget "$STATE" hook)"; pot="$(jget "$STATE" pot)"
           tipjar="$(jget "$STATE" tipJar)"; floor="$(jget "$STATE" floor)"; stats="$(jget "$STATE" stats)"
           source="$(jget "$STATE" source)"; safe="$(jget "$STATE" safe)"
@@ -1646,11 +1680,15 @@ case "${1:-}" in
         fi
         export POT="$pot"
         fresh_feeds "$hook"
+        seed_plan "$local_rpc" "$hook"
         fund_on_fork
         holdings "$local_rpc"
         pool_on_fork "$hook"
         pages_on_fork "$hook" "$pot" "$tipjar" "$floor" "$stats" "$source" "$safe"
-        echo "check pool done: stage 2, a swap each way through the pool and the pages' own reads pass on a fork of $CHAIN"
+        # the read-back live pool ends by (bash script/mainnet.sh <chain> read), against the fork's kit and pool
+        read_back "$local_rpc" "$safe" "$source" "$hook" "$stats" "$pot" "$tipjar" "$floor" "$pool_id"
+        pages_ran=", the pages' own reads"
+        echo "check pool done: stage 2 (open and first deposit in one run), a swap each way through the pool${pages_note:-$pages_ran} and the read-back pass on a fork of $CHAIN"
         ;;
       draw)
         draw_only
@@ -1767,9 +1805,8 @@ case "${1:-}" in
         # 2. once and for ever; a voucher the server signs with the real KMS key mints a badge that counts for the pot
         draw_once_on_fork "$POT" "$human_check" "the pot"
         draw_kms_probe_on_fork "$human_badges" "$POT" "the pot"
-        # 3. the payback itself on the live pool: a stand-in provider joins it (it opened empty), a stranger swaps and the pot fills from
-        #    both lists, a badge holder is paid back from the pot, the stranger is not, refused and replayed vouchers fail
-        seeds check
+        # 3. the payback itself on the live pool: a stand-in provider joins it beside what it holds, a stranger swaps and the pot fills
+        #    from both lists, a badge holder is paid back from the pot, the stranger is not, refused and replayed vouchers fail
         fund_stranger
         HOOK="$HOOK" forge script "$SCRIPT" --sig 'joinAny()' --rpc-url "$local_rpc" --sender "$STRANGER" --unlocked --broadcast --slow -vv \
           > .forge/human-join.out 2>&1 || { cat .forge/human-join.out; stop "the stand-in provider could not join the pool on the fork"; }
@@ -1831,12 +1868,9 @@ case "${1:-}" in
         [ -f "$STATE" ] || stop "no $STATE: stage 1 has not been recorded"
         envs="$(split_env live)" || exit 1; eval "$envs"   # a refusal must stop here, not pass as an empty eval
         seeds live
+        seed_plan "$RPC" "$(jget "$STATE" hook)"
         holdings "$RPC"
-        if [ "$EMPTY" = 1 ]; then
-          confirm "stage 2 (the pool opened EMPTY with every switch on and the pot on both lists, then the pot's terms; no seed)"
-        else
-          confirm "stage 2 (the pool with every switch on and the pot on both lists, its approvals, its seed, the pot's terms)"
-        fi
+        confirm "stage 2 (the pool with every switch on and the pot on both lists, its approvals and its first deposit of at most $MAX0 of coin0 and $MAX1 of coin1 in one run, the pot's terms)"
         HOOK="$(jget "$STATE" hook)" POT="$(jget "$STATE" pot)" forge script "$SCRIPT" --sig 'pool()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" \
           --broadcast --slow --chain "$ID" -vv
         write_pool

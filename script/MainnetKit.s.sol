@@ -25,8 +25,9 @@ import {MandateStats} from "../src/helpers/MandateStats.sol";
 import {HumanRebate} from "../src/helpers/HumanRebate.sol";
 import {TipJar} from "../src/helpers/TipJar.sol";
 import {FloorToDollars, IFlEth} from "../src/helpers/FloorToDollars.sol";
-import {SafeOwner} from "./utils/SafeOwner.sol";
+import {SafeOwner, ISafe} from "./utils/SafeOwner.sol";
 import {PotLists} from "./utils/PotLists.sol";
+import {KitPool} from "./utils/KitPool.sol";
 
 /// Mandate on Ethereum (1), Base (8453), Unichain (130), Arc (5042) and Ink (57073): one kit for the five (plan 08 part Q). Robinhood Chain
 /// (4663), the stock satellite, has its own kit (script/RobinhoodChain.s.sol).
@@ -40,8 +41,9 @@ import {PotLists} from "./utils/PotLists.sol";
 ///            (TipJar, part R3 and R4: the daily draw on Ethereum and Base, DONATE only elsewhere) and, on Ethereum and Base, the
 ///            floor helper (FloorToDollars, part R5), so DONATE works from the pool's first block (14 transactions, 15 on
 ///            Ethereum and Base)
-///   pool()   a day later: the chain's pool, every switch on, the pot at 1,000 of 10,000 on both lists, seeded with at most the
-///            amounts the owner sets; then through the Safe the pot's terms for the pool
+///   pool()   a day later: the chain's pool, every switch on, the pot at 1,000 of 10,000 on both lists, opened AND given its first
+///            deposit in the same run (script/utils/KitPool.sol: never an open and empty pool), SEED1 of coin1 and its worth of
+///            coin0 at Chainlink's price; then through the Safe the pot's terms for the pool
 ///   swaps()  ON A FORK ONLY (script/mainnet.sh check pool): a small swap each way through the new pool
 /// The pools: native ETH / Circle's USDC on Ethereum, Base, Unichain and Ink; Circle's USDC / EURC on Arc.
 /// Run only through script/mainnet.sh. Nothing in this file holds a key or an address of the split.
@@ -52,10 +54,9 @@ contract MainnetKit is SafeOwner {
     uint160 internal constant MASK = 0x28C8;
     uint256 internal constant WAIT = 1 days; // a coin the source lists counts a day after it is added
     uint24 internal constant FEE_BASE = 500; // 0.05%, the hook's tier (2026-11-05)
-    int24 internal constant SPACING = 10;
+    int24 internal constant SPACING = 10; // the kit's key; KIT_SPACING names another when this key is already open (fix round D9)
     int24 internal constant WIDTH = 1200; // the opening range, about 6% each side of Chainlink's price
     uint32 internal constant MAX_AGE = 90_000; // the USDC / USD feeds print once a day (heartbeats 82,800 s and 86,400 s)
-    uint256 internal constant LOCKED_SHARES = 1000;
     /// Each feed's own age limit (ChainlinkSource.addCoin; finding 8 of the cold review of 2026-11-27) is set in net() beside the
     /// feed's address: the feed's heartbeat plus a tenth (`_beat`). A heartbeat is the longest a feed stays silent while its price
     /// does not move, so it shows as the largest gap between two answers in a row: script/feed-rhythm.sh reads that gap for every
@@ -222,10 +223,21 @@ contract MainnetKit is SafeOwner {
 
     function key(address hook) public view returns (PoolKey memory) {
         Net memory n = net();
-        return
-            PoolKey(
-                Currency.wrap(n.coin0), Currency.wrap(n.coin1), LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(hook)
-            );
+        return PoolKey(
+            Currency.wrap(n.coin0), Currency.wrap(n.coin1), LPFeeLibrary.DYNAMIC_FEE_FLAG, kitSpacing(), IHooks(hook)
+        );
+    }
+
+    /// The key's tick spacing: SPACING, or KIT_SPACING when the wrapper names the next free one (fix round D9: a key belongs to
+    /// whoever opens it first; pool() refuses a key open under another curator and names the next spacing that is free).
+    function kitSpacing() public view returns (int24) {
+        return int24(vm.envOr("KIT_SPACING", int256(SPACING)));
+    }
+
+    /// The spacings pool() offers when the kit's key is taken: each divides the width and both width bounds, and fits offsetMax.
+    function _spacings() internal pure returns (int24[] memory sp) {
+        sp = new int24[](4);
+        (sp[0], sp[1], sp[2], sp[3]) = (20, 30, 40, 60);
     }
 
     function _checkChain(Net memory n) internal view {
@@ -279,7 +291,8 @@ contract MainnetKit is SafeOwner {
         Net memory n = net();
         _checkChain(n);
         vm.startBroadcast();
-        safe = _safe();
+        uint256 safeCalls;
+        (safe, safeCalls) = _estateSafe();
         source = new ChainlinkSource(safe, WAIT, n.sequencer);
         bytes32 salt;
         (hook, salt) = _mineHook(n, source);
@@ -293,7 +306,7 @@ contract MainnetKit is SafeOwner {
         _expect("EXPECT_POT", address(pot));
         (tipJar, floor) = _jarAndFloor(hook, safe);
         vm.stopBroadcast();
-        _readKit(n, safe, source, hook, stats);
+        _readKit(n, safe, safeCalls + 2, source, hook, stats);
         _checkPot(pot, hook, safe);
         _checkParts(tipJar, floor, hook, safe);
         require(address(tipJar.human()) == address(0) && tipJar.subId() == 0, "the new tip jar names a human check or subscription");
@@ -381,7 +394,7 @@ contract MainnetKit is SafeOwner {
     }
 
     /// Read back: the address carries the permissions; the hook names the source; the Safe owns the source; the coins.
-    function _readKit(Net memory n, address safe, ChainlinkSource source, Mandate hook, MandateStats stats)
+    function _readKit(Net memory n, address safe, uint256 safeCalls, ChainlinkSource source, Mandate hook, MandateStats stats)
         internal
         view
     {
@@ -392,7 +405,7 @@ contract MainnetKit is SafeOwner {
             source.owner() == safe && source.wait() == WAIT && address(source.sequencer()) == address(n.sequencer),
             "the source"
         );
-        _checkSafe(safe, 2);
+        _checkSafe(safe, safeCalls); // the source's two coins, after any call an earlier kit made through the same Safe
         (IAggregator f0,,, uint40 at0, uint32 l0) = source.feeds(Currency.wrap(n.coin0));
         (IAggregator f1,,, uint40 at1, uint32 l1) = source.feeds(Currency.wrap(n.coin1));
         require(address(f0) == address(n.feed0) && address(f1) == address(n.feed1), "the coins' feeds");
@@ -441,10 +454,12 @@ contract MainnetKit is SafeOwner {
         shareBps = uint16(share);
     }
 
-    /// @notice OPEN, and the seed only if one is set: SEED0 and SEED1, the most it may take of coin0 and coin1 in raw units (ETH in
-    ///         wei; USDC and EURC 6 decimals); the hook sends back what the range does not use (native ETH by a call). Both unset or
-    ///         both 0: the pool opens EMPTY and anyone fills it through the public JOIN (owner, 2026-11-22: the deployer buys
-    ///         nothing; Mandate is an open hook). One set and the other 0 is refused.
+    /// @notice OPEN and the first deposit in ONE run (fix round S8, script/utils/KitPool.sol): SEED1, the most the deposit may take
+    ///         of coin1 in raw units (USDC or EURC, 6 decimals), from the environment, and coin0's worth of it at Chainlink's price
+    ///         read in this run (ETH in wei; USDC on Arc), never typed. Before anything is sent the run refuses a key whose base fee
+    ///         or spacing the kits do not open, a key already open under another curator (naming the next free spacing), and a
+    ///         first deposit the hook would refuse; forge simulates the whole run first, so a first deposit that fails sends
+    ///         nothing at all. The hook sends back what the range does not use (native ETH by a call).
     function pool() external returns (PoolId id) {
         Net memory n = net();
         _checkChain(n);
@@ -452,40 +467,50 @@ contract MainnetKit is SafeOwner {
         require(address(hook.poolManager()) == address(n.manager), "HOOK is not this chain's hook");
         address source = address(hook.sources());
         PoolKey memory k = key(address(hook));
-        (uint160 sqrtP,) = ChainlinkSource(source).price(k.currency0, k.currency1);
-        require(sqrtP != 0, "no price: the coins' wait has not passed, a feed is stale, or the sequencer is down");
         HumanRebate pot = HumanRebate(payable(vm.envAddress("POT")));
         _checkPot(pot, hook, ChainlinkSource(source).owner());
         (Store.Lists memory l, uint16 shareBps) = lists();
-        uint256 shares;
-        (id, shares) = _openAndSeed(n, hook, k, poolSettings(msg.sender, source, shareBps), l);
+        Store.Settings memory s = poolSettings(msg.sender, source, shareBps);
+        KitPool.checkKey(k, s);
+        KitPool.checkFree(hook, k, s, WIDTH, _spacings());
+        (uint160 sqrtP, KitPool.Plan memory p) = _plan(hook, k);
+        vm.startBroadcast();
+        uint256 paid0;
+        uint256 paid1;
+        (id, paid0, paid1) = KitPool.openAndSeed(hook, k, s, WIDTH, l, p, msg.sender);
+        vm.stopBroadcast();
+        KitPool.checkSeeded(hook, k, s, sqrtP, p, msg.sender);
         _checkPool(hook, id, source, shareBps, address(pot));
         _potTerms(n, k, pot, ChainlinkSource(source).owner());
-        console2.log("SHARES", shares);
+        _logPlan(p);
+        console2.log("PAID0", paid0);
+        console2.log("PAID1", paid1);
         console2.log("POOL_ID");
         console2.logBytes32(PoolId.unwrap(id));
     }
 
-    /// OPEN, then the seed if SEED0 and SEED1 are both set; both 0 or unset opens the pool empty. The shares read back.
-    function _openAndSeed(Net memory n, Mandate hook, PoolKey memory k, Store.Settings memory s, Store.Lists memory l)
-        internal
-        returns (PoolId id, uint256 shares)
-    {
-        uint256 max0 = vm.envOr("SEED0", uint256(0));
-        uint256 max1 = vm.envOr("SEED1", uint256(0));
-        bool empty = max0 == 0 && max1 == 0;
-        require(empty || (max0 != 0 && max1 != 0), "SEED0 and SEED1: both set, or both 0 to open the pool empty");
-        vm.startBroadcast();
-        id = hook.openWith(k, s, WIDTH, l);
-        if (!empty) {
-            if (n.coin0 != address(0)) IERC20(n.coin0).approve(address(hook), max0);
-            IERC20(n.coin1).approve(address(hook), max1);
-            shares = _seed(hook, k, n.coin0 == address(0), max0, max1);
-        }
-        vm.stopBroadcast();
-        uint256 held = hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id)));
-        require(held == (empty ? 0 : shares - LOCKED_SHARES), "shares readback");
-        if (empty) console2.log("OPENED_EMPTY");
+    /// Sends nothing: the first deposit pool() would make now (SEED1, Chainlink's price), so the wrapper can check the deployer
+    /// holds MAX0 and MAX1 before the SEND prompt (and, on a fork only, give them to it).
+    function seed() external view {
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
+        (, KitPool.Plan memory p) = _plan(hook, key(address(hook)));
+        _logPlan(p);
+    }
+
+    function _plan(Mandate hook, PoolKey memory k) internal view returns (uint160 sqrtP, KitPool.Plan memory p) {
+        (sqrtP,) = ChainlinkSource(address(hook.sources())).price(k.currency0, k.currency1);
+        require(sqrtP != 0, "no price: the coins' wait has not passed, a feed is stale, or the sequencer is down");
+        p = KitPool.plan(sqrtP, WIDTH, k.tickSpacing, true, vm.envUint("SEED1"));
+    }
+
+    function _logPlan(KitPool.Plan memory p) internal pure {
+        console2.log("SHARES", p.shares);
+        console2.log("MAX0", p.max0);
+        console2.log("MAX1", p.max1);
+        console2.log("HOLD0", p.hold0);
+        console2.log("HOLD1", p.hold1);
+        console2.log("LOWER", int256(p.lower));
+        console2.log("UPPER", int256(p.upper));
     }
 
     /// Through the Safe, the pot's terms for the pool: a tenth of the pool's lowest fee (the most the pot allows), and at most
@@ -494,29 +519,15 @@ contract MainnetKit is SafeOwner {
         uint16 rate = uint16(pot.MAX_RATE_BPS());
         uint112 cap0 = PotLists.dailyCap(n.coin0, address(n.feed0), MAX_AGE);
         uint112 cap1 = PotLists.dailyCap(n.coin1, address(n.feed1), MAX_AGE);
+        uint256 calls = ISafe(safe).nonce();
         vm.startBroadcast();
         _viaSafe(safe, address(pot), abi.encodeCall(HumanRebate.setTerms, (k, rate, cap0, cap1)));
         vm.stopBroadcast();
         (uint16 gotRate, uint112 got0, uint112 got1) = pot.termsOf(k.toId());
         require(gotRate == rate && got0 == cap0 && got1 == cap1, "the pot's terms");
-        _checkSafe(safe, 3);
+        _checkSafe(safe, calls + 1);
         console2.log("POT_CAP0", cap0);
         console2.log("POT_CAP1", cap1);
-    }
-
-    /// The shares the two most-amounts buy at the pool's price over its range, less 1% for the hook's rounding up.
-    function _seed(Mandate hook, PoolKey memory k, bool native, uint256 max0, uint256 max1)
-        internal
-        returns (uint256 shares)
-    {
-        Store.Book memory b = hook.bookOf(k.toId());
-        (uint160 sqrtP,,,) = StateLibrary.getSlot0(IPoolManager(address(hook.poolManager())), k.toId());
-        uint128 liq = LiquidityAmounts.getLiquidityForAmounts(
-            sqrtP, TickMath.getSqrtPriceAtTick(b.lower), TickMath.getSqrtPriceAtTick(b.upper), max0, max1
-        );
-        shares = uint256(liq) * 99 / 100;
-        require(shares > LOCKED_SHARES * 100, "the seed is too small for the range");
-        hook.join{value: native ? max0 : 0}(k, shares, max0, max1, msg.sender, block.timestamp + 1 hours);
     }
 
     function _checkPool(Mandate hook, PoolId id, address source, uint16 shareBps, address pot) internal view {
@@ -538,9 +549,9 @@ contract MainnetKit is SafeOwner {
 
     // ================================================================ fork only: the pool trades
 
-    /// @notice ON A FORK ONLY, after pool() opened the pool empty: an address with no part in the kit (the wrapper's stand-in for
-    ///         any provider) joins with at most JOIN0 of coin0 and JOIN1 of coin1, through the same public JOIN anyone calls. Its
-    ///         shares are its own, less the LOCKED_SHARES the first join of every pool locks for ever.
+    /// @notice ON A FORK ONLY, after pool() (the pool holds its first deposit): an address with no part in the kit (the wrapper's
+    ///         stand-in for any provider, check human) joins beside it with at most JOIN0 of coin0 and JOIN1 of coin1, through the
+    ///         same public JOIN anyone calls: 99% of the liquidity the two amounts buy at the pool's price over its range.
     function joinAny() external {
         Net memory n = net();
         Mandate hook = Mandate(vm.envAddress("HOOK"));
@@ -548,14 +559,22 @@ contract MainnetKit is SafeOwner {
         uint256 max0 = vm.envUint("JOIN0");
         uint256 max1 = vm.envUint("JOIN1");
         uint256 id = uint256(PoolId.unwrap(k.toId()));
+        require(hook.totalSupply(id) != 0, "the pool holds no first deposit");
         require(hook.balanceOf(msg.sender, id) == 0, "the provider already holds shares");
+        Store.Book memory b = hook.bookOf(k.toId());
+        (uint160 sqrtP,,,) = StateLibrary.getSlot0(n.manager, k.toId());
+        uint256 shares = uint256(
+            LiquidityAmounts.getLiquidityForAmounts(
+                sqrtP, TickMath.getSqrtPriceAtTick(b.lower), TickMath.getSqrtPriceAtTick(b.upper), max0, max1
+            )
+        ) * 99 / 100;
         vm.startBroadcast();
         if (n.coin0 != address(0)) IERC20(n.coin0).approve(address(hook), max0);
         IERC20(n.coin1).approve(address(hook), max1);
-        uint256 shares = _seed(hook, k, n.coin0 == address(0), max0, max1);
+        hook.join{value: n.coin0 == address(0) ? max0 : 0}(k, shares, max0, max1, msg.sender, block.timestamp + 1 hours);
         vm.stopBroadcast();
-        require(hook.balanceOf(msg.sender, id) == shares - LOCKED_SHARES, "the provider's shares");
-        console2.log("JOINED", shares);
+        require(hook.balanceOf(msg.sender, id) != 0, "the provider's shares");
+        console2.log("JOINED", hook.balanceOf(msg.sender, id));
     }
 
     /// @notice ON A FORK ONLY, after pool(): a small swap each way through the pool. Never run against the live chain

@@ -1572,5 +1572,26 @@ mutate r3-side-below-the-lowest-usable-tick-fits src/libraries/Compass.sol \
 mutate r3-align-leaves-a-centred-range-uncounted $OPS \
   $'        _takeOut(manager, key, id, book);\n        // the width is kept, so the range moved exactly when its lower tick did; a range already there is left unwritten and unsaid\n        if (lower != book.lower) {\n' \
   $'        // the width is kept, so the range moved exactly when its lower tick did; a range already there is left unwritten and unsaid\n        if (lower != book.lower) {\n            _takeOut(manager, key, id, book);\n' "$R3"
+# Fix round S15 (plan 16 part J, the fourth cold read, 2026-11-27): every caller that hands the one-coin measure
+# Chainlink's price (D15) is wired to it, each red by its name: the rule's question before a move (_sideDue, _traceNow),
+# the move's own measure (_coin), and the two moves that ask it (the rule's and a signed width's). Each mutation hands
+# the measure the pool's sqrt price instead (in the rule's move through a helper with one argument fewer, which the mutation adds after it: a
+# named local or a nested call there is a stack too deep, which proves nothing).
+R4=test/Mandate.review4.t.sol
+mutate r4-tracenow-measured-at-the-pools-price src/libraries/Curation.sol \
+  "return Compass.trace(tick, refTick, sqrtRefX96, book.upper - book.lower, spacing, t0, t1);" \
+  "return Compass.trace(tick, refTick, spot, book.upper - book.lower, spacing, t0, t1);" "$R4"
+mutate r4-sidedue-measured-at-the-pools-price src/libraries/Curation.sol \
+  "uint8 coin = _traceNow(manager, id, book, refTick, sqrtRefX96, key.tickSpacing);" \
+  "(uint160 spotM,,,) = StateLibrary.getSlot0(manager, id); uint8 coin = _traceNow(manager, id, book, refTick, spotM, key.tickSpacing);" "$R4"
+mutate r4-coin-measured-at-the-pools-price src/libraries/Curation.sol \
+  "return Compass.trace(tick, TickMath.getTickAtSqrtPrice(sqrtRefX96), sqrtRefX96, width, spacing, total0, total1);" \
+  "(uint160 spotM,,,) = StateLibrary.getSlot0(manager, id); return Compass.trace(tick, TickMath.getTickAtSqrtPrice(sqrtRefX96), spotM, width, spacing, total0, total1);" "$R3"
+mutate r4-rule-move-measured-at-the-pools-price src/libraries/Curation.sol \
+  $'        uint8 coin = _coin(manager, id, book.upper - book.lower, key.tickSpacing, total0, total1, sqrtRefX96);\n        if (coin == 0) {\n            if (!wasIn) _reset(manager, key, id, sqrtRefX96, zeroForOne, limit);\n            _near(manager, id, sqrtRefX96, _moveGap(key.fee, Store.store().settings[id])); // the rule\'s move: the pool\'s price near Chainlink\'s\n        }\n        (int24 lower, int24 upper) =\n            _place(manager, key, id, book, book.upper - book.lower, total0, total1, sqrtRefX96, coin);\n        emit IMandate.Moved(id, lower, upper, false);\n        return true;\n    }\n' \
+  $'        uint8 coin = _coinM(manager, id, book.upper - book.lower, key.tickSpacing, total0, total1);\n        if (coin == 0) {\n            if (!wasIn) _reset(manager, key, id, sqrtRefX96, zeroForOne, limit);\n            _near(manager, id, sqrtRefX96, _moveGap(key.fee, Store.store().settings[id])); // the rule\'s move: the pool\'s price near Chainlink\'s\n        }\n        (int24 lower, int24 upper) =\n            _place(manager, key, id, book, book.upper - book.lower, total0, total1, sqrtRefX96, coin);\n        emit IMandate.Moved(id, lower, upper, false);\n        return true;\n    }\n\n    function _coinM(IPoolManager manager, PoolId id, int24 width, int24 spacing, uint256 total0, uint256 total1) private view returns (uint8) {\n        (uint160 spot, int24 tick,,) = StateLibrary.getSlot0(manager, id);\n        return Compass.trace(tick, tick, spot, width, spacing, total0, total1);\n    }\n' "$R3"
+mutate r4-signed-move-measured-at-the-pools-price src/libraries/Curation.sol \
+  "uint8 coin = _coin(manager, id, width, key.tickSpacing, total0, total1, sqrtRefX96);" \
+  "(uint160 spotM,,,) = StateLibrary.getSlot0(manager, id); uint8 coin = _coin(manager, id, width, key.tickSpacing, total0, total1, spotM);" "$R3"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

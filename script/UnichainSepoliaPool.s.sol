@@ -10,6 +10,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
+import {KitPool} from "./utils/KitPool.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {Store} from "../src/libraries/Store.sol";
@@ -21,15 +22,17 @@ import {UnichainSepoliaBase} from "./utils/UnichainSepoliaBase.sol";
 
 /// The Mandate hook and its pools on Unichain Sepolia (chain 1301), so the pages at access0x1.com/hook read real pools.
 /// The price source makes an added coin wait SOURCE_WAIT seconds before it counts, so the deployment takes two stages:
-///   kit()      the linked libraries, the price source (owned by the deployer), the hook at an address mined for 0x28C8, and the
-///              pool's two coins on the source: native ETH and Circle's testnet USDC, with the real Chainlink feeds
-///   ethUsdc()  the public test pool, ETH / USDC, every setting the hook has turned on, seeded; it names the registry and the stats
-///              helper sent with the first ETH/USDC pool (nonces 209 and 210), which serve every pool of this hook
+///   kit()      the linked libraries, the price source (owned by the deployer), the hook at an address mined for 0x28C8, the
+///              pool's two coins on the source (native ETH and Circle's testnet USDC, with the real Chainlink feeds), then the
+///              strategy registry (owned by and listing the deployer) and the stats helper, which serve every pool of this hook
+///   ethUsdc()  the public test pool, ETH / USDC, every setting the hook has turned on, opened AND given its first deposit in one
+///              run (script/utils/KitPool.sol): SEED1 raw USDC, the ETH side at Chainlink's price read now
+///   seed()     read only: the first deposit ethUsdc() would make now
 /// The first deployment of 2026-11-20 (hook 0xAd28...68c8, a pool of two demo coins) was built before the hook's changes of that night;
 /// this script replaces it with a new address. What is on chain from it is named in docs/ON-CHAIN.md.
 /// Run only through script/unichain-sepolia.sh (check, live, read). Nothing in this file holds a key or an address of the split.
 contract UnichainSepoliaPool is UnichainSepoliaBase {
-    function kit() external returns (Mandate hook, ChainlinkSource source) {
+    function kit() external returns (Mandate hook, ChainlinkSource source, StrategyRegistry registry, MandateStats stats) {
         require(block.chainid == 1301, "Unichain Sepolia only");
         require(
             address(MANAGER).code.length != 0 && CREATE2_DEPLOYER.code.length != 0,
@@ -45,6 +48,10 @@ contract UnichainSepoliaPool is UnichainSepoliaBase {
         hook = Mandate(expected);
         source.addCoin(Currency.wrap(address(0)), ETH_USD, ETH_USD_AGE_LIMIT);
         source.addCoin(Currency.wrap(USDC), USDC_USD, USDC_USD_LIMIT);
+        address[] memory first = new address[](1);
+        first[0] = msg.sender;
+        registry = new StrategyRegistry(msg.sender, first);
+        stats = new MandateStats(hook);
         vm.stopBroadcast();
 
         // read back: the address carries the permissions, the hook points at this PoolManager and this source
@@ -52,8 +59,12 @@ contract UnichainSepoliaPool is UnichainSepoliaBase {
         require(address(hook.poolManager()) == address(MANAGER), "wrong PoolManager");
         require(address(hook.sources()) == address(source), "wrong sources");
         require(source.owner() == msg.sender, "source owner");
+        require(registry.listed(msg.sender) && registry.owner() == msg.sender, "registry readback");
+        require(stats.hook() == address(hook), "stats readback");
         console2.log("SOURCE", address(source));
         console2.log("HOOK", address(hook));
+        console2.log("REGISTRY", address(registry));
+        console2.log("STATS", address(stats));
     }
 
     /// @notice The split, read from the environment the wrapper fills from a private file (never from this repository):
@@ -83,26 +94,32 @@ contract UnichainSepoliaPool is UnichainSepoliaBase {
         stats = MandateStats(vm.envAddress("STATS"));
         require(registry.listed(msg.sender) && registry.owner() == msg.sender, "the registry must list and be owned by the curator");
         require(stats.hook() == address(hook), "the stats helper must read this hook");
-        address source = address(hook.sources());
-        (uint160 sqrtP,) = ChainlinkSource(source).price(Currency.wrap(address(0)), Currency.wrap(USDC));
-        require(sqrtP != 0, "no price yet: the coins' wait has not passed, or a feed is stale");
         (Store.Lists memory lists, uint16 shareBps) = liveLists();
         PoolKey memory k = liveKey(address(hook));
+        Store.Settings memory s = liveSettings(msg.sender, address(hook.sources()), address(registry), shareBps);
+        (uint160 sqrtRef, KitPool.Plan memory p) = _firstDeposit(hook, k, s, _spacings());
 
         vm.startBroadcast();
-        id = hook.openWith(k, liveSettings(msg.sender, source, address(registry), shareBps), WIDTH, lists);
-        IERC20(USDC).approve(address(hook), LIVE_MAX1);
-        (uint256 paid0, uint256 paid1) =
-            hook.join{value: LIVE_MAX0}(k, LIVE_SHARES, LIVE_MAX0, LIVE_MAX1, msg.sender, block.timestamp + 1 hours);
+        (PoolId opened, uint256 paid0, uint256 paid1) = KitPool.openAndSeed(hook, k, s, WIDTH, lists, p, msg.sender);
         vm.stopBroadcast();
+        id = opened;
 
-        // read back: the shares, the range, every switch, both lists
-        require(
-            hook.balanceOf(msg.sender, uint256(PoolId.unwrap(id))) == LIVE_SHARES - LOCKED_SHARES, "shares readback"
-        );
+        // read back: the first deposit (shares, range, the price within the move gap), every switch, both lists
+        KitPool.checkSeeded(hook, k, s, sqrtRef, p, msg.sender);
+        _readBack(hook, id, s, lists);
+        _logPlan(p);
+        console2.log("POOL_ID");
+        console2.logBytes32(PoolId.unwrap(id));
+        console2.log("REGISTRY", address(registry));
+        console2.log("STATS", address(stats));
+        console2.log("PAID0", paid0);
+        console2.log("PAID1", paid1);
+    }
+
+    function _readBack(Mandate hook, PoolId id, Store.Settings memory s, Store.Lists memory lists) internal view {
         Store.Settings memory got = hook.settingsOf(id);
         require(
-            got.registry == address(registry) && got.shareBps == shareBps && got.flow == 1 && got.receipts == 1
+            got.registry == s.registry && got.shareBps == s.shareBps && got.flow == 1 && got.receipts == 1
                 && got.standing == 1 && got.feeCap == 10_000 && got.vestPeriod == 1 days,
             "settings readback"
         );
@@ -110,11 +127,21 @@ contract UnichainSepoliaPool is UnichainSepoliaBase {
         require(hook.shareOf(id).to.length == lists.shareTo.length, "share list readback");
         Store.Book memory b = hook.bookOf(id);
         require(b.upper - b.lower == WIDTH, "range readback");
-        console2.log("POOL_ID");
-        console2.logBytes32(PoolId.unwrap(id));
-        console2.log("REGISTRY", address(registry));
-        console2.log("STATS", address(stats));
-        console2.log("PAID0", paid0);
-        console2.log("PAID1", paid1);
+    }
+
+    /// @notice Read only: the first deposit ethUsdc() would make now (the wrapper checks the deployer's coins by it).
+    function seed() external view {
+        require(block.chainid == 1301, "Unichain Sepolia only");
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
+        PoolKey memory k = liveKey(address(hook));
+        Store.Settings memory s = liveSettings(msg.sender, address(hook.sources()), vm.envAddress("REGISTRY"), 1);
+        (, KitPool.Plan memory p) = _firstDeposit(hook, k, s, _spacings());
+        _logPlan(p);
+    }
+
+    /// The spacings a taken key's next free one is looked for in (fix round D9): every one dividing the bounds and the width.
+    function _spacings() internal pure returns (int24[] memory l) {
+        l = new int24[](2);
+        (l[0], l[1]) = (20, 40); // the bounds 200 and 2,000, the width 2,000 and the offset 60 allow these
     }
 }
