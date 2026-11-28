@@ -1542,16 +1542,35 @@ mutate r2-open-base-fee-of-49-accepted $OPS \
 mutate r2-open-fixed-fee-read-as-the-curve src/libraries/Opening.sol \
   "return LPFeeLibrary.isDynamicFee(keyFee) ? feeBase : keyFee;" "return feeBase;" "$R2"
 mutate r2-align-repoints-over-live-liquidity $OPS \
-  $'            _takeOut(manager, key, id, book);\n' '' "$R2"
+  $'        _takeOut(manager, key, id, book);\n' '' "$R2"
 mutate r2-first-basket-leaves-out-the-idle src/libraries/Money.sol \
   "(SafeCast.toUint128(hold0 + book.idle0), SafeCast.toUint128(hold1 + book.idle1))" "(SafeCast.toUint128(hold0), SafeCast.toUint128(hold1))" "$R2"
 # Fix round D11a (plan 16 part H, 2026-11-27): "one coin" means the other coin is worth under one grid step's worth at
 # the pool's price (the invariant's measure of what a move may leave idle), not exactly zero (Compass.trace)
 mutate r2a-trace-measure-dropped src/libraries/Compass.sol \
-  "if (!fits || small >= _gridStep(lower, width, spacing, sqrtSpot, token1 ? 0 : total0, total1)) coin = 0;" "coin = 0;" "$R2"
+  "if (!fits || small >= _gridStep(lower, width, spacing, sqrtRef, token1 ? 0 : total0, total1)) coin = 0;" "coin = 0;" "$R2"
 mutate r2a-trace-measure-compared-the-wrong-way src/libraries/Compass.sol \
   "if (!fits || small >= _gridStep(" "if (!fits || small < _gridStep(" "$R2"
 mutate r2a-trace-measure-of-the-larger-coin src/libraries/Compass.sol \
   "if (!token1) small = total1;" "if (token1) small = total1;" "$R2"
+# Fix round S13 (plan 16 part I, the third cold read, 2026-11-27; FIXES.md): D15 the one-coin measure (which coin is
+# larger, and whether the other is under a grid step's worth) is taken at Chainlink's price, never the pool's; the four
+# changed lines no test held; suspicion (i): align takes a range already centred out too, so the basket counts it
+R3=test/Mandate.review3.t.sol
+mutate r3-trace-measured-at-the-pools-price src/libraries/Compass.sol \
+  "(bool fits, int24 lower) = _side(spotTick, refTick, width, spacing, token1);" \
+  "(bool fits, int24 lower) = _side(spotTick, refTick, width, spacing, token1); sqrtRef = TickMath.getSqrtPriceAtTick(spotTick); if (token1) small = PoolMath.valueOf(total0, 0, sqrtRef);" "$R3"
+mutate r3-trace-larger-coin-at-the-pools-price src/libraries/Compass.sol \
+  "bool token1 = total1 >= small;" "bool token1 = total1 >= PoolMath.valueOf(total0, 0, TickMath.getSqrtPriceAtTick(spotTick));" "$R3"
+mutate r3-curve-a-block-number-that-goes-back-underflows src/libraries/Swapping.sol \
+  "if (book.moveBlock > block.number || block.number - book.moveBlock > MOVE_BLOCKS)" "if (block.number - book.moveBlock > MOVE_BLOCKS)" "$R3"
+mutate r3-due-one-coin-test-on-a-stale-price src/libraries/Curation.sol \
+  $'            if (live) {\n                (bool one, bool away)' $'            if (true) {\n                (bool one, bool away)' "$R3"
+mutate r3-align-says-a-centred-range-moved $OPS 'if (lower != book.lower) {' '{' "$R3"
+mutate r3-side-below-the-lowest-usable-tick-fits src/libraries/Compass.sol \
+  "fits = start >= low && start + width <= high;" "fits = start + width <= high;" "$R3"
+mutate r3-align-leaves-a-centred-range-uncounted $OPS \
+  $'        _takeOut(manager, key, id, book);\n        // the width is kept, so the range moved exactly when its lower tick did; a range already there is left unwritten and unsaid\n        if (lower != book.lower) {\n' \
+  $'        // the width is kept, so the range moved exactly when its lower tick did; a range already there is left unwritten and unsaid\n        if (lower != book.lower) {\n            _takeOut(manager, key, id, book);\n' "$R3"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]

@@ -154,7 +154,8 @@ library Opening {
     ///         a basket rounded to nothing in one coin would pay the curator on the price's direction).
     ///         The range's ticks are re-pointed only over no liquidity (fix round D14): a range that holds some (a waiting
     ///         order's fee, idle before anyone joined, that the rule placed) is first taken out into idle, which the
-    ///         first deposit then owns and counts in its hold basket. Then the pool's tick must be within the move gap of
+    ///         first deposit then owns and counts in its hold basket; so is a range already centred (fix round S13), or
+    ///         the liquidity in it would be counted by the ratio and not by the basket, and pay the curator a fee. Then the pool's tick must be within the move gap of
     ///         Chainlink's (fix round D12: the base fee in pips / 50 ticks; after the hook's own swap it is Chainlink's
     ///         tick), not offsetMax: a stranger's dust liquidity, which stops the swap, cannot price the first deposit.
     /// @dev Reverts PoolPriceOff when the swap met liquidity (a waiting order in the way), or when the pool's price is
@@ -165,9 +166,11 @@ library Opening {
         Store.Book storage book = Store.store().book[id];
         int24 refTick = TickMath.getTickAtSqrtPrice(sqrtRefX96);
         (int24 lower, int24 upper) = Compass.centre(refTick, book.upper - book.lower, key.tickSpacing);
+        // whatever the range holds before anyone joined is taken out into idle first, also when the range is already
+        // centred (S13, suspicion i): the first deposit's basket then counts it and its ratio starts at exactly one
+        _takeOut(manager, key, id, book);
         // the width is kept, so the range moved exactly when its lower tick did; a range already there is left unwritten and unsaid
         if (lower != book.lower) {
-            _takeOut(manager, key, id, book);
             (book.lower, book.upper) = (lower, upper);
             emit IMandate.Moved(id, lower, upper, false);
         }

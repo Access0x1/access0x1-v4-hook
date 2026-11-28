@@ -205,7 +205,7 @@ library Curation {
     ///         next to that tick (ending at its grid tick, or starting one spacing above it) is not due; nothing to place
     ///         is never due. A due move keeps the width and places the range by what the pool holds.
     ///         A pool that holds ONE coin (fix round D11; D11a: the other coin, if any, is worth under one grid step's
-    ///         worth at the pool's price, Compass.trace) is due only when its range is not where that coin's placement
+    ///         worth, D15: both valued at Chainlink's price, Compass.trace) is due only when its range is not where that coin's placement
     ///         puts it: next to the nearer of the pool's price and Chainlink's, on that coin's side of both. Its move sets
     ///         no price and asks for no gap: a stranger's dust (a limit order, an outside position) cannot stop it.
     /// @return moved false when the rule was not due (the range is left alone)
@@ -272,8 +272,8 @@ library Curation {
     }
 
     /// @dev The rule for a pool that holds one coin (D11a), counting the range at the pool's price and idle (fees the
-    ///      range has not collected are counted by the move itself): whether it does, and whether its range is away
-    ///      from where Compass.side puts it.
+    ///      range has not collected are counted by the move itself), valued at Chainlink's price (D15): whether it
+    ///      does, and whether its range is away from where Compass.side puts it.
     function _sideDue(
         IPoolManager manager,
         PoolKey calldata key,
@@ -282,28 +282,32 @@ library Curation {
         uint160 sqrtRefX96
     ) private view returns (bool one, bool away) {
         int24 refTick = TickMath.getTickAtSqrtPrice(sqrtRefX96);
-        uint8 coin = _traceNow(manager, id, book, refTick, key.tickSpacing);
+        uint8 coin = _traceNow(manager, id, book, refTick, sqrtRefX96, key.tickSpacing);
         if (coin == 0) return (false, false);
         (, int24 tick,,) = StateLibrary.getSlot0(manager, id);
         (int24 lower,) = Compass.side(tick, refTick, book.upper - book.lower, key.tickSpacing, coin == 1);
         return (true, lower != book.lower);
     }
 
-    /// @dev Compass.trace of what the pool holds now with the range in place: the range at the pool's price and idle.
-    function _traceNow(IPoolManager manager, PoolId id, Store.Book storage book, int24 refTick, int24 spacing)
-        private
-        view
-        returns (uint8)
-    {
+    /// @dev Compass.trace of what the pool holds now with the range in place: the range at the pool's price and idle,
+    ///      valued at Chainlink's (D15).
+    function _traceNow(
+        IPoolManager manager,
+        PoolId id,
+        Store.Book storage book,
+        int24 refTick,
+        uint160 sqrtRefX96,
+        int24 spacing
+    ) private view returns (uint8) {
         (uint160 spot, int24 tick,,) = StateLibrary.getSlot0(manager, id);
         (uint256 t0, uint256 t1) = Range.amountsAt(spot, book.lower, book.upper, Range.liquidity(manager, id, book));
         t0 += book.idle0;
         t1 += book.idle1;
-        return Compass.trace(tick, spot, refTick, book.upper - book.lower, spacing, t0, t1);
+        return Compass.trace(tick, refTick, sqrtRefX96, book.upper - book.lower, spacing, t0, t1);
     }
 
     /// @dev Whether the pool holds one coin once the range is out (Compass.trace, fix round D11a): 0 both, 1 token1, 2
-    ///      token0, measured at the pool's price.
+    ///      token0, measured at Chainlink's price (fix round D15), never the pool's.
     function _coin(
         IPoolManager manager,
         PoolId id,
@@ -313,8 +317,8 @@ library Curation {
         uint256 total1,
         uint160 sqrtRefX96
     ) private view returns (uint8) {
-        (uint160 spot, int24 tick,,) = StateLibrary.getSlot0(manager, id);
-        return Compass.trace(tick, spot, TickMath.getTickAtSqrtPrice(sqrtRefX96), width, spacing, total0, total1);
+        (, int24 tick,,) = StateLibrary.getSlot0(manager, id);
+        return Compass.trace(tick, TickMath.getTickAtSqrtPrice(sqrtRefX96), sqrtRefX96, width, spacing, total0, total1);
     }
 
     /// @dev Chainlink's price, or NoPrice.

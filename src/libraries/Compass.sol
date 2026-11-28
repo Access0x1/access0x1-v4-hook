@@ -123,34 +123,37 @@ library Compass {
     }
 
     /// @notice Whether a pool holds ONE coin (fix round D11a), and which: 1 when token1 is the larger coin and
-    ///         token0's value at the pool's price is under one grid step's worth, 2 the other way round, 0 when it
-    ///         holds both coins in earnest. One grid step's worth is the invariant's measure of what a move may leave
-    ///         idle: L x (sqrtP - sqrtP x 1.0001^(-spacing/2)) / 2^96, at the pool's price, where L is the liquidity
-    ///         the larger coin makes in the range `side` places. Such a pool is placed by `side`; the trace of the
-    ///         smaller coin stays idle, within that bound. A range that would leave the usable ticks counts as both
-    ///         coins, unless the smaller coin is exactly zero (`side` then refuses it, as before).
+    ///         token0's value is under one grid step's worth, 2 the other way round, 0 when it holds both coins in
+    ///         earnest. Both the worth of each coin (which is larger) and the grid step's worth are taken at
+    ///         CHAINLINK's price (fix round D15), never the pool's: a stranger moves a floating pool's price for gas,
+    ///         and at a pushed price a trace of one coin would count as the larger coin, or as more than a step. One
+    ///         grid step's worth is the invariant's measure of what a move may leave idle: L x (sqrtP - sqrtP x
+    ///         1.0001^(-spacing/2)) / 2^96 at Chainlink's sqrt price, where L is the liquidity the larger coin makes in
+    ///         the range `side` places. Such a pool is placed by `side`; the trace of the smaller coin stays idle,
+    ///         within that bound. A range that would leave the usable ticks counts as both coins, unless the smaller
+    ///         coin is worth exactly zero (`side` then refuses it, as before).
     function trace(
         int24 spotTick,
-        uint160 sqrtSpot,
         int24 refTick,
+        uint160 sqrtRef,
         int24 width,
         int24 spacing,
         uint256 total0,
         uint256 total1
     ) internal pure returns (uint8 coin) {
-        uint256 small = PoolMath.valueOf(total0, 0, sqrtSpot);
+        uint256 small = PoolMath.valueOf(total0, 0, sqrtRef);
         bool token1 = total1 >= small;
         if (!token1) small = total1;
         coin = token1 ? 1 : 2;
         if (small == 0) return coin;
         (bool fits, int24 lower) = _side(spotTick, refTick, width, spacing, token1);
-        if (!fits || small >= _gridStep(lower, width, spacing, sqrtSpot, token1 ? 0 : total0, total1)) coin = 0;
+        if (!fits || small >= _gridStep(lower, width, spacing, sqrtRef, token1 ? 0 : total0, total1)) coin = 0;
     }
 
-    /// @dev One grid step's worth, in token1 at the price: L x (sqrtP - sqrtP x 1.0001^(-spacing/2)) / 2^96, where L is
-    ///      the liquidity the larger coin makes in [lower, lower + width), a range wholly on its side of the price
-    ///      (`total0` zero: token1 is the larger coin).
-    function _gridStep(int24 lower, int24 width, int24 spacing, uint160 sqrtSpot, uint256 total0, uint256 total1)
+    /// @dev One grid step's worth, in token1 at the sqrt price `sqrtP` (Chainlink's): L x (sqrtP - sqrtP x
+    ///      1.0001^(-spacing/2)) / 2^96, where L is the liquidity the larger coin makes in [lower, lower + width), a
+    ///      range wholly on its side of the price (`total0` zero: token1 is the larger coin).
+    function _gridStep(int24 lower, int24 width, int24 spacing, uint160 sqrtP, uint256 total0, uint256 total1)
         private
         pure
         returns (uint256)
@@ -161,7 +164,7 @@ library Compass {
             ? FullMath.mulDiv(total1, FixedPoint96.Q96, b - a)
             : FullMath.mulDiv(FullMath.mulDiv(total0, a, FixedPoint96.Q96), b, b - a);
         return FullMath.mulDiv(
-            liq, sqrtSpot - FullMath.mulDiv(sqrtSpot, TickMath.getSqrtPriceAtTick(-spacing), FixedPoint96.Q96), FixedPoint96.Q96
+            liq, sqrtP - FullMath.mulDiv(sqrtP, TickMath.getSqrtPriceAtTick(-spacing), FixedPoint96.Q96), FixedPoint96.Q96
         );
     }
 
