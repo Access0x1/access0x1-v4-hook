@@ -70,5 +70,19 @@
       "contract": "MandateStats",
       "address": "0x52de383357635b16b841c09368e1abfe285298b3"
     }
-  ]
+  ],
+  "ethUsdc": {
+    "poolId": "0xc86f6ee15e0f6a9e9d47e42ac09c2059113cb4e31040ae80a2360a67d01596ae",
+    "registry": "0x6fBE0aDbb7CBF872212eE58a53a652B5b6AD9738",
+    "stats": "0x52De383357635b16B841C09368e1ABfe285298b3",
+    "currency0": "0x0000000000000000000000000000000000000000",
+    "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+    "fee": "0x800000",
+    "tickSpacing": 20,
+    "transactions": [
+      "0xc4e356129f29e8dcbbbf2029eee00fa904b194da9bbdab27b3bcfcc1923e0ff6",
+      "0x012b10133de9fedcb99c123c35bb1e806d1bc840f475a2b8a0d02fe92b663024",
+      "0x138cf67a41fb26f6abf38332c8e468f4d7797f6143b6d49df1c0182a487d4763"
+    ]
+  }
 }
