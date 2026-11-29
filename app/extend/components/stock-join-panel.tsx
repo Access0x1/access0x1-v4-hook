@@ -2,8 +2,9 @@
 
 // JOIN WITH A STOCK TOKEN, on the money page: pick the coin you hold, type one amount, read what you get, press one button. Robinhood
 // Chain only, through the record's stocks block (deployment.ts), its own client (lens.ts stockClient) and its own check (calls.ts
-// assertStockCall). What the button does, and how many confirmations it takes, is extend/stocks.ts; this file draws it. Until Mandate is
-// live on Robinhood Chain the panel says so and offers nothing to press.
+// assertStockCall). What the button does, and how many confirmations it takes, is extend/stocks.ts; this file draws it. Until the record
+// names a pool there (the kit is live since 2026-11-28, its pools are not open yet) the panel says so and offers nothing to press; the money
+// page does not render it at all until then (stocksReadable).
 
 import { useEffect, useState } from "react";
 import { type Address } from "viem";
@@ -196,7 +197,14 @@ export function StockJoinPanel({ rec = stocks }: { rec?: StockRecord }) {
         </a>
         .
       </p>
-      {!on && <Banner tone="info">Mandate's record on {STOCK_NETWORK.chainName} names no Stock Token door: there is nothing to press here.</Banner>}
+      {/* the kit live with no pool open yet names a door and no pool (2026-11-28): say that, not that there is no door */}
+      {!on && (
+        <Banner tone="info">
+          {rec.gate && rec.pools.length === 0
+            ? `Mandate is live on ${STOCK_NETWORK.chainName}, and its Stock Token pools are not open yet: there is nothing to press here.`
+            : `Mandate's record on ${STOCK_NETWORK.chainName} names no Stock Token door: there is nothing to press here.`}
+        </Banner>
+      )}
       {on && (
         <>
           {rec.pools.length > 1 && (

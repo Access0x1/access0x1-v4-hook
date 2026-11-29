@@ -313,7 +313,7 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
           , read back from the chain after its deploy.
           {/* a live hook whose record names no pool yet: one sentence, no pool panel (owner: a part that is off is not rendered) */}
           {live.some((m) => !m.pool) &&
-            ` No pool is open on ${listed(live.filter((m) => !m.pool).map((m) => m.name))} yet: the price source counts a coin one day after it is listed, so the pool and its first deposit follow a day after the hook.`}
+            ` No pool is open on ${listed(live.filter((m) => !m.pool).map((m) => m.name))} yet: the price source counts a coin one day after it is listed, so each pool and its first deposit follow at least a day after the hook${live.some((m) => !m.pool && m.chainId === 4663) ? ", a stock pool on a weekday while the stock feeds print" : ""}.`}
         </p>
       )}
       {next.length > 0 && (

@@ -1,7 +1,7 @@
 # What a submission form asks, and where each answer comes from
 
 Every fact below is copied from the file named beside it; when that file changes, this page follows it. Addresses are read from
-`deployments/1.mandate.json`, never typed.
+`deployments/1.mandate.json` and `deployments/4663.mandate.json`, never typed.
 
 ## The hook
 
@@ -26,6 +26,9 @@ Every fact below is copied from the file named beside it; when that file changes
 - **Hook address:** `0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8`. Source: `deployments/1.mandate.json` `hook`; every contract of the kit is in `docs/ON-CHAIN.md`.
 - **Source, on Etherscan:** https://etherscan.io/address/0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8#code
 - **Source, on Sourcify:** https://repo.sourcify.dev/1/0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8 (match on creation and runtime code).
+- **Also live, Robinhood Chain (chain id 4663):** hook `0x5B9B08C8971D36683a28c740780b77B9D826e8c8` (`deployments/4663.mandate.json` `hook`),
+  with the Stock Token helpers; source on Sourcify (16 of 16 match) and being verified on Blockscout, the explorer the hooklist reads
+  there: https://robinhoodchain.blockscout.com/address/0x5B9B08C8971D36683a28c740780b77B9D826e8c8
 - **Repository:** github.com/Access0x1/access0x1-v4-hook, private and proprietary (`LICENSE`); judges have read access.
 
 ## The proof (from `docs/PROOF.md`)
@@ -53,10 +56,16 @@ Every fact below is copied from the file named beside it; when that file changes
 
 ## Live today, and what follows (from `docs/ON-CHAIN.md`)
 
-- **Live since 2026-11-28:** the hook, its price source, six linked libraries, the stats helper, the pot, the tip jar and the floor
+- **Live since 2026-11-28, Ethereum:** the hook, its price source, six linked libraries, the stats helper, the pot, the tip jar and the floor
   helper: 13 transactions at the deployer's nonces 78 to 90, blocks 26516234 to 26516252, all status 1. Sourcify 12 of 12 match;
   `python3 script/hooklist-check.py ethereum 0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8` printed 11 ok, 0 failed.
-- **Next, about a day later:** the ETH/USDC pool and its first deposit, in one run (the price source counts a coin one day after it is
+- **Live since 2026-11-28, Robinhood Chain:** the fixed build's kit: the hook, the door, the gate owned by the Safe with NVDA, TSLA,
+  USDG, ETH and WETH on their Chainlink feeds, the stats helper, the pot, the tip jar, StockLens, StockShelf, AgentFloat and the
+  linked libraries: 26 transactions at the deployer's nonces 0 to 25, blocks 125414348 to 125414800, all status 1. Sourcify 16 of 16
+  match; on Blockscout 9 of 16 were verified on 2026-11-29, the hook not yet (being verified).
+- **Next, Robinhood Chain:** the NVDA/USDG and TSLA/USDG pools, each with its first deposit in the same run, at least a day after the
+  kit and on a weekday while the stock feeds print. Their run passed on a fork (`deployments/4663.rehearsal.json`); not live yet.
+- **Next, Ethereum, about a day later:** the ETH/USDC pool and its first deposit, in one run (the price source counts a coin one day after it is
   listed). Its rehearsed pool id is `0xa622ac6ec3d1bb6af09a0a253846f32ee2a918d48d1d532f87c584b733c646c8`; it is not live yet.
 - **Not set up yet on this kit:** World ID's payback (the pot names no human check) and the daily draw (the tip jar names no human
   check and no VRF subscription).

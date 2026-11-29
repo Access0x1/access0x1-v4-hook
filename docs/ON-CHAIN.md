@@ -1,7 +1,8 @@
 # What is on chain
 
 Every contract named here is immutable: nothing in this repository, and no key, can change or remove it. Each address is copied from
-a chain record (`deployments/1.mandate.json` for Ethereum, `deployments/1301.mandate.json` for Unichain Sepolia) or from that file's
+a chain record (`deployments/1.mandate.json` for Ethereum, `deployments/4663.mandate.json` for Robinhood Chain, `deployments/1301.mandate.json`
+for Unichain Sepolia) or from that file's
 git history, never typed; `python3 script/on-chain-check.py` fails when this page lacks an address of any record.
 
 ## Ethereum (chain 1): the main network
@@ -65,6 +66,44 @@ code at the same address in both deployments, so it is named once, above.
 | FloorToDollars | `0x121D238f764f17211A4D1c8D147446150A89Af3b` |
 | CredentialSbt (the human badges, the Safe as admin; human stage, nonces 74 to 77, blocks 26,502,106 to 26,502,116) | `0x4722726F0b42c4Ab1ff1E5BF4e9c479A91654F1b` |
 | HumanCheck (named on the pot once, by the Safe's `setHuman`) | `0xcF210904cD132cCDdC563C3cd3aeD1C312Bae900` |
+
+## Robinhood Chain (chain 4663): the main network for Stock Tokens
+
+**The fixed build's kit is live since 2026-11-28; its two pools are not open yet.** The deployer sent 26 transactions at nonces 0 to
+25 (blocks 125414348 to 125414800, every receipt status 1); their hashes are `kitTransactions` in `deployments/4663.mandate.json`, the
+record's commit is `b7be800`, and the hook's code on chain is 23973 bytes, the size of the build. The gate is owned by the Safe and lists
+NVDA, TSLA, USDG, native ETH and WETH, each on its Chainlink feed. All 16 contracts match on Sourcify. On Blockscout, the explorer the
+hooklist reads on this chain, they are being verified: `python3 script/utils/explorer_verify.py status broadcast/RobinhoodChain.s.sol/4663/kit-latest.json 4663`
+printed `explorer: 9 of 16 verified` on 2026-11-29 (the hook, the door, the pot, the tip jar, AgentFloat and the libraries Orders and
+Money not yet).
+
+| Contract | Address |
+|---|---|
+| Mandate (the hook, address bits `0x28C8`) | `0x5B9B08C8971D36683a28c740780b77B9D826e8c8` |
+| StockDoor (one transaction in) | `0x1001dc04da8706D53b24389c3348Ca512A5bA6b7` |
+| StockGate (the price source and the way in; owned by the Safe) | `0xBe1a9c1E8194928215045Cf186283d41470ABDcd` |
+| MandateStats (the stats helper) | `0xF0056B52Df2CC2Aa3e80e607a0770b062Ba737D5` |
+| HumanRebate (the pot) | `0xB90f34e22683D24b622a8CA32FB8cCEB8aB1d505` |
+| TipJar | `0x8e933669A24Fa6BF05206A1C17e67d5822231c6a` |
+| StockLens | `0x5b2c1857c65c7daa672985fc9c3aaf2050b42288` |
+| StockShelf | `0x3af71b68612bc3facb0172eb6dcd980f50b51e86` |
+| AgentFloat | `0xd682f77d0ae016838d89b4f673f17acd93102231` |
+| FloatBook (linked library of AgentFloat, `src/helpers/FloatBook.sol`) | `0x220d6D48fabB1c9F699b2533A7ca61d2D4f9A713` |
+| Curation, Money, Opening, Orders, Swapping, Waits (linked libraries) | the same addresses as Ethereum's, above |
+| The Safe (owner of the gate; the same Safe as Ethereum's) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
+| The deployer | `0xa121e1ef31bbf0826aa67dc01e7977e80af58d73` |
+
+**What the gate reads now** (read from the chain on 2026-11-29 at block 125484746): each coin counts from its `activeAt`, 2026-11-30
+01:16:18 UTC (NVDA) to 01:16:35 UTC (WETH), one day after it was listed; the stocks' print limit is 43200 seconds (12 hours). The
+pinned routes, each one live hookless pool to USDG: TSLA/USDG and USDG/NVDA at 0.30% and spacing 60, native ETH/USDG at 0.05% and
+spacing 10, WETH/USDG at 0.30% and spacing 60. Enter and swap refuse 2% under Chainlink's price.
+
+**The pools follow, not open yet.** The NVDA/USDG and TSLA/USDG pools and their first deposits go out in one run (stage 2) at least a
+day after the kit, on a weekday while the stock feeds print; the deployer's next nonce reads 26, so nothing of stage 2 is sent. What the
+fork rehearsal pinned (`deployments/4663.rehearsal.json`, rehearsed, not live): stage 2 at nonces 26 to 35, 2675156 gas, commit
+`5520a26`. The two keys, a changing fee and spacing 60 on this hook, hash to `0xf045626a127569f062b7eb3056bf8b0c6fdd5c3d91c2bc902ff60b43c303b805`
+(USDG/NVDA) and `0x5335dcdf56ffdd8bb991f86d7ee3633a034f3c7a6d9e2f247d0e82a93c4e2a79` (TSLA/USDG); neither pool exists until it is sent
+and read back into the record.
 
 ## Unichain Sepolia (chain 1301): the test network, the hook the pages use
 

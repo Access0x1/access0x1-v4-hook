@@ -6,6 +6,8 @@
 //   - nothing reaches a wallet that the chain would refuse (rehearsed first, with the minimum shown), or that is not exactly the table's.
 // The mock wallet and the mock chain below answer like MetaMask and a node would; they never decide anything for the code under test.
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { decodeFunctionData, getAddress, keccak256, parseSignature, recoverTypedDataAddress, toBytes, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
@@ -380,10 +382,15 @@ describe("the Robinhood Chain table: exactly two calls, each checked before a wa
 });
 
 describe("the record and the page", () => {
-  it("the live record has Robinhood Chain not deployed yet: no hook, no gate, nothing to press", () => {
+  it("the live record (2026-11-28): Robinhood Chain's kit is live, its hook and gate those of deployments/4663.mandate.json; no pool is open, so it is not deployed and nothing is readable", () => {
+    const chain = JSON.parse(readFileSync(path.resolve(__dirname, "../../../deployments/4663.mandate.json"), "utf8")) as { hook: string; gate: string; pools?: unknown };
     expect(stocks.chainId).toBe(4663);
+    expect(stocks.hook).toBe(getAddress(chain.hook));
+    expect(stocks.gate).toBe(getAddress(chain.gate));
+    expect(chain.pools ?? null).toBeNull();
+    expect(stocks.pools).toEqual([]);
     expect(stocks.deployed).toBe(false);
-    expect(stocks.gate).toBeNull();
+    expect(stocksReadable(stocks)).toBe(false);
     expect(stocks.coins).toContain(TSLA);
   });
 
@@ -401,8 +408,12 @@ describe("the record and the page", () => {
     expect(html).toContain("Join with a Stock Token");
     expect(html).toContain("Stock Tokens are not offered in the US and some other countries.");
     expect(html).toContain('href="https://docs.robinhood.com/rhj"');
-    expect(html).toContain("Mandate&#x27;s record on Robinhood Chain names no Stock Token door: there is nothing to press here.");
+    // the live record names the door and no pool: it says the pools are not open, not that there is no door
+    expect(html).toContain("Mandate is live on Robinhood Chain, and its Stock Token pools are not open yet: there is nothing to press here.");
     expect(html.match(/<button\b/g) ?? []).toEqual([]);
+    const none = draw(StockJoinPanel, { rec: { ...stocks, deployed: false, hook: null, gate: null } });
+    expect(none).toContain("Mandate&#x27;s record on Robinhood Chain names no Stock Token door: there is nothing to press here.");
+    expect(none.match(/<button\b/g) ?? []).toEqual([]);
   });
 });
 

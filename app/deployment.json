@@ -28,12 +28,12 @@
       }
     ],
     "stocks": {
-      "about": "Mandate on Robinhood Chain (4663), for the money page's Join with a Stock Token. NOT DEPLOYED: stage 1 and stage 2 are rehearsed on forks and pinned (hookathon/HANDOFF-2026-11-22-mainnet.md) but not sent, so hook, gate and pools stay empty until the chain read-back. The coins are the Stock Tokens and the dollar the gate lists in script/RobinhoodChain.s.sol (Tesla, NVIDIA, USDG, native ETH, WETH); a coin counts on the page only when the gate's own table answers for it.",
+      "about": "Mandate on Robinhood Chain (4663), for the money page's Join with a Stock Token. The kit is LIVE since 2026-11-28 (deployments/4663.mandate.json: 26 transactions, every receipt status 1), so hook and gate are copied from that record; the NVDA/USDG and TSLA/USDG pools are NOT OPEN yet (they follow at least a day later, on a weekday while the stock feeds print, each with its first deposit), so pools stays empty and deployed stays false until the pools are sent and read back: the money page offers no Stock Token step until then. The coins are the Stock Tokens and the dollar the gate lists (Tesla, NVIDIA, USDG, native ETH, WETH); a coin counts on the page only when the gate's own table answers for it.",
       "chainId": 4663,
       "chainName": "Robinhood Chain",
       "deployed": false,
-      "hook": null,
-      "gate": null,
+      "hook": "0x5B9B08C8971D36683a28c740780b77B9D826e8c8",
+      "gate": "0xBe1a9c1E8194928215045Cf186283d41470ABDcd",
       "pools": [],
       "coins": [
         "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
