@@ -9,9 +9,10 @@
   {
     "chainId": 8453,
     "name": "Base",
-    "status": "rehearsed",
-    "hook": null,
-    "explorer": "https://basescan.org"
+    "status": "live",
+    "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+    "explorer": "https://basescan.org",
+    "pool": false
   },
   {
     "chainId": 130,
