@@ -77,5 +77,6 @@
       "runtimeHash": "0x6e1ead4de44da4b00b5604bf34e80f7b0fae19c6e5a9cf5c66d961c0595d618c",
       "buildHash": "0x314f61b7b431b8c0b68210a357460713b26fb31100675fd30318cabc5f180eb7"
     }
-  }
+  },
+  "poolGas": 1234827
 }
