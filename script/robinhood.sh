@@ -646,7 +646,7 @@ human_fork_kit() {
     echo "ok   the live kit is on chain: the fork starts from it"
     EXPECT_HOOK="$HOOK"; EXPECT_POT="$POT"; EXPECT_SAFE="$SAFE"; EXPECT_GATE="$(state_get gate)"
     HUMAN_POOL_LIVE=0
-    python3 -c "import json,sys;sys.exit(0 if 'pools' in json.load(open(sys.argv[1])) else 1)" "$STATE" && HUMAN_POOL_LIVE=1
+    if python3 -c "import json,sys;sys.exit(0 if 'pools' in json.load(open(sys.argv[1])) else 1)" "$STATE"; then HUMAN_POOL_LIVE=1; fi
   else
     EXPECT_HOOK=""   # the pin's addresses are not compared here: stage 1 lands at the one addresses or stops
     NONCE_KIT="$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")"
