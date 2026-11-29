@@ -638,7 +638,13 @@ case "${1:-}" in
     SPLIT_FILE=/nonexistent/stand-in-split; envs="$(split_env check)" || exit 1; eval "$envs"
     seeds check
     fork_up
-    kit_on_fork
+    if [ -f "$STATE" ]; then   # the live kit is on chain (as check pools): the fork starts from it
+      same "$(state_get hook)" "$EXPECT_HOOK" || stop "$STATE does not name the rehearsed hook"
+      NONCE_POOLS="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
+      echo "ok   the live kit is on chain: the fork starts from it, stage 2 from nonce $NONCE_POOLS"
+    else
+      kit_on_fork
+    fi
     fresh_feeds
     seed_plan "$local_rpc" "$EXPECT_HOOK"
     fund_on_fork
