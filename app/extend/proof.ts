@@ -13,7 +13,8 @@ export const PROOF = {
   mutations: 709,
   forks: [
     { what: "Robinhood Chain: stocks and Chainlink's stock feeds", passed: 15, of: 15, block: 119_593_279, on: "2026-11-20" },
-    { what: "Arrakis managing a position beside the hook, on Ethereum and Base", passed: 2, of: 2, block: null, on: "2026-11-21" },
+    { what: "Arrakis managing a position beside the hook, on Ethereum and Base", passed: 2, of: 2, block: null, on: "2026-11-29" },
+    { what: "An NFTX floor token sold for dollars through a Mandate pool, on Ethereum and Base", passed: 2, of: 2, block: null, on: "2026-11-29" },
   ],
 } as const;
 

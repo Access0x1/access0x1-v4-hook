@@ -77,5 +77,5 @@ Uniswap's `v4-security-foundations` guide (uniswap-hooks 1.6.1) has a 13-point c
 ## Not true yet, so not claimed
 
 - Ethereum's fixed hook is live since 2026-11-28 and its ETH/USDC pool is not open yet (it opens with its first deposit about a day after the hook, `docs/ON-CHAIN.md`), and the routing form needs a pool with liquidity on the chain it routes, so it is not sent; the other five main networks are not sent, so there is no address to file for them.
-- The hook on Unichain Sepolia was deployed before the protocol-fee rule for waiting swaps (`docs/ON-CHAIN.md`). A main-network deployment is built from code that has it.
+- The hook on Unichain Sepolia is the fixed build (`77950e1`, `docs/ON-CHAIN.md`), which has the protocol-fee rule for waiting swaps. A main-network deployment is built from code that has it.
 - The in-house proof is in `docs/PROOF.md`: the test counts, the sabotage mutations, static analysis, the sizes and the gas.

@@ -39,7 +39,7 @@ no figure.
   Would have helped: the explorer per chain on the issue form, and a validate-only run. (from: `HOOKLIST.md`; our v4 notes)
 - **Routing rules were in three places**: the bits in `Hooks.sol`, a support article, and the pool key's dynamic fee. A dynamic-fee, returns-delta hook such as Mandate (`0x28C8`) cannot be reached from the Uniswap app until allowlisted, so our form answers "routable: No".
   Would have helped: one routing-eligibility page with a decoder. (from: our v4 notes; our course hook's notes; our Hookathon form answers)
-- **The routing form needs a funded pool.** Mandate's Ethereum pool is open since 2026-11-26 and empty, so the form is unsent; whether a quote can be asked for a new hooked pool is open in our record.
+- **The routing form needs a funded pool.** The replaced first Ethereum deployment opened its pool empty on 2026-11-26 and it stays empty, and the fixed build's Ethereum pool is not open yet, so the form is unsent; whether a quote can be asked for a new hooked pool is open in our record.
   Would have helped: a published minimum seed, and what the "pool address" field must hold. (from: `HOOKLIST.md`; our filing record; our v4 notes)
 - **The depth gate does not say its measure** (pool liquidity or dollars) or what earns `bypassDepthGate`, so we could not size a seed from the public files (config and README read 2026-11-13).
   Would have helped: both written in the config's README. (from: notes of the 2026-11-13 Uniswap call; our v4 notes)

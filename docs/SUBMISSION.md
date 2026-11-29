@@ -30,6 +30,20 @@ Every fact below is copied from the file named beside it; when that file changes
   with the Stock Token helpers; source on Sourcify (16 of 16 match) and being verified on Blockscout, the explorer the hooklist reads
   there: https://robinhoodchain.blockscout.com/address/0x5B9B08C8971D36683a28c740780b77B9D826e8c8
 - **Repository:** github.com/Access0x1/access0x1-v4-hook, private and proprietary (`LICENSE`); judges have read access.
+- **Start and end commit:** start `311d999` (tag `HK-UHI11-1185`, 2026-11-15, `README.md`). The end commit is the commit of the git tag
+  `uhi11-submission`. That tag is made at submission, so it does not exist before then; after that, `git rev-parse 'uhi11-submission^{commit}'` prints it.
+
+## Partner integrations (from `README.md`, "Integrations")
+
+- **Live:** Chainlink Data Feeds (the only price the hook trusts; Ethereum and Unichain Sepolia) and Safe (owner of the price source
+  and of the pot on Ethereum). World ID: the pot that pays its rebate is deployed on Ethereum, and its human check is not named yet on
+  this kit.
+- **Proven on forks of the live networks, not live:** both ran at hook commit `69491d2` on 2026-11-29, against the partners' real contracts.
+  - Arrakis: `test/fork/Arrakis.fork.t.sol` passed 2 of 2 (Ethereum block 26521487, Base block 63859212). A private Arrakis vault
+    holds a position beside the hook's range in a Mandate pool, earns at the same rate, and moves nothing of the hook's. Arrakis also
+    ships its own v4 hook, so Arrakis is a peer as well as an integration.
+  - NFTX: `test/fork/FloorToDollars.fork.t.sol` passed 2 of 2 (Ethereum block 26521487, Base block 63859236). `FloorToDollars` sells a
+    floor token in its NFTX v4 pool for flETH, unwraps it and sells the ETH for USDC in a Mandate pool, in one transaction, at its quote.
 
 ## The proof (from `docs/PROOF.md`)
 
