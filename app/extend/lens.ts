@@ -154,9 +154,24 @@ export async function settingsOf(hook: Address, poolId: Hex, block: bigint, c: R
   return at(v, "ticks, pips, seconds, basis points", "Mandate.settingsOf(bytes32)", block);
 }
 
+/** The book as viem decodes it: a uint of 48 bits or fewer comes back as a JS number, so the fix round's four uint40 fields (lookedBlock,
+ *  movedBlock, nonce, moveBlock) arrive as numbers, not bigints. */
+type DecodedBook = Omit<Book, "lookedBlock" | "movedBlock" | "nonce" | "moveBlock"> & { lookedBlock: number | bigint; movedBlock: number | bigint; nonce: number | bigint; moveBlock: number | bigint };
+
+/** The book with its block numbers and nonce as bigints, the way every page works with them (fee.ts subtracts them from a block number).
+ *  2026-11-28 access0x1.com/hook and /hook/pool crashed on "Cannot mix BigInt and other types": the fixed build's book holds these as uint40,
+ *  which viem returns as numbers, and fee.ts moveOf did `block - moveBlock`. BigInt of a uint40 is exact (under 2^40, far below 2^53). */
+export const bookFromChain = (v: DecodedBook): Book => ({
+  ...v,
+  lookedBlock: BigInt(v.lookedBlock),
+  movedBlock: BigInt(v.movedBlock),
+  nonce: BigInt(v.nonce),
+  moveBlock: BigInt(v.moveBlock),
+});
+
 export async function bookOf(hook: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<Reading<Book>> {
-  const v = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "bookOf", args: [poolId], blockNumber: block })) as Book;
-  return at(v, "ticks, blocks, token units", "Mandate.bookOf(bytes32)", block);
+  const v = (await c.readContract({ address: hook, abi: MANDATE_ABI, functionName: "bookOf", args: [poolId], blockNumber: block })) as DecodedBook;
+  return at(bookFromChain(v), "ticks, blocks, token units", "Mandate.bookOf(bytes32)", block);
 }
 
 export async function sharesOf(hook: Address, holder: Address, poolId: Hex, block: bigint, c: Reader = lensClient()): Promise<Reading<bigint>> {

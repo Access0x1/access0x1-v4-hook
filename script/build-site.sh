@@ -103,6 +103,7 @@ node extend/draw-readback.mjs || { echo "STOP: the draw record's jarSetAt does n
 node extend/copy-anon-iframe.mjs
 NEXT_BASE_PATH="$base" nice npx next build extend --webpack
 check "$repo/app/extend/out"
+echo "next, with the network: (cd app && node extend/live-pages-check.mjs) loads every page of this export against the live chain (extend/PROVE.md G1b)"
 
 if [ -n "${1:-}" ]; then
   dest="$1/apps/access-com/public/hook"
