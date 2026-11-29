@@ -22,3 +22,4 @@ broadcast/local/
 # private reads sandbox page, copied from the harness package by app/extend/copy-anon-iframe.mjs (never typed, never committed)
 app/extend/public/anon-rpc-iframe.html
 app/extend/public/anon-rpc-iframe.js
+__pycache__/
