@@ -44,29 +44,36 @@ block 26516365), so no swap through the pot is paid back until the Safe names a 
 
 ## Base (chain 8453): a main network
 
-**The fixed build's kit is live since 2026-11-29; its pool is not open yet.** The deployer sent 15 transactions at nonces 121 to 135 (blocks 63845171 to 63845296, every receipt status 1, 38172478 gas in all); their hashes are `kitTransactions` in `deployments/8453.mandate.json`, the record's commit is `b0deec2`, and the hook's code on chain is 23973 bytes, the size of the build. All 12 contracts match on Sourcify (`bash script/mainnet.sh base sourcify`) and all 12 are verified on Basescan (`bash script/mainnet.sh base explorer` printed `explorer: 12 of 12 verified`), read on 2026-11-29.
+**The one-address kit is live since 2026-11-29; its pool is not open yet.** The deployer sent 8 transactions at nonces 137 to 144 (blocks 63886415 to 63886481, every receipt status 1, 16149282 gas in all); their hashes are in `deployments/8453.mandate.json`. Every contract but the libraries and the Safe was created by CREATE3 through CreateX, so the hook has the same address on every main network, with no proxy in front of it and nothing upgradeable. Sourcify matches all 12 contracts. Basescan holds the source of all 12; for six of them it shows the constructor arguments of an earlier copy of the same code, and the exact arguments are in the record and on Sourcify. Read back from the chain on 2026-11-29.
 
 | Contract | Address |
 |---|---|
-| Mandate (the hook, address bits `0x28C8`) | `0xB78b06BBDCAA5797204FC1e32E4E15D86C32a8c8` |
-| ChainlinkSource (the price source) | `0x0F1cB4CBEA5963FaD9aBaA74F9a8056548c1C05A` |
-| Curation (linked library, `src/libraries/Curation.sol`) | `0x06b95b98bb6fa359193b065478c5df562ea0fe29` |
-| Money (linked library, `src/libraries/Money.sol`) | `0x5795e590366f58dbed4883b39ddbcc80f481249e` |
-| Opening (linked library, `src/libraries/Opening.sol`) | `0x60767f81c01396ec0acf751abf061d7b1ae948c6` |
-| Orders (linked library, `src/libraries/Orders.sol`) | `0x841e240463238662534da0c280873ff3610f9a33` |
-| Swapping (linked library, `src/libraries/Swapping.sol`) | `0x2fea09f4963f862a7069a8fefa418fed931cd3b8` |
-| Waits (linked library, `src/libraries/Waits.sol`) | `0x90dbc3a63630e85bf06f3613bdc7b34a501901f3` |
-| MandateStats (the stats helper) | `0x011a6ca0DAf1c0f08Ab8c5d5cA4Ab2e4f7fE6031` |
-| HumanRebate (the pot) | `0x68299ea50c0B476cc9945bA5c75CAbb5c0D6AEa2` |
-| TipJar (donate; the draw once its human check and VRF subscription are named) | `0xeD73f6E31a03b53516eea9c11B88A2635AF1ae4b` |
-| FloorToDollars | `0x5431DeDD90cd65da474f547d6daf70A64369A9B6` |
-| The Safe (owner of the price source and of the pot's terms; the same Safe as Ethereum's) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
-| The deployer | `0xa121e1ef31bbf0826aa67dc01e7977e80af58d73` |
+| Mandate (the hook, address bits `0x28C8`; the same address on Ethereum, Unichain and Robinhood Chain) | `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` |
+| ChainlinkSource (the price source) | `0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808` |
+| Curation (linked library, `src/libraries/Curation.sol`) | `0x06b95B98BB6Fa359193B065478c5dF562EA0fE29` |
+| Money (linked library, `src/libraries/Money.sol`) | `0x5795e590366f58Dbed4883b39DDbCC80f481249E` |
+| Opening (linked library, `src/libraries/Opening.sol`) | `0x60767f81C01396ec0acf751aBf061D7B1aE948C6` |
+| Orders (linked library, `src/libraries/Orders.sol`) | `0x841e240463238662534DA0C280873fF3610f9a33` |
+| Swapping (linked library, `src/libraries/Swapping.sol`) | `0x2FeA09f4963f862A7069A8fefA418fed931CD3B8` |
+| Waits (linked library, `src/libraries/Waits.sol`) | `0x90dbc3A63630e85BF06f3613bdC7B34A501901f3` |
+| MandateStats (the stats helper) | `0x7B0E70356a7653451dF96a948F3eF0E2CA940317` |
+| HumanRebate (the pot) | `0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9` |
+| TipJar (donate; the draw once its VRF subscription is named) | `0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB` |
+| FloorToDollars | `0xe15Aa833eDB31b0bc45547E272388De5aFb3920e` |
+| CredentialSbt (World ID's badges) | `0x74Ee632b405B06b6b57832ecd4B800E2da5a6343` |
+| HumanCheck (reads the badges) | `0xd18C5FeDC0F13AA912f57a1194e62D68987E5f7F` |
+| The Safe (owner of the price source and of the pot's terms) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
+| The deployer | `0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73` |
+| CreateX (the factory every contract but the libraries and the Safe went through, by CREATE3; not ours) | `0xba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed` |
 | Uniswap v4 PoolManager (Uniswap's own) | `0x498581fF718922c3f8e6A244956aF099B2652b2b` |
 
-**The pool follows a day later.** The price source counts a coin one day after it is listed, so the ETH/USDC pool and its first deposit (stage 2, in one run) can go out from 2026-11-30 13:37:14 UTC at the earliest. The pool's id on the fork rehearsal is `0xe4d4a25188d65f3833fc3131e0691334ff4a50ed3a16ca77687e0f492088a360` (rehearsed, not live); the record names the pool once it is sent and read back.
+**The pool follows an hour later.** The price source counts a coin one hour after it is listed (`MainnetKit.WAIT`), so the ETH/USDC pool and its first deposit (stage 2, in one run) can go out from 2026-11-29 16:54:31 UTC.
 
-**Not set up yet on this kit.** World ID's payback: the pot's human check reads `0x0000000000000000000000000000000000000000`, so no swap through the pot is paid back until the Safe names one. The daily draw: the tip jar names Chainlink's VRF coordinator on Base (`0xd5D517aBE5cF79B7e95eC98dB0f0277788aFF634`) and no human check and no subscription, so the draw cannot run and the site does not build its page; the jar takes donations.
+**World ID's payback is set up.** The deployer sent 4 transactions at nonces 145 to 148 (blocks 63900048 to 63900073, every receipt status 1): the badges, the Safe's grant of the issuer role to `0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a`, the check, and the Safe's `setHuman` on the pot. The pot's `human()` reads `0xd18C5FeDC0F13AA912f57a1194e62D68987E5f7F` and can never be named again. The pot pays a wallet that holds the badge a tenth of the pool's lowest fee on its swaps through the pot. Both contracts are verified on Sourcify and Basescan.
+
+**Not set up yet on this kit.** The daily draw: the tip jar names no VRF subscription, so the draw cannot run; DONATE works.
+
+**Replaced.** The kit sent earlier on 2026-11-29 (hook `0xB78b06BBDCAA5797204FC1e32E4E15D86C32a8c8`, 15 transactions at nonces 121 to 135) stays on the network, unused: no pool was opened on it and it holds no funds. Its record is at git tag `kits-separate-addresses-2026-11-29`.
 
 ## Unichain (chain 130): a main network
 
