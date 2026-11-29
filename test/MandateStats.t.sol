@@ -80,16 +80,33 @@ contract MandateStatsTest is Fixture {
 
     /// After a move, what does not fit the new range is idle: counted in the reserves (it is the providers'),
     /// not in the effective liquidity (a swap cannot take it); with one pool, the hook's claims are exactly that.
+    /// Must never happen: idle money in either coin missing from the reserves, or counted as effective liquidity.
+    /// The price rises out of the range: what does not fit the new range is idle in token1.
     function test_idleMoney_isInTheReserves_notInTheEffectiveLiquidity() public {
-        // the market leaves the range (plan 16, D2: a price inside the range no longer moves it), the rule moves it and
-        // what does not fit (under a grid step, and the fees the move collected) stays idle
-        _chainlinkAt(900);
+        _moveAndCompare(900, true);
+        assertGt(hook.bookOf(id).idle1, 0); // the case this test is for: token1 is idle
+    }
+
+    /// The same, mirrored: the price falls out of the range and what does not fit is idle in token0
+    /// (the case above leaves token0's idle at 0, so it alone could not see token0's idle left out of the reserves).
+    function test_idleMoney_inToken0_isInTheReserves_notInTheEffectiveLiquidity() public {
+        _moveAndCompare(-900, false);
+        assertGt(hook.bookOf(id).idle0, 0); // the case this test is for: token0 is idle
+    }
+
+    /// The market leaves the range (plan 16, D2: a price inside the range no longer moves it), the rule moves it on
+    /// the next block's swap and what does not fit (under a grid step, and the fees the move collected) stays idle;
+    /// with one pool, the hook's claims are exactly that idle, and reserves less effective liquidity is the claims.
+    function _moveAndCompare(int24 tick, bool zeroForOne) internal {
+        _chainlinkAt(tick);
         _arbitrage(swapper);
         vm.roll(block.number + 1);
-        _swap(swapper, true, 1e12);
+        _swap(swapper, zeroForOne, 1e12);
         uint256 claims0 = manager.balanceOf(address(hook), key.currency0.toId());
         uint256 claims1 = manager.balanceOf(address(hook), key.currency1.toId());
         assertGt(claims0 + claims1, 0);
+        assertEq(hook.bookOf(id).idle0, claims0);
+        assertEq(hook.bookOf(id).idle1, claims1);
         (uint256 r0, uint256 r1) = stats.getReserves(key);
         (uint256 e0, uint256 e1) = stats.getEffectiveLiquidity(key);
         assertEq(r0 - e0, claims0);

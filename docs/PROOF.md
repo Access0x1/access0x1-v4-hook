@@ -4,7 +4,7 @@ Every number here was printed by the command next to it on 2026-11-27 at hook co
 
 ## Tests
 
-On 2026-11-28, at `ce7dd66` with this slice's tests (`test/Mandate.review5.t.sol`, five tests of the two-coin rule, and one test of `test/Mandate.edges.t.sol` made to reach its case, and `test/measure/Earnings.t.sol`'s seventh run, `test_earnings_arbitrageToChainlink_withANudgeEachBlock`), `forge test --fuzz-seed 0x31055ea5fe82595e6102962d78967bf5a7c3ecdb55655dd00ac2f5e13d819a35` printed `Ran 97 test suites in 287.85s (1918.86s CPU time): 928 tests passed, 0 failed, 0 skipped (928 total tests)`.
+On 2026-11-29, at `afacc09` with this slice's two tests (`test/MandateStats.t.sol` gained the mirror case that leaves token0 idle, and `test/Mandate.audit.t.sol` gained the stated limit of a wait above 2^127 - 1 units), `FOUNDRY_FUZZ_SEED=0x2911 forge test` printed `Ran 97 test suites in 246.04s (1757.29s CPU time): 930 tests passed, 0 failed, 0 skipped (930 total tests)`. The day before, at `ce7dd66` with that slice's tests, the suite held 928 and printed 928 passed (`forge test --fuzz-seed 0x31055ea5fe82595e6102962d78967bf5a7c3ecdb55655dd00ac2f5e13d819a35`, 287.85 s).
 
 On 2026-11-27, at `ce7dd66` itself, the suite was run with two fuzz seeds: `--fuzz-seed 0x31055ea5…9a35` printed `Ran 96 test suites in 266.83s (2008.66s CPU time): 922 tests passed, 0 failed, 0 skipped` and `--fuzz-seed 0x9b2e6c41d07a35f88e1c5ab3d64f02e7c19a8b5d3e7f60124c8d9ab0e5f3172d` printed `Ran 96 test suites in 279.69s (1906.82s CPU time): 922 tests passed, 0 failed, 0 skipped`.
 
@@ -42,7 +42,7 @@ The tests per file, from the run of 2026-11-28:
 | `test/KitPool.t.sol` | 8 |
 | `test/Ledger.t.sol` | 14 |
 | `test/Mandate.address.t.sol` | 6 |
-| `test/Mandate.audit.t.sol` | 8 |
+| `test/Mandate.audit.t.sol` | 9 |
 | `test/Mandate.donate.t.sol` | 4 |
 | `test/Mandate.edges.t.sol` | 7 |
 | `test/Mandate.exit.t.sol` | 24 |
@@ -79,7 +79,7 @@ The tests per file, from the run of 2026-11-28:
 | `test/Mandate.stranger.t.sol` | 17 |
 | `test/Mandate.transfer.t.sol` | 6 |
 | `test/Mandate.waits.t.sol` | 19 |
-| `test/MandateStats.t.sol` | 6 |
+| `test/MandateStats.t.sol` | 7 |
 | `test/PoolMath.t.sol` | 12 |
 | `test/PotLists.t.sol` | 9 (in 2 suites) |
 | `test/Price.t.sol` | 10 |
@@ -107,7 +107,7 @@ The tests per file, from the run of 2026-11-28:
 | `test/fork/RobinhoodChain.fork.t.sol` | 15 |
 | `test/fork/UnichainSepolia.fork.t.sol` | 2 |
 | `test/measure/Earnings.t.sol` | 7 |
-| **85 files, 97 suites** | **928** |
+| **85 files, 97 suites** | **930** |
 
 ## Coverage
 
@@ -117,9 +117,9 @@ The tests per file, from the run of 2026-11-28:
 
 `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test; a mutation that only breaks the compile does not count. It runs each mutation with 256 fuzz runs and 32 invariant runs, and puts `src/` back after each.
 
-- `ANCHORS_ONLY=1 bash script/sabotage.sh` (every row applied to `src/`, no test run) printed `sabotage: 709 red, 0 not caught or not applied` on 2026-11-28 at `ce7dd66` with this slice's tests.
+- `ANCHORS_ONLY=1 bash script/sabotage.sh` (every row applied to `src/`, no test run) printed `sabotage: 709 red, 0 not caught or not applied` on 2026-11-29 at `afacc09` with this slice's tests (and the same on 2026-11-28 at `ce7dd66`).
 - The rows of the fix round were run by name on 2026-11-28, one `bash script/sabotage.sh <prefix>` per prefix (the filter is a substring of the name): `rule-` 9 red and 2 not caught, `place-` 5 red, `gap-` 7 red, `move-` 15 red, `steer-` 6 red, `first-` 16 red and 1 not caught, `r2` 18 red, `r3` 7 red, `r4` 5 red. Before that, the three rows of the two-coin rule that a first whole run found not caught (`rule-moves-a-range-that-is-still-inside`, `rule-next-to-the-price-above-is-due`, `rule-looks-at-the-pools-price-while-it-floats`) were each run red by name against the new `test/Mandate.review5.t.sol`, which they now name. Of the three not caught in the prefix runs: `edge-rule-moves-a-signed-range-again` was then run red by name after `test/Mandate.edges.t.sol` was made to reach the due case (Chainlink falling below a one-coin pool's price in the block of a signed move); `edge-rule-tick-edge-unchecked` deletes `Compass.place`'s check that the candidates fit the ticks v4 allows, and is not caught because v4 refuses the same placement (`modifyLiquidity` with a tick out of bounds) inside the rule's try, so the move is skipped either way; `first-a-swap-that-moved-coin-is-kept` is known not caught (`FIXES.md`).
-- The whole run in one go at this build is to follow: one was started on 2026-11-28 and stopped after 85 of its rows to free the machine (81 red, the 3 two-coin rows above and `invariant-idle-book-overstated` not caught at 32 invariant runs; that row, one wei added to the idle book, was then run red by name: `sabotage: 1 red, 0 not caught or not applied`). The last whole-suite figure, before the fix round, is `sabotage: 633 red, 0 not caught or not applied` (`ANCHORS_ONLY=1`, 2026-11-27, `142c7cf`), every row run red at some time though not in one run; the largest single run was 347 red on 2026-11-20.
+- The whole run in one go, on 2026-11-29 at `afacc09` (`bash script/sabotage.sh`, 1 hour 19 minutes, 256 fuzz runs and 32 invariant runs per row), printed `sabotage: 705 red, 4 not caught or not applied`. The four: `edge-rule-tick-edge-unchecked` and `first-a-swap-that-moved-coin-is-kept`, the two named above as not caught; and two that the fix round had left without a test that reaches them, `stats-idle-left-out` (the stats helper's token0 idle: since the hook places the range by what the pool holds, the one scenario left only token1 idle) and `audit-a5-got-unbounded` (the bound on a wait's `got`: since fix round D4 a wait fills only when that is no worse for the swapper than the pool, the scenario's first swap matched nothing and `got` stopped at 2^127 - 1). Both tests were repaired the same day, with no change under `src/`: the stats suite holds a case for each coin's idle, and the A5 test first trades the pool to Chainlink's price and asserts that `got` reaches `type(uint128).max - 1` before its last swap. Each row was then run by name: `sabotage: 1 red, 0 not caught or not applied`, twice. So of the 709 rows, 707 are caught and the 2 named above are not. Before the fix round the figure was `sabotage: 633 red, 0 not caught or not applied` (`ANCHORS_ONLY=1`, 2026-11-27, `142c7cf`), every row run red at some time though not in one run.
 
 `bash script/sabotage.sh <prefix>` runs only the mutations whose names start with the prefix.
 

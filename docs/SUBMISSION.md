@@ -33,10 +33,10 @@ Every fact below is copied from the file named beside it; when that file changes
 
 ## The proof (from `docs/PROOF.md`)
 
-- `forge test`: 928 tests passed, 0 failed, 0 skipped, in 97 suites (2026-11-28, at `ce7dd66` with that slice's tests).
+- `forge test`: 930 tests passed, 0 failed, 0 skipped, in 97 suites (2026-11-29, at `afacc09` with that slice's two tests).
 - Mutations: `ANCHORS_ONLY=1 bash script/sabotage.sh` printed `sabotage: 709 red, 0 not caught or not applied`: all 709 rows apply.
-  The rows of the fix round were run by name; the whole run in one go at this build is still to follow (`docs/PROOF.md` names the
-  rows not caught and why).
+  The whole run in one go on 2026-11-29 printed `sabotage: 705 red, 4 not caught or not applied`; two of the four were tests that no longer
+  reached their line and were repaired the same day (no change under `src/`), so 707 of 709 are caught and `docs/PROOF.md` names the two that are not.
 - Coverage of `src/`: lines 2,847 of 2,848, branches 695 of 706, functions 424 of 424 (at `ce7dd66`, with the 922 tests of
   2026-11-27; not run again after the later tests).
 - Four in-house cold reads on 2026-11-27, each by a reader who had not written the code:

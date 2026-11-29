@@ -5,6 +5,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {Fixture} from "./utils/Fixture.sol";
 import {IMandate} from "../src/interfaces/IMandate.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {StockDoor} from "../src/helpers/StockDoor.sol";
@@ -193,8 +194,16 @@ contract MandateAuditTest is Fixture {
     /// Bob parks token1 while token1 is worth four token0, so his wait can absorb more token0 than uint128 holds.
     /// Two swaps fill his `got` to 2^128 - 2. Matching runs in a try, so an overflow there would not stop the swap:
     /// it would stop ALL matching that way, and carol's wait behind bob's would never fill again. It must fill.
+    /// Must never happen: a wait one unit short of the top of uint128 makes the next swap match nothing, so the waits
+    /// behind it are never filled again.
+    /// The pool is first traded to Chainlink's price: since fix round D4 a wait fills only when that is no worse for
+    /// the swapper than the pool, so at the pool's opening price (tick 0, above Chainlink's) the first swap matched
+    /// nothing and bob's `got` only reached 2^127 - 1. The test now asserts that `got` reaches the bound.
     function test_A5_aWaitNearlyFull_neverStopsTheWaitsBehindIt() public {
         _chainlinkAt(-13863); // about a quarter of a token1 per token0
+        _arbitrage(swapper); // the pool at Chainlink's price, so the waits are no worse than the pool
+        (, int24 tick) = _poolPrice();
+        assertEq(tick, -13863);
         token1.mint(bob, 2 ** 127);
         token1.mint(carol, 1e18);
         token0.mint(swapper, 2 ** 129);
@@ -202,18 +211,49 @@ contract MandateAuditTest is Fixture {
         hook.park(key, false, uint128(2 ** 127 - 1), 0, 0);
         vm.prank(carol);
         hook.park(key, false, 1e18, 0, 0);
-        _swap(swapper, true, 2 ** 127 - 1);
-        _swap(swapper, true, 2 ** 127 - 1);
+        // bob's wait is first in line and has room for about 2^129 token0, so all that two swaps match is bob's `got`
+        uint256 got = _matched(2 ** 127 - 1) + _matched(2 ** 127 - 1);
+        assertEq(got, type(uint128).max - 1, "bob's got did not reach the bound: the scenario no longer tests A5");
+        // bob's wait has room for 1 unit of token0, which buys no token1: it is done (dust), and all of the swap
+        // fills carol's wait behind it. Without the bound, bob's room is about 2^129 and the match overflows his `got`
+        assertEq(_matched(1e18), 1e18);
+    }
+
+    /// A STATED LIMIT, pinned so it cannot change unseen (ASSUMPTIONS.md, "A wait above 2^127 - 1"): a wait whose `got`
+    /// passed 2^127 - 1 units cannot be taken back, because the PoolManager's burn and take cast the amount to int128
+    /// and takeBack pays the whole `got` in one call. It needs 2^127 base units of one token matched into one wait.
+    /// Must never happen: a wait behind it, with an ordinary amount, is held back by it.
+    function test_A5_limit_aWaitPastTheInt128Top_cannotBeTakenBack_andHoldsNoOneElse() public {
+        _chainlinkAt(-13863);
+        _arbitrage(swapper);
+        token1.mint(bob, 2 ** 127);
+        token1.mint(carol, 1e18);
+        token0.mint(swapper, 2 ** 129);
+        vm.prank(bob);
+        uint256 bobs = hook.park(key, false, uint128(2 ** 127 - 1), 0, 0);
+        vm.prank(carol);
+        uint256 carols = hook.park(key, false, 1e18, 0, 0);
+        assertEq(_matched(2 ** 127 - 1) + _matched(2 ** 127 - 1), type(uint128).max - 1);
+        assertEq(_matched(1e18), 1e18);
+        vm.prank(bob);
+        vm.expectRevert(SafeCast.SafeCastOverflow.selector);
+        hook.takeBack(key, bobs);
+        uint256 before = token0.balanceOf(carol);
+        vm.prank(carol);
+        hook.takeBack(key, carols);
+        assertEq(token0.balanceOf(carol) - before, 1e18);
+    }
+
+    /// An exact-input token0 swap; returns how much of it the waits took, from its HookSwap event (0 without one).
+    function _matched(uint256 amountIn) internal returns (uint256 matched) {
         vm.recordLogs();
-        _swap(swapper, true, 1e18);
+        _swap(swapper, true, amountIn);
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        uint256 matched;
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter == address(hook) && logs[i].topics[0] == IMandate.HookSwap.selector) {
                 (int128 amount0,,,) = abi.decode(logs[i].data, (int128, int128, uint128, uint128));
                 matched = uint256(uint128(-amount0));
             }
         }
-        assertEq(matched, 1e18); // 1 into bob's wait (all it has room for), the rest into carol's
     }
 }

@@ -2,10 +2,10 @@
 // extend/tests/proof.test.ts fails when the two differ, so the page cannot keep a count the repository has moved past. The networks are the
 // ones script/mainnet.sh and script/robinhood.sh deploy to; the page names no address on them until a live deploy was read back (the record).
 
-/** What `forge test` (2026-11-28, with the S9 tests), the coverage script (2026-11-27) and `ANCHORS_ONLY=1` sabotage printed at the hook commit named here (docs/PROOF.md). */
+/** What `forge test` (2026-11-29, with that day's two tests), the coverage script (2026-11-27, at `ce7dd66`) and `ANCHORS_ONLY=1` sabotage printed at the hook commit named here (docs/PROOF.md). */
 export const PROOF = {
-  commit: "ce7dd66",
-  tests: 928,
+  commit: "afacc09",
+  tests: 930,
   lines: { hit: 2847, of: 2848 },
   branches: { hit: 695, of: 706 },
   functions: { hit: 424, of: 424 },
