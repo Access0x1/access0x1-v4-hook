@@ -1,0 +1,23 @@
+{
+  "name": "mandate-cre-exit-runner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mandate exit runner: a CRE cron that reads the price Mandate itself would use and, for each signed standing exit that is due, builds the runOrder call and checks it with eth_call. Simulated, not deployed.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "bun test orders.test.ts"
+  },
+  "dependencies": {
+    "@chainlink/cre-sdk": "1.23.0",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.3",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "bun": ">=1.2.21"
+  }
+}

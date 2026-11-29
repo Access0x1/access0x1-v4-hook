@@ -1,0 +1,23 @@
+{
+  "name": "mandate-cre-price-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mandate price relay: a CRE cron that reads a Chainlink Data Feed and builds a (price, updatedAt) report for PriceRelay. Simulated, not deployed.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "bun test relay.test.ts"
+  },
+  "dependencies": {
+    "@chainlink/cre-sdk": "1.23.0",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.3",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "bun": ">=1.2.21"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schedule": "0 */5 * * * *",
+  "rpcUrl": "https://rpc.mainnet.chain.robinhood.com",
+  "chainId": 4663,
+  "hook": "0x5B9B08C8971D36683a28c740780b77B9D826e8c8",
+  "keeper": "0x000000000000000000000000000000000000dEaD",
+  "orders": [
+    {
+      "note": "due by price (trigger at the top of the range)",
+      "key": {
+        "currency0": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+        "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+        "fee": 8388608,
+        "tickSpacing": 60,
+        "hooks": "0x5B9B08C8971D36683a28c740780b77B9D826e8c8"
+      },
+      "owner": "0xe2154B6CD62621419Cb17BBF26bDd1C6fdf4c2e9",
+      "kind": 1,
+      "trigger": "1461446703485210103287273052203988822378723970341",
+      "shares": "1000",
+      "min0": "0",
+      "min1": "0",
+      "tipBps": 10,
+      "epoch": "0",
+      "deadline": "2000000000",
+      "signature": "0xf044f89bf9a0e4387378dffc1d5bf948d43e3083659c6d5809fa3991457d42f01dfc2b799a17d97f06fedff6189ceff35130c3b20f252d3179243e79b8bbe0071b"
+    }
+  ]
+}

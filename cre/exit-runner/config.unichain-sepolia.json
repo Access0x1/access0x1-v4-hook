@@ -1,0 +1,89 @@
+{
+  "schedule": "0 */5 * * * *",
+  "rpcUrl": "https://sepolia.unichain.org",
+  "chainId": 1301,
+  "hook": "0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8",
+  "keeper": "0x000000000000000000000000000000000000dEaD",
+  "orders": [
+    {
+      "note": "due by price (trigger at the top of the range)",
+      "key": {
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+        "fee": 8388608,
+        "tickSpacing": 20,
+        "hooks": "0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8"
+      },
+      "owner": "0x420072C7C770B97DaBc023d6Ad71e9B544B48d78",
+      "kind": 1,
+      "trigger": "1461446703485210103287273052203988822378723970341",
+      "shares": "1000",
+      "min0": "0",
+      "min1": "0",
+      "tipBps": 10,
+      "epoch": "0",
+      "deadline": "2000000000",
+      "signature": "0x8b4d079a52cd9eb85d48d340983b046cae3ccbf9dc86fd0aa0953f9017a57128238eef7e61d30b588f8f818fcd721b8267425cc4d01b2ec14df40eac3d66a7421b"
+    },
+    {
+      "note": "not due (trigger at the bottom of the range)",
+      "key": {
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+        "fee": 8388608,
+        "tickSpacing": 20,
+        "hooks": "0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8"
+      },
+      "owner": "0x420072C7C770B97DaBc023d6Ad71e9B544B48d78",
+      "kind": 1,
+      "trigger": "4295128739",
+      "shares": "1000",
+      "min0": "0",
+      "min1": "0",
+      "tipBps": 10,
+      "epoch": "0",
+      "deadline": "2000000000",
+      "signature": "0x46478fae1a14d19fce76ed3ae59cd53f5411b760d039460d16d1e76d8b24e6924c5b8a5dc8b590825f9642d2588f803e6efdc892d7204f7404f5be8575144c811c"
+    },
+    {
+      "note": "wrong signer (signed by another throwaway key)",
+      "key": {
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+        "fee": 8388608,
+        "tickSpacing": 20,
+        "hooks": "0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8"
+      },
+      "owner": "0x420072C7C770B97DaBc023d6Ad71e9B544B48d78",
+      "kind": 1,
+      "trigger": "1461446703485210103287273052203988822378723970341",
+      "shares": "7",
+      "min0": "0",
+      "min1": "0",
+      "tipBps": 10,
+      "epoch": "0",
+      "deadline": "2000000000",
+      "signature": "0xbddd92b4be4cc038a50985bf539e9bf2e7e773384f0b4d01183b94df8beab86d41f476524e8fdc4641ceba49a125d9662af1e2d69ce974dd46b8d4df82ee09c71b"
+    },
+    {
+      "note": "expired (deadline 1)",
+      "key": {
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+        "fee": 8388608,
+        "tickSpacing": 20,
+        "hooks": "0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8"
+      },
+      "owner": "0x420072C7C770B97DaBc023d6Ad71e9B544B48d78",
+      "kind": 1,
+      "trigger": "1461446703485210103287273052203988822378723970341",
+      "shares": "1000",
+      "min0": "0",
+      "min1": "0",
+      "tipBps": 10,
+      "epoch": "0",
+      "deadline": "1",
+      "signature": "0xd74ee8d68555288bffaf4017881719b5d65661d7b4e8d9fac0757cb16c5a357a6b0ba778035047f8f424e4b11ea27b35ffeb1fa5c8d92b172aa68e6707c0f0ee1c"
+    }
+  ]
+}

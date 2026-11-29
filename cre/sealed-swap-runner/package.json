@@ -1,0 +1,23 @@
+{
+  "name": "mandate-cre-sealed-swap-runner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mandate sealed swap runner (handlerInTee): keeps a sealed order and its salt in the vault and produces PrivateSwap.run from the block after the seal. Simulated on a local fixture; PrivateSwap is not deployed.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "bun test sealed.test.ts"
+  },
+  "dependencies": {
+    "@chainlink/cre-sdk": "1.23.0",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.3",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "bun": ">=1.2.21"
+  }
+}

@@ -1,0 +1,14 @@
+# CRE project settings for Mandate's workflows (run the CLI from this folder: `cre workflow simulate <folder> -T local-simulation`).
+# Public RPC nodes only: nothing keyed lives here. Each workflow's README records its own command and result.
+#
+# local-simulation: never used for --broadcast, deploy or activate.
+local-simulation:
+  rpcs:
+    - chain-name: ethereum-mainnet
+      url: https://ethereum-rpc.publicnode.com
+
+# production-settings: the target the owner would deploy with (Access0x1-cre docs/CRE.md lists the steps).
+production-settings:
+  rpcs:
+    - chain-name: ethereum-mainnet
+      url: https://ethereum-rpc.publicnode.com

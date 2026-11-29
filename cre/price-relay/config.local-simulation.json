@@ -1,0 +1,12 @@
+{
+  "mode": "local-simulation",
+  "schedule": "0 * * * * *",
+  "sourceChainSelectorName": "ethereum-mainnet",
+  "feedAddress": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
+  "targetChainSelectorName": "ethereum-mainnet",
+  "heartbeatSeconds": "3600",
+  "deviationBps": "50",
+  "gasLimit": "300000",
+  "samplePreviousPrice": "0",
+  "samplePreviousAt": "0"
+}

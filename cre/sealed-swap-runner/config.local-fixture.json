@@ -1,0 +1,8 @@
+{
+  "schedule": "*/30 * * * * *",
+  "rpcUrl": "http://127.0.0.1:8790",
+  "chainId": 1301,
+  "privateSwap": "0x00000000000000000000000000000000005ea1ed",
+  "orderSecretId": "SEALED_ORDER",
+  "saltSecretId": "SEALED_SALT"
+}

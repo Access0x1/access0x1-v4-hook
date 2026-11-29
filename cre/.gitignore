@@ -1,0 +1,5 @@
+node_modules/
+.cre_build_tmp.js
+*.wasm
+*.wasm.br.b64
+.env

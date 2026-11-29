@@ -1,0 +1,19 @@
+# Mandate price relay (CRE cron): reads a Chainlink Data Feed, builds abi.encode(int256 price, uint256 timestamp)
+# for PriceRelay.onReport. STATUS: simulated, NOT DEPLOYED; no PriceRelay is deployed.
+local-simulation:
+  user-workflow:
+    workflow-name: "mandate-price-relay-local-simulation"
+    deployment-registry: "private"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.local-simulation.json"
+    secrets-path: ""
+
+production-settings:
+  user-workflow:
+    workflow-name: "mandate-price-relay"
+    deployment-registry: "private"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.example.json"
+    secrets-path: ""

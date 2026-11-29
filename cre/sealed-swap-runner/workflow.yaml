@@ -1,0 +1,12 @@
+# Mandate sealed swap runner (handlerInTee, cron): the sealed order and its salt are vault secrets; the
+# workflow produces PrivateSwap.run(wallet, order, salt) from the block after the seal.
+# STATUS: simulated on a LOCAL FIXTURE only, NOT DEPLOYED. PrivateSwap is deployed on no network (the record's
+# privateSwap is null), so there is nothing to run against until it is.
+local-simulation:
+  user-workflow:
+    workflow-name: "mandate-sealed-swap-runner-local-simulation"
+    deployment-registry: "private"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.local-fixture.json"
+    secrets-path: "./secret-names.yaml"

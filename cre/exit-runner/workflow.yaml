@@ -1,0 +1,20 @@
+# Mandate exit runner (CRE cron): reads what Standing.check reads, decides each signed standing exit, and for a
+# due one builds Mandate.runOrder(order, signature) and checks it with eth_call. Writes nothing, holds no key.
+# STATUS: simulated read-only, NOT DEPLOYED. The orders in config are TEST orders from sim/make-test-orders.ts.
+local-simulation:
+  user-workflow:
+    workflow-name: "mandate-exit-runner-local-simulation"
+    deployment-registry: "private"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.robinhood.json"
+    secrets-path: ""
+
+production-settings:
+  user-workflow:
+    workflow-name: "mandate-exit-runner"
+    deployment-registry: "private"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.robinhood.json"
+    secrets-path: ""
