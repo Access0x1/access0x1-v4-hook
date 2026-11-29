@@ -1,0 +1,180 @@
+{
+  "chainId": 130,
+  "chain": "unichain",
+  "deployer": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+  "commit": "56e6c60",
+  "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+  "source": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+  "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+  "stats": "0x7B0E70356a7653451dF96a948F3eF0E2CA940317",
+  "pot": "0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9",
+  "tipJar": "0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB",
+  "floor": "0x0000000000000000000000000000000000000000",
+  "wait": 3600,
+  "libraries": [
+    "src/libraries/Curation.sol:Curation:0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+    "src/libraries/Money.sol:Money:0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+    "src/libraries/Opening.sol:Opening:0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+    "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
+    "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+    "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
+  ],
+  "contracts": [
+    {
+      "name": "ChainlinkSource",
+      "path": "src/price/ChainlinkSource.sol",
+      "address": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+      "args": "0x000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c120000000000000000000000000000000000000000000000000000000000000e10000000000000000000000000495639d9914e7d270c5dcc641bfb1d807423f813"
+    },
+    {
+      "name": "Mandate",
+      "path": "src/Mandate.sol",
+      "address": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "args": "0x0000000000000000000000001f984000000000000000000000000000000000040000000000000000000000003a196208dc29f3db42a3e0af50e6efbac00aa808"
+    },
+    {
+      "name": "MandateStats",
+      "path": "src/helpers/MandateStats.sol",
+      "address": "0x7B0E70356a7653451dF96a948F3eF0E2CA940317",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8"
+    },
+    {
+      "name": "HumanRebate",
+      "path": "src/helpers/HumanRebate.sol",
+      "address": "0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c12"
+    },
+    {
+      "name": "TipJar",
+      "path": "src/helpers/TipJar.sol",
+      "address": "0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c1200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "Curation",
+      "path": "src/libraries/Curation.sol",
+      "address": "0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+      "args": ""
+    },
+    {
+      "name": "Money",
+      "path": "src/libraries/Money.sol",
+      "address": "0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+      "args": ""
+    },
+    {
+      "name": "Opening",
+      "path": "src/libraries/Opening.sol",
+      "address": "0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+      "args": ""
+    },
+    {
+      "name": "Orders",
+      "path": "src/libraries/Orders.sol",
+      "address": "0x841e240463238662534DA0C280873fF3610f9a33",
+      "args": ""
+    },
+    {
+      "name": "Swapping",
+      "path": "src/libraries/Swapping.sol",
+      "address": "0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+      "args": ""
+    },
+    {
+      "name": "Waits",
+      "path": "src/libraries/Waits.sol",
+      "address": "0x90dbc3A63630e85BF06f3613bdC7B34A501901f3",
+      "args": ""
+    }
+  ],
+  "kitTransactions": [
+    {
+      "hash": "0x548dcbc8aa43e0d5901820643d10232197221ac171b337783a273600aae4cd71",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0x9e63643dc9580a70923c658c1a86463ab3633d673043b5402c9aeb362a1a69db",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0x0dd1fcce109f31f33b06019e8e69f06a4480ced56baeb74f407f2406d268338d",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0xeb81db9d4dfe67bf14076f984bb2a08985d76b07020fdbab543ffcbbd568a7a8",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0x31d8a7b527ddc9c2d291165ef5b1536ac49ac4f9268de664ae17865bf4d4aa86",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0x181ad85e18ebf58595ad03e7751df081d9341d35a61323985f8a2cfb3c800a47",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0xceea1a933d092c3a37320a5829aed6d5f19cebc423fcb963b5492290d05ba9c5",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    }
+  ],
+  "human": {
+    "badges": "0x74Ee632b405B06b6b57832ecd4B800E2da5a6343",
+    "humanCheck": "0xd18C5FeDC0F13AA912f57a1194e62D68987E5f7F",
+    "issuer": "0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a",
+    "transactions": [
+      {
+        "hash": "0x2c70adaa0b40b88083cd32413e91b329b9c4544e4354ca684c48d7daefd1e0c9",
+        "function": "deployCreate3(bytes32,bytes)",
+        "to": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+        "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed"
+      },
+      {
+        "hash": "0x8676cec0e6b326de88c3f3db8d6d3197cd1b01564a22dbf4a43f68b9eaba0e95",
+        "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)",
+        "to": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+        "address": "0x303dd8247d4f33e57564714e410cedf66af65c12"
+      },
+      {
+        "hash": "0x138cc927b1477456c478f748310ff79549f971bff85da144fe0844dcdf094997",
+        "function": "deployCreate3(bytes32,bytes)",
+        "to": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+        "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed"
+      },
+      {
+        "hash": "0x13e4f218036025e89b3db95ea8b032a4b9f08ec78376c38ace5477dbf0a4d637",
+        "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)",
+        "to": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+        "address": "0x303dd8247d4f33e57564714e410cedf66af65c12"
+      }
+    ],
+    "contracts": [
+      {
+        "name": "CredentialSbt",
+        "path": "src/CredentialSbt.sol",
+        "address": "0x74Ee632b405B06b6b57832ecd4B800E2da5a6343",
+        "args": "0x000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000100000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c1200000000000000000000000000000000000000000000000000000000000000144163636573733078312043726564656e7469616c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000005413058314300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000013100000000000000000000000000000000000000000000000000000000000000",
+        "root": "ACCESS0X1_REPO"
+      },
+      {
+        "name": "HumanCheck",
+        "path": "src/helpers/HumanCheck.sol",
+        "address": "0xd18C5FeDC0F13AA912f57a1194e62D68987E5f7F",
+        "args": "0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000074ee632b405b06b6b57832ecd4b800e2da5a6343f14e0ad56050d29f32ab35aaef3f06744232c08a4a847df108f1df78f58fb8b6"
+      }
+    ]
+  }
+}
