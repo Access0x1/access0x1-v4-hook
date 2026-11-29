@@ -1,0 +1,146 @@
+{
+  "chainId": 8453,
+  "chain": "base",
+  "deployer": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+  "commit": "9588d1f",
+  "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+  "source": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+  "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+  "stats": "0x7B0E70356a7653451dF96a948F3eF0E2CA940317",
+  "pot": "0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9",
+  "tipJar": "0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB",
+  "floor": "0xe15Aa833eDB31b0bc45547E272388De5aFb3920e",
+  "wait": 3600,
+  "libraries": [
+    "src/libraries/Curation.sol:Curation:0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+    "src/libraries/Money.sol:Money:0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+    "src/libraries/Opening.sol:Opening:0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+    "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
+    "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+    "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
+  ],
+  "contracts": [
+    {
+      "name": "ChainlinkSource",
+      "path": "src/price/ChainlinkSource.sol",
+      "address": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+      "args": "0x000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c120000000000000000000000000000000000000000000000000000000000000e10000000000000000000000000bcf85224fc0756b9fa45aa7892530b47e10b6433"
+    },
+    {
+      "name": "Mandate",
+      "path": "src/Mandate.sol",
+      "address": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "args": "0x000000000000000000000000498581ff718922c3f8e6a244956af099b2652b2b0000000000000000000000003a196208dc29f3db42a3e0af50e6efbac00aa808"
+    },
+    {
+      "name": "MandateStats",
+      "path": "src/helpers/MandateStats.sol",
+      "address": "0x7B0E70356a7653451dF96a948F3eF0E2CA940317",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8"
+    },
+    {
+      "name": "HumanRebate",
+      "path": "src/helpers/HumanRebate.sol",
+      "address": "0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c12"
+    },
+    {
+      "name": "TipJar",
+      "path": "src/helpers/TipJar.sol",
+      "address": "0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c12000000000000000000000000d5d517abe5cf79b7e95ec98db0f0277788aff63400b81b5a830cb0a4009fbd8904de511e28631e62ce5ad231373d3cdad373ccab000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000c000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+    },
+    {
+      "name": "FloorToDollars",
+      "path": "src/helpers/FloorToDollars.sol",
+      "address": "0xe15Aa833eDB31b0bc45547E272388De5aFb3920e",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8000000000000000000000000000000000d564d5be76f7f0d28fe52605afc7cf8"
+    },
+    {
+      "name": "Curation",
+      "path": "src/libraries/Curation.sol",
+      "address": "0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+      "args": ""
+    },
+    {
+      "name": "Money",
+      "path": "src/libraries/Money.sol",
+      "address": "0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+      "args": ""
+    },
+    {
+      "name": "Opening",
+      "path": "src/libraries/Opening.sol",
+      "address": "0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+      "args": ""
+    },
+    {
+      "name": "Orders",
+      "path": "src/libraries/Orders.sol",
+      "address": "0x841e240463238662534DA0C280873fF3610f9a33",
+      "args": ""
+    },
+    {
+      "name": "Swapping",
+      "path": "src/libraries/Swapping.sol",
+      "address": "0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+      "args": ""
+    },
+    {
+      "name": "Waits",
+      "path": "src/libraries/Waits.sol",
+      "address": "0x90dbc3A63630e85BF06f3613bdC7B34A501901f3",
+      "args": ""
+    }
+  ],
+  "kitTransactions": [
+    {
+      "hash": "0xb0c34d6d542697081ab94c6e4314fdab8618d9c5ba921da2b1d87a9a48174aca",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0x4a90fed3c1c6671dfbcdd21a03a203d389d34a1398fce902639137839f411237",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0x035d640e14bdf0448e2eec038a40e0d856a189d0e11702d9ae88e0240cdb0134",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0xc2e17faa008c67e7b8da3e8ca7c1ef9a9ada22b706c3ffaa63cf4f5ead9121ca",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0xbfd3c20f2017bea95aff30fbfcb0ef68ed26c2b80532d6db29ed39765db29a8e",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0xcfef1f978b2c05eb1c3862038d67d6caa14a7144a3fbe490937434b69fc6674a",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0xc2159597d010f8578841ba57c478007e4492d3cf10f52938de4fdc13b0de76f9",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0x439c16dd1d1fbccc22aee010dea82372f23a75db3af486c2376946adcd5aa452",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    }
+  ]
+}
