@@ -1375,7 +1375,7 @@ human_fork_pool() {
     NO_PIN=1 pool_on_fork "$HOOK"
   fi
   fund_stranger
-  HOOK="$HOOK" forge script "$SCRIPT" --sig 'joinAny()' --rpc-url "$local_rpc" --sender "$STRANGER" --unlocked --broadcast --slow -vv \
+  HOOK="$HOOK" forge script "$SCRIPT" --sig 'joinAny()' --rpc-url "$local_rpc" --sender "$STRANGER" --unlocked --broadcast --slow --gas-estimate-multiplier 300 -vv \
     > .forge/human-join.out 2>&1 || { cat .forge/human-join.out; stop "the stand-in provider could not join the pool on the fork"; }
   grep -A1 JOINED .forge/human-join.out || true
   rm -f .forge/human-join.out
