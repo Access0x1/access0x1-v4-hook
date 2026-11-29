@@ -143,7 +143,7 @@ def waits():
 def keep_trying(attempt, minutes, what, sleep=time.sleep, clock=time.monotonic, say=print):
     """Calls attempt() -> (done, summary, why_not) until it is done or `minutes` have passed, waiting between tries (waits()). One
     line per try. Returns True when done, False when time ran out: it never raises on what attempt() reports."""
-    plan, start, n = waits(), clock(), 0
+    plan, start, n, challenged = waits(), clock(), 0, 0
     while True:
         n += 1
         try:
@@ -154,6 +154,12 @@ def keep_trying(attempt, minutes, what, sleep=time.sleep, clock=time.monotonic, 
         if done:
             say(f"try {n} ({int(elapsed)} s): {what}: {summary}")
             return True
+        # An explorer that answers with its challenge page three times running is not going to let a script in during this run: a
+        # live stage stops waiting on it (the page is never worked around) and the slow loop, one try every 30 minutes, carries on.
+        challenged = challenged + 1 if "a challenge" in (why or "") else 0
+        if challenged >= 3:
+            say(f"try {n} ({int(elapsed)} s): {what}: {summary}; {why}; the explorer keeps answering with its challenge page: left to a later run")
+            return False
         pause = plan[min(n - 1, len(plan) - 1)]
         if elapsed + pause > minutes * 60:
             say(f"try {n} ({int(elapsed)} s): {what}: {summary}; {why}; out of the {minutes} minutes given")
