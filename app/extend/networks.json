@@ -2,9 +2,10 @@
   {
     "chainId": 1,
     "name": "Ethereum",
-    "status": "rehearsed",
-    "hook": null,
-    "explorer": "https://etherscan.io"
+    "status": "live",
+    "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+    "explorer": "https://etherscan.io",
+    "pool": true
   },
   {
     "chainId": 8453,
@@ -12,14 +13,15 @@
     "status": "live",
     "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
     "explorer": "https://basescan.org",
-    "pool": false
+    "pool": true
   },
   {
     "chainId": 130,
     "name": "Unichain",
-    "status": "rehearsed",
-    "hook": null,
-    "explorer": "https://uniscan.xyz"
+    "status": "live",
+    "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+    "explorer": "https://uniscan.xyz",
+    "pool": true
   },
   {
     "chainId": 5042,
@@ -38,8 +40,9 @@
   {
     "chainId": 4663,
     "name": "Robinhood Chain",
-    "status": "rehearsed",
-    "hook": null,
-    "explorer": "https://robinhoodchain.blockscout.com"
+    "status": "live",
+    "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+    "explorer": "https://robinhoodchain.blockscout.com",
+    "pool": false
   }
 ]
