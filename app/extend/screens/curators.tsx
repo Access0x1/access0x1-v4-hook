@@ -77,7 +77,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
   );
 
   return (
-    <PageFrame title="Curators" lead="Who curates a pool, what they agreed to when it opened, and how its range moves: by the rule, or by a width the curator signed.">
+    <PageFrame title="Curators" lead="Who curates a pool, what they agreed to, and how its range moves." reads={{ chain: rec.chainName, now: status === "reading" }}>
       <ReadState status={status} chainName={rec.chainName} problem={readProblem} retry={readsAgain ? refresh : undefined}>
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
@@ -134,6 +134,12 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
           <div className="panel stack">
             <h2>The range moves by the rule</h2>
             {view.sample && <SampleTag />}
+            <p className="num">
+              The range now: {book.lower} to {book.upper} ({book.upper - book.lower} ticks wide).
+              {gapNow !== null && ` The pool's price is ${gapNow} ticks from Chainlink's.`}
+            </p>
+            <details>
+              <summary>How the rule moves it</summary>
             <p>
               On the first swap of each block the hook asks the rule. While the price is inside the range, or the range is next to it, nothing moves. When the price
               has left the range by a grid step or more, the hook takes the range out and puts it back at the price with everything the pool holds, keeping its width.
@@ -141,19 +147,22 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
               must be within {gapLimit} ticks of Chainlink&apos;s. A pool that holds one coin is placed on that coin&apos;s side of both prices, with no price check.
               If the move fails for any reason the swap goes on with the old range and the hook logs RecentreSkipped with the reason. With the fee curve on, the fees a move takes out arrive in both coins, so the pool counts as two coins, and the reset is refused (PoolPriceOff) when the asking swap&apos;s limit is at or short of Chainlink&apos;s price, which every arbitrage swap&apos;s limit is: on arbitrage flow alone the range does not move. It moves on a block&apos;s first swap whose limit lies past Chainlink&apos;s price, or by your signed width.
             </p>
-            <p className="num">
-              The range now: {book.lower} to {book.upper} ({book.upper - book.lower} ticks wide).
-              {gapNow !== null && ` The pool's price is ${gapNow} ticks from Chainlink's.`}
-            </p>
+            </details>
           </div>
 
           <div className="panel stack">
             <h2>A width the curator signed</h2>
             {view.sample && <SampleTag />}
             <p>
-              The curator signs a width on the <a href={at("/sign/")}>Sign page</a>, for anyone to send or for one named sender; the hook checks the sender, the signature, the nonce, the deadline, one move per block,
+              The curator signs a width on the <a href={at("/sign/")}>Sign page</a>; it is sent here.
+            </p>
+            <details>
+              <summary>What the hook checks</summary>
+            <p>
+              A width is signed for anyone to send or for one named sender; the hook checks the sender, the signature, the nonce, the deadline, one move per block,
               a live price and the width, uses it once, and places the range of that width by what the pool holds. The curator chooses how wide, never where.
             </p>
+            </details>
             <WalletLine account={account} chainName={rec.chainName} live={live} connect={connect} />
             {field("width", "Width in ticks")}
             {field("deadline", "Deadline (unix seconds)")}
@@ -165,7 +174,10 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
                 Will send: <code>steer(key, {check.width}, {check.sender}, {check.deadline.toString()}, signature)</code> to the hook.
               </p>
             )}
-            <BuilderCodeNote code={code} />
+            <details>
+              <summary>Builder code</summary>
+              <BuilderCodeNote code={code} />
+            </details>
             <button type="button" data-primary="true" onClick={send} disabled={!live || !account || !check.ok}>
               Send the signed width
             </button>

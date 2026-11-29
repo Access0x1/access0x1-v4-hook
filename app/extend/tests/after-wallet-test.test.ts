@@ -177,7 +177,8 @@ describe("5. the exit page speaks in coins and parts", () => {
   it("offers parts to choose, and the amounts no longer say Token0 or smallest units (only the terminal line does: cast takes smallest units)", () => {
     const html = draw(ExitPage, { rec: DEPLOYED });
     for (const p of [">25%<", ">50%<", ">75%<", ">All<"]) expect(html).toContain(p);
-    const amounts = html.slice(html.indexOf("3. Exactly what you get"), html.indexOf("4. Exit"));
+    // the amounts sit between the part buttons and the note that nothing is sent until Exit (2026-11-29: one panel, no numbered headings)
+    const amounts = html.slice(html.indexOf('aria-label="Part of your shares"'), html.indexOf("This page sends nothing until you press Exit"));
     expect(amounts.length).toBeGreaterThan(0);
     expect(amounts).not.toMatch(/Token0|Token1|smallest units/);
     expect(html).not.toMatch(/Token0|Token1/);

@@ -75,7 +75,7 @@ for (const path of pages) {
     const notFound = /^\/(404|_not-found)\/$/.test(path);
     if (!res || (res.status() >= 400 && !(notFound && res.status() === 404))) problems.push(`status ${res?.status()}`);
     if (notFound && res?.status() === 404) for (let i = errors.length - 1; i >= 0; i--) if (/Failed to load resource.*404/.test(errors[i])) errors.splice(i, 1);
-    if (direct) await page.locator('[data-testid="reads-status"] button').first().click({ timeout: 5000 }).catch(() => {});
+    if (direct) await page.locator('[data-testid="reads-status"]:visible button').first().click({ timeout: 5000 }).catch(() => {});
     const sandbox = path.endsWith("anon-rpc-iframe.html");
     for (let i = 0; i < SETTLE_S && !sandbox; i++) {
       text = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ");
@@ -96,6 +96,8 @@ for (const path of pages) {
       else problems.push(`no quote for 0.001 ETH (${(text.match(/Joining paused[^.]*|Price too old[^.]*|Could not read[^.]*/) ?? ["no reason shown"])[0]})`);
     }
     await page.waitForTimeout(2000);
+    // the detail is one press away behind closed disclosures (2026-11-29, the word budget): opened here, so what is checked is on the page
+    await page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true))).catch(() => {});
     text = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ");
     if (!sandbox && !SETTLED(text)) problems.push(`reads did not settle in ${SETTLE_S} s`);
     if (BROKEN.test(text)) problems.push(`the page says: ${(text.match(BROKEN) ?? [""])[0]}`);
@@ -110,7 +112,7 @@ for (const path of pages) {
     problems.push(String(e).split("\n")[0]);
   }
   for (const e of errors) problems.push(`console: ${e}`);
-  const status = await page.locator('[data-testid="reads-status"]').getAttribute("data-status").catch(() => null);
+  const status = await page.locator('[data-testid="reads-status"]:visible').getAttribute("data-status").catch(() => null);
   results.push({ path, ok: problems.length === 0, problems, status });
   console.log(`${problems.length ? "FAIL" : "ok  "} ${path}${status ? ` (reads ${status})` : ""}${problems.length ? "\n       " + problems.join("\n       ") : ""}`);
   await ctx.close();

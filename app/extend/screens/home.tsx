@@ -8,7 +8,8 @@ import { useState } from "react";
 import type { Address } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { Stat, StatGrid } from "../../components/kit/stat";
-import { EXIT_HREF, PageFrame, ReadState } from "../components/frame";
+import { EXIT_HREF, FirstActions, PageFrame, ReadState } from "../components/frame";
+import { StepTracker, freeCoinLinks } from "../components/step-tracker";
 import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
@@ -21,6 +22,8 @@ import { priceAge, priceGap, ticksAsPercent, type PoolView } from "../pool-view"
 import { restorePlan } from "../restore";
 import { FLAGS, HOOK_MASK, addressBits, hex4, type FlagName } from "../record";
 import { usePool } from "../use-pool";
+import { useAccount } from "../use-account";
+import { useJourney } from "../use-journey";
 import { LiveLine } from "../components/live-line";
 import { feeOf } from "./pool";
 
@@ -110,11 +113,13 @@ export function UniswapPanels({ settings, hook }: { settings: Settings | null; h
   const adds = uniswapAdds(settings);
   return (
     <>
-      <div className="panel stack">
-        <h2>What Mandate adds to a Uniswap v4 pool</h2>
-        <p className="muted">{adds.length} things a plain v4 pool does not do. Open one to see how, and what a plain pool does instead.</p>
-        {/* one line each on a phone, the detail behind it (a wall of ten paragraphs ran about 6,000 px at 360 px wide, duo-check 2026-11-21) */}
+      <details className="panel">
+        <summary>
+          <h2>What Mandate adds to a Uniswap v4 pool</h2>
+        </summary>
         <div className="stack">
+          <p className="muted">{adds.length} things a plain v4 pool does not do. Open one to see how, and what a plain pool does instead.</p>
+          {/* one line each on a phone, the detail behind it (a wall of ten paragraphs ran about 6,000 px at 360 px wide, duo-check 2026-11-21) */}
           {adds.map((a) => (
             <details key={a.title}>
               <summary>{a.title}</summary>
@@ -126,10 +131,12 @@ export function UniswapPanels({ settings, hook }: { settings: Settings | null; h
             </details>
           ))}
         </div>
-      </div>
+      </details>
 
-      <div className="panel stack">
-        <h2>Still Uniswap</h2>
+      <details className="panel">
+        <summary>
+          <h2>Still Uniswap</h2>
+        </summary>
         <p>
           Every swap goes through Uniswap v4&apos;s PoolManager, from any router, like any v4 swap. The coins sit in the PoolManager as the hook&apos;s
           positions and claims; the hook keeps the record of whose shares are whose.
@@ -139,7 +146,7 @@ export function UniswapPanels({ settings, hook }: { settings: Settings | null; h
           {calls.fromAddress ? "This hook's address ends in" : "No hook address is in the record yet; the design fixes"} <code>{calls.bits}</code>:{" "}
           {calls.names.join(", ")}, and nothing else.
         </p>
-      </div>
+      </details>
     </>
   );
 }
@@ -218,10 +225,7 @@ export function HomeBody({ view, router = null }: { view: PoolView; router?: Add
             <Stat label="The pool's money is" value={h.inRange ? "Working" : "Waiting"} state={h.inRange ? "ok" : "unknown"} hint={h.inRange ? "in range, earning fees" : "out of range until the next move"} />
           </StatGrid>
         </div>
-        <p className="action-row">
-          <a className="btn" data-primary="true" href={at("/money/")}>
-            Put money in
-          </a>
+        <p>
           <a href={at("/pool/")}>See the pool in detail</a>
         </p>
         <p className="muted">
@@ -238,8 +242,10 @@ export function HomeBody({ view, router = null }: { view: PoolView; router?: Add
 function HowAndLimits() {
   return (
     <>
-      <div className="panel stack">
-        <h2>How it works</h2>
+      <details className="panel">
+        <summary>
+          <h2>How it works</h2>
+        </summary>
         <ol className="steps-plain">
           <li>
             <div>
@@ -258,18 +264,20 @@ function HowAndLimits() {
             </div>
           </li>
         </ol>
-      </div>
+      </details>
 
-      <div className="panel stack">
-        <h2>What it does not do</h2>
+      <details className="panel">
+        <summary>
+          <h2>What it does not do</h2>
+        </summary>
         <ul className="plain-list">
           <li>It does not hold the coins&apos; prices still. What you take out is worth what the two coins are worth then.</li>
-          <li>It does not let a curator take your coins. A curator moves the range, never the coins, and only inside the limits above.</li>
+          <li>It does not let a curator take your coins. A curator moves the range, never the coins, and only inside fixed limits.</li>
           <li>
             It does not need you to trust this page. The contracts are public; the <a href={at("/curators/")}>curators page</a> shows each pool's curator, its fixed limits and its last move.
           </li>
         </ul>
-      </div>
+      </details>
     </>
   );
 }
@@ -281,8 +289,11 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
   const live = MAINNETS.filter((m) => m.status === "live" && m.hook);
   const next = MAINNETS.filter((m) => m.status !== "live");
   return (
-    <div className="panel stack">
-      <h2>Where it runs, and how it is checked</h2>
+    <details className="panel">
+      <summary>
+        <h2>Where it runs, and how it is checked</h2>
+      </summary>
+      <div className="stack">
       <p>
         <strong>Today:</strong> {rec.chainName}, a test network, with test coins only.{" "}
         {rec.hook ? (
@@ -342,20 +353,27 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
           </li>
         ))}
       </ul>
-    </div>
+      </div>
+    </details>
   );
 }
 
 export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index] = useState(0);
   const { view, status, problem, readAt, live: readsAgain, refresh } = usePool(rec, index);
+  const { account, connect } = useAccount(rec);
+  const read = view && !view.sample ? view : null;
+  const path = useJourney(rec.hook, account, read ? [read.key.currency0, read.key.currency1] : null, read ? read.poolId : null);
   return (
     <PageFrame
       hero
       kicker="A Uniswap v4 hook · priced by Chainlink"
       title="A Uniswap pool that keeps your coins where the swaps are."
-      lead="Mandate is a hook Uniswap v4 calls on every swap of its pools. Put two coins in, hold shares, collect your part of every swap's fee, and take your money out at any time."
+      lead="Put two coins in, hold shares, and collect your part of every swap's fee."
+      reads={{ chain: rec.chainName, now: status === "reading" }}
+      actions={<FirstActions primary={{ href: at("/money/"), label: "Put money in" }} />}
     >
+      <StepTracker reads={path} connect={connect} primaryDoes={[3]} coinLinks={read ? freeCoinLinks(read) : []} />
       <ReadState status={status} chainName={rec.chainName} problem={problem} retry={readsAgain ? refresh : undefined}>
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
@@ -363,8 +381,18 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
       <UniswapPanels settings={view && !view.sample ? view.settings.value : null} hook={rec.hook} />
       <HowAndLimits />
       <WhereAndProof rec={rec} />
-      <OfferCard offer={offerOf(view, rec.chainName)} />
-      <AskPanel />
+      <details className="panel">
+        <summary>
+          <h2>Send it to someone</h2>
+        </summary>
+        <OfferCard offer={offerOf(view, rec.chainName)} />
+      </details>
+      <details className="panel">
+        <summary>
+          <h2>Ask about Mandate</h2>
+        </summary>
+        <AskPanel />
+      </details>
       <p className="muted">
         Leaving? <a href={EXIT_HREF}>Withdraw my money</a> is always one press away, at the top of every page.
       </p>

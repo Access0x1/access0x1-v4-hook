@@ -32,7 +32,11 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
             <SiteMenu links={[...NAV, { href: EXIT_HREF, label: "Withdraw my money", exit: true }]} />
           </div>
         </header>
-        <ReadsBadge />
+        {/* a page that reads a pool draws this chip in its own header, with the network it reads (components/frame.tsx), and this one is
+            then hidden (extend/look.css .site-reads): one chip on every page, and a page with nothing to press holds no button of its own */}
+        <div className="site-reads">
+          <ReadsBadge />
+        </div>
         <main id="main" tabIndex={-1}>
           {children}
         </main>

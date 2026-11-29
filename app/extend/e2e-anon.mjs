@@ -51,7 +51,7 @@ async function visit(path, { block = false, wait = 60, direct = false, until = n
   });
   if (block) await page.route(`${BOOTSTRAP}/**`, (route) => route.abort());
   await page.goto(`${base}${path}`);
-  const badge = page.locator('[data-testid="reads-status"]');
+  const badge = page.locator('[data-testid="reads-status"]:visible');
   if (direct) await badge.locator("button").click();
   let s = "";
   for (let i = 0; i < wait; i++) {

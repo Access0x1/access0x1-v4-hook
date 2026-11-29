@@ -21,7 +21,8 @@ import { SampleTag } from "../../components/kit/sample-tag";
 import { ShareBar } from "../../components/kit/share";
 import { buildApprove, buildJoin, buildRestore, builderCode, paysInEth, type Built, type Context, type RestoreCall } from "../calls";
 import { coinWords } from "../coins";
-import { BuilderCodeNote, EXIT_HREF, PageFrame, ReadState, Source, WalletLine } from "../components/frame";
+import { BuilderCodeNote, EXIT_HREF, NetLine, PageFrame, ReadState, Source, WalletLine } from "../components/frame";
+import { StepTracker, freeCoinLinks } from "../components/step-tracker";
 import { FloorSalePanel } from "../components/floor-sale-panel";
 import { StockJoinPanel } from "../components/stock-join-panel";
 import { PUBLIC_URL } from "../components/site";
@@ -451,14 +452,42 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
       ].filter((x): x is string => !!x)
     : [];
 
-  return (
-    <PageFrame title="Put money in" lead="Put money into a pool by typing one amount, and see your shares. Leaving is on the exit page, one click away, and needs no price.">
-      <ReadState status={status} chainName={rec.chainName} problem={readProblem} retry={readsAgain ? refresh : undefined}>
-        <LiveLine view={view} readAt={readAt} />
-      </ReadState>
+  // The path (journey.ts) from what this page read: the wallet, its two balances and its shares, never from anything typed or stored.
+  const path = { account, bal0: wallet?.bal0.value ?? null, bal1: wallet?.bal1.value ?? null, shares: held?.shares.value ?? null };
+  const priceChip = age && (
+    <span className="chip" data-state={age.live && !blocked ? "ok" : "bad"}>
+      {!age.live
+        ? "Price too old: a join would be refused"
+        : blocked
+          ? "Joining paused: the pool is away from Chainlink's price"
+          : swap
+            ? "Price live: your join puts the pool back on it first"
+            : "Price live"}
+    </span>
+  );
 
-      {rec.pools.length > 1 ? (
-        <div className="panel stack">
+  // The one press. With no wallet the next step is connecting it, so it does that, at the top of the panel (step 1 of the path); with a
+  // wallet it is the join (step 3), under the amount it sends.
+  const press = (
+    <button
+      type="button"
+      data-primary="true"
+      onClick={needsWallet ? connect : primary}
+      disabled={needsWallet ? busy : !live || !ok || blocked !== null || step === "short0" || step === "short1" || busy}
+      aria-busy={busy}
+    >
+      {busyLabel(phase) ?? (needsWallet ? "Connect wallet" : batch ? (swap ? "Put the price back and join: one confirmation" : "Approve and join: one confirmation") : label[step])}
+    </button>
+  );
+
+  return (
+    <PageFrame title="Put money in" lead="Type one amount. Get shares." reads={{ chain: rec.chainName, now: status === "reading" }}>
+      <NetLine />
+      <StepTracker reads={path} primaryDoes={[1, 3]} coinLinks={view && !view.sample ? freeCoinLinks(view) : []} />
+      <div className="panel stack act-panel">
+        {view?.sample && <SampleTag />}
+        {needsWallet && press}
+        {rec.pools.length > 1 ? (
           <ChoiceGroup
             legend="Which pool"
             name="pool"
@@ -466,64 +495,29 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
             value={String(index)}
             onChange={(id) => setIndex(Number(id))}
           />
-        </div>
-      ) : (
-        entry && (
-          <div className="panel stack">
+        ) : (
+          entry && (
             <p>
-              Pool: <strong>{entry.label}</strong>
+              Pool: <strong>{entry.label}</strong> {priceChip}
             </p>
-            {entry.note && <p className="muted">{entry.note}</p>}
-          </div>
-        )
-      )}
-
-      <div className="panel stack">
-        <h2>Your shares</h2>
-        {view?.sample && <SampleTag />}
-        <WalletLine account={account} chainName={rec.chainName} live={live} connect={connect} />
-        <dl className="facts">
-          <dt>Shares you hold</dt>
-          <dd className="num">{shown === null ? "not read yet" : formatUnitsExact(shown, 0)}</dd>
-          <dt>All shares of the pool</dt>
-          <dd className="num">{total === null ? "not read yet" : formatUnitsExact(total, 0)}</dd>
-          <dt>Your part of the pool</dt>
-          <dd className="num">{part ?? "not read yet"}</dd>
-        </dl>
-        {held ? <Source r={held.shares} /> : view && <Source r={view.supply} sample={view.sample} />}
-        {account && (
-          <button type="button" onClick={reading} disabled={!live || busy}>
-            Read again
-          </button>
+          )
         )}
-      </div>
-
-      <div className="panel stack">
-        <h2>Join</h2>
-        {view?.sample && <SampleTag />}
-        <p>
-          Putting money in needs a live price from Chainlink.{" "}
-          {age && (
-            <span className="chip" data-state={age.live && !blocked ? "ok" : "bad"}>
-              {!age.live
-                ? "Price too old: a join would be refused"
-                : blocked
-                  ? "Joining paused: the pool is away from Chainlink's price"
-                  : swap
-                    ? "Price live: your join puts the pool back on it first"
-                    : "Price live"}
-            </span>
-          )}
-        </p>
+        {rec.pools.length > 1 && priceChip && <p>{priceChip}</p>}
+        {entry?.note && (
+          <details>
+            <summary>About this pool</summary>
+            <p className="muted">{entry.note}</p>
+          </details>
+        )}
 
         {view && t0 && t1 && (
           <>
             <ChoiceGroup
-              legend="I want to put in"
+              legend="Put in"
               name="side"
               options={[
-                { id: "0", name: t0.symbol, detail: coinWords(view.key.currency0, t0.symbol).what },
-                { id: "1", name: t1.symbol, detail: coinWords(view.key.currency1, t1.symbol).what },
+                { id: "0", name: t0.symbol },
+                { id: "1", name: t1.symbol },
               ]}
               value={String(side)}
               onChange={(id) => setSide(id === "1" ? 1 : 0)}
@@ -532,52 +526,47 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
               How much {side === 0 ? t0.symbol : t1.symbol}
               <input inputMode="decimal" placeholder={side === 0 ? "0.001" : "2"} value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!live} />
             </label>
-            <p className="muted">The pool takes both coins in the proportion it holds them; the other amount is worked out for you.</p>
           </>
         )}
 
-        {"problem" in plan && live && <p className="hint">{plan.problem}</p>}
+        {"problem" in plan && live && amount.trim() !== "" && <p className="hint">{plan.problem}</p>}
 
         {ok && view && t0 && t1 && (
           <div className="stack" aria-live="polite">
             <p>
-              You pay about <strong>{about0(ok.cost0)}</strong> and <strong>{about1(ok.cost1)}</strong>.
+              You pay about <strong>{about0(ok.cost0)}</strong> and <strong>{about1(ok.cost1)}</strong>. You get <strong>{formatUnitsExact(ok.shares, 0)} shares</strong>,{" "}
+              {after} of the pool.
             </p>
-            <p>
-              The most that can be taken is {fmt0(ok.max0)} and {fmt1(ok.max1)}. The pool takes only what your shares cost when the join lands; if that is more
-              than these, nothing is taken and the join is refused.
+            <p className="muted">
+              At most {fmt0(ok.max0)} and {fmt1(ok.max1)} can be taken.
             </p>
-            <p>
-              You get <strong>{formatUnitsExact(ok.shares, 0)} shares</strong>, {after} of the pool. You can leave at any time on the{" "}
-              <a href={EXIT_HREF}>exit page</a>.
-            </p>
-            {swap && view && t0 && t1 && (
-              <p data-restore="true">
-                The pool is {ticksAsPercent(swap.gap)}% from Chainlink&apos;s price, more than half of the {ticksAsPercent(view.settings.value.offsetMax)}% this
-                pool allows, so your join first puts it back: one swap of at most {swap.zeroForOne ? fmt0(swap.maxIn) : fmt1(swap.maxIn)} through Uniswap v4&apos;s
-                test swap router, with its price limit at Chainlink&apos;s price, so it stops there and takes only what that needs. You get{" "}
-                {swap.zeroForOne ? t1.symbol : t0.symbol} for what it takes, at the pool&apos;s price, less a fee of at most {fee === null ? "the pool's" : `${fee / 10_000}%`}.
-                {swapIn?.eth ? " The ETH it does not use comes back in the same transaction." : ""} Then the join goes in at Chainlink&apos;s price.
-              </p>
-            )}
-            {eth0 && <p>Your wallet sends {fmt0(ok.max0)} with the join, and the ETH your shares do not cost comes back to you in the same transaction.</p>}
-            {(!eth0 || ok.max1 > 0n) && (
+            <details>
+              <summary>Why there is a most, and what needs approving</summary>
               <p>
-                {eth0 ? `${t1.symbol} needs one approval first` : "Each coin needs one approval first"}: it lets the hook take at most the amount above, exactly that and
-                nothing more.
+                The pool takes only what your shares cost when the join lands; if that is more than these, nothing is taken and the join is refused. You can leave at
+                any time on the <a href={EXIT_HREF}>exit page</a>.
               </p>
+              {eth0 && <p>Your wallet sends {fmt0(ok.max0)} with the join, and the ETH your shares do not cost comes back to you in the same transaction.</p>}
+              {(!eth0 || ok.max1 > 0n) && (
+                <p>
+                  {eth0 ? `${t1.symbol} needs one approval first` : "Each coin needs one approval first"}: it lets the hook take at most the amount above, exactly that
+                  and nothing more.
+                </p>
+              )}
+            </details>
+            {swap && view && t0 && t1 && (
+              <details>
+                <summary>Your join puts the price back first</summary>
+                <p data-restore="true">
+                  The pool is {ticksAsPercent(swap.gap)}% from Chainlink&apos;s price, more than half of the {ticksAsPercent(view.settings.value.offsetMax)}% this
+                  pool allows, so your join first puts it back: one swap of at most {swap.zeroForOne ? fmt0(swap.maxIn) : fmt1(swap.maxIn)} through Uniswap v4&apos;s
+                  test swap router, with its price limit at Chainlink&apos;s price, so it stops there and takes only what that needs. You get{" "}
+                  {swap.zeroForOne ? t1.symbol : t0.symbol} for what it takes, at the pool&apos;s price, less a fee of at most {fee === null ? "the pool's" : `${fee / 10_000}%`}.
+                  {swapIn?.eth ? " The ETH it does not use comes back in the same transaction." : ""} Then the join goes in at Chainlink&apos;s price.
+                </p>
+              </details>
             )}
           </div>
-        )}
-
-        {view && t0 && t1 && (
-          <details>
-            <summary>What these coins are, and where to get some</summary>
-            <ul>
-              <CoinNote currency={view.key.currency0} symbol={t0.symbol} />
-              <CoinNote currency={view.key.currency1} symbol={t1.symbol} />
-            </ul>
-          </details>
         )}
 
         {wallet && t0 && t1 && (
@@ -590,21 +579,11 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         )}
         {(step === "short0" || step === "short1") && (
           <p className="hint" data-kind="error">
-            Your wallet holds too little {step === "short0" ? t0?.symbol : t1?.symbol} for this amount. Type a smaller amount, or get some for free (see “What these coins
-            are”).
+            Your wallet holds too little {step === "short0" ? t0?.symbol : t1?.symbol} for this amount. Type a smaller amount, or get some for free (see “Where to get the coins”).
           </p>
         )}
 
-        {/* With no wallet the next step is connecting it, so the one button does that (on a phone the other Connect is a screen above). */}
-        <button
-          type="button"
-          data-primary="true"
-          onClick={needsWallet ? connect : primary}
-          disabled={needsWallet ? busy : !live || !ok || blocked !== null || step === "short0" || step === "short1" || busy}
-          aria-busy={busy}
-        >
-          {busyLabel(phase) ?? (needsWallet ? "Connect wallet" : batch ? (swap ? "Put the price back and join: one confirmation" : "Approve and join: one confirmation") : label[step])}
-        </button>
+        {!needsWallet && press}
         {blocked && !needsWallet && <p className="hint">{blocked}</p>}
         {batchable && (
           <>
@@ -622,6 +601,60 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
           </>
         )}
 
+        {sent && (
+          <p role="status">
+            {sent.together ? (sent.restored ? "Price swap and join" : "Approval and join") : sent.call.name === "join" ? "Join" : sent.call.name === "swap" ? "Price swap" : "Approval"}{" "}
+            <code>{sent.hash}</code>:{" "}
+            {sent.result === "waiting" && "sent, waiting for the network…"}
+            {sent.result === "success" && `done in block ${sent.block?.toString()}.`}
+            {sent.result === "reverted" && `refused by the chain in block ${sent.block?.toString()}: nothing was taken but the network fee.`}
+            {sent.result === "unknown" && "not seen yet after two minutes: check it in your wallet before sending again."}
+          </p>
+        )}
+        {joined && held && view && !view.sample && (
+          <div className="stack" role="status">
+            <h2>Done: you are in the pool</h2>
+            <p>
+              You hold <strong>{formatUnitsExact(held.shares.value, 0)} shares</strong>, {partHeld(held)} of the pool, read at block {held.shares.block.toString()}.
+            </p>
+            {leftovers.map((t) => (
+              <p key={t} className="muted">
+                {t}
+              </p>
+            ))}
+            <p>
+              To take money out, at any time: the <a href={EXIT_HREF}>exit page</a>.
+            </p>
+          </div>
+        )}
+        {joined && view && !view.sample && (
+          <div className="stack">
+            <h2>Tell someone</h2>
+            <ShareBar text={joinedText(view)} link={PUBLIC_URL} subject="Mandate" label="Share that you joined" />
+          </div>
+        )}
+        {(problem || connectProblem) && (
+          <p role="alert" className="hint" data-kind="error">
+            {problem ?? connectProblem}
+          </p>
+        )}
+
+        {view && t0 && t1 && (
+          <details id="coins">
+            <summary>Where to get the coins</summary>
+            <ul>
+              <CoinNote currency={view.key.currency0} symbol={t0.symbol} />
+              <CoinNote currency={view.key.currency1} symbol={t1.symbol} />
+            </ul>
+          </details>
+        )}
+        {view && (
+          <details>
+            <summary>How joining works</summary>
+            <p>Putting money in needs a live price from Chainlink. Leaving needs none.</p>
+            <p className="muted">The pool takes both coins in the proportion it holds them; the other amount is worked out for you.</p>
+          </details>
+        )}
         {ok && view && (
           <details>
             <summary>Exactly what is sent</summary>
@@ -668,45 +701,38 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
             <BuilderCodeNote code={code} />
           </details>
         )}
-
-        {sent && (
-          <p role="status">
-            {sent.together ? (sent.restored ? "Price swap and join" : "Approval and join") : sent.call.name === "join" ? "Join" : sent.call.name === "swap" ? "Price swap" : "Approval"}{" "}
-            <code>{sent.hash}</code>:{" "}
-            {sent.result === "waiting" && "sent, waiting for the network…"}
-            {sent.result === "success" && `done in block ${sent.block?.toString()}.`}
-            {sent.result === "reverted" && `refused by the chain in block ${sent.block?.toString()}: nothing was taken but the network fee.`}
-            {sent.result === "unknown" && "not seen yet after two minutes: check it in your wallet before sending again."}
-          </p>
-        )}
-        {joined && held && view && !view.sample && (
-          <div className="stack" role="status">
-            <h2>Done: you are in the pool</h2>
-            <p>
-              You hold <strong>{formatUnitsExact(held.shares.value, 0)} shares</strong>, {partHeld(held)} of the pool, read at block {held.shares.block.toString()}.
-            </p>
-            {leftovers.map((t) => (
-              <p key={t} className="muted">
-                {t}
-              </p>
-            ))}
-            <p>
-              To take money out, at any time: the <a href={EXIT_HREF}>exit page</a>.
-            </p>
-          </div>
-        )}
-        {joined && view && !view.sample && (
-          <div className="stack">
-            <h2>Tell someone</h2>
-            <ShareBar text={joinedText(view)} link={PUBLIC_URL} subject="Mandate" label="Share that you joined" />
-          </div>
-        )}
-        {(problem || connectProblem) && (
-          <p role="alert" className="hint" data-kind="error">
-            {problem ?? connectProblem}
-          </p>
-        )}
       </div>
+
+      <ReadState status={status} chainName={rec.chainName} problem={readProblem} retry={readsAgain ? refresh : undefined}>
+        <LiveLine view={view} readAt={readAt} />
+      </ReadState>
+
+      {/* open once a wallet is seen; closed (one line) before, when it could only say "not read yet" or the sample */}
+      {(account || view?.sample) && (
+      <details className="panel" id="shares" open={account !== null}>
+        <summary>
+          <h2>Your shares</h2>
+        </summary>
+        <div className="stack">
+          {view?.sample && <SampleTag />}
+          <WalletLine account={account} chainName={rec.chainName} live={live} connect={connect} />
+          <dl className="facts">
+            <dt>Shares you hold</dt>
+            <dd className="num">{shown === null ? "not read yet" : formatUnitsExact(shown, 0)}</dd>
+            <dt>All shares of the pool</dt>
+            <dd className="num">{total === null ? "not read yet" : formatUnitsExact(total, 0)}</dd>
+            <dt>Your part of the pool</dt>
+            <dd className="num">{part ?? "not read yet"}</dd>
+          </dl>
+          {held ? <Source r={held.shares} /> : view && <Source r={view.supply} sample={view.sample} />}
+          {account && (
+            <button type="button" onClick={reading} disabled={!live || busy}>
+              Read again
+            </button>
+          )}
+        </div>
+      </details>
+      )}
       {/* a part that does not run is not on the page: the Stock Token door only where its record is deployed, the floor sale only where the
           record names one */}
       {stocksReadable(stocks) && <StockJoinPanel />}

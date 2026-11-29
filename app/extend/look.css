@@ -244,16 +244,190 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- How this page reads (components/reads-badge.tsx): one quiet line under the bar, its switch a plain text button ---- */
+/* ---- How this page reads (components/reads-badge.tsx): one small chip at the top of the page's header, what it reads and how, its switch
+   a plain text button inside it (2026-11-29: two loose status lines became this one chip) ---- */
 .reads-status {
-  margin: 0 auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0 0 var(--space-2);
   padding: var(--space-1) var(--space-3);
-  max-width: var(--shell);
-  font-size: 0.875rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-size: var(--text-1);
+  line-height: 1.4;
 }
 .reads-status[data-status="failed"],
 .reads-status[data-status="direct"] {
+  border-color: var(--color-warn);
   color: var(--color-text);
+}
+
+.site-reads {
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-3) 0;
+}
+.site-reads .reads-status {
+  margin: 0;
+}
+body:has(main .reads-status) .site-reads {
+  display: none;
+}
+
+/* ---- the first screen: the page's one primary action and its secondary, side by side; on a phone each the full width ---- */
+.first-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+.first-actions > a.btn {
+  min-height: var(--hit);
+}
+.net-line {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-1);
+}
+@media (max-width: 34rem) {
+  h1 {
+    margin-top: var(--space-3);
+  }
+  .hero {
+    padding-top: var(--space-2);
+  }
+  .lead {
+    margin-bottom: var(--space-3);
+    font-size: 1.0625rem;
+  }
+  .first-actions > a.btn,
+  button[data-primary="true"],
+  a.btn[data-primary="true"] {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  /* the panel that holds the one press keeps its edge on a phone but gives the press nearly the whole width */
+  .act-panel {
+    padding: var(--space-3) var(--space-2);
+  }
+}
+
+/* ---- a panel opened from a disclosure that is itself a panel: one box, not a box in a box ---- */
+details.panel > .panel {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+details.panel > .panel > h2:first-child {
+  display: none;
+}
+
+/* ---- the path: five large cards, the current one marked in the accent, a done one with a tick (extend/components/step-tracker.tsx) ---- */
+.track-wrap {
+  display: grid;
+  gap: var(--space-2);
+}
+.track {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.track > li {
+  display: flex;
+}
+.track-card,
+button.track-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0.15rem;
+  min-height: var(--hit);
+  padding: var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-2);
+  background: var(--color-surface);
+  box-shadow: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-1);
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: left;
+  text-decoration: none;
+}
+a.track-card:hover,
+button.track-card:hover:not(:disabled):not(:active) {
+  border-color: var(--color-accent);
+  transform: none;
+  box-shadow: none;
+}
+a.track-card:focus-visible,
+button.track-card:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.track-no {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--color-line);
+  font-weight: 700;
+}
+.track-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.track-state {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+.track > li[data-state="current"] .track-card {
+  border: 2px solid var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.track > li[data-state="current"] .track-no {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+}
+.track > li[data-state="current"] .track-state {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+.track > li[data-state="done"] .track-no {
+  background: var(--color-ok-bg);
+  color: var(--color-ok);
+}
+.track-line {
+  margin: 0;
+  font-weight: 600;
+}
+@media (max-width: 34rem) {
+  .track {
+    gap: var(--space-1);
+  }
+  .track-card,
+  button.track-card {
+    align-items: center;
+    padding: var(--space-1);
+    font-size: 0.75rem;
+    text-align: center;
+  }
+  .track-state {
+    font-size: 0.6875rem;
+  }
 }
 /* A text button inside a sentence. The template gives every <button> a raised body: inline-flex, a minimum height, a rim, a rounded
    shape, a shadow, and a lift on hover. As a word in a line that drew an oval over the line above and stretched the line

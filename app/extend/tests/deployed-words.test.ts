@@ -60,7 +60,8 @@ describe("a deployed record never shows the sample", () => {
   for (const [name, Page] of POOL_PAGES.filter(([n]) => n !== "exit")) {
     it(`${name}: while the read is out it says which network it is reading, with no number`, () => {
       const html = draw(Page, { rec: mandate });
-      expect(html).toContain(`<p role="status">Reading ${mandate.chainName}…</p>`);
+      // said in the page's one status chip (components/reads-badge.tsx), since 2026-11-29 no longer a line of its own
+      expect(html).toMatch(new RegExp(`<p class="reads-status" data-testid="reads-status"[^>]*role="status"[^>]*><span data-reading="true">Reading ${mandate.chainName}…</span>`));
     });
   }
 

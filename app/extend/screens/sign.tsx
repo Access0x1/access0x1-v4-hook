@@ -46,17 +46,20 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
   });
 
   return (
-    <PageFrame title="Sign" lead="The curator signs a width for a pool's range here, and sees exactly what is signed before the wallet asks. Signing sends nothing.">
+    <PageFrame title="Sign" lead="Sign a range width. See exactly what is signed first. Signing sends nothing." reads={{ chain: rec.chainName, now: status === "reading" }}>
       <ReadState status={status} chainName={rec.chainName} problem={readProblem} retry={readsAgain ? refresh : undefined}>
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
       <div className="panel stack">
         <h2>The width to sign</h2>
         {view?.sample && <SampleTag />}
-        <p>
-          The curator chooses how wide the range is; the hook chooses where it sits. When the signed width is sent, the hook takes the range out and
-          places a range of that width by everything the pool holds, at the pool&apos;s price, which must be near Chainlink&apos;s.
-        </p>
+        <details>
+          <summary>The curator chooses how wide; the hook chooses where</summary>
+          <p>
+            When the signed width is sent, the hook takes the range out and places a range of that width by everything the pool holds, at the pool&apos;s
+            price, which must be near Chainlink&apos;s.
+          </p>
+        </details>
         <label className="field">
           Width in ticks
           {view && (
@@ -68,11 +71,15 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
           <input inputMode="numeric" value={width} onChange={(e) => setWidth(e.target.value)} />
         </label>
         <label className="field">
-          Who may send it (blank: anyone; an address: only that one, so nobody can copy it from the mempool and send it first)
+          Who may send it (blank: anyone)
           <input value={sender} onChange={(e) => setSender(e.target.value)} placeholder="0x… or blank" />
         </label>
+        <details>
+          <summary>Why name a sender</summary>
+          <p className="muted">An address here means only that one may send it, so nobody can copy it from the mempool and send it first.</p>
+        </details>
         <label className="field">
-          Good for (minutes from the block read)
+          Good for (minutes)
           <input inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
         </label>
         {message && (
@@ -89,8 +96,8 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
           <h2>Exactly what is signed</h2>
           {view.sample && <SampleTag />}
           <p>
-            EIP-712 typed data, domain Mandate version 1 on chain {rec.chainId} for the hook <code>{hook}</code>. The nonce is the pool&apos;s current signing number (
-            {view.book.value.nonce.toString()}), so this signature works once.
+            EIP-712 typed data for the hook <code>{hook}</code> on chain {rec.chainId} (domain Mandate, version 1). Nonce{" "}
+            {view.book.value.nonce.toString()}, the pool&apos;s current signing number: this signature works once.
           </p>
           <pre data-typed-data="true">{typedDataJson(rec.chainId, hook, message)}</pre>
           <p>

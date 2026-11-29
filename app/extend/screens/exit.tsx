@@ -11,7 +11,6 @@
 import { useEffect, useState } from "react";
 import { isAddress, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
-import { Banner } from "../../components/kit/banner";
 import { buildExit, builderCode, type Built } from "../calls";
 import { NETWORK, fullKey, mandate, readable, type MandateRecord, type PoolKey } from "../deployment";
 import { head, holdingOf, previewExit, receiptOf, tokenOf, type Reading } from "../lens";
@@ -20,7 +19,9 @@ import { SAMPLE_EXIT, SAMPLE_SHARES, SAMPLE_SUPPLY, SAMPLE_TOKENS } from "../sam
 import { formatUnitsExact, partOfPool } from "../shares";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { sendOurCall, walletOrError } from "../wallet";
-import { BuilderCodeNote, NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
+import { BuilderCodeNote, NetLine, NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
+import { StepTracker } from "../components/step-tracker";
+import { useJourney } from "../use-journey";
 
 const DEADLINE_SECONDS = 1200n;
 const PARTS = [25, 50, 75, 100] as const;
@@ -160,20 +161,35 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
   const blocker = exitBlocker({ live, busy, account, held: reads?.shares.value ?? null, typed, previewed: preview !== null && preview.shares === typed });
   const left = sent?.call.name === "exit" && sent.result === "success";
 
+  // The path (journey.ts): the wallet, its two balances (read by useJourney) and its shares (this page's own reading when it has one).
+  const seen = useJourney(live ? rec.hook : null, account, key ? [key.currency0, key.currency1] : null, poolId, sent?.block ? Number(sent.block) : 0);
+  const path = { ...seen, shares: reads ? reads.shares.value : seen.shares };
+  const amounts = (i: 0 | 1) => (paid ? paid[i] : phase === "reading" || (valid && !shown.out) ? "reading…" : "not read yet");
+
+  // The one press: under the wallet line until a wallet is connected (it then says why it waits), under the amounts it sends after.
+  const press = (
+    <button type="button" data-primary="true" onClick={exit} disabled={!ready} aria-busy={busy}>
+      {busyLabel(phase) ?? "Exit"}
+    </button>
+  );
+
   return (
     <PageFrame
       title="Withdraw my money"
-      lead="Take your money out with your own wallet: hand back your shares and get your part of both coins. No exit fee, no waiting, no one's permission, whatever state the pool is in. If the pool's curator has earned a fee on gains so far, it is settled first, the same for everyone."
+      lead="Hand back your shares and get your part of both coins. No exit fee, no waiting, no one's permission."
+      reads={{ chain: rec.chainName, now: false }}
     >
-      <Banner tone="info" title="This page sends nothing until you press Exit">
-        Connecting and reading are reads. The only transaction this page can send is the exit below, and only when you press Exit and approve it in your wallet.
-      </Banner>
+      <NetLine />
       {!live && <NotDeployed chainName={rec.chainName} />}
+      <StepTracker reads={path} primaryDoes={[5]} />
 
-      <div className="panel stack">
-        <h2>1. Your wallet and your pool</h2>
+      <div className="panel stack act-panel">
+        <h2>Take money out</h2>
+        {!live && <SampleTag />}
         <WalletLine account={account} chainName={rec.chainName} live={live} connect={connect} />
-        {live && rec.pools.length > 0 && (
+        {!account && press}
+        {!account && blocker && <p className="hint">{blocker}</p>}
+        {live && rec.pools.length > 1 && (
           <label className="field">
             Pool
             <select value={pool} onChange={(e) => setPool(Number(e.target.value))} disabled={busy}>
@@ -185,22 +201,14 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
             </select>
           </label>
         )}
+        {live && rec.pools.length === 1 && entry && (
+          <p>
+            Pool: <strong>{entry.label}</strong>
+          </p>
+        )}
         {live && rec.pools.length === 0 && <p>The record lists no pools yet. If you know your pool&apos;s key, the terminal line at the bottom works with it.</p>}
-      </div>
-
-      <div className="panel stack">
-        <h2>2. How much to take out</h2>
-        {!live && <SampleTag />}
-        <dl className="facts">
-          <dt>Shares you hold</dt>
-          <dd className="num">{shown.shares === null ? "not read yet" : formatUnitsExact(shown.shares, 0)}</dd>
-          <dt>All shares of the pool</dt>
-          <dd className="num">{shown.supply === null ? "not read yet" : formatUnitsExact(shown.supply, 0)}</dd>
-          <dt>Your part of the pool</dt>
-          <dd className="num">{shown.shares !== null && shown.supply !== null ? partOfPool(shown.shares, shown.supply).text : "not read yet"}</dd>
-        </dl>
-        {live ? reads && <Source r={reads.shares} /> : <Source sample />}
         {live && reads && reads.shares.value === 0n && <p>This wallet holds no shares of this pool.</p>}
+
         <div className="action-row" role="group" aria-label="Part of your shares">
           {PARTS.map((p) => (
             <button
@@ -214,48 +222,20 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
             </button>
           ))}
         </div>
-        <label className="field">
-          Shares to take out (a whole number)
-          <input inputMode="numeric" value={live ? amount : SAMPLE_SHARES.toString()} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} disabled={!live || !reads || busy} />
-        </label>
         {live && reads && typed > 0n && (
           <p className="muted">{valid ? `That is ${shareOfHolding(typed, reads.shares.value)} of your shares.` : "That is more than you hold."}</p>
         )}
-        {account && (
-          <button type="button" onClick={readShares} disabled={!live || busy}>
-            Read again
-          </button>
-        )}
-      </div>
 
-      <div className="panel stack">
-        <h2>3. Exactly what you get</h2>
-        {!live && <SampleTag />}
         <dl className="facts">
           <dt>{coins ? coins[0].symbol : "First coin"}</dt>
-          <dd className="num">{paid ? paid[0] : phase === "reading" || (valid && !shown.out) ? "reading…" : "not read yet"}</dd>
+          <dd className="num">{amounts(0)}</dd>
           <dt>{coins ? coins[1].symbol : "Second coin"}</dt>
-          <dd className="num">{paid ? paid[1] : phase === "reading" || (valid && !shown.out) ? "reading…" : "not read yet"}</dd>
+          <dd className="num">{amounts(1)}</dd>
         </dl>
         {live ? preview && <Source r={preview.r} /> : <Source sample />}
-        <p>
-          These are what the hook&apos;s own exit returns when it is run as a read from your account. They are sent as the exit&apos;s minimums: it pays at least these,
-          or it reverts (Slippage) and your shares stay yours. If the pool moves before your exit lands, read the amounts again.
-        </p>
-        {account && (
-          <button type="button" onClick={showPreview} disabled={!live || !valid || busy}>
-            Read the amounts again
-          </button>
-        )}
-      </div>
 
-      <div className="panel stack">
-        <h2>4. Exit</h2>
-        <p>No price is read for this: the hook&apos;s exit needs none, and keeps working when the price is old or missing.</p>
-        <button type="button" data-primary="true" onClick={exit} disabled={!ready} aria-busy={busy}>
-          {busyLabel(phase) ?? "Exit"}
-        </button>
-        {blocker && <p className="hint">{blocker}</p>}
+        {account && press}
+        {account && blocker && <p className="hint">{blocker}</p>}
         {sent && (
           <p role="status">
             Exit <code>{sent.hash}</code>:{" "}
@@ -279,6 +259,46 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
             {problem ?? connectProblem}
           </p>
         )}
+
+        <details>
+          <summary>This page sends nothing until you press Exit</summary>
+          <p>Connecting and reading are reads. The only transaction this page can send is the exit above, and only when you press Exit and approve it in your wallet.</p>
+        </details>
+        <details>
+          <summary>Your shares, exactly</summary>
+          <dl className="facts">
+            <dt>Shares you hold</dt>
+            <dd className="num">{shown.shares === null ? "not read yet" : formatUnitsExact(shown.shares, 0)}</dd>
+            <dt>All shares of the pool</dt>
+            <dd className="num">{shown.supply === null ? "not read yet" : formatUnitsExact(shown.supply, 0)}</dd>
+            <dt>Your part of the pool</dt>
+            <dd className="num">{shown.shares !== null && shown.supply !== null ? partOfPool(shown.shares, shown.supply).text : "not read yet"}</dd>
+          </dl>
+          {live ? reads && <Source r={reads.shares} /> : <Source sample />}
+          <label className="field">
+            Shares to take out (a whole number)
+            <input inputMode="numeric" value={live ? amount : SAMPLE_SHARES.toString()} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} disabled={!live || !reads || busy} />
+          </label>
+          {account && (
+            <button type="button" onClick={readShares} disabled={!live || busy}>
+              Read again
+            </button>
+          )}
+        </details>
+        <details>
+          <summary>How the amounts are set</summary>
+          <p>
+            These are what the hook&apos;s own exit returns when it is run as a read from your account. They are sent as the exit&apos;s minimums: it pays at least these,
+            or it reverts (Slippage) and your shares stay yours. If the pool moves before your exit lands, read the amounts again.
+          </p>
+          <p>No price is read for this: the hook&apos;s exit needs none, and keeps working when the price is old or missing.</p>
+          <p>If the pool&apos;s curator has earned a fee on gains so far, it is settled first, the same for everyone.</p>
+          {account && (
+            <button type="button" onClick={showPreview} disabled={!live || !valid || busy}>
+              Read the amounts again
+            </button>
+          )}
+        </details>
       </div>
 
       <details className="panel" open={problem !== null}>

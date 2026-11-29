@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import { at } from "./site";
 import { Banner } from "../../components/kit/banner";
+import { ReadsBadge } from "./reads-badge";
 import type { Reading } from "../lens";
 
 export const EXIT_HREF = at("/exit/");
@@ -14,44 +15,88 @@ export function ExitLink() {
       <a href={EXIT_HREF} data-exit-link="true">
         Withdraw my money
       </a>{" "}
-      <span className="muted">(always open, even when the price feed stops)</span>
+      <span className="muted">(always open)</span>
     </p>
   );
 }
 
-export function PageFrame({ title, lead, kicker, hero, children }: { title: string; lead: ReactNode; kicker?: string; hero?: boolean; children: ReactNode }) {
+/**
+ * The top of a page: how it reads (one chip: `reads` names the network a pool page reads, and `now` says the read is out), the title, a
+ * short sentence, then the exit link, or, where a page gives `actions`, its one primary action with the exit beside it as a button.
+ */
+export function PageFrame({
+  title,
+  lead,
+  kicker,
+  hero,
+  reads,
+  actions,
+  children,
+}: {
+  title: string;
+  lead: ReactNode;
+  kicker?: string;
+  hero?: boolean;
+  reads?: { chain: string; now: boolean };
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="stack">
       <header className={hero ? "hero" : undefined}>
+        {reads && <ReadsBadge reads={reads} />}
         {kicker && <p className="kicker">{kicker}</p>}
         <h1>{title}</h1>
         <p className="lead">{lead}</p>
       </header>
-      <ExitLink />
+      {actions ?? <ExitLink />}
       {children}
     </section>
   );
 }
 
+/** The page's one primary action and the exit beside it as a button, the full width each on a phone; under them, in one short line, that
+ *  the pool is on a test network with test coins of no value, and that leaving is always open. */
+export function FirstActions({ primary }: { primary: { href: string; label: string } }) {
+  return (
+    <div className="stack">
+      <p className="first-actions">
+        <a className="btn" data-primary="true" href={primary.href}>
+          {primary.label}
+        </a>
+        <a className="btn" href={EXIT_HREF} data-exit-link="true">
+          Withdraw my money
+        </a>
+      </p>
+      <NetLine leaving />
+    </div>
+  );
+}
+
+/** One short line: a test network and coins of no value (the record's pools are on a test network, NETWORK; the chip above names it), and,
+ *  where the exit is a button rather than the exit link that says so, that leaving is always open. */
+export function NetLine({ leaving = false }: { leaving?: boolean }) {
+  return <p className="net-line">{leaving ? "Test network: test coins of no value. Leaving is always open." : "Test network: test coins of no value."}</p>;
+}
+
 export function NotDeployed({ chainName }: { chainName: string }) {
   return (
     <Banner tone="warn" title="Not deployed yet">
-      The Mandate hook has no address on {chainName} in this copy&apos;s record, so nothing on this page was read from a chain. The numbers below are a sample, not a reading.
+      This copy&apos;s record has no Mandate hook on {chainName}, so nothing here was read from a chain. The numbers below are a sample.
     </Banner>
   );
 }
 
 /**
- * Where a pool's reading stands, in words: the sample's notice while nothing is deployed; while a deployed pool is being read, which network
- * (no number: a deployed record never shows the sample, owner 2026-11-25); and a read that failed, with Read again when the page reads on
- * its own (`retry`; left out where nothing would read again, or where the page draws its own button). `children` goes between the two (the
- * live line).
+ * Where a pool's reading stands, in words: the sample's notice while nothing is deployed; and a read that failed, with Read again when the
+ * page reads on its own (`retry`; left out where nothing would read again, or where the page draws its own button). `children` goes between
+ * the two (the live line). While a deployed pool is being read, the page's chip says which network (PageFrame `reads`; no number: a deployed
+ * record never shows the sample, owner 2026-11-25).
  */
 export function ReadState({ status, chainName, problem, retry, children }: { status: "sample" | "reading" | "read" | "failed"; chainName: string; problem: string | null; retry?: () => void; children?: ReactNode }) {
   return (
     <>
       {status === "sample" && <NotDeployed chainName={chainName} />}
-      {status === "reading" && <p role="status">{`Reading ${chainName}…`}</p>}
       {children}
       {problem && (
         <p role="alert" className="hint" data-kind="error">

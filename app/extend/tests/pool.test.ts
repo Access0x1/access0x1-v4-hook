@@ -16,11 +16,13 @@ import { DEPLOYED, NOT_DEPLOYED, draw, MADE_UP_HOOK } from "./helpers";
 describe("the pool page with the sample", () => {
   const html = draw(PoolPage, { rec: NOT_DEPLOYED });
 
-  it("says not deployed, labels every panel a sample, and has one h1 and no primary action", () => {
+  it("says not deployed, labels every panel a sample, and has one h1 and one primary action, Put money in (2026-11-29: every customer page has one)", () => {
     expect(html).toContain("Not deployed yet");
     expect((html.match(/Sample data/g) ?? []).length).toBeGreaterThanOrEqual(4);
     expect(html.match(/<h1\b/g)?.length).toBe(1);
-    expect(html).not.toContain('data-primary="true"');
+    const primaries = html.match(/<(a|button)\b[^>]*data-primary="true"[^>]*>/g) ?? [];
+    expect(primaries).toHaveLength(1);
+    expect(primaries[0]).toContain('href="/money/"');
     expect(html).toContain('data-exit-link="true"');
     expect(html).not.toMatch(/block \d/);
   });

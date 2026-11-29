@@ -9,7 +9,8 @@ import { SampleTag } from "../../components/kit/sample-tag";
 import { DonatePanel } from "../components/donate-panel";
 import { HookCheck } from "../components/hook-check";
 import { RangeBand } from "../components/range-band";
-import { PageFrame, ReadState, Source } from "../components/frame";
+import { FirstActions, PageFrame, ReadState, Source } from "../components/frame";
+import { at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { FLOW, feeParts, pipsToPercent, type FeeParts } from "../fee";
 import { bounds, priceAtTick } from "../math";
@@ -91,8 +92,11 @@ export function PaidPanel({ view }: { view: PoolView }) {
     </ul>
   );
   return (
-    <div className="panel stack">
-      <h2>Who is paid</h2>
+    <details className="panel">
+      <summary>
+        <h2>Who is paid</h2>
+      </summary>
+      <div className="stack">
       {view.sample && <SampleTag />}
       {split.to.length === 0 && share.to.length === 0 ? (
         <p>Only the pool's members (by their shares) and its curator (a part of the gain, settings.feeCapBps). No other list was set when the pool opened.</p>
@@ -117,7 +121,8 @@ export function PaidPanel({ view }: { view: PoolView }) {
         </>
       )}
       {view.sample ? <Source sample /> : <Source r={view.lists} />}
-    </div>
+      </div>
+    </details>
   );
 }
 
@@ -168,7 +173,10 @@ export function PoolBody({ view }: { view: PoolView }) {
           <dd className="num">{view.refTick === null ? "unknown" : `${Math.abs(view.slot0.value.tick - view.refTick)} ticks`}</dd>
         </dl>
         {src(view.ref)}
-        <p className="muted">Prices are shown at the lower edge of their tick, with each token&apos;s decimals applied; every rule of the hook works on the tick itself.</p>
+        <details>
+          <summary>How the prices are shown</summary>
+          <p className="muted">Prices are shown at the lower edge of their tick, with each token&apos;s decimals applied; every rule of the hook works on the tick itself.</p>
+        </details>
       </div>
 
       <div className="panel stack">
@@ -180,10 +188,11 @@ export function PoolBody({ view }: { view: PoolView }) {
           </span>{" "}
           {age.age === null ? "The source gave no usable time." : `${age.age.toString()} seconds old`}; the pool allows at most {age.maxAge} seconds (maxAge).
         </p>
-        <p className="muted">
-          When the price is too old, JOIN, SETTLE UP and range moves refuse; swaps and exits carry on, and the exit needs no price at all.
-        </p>
-        {src(view.ref, view.now)}
+        <details>
+          <summary>When the price is too old</summary>
+          <p className="muted">JOIN, SETTLE UP and range moves refuse; swaps and exits carry on, and the exit needs no price at all.</p>
+          {src(view.ref, view.now)}
+        </details>
       </div>
 
       <div className="panel stack">
@@ -191,6 +200,8 @@ export function PoolBody({ view }: { view: PoolView }) {
         {view.sample && <SampleTag />}
         <p>{feeSentence(fee)}</p>
         {directionSentence(view, age.live) && <p>{directionSentence(view, age.live)}</p>}
+        <details>
+          <summary>The fee, part by part</summary>
         <div className="table-scroll">
           <table>
             <caption className="sr-only">The swap fee, part by part, in pips (1 pip is 0.0001%)</caption>
@@ -242,6 +253,7 @@ export function PoolBody({ view }: { view: PoolView }) {
         </div>
         <p>Nothing a swapper sends can lower this fee: the hook never reads hook data to set it.</p>
         {src(view.settings, view.book, view.slot0)}
+        </details>
       </div>
 
       <PaidPanel view={view} />
@@ -257,7 +269,12 @@ export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index] = useState(0);
   const { view, status, problem, readAt, live: readsAgain, refresh } = usePool(rec, index);
   return (
-    <PageFrame title="Pool" lead="Where the range sits against Chainlink's price, what a swap pays and why, and how old the price is.">
+    <PageFrame
+      title="The pool"
+      lead="The range, the prices and the fee, read from the chain."
+      reads={{ chain: rec.chainName, now: status === "reading" }}
+      actions={<FirstActions primary={{ href: at("/money/"), label: "Put money in" }} />}
+    >
       <ReadState status={status} chainName={rec.chainName} problem={problem}>
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
@@ -272,7 +289,14 @@ export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
           ]}
         />
       )}
-      {view && <HookCheck address={view.sample ? null : rec.hook} permissions={view.permissions} sample={view.sample} />}
+      {view && (
+        <details className="panel">
+          <summary>
+            <h2>Is this the hook?</h2>
+          </summary>
+          <HookCheck address={view.sample ? null : rec.hook} permissions={view.permissions} sample={view.sample} />
+        </details>
+      )}
       {readsAgain && (
         <button type="button" onClick={refresh}>
           Read again
