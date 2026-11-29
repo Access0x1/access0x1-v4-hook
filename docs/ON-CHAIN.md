@@ -1,7 +1,7 @@
 # What is on chain
 
 Every contract named here is immutable: nothing in this repository, and no key, can change or remove it. Each address is copied from
-a chain record (`deployments/1.mandate.json` for Ethereum, `deployments/4663.mandate.json` for Robinhood Chain, `deployments/1301.mandate.json`
+a chain record (`deployments/1.mandate.json` for Ethereum, `deployments/8453.mandate.json` for Base, `deployments/130.mandate.json` for Unichain, `deployments/4663.mandate.json` for Robinhood Chain, `deployments/1301.mandate.json`
 for Unichain Sepolia) or from that file's
 git history, never typed; `python3 script/on-chain-check.py` fails when this page lacks an address of any record.
 
@@ -41,6 +41,57 @@ pool once it is sent and read back.
 **Not set up yet on this kit.** World ID's payback: the pot's `human()` reads `0x0000000000000000000000000000000000000000` (read at
 block 26516365), so no swap through the pot is paid back until the Safe names a human check on it. The daily draw: the tip jar's
 `human()` and `subId()` read 0 at the same block, so the draw cannot run and the site does not build its page; the jar takes donations.
+
+## Base (chain 8453): a main network
+
+**The fixed build's kit is live since 2026-11-29; its pool is not open yet.** The deployer sent 15 transactions at nonces 121 to 135 (blocks 63845171 to 63845296, every receipt status 1, 38172478 gas in all); their hashes are `kitTransactions` in `deployments/8453.mandate.json`, the record's commit is `b0deec2`, and the hook's code on chain is 23973 bytes, the size of the build. All 12 contracts match on Sourcify (`bash script/mainnet.sh base sourcify`) and all 12 are verified on Basescan (`bash script/mainnet.sh base explorer` printed `explorer: 12 of 12 verified`), read on 2026-11-29.
+
+| Contract | Address |
+|---|---|
+| Mandate (the hook, address bits `0x28C8`) | `0xB78b06BBDCAA5797204FC1e32E4E15D86C32a8c8` |
+| ChainlinkSource (the price source) | `0x0F1cB4CBEA5963FaD9aBaA74F9a8056548c1C05A` |
+| Curation (linked library, `src/libraries/Curation.sol`) | `0x06b95b98bb6fa359193b065478c5df562ea0fe29` |
+| Money (linked library, `src/libraries/Money.sol`) | `0x5795e590366f58dbed4883b39ddbcc80f481249e` |
+| Opening (linked library, `src/libraries/Opening.sol`) | `0x60767f81c01396ec0acf751abf061d7b1ae948c6` |
+| Orders (linked library, `src/libraries/Orders.sol`) | `0x841e240463238662534da0c280873ff3610f9a33` |
+| Swapping (linked library, `src/libraries/Swapping.sol`) | `0x2fea09f4963f862a7069a8fefa418fed931cd3b8` |
+| Waits (linked library, `src/libraries/Waits.sol`) | `0x90dbc3a63630e85bf06f3613bdc7b34a501901f3` |
+| MandateStats (the stats helper) | `0x011a6ca0DAf1c0f08Ab8c5d5cA4Ab2e4f7fE6031` |
+| HumanRebate (the pot) | `0x68299ea50c0B476cc9945bA5c75CAbb5c0D6AEa2` |
+| TipJar (donate; the draw once its human check and VRF subscription are named) | `0xeD73f6E31a03b53516eea9c11B88A2635AF1ae4b` |
+| FloorToDollars | `0x5431DeDD90cd65da474f547d6daf70A64369A9B6` |
+| The Safe (owner of the price source and of the pot's terms; the same Safe as Ethereum's) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
+| The deployer | `0xa121e1ef31bbf0826aa67dc01e7977e80af58d73` |
+| Uniswap v4 PoolManager (Uniswap's own) | `0x498581fF718922c3f8e6A244956aF099B2652b2b` |
+
+**The pool follows a day later.** The price source counts a coin one day after it is listed, so the ETH/USDC pool and its first deposit (stage 2, in one run) can go out from 2026-11-30 13:37:14 UTC at the earliest. The pool's id on the fork rehearsal is `0xe4d4a25188d65f3833fc3131e0691334ff4a50ed3a16ca77687e0f492088a360` (rehearsed, not live); the record names the pool once it is sent and read back.
+
+**Not set up yet on this kit.** World ID's payback: the pot's human check reads `0x0000000000000000000000000000000000000000`, so no swap through the pot is paid back until the Safe names one. The daily draw: the tip jar names Chainlink's VRF coordinator on Base (`0xd5D517aBE5cF79B7e95eC98dB0f0277788aFF634`) and no human check and no subscription, so the draw cannot run and the site does not build its page; the jar takes donations.
+
+## Unichain (chain 130): a main network
+
+**The fixed build's kit is live since 2026-11-29; its pool is not open yet.** The deployer sent 14 transactions at nonces 40 to 53 (blocks 65211378 to 65211409, every receipt status 1, 36499344 gas in all); their hashes are `kitTransactions` in `deployments/130.mandate.json`, the record's commit is `b0deec2`, and the hook's code on chain is 23973 bytes, the size of the build. All 11 contracts match on Sourcify and all 11 are verified on the explorer (`explorer: 11 of 11 verified`), read on 2026-11-29. The run's own tool verified 9 of 11 and ended on that before the record was written; `bash script/mainnet.sh unichain finish kit` (it sends nothing) checked every receipt, wrote the record, read the kit back and submitted the two left.
+
+| Contract | Address |
+|---|---|
+| Mandate (the hook, address bits `0x28C8`) | `0x9941b43d1807E71D6fF6b7EBad8066Dedb7a28C8` |
+| ChainlinkSource (the price source) | `0xc0007E820D410654ad038e2428f181849b9E4aC1` |
+| Curation (linked library, `src/libraries/Curation.sol`) | `0x06b95b98bb6fa359193b065478c5df562ea0fe29` |
+| Money (linked library, `src/libraries/Money.sol`) | `0x5795e590366f58dbed4883b39ddbcc80f481249e` |
+| Opening (linked library, `src/libraries/Opening.sol`) | `0x60767f81c01396ec0acf751abf061d7b1ae948c6` |
+| Orders (linked library, `src/libraries/Orders.sol`) | `0x841e240463238662534da0c280873ff3610f9a33` |
+| Swapping (linked library, `src/libraries/Swapping.sol`) | `0x2fea09f4963f862a7069a8fefa418fed931cd3b8` |
+| Waits (linked library, `src/libraries/Waits.sol`) | `0x90dbc3a63630e85bf06f3613bdc7b34a501901f3` |
+| MandateStats (the stats helper) | `0x06dCAe57DA4E774748865D734097C69BF484B788` |
+| HumanRebate (the pot) | `0x994011fF20DF033FB35E67FEdFb17F647Bf66635` |
+| TipJar (donate; the draw once its human check and VRF subscription are named) | `0x60a4D48A982a28B288522e899669024f33F03314` |
+| The Safe (owner of the price source and of the pot's terms; the same Safe as Ethereum's) | `0x303dD8247D4F33E57564714e410cEdF66af65c12` |
+| The deployer | `0xa121e1ef31bbf0826aa67dc01e7977e80af58d73` |
+| Uniswap v4 PoolManager (Uniswap's own) | `0x1F98400000000000000000000000000000000004` |
+
+**The pool follows a day later.** The price source counts a coin one day after it is listed, so the ETH/USDC pool and its first deposit (stage 2, in one run) can go out from 2026-11-30 13:42:48 UTC at the earliest. The pool's id on the fork rehearsal is `0x9a4e01c1f1bf95c14f5958ed383318f21c13c99ac7231bb756bbfa2220cab732` (rehearsed, not live). There is no floor helper on this network (NFTX's flETH is not on it).
+
+**Not set up yet on this kit.** World ID's payback: the pot's human check reads `0x0000000000000000000000000000000000000000`. The daily draw: the tip jar names no draw coordinator, no human check and no subscription, so the draw cannot run and the site does not build its page; the jar takes donations.
 
 ## Ethereum, replaced (still on chain, nothing points at it)
 

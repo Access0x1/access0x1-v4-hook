@@ -115,7 +115,7 @@ case "$CHAIN" in
   ink)      ID=57073; DEFAULT_RPC=https://rpc-gel.inkonchain.com; COIN=ETH; OP=1
             MANAGER=0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32; C0=0x0000000000000000000000000000000000000000; C1=0x2D270e6886d130D724215A266106e6832161EAEd
             REHEARSAL_SEED1=2500000; STANDIN_JOIN="JOIN0=30000000000000000 JOIN1=60000000";;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac
 
 EXPLORER=Etherscan; [ "$ID" = 57073 ] && EXPLORER=Blockscout  # Etherscan's API does not list Ink (57073)
@@ -155,6 +155,34 @@ nonce_now() {
   pending="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
   [ "$latest" = "$pending" ] || stop "deployer nonce is latest $latest / pending $pending: wait for the pending send"
   echo "$latest"
+}
+
+# Stage 1 landed whole: every transaction of its record has a receipt with status 1 on the chain, as many as the rehearsal
+# sent, and the deployer's nonce is where the rehearsal ended. Reads only. Used after a send whose tool ended on an error (forge
+# ends non-zero when a contract was not verified inside its run: on 2026-11-29 Unichain's kit landed 14 of 14 and forge printed
+# "Not all (9 / 11) contracts were verified!", so the wrapper stopped before it wrote the record).
+kit_landed() {
+  python3 - "$KIT_RECORD" "$PIN" "$1" "$DEPLOYER" <<'PY2'
+import json, subprocess, sys
+rec_path, pin_path, rpc, deployer = sys.argv[1:5]
+rec, pin = json.load(open(rec_path)), json.load(open(pin_path))
+want = int(pin["nonceKitEnd"]) - int(pin["nonceKit"])
+txs = rec["transactions"]
+if len(txs) != want:
+    sys.exit(f"STOP: stage 1's record holds {len(txs)} transactions, the rehearsal sent {want}")
+bad = []
+for t in txs:
+    p = subprocess.run(["cast", "receipt", t["hash"], "--rpc-url", rpc, "--json"], capture_output=True, text=True)
+    status = json.loads(p.stdout).get("status") if p.returncode == 0 and p.stdout.strip() else None
+    if status not in ("0x1", 1):
+        bad.append(f"{t['hash']} ({t.get('contractName') or t.get('function')}): {status}")
+if bad:
+    sys.exit("STOP: not every stage-1 transaction is on the chain with status 1:\n" + "\n".join(bad))
+n = int(subprocess.run(["cast", "nonce", deployer, "--rpc-url", rpc], capture_output=True, text=True).stdout.strip())
+if n != int(pin["nonceKitEnd"]):
+    sys.exit(f"STOP: the deployer's nonce is {n}, stage 1 ends at {pin['nonceKitEnd']}")
+print(f"ok   stage 1 landed whole: {len(txs)} of {len(txs)} transactions with status 1, deployer nonce {n}")
+PY2
 }
 
 # why the pin no longer describes what live kit would send, or nothing when it still does: no pin, a change in what gets deployed
@@ -1854,7 +1882,8 @@ case "${1:-}" in
         EXPECT_SOURCE="$(jget "$PIN" source)" EXPECT_HOOK="$(jget "$PIN" hook)" EXPECT_STATS="$(jget "$PIN" stats)" EXPECT_POT="$(jget "$PIN" pot)" \
           EXPECT_TIPJAR="$(jget "$PIN" tipJar)" EXPECT_FLOOR="$(jget "$PIN" floor)" \
           forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow \
-          --verify --verifier sourcify --chain "$ID" -vv
+          --verify --verifier sourcify --chain "$ID" -vv \
+          || { echo "NOTE forge ended with an error after the send (it does when a contract was not verified inside its run): checking the chain"; kit_landed "$READ_RPC"; }
         write_kit
         RPC_URL="$READ_RPC" bash "$self" "$CHAIN" read   # as live pool: the 2026-11-28 kit ended on a STOP from this read through the private endpoint
         sourcify || echo "NOTE a contract is not on Sourcify yet: run bash script/mainnet.sh $CHAIN sourcify again in a minute"
@@ -1930,6 +1959,21 @@ case "${1:-}" in
       *) stop "live kit | live pool | live human | live draw";;
     esac
     ;;
+  finish)
+    # SENDS NOTHING. For a stage 1 that landed whole while its run stopped before the record was written: checks every receipt,
+    # writes deployments/<id>.mandate.json from the send's own record, reads the kit back, and submits what is not yet verified.
+    [ "${2:-}" = kit ] || stop "usage: bash script/mainnet.sh $CHAIN finish kit"
+    [ -f "$KIT_RECORD" ] || stop "no $KIT_RECORD: stage 1 has not been sent"
+    [ ! -f "$STATE" ] || stop "$STATE exists: stage 1 is recorded already"
+    on_chain "$READ_RPC"
+    kit_landed "$READ_RPC"
+    write_kit
+    RPC_URL="$READ_RPC" bash "$self" "$CHAIN" read
+    sourcify || echo "NOTE a contract is not on Sourcify yet: run bash script/mainnet.sh $CHAIN sourcify again in a minute"
+    python3 script/utils/explorer_verify.py verify "$KIT_RECORD" "$ID" \
+      || echo "NOTE not every contract is on $EXPLORER yet: bash script/mainnet.sh $CHAIN explorer (the hooklist reads $EXPLORER, not Sourcify)"
+    echo "stage 1 recorded. After a day: bash script/mainnet.sh $CHAIN check pool, then live pool"
+    ;;
   read)
     [ -f "$STATE" ] || stop "no $STATE yet"
     if [ "${2:-}" = draw ]; then draw_only; on_chain "$READ_RPC"; read_draw; exit 0; fi
@@ -1996,5 +2040,5 @@ case "${1:-}" in
     bash "$self" ethereum safe draw
     echo "the draw's 5 sends are on chain and recorded. The Safe signs the batch in $DRAW_SAFE_JSON; then: bash script/mainnet.sh ethereum read draw"
     ;;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac

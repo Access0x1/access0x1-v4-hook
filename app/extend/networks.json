@@ -10,16 +10,18 @@
   {
     "chainId": 8453,
     "name": "Base",
-    "status": "rehearsed",
-    "hook": null,
-    "explorer": "https://basescan.org"
+    "status": "live",
+    "hook": "0xB78b06BBDCAA5797204FC1e32E4E15D86C32a8c8",
+    "explorer": "https://basescan.org",
+    "pool": false
   },
   {
     "chainId": 130,
     "name": "Unichain",
-    "status": "rehearsed",
-    "hook": null,
-    "explorer": "https://uniscan.xyz"
+    "status": "live",
+    "hook": "0x9941b43d1807E71D6fF6b7EBad8066Dedb7a28C8",
+    "explorer": "https://uniscan.xyz",
+    "pool": false
   },
   {
     "chainId": 5042,

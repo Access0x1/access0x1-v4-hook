@@ -1,0 +1,113 @@
+{
+  "chainId": 8453,
+  "chain": "base",
+  "deployer": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+  "commit": "b0deec2",
+  "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+  "source": "0x0F1cB4CBEA5963FaD9aBaA74F9a8056548c1C05A",
+  "hook": "0xB78b06BBDCAA5797204FC1e32E4E15D86C32a8c8",
+  "stats": "0x011a6ca0DAf1c0f08Ab8c5d5cA4Ab2e4f7fE6031",
+  "pot": "0x68299ea50c0B476cc9945bA5c75CAbb5c0D6AEa2",
+  "tipJar": "0xeD73f6E31a03b53516eea9c11B88A2635AF1ae4b",
+  "floor": "0x5431DeDD90cd65da474f547d6daf70A64369A9B6",
+  "libraries": [
+    "src/libraries/Curation.sol:Curation:0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+    "src/libraries/Money.sol:Money:0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+    "src/libraries/Opening.sol:Opening:0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+    "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
+    "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+    "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
+  ],
+  "kitTransactions": [
+    {
+      "hash": "0x65cbf1506bf154c37457466cefaa1978b1b47997db12668daf5681aa10827513",
+      "contract": "Curation",
+      "address": "0x06b95b98bb6fa359193b065478c5df562ea0fe29",
+      "function": null
+    },
+    {
+      "hash": "0xa0a177632c4754bc0f205defce0ac2939599daa3cee0b26c57b3bd22d883264b",
+      "contract": "Waits",
+      "address": "0x90dbc3a63630e85bf06f3613bdc7b34a501901f3",
+      "function": null
+    },
+    {
+      "hash": "0x12cdde65b17a31ce3b11eb512fb3b0a46291e7870377573134f2451eb6dc8d3d",
+      "contract": "Opening",
+      "address": "0x60767f81c01396ec0acf751abf061d7b1ae948c6",
+      "function": null
+    },
+    {
+      "hash": "0x6a34f4d1e04e308702e07a80a11e815ff09152578e523dd6e1d6a4ed7af2f24c",
+      "contract": "Orders",
+      "address": "0x841e240463238662534da0c280873ff3610f9a33",
+      "function": null
+    },
+    {
+      "hash": "0xae1e8fcec43191ad011c78f89eb44211a96f196b6c0c60cc7676f6c84ae0c096",
+      "contract": "Swapping",
+      "address": "0x2fea09f4963f862a7069a8fefa418fed931cd3b8",
+      "function": null
+    },
+    {
+      "hash": "0x6dfe3c7eea0ddf200ebd4e23cd049e71cf4b29dd45da1af3d0ea9617efe86895",
+      "contract": "Money",
+      "address": "0x5795e590366f58dbed4883b39ddbcc80f481249e",
+      "function": null
+    },
+    {
+      "hash": "0x14c8ce49c35f3976a4363a7194a9f4ab729c6a41e372f94fbcdf02e5c84a0d94",
+      "contract": null,
+      "address": "0x4e1dcf7ad4e460cfd30791ccc4f9c8a4f820ec67",
+      "function": "createProxyWithNonce(address,bytes,uint256)"
+    },
+    {
+      "hash": "0xad8a2f09b9ff21690fe1b2e1f5fa5af006a7db8a62a78064774278a46e57ac27",
+      "contract": "ChainlinkSource",
+      "address": "0x0f1cb4cbea5963fad9abaa74f9a8056548c1c05a",
+      "function": null
+    },
+    {
+      "hash": "0xaa8d3a7058d758dc738ebf3479b7897f5eb864095f28e8e13fdc62aebbe274dd",
+      "contract": "Mandate",
+      "address": "0xb78b06bbdcaa5797204fc1e32e4e15d86c32a8c8",
+      "function": null
+    },
+    {
+      "hash": "0xa1a474682ea07ed63a0ecf17d26d864864e465eadb8683fb28b5888c7446784f",
+      "contract": "MandateStats",
+      "address": "0x011a6ca0daf1c0f08ab8c5d5ca4ab2e4f7fe6031",
+      "function": null
+    },
+    {
+      "hash": "0x81d1196467e99166372fc4d323fbe5d0f0888e90a2a82738bd3c89b0464db4b1",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0xdc8bf688cd5b2f665bc2549468f1561bebcf59cca7db36cc52bfb91cea65ddef",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0x91acb81c0775b9dd594acd2b261b26bcde1435e3205f1e20d3e2ec065942ecef",
+      "contract": "HumanRebate",
+      "address": "0x68299ea50c0b476cc9945ba5c75cabb5c0d6aea2",
+      "function": null
+    },
+    {
+      "hash": "0x383e7c057a1435cf34bf4ad40b2359e8d74d7ff466b4948be42ea5b28cb83242",
+      "contract": "TipJar",
+      "address": "0xed73f6e31a03b53516eea9c11b88a2635af1ae4b",
+      "function": null
+    },
+    {
+      "hash": "0xa17ad27969b70e1aa8d6488ba7c8df2493114afe9ce0ca51bbf6cf26dcbb3e01",
+      "contract": "FloorToDollars",
+      "address": "0x5431dedd90cd65da474f547d6daf70a64369a9b6",
+      "function": null
+    }
+  ]
+}
