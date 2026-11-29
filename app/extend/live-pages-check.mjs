@@ -70,7 +70,11 @@ for (const path of pages) {
   let text = "";
   try {
     const res = await page.goto(`${base}${path}`, { waitUntil: "load" });
-    if (!res || res.status() >= 400) problems.push(`status ${res?.status()}`);
+    // a real host answers its not-found pages with 404 (the local export server answers 200): that status, and the browser's own
+    // "Failed to load resource … 404" line for the document, are right for those two paths and wrong for every other
+    const notFound = /^\/(404|_not-found)\/$/.test(path);
+    if (!res || (res.status() >= 400 && !(notFound && res.status() === 404))) problems.push(`status ${res?.status()}`);
+    if (notFound && res?.status() === 404) for (let i = errors.length - 1; i >= 0; i--) if (/Failed to load resource.*404/.test(errors[i])) errors.splice(i, 1);
     if (direct) await page.locator('[data-testid="reads-status"] button').first().click({ timeout: 5000 }).catch(() => {});
     const sandbox = path.endsWith("anon-rpc-iframe.html");
     for (let i = 0; i < SETTLE_S && !sandbox; i++) {
