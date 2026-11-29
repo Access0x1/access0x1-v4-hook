@@ -16,8 +16,8 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 
 [ "$(cast chain-id --rpc-url "$RPC")" = 4663 ] || { echo "not Robinhood Chain (4663)"; exit 1; }
 init="$(forge inspect src/helpers/StockGate.sol:StockGate bytecode)"
-# owner, wait one day, door, window 3600 s, jump 25%, band 2%: the values the fork test and the plan use
-args="$(cast abi-encode "f(address,uint256,address,uint256,uint256,uint256)" "$FROM" 86400 "$DOOR" 3600 2500 200)"
+# owner, wait one hour (RobinhoodChain.s.sol WAIT; one day before 2026-11-29), door, window 3600 s, jump 25%, band 2%
+args="$(cast abi-encode "f(address,uint256,address,uint256,uint256,uint256)" "$FROM" 3600 "$DOOR" 3600 2500 200)"
 data="${init}${args#0x}"
 echo "StockGate initcode $(( (${#init} - 2) / 2 )) bytes, runtime $(( ($(forge inspect src/helpers/StockGate.sol:StockGate deployedBytecode | wc -c) - 3) / 2 )) bytes"
 

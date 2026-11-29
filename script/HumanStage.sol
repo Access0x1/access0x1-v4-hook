@@ -5,12 +5,13 @@ import {console2} from "forge-std/Script.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {Currency, CurrencyLibrary} from "@uniswap/v4-core/src/types/Currency.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {IHuman} from "../src/interfaces/IHuman.sol";
 import {HumanCheck} from "../src/helpers/HumanCheck.sol";
 import {HumanRebate} from "../src/helpers/HumanRebate.sol";
 import {SafeOwner, ISafe} from "./utils/SafeOwner.sol";
+import {OneAddress} from "./utils/OneAddress.sol";
 
 /// The Access0x1 badge (src/CredentialSbt.sol in the Access0x1 repository) as far as the human stage calls it. Its code is NOT copied
 /// here: the wrapper passes the creation code that repository builds (CRED_CODE), so there is one source of the badge.
@@ -39,20 +40,27 @@ interface ICredentialSbt {
     error CredentialSbt__NonceUsed(address issuer, uint256 nonce);
 }
 
-/// The World ID stage, one source for every chain that runs it (Unichain Sepolia: script/UnichainSepoliaHuman.s.sol; Ethereum:
-/// script/EthereumHuman.s.sol): a live pot (HumanRebate) names its human check, ONCE and for ever, as the Access0x1 badge minted per
-/// World ID. Until then the pot fills from its 1,000 of 10,000 on both payout lists and pays nobody back.
+/// The World ID stage, one source for every chain that runs it (Ethereum, Base and Unichain: script/MainnetHuman.s.sol; Robinhood
+/// Chain: script/RobinhoodHuman.s.sol; Unichain Sepolia, sent 2026-11-22: script/UnichainSepoliaHuman.s.sol): a live pot (HumanRebate)
+/// names its human check, ONCE and for ever, as the Access0x1 badge minted per World ID. Until then the pot fills from its 1,000 of
+/// 10,000 on both payout lists and pays nobody back.
 ///   _sendHuman()     4 transactions from the deployer, the Safe's one owner: the badge contract (CredentialSbt, admin = the Safe
 ///                    alone), the Safe's grant of the issuer role to ISSUER (the server's signing key, a key-service key that never
 ///                    leaves it), HumanCheck (no Address Book, the badges, keccak256("access0x1.human")), the Safe's setHuman on the
 ///                    pot. setHuman cannot be undone: a wrong check would mean a new pot and a new pool.
+///                    The badges and the check are each a CREATE3 through CreateX at their type's ONE address (script/utils/
+///                    OneAddress.sol, labels "CredentialSbt" and "HumanCheck"): the same two addresses on every network, whatever
+///                    each network's Safe and pot. Neither constructor reads msg.sender (the badges' admin is an argument, the Safe).
+///                    The badges are per network all the same: a voucher's EIP-712 domain holds the chain id.
+///                    Naming the check needs no pool: the stage can go out before the pool stage or after it.
 ///   _rehearseHuman() ON A FORK ONLY, after _sendHuman: with a stand-in issuer the Safe names on the fork, a badge claimed from a signed
 ///                    voucher makes its holder human; the same voucher again, an altered one and the same person's second wallet
 ///                    (same nonce) are refused; a stranger's swaps pay nothing even from a full pot; the holder is paid exactly what
 ///                    rebateOf said; a renounced badge stops counting.
 /// Nothing in this file holds a key that signs on chain.
-abstract contract HumanStage is SafeOwner {
+abstract contract HumanStage is SafeOwner, OneAddress {
     using PoolIdLibrary for PoolKey;
+    using CurrencyLibrary for Currency;
 
     bytes32 internal constant HUMAN = keccak256("access0x1.human");
     bytes32 internal constant ISSUER_ROLE = keccak256("ISSUER_ROLE");
@@ -73,16 +81,12 @@ abstract contract HumanStage is SafeOwner {
         require(issuer != address(0) && issuer != msg.sender && issuer != safe && issuer.code.length == 0, "ISSUER: a plain key, not the deployer");
         uint256 calls = ISafe(safe).nonce();
         _checkSafe(safe, calls); // the deployer is the Safe's one owner, threshold 1: it signs the Safe's two calls in the same run
-        bytes memory code =
-            abi.encodePacked(vm.envBytes("CRED_CODE"), abi.encode(CRED_NAME, CRED_SYMBOL, CRED_VERSION, safe));
+        bytes memory credCode = vm.envBytes("CRED_CODE"); // CredentialSbt as its own repository builds it
 
         vm.startBroadcast();
-        assembly {
-            badges := create(0, add(code, 0x20), mload(code))
-        }
-        require(badges != address(0), "the badge contract did not deploy");
+        badges = _deployOne("CredentialSbt", credCode, abi.encode(CRED_NAME, CRED_SYMBOL, CRED_VERSION, safe));
         _viaSafe(safe, badges, abi.encodeCall(ICredentialSbt.grantRole, (ISSUER_ROLE, issuer)));
-        check = new HumanCheck(address(0), badges, HUMAN);
+        check = HumanCheck(_deployOne("HumanCheck", type(HumanCheck).creationCode, abi.encode(address(0), badges, HUMAN)));
         _viaSafe(safe, address(pot), abi.encodeCall(HumanRebate.setHuman, (IHuman(address(check)))));
         vm.stopBroadcast();
 
@@ -126,7 +130,8 @@ abstract contract HumanStage is SafeOwner {
         bytes sig;
     }
 
-    /// @dev the pool `k` must already hold liquidity: on a chain whose pool opened empty the wrapper has a stand-in provider join first
+    /// @dev the pool `k` must already hold liquidity (the wrapper has a stand-in provider join beside a small first deposit). When
+    ///      coin0 is a token (Robinhood Chain's USDG), the wrapper gives the stranger and the holder their coin0 on the fork first
     function _rehearseHuman(HumanRebate pot, ICredentialSbt c, HumanCheck check, address stranger, PoolKey memory k) internal {
         address holder = vm.addr(HOLDER_KEY);
         address second = vm.addr(SECOND_KEY);
@@ -159,12 +164,20 @@ abstract contract HumanStage is SafeOwner {
         console2.log("REHEARSED: a voucher claimed once, replays and altered vouchers refused; stranger paid nothing, badge holder paid what rebateOf said; a renounced badge stops counting");
     }
 
+    /// @dev what to send with a coin0 swap through the pot: native ETH as the call's value, a token approved to the pot (and nothing
+    ///      sent with the call); called inside the swapper's broadcast
+    function _payIn(HumanRebate rebate, PoolKey memory k, uint256 amountIn) internal returns (uint256 value) {
+        if (k.currency0.isAddressZero()) return amountIn;
+        IERC20(Currency.unwrap(k.currency0)).approve(address(rebate), amountIn);
+    }
+
     /// @dev a wallet with no badge swaps both ways through the pot, three times: every swap goes through and pays nothing back
     function _strangerSwaps(HumanRebate rebate, PoolKey memory k, address stranger) internal {
         uint256 amountIn = _strangerIn();
         for (uint256 i; i < 3; ++i) {
             vm.startBroadcast(stranger);
-            (uint256 out, uint256 back) = rebate.swap{value: amountIn}(k, true, amountIn, 1, block.timestamp + 1 hours);
+            uint256 value = _payIn(rebate, k, amountIn);
+            (uint256 out, uint256 back) = rebate.swap{value: value}(k, true, amountIn, 1, block.timestamp + 1 hours);
             require(out != 0 && back == 0, "a stranger's coin0 swap");
             IERC20(Currency.unwrap(k.currency1)).approve(address(rebate), out);
             (uint256 out2, uint256 back2) = rebate.swap(k, false, out, 1, block.timestamp + 1 hours);
@@ -238,7 +251,8 @@ abstract contract HumanStage is SafeOwner {
         require(pot.rebateOf(k, true, amountIn, holder) != 0, "the pot could pay nobody: the stranger check would prove nothing");
         (uint128 h0, uint128 h1) = pot.potOf(k.toId());
         vm.startBroadcast(stranger);
-        (uint256 out, uint256 back) = pot.swap{value: amountIn}(k, true, amountIn, 1, block.timestamp + 1 hours);
+        uint256 value = _payIn(pot, k, amountIn);
+        (uint256 out, uint256 back) = pot.swap{value: value}(k, true, amountIn, 1, block.timestamp + 1 hours);
         vm.stopBroadcast();
         (uint128 a0, uint128 a1) = pot.potOf(k.toId());
         require(out != 0 && back == 0 && a0 == h0 && a1 == h1, "a stranger was paid from a full pot");
@@ -250,7 +264,8 @@ abstract contract HumanStage is SafeOwner {
         uint256 said = pot.rebateOf(k, true, amountIn, holder);
         require(said != 0, "rebateOf promises the badge holder nothing");
         vm.startBroadcast(holder);
-        (uint256 out, uint256 back) = pot.swap{value: amountIn}(k, true, amountIn, 1, block.timestamp + 1 hours);
+        uint256 value = _payIn(pot, k, amountIn);
+        (uint256 out, uint256 back) = pot.swap{value: value}(k, true, amountIn, 1, block.timestamp + 1 hours);
         vm.stopBroadcast();
         require(out != 0 && back == said, "the badge holder was not paid what rebateOf said");
         console2.log("REBATE_PAID_WEI", back);

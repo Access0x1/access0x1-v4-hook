@@ -14,7 +14,6 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {IVRFCoordinatorV2Plus} from "@chainlink/contracts/src/v0.8/vrf/interfaces/IVRFCoordinatorV2Plus.sol";
-import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {ISources, IReferencePrice} from "../src/interfaces/IReferencePrice.sol";
@@ -26,9 +25,10 @@ import {TipJar} from "../src/helpers/TipJar.sol";
 import {StockLens} from "../src/helpers/StockLens.sol";
 import {StockShelf} from "../src/helpers/StockShelf.sol";
 import {AgentFloat} from "../src/helpers/AgentFloat.sol";
-import {SafeOwner} from "./utils/SafeOwner.sol";
+import {SafeOwner, ISafe} from "./utils/SafeOwner.sol";
 import {PotLists} from "./utils/PotLists.sol";
 import {KitPool} from "./utils/KitPool.sol";
+import {OneAddress} from "./utils/OneAddress.sol";
 
 interface IBeacon {
     function implementation() external view returns (address);
@@ -38,9 +38,13 @@ interface IBeacon {
 ///
 /// The gate is the hook's list of price sources on this chain, and its owner can never change, so a Safe owns it from the
 /// first block: the Safe starts with the deployer as its one owner, and owners can be added to it later without touching
-/// the gate. Every coin and route the gate lists counts only after WAIT (one day), so the deployment takes two stages:
-///   kit()    the linked libraries, the Safe, the hook at an address mined for 0x28C8 that names the gate before the gate
-///            exists (the deployer's next nonces break the circle: the hook takes nonce n, the door n + 1, the gate n + 2),
+/// the gate. Every coin and route the gate lists counts only after WAIT (one hour, below), so the deployment takes two stages.
+/// Every contract of stage 1 is created through CreateX's CREATE3 (script/utils/OneAddress.sol), so each has ONE address on
+/// Robinhood Chain, Ethereum, Base and Unichain whatever its arguments: the hook at OneAddress.HOOK, the same address as on the
+/// other three, each other contract type at its own fixed salt. Nothing is upgradeable: each contract's code sits directly at its
+/// address, with no proxy in front of it.
+///   kit()    the linked libraries, the Safe (kept where an earlier kit made it), the hook at its one address that names the
+///            gate before the gate exists (CREATE3 breaks the circle: the gate's address is known from its salt alone),
 ///            the door, the gate, the stats helper (URC-3), then through the Safe: NVDA, TSLA, USDG, native ETH and WETH with
 ///            their Chainlink feeds, and the four pinned routes to USDG (the live hookless pools), the pot (HumanRebate, plan 08 part R),
 ///            which must exist before the pools open because a pool's lists are fixed then, and last the tip jar (TipJar,
@@ -48,18 +52,17 @@ interface IBeacon {
 ///            first block, then the three helpers around the stock pools, none with an owner or a setting: StockLens (what
 ///            a holder should see before acting), StockShelf (one stock as a ladder of limit orders) and AgentFloat (an AI
 ///            agent's money inside caps its owner sets) (script/robinhood.sh check pins what the transactions produce)
-///   pools()  a day later, on a weekday while the stock feeds print: the NVDA/USDG and TSLA/USDG pools, every switch on,
+///   pools()  WAIT (one hour) later, on a weekday while the stock feeds print: the NVDA/USDG and TSLA/USDG pools, every switch on,
 ///            the pot at 1,000 of 10,000 on both lists of each, each seeded with at most the amounts the owner sets; then
 ///            through the Safe the pot's terms for each pool
 ///   swaps()  ON A FORK ONLY (script/robinhood.sh check pools): a small swap each way through each new pool, so the gate
 ///            pricing a pool with the changing fee and every switch on is proven before anything is sent
 /// Run only through script/robinhood.sh. Nothing in this file holds a key or an address of the split.
-contract RobinhoodChain is SafeOwner {
+contract RobinhoodChain is SafeOwner, OneAddress {
     using PoolIdLibrary for PoolKey;
 
     // ---- the chain (every address read back on chain and checked by test/fork/RobinhoodChain.fork.t.sol) ----
     IPoolManager internal constant MANAGER = IPoolManager(0x8366a39CC670B4001A1121B8F6A443A643e40951);
-    address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
     address internal constant NVDA = 0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC;
     address internal constant TSLA = 0x322F0929c4625eD5bAd873c95208D54E1c003b2d;
     address internal constant USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
@@ -85,7 +88,13 @@ contract RobinhoodChain is SafeOwner {
 
     // ---- the gate (plan 08 part P; 02 section 13) ----
     uint160 internal constant MASK = 0x28C8;
-    uint256 internal constant WAIT = 1 days; // a coin or route the gate lists counts a day after it is added
+    /// WAIT: the public notice between listing a coin or route and any pool being able to open on it. StockGate counts a coin or a
+    /// route only WAIT after the Safe lists it, so anyone watching the gate sees it WAIT before it can price a pool. A REPLACEMENT of a
+    /// listed feed or route still waits a day: StockGate's own floor (MIN_REPLACE_WAIT = 1 days, src/helpers/StockGate.sol, unchanged
+    /// here), which this setting cannot shorten. It is a constructor argument of StockGate (`wait`), FIXED FOR EVER when stage
+    /// 1 is sent: the pool stage (pools()) can go out WAIT after stage 1, not before. One hour on every main network (owner,
+    /// 2026-11-29: "why do we need one day to wait. can we just cut that time"); it was one day before.
+    uint256 internal constant WAIT = 1 hours;
     uint256 internal constant WINDOW = 1 hours; // no price within an hour of a stock token's multiplier change
     uint256 internal constant JUMP_BPS = 2500; // an answer 25% off either of the two rounds before it is no price
     uint256 internal constant BAND_BPS = 200; // enter and swap refuse 2% under Chainlink's price
@@ -98,15 +107,13 @@ contract RobinhoodChain is SafeOwner {
     // ---- the pools ----
     int24 internal constant SPACING = 60; // the live hookless NVDA/USDG and TSLA/USDG pools' spacing
     int24 internal constant WIDTH = 1200; // the opening range, about 6% each side of Chainlink's price
-    /// The calls stage 1 makes through the Safe: five coins (NVDA, TSLA, USDG, native ETH, WETH) and four routes. Stage 2 counts on.
+    /// The calls stage 1 makes through the Safe: five coins (NVDA, TSLA, USDG, native ETH, WETH) and four routes.
     uint256 internal constant KIT_SAFE_CALLS = 9;
 
     function _checkChain() internal view {
         require(block.chainid == 4663, "Robinhood Chain only");
-        require(
-            address(MANAGER).code.length != 0 && CREATE2_DEPLOYER.code.length != 0,
-            "PoolManager or CREATE2 deployer missing"
-        );
+        require(address(MANAGER).code.length != 0, "PoolManager missing");
+        checkCreateX();
         _checkSafeCode();
         // the stock tokens are beacon proxies: a new implementation stops the deploy until it is read again
         require(IBeacon(STOCK_BEACON).implementation() == STOCK_IMPL, "the stock tokens' implementation changed");
@@ -140,6 +147,8 @@ contract RobinhoodChain is SafeOwner {
 
     // ================================================================ stage 1: the kit
 
+    /// `manifest` names every contract the stage created, with its address and constructor arguments, for the verification step
+    /// (script/utils/explorer_verify.py reads it from the send's own record).
     function kit()
         external
         returns (
@@ -149,22 +158,33 @@ contract RobinhoodChain is SafeOwner {
             MandateStats stats,
             address safe,
             HumanRebate pot,
-            TipJar tipJar
+            TipJar tipJar,
+            string memory manifest_
         )
     {
+        require(msg.sender == DEPLOYER, "the sender is not the deployer every one address belongs to");
         _checkChain();
         vm.startBroadcast();
-        safe = _safe();
+        uint256 safeCalls;
+        (safe, safeCalls) = _estateSafe();
         (hook, door, gate) = _circle(safe);
-        stats = new MandateStats(hook);
+        stats = MandateStats(_deployOne("MandateStats", type(MandateStats).creationCode, abi.encode(hook)));
         _tables(safe, gate);
-        pot = new HumanRebate(hook, safe);
+        pot = HumanRebate(payable(_deployOne("HumanRebate", type(HumanRebate).creationCode, abi.encode(hook, safe))));
         // no VRF v2.5 on this chain (docs.chain.link/vrf/v2-5/supported-networks, read 2026-11-21): no coordinator, no lane, no
         // prize coins, so the jar only donates
-        tipJar = new TipJar(hook, safe, IVRFCoordinatorV2Plus(address(0)), bytes32(0), 0, new Currency[](0));
+        tipJar = TipJar(
+            payable(
+                _deployOne(
+                    "TipJar",
+                    type(TipJar).creationCode,
+                    abi.encode(hook, safe, IVRFCoordinatorV2Plus(address(0)), bytes32(0), uint16(0), new Currency[](0))
+                )
+            )
+        );
         _satellite(hook, door, gate);
         vm.stopBroadcast();
-        _readKit(hook, door, gate, stats, safe);
+        _readKit(hook, door, gate, stats, safe, safeCalls);
         _checkPot(pot, hook, safe);
         _checkJar(tipJar, hook, safe);
         console2.log("SAFE", safe);
@@ -174,15 +194,16 @@ contract RobinhoodChain is SafeOwner {
         console2.log("STATS", address(stats));
         console2.log("POT", address(pot));
         console2.log("TIPJAR", address(tipJar));
+        manifest_ = manifest;
     }
 
     /// The helpers around the stock pools, last in stage 1 so every earlier address is unchanged: each names only the hook,
     /// the door or the gate, set once in its constructor, and none has an owner. Read back before the stage ends; the wrapper
-    /// takes their addresses from the transactions by contract name.
+    /// takes their addresses from the stage's manifest.
     function _satellite(Mandate hook, StockDoor door, StockGate gate) internal {
-        StockLens lens = new StockLens(gate);
-        StockShelf shelf = new StockShelf(hook);
-        AgentFloat float_ = new AgentFloat(gate);
+        StockLens lens = StockLens(_deployOne("StockLens", type(StockLens).creationCode, abi.encode(gate)));
+        StockShelf shelf = StockShelf(_deployOne("StockShelf", type(StockShelf).creationCode, abi.encode(hook)));
+        AgentFloat float_ = AgentFloat(_deployOne("AgentFloat", type(AgentFloat).creationCode, abi.encode(gate)));
         require(address(lens.gate()) == address(gate) && address(lens.hook()) == address(hook), "the lens");
         require(address(lens.manager()) == address(MANAGER), "the lens's PoolManager");
         require(address(shelf.hook()) == address(hook), "the shelf");
@@ -215,21 +236,22 @@ contract RobinhoodChain is SafeOwner {
         require(address(pot.poolManager()) == address(MANAGER), "the pot's PoolManager");
     }
 
-    /// The circle: the hook names the gate, the gate names the door, the door names the hook. The hook takes the
-    /// deployer's nonce n (a call to the CREATE2 deployer), the door n + 1, the gate n + 2.
+    /// The circle: the hook names the gate, the gate names the door, the door names the hook. CREATE3 breaks it: the gate's
+    /// address follows from its salt alone (OneAddress.addressOf), so the hook is created first, naming it, at the hook's one
+    /// address (the same as on Ethereum, Base and Unichain, directly at that address: nothing upgradeable), then the door, then
+    /// the gate where the hook looks.
     function _circle(address safe) internal returns (Mandate hook, StockDoor door, StockGate gate) {
-        address predicted = vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender) + 2);
-        bytes memory args = abi.encode(MANAGER, ISources(predicted));
-        (address expected, bytes32 salt) = HookMiner.find(CREATE2_DEPLOYER, MASK, type(Mandate).creationCode, args);
-        // the CREATE2 deployer is called directly (salt, then init code), so the address does not depend on how forge
-        // routes a salted `new` (script/Deploy.s.sol)
-        (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Mandate).creationCode, args));
-        require(ok && expected.code.length != 0, "the hook's constructor refused the address");
-        hook = Mandate(expected);
-        door = new StockDoor(hook);
-        gate = new StockGate(safe, WAIT, door, WINDOW, JUMP_BPS, BAND_BPS);
+        address predicted = addressOf("StockGate");
+        hook = Mandate(_deployOne("Mandate", type(Mandate).creationCode, abi.encode(MANAGER, ISources(predicted))));
+        require(address(hook) == HOOK, "the hook is not at its one address");
+        door = StockDoor(_deployOne("StockDoor", type(StockDoor).creationCode, abi.encode(hook)));
+        gate = StockGate(
+            _deployOne(
+                "StockGate", type(StockGate).creationCode, abi.encode(safe, WAIT, door, WINDOW, JUMP_BPS, BAND_BPS)
+            )
+        );
         require(address(gate) == predicted, "StockGate is not where the hook looks");
-        console2.logBytes32(salt);
+        console2.logBytes32(saltOf("Mandate"));
     }
 
     /// The gate's tables, through the Safe (its owner): five coins (NVDA, TSLA, USDG, native ETH, WETH), then the four pinned routes
@@ -262,13 +284,16 @@ contract RobinhoodChain is SafeOwner {
     }
 
     /// Read back: the address carries the permissions; the circle closed; the Safe is the deployer alone; the tables.
-    function _readKit(Mandate hook, StockDoor door, StockGate gate, MandateStats stats, address safe) internal view {
+    function _readKit(Mandate hook, StockDoor door, StockGate gate, MandateStats stats, address safe, uint256 safeCalls)
+        internal
+        view
+    {
         require(uint160(address(hook)) & Hooks.ALL_HOOK_MASK == MASK, "address bits are not 0x28C8");
         require(address(hook.poolManager()) == address(MANAGER), "wrong PoolManager");
         require(address(hook.sources()) == address(gate), "the hook does not name the gate");
         require(address(door.hook()) == address(hook) && address(gate.hook()) == address(hook), "the circle");
         require(address(gate.door()) == address(door) && gate.owner() == safe && gate.wait() == WAIT, "the gate");
-        _checkSafe(safe, KIT_SAFE_CALLS);
+        _checkSafe(safe, safeCalls + KIT_SAFE_CALLS); // after any call an earlier kit made through the same Safe
         _checkCoin(gate, NVDA, NVDA_USD, true, PRINT);
         _checkCoin(gate, TSLA, TSLA_USD, true, PRINT);
         _checkCoin(gate, USDG, USDG_USD, false, 0);
@@ -350,6 +375,7 @@ contract RobinhoodChain is SafeOwner {
         address gate = _pricedGate(hook);
         HumanRebate pot = HumanRebate(payable(vm.envAddress("POT")));
         address safe = StockGate(gate).owner();
+        uint256 safeCalls = ISafe(safe).nonce(); // the Safe's calls before this stage (an earlier kit's included)
         _checkPot(pot, hook, safe);
         (Store.Lists memory l, uint16 shareBps) = lists();
         Store.Settings memory s = poolSettings(msg.sender, gate, shareBps);
@@ -365,7 +391,7 @@ contract RobinhoodChain is SafeOwner {
         _checkPool(hook, tslaId, gate, shareBps, address(pot));
         _potTerms(pot, safe, nvdaKey(address(hook)));
         _potTerms(pot, safe, tslaKey(address(hook)));
-        _checkSafe(safe, KIT_SAFE_CALLS + 2); // and the pot's terms for each of the two pools
+        _checkSafe(safe, safeCalls + 2); // the pot's terms for each of the two pools
         _logPlan("NVDA", pn);
         _logPlan("TSLA", pt);
         console2.log("NVDA_POOL");
