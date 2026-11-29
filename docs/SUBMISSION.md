@@ -22,22 +22,22 @@ Every fact below is copied from the file named beside it; when that file changes
 
 ## Where it is
 
-- **Chain:** Ethereum (chain id 1).
-- **Hook address:** `0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8`. Source: `deployments/1.mandate.json` `hook`; every contract of the kit is in `docs/ON-CHAIN.md`.
-- **Source, on Etherscan:** https://etherscan.io/address/0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8#code
-- **Source, on Sourcify:** https://repo.sourcify.dev/1/0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8 (match on creation and runtime code).
-- **Also live, Robinhood Chain (chain id 4663):** hook `0x5B9B08C8971D36683a28c740780b77B9D826e8c8` (`deployments/4663.mandate.json` `hook`),
-  with the Stock Token helpers; source on Sourcify (16 of 16 match) and being verified on Blockscout, the explorer the hooklist reads
-  there: https://robinhoodchain.blockscout.com/address/0x5B9B08C8971D36683a28c740780b77B9D826e8c8
+- **Chains:** Ethereum (chain id 1), Base (8453), Unichain (130) and Robinhood Chain (4663), one address on all four.
+- **Hook address:** `0x0e35514B94E46FBd75Db57606173f72B3E0628c8`. Source: `deployments/<chain>.mandate.json` `hook`; every contract of each kit is in `docs/ON-CHAIN.md`.
+- **Source, on Etherscan:** https://etherscan.io/address/0x0e35514B94E46FBd75Db57606173f72B3E0628c8#code (also Basescan, Uniscan and Blockscout at the same address).
+- **Source, on Sourcify:** https://repo.sourcify.dev/1/0x0e35514B94E46FBd75Db57606173f72B3E0628c8 (match on creation and runtime code; the same on chains 8453, 130 and 4663).
+- **Pools open, each with its first deposit:** ETH/USDC on Ethereum `0x3690a121f1b83b01bfc50ed3bd68507976439231938a78a0cd95b906dcbc8fba`,
+  Base `0x382133c248f2906089a0034a88e702f5bdf46824d5aa27272e16b12ca022ebe9` and Unichain `0x72cb6863f2b965db1aac6f7e96a6449a5a68eb7e41d52353c8c4681e606d6926`.
+  Robinhood Chain's NVDA/USDG and TSLA/USDG pools follow on a weekday while the stock feeds print.
 - **Repository:** github.com/Access0x1/access0x1-v4-hook, private and proprietary (`LICENSE`); judges have read access.
 - **Start and end commit:** start `311d999` (tag `HK-UHI11-1185`, 2026-11-15, `README.md`). The end commit is the commit of the git tag
   `uhi11-submission`. That tag is made at submission, so it does not exist before then; after that, `git rev-parse 'uhi11-submission^{commit}'` prints it.
 
 ## Partner integrations (from `README.md`, "Integrations")
 
-- **Live:** Chainlink Data Feeds (the only price the hook trusts; Ethereum and Unichain Sepolia) and Safe (owner of the price source
-  and of the pot on Ethereum). World ID: the pot that pays its rebate is deployed on Ethereum, and its human check is not named yet on
-  this kit.
+- **Live:** Chainlink Data Feeds (the only price the hook trusts; all four main networks and Unichain Sepolia), Safe (owner of the price
+  source or gate and of the pot's terms on all four) and World ID (the pot's human check is named on all four: a swapper who holds the
+  badge is paid back a tenth of the pool's lowest fee).
 - **Proven on forks of the live networks, not live:** both ran at hook commit `69491d2` on 2026-11-29, against the partners' real contracts.
   - Arrakis: `test/fork/Arrakis.fork.t.sol` passed 2 of 2 (Ethereum block 26521487, Base block 63859212). A private Arrakis vault
     holds a position beside the hook's range in a Mandate pool, earns at the same rate, and moves nothing of the hook's. Arrakis also
@@ -70,20 +70,14 @@ Every fact below is copied from the file named beside it; when that file changes
 
 ## Live today, and what follows (from `docs/ON-CHAIN.md`)
 
-- **Live since 2026-11-28, Ethereum:** the hook, its price source, six linked libraries, the stats helper, the pot, the tip jar and the floor
-  helper: 13 transactions at the deployer's nonces 78 to 90, blocks 26516234 to 26516252, all status 1. Sourcify 12 of 12 match;
-  `python3 script/hooklist-check.py ethereum 0xBd5A8F88C5e55A84b030c4D14EA21DF4Da1CA8C8` printed 11 ok, 0 failed.
-- **Live since 2026-11-28, Robinhood Chain:** the fixed build's kit: the hook, the door, the gate owned by the Safe with NVDA, TSLA,
-  USDG, ETH and WETH on their Chainlink feeds, the stats helper, the pot, the tip jar, StockLens, StockShelf, AgentFloat and the
-  linked libraries: 26 transactions at the deployer's nonces 0 to 25, blocks 125414348 to 125414800, all status 1. Sourcify 16 of 16
-  match; on Blockscout 9 of 16 were verified on 2026-11-29, the hook not yet (being verified).
-- **Next, Robinhood Chain:** the NVDA/USDG and TSLA/USDG pools, each with its first deposit in the same run, at least a day after the
-  kit and on a weekday while the stock feeds print. Their run passed on a fork (`deployments/4663.rehearsal.json`); not live yet.
-- **Next, Ethereum, about a day later:** the ETH/USDC pool and its first deposit, in one run (the price source counts a coin one day after it is
-  listed). Its rehearsed pool id is `0xa622ac6ec3d1bb6af09a0a253846f32ee2a918d48d1d532f87c584b733c646c8`; it is not live yet.
-- **Not set up yet on this kit:** World ID's payback (the pot names no human check) and the daily draw (the tip jar names no human
-  check and no VRF subscription).
-- The first Ethereum deployment (2026-11-24) is the build the first cold read faulted; it is replaced and named in `docs/ON-CHAIN.md`.
+- **Live since 2026-11-29, one address on four main networks:** the hook `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` with its helpers, made by CREATE3 through CreateX.
+  Kits: Ethereum nonces 96 to 103, Base 137 to 144, Unichain 55 to 61, Robinhood Chain 26 to 43; World ID's 4 transactions on each;
+  every receipt status 1. Sourcify and each explorer verify every contract;
+  `python3 script/hooklist-check.py <ethereum|base|unichain> 0x0e35514B94E46FBd75Db57606173f72B3E0628c8` printed 11 ok, 0 failed on each.
+- **Pools open since 2026-11-29:** ETH/USDC on Ethereum (nonces 108 to 111), Base (149 to 152) and Unichain (66 to 69), each with its first deposit.
+- **Next, Robinhood Chain:** the NVDA/USDG and TSLA/USDG pools, each with its first deposit in the same run, on a weekday while the stock
+  feeds print. **Not set up yet:** the daily draw (no tip jar names a VRF subscription).
+- The kits sent before it, among them the first Ethereum deployment (2026-11-24) the first cold read faulted, are replaced and named in `docs/ON-CHAIN.md`.
 - **The test pages, on Unichain Sepolia (from `deployments/1301.mandate.json`):** the fixed build's test kit, live since 2026-11-28:
   hook `0x93cF29D3B67b89382a2E92585E3B1D10b543a8c8`, its ETH/USDC pool `0xc86f6ee15e0f6a9e9d47e42ac09c2059113cb4e31040ae80a2360a67d01596ae` opened with its first deposit. That kit has no pot, no World ID check and no draw, so the
   pages at access0x1.com/hook show none of them. The earlier test deployment there is replaced and named in `docs/ON-CHAIN.md`.

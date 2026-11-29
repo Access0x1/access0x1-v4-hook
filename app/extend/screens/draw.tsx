@@ -103,14 +103,15 @@ const same = (a: string | null | undefined, b: string | null | undefined): boole
 const ZERO = "0x0000000000000000000000000000000000000000";
 
 /** The Safe's one batch, only the calls still left, in script/EthereumDraw.s.sol safeCalls' order: the issuer's role on the badges, the jar's
- *  setHuman, the jar's setSubscription, the pot's setHuman. `fromOwner`: the subscription is the one the owner's live send creates first. */
+ *  setHuman, the jar's setSubscription, the pot's setHuman. A record that names the check was written after World ID's stage (the kit's
+ *  `human` sends: the badges, the issuer's role, the check and the pot's setHuman), so then only the jar's calls are left.
+ *  `fromOwner`: the subscription is the one the owner's live send creates first. */
 function safeBatch(rec: DrawRecord, j: { safe: Address; coordinator: Address }, humanLeft: boolean, subLeft: boolean, fromOwner: boolean): string {
   const calls = [
-    ...(humanLeft
-      ? [`grant the issuer ${DRAW_KIT.issuer} its role on the badges${rec.badges ? ` ${rec.badges}` : ""} (grantRole)`, `the jar's setHuman naming the check${rec.humanCheck ? ` ${rec.humanCheck}` : ""}`]
-      : []),
+    ...(humanLeft && rec.humanCheck === null ? [`grant the issuer ${DRAW_KIT.issuer} its role on the badges (grantRole)`] : []),
+    ...(humanLeft ? [`the jar's setHuman naming the check${rec.humanCheck ? ` ${rec.humanCheck}` : ""}`] : []),
     ...(subLeft ? [fromOwner ? "the jar's setSubscription naming that subscription" : `the jar's setSubscription naming the owner's subscription on Chainlink VRF's coordinator ${j.coordinator}`] : []),
-    ...(humanLeft ? [`the pot ${DRAW_KIT.pot}'s setHuman naming the same check`] : []),
+    ...(humanLeft && rec.humanCheck === null ? [`the pot ${DRAW_KIT.pot}'s setHuman naming the same check`] : []),
   ];
   const list = calls.length > 1 ? `${calls.slice(0, -1).join(", ")}, and ${calls.at(-1)}` : calls[0];
   return `the Safe ${j.safe} signs one batch of ${calls.length} call${calls.length === 1 ? "" : "s"}: ${list}`;

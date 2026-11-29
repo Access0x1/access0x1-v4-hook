@@ -4,7 +4,7 @@ The helpers around the hook for tokenized stocks: `StockDoor`, `StockGate`, `Sto
 
 ## Live now, and what a holder can do once the pools open
 
-Live now on Robinhood Chain: the hook (`0x5B9B08C8971D36683a28c740780b77B9D826e8c8`), the door, the gate (owned by the Safe, listing NVDA, TSLA, USDG, native ETH and WETH on their Chainlink feeds), the stats helper, the pot, the tip jar, StockLens, StockShelf and AgentFloat. The gate counts each coin and route one day after it was listed: from 2026-11-30 01:16:18 UTC to 01:16:35 UTC (each `activeAt`, read from the chain on 2026-11-29). Until a pool is open there is nothing to join, shelve or park into, and the pages at access0x1.com/hook do not show the Stock Token step.
+Live now on Robinhood Chain, since 2026-11-29: the hook (`0x0e35514B94E46FBd75Db57606173f72B3E0628c8`, the same address as on Ethereum, Base and Unichain), the door, the gate (owned by the Safe, listing NVDA, TSLA, USDG, native ETH and WETH on their Chainlink feeds), the stats helper, the pot (World ID's check named), the tip jar, StockLens, StockShelf and AgentFloat. The gate counts each coin and route one hour after it was listed (`wait` 3600 in `deployments/4663.mandate.json`). Until a pool is open there is nothing to join, shelve or park into, and the pages at access0x1.com/hook do not show the Stock Token step.
 
 The routes the gate pins, each to USDG through one live hookless pool (read from `routeOf` on the chain): TSLA through TSLA/USDG at 0.30% and spacing 60, NVDA through USDG/NVDA at 0.30% and spacing 60, native ETH through ETH/USDG at 0.05% and spacing 10, WETH through WETH/USDG at 0.30% and spacing 60. What arrives must be at least Chainlink's price less 2%.
 

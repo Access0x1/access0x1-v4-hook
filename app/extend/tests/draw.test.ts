@@ -75,9 +75,9 @@ describe("the draw record: Ethereum's, beside the Unichain Sepolia record", () =
     expect(drawRec).toEqual({
       chainId: 1,
       chainName: "Ethereum",
-      tipJar: { address: getAddress("0x81BA421066119C88C3d7109A447e1ae35caB871C"), draw: true },
-      badges: null,
-      humanCheck: null,
+      tipJar: { address: getAddress("0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB"), draw: true },
+      badges: getAddress("0x74Ee632b405B06b6b57832ecd4B800E2da5a6343"),
+      humanCheck: getAddress("0xd18C5FeDC0F13AA912f57a1194e62D68987E5f7F"),
     });
   });
 
@@ -143,7 +143,7 @@ describe("the jar's check on Ethereum, and what is left", () => {
   it("the pot and the issuer the Safe's batch names are the chain's records: deployments/1.mandate.json's pot, the issuer docs/ON-CHAIN.md names", () => {
     const eth = JSON.parse(readFileSync(join(process.cwd(), "..", "deployments", "1.mandate.json"), "utf8"));
     expect(DRAW_KIT.pot).toBe(getAddress(eth.pot));
-    expect(DRAW_KIT.pot).toBe(getAddress("0x791a9261e31Cb0fa15406086526aAb0914c218b3"));
+    expect(DRAW_KIT.pot).toBe(getAddress("0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9"));
     // the fixed build's test kit (2026-11-28) has no human stage, so its record names no issuer; the earlier test deployment's, in the doc
     const doc = readFileSync(join(process.cwd(), "..", "docs", "ON-CHAIN.md"), "utf8");
     const issuers = doc.match(/voucher issuer[^\n]*`(0x[0-9a-fA-F]{40})`/g) ?? [];
@@ -194,13 +194,13 @@ describe("the jar's check on Ethereum, and what is left", () => {
     expect(sub).not.toContain("setHuman");
     expect(sub).not.toContain("owner's live send");
     const human = drawSentence(at(REC, { human: ZERO_ADDRESS }), REC).words;
-    expect(human).toContain(
-      `the Safe ${SAFE} signs one batch of 3 calls: grant the issuer ${DRAW_KIT.issuer} its role on the badges ${BADGES} (grantRole), the jar's setHuman naming the check ${HUMAN}, and the pot ${DRAW_KIT.pot}'s setHuman naming the same check`,
-    );
-    for (const addr of [JAR, SAFE, HUMAN, BADGES, DRAW_KIT.pot, DRAW_KIT.issuer]) expect(human).toContain(addr);
+    // a record that names the check was written after World ID's stage: the issuer's role and the pot's setHuman are done, the jar's is left
+    expect(human).toContain(`the Safe ${SAFE} signs one batch of 1 call: the jar's setHuman naming the check ${HUMAN}`);
+    for (const addr of [JAR, SAFE, HUMAN]) expect(human).toContain(addr);
+    expect(human).not.toMatch(/grantRole|the pot /);
     expect(human).not.toContain("setSubscription");
     const both = drawSentence(at(REC, { human: ZERO_ADDRESS, subId: 0n }), REC).words;
-    expect(both).toContain(`the Safe ${SAFE} signs one batch of 4 calls`);
+    expect(both).toContain(`the Safe ${SAFE} signs one batch of 2 calls`);
     expect(both).not.toContain("owner's live send");
     // each one alone keeps the jar closed: the check agrees, and still it is not ready
     for (const one of [{ subId: 0n }, { human: ZERO_ADDRESS }]) {

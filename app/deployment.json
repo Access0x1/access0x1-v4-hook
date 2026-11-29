@@ -28,12 +28,12 @@
       }
     ],
     "stocks": {
-      "about": "Mandate on Robinhood Chain (4663), for the money page's Join with a Stock Token. The kit is LIVE since 2026-11-28 (deployments/4663.mandate.json: 26 transactions, every receipt status 1), so hook and gate are copied from that record; the NVDA/USDG and TSLA/USDG pools are NOT OPEN yet (they follow at least a day later, on a weekday while the stock feeds print, each with its first deposit), so pools stays empty and deployed stays false until the pools are sent and read back: the money page offers no Stock Token step until then. The coins are the Stock Tokens and the dollar the gate lists (Tesla, NVIDIA, USDG, native ETH, WETH); a coin counts on the page only when the gate's own table answers for it.",
+      "about": "Mandate on Robinhood Chain (4663), for the money page's Join with a Stock Token. The one-address kit is LIVE since 2026-11-29 (deployments/4663.mandate.json: 18 transactions, every receipt status 1), so hook and gate are copied from that record; the NVDA/USDG and TSLA/USDG pools are NOT OPEN yet (they follow on a weekday while the stock feeds print, each with its first deposit), so pools stays empty and deployed stays false until the pools are sent and read back: the money page offers no Stock Token step until then. The coins are the Stock Tokens and the dollar the gate lists (Tesla, NVIDIA, USDG, native ETH, WETH); a coin counts on the page only when the gate's own table answers for it.",
       "chainId": 4663,
       "chainName": "Robinhood Chain",
       "deployed": false,
-      "hook": "0x5B9B08C8971D36683a28c740780b77B9D826e8c8",
-      "gate": "0xBe1a9c1E8194928215045Cf186283d41470ABDcd",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "gate": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",
       "pools": [],
       "coins": [
         "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
@@ -49,14 +49,14 @@
     "badgesTest": false
   },
   "draw": {
-    "about": "The daily draw's record for the draw page and its human step, on Ethereum (chain 1), because Chainlink VRF v2.5 has no Unichain network (uhi11 from-scratch/08 R4). The jar is deployments/1.mandate.json's tipJar, the fixed build's kit of 2026-11-28; read on Ethereum at block 26516365 with its coordinator, human() = 0 and subId() = 0. The badges and the human check stay null until the live sends of gate G-D5 are read back from the chain (deployments/1.mandate.json \"draw\"); the page reads human() and subId() from the jar itself and opens only when both are set.",
+    "about": "The daily draw's record for the draw page and its human step, on Ethereum (chain 1), because Chainlink VRF v2.5 has no Unichain network (uhi11 from-scratch/08 R4). The jar is deployments/1.mandate.json's tipJar, the one-address kit of 2026-11-29; read on Ethereum on 2026-11-29 with its coordinator 0xD7f86b4b8Cae7D942340FF628F82735b7a20893a, human() = 0 and subId() = 0. The badges and the human check are deployments/1.mandate.json's human stage (nonces 104 to 107, read back: the pot's human() is the check), so what is left for the draw is the jar's setHuman naming that check and its VRF subscription; the page reads human() and subId() from the jar itself and opens only when both are set.",
     "chainId": 1,
     "chainName": "Ethereum",
     "tipJar": {
-      "address": "0x81BA421066119C88C3d7109A447e1ae35caB871C",
+      "address": "0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB",
       "draw": true
     },
-    "badges": null,
-    "humanCheck": null
+    "badges": "0x74Ee632b405B06b6b57832ecd4B800E2da5a6343",
+    "humanCheck": "0xd18C5FeDC0F13AA912f57a1194e62D68987E5f7F"
   }
 }
