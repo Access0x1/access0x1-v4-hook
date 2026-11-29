@@ -1,34 +1,34 @@
 {
   "chainId": 8453,
   "chain": "base",
-  "rehearsedAtCommit": "61acb35323df2cfc641d620d4eaee33922c60c81",
-  "rehearsedAtBlock": 62897211,
+  "rehearsedAtCommit": "cb5bd83f947edba5f90a359665c5a24bc8cb95b4",
+  "rehearsedAtBlock": 63677139,
   "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
   "nonceKit": 121,
   "nonceKitEnd": 136,
   "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
   "source": "0x0F1cB4CBEA5963FaD9aBaA74F9a8056548c1C05A",
-  "hook": "0x1Dfe5249F085d8CF3BE8972bFc9C5d73EFE8e8C8",
+  "hook": "0xB78b06BBDCAA5797204FC1e32E4E15D86C32a8c8",
   "stats": "0x011a6ca0DAf1c0f08Ab8c5d5cA4Ab2e4f7fE6031",
   "pot": "0x68299ea50c0B476cc9945bA5c75CAbb5c0D6AEa2",
   "tipJar": "0xeD73f6E31a03b53516eea9c11B88A2635AF1ae4b",
   "floor": "0x5431DeDD90cd65da474f547d6daf70A64369A9B6",
-  "kitGas": 35700476,
+  "kitGas": 38172478,
   "code": {
     "Curation": {
-      "address": "0x2d1d0c39cbb0cccb08e66e869a84be1338424f27",
-      "runtimeHash": "0x9917f990640a578a29a10bc6f25f8f963180642466258bd237fd44a600bd1248",
-      "buildHash": "0x09d79a3a1231034028c871990156578fbc7b2a4da5abf2e237847f2dbba236cf"
+      "address": "0x06b95b98bb6fa359193b065478c5df562ea0fe29",
+      "runtimeHash": "0xad0507c1f345aadc486ac4c29e1d82fb023618b34db6d0529a42c598a7b479e5",
+      "buildHash": "0x0972b286b90ebc4167d4350732f1330b372e910935ccd280c20bd1845470f2c3"
     },
     "Waits": {
-      "address": "0xc87eb1951a2902f7c4ffa8c6da9ff89998116477",
-      "runtimeHash": "0x933603ed6803491522f7142cfec306e7506ff2e14c7ad996b2159504ff6db423",
-      "buildHash": "0xce1646ab609380183c8d1714327ac5eec277223ed796b4aed0b90700ca8ff9b5"
+      "address": "0x90dbc3a63630e85bf06f3613bdc7b34a501901f3",
+      "runtimeHash": "0x16f5839909bb4c7a073eb499f1c1e753ac02007556de310d2b9f9f0610cee74d",
+      "buildHash": "0xa8306944a1a93dd60dd01855da8fd2dcccd6adbcabac64bab0fb023cbbdf8e92"
     },
     "Opening": {
-      "address": "0xe0a7ca57c90d541d35e6acc0da68e1e9602a35c8",
-      "runtimeHash": "0x28fcfebe4e819b18c03c6737f09ca097cc28c30957201329eae75e70fac3b07f",
-      "buildHash": "0x37e5e2171228cc8885bdb5e160d376081dc33c1739267deb63e7f9c9a05c98a8"
+      "address": "0x60767f81c01396ec0acf751abf061d7b1ae948c6",
+      "runtimeHash": "0xfb5bf83b03fcce9f96ada1427a4b8f0db36cbda63d06bc499bdf6552f74895a2",
+      "buildHash": "0x86e4cdb4b24da0a5e865fd074cff46c8f1940dbf172cdb1e2023eb04b3e8d103"
     },
     "Orders": {
       "address": "0x841e240463238662534da0c280873ff3610f9a33",
@@ -36,45 +36,45 @@
       "buildHash": "0x0a18f81ebd86bd694ec31a36f8ca0578c07b728bc6bb571c112562e731c9567b"
     },
     "Swapping": {
-      "address": "0xe780f756834f4c167245885f0dbf9134f99c8e9d",
-      "runtimeHash": "0x83e094dc84abb27acf78c09557b9948403255697f6d8d43c06b2dd8850683be6",
-      "buildHash": "0xe3b1c5b1cb23daaecd5d6d3e404adf1788db6bf131db61f6e17cbcde4f173ccf"
+      "address": "0x2fea09f4963f862a7069a8fefa418fed931cd3b8",
+      "runtimeHash": "0xe16cc7e3c19ac09442becc9cd75b5064988d0a944b0808b42733c9ade1269dc5",
+      "buildHash": "0xeb36c37668a87e86a165b631ea247206e09c52c06111dc27e20cd27a8749e889"
     },
     "Money": {
-      "address": "0x2d60dbfb22835f61099a98bef673221d546d5ce1",
-      "runtimeHash": "0xc98a29e7b4241a958987ea2efb8906b9d1345306cd7514642766bc6a989ac64f",
-      "buildHash": "0x811ccba27050202c20e1cf53924e2281867f8d0cd86b08f64a3d3fa2153d5e86"
+      "address": "0x5795e590366f58dbed4883b39ddbcc80f481249e",
+      "runtimeHash": "0x6c27c98a34ee4ca249143c2ea8cb24e548d5ff5d0531f5a050d07a53191d7bbe",
+      "buildHash": "0x553c189323017d39b84123026bf24e985610f5719875842000e6f099c33b136a"
     },
     "ChainlinkSource": {
       "address": "0x0f1cb4cbea5963fad9abaa74f9a8056548c1c05a",
-      "runtimeHash": "0x097b69e4d0acc45be33433a57948ae13e134c708b0997052aac1670f10f45794",
-      "buildHash": "0x5b215145083ec740cc7170b155f6dd7cfb2f5096d03396e73392d5393057aa65"
+      "runtimeHash": "0x6305db61e2a46934085ff4e4201d53a710f7ce901226af9201b8211a33f8a7d1",
+      "buildHash": "0xfe2fc4f6de396dc7424bddea3f8542f5453ca4a4783d8253699d79a44ea08fd1"
     },
     "Mandate": {
-      "address": "0x1dfe5249f085d8cf3be8972bfc9c5d73efe8e8c8",
-      "runtimeHash": "0x6aca79acda78f07be17d9205c3be682d025299cd802ce96681c28c85d8d2b25c",
-      "buildHash": "0xeb4bb4e4ac13d18e92e3cd136943bdd46cd1a4c986cde1e948924c4875c489d2"
+      "address": "0xb78b06bbdcaa5797204fc1e32e4e15d86c32a8c8",
+      "runtimeHash": "0x065f88019c0c16ed17722bd4bc62bbe56b85f76c4ad1a3f31db368e47b67a9d0",
+      "buildHash": "0x55b40f4972946a38b1deda3ad74455b8d4d0625d0d7fbbb2c365cc24a9391fb4"
     },
     "MandateStats": {
       "address": "0x011a6ca0daf1c0f08ab8c5d5ca4ab2e4f7fe6031",
-      "runtimeHash": "0x5479140bd9cd6446c0cb46acd0ad1322208a3d5c009472176e5e31c7aedd1471",
-      "buildHash": "0x35e2989a0b45621d37812cc7687147bf9965f15bdfd90d0d073247757f0c6a5e"
+      "runtimeHash": "0xf7df3e47ce89735f11cd91ad17c446626eb15bd77c1fd54ffd2af7a32732966d",
+      "buildHash": "0x8c3ee0d14f0f7193e335cca0b6026cd2e04e0f5daccd3a27bbe3ad9dd4382e77"
     },
     "HumanRebate": {
       "address": "0x68299ea50c0b476cc9945ba5c75cabb5c0d6aea2",
-      "runtimeHash": "0x64f29a40a3d9b04da429e9c52d1f5220905124a2e07ee370d9bdd78899728294",
+      "runtimeHash": "0x69d6fefccbcf4b2b95f4f8b83536e90b8867ec5dcb4b042bebbc22d9472e09ff",
       "buildHash": "0x7ed8241343909025a1fd820db47a07b799e28fd2576314769044c38cec392596"
     },
     "TipJar": {
       "address": "0xed73f6e31a03b53516eea9c11b88a2635af1ae4b",
-      "runtimeHash": "0x5605653e1e6b6b4e906370cb5b5fed4edd7e83369559814036468e2bd258323b",
+      "runtimeHash": "0x1915cbb0a474ea6f8b4143a74e59184f3208608d4bce071ea59fcbc34bd984ef",
       "buildHash": "0x6fc9a609542b7d271424e08cffb7da05a6636ba2d1337db11b0069d98697c67e"
     },
     "FloorToDollars": {
       "address": "0x5431dedd90cd65da474f547d6daf70a64369a9b6",
-      "runtimeHash": "0x7faaf7342f1f3fe7cfcaec7c6092487e0c23899e95878b0b56a249b471232a68",
+      "runtimeHash": "0x6df146c32aaa5b3b986b8abe604d82ce1b4668e507f95d9084eb9c2d99ad0427",
       "buildHash": "0x314f61b7b431b8c0b68210a357460713b26fb31100675fd30318cabc5f180eb7"
     }
   },
-  "poolGas": 708263
+  "poolGas": 1232436
 }
