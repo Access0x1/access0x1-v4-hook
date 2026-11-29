@@ -91,7 +91,13 @@ describe("the proof on the front page", () => {
     }
     const page = draw(WhereAndProof, { rec: DEPLOYED });
     const without = MAINNETS.filter((x) => x.status === "live" && !x.pool).map((x) => x.name);
-    if (without.length > 0) expect(page).toContain(`No pool is open on ${without.join(" and ")} yet`);
+    if (without.length > 0) {
+      // the page writes the names as a list ("A, B and C"), so the sentence is read and each name is looked for in it
+      const said = /No pool is open on ([^:]+?) yet:/.exec(page);
+      expect(said, "the sentence is on the page").not.toBeNull();
+      const names = said![1].split(/, | and /);
+      expect([...names].sort()).toEqual([...without].sort());
+    }
     else expect(page).not.toContain("No pool is open on");
   });
 
