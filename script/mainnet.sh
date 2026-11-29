@@ -1352,7 +1352,8 @@ human_fork_kit() {
   if [ "$HUMAN_LIVE_KIT" = 1 ]; then
     echo "ok   the live kit is on chain: the fork starts from it"
     HUMAN_POOL_LIVE=0
-    python3 -c "import json,sys;sys.exit(0 if json.load(open(sys.argv[1])).get('pool') else 1)" "$STATE" && HUMAN_POOL_LIVE=1
+    # an if, never a bare `&&`: as the branch's last command a false test would be the function's status and end the run silently
+    if python3 -c "import json,sys;sys.exit(0 if json.load(open(sys.argv[1])).get('pool') else 1)" "$STATE"; then HUMAN_POOL_LIVE=1; fi
   else
     kit_on_fork
     SAFE="$fork_safe"; HOOK="$fork_hook"; POT="$fork_pot"; HUMAN_POOL_LIVE=0
