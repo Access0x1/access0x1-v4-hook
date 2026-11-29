@@ -1,8 +1,8 @@
 {
   "chainId": 1,
   "chain": "ethereum",
-  "rehearsedAtCommit": "06e694a625bb6a52a3348a27ee7542b9be43ef0b",
-  "rehearsedAtBlock": 26521849,
+  "rehearsedAtCommit": "c194355213e1ae5639ea9ab62203eb8abf21f297",
+  "rehearsedAtBlock": 26522215,
   "deployer": "0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73",
   "nonceKit": 96,
   "nonceKitEnd": 104,
