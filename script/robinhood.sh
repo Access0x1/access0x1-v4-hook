@@ -31,6 +31,17 @@
 #                                         Join with a Stock Token, with stand-in split wallets, a stand-in Tesla holder and the page's
 #                                         stocks block in .forge/stocks.fork.json; Ctrl-C stops it
 #   bash script/robinhood.sh read         sends nothing: reads the deployment back from the chain
+#   bash script/robinhood.sh check human  sends nothing: World ID's payback, the one stage of script/utils/human.sh (as Ethereum's, Base's
+#                                         and Unichain's): on a fork, this tree's kit (live, or stage 1 run on the fork), the 4 sends
+#                                         (the badges and HumanCheck through CreateX at their one addresses, the Safe's grant of
+#                                         ISSUER_ROLE to the KMS issuer, the Safe's setHuman on the pot) BEFORE any pool when the pools
+#                                         are not live (naming the check needs none), then the pools (live, or opened on the fork), a
+#                                         stand-in provider in the USDG/NVDA pool, and the payback (script/RobinhoodHuman.s.sol)
+#   bash script/robinhood.sh live human   SENDS those 4, right after live kit or after live pools the same day (a rehearsal made stale
+#                                         by the nonce is run again first, sending nothing); writes "human" into the record; verifies
+#                                         both on Sourcify and Blockscout with the retries of stage 1 (never stops the stage)
+#   bash script/robinhood.sh verify human | read human
+#                                         send no transaction: verify the badges and the check again (safe to repeat) | read them back
 #   bash script/robinhood.sh sourcify     sends no transaction: submits to Sourcify every contract of stage 1 not verified there yet,
 #                                         retrying for up to VERIFY_MINUTES (default 30); safe to run any number of times
 #   bash script/robinhood.sh explorer     sends no transaction: verifies on Blockscout any contract of stage 1 not verified there,
@@ -52,6 +63,7 @@ self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 cd "$(dirname "$self")/.."
 
 RPC="${RPC_URL:-https://rpc.mainnet.chain.robinhood.com}"
+READ_RPC="${READ_RPC_URL:-$RPC}"  # the reads after a send (World ID's stage); the same node unless set
 ACCOUNT="${ACCOUNT:-default}"
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
 NONCE_KIT=0        # the deployer has sent nothing on 4663 (check reads it live); the pin, once written, records what the fork measured
@@ -136,7 +148,7 @@ add() { python3 -c "import sys;print(sum(int(x) for x in sys.argv[1:]))" "$@"; }
 # forge builds the files on disk, not the commit: a send from a half-edited tree deploys code no commit holds
 clean() {
   local dirty
-  dirty="$(git status --porcelain -- src script/RobinhoodChain.s.sol script/utils script/robinhood.sh foundry.toml foundry.lock lib remappings.txt ${1:-})"
+  dirty="$(git status --porcelain -- src script/RobinhoodChain.s.sol script/utils script/robinhood.sh foundry.toml foundry.lock lib remappings.txt "$@")"
   [ -z "$dirty" ] || stop "uncommitted changes in what gets deployed:
 $dirty"
   echo "ok   src, the deploy script, its helpers and foundry.toml are committed ($(git rev-parse --short HEAD))"
@@ -606,6 +618,76 @@ read_back() {
 }
 
 
+# ------------------------------------------------------------------------------------------------------------------------------
+# World ID's payback on Robinhood Chain: script/utils/human.sh (one stage for every main network), with this chain's kit and pools on
+# the fork through the three hooks below
+ID=4663
+CHAIN="Robinhood Chain"
+HUMAN_SCRIPT=script/RobinhoodHuman.s.sol:RobinhoodHuman
+HUMAN_FILES="script/RobinhoodHuman.s.sol script/RobinhoodChain.s.sol script/robinhood.sh"
+HUMAN_SELF="bash script/robinhood.sh"
+HUMAN_EXPLORER=Blockscout
+. script/utils/human.sh
+
+# 0 when STATE is this tree's kit at the one address (built from this src): POT SAFE HOOK from it
+human_live_kit() {
+  local kc
+  [ -f "$STATE" ] || return 1
+  same "$(state_get hook)" "$ONE_HOOK" || return 1
+  kc="$(hjget "$STATE" commit)"
+  [ -z "$kc" ] || { git cat-file -e "$kc^{commit}" 2>/dev/null && git diff --quiet "$kc" -- src; } || return 1
+  SAFE="$(state_get safe)"; HOOK="$(state_get hook)"; POT="$(state_get pot)"
+  [[ "$POT" =~ ^0x[0-9a-fA-F]{40}$ ]] && ! same "$POT" "$ZERO" || stop "no pot in $STATE"
+}
+
+# on the fork: the live kit, or stage 1 run on the fork
+human_fork_kit() {
+  if [ "$HUMAN_LIVE_KIT" = 1 ]; then
+    echo "ok   the live kit is on chain: the fork starts from it"
+    EXPECT_HOOK="$HOOK"; EXPECT_POT="$POT"; EXPECT_SAFE="$SAFE"; EXPECT_GATE="$(state_get gate)"
+    HUMAN_POOL_LIVE=0
+    python3 -c "import json,sys;sys.exit(0 if 'pools' in json.load(open(sys.argv[1])) else 1)" "$STATE" && HUMAN_POOL_LIVE=1
+  else
+    EXPECT_HOOK=""   # the pin's addresses are not compared here: stage 1 lands at the one addresses or stops
+    NONCE_KIT="$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")"
+    kit_on_fork
+    SAFE="$EXPECT_SAFE"; HOOK="$EXPECT_HOOK"; POT="$EXPECT_POT"; HUMAN_POOL_LIVE=0
+  fi
+}
+
+# on the fork: the pools (live, or opened here with their first deposits), every feed answering (the stock market may be shut), a
+# stand-in provider in the USDG/NVDA pool beside its first deposit, and USDG for the stranger's and the badge holder's swaps (coin0 of
+# that pool is USDG, a token), all from the PoolManager's own balance (FORK ONLY)
+human_fork_pool() {
+  fresh_feeds
+  if [ "$HUMAN_POOL_LIVE" = 1 ]; then
+    echo "ok   the live pools are open: the payback runs on the USDG/NVDA pool"
+  else
+    echo "note the pools are not open on Robinhood Chain: the fork opens them now (World ID's 4 sends above went out before them: naming the check needs no pool)"
+    envs="$(split_env check)" || exit 1; eval "$envs"
+    seeds check
+    seed_plan "$local_rpc" "$HOOK"
+    fund_on_fork
+    holdings "$local_rpc"
+    NONCE_POOLS="$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")"
+    pools_on_fork "$HOOK"
+  fi
+  cast rpc anvil_setBalance "$MANAGER" 0xDE0B6B3A7640000 --rpc-url "$local_rpc" >/dev/null
+  cast rpc anvil_setBalance "$STRANGER" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
+  local pair
+  for pair in "$USDG $STRANGER 300000000" "$NVDA $STRANGER 1000000000000000000" "$USDG $HUMAN_HOLDER 20000000"; do
+    set -- $pair
+    cast send "$1" 'transfer(address,uint256)' "$2" "$3" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
+      || stop "the fork could not move $3 units of $1 to $2 from the PoolManager"
+  done
+  echo "note the fork gives the stand-in provider 300 USDG and 1 NVDA, and the badge holder 20 USDG, from the PoolManager (fork only)"
+  FORK=true JOIN0=100000000 JOIN1=1000000000000000000 HOOK="$HOOK" forge script "$HUMAN_SCRIPT" --sig 'joinAny()' --rpc-url "$local_rpc" \
+    --sender "$STRANGER" --unlocked --broadcast --slow -vv > .forge/human-join.out 2>&1 \
+    || { cat .forge/human-join.out; stop "the stand-in provider could not join the USDG/NVDA pool on the fork"; }
+  grep -A1 JOINED .forge/human-join.out || true
+  rm -f .forge/human-join.out
+}
+
 case "${1:-}" in
   check)
     # REHEARSE_UNCOMMITTED=1 (a check only, never a live stage): rehearse the tree on disk; the pin is marked uncommitted, and every
@@ -667,7 +749,10 @@ case "${1:-}" in
         pin_pools "$NONCE_END" "$pools_gas"
         echo "check pools done: stage 2 and a swap each way through each pool pass on a fork; the live stage sends $((NONCE_END - NONCE_POOLS)) transactions from nonce $NONCE_POOLS"
         ;;
-      *) stop "check | check pools";;
+      human)
+        human_check
+        ;;
+      *) stop "check | check pools | check human";;
     esac
     ;;
   live)
@@ -705,11 +790,15 @@ case "${1:-}" in
         write_pools
         bash "$self" read
         ;;
-      *) stop "live kit | live pools";;
+      human)
+        human_live
+        ;;
+      *) stop "live kit | live pools | live human";;
     esac
     ;;
   read)
     [ -f "$STATE" ] || stop "no $STATE yet"
+    if [ "${2:-}" = human ]; then human_paths; read_human; exit 0; fi
     same "$(state_get hook)" "$EXPECT_HOOK" || stop "$STATE names the hook $(state_get hook), not the rehearsed $EXPECT_HOOK"
     read_back "$RPC"
     ;;
@@ -786,5 +875,10 @@ PY2
     echo "SERVING (Ctrl-C stops the fork)"
     wait "$apid"
     ;;
-  *) echo "usage: bash script/robinhood.sh check | check pools | serve | live kit | finish kit | live pools | read | sourcify | explorer" >&2; exit 2;;
+  verify)
+    [ "${2:-}" = human ] || stop "verify human"
+    human_paths
+    human_verify
+    ;;
+  *) echo "usage: bash script/robinhood.sh check | check pools | check human | serve | live kit | finish kit | live pools | live human | read | read human | verify human | sourcify | explorer" >&2; exit 2;;
 esac

@@ -177,12 +177,60 @@ def create3_address(sender, salt_hex):
     return "0x" + keccak_hex(b"\xd6\x94" + bytes.fromhex(proxy) + b"\x01")[24:]
 
 
-def source_path(name):
-    for base in ("src", "script"):
-        for path in glob.glob(os.path.join(ROOT, base, "**", "*.sol"), recursive=True):
+def one_address(label):
+    """Where a contract TYPE lands on every network (try n = 0; the hook's own try is HOOK_TRY): the salt rule of
+    script/utils/OneAddress.sol, with its DEPLOYER and NAMESPACE read from that file, never typed here."""
+    text = open(os.path.join(ROOT, "script", "utils", "OneAddress.sol")).read()
+    deployer = re.search(r"address internal constant DEPLOYER = (0x[0-9a-fA-F]{40});", text).group(1)
+    namespace = re.search(r'string internal constant NAMESPACE = "([^"]+)";', text).group(1)
+
+    def word(n):
+        return n.to_bytes(32, "big")
+
+    def tail(t):
+        b = t.encode()
+        return word(len(b)) + b + bytes((32 - len(b) % 32) % 32)
+
+    a, b = tail(namespace), tail(label)
+    encoded = word(96) + word(96 + len(a)) + word(0) + a + b  # abi.encode(NAMESPACE, label, 0)
+    salt = deployer[2:].lower() + "00" + keccak_hex(encoded)[:22]
+    return create3_address(deployer.lower(), salt)
+
+
+def _declares(root, bases, name):
+    for base in bases:
+        for path in glob.glob(os.path.join(root, base, "**", "*.sol"), recursive=True):
             if re.search(rf"^\s*(abstract\s+)?(contract|library)\s+{re.escape(name)}\b", open(path).read(), re.M):
-                return os.path.relpath(path, ROOT)
-    stop(f"no source file declares {name}")
+                return os.path.relpath(path, root)
+    return None
+
+
+def source_path(name):
+    path = _declares(ROOT, ("src", "script"), name)
+    if path is None:
+        stop(f"no source file declares {name}")
+    return path
+
+
+# A contract a stage creates from ANOTHER repository's build (World ID's badges: CredentialSbt, built in the Access0x1 repository and
+# passed to the stage as CRED_CODE) is verified from that repository, named in a record by the environment variable that locates it.
+OTHER_ROOTS = {"ACCESS0X1_REPO": os.path.expanduser("~/Desktop/access0x1/Access0x1")}
+
+
+def root_dir(tag):
+    return ROOT if not tag else os.environ.get(tag) or OTHER_ROOTS[tag]
+
+
+def source_of(name):
+    """(path, root tag): this repository's own source first, then each other repository's src/ (tag None for this one)."""
+    path = _declares(ROOT, ("src", "script"), name)
+    if path is not None:
+        return path, None
+    for tag in OTHER_ROOTS:
+        path = _declares(root_dir(tag), ("src",), name)
+        if path is not None:
+            return path, tag
+    stop(f"no source file declares {name}, here or in {', '.join(OTHER_ROOTS)}")
 
 
 def constructor_args(name, path, arguments):
@@ -250,9 +298,20 @@ def create3_calls(rec):
     return calls
 
 
+def _manifest_text(rec):
+    """The kit's manifest in a broadcast record: forge files each return under its Solidity name (kit()'s `manifest_`)."""
+    returns = rec.get("returns")
+    if not isinstance(returns, dict):
+        return None
+    for name in ("manifest_", "manifest"):
+        if isinstance(returns.get(name), dict) and "value" in returns[name]:
+            return returns[name]["value"]
+    return None
+
+
 def manifest_contracts(rec):
     """The kit's own manifest ("Name:address:args;" per contract, in the record's returns), each held to the record's CreateX call."""
-    text = rec["returns"]["manifest"]["value"]
+    text = _manifest_text(rec)
     calls = create3_calls(rec)
     found, seen = [], set()
     for entry in [e for e in text.split(";") if e]:
@@ -263,7 +322,8 @@ def manifest_contracts(rec):
         args = "" if args.lower() in ("0x", "") else args.lower()
         if args and not init.endswith(args[2:]):
             stop(f"{name}: its constructor arguments in the manifest are not the tail of the init code sent to CreateX")
-        found.append({"name": name, "path": source_path(name), "address": addr, "args": args})
+        path, tag = source_of(name)
+        found.append({"name": name, "path": path, "address": addr, "args": args, **({"root": tag} if tag else {})})
         seen.add(addr.lower())
     for t in rec["transactions"]:  # plain creations of the same run (a library new on this chain)
         if t.get("transactionType") in ("CREATE", "CREATE2") and t.get("contractAddress") and t["contractAddress"].lower() not in seen:
@@ -278,7 +338,7 @@ def load(path):
     d = json.load(open(path))
     if "contracts" in d:  # a live record
         return [dict(c) for c in d["contracts"]], d.get("libraries") or []
-    if isinstance(d.get("returns"), dict) and "manifest" in d["returns"]:
+    if _manifest_text(d) is not None:
         return manifest_contracts(d)
     return contracts(path)
 
@@ -316,13 +376,13 @@ def forge_verify(chain, c, libraries, secret, json_only=False, verifier=None):
         cmd += ["--verifier-url", url if kind == "etherscan" else url + "/"]
     if c["args"]:
         cmd += ["--constructor-args", c["args"]]
-    for lib in libraries:
+    for lib in [] if c.get("root") else libraries:  # this build's libraries; another repository's contract links none of them
         cmd += ["--libraries", lib]
     cmd += ["--show-standard-json-input"] if json_only else (["--watch"] if verifier != "sourcify" else [])
     env = {k: v for k, v in os.environ.items() if k not in ("FOUNDRY_BROADCAST", "FOUNDRY_CACHE_PATH")}  # a fork run's; the main cache
     if secret:
         env["ETHERSCAN_API_KEY"] = secret
-    run = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env=env)
+    run = subprocess.run(cmd, cwd=root_dir(c.get("root")), capture_output=True, text=True, env=env)
     text = (run.stdout + run.stderr).replace(secret, "<key>") if secret else run.stdout + run.stderr
     return run.returncode, run.stdout, text
 
@@ -435,7 +495,8 @@ def main():
     kind = EXPLORERS[chain][0]
     if mode == "manifest":
         found, libraries = load(source)
-        json.dump({"contracts": [{k: c[k] for k in ("name", "path", "address", "args")} for c in found], "libraries": libraries},
+        json.dump({"contracts": [{k: c[k] for k in ("name", "path", "address", "args", "root") if k in c} for c in found],
+                   "libraries": libraries},
                   sys.stdout, indent=2)
         print()
         return 0

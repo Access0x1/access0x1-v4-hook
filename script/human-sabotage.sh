@@ -4,7 +4,7 @@
 #   RPC_URL=<an Ethereum node> lockf -k /tmp/claude-502/heavy.lock bash script/human-sabotage.sh
 #
 # script/HumanStage.sol checks itself in the simulation forge runs before it sends: who holds the issuer role, and that the pot names
-# the check. Each sabotage below breaks the stage in one place, runs human() on a fork of Ethereum (script/EthereumHuman.s.sol, the
+# the check. Each sabotage below breaks the stage in one place, runs human() on a fork of Ethereum (script/MainnetHuman.s.sol, the
 # same env script/mainnet.sh gives it) and must STOP with that check's own words. The stage's file is put back after each one (and on
 # any exit), and the run refuses to start unless it is committed, so it never leaves a broken stage behind.
 set -euo pipefail
@@ -12,7 +12,7 @@ self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$self_dir/.."
 stop() { echo "STOP: $*" >&2; exit 1; }
 STAGE=script/HumanStage.sol
-[ -z "$(git status --porcelain -- "$STAGE" script/EthereumHuman.s.sol)" ] || stop "$STAGE or script/EthereumHuman.s.sol has uncommitted changes"
+[ -z "$(git status --porcelain -- "$STAGE" script/MainnetHuman.s.sol)" ] || stop "$STAGE or script/MainnetHuman.s.sol has uncommitted changes"
 RPC="${RPC_URL:-https://ethereum-rpc.publicnode.com}"
 [ "$(cast chain-id --rpc-url "$RPC")" = 1 ] || stop "RPC_URL is not Ethereum"
 DEPLOYER="$(sed -n 's/^DEPLOYER=\(0x[0-9a-fA-F]\{40\}\).*/\1/p' script/mainnet.sh)"
@@ -28,7 +28,7 @@ export POT SAFE HOOK ISSUER CRED_CODE
 
 port=8552
 anvil --fork-url "$RPC" --port "$port" --auto-impersonate --silent & apid=$!
-trap 'kill $apid 2>/dev/null || true; git checkout -- "$STAGE"; rm -rf broadcast/local/EthereumHuman.s.sol .forge/cache/local .forge/human-sab.out' EXIT
+trap 'kill $apid 2>/dev/null || true; git checkout -- "$STAGE"; rm -rf broadcast/local/MainnetHuman.s.sol .forge/cache/local .forge/human-sab.out' EXIT
 local_rpc="http://127.0.0.1:$port"
 for _ in $(seq 1 60); do cast chain-id --rpc-url "$local_rpc" >/dev/null 2>&1 && break; sleep 0.5; done
 case "$(cast rpc web3_clientVersion --rpc-url "$local_rpc")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
@@ -37,13 +37,13 @@ cast rpc anvil_setBalance "$DEPLOYER" 0x8AC7230489E80000 --rpc-url "$local_rpc" 
 snap="$(cast rpc evm_snapshot --rpc-url "$local_rpc" | tr -d '"')"
 
 run() {  # the stage as script/mainnet.sh check human sends it, on the fork
-  forge script script/EthereumHuman.s.sol:EthereumHuman --sig 'human()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked \
+  forge script script/MainnetHuman.s.sol:MainnetHuman --sig 'human()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked \
     --broadcast --slow -vv > .forge/human-sab.out 2>&1
 }
 fresh() {
   [ "$(cast rpc evm_revert "$snap" --rpc-url "$local_rpc")" = true ] || stop "the fork did not go back"
   snap="$(cast rpc evm_snapshot --rpc-url "$local_rpc" | tr -d '"')"
-  rm -rf broadcast/local/EthereumHuman.s.sol
+  rm -rf broadcast/local/MainnetHuman.s.sol
 }
 
 # the control: the stage as committed passes on this fork

@@ -33,23 +33,31 @@
 #                                               SEND prompt, a key already open under another curator (and names the next free
 #                                               spacing: run again with KIT_SPACING set to it), a base fee under 50 pips, a spacing
 #                                               under 10 with a fee of 500 pips or more, and a first deposit the hook would refuse
-#   bash script/mainnet.sh ethereum check human sends nothing: World ID's payback on its own, before the draw (owner, 2026-11-26).
-#                                               Refuses when the pot already names a check, the record holds "human", or a live
-#                                               send's record exists. On a local fork of Ethereum: the 4 sends of live human (the
-#                                               badges, the Safe's grant of ISSUER_ROLE to the KMS issuer, HumanCheck, the Safe's
-#                                               setHuman on the pot; the deployer is the Safe's one owner, so it signs both Safe calls
-#                                               in the same run); a second setHuman refused; a voucher the server's own code signs with
-#                                               the KMS key claimed and counted; a stand-in provider joins the empty pool, a stranger's
-#                                               swaps pay nothing, the pot collects, a badge holder is paid what rebateOf said, replays
-#                                               refused, a renounced badge stops counting (script/EthereumHuman.s.sol); the record
-#                                               written into a copy; both verification payloads built. Writes .forge/human-rehearsed.json
-#   RPC_URL=https://rpc.flashbots.net/fast bash script/mainnet.sh ethereum live human
-#                                               SENDS those 4, through Flashbots Protect only; proves them from the chain; writes
-#                                               "human" into deployments/1.mandate.json; verifies both contracts on Etherscan and
-#                                               Sourcify. Refuses unless check human ran at this nonce and commit
-#   bash script/mainnet.sh ethereum verify human | read human
-#                                               send no transaction: verify the badges and the check again | read the pot's check
-#                                               and the issuer's role back from the chain against the record
+#   bash script/mainnet.sh <chain> check human  sends nothing: World ID's payback on Ethereum, Base or Unichain (owner, 2026-11-26;
+#                                               2026-11-29: "we cant just leave world id out of it"), the stage of script/utils/human.sh
+#                                               (Robinhood Chain's: script/robinhood.sh check human). Refuses when the pot already
+#                                               names a check, the record holds "human", a live send's record exists, or code is at the
+#                                               badges' or the check's one address. On a local fork: this tree's kit (live, or stage 1
+#                                               run on the fork), the 4 sends of live human (the badges through CreateX at their one
+#                                               address, the Safe's grant of ISSUER_ROLE to the KMS issuer, HumanCheck through CreateX
+#                                               at its one address, the Safe's setHuman on the pot; the deployer is the Safe's one
+#                                               owner, so it signs both Safe calls in the same run), BEFORE any pool when the pool is
+#                                               not live (naming the check needs none); a second setHuman refused; a voucher the
+#                                               server's own code signs with the KMS key for this chain claimed and counted; then the
+#                                               pool (live, or opened on the fork), a stand-in provider beside its first deposit, a
+#                                               stranger's swaps pay nothing, the pot collects, a badge holder is paid what rebateOf
+#                                               said, replays refused, a renounced badge stops counting (script/MainnetHuman.s.sol); the
+#                                               record written into a copy; both verification payloads built. Writes
+#                                               .forge/human-rehearsed-<id>.json
+#   bash script/mainnet.sh <chain> live human   SENDS those 4 (Ethereum: through Flashbots Protect only), right after live kit or
+#                                               after live pool the same day; a rehearsal made stale by the nonce (a stage sent since)
+#                                               is run again first, sending nothing; proves them from the chain; writes "human" into
+#                                               deployments/<id>.mandate.json; verifies both on Sourcify and the explorer with the
+#                                               retries of stage 1 (never stops the stage). Refuses unless the rehearsal matches this
+#                                               nonce, commit, issuer, pot and badge build
+#   bash script/mainnet.sh <chain> verify human | read human
+#                                               send no transaction: verify the badges and the check again (safe to repeat) | read the
+#                                               pot's check and the issuer's role back from the chain against the record
 #   bash script/mainnet.sh <chain> read         sends nothing: reads the deployment back from the chain
 #   bash script/mainnet.sh <chain> sourcify     sends no transaction: submits to Sourcify every contract of stage 1 not verified there
 #                                               yet, and asks again, retrying for up to VERIFY_MINUTES (default 30); safe to run again
@@ -124,7 +132,7 @@ case "$CHAIN" in
   ink)      ID=57073; DEFAULT_RPC=https://rpc-gel.inkonchain.com; COIN=ETH; OP=1
             MANAGER=0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32; C0=0x0000000000000000000000000000000000000000; C1=0x2D270e6886d130D724215A266106e6832161EAEd
             REHEARSAL_SEED1=2500000; STANDIN_JOIN="JOIN0=30000000000000000 JOIN1=60000000";;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum, base, unichain: check human | live human | verify human | read human; ethereum only: check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac
 
 EXPLORER=Etherscan; [ "$ID" = 57073 ] && EXPLORER=Blockscout  # Etherscan's API does not list Ink (57073)
@@ -308,7 +316,6 @@ seed_plan() {
 
 # the fork's stand-in for any provider (check human: a later join beside the first deposit, so the payback's swaps have depth): an
 # address no key of ours controls (keccak of a label), impersonated on the fork only, with STANDIN_JOIN's amounts
-STRANGER="0x$(cast keccak 'mandate.any-provider' | cut -c27-66)"
 fund_stranger() {
   eval "$STANDIN_JOIN"; export JOIN0 JOIN1
   cast rpc anvil_setBalance "$STRANGER" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
@@ -651,46 +658,16 @@ DRAW_DIR=broadcast/EthereumDraw.s.sol/$ID
 DRAW_LOCAL=broadcast/local/EthereumDraw.s.sol/$ID
 DRAW_SAFE_JSON=.forge/draw-safe-batch.json
 DRAW_STATE_COPY=.forge/draw-state-copy.json  # check draw's write_draw writes into this copy; the real record is never touched by check
-ACCESS0X1_REPO="${ACCESS0X1_REPO:-$HOME/Desktop/access0x1/Access0x1}"
+. script/utils/human.sh  # World ID's stage (every main network) and the helpers it shares with the draw: redact, rread, kms_issuer, cred_code, ...
 CRED_ARTIFACT="$ACCESS0X1_REPO/out/CredentialSbt.sol/CredentialSbt.json"
 CHECK_ARTIFACT=.forge/out/HumanCheck.sol/HumanCheck.json
-ISSUER_KMS_KEY_ID=75041140-3f9c-42e3-adba-e297515147a0  # alias/mandate-human-issuer, us-east-1 (toolkit knowledge/aws/kms-keys.md)
-ZERO=0x0000000000000000000000000000000000000000
 # reads after a live send go to the public node: Flashbots Protect (the Ethereum RPC_URL) refused the wrapper's post-send read on
 # 2026-11-24 ("rpc method is not whitelisted"), so nothing after the sends reads through it
 READ_RPC="${READ_RPC_URL:-$DEFAULT_RPC}"
-# a public node is load-balanced and can lag the send by a block or more: every read the draw decides on is tried this often
-DRAW_TRIES="${DRAW_TRIES:-20}"
-DRAW_DELAY="${DRAW_DELAY:-3}"
 
 draw_only() {
   [ "$ID" = 1 ] || stop "the draw stage is Ethereum's only (plan 08 R4)"
   [ -f "$STATE" ] || stop "no $STATE: stage 1 is not recorded"
-}
-
-# every RPC URL (and a key-shaped part of its path) and the Etherscan key out of what is printed
-redact() {
-  python3 -c '
-import sys
-t = sys.stdin.read()
-for u in sys.argv[1:]:
-    if len(u) < 8:
-        continue
-    for p in [u] + [x for x in u.split("?")[0].rstrip("/").split("/")[3:] if len(x) >= 16]:
-        t = t.replace(p, "<redacted>")
-sys.stdout.write(t)' "${RPC:-}" "${READ_RPC:-}" "${RPC_URL:-}" "${READ_RPC_URL:-}" "${ETHERSCAN_API_KEY:-}"
-}
-
-# a read that may lag: tried DRAW_TRIES times DRAW_DELAY s apart; prints the answer. A revert is an answer, not a lag: returns 2 at once
-rread() {  # <what> <cast args...>
-  local what="$1" i out=""; shift
-  for i in $(seq 1 "$DRAW_TRIES"); do
-    if out="$(cast "$@" 2>&1)"; then echo "$out"; return 0; fi
-    case "$out" in *"execution reverted"*) return 2;; esac
-    [ "$i" = "$DRAW_TRIES" ] || sleep "$DRAW_DELAY"
-  done
-  echo "STOP: $what: no answer after $DRAW_TRIES tries $DRAW_DELAY s apart ($(echo "$out" | tail -1 | redact))" >&2
-  return 1
 }
 
 # live human, live draw and resume draw send only through Flashbots Protect (G-D5); the reads after the sends go to READ_RPC, the
@@ -700,32 +677,6 @@ draw_flashbots_only() {
   [[ "$RPC" =~ $re ]] || stop "RPC_URL is not Flashbots Protect: Ethereum's sends go private. Run it with  RPC_URL=https://rpc.flashbots.net/fast"
   [[ "$READ_RPC" =~ $re ]] && stop "READ_RPC_URL is Flashbots Protect: the reads after the sends need a public node (unset READ_RPC_URL)"
   echo "ok   the sends go through Flashbots Protect; the reads after them through the public node"
-}
-
-clean_access0x1() {
-  local dirty
-  dirty="$(git -C "$ACCESS0X1_REPO" status --porcelain -- src foundry.toml foundry.lock lib remappings.txt)"
-  [ -z "$dirty" ] || stop "uncommitted changes in the badge's repository $ACCESS0X1_REPO:
-$dirty"
-  echo "ok   the badge's repository is committed ($(git -C "$ACCESS0X1_REPO" rev-parse --short HEAD))"
-}
-
-# the issuer's address from the key service's own public key: the last 64 bytes of the key's DER form, hashed (never typed)
-kms_issuer() {
-  local der h
-  der="$(aws kms get-public-key --region us-east-1 --key-id "$ISSUER_KMS_KEY_ID" --query PublicKey --output text | base64 -d | xxd -p | tr -d '\n')" \
-    || stop "could not read the issuer key's public half from KMS"
-  [ "${#der}" -ge 130 ] && [ "${der: -130:2}" = 04 ] || stop "KMS did not return an uncompressed secp256k1 key"
-  h="$(cast keccak "0x${der: -128}")"
-  echo "0x${h: -40}"
-}
-
-# the badge's creation code, built in its own repository
-cred_code() {
-  local code
-  code="$(cd "$ACCESS0X1_REPO" && env -u FOUNDRY_CACHE_PATH -u FOUNDRY_BROADCAST forge inspect src/CredentialSbt.sol:CredentialSbt bytecode 2>/dev/null | grep -E '^0x[0-9a-fA-F]+$' | tail -1)"
-  [ "${#code}" -gt 1000 ] || stop "could not build CredentialSbt in $ACCESS0X1_REPO"
-  echo "$code"
 }
 
 # what every draw command reads: the jar, the Safe and the pot from stage 1's record, the issuer from KMS, the badge's code, the balance,
@@ -1095,43 +1046,6 @@ PY2
 
 draw_rehearsed() { python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2], ''))" "$DRAW_REHEARSED" "$1"; }
 
-HUMAN_PKG="${HUMAN_PKG:-$HOME/Desktop/claude/fleet/packages/@access0x1/human}"
-DRAW_PROBE_SUBJECT=0x50000000000000000000000000000000000000bb  # a stand-in wallet the real key's voucher is for, on the fork only
-
-# setHuman is once for ever (TipJar and HumanRebate: HumanAlreadySet): the Safe naming the check again is refused. Asked by eth_call
-# from the Safe's address, as script/unichain-sepolia.sh does for the pot (a broadcast from the Safe would need the Safe to hold gas)
-draw_once_on_fork() {  # <target: the jar or the pot> <check> <what>
-  local out want
-  want="$(cast sig 'HumanAlreadySet()')"
-  if out="$(cast call "$1" 'setHuman(address)' "$2" --from "$SAFE" --rpc-url "$local_rpc" 2>&1)"; then
-    stop "a second setHuman on $3 went through on the fork"
-  fi
-  case "$out" in *"$want"*) echo "ok   a second setHuman on $3 is refused (HumanAlreadySet, $want), even naming the same check";;
-    *) stop "a second setHuman on $3 failed for another reason: $out";; esac
-}
-
-# G-D1's "a KMS voucher for chain 1 mints one badge": the server's own code (issueBadge with the real KMS key, World's answer stood in
-# by a fork-only nullifier, fleet scripts/human-probe/probe-voucher.ts) signs a voucher for Ethereum's badges (EIP-712 chainId 1); a fork
-# wallet sends the claim it returns and then counts as human for <counter> (the jar for the draw, the pot for the human stage); the
-# same voucher again is refused
-draw_kms_probe_on_fork() {  # <badges> [counter, default the tip jar] [its name]
-  local now out data nullifier counter="${2:-$TIPJAR}" what="${3:-the jar}"
-  [ -d "$HUMAN_PKG/node_modules/@aws-sdk/client-kms" ] || stop "the human package at $HUMAN_PKG has no node_modules (npm ci there)"
-  [ -f "$HUMAN_PKG/../../../scripts/human-probe/probe-voucher.ts" ] || stop "no fleet scripts/human-probe beside $HUMAN_PKG"
-  now="$(cast block latest --field timestamp --rpc-url "$local_rpc")"
-  nullifier="$(cast keccak "fork only: the KMS probe's nullifier")"
-  out="$(cd "$HUMAN_PKG/../../.." && AWS_REGION=us-east-1 ISSUER_KMS_KEY_ID="$ISSUER_KMS_KEY_ID" ISSUER_ADDRESS="$ISSUER" \
-    node --experimental-strip-types --no-warnings --import ./scripts/human-probe/ts-ext.mjs scripts/human-probe/probe-voucher.ts \
-    "$1" 1 "$DRAW_PROBE_SUBJECT" "$nullifier" "$now" "$(cast keccak access0x1.human)")" \
-    || stop "the server's code did not sign a voucher for chain 1 with the KMS key"
-  data="$(echo "$out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"])')"
-  [ "$(cast call "$counter" 'isHuman(address)(bool)' "$DRAW_PROBE_SUBJECT" --rpc-url "$local_rpc")" = false ] || stop "the probe wallet counts before claiming"
-  cast rpc anvil_setBalance "$DRAW_PROBE_SUBJECT" 0x2386F26FC10000 --rpc-url "$local_rpc" >/dev/null   # 0.01 ETH, on the fork only
-  cast send "$1" "$data" --from "$DRAW_PROBE_SUBJECT" --unlocked --rpc-url "$local_rpc" >/dev/null || stop "the fork refused the real key's voucher"
-  [ "$(cast call "$counter" 'isHuman(address)(bool)' "$DRAW_PROBE_SUBJECT" --rpc-url "$local_rpc")" = true ] || stop "a badge from the real key's voucher does not count for $what"
-  if cast send "$1" "$data" --from "$DRAW_PROBE_SUBJECT" --unlocked --rpc-url "$local_rpc" >/dev/null 2>&1; then stop "the real key's voucher minted twice"; fi
-  echo "ok   the server's code signed with the KMS key ($ISSUER) for chain 1; a fork wallet claimed it and counts as human for $what; the same voucher again was refused"
-}
 
 # why check draw's record no longer describes what live draw would send, or nothing when it still does; with "any-nonce" (resume draw)
 # the deployer's nonce is not compared: resume proves each step from the chain instead
@@ -1410,275 +1324,60 @@ verify_badge_pair() {  # <stage> [badges] [check]
 verify_draw() { verify_badge_pair draw "$@"; }
 
 # ------------------------------------------------------------------------------------------------------------------------------
-# World ID's payback on Ethereum, on its own and before the draw (owner, 2026-11-26: "do the split, world id payback first"). Stage 1's
-# pot fills from its 1,000 of 10,000 on both payout lists and names no human check, so it pays nobody back. The deployer, the Safe's one
-# owner (threshold 1), sends 4 transactions in one forge run (script/EthereumHuman.s.sol human(), whose body is script/HumanStage.sol,
-# the same stage Unichain Sepolia ran on 2026-11-22): CredentialSbt with the Safe as its admin, the Safe's grant of ISSUER_ROLE to the
-# KMS issuer, HumanCheck, the Safe's setHuman on the pot. setHuman is once for ever. A stop part way is never run again: paste it.
-HUMAN_SCRIPT=script/EthereumHuman.s.sol:EthereumHuman
-HUMAN_REHEARSED=.forge/human-rehearsed.json  # what check human saw: nonce, both commits, issuer, addresses, gas, ceiling
-HUMAN_DIR=broadcast/EthereumHuman.s.sol/$ID
-HUMAN_LOCAL=broadcast/local/EthereumHuman.s.sol/$ID
-HUMAN_STATE_COPY=.forge/human-state-copy.json  # check human's write_human writes into this copy; the real record is never touched by check
+# World ID's payback on Ethereum, Base and Unichain: script/utils/human.sh (one stage for every main network; Robinhood Chain's runs
+# it through script/robinhood.sh), with this chain's kit and pool on the fork through the three hooks below
+HUMAN_SCRIPT=script/MainnetHuman.s.sol:MainnetHuman
+HUMAN_FILES="script/MainnetHuman.s.sol script/MainnetKit.s.sol script/mainnet.sh"
+HUMAN_SELF="bash script/mainnet.sh $CHAIN"
+HUMAN_EXPLORER="$EXPLORER"
 
 human_only() {
-  [ "$ID" = 1 ] || stop "the human stage in this file is Ethereum's (Unichain Sepolia's is script/unichain-sepolia.sh)"
-  [ -f "$STATE" ] || stop "no $STATE: stage 1 is not recorded"
-  python3 -c "import json,sys;sys.exit(0 if json.load(open(sys.argv[1])).get('pool') else 1)" "$STATE" || stop "no pool in $STATE: stage 2 is not recorded"
+  case "$ID" in 1|8453|130) ;; *) stop "World ID's stage runs on Ethereum, Base, Unichain (here) and Robinhood Chain (script/robinhood.sh)";; esac
 }
+# Ethereum's sends go private (G-D5); Base and Unichain send through RPC_URL
+human_send_route() { [ "$ID" != 1 ] || draw_flashbots_only; }
 
-human_rehearsed() { python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2], ''))" "$HUMAN_REHEARSED" "$1"; }
-
-# the pot, the Safe and the hook from stage 1's record, the issuer from KMS, the badge's creation code from its own repository
-human_env() {
+# 0 when STATE is this tree's kit at the one address (built from this src): POT SAFE HOOK from it
+human_live_kit() {
+  local kc
+  [ -f "$STATE" ] || return 1
+  kc="$(jget "$STATE" commit)"
+  git cat-file -e "$kc^{commit}" 2>/dev/null && git diff --quiet "$kc" -- src && same "$(jget "$STATE" hook)" "$ONE_HOOK" || return 1
   SAFE="$(jget "$STATE" safe)"; HOOK="$(jget "$STATE" hook)"; POT="$(jget "$STATE" pot)"
   [[ "$POT" =~ ^0x[0-9a-fA-F]{40}$ ]] && ! same "$POT" "$ZERO" || stop "no pot in $STATE"
-  ISSUER="$(kms_issuer)"
-  [[ "$ISSUER" =~ ^0x[0-9a-fA-F]{40}$ ]] || stop "the issuer from KMS is not an address: $ISSUER"
-  ! same "$ISSUER" "$DEPLOYER" && ! same "$ISSUER" "$SAFE" || stop "the issuer is the deployer or the Safe"
-  CRED_CODE="$(cred_code)"
-  export SAFE HOOK POT ISSUER CRED_CODE
-  echo "ok   pot $POT, Safe $SAFE, hook $HOOK (from $STATE); issuer $ISSUER (from KMS)"
 }
 
-# the deployer signs the Safe's two calls in the same run: it must be the Safe's one owner, threshold 1
-human_safe_one_owner() {  # <rpc>
-  local owners threshold
-  owners="$(rread "the Safe's owners" call "$SAFE" 'getOwners()(address[])' --rpc-url "$1")" || stop "the Safe's owners could not be read"
-  threshold="$(rread "the Safe's threshold" call "$SAFE" 'getThreshold()(uint256)' --rpc-url "$1")" || stop "the Safe's threshold could not be read"
-  same "$owners" "[$DEPLOYER]" && [ "$(echo "$threshold" | awk '{print $1}')" = 1 ] \
-    || stop "the Safe's owners are $owners, threshold $threshold: not the deployer alone at 1 (the stage signs the Safe's calls itself)"
-  echo "ok   the Safe $SAFE: the deployer its one owner, threshold 1"
-}
-
-# refuses any earlier World ID stage: the record's "human", a live send's record, a pot that names a check, code where the rehearsal
-# put the badges or the check
-human_none_earlier() {  # <read rpc>
-  local found="" h a c
-  if python3 -c "import json,sys;sys.exit(0 if 'human' in json.load(open(sys.argv[1])) else 1)" "$STATE"; then found="$found
-  - $STATE holds \"human\""; fi
-  [ ! -e "$HUMAN_DIR/human-latest.json" ] || found="$found
-  - a live send's record: $HUMAN_DIR/human-latest.json"
-  h="$(rread "the pot's human()" call "$POT" 'human()(address)' --rpc-url "$1")" || stop "the pot's human() could not be read"
-  same "$h" "$ZERO" || found="$found
-  - the pot already names the check $h"
-  if [ -f "$HUMAN_REHEARSED" ]; then
-    for a in "$(human_rehearsed badges)" "$(human_rehearsed check)"; do
-      c="$(rread "the code at $a" codesize "$a" --rpc-url "$1")" || stop "the code at $a could not be read"
-      [ "$c" = 0 ] || found="$found
-  - code at $a, where the last rehearsal put the badges or the check"
-    done
+# on the fork: the live kit, or stage 1 run on the fork
+human_fork_kit() {
+  if [ "$HUMAN_LIVE_KIT" = 1 ]; then
+    echo "ok   the live kit is on chain: the fork starts from it"
+    HUMAN_POOL_LIVE=0
+    python3 -c "import json,sys;sys.exit(0 if json.load(open(sys.argv[1])).get('pool') else 1)" "$STATE" && HUMAN_POOL_LIVE=1
+  else
+    kit_on_fork
+    SAFE="$fork_safe"; HOOK="$fork_hook"; POT="$fork_pot"; HUMAN_POOL_LIVE=0
   fi
-  [ -z "$found" ] || stop "World ID's stage ran before:$found
-Paste this output; a hand finish follows"
-  echo "ok   no earlier World ID stage: no \"human\" in $STATE, no record in $HUMAN_DIR, the pot names no check"
 }
 
-# the 4 sends in one forge run; the simulation forge runs first refuses what the chain does not allow, before anything is sent
-human_send() {  # <send rpc> <record dir> <out file or -> <signer args...>
-  local rpc="$1" dir="$2" out="$3"; shift 3
-  run_to "$out" forge script "$HUMAN_SCRIPT" --sig 'human()' --rpc-url "$rpc" --sender "$DEPLOYER" "$@" --broadcast --slow -vv \
-    || stop "human() failed (above). If anything was sent, do not run it again: paste this output; a hand finish follows"
-  human_badges="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['returns']['badges']['value'])" "$dir/human-latest.json")"
-  human_check="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['returns']['check']['value'])" "$dir/human-latest.json")"
-}
-
-# the end, proven from the chain (retried while the node lags): the deployer's nonce moved by exactly 4, the pot names the check, the
-# check reads the badges and the World ID credential with no Address Book, the Safe is the badges' admin, the issuer holds its role
-human_prove() {  # <read rpc> <nonce before> <badges> <check>
-  local i n why="" role
-  role="$(cast keccak ISSUER_ROLE)"
-  for i in $(seq 1 "$DRAW_TRIES"); do
-    why=""
-    n="$(rread "the deployer's nonce" nonce "$DEPLOYER" --rpc-url "$1")" || exit 1
-    if [ "$n" != "$(($2 + 4))" ]; then why="the deployer's nonce is $n, not $(($2 + 4)) (4 sends from $2)"
-    elif ! same "$(rread "the pot's human()" call "$POT" 'human()(address)' --rpc-url "$1")" "$4"; then why="the pot does not name the check $4"
-    elif ! same "$(rread "the check's badges()" call "$4" 'badges()(address)' --rpc-url "$1")" "$3"; then why="the check reads other badges"
-    elif [ "$(rread "the check's credType()" call "$4" 'credType()(bytes32)' --rpc-url "$1")" != "$(cast keccak access0x1.human)" ]; then why="the check reads another credential"
-    elif ! same "$(rread "the check's addressBook()" call "$4" 'addressBook()(address)' --rpc-url "$1")" "$ZERO"; then why="the check reads an Address Book"
-    elif [ "$(rread "the badges' admin" call "$3" 'hasRole(bytes32,address)(bool)' "0x$(printf '0%.0s' $(seq 1 64))" "$SAFE" --rpc-url "$1")" != true ]; then why="the Safe is not the badges' admin"
-    elif [ "$(rread "the issuer's role" call "$3" 'hasRole(bytes32,address)(bool)' "$role" "$ISSUER" --rpc-url "$1")" != true ]; then why="the issuer does not hold ISSUER_ROLE"
-    elif [ "$(rread "the deployer's role" call "$3" 'hasRole(bytes32,address)(bool)' "$role" "$DEPLOYER" --rpc-url "$1")" != false ]; then why="the deployer holds ISSUER_ROLE"
-    fi
-    [ -z "$why" ] && break
-    [ "$i" = "$DRAW_TRIES" ] || sleep "$DRAW_DELAY"
-  done
-  [ -z "$why" ] || stop "World ID's stage is not on chain as sent: $why. If the public node lags, run  bash script/mainnet.sh ethereum read human  in a minute; else paste this output: a hand finish follows"
-  echo "ok   from the chain: 4 sends (nonce $2 to $n); the pot names the check $4, which reads the badges $3 (World ID's credential, no Address Book); the Safe is the badges' admin; the issuer $ISSUER alone holds ISSUER_ROLE"
-}
-
-# the 4 sends' gas from the receipts; prints HUMAN_GAS <total> <count>
-human_gas() {  # <record dir>
-  python3 - "$1/human-latest.json" <<'PY2'
-import json, sys
-rec = json.load(open(sys.argv[1]))
-total = n = 0
-for t, r in zip(rec["transactions"], rec["receipts"]):
-    used = int(r["gasUsed"], 16) if isinstance(r["gasUsed"], str) else int(r["gasUsed"])
-    total += used; n += 1
-    print(f"ok   {(t.get('function') or t.get('contractName') or 'create')[:60]:60} used {used:>9,} gas")
-print(f"ok   World ID's {n} sends used {total:,} gas")
-print(f"HUMAN_GAS {total} {n}")
-PY2
-}
-
-# the live answers into the record under "human", each read through <read rpc> tried DRAW_TRIES times; after the last try it STOPS naming
-# the step and every send's hash, and writes nothing. check human rehearses it against a copy of the record in .forge/
-write_human() {  # <read rpc> <record dir> <state file> <badges> <check>
-  python3 - "$@" "$POT" "$DEPLOYER" "$ISSUER" "$DRAW_TRIES" "$DRAW_DELAY" <<'PY2'
-import json, os, subprocess, sys, time
-rpc, d, state_path, badges, check, pot, deployer, issuer, tries, delay = sys.argv[1:11]
-tries, delay = int(tries), float(delay)
-hashes = []
-def stop(step, why):
-    sys.exit((f"STOP: write_human, {step}: {why}. Nothing was written to {state_path}. The sends: {' '.join(hashes) or 'none read'}. "
-              "Do not send again: once the node answers, bash script/mainnet.sh ethereum read human; else paste this output: a hand finish "
-              "follows").replace(rpc, "<redacted>"))
-def read(step, *args):
-    last = ""
-    for i in range(tries):
-        p = subprocess.run(["cast", *args, "--rpc-url", rpc], capture_output=True, text=True)
-        if p.returncode == 0 and p.stdout.strip():
-            return p.stdout.strip()
-        last = ((p.stderr or "").strip().splitlines() or [""])[-1]
-        if i < tries - 1:
-            time.sleep(delay)
-    stop(step, f"no answer after {tries} tries {delay:g} s apart ({last[:160]})")
-path = f"{d}/human-latest.json"
-if not os.path.exists(path):
-    stop("the record of human()", f"no {path}")
-rec = json.load(open(path))
-ret = rec["returns"]
-if ret["badges"]["value"].lower() != badges.lower() or ret["check"]["value"].lower() != check.lower():
-    stop("the record of human()", f"it returned {ret['badges']['value']} and {ret['check']['value']}, not {badges} and {check}")
-mined = {r["transactionHash"].lower(): r for r in rec.get("receipts", [])}
-txs = []
-for t in rec["transactions"]:
-    h = (t.get("hash") or "").lower()
-    if h in mined:
-        txs.append({"hash": t["hash"], "function": t.get("function"), "to": (t.get("transaction") or {}).get("to"), "address": t.get("contractAddress")})
-        hashes.append(t["hash"])
-if len(txs) != 4 or len(rec["transactions"]) != 4:
-    stop("the record", f"{len(txs)} mined sends of {len(rec['transactions'])}, not World ID's 4")
-for t in txs:
-    st = read(f"the receipt of {t['hash']}", "receipt", t["hash"], "status")
-    fr = read(f"the sender of {t['hash']}", "receipt", t["hash"], "from")
-    if st.split()[0].lower() not in ("1", "0x1", "true") or fr.lower() != deployer.lower():  # cast 1.8.3 prints "true"
-        stop(f"the receipt of {t['hash']}", f"status {st}, from {fr}")
-for a, what in ((badges, "the badges"), (check, "the check")):
-    if read(f"the code at {what} {a}", "codesize", a) == "0":
-        stop(f"the code at {what}", f"no code at {a}")
-if read("the pot's human()", "call", pot, "human()(address)").lower() != check.lower():
-    stop("the pot's human()", f"the pot does not name {check}")
-if read("the check's badges()", "call", check, "badges()(address)").lower() != badges.lower():
-    stop("the check's badges()", "the check reads other badges")
-state = json.load(open(state_path))
-if "human" in state:
-    stop("the record", f"{state_path} already holds \"human\"")
-state["human"] = {"badges": badges, "humanCheck": check, "issuer": issuer, "transactions": txs}
-tmp = state_path + ".tmp"
-with open(tmp, "w") as f:
-    json.dump(state, f, indent=2)
-    f.write("\n")
-os.replace(tmp, state_path)
-print(f"wrote {state_path}: \"human\" (badges {badges}, humanCheck {check}, issuer {issuer}, {len(txs)} sends read back by hash)")
-PY2
-}
-
-# write_human rehearsed on the fork into a COPY of the record: first through a node that never answers (it must stop, name the step and
-# the hashes, and write nothing), then through the fork; the copy is compared field by field, the record untouched
-human_write_on_fork() {
-  local h0
-  h0="$(shasum -a 256 "$STATE" | awk '{print $1}')"
-  cp "$STATE" "$HUMAN_STATE_COPY"
-  if ( DRAW_TRIES=2; DRAW_DELAY=0; write_human http://127.0.0.1:9 "$HUMAN_LOCAL" "$HUMAN_STATE_COPY" "$human_badges" "$human_check" ) \
-    > .forge/human-write.out 2>&1; then
-    cat .forge/human-write.out; stop "write_human wrote through a node that never answers"
+# on the fork: the pool (live, or opened here with its first deposit), then a stand-in provider joined beside the first deposit so the
+# payback's swaps have depth (coin0 is native ETH on all three: the swappers need no token)
+human_fork_pool() {
+  if [ "$HUMAN_POOL_LIVE" = 1 ]; then
+    echo "ok   the live pool is open: the payback runs on it"
+  else
+    echo "note the pool is not open on $CHAIN: the fork opens it now (World ID's 4 sends above went out before it: naming the check needs no pool)"
+    envs="$(split_env check)" || exit 1; eval "$envs"
+    seeds check
+    fresh_feeds "$HOOK"
+    seed_plan "$local_rpc" "$HOOK"
+    fund_on_fork
+    NO_PIN=1 pool_on_fork "$HOOK"
   fi
-  grep -q "STOP: write_human, the receipt of 0x" .forge/human-write.out && grep -q "The sends: 0x" .forge/human-write.out \
-    || { cat .forge/human-write.out; stop "write_human's stop does not name the step and the hashes"; }
-  cmp -s "$STATE" "$HUMAN_STATE_COPY" || stop "write_human changed the copy although it stopped"
-  echo "ok   write_human through a node that never answers: stopped after 2 tries naming the step and the 4 hashes, wrote nothing"
-  rm -f .forge/human-write.out
-  write_human "$local_rpc" "$HUMAN_LOCAL" "$HUMAN_STATE_COPY" "$human_badges" "$human_check" | sed "s#$HUMAN_STATE_COPY#the copy#"
-  python3 - "$STATE" "$HUMAN_STATE_COPY" "$HUMAN_LOCAL/human-latest.json" "$human_badges" "$human_check" "$ISSUER" <<'PY2'
-import json, sys
-orig_path, copy_path, rec_path, badges, check, issuer = sys.argv[1:7]
-orig, copy = json.load(open(orig_path)), json.load(open(copy_path))
-h = copy.pop("human", None)
-bad = []
-if h is None: sys.exit("STOP: the copy holds no \"human\"")
-if copy != orig: bad.append("write_human changed fields besides \"human\"")
-want = {"badges": badges, "humanCheck": check, "issuer": issuer}
-if set(h) != set(want) | {"transactions"}: bad.append(f"fields {sorted(h)}")
-for k, v in want.items():
-    if str(h.get(k, "")).lower() != v.lower(): bad.append(f"{k} is {h.get(k)!r}, not {v}")
-sent = [t["hash"] for t in json.load(open(rec_path))["transactions"]]
-got = [t["hash"] for t in h.get("transactions", [])]
-if got != sent or len(got) != 4: bad.append(f"transactions {got} are not the fork's 4 sends {sent}")
-if bad: sys.exit("STOP: write_human's record on the fork: " + "; ".join(bad))
-print("ok   write_human on the fork, into a copy of the record: badges, humanCheck, issuer and the 4 hashes field by field; nothing else changed")
-PY2
-  [ "$(shasum -a 256 "$STATE" | awk '{print $1}')" = "$h0" ] || stop "check human changed $STATE"
-  rm -f "$HUMAN_STATE_COPY"
-  echo "ok   $STATE is untouched (sha256 ${h0:0:12})"
-}
-
-write_human_rehearsed() {  # <nonce> <gas>
-  python3 - "$HUMAN_REHEARSED" "$1" "$2" "$(git rev-parse HEAD)" "$(git -C "$ACCESS0X1_REPO" rev-parse HEAD)" "$ISSUER" \
-    "$(cast keccak "$CRED_CODE")" "$human_badges" "$human_check" "$draw_price" "$draw_need" \
-    "$(rread "the head block" block-number --rpc-url "$READ_RPC")" "$POT" <<'PY2'
-import json, sys
-out, nonce, gas, commit, acommit, issuer, codehash, badges, check, price, need, block, pot = sys.argv[1:14]
-n = int(nonce)
-json.dump({"chainId": 1, "rehearsedAtBlock": int(block), "commit": commit, "access0x1Commit": acommit, "issuer": issuer,
-           "credCodeHash": codehash, "pot": pot, "nonce": n, "transactions": 4,
-           "noncePlan": {"CredentialSbt": n, "Safe: grantRole(ISSUER_ROLE, issuer)": n + 1, "HumanCheck": n + 2,
-                         "Safe: pot.setHuman(check)": n + 3},
-           "badges": badges, "check": check, "gas": int(gas), "gasPriceWei": price, "spendCeilingWei": need},
-          open(out, "w"), indent=2)
-print(f"ok   rehearsed at nonce {n}, commit {commit[:7]} (badge repository {acommit[:7]}): badges {badges}, check {check}, 4 sends, ceiling {need} wei")
-PY2
-}
-
-# why check human's record no longer describes what live human would send, or nothing when it still does
-human_stale() {
-  local commit n
-  [ -f "$HUMAN_REHEARSED" ] || { echo "no rehearsal on this machine yet"; return; }
-  commit="$(human_rehearsed commit)"
-  git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "the rehearsal's commit ${commit:0:7} is not in this repository"; return; }
-  git diff --quiet "$commit" HEAD -- src script/EthereumHuman.s.sol script/HumanStage.sol script/MainnetKit.s.sol script/utils script/mainnet.sh \
-    foundry.toml foundry.lock lib remappings.txt || { echo "the human stage's files changed since the rehearsal at ${commit:0:7}"; return; }
-  [ "$(git -C "$ACCESS0X1_REPO" rev-parse HEAD)" = "$(human_rehearsed access0x1Commit)" ] || { echo "the badge's repository moved since the rehearsal"; return; }
-  [ "$(cast keccak "$CRED_CODE")" = "$(human_rehearsed credCodeHash)" ] || { echo "the badge's creation code is not the rehearsed one"; return; }
-  same "$ISSUER" "$(human_rehearsed issuer)" || { echo "the issuer is $ISSUER, the rehearsal's $(human_rehearsed issuer)"; return; }
-  same "$POT" "$(human_rehearsed pot)" || { echo "the pot is $POT, the rehearsal's $(human_rehearsed pot)"; return; }
-  n="$(nonce_now)" || { echo "the deployer has a send pending"; return; }
-  [ "$n" = "$(human_rehearsed nonce)" ] || echo "the deployer's nonce is $n, the rehearsal ran at $(human_rehearsed nonce)"
-}
-
-# the stage read back from the chain (the public node) against the record: the pot's check, the check's badges, the issuer's role
-read_human() {
-  local badges check issuer v bad=0 role
-  python3 -c "import json,sys;sys.exit(0 if 'human' in json.load(open(sys.argv[1])) else 1)" "$STATE" || stop "no \"human\" in $STATE: live human has not run"
-  read -r badges check issuer <<< "$(python3 -c "import json,sys;h=json.load(open(sys.argv[1]))['human'];print(h['badges'], h['humanCheck'], h['issuer'])" "$STATE")"
-  POT="$(jget "$STATE" pot)"; SAFE="$(jget "$STATE" safe)"
-  role="$(cast keccak ISSUER_ROLE)"
-  human_is() {  # <what> <read> <want>
-    if same "$2" "$3"; then echo "ok   $1: $2"; else echo "MISMATCH $1: $2, the record says $3"; bad=1; fi
-  }
-  v="$(rread "the pot's human()" call "$POT" 'human()(address)' --rpc-url "$READ_RPC")" || exit 1
-  human_is "the pot's human()" "$v" "$check"
-  v="$(rread "the check's badges()" call "$check" 'badges()(address)' --rpc-url "$READ_RPC")" || exit 1
-  human_is "the check's badges()" "$v" "$badges"
-  v="$(rread "the issuer's role" call "$badges" 'hasRole(bytes32,address)(bool)' "$role" "$issuer" --rpc-url "$READ_RPC")" || exit 1
-  human_is "ISSUER_ROLE of $issuer on the badges" "$v" true
-  v="$(rread "the badges' admin" call "$badges" 'hasRole(bytes32,address)(bool)' "0x$(printf '0%.0s' $(seq 1 64))" "$SAFE" --rpc-url "$READ_RPC")" || exit 1
-  human_is "the Safe $SAFE is the badges' admin" "$v" true
-  v="$(rread "the deployer counts" call "$POT" 'isHuman(address)(bool)' "$DEPLOYER" --rpc-url "$READ_RPC")" || exit 1
-  human_is "the deployer counts as human for the pot (no badge)" "$v" false
-  [ "$bad" = 0 ] || stop "the chain disagrees with $STATE (MISMATCH above)"
-  echo "read human done: the pot pays World ID badge holders back; badges $badges, check $check, issuer $issuer"
+  fund_stranger
+  HOOK="$HOOK" forge script "$SCRIPT" --sig 'joinAny()' --rpc-url "$local_rpc" --sender "$STRANGER" --unlocked --broadcast --slow -vv \
+    > .forge/human-join.out 2>&1 || { cat .forge/human-join.out; stop "the stand-in provider could not join the pool on the fork"; }
+  grep -A1 JOINED .forge/human-join.out || true
+  rm -f .forge/human-join.out
 }
 
 case "${1:-}" in
@@ -1855,51 +1554,7 @@ case "${1:-}" in
         ;;
       human)
         human_only
-        clean script/EthereumHuman.s.sol script/HumanStage.sol
-        clean_access0x1
-        on_chain "$READ_RPC"
-        human_env
-        human_none_earlier "$READ_RPC"
-        human_safe_one_owner "$READ_RPC"
-        n="$(nonce_now)"
-        echo "ok   chain 1 (ethereum), deployer $DEPLOYER nonce $n (latest and pending)"
-        fork_up
-        trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local/MainnetKit.s.sol broadcast/local/EthereumHuman.s.sol .forge/cache/local "$HUMAN_STATE_COPY"' EXIT
-        # 1. the 4 sends, broadcast on the fork exactly as live human sends them, each at the address its nonce gives
-        want_badges="$(cast compute-address "$DEPLOYER" --nonce "$n" | awk '{print $NF}')"
-        want_check="$(cast compute-address "$DEPLOYER" --nonce "$((n + 2))" | awk '{print $NF}')"
-        EXPECT_BADGES="$want_badges" EXPECT_CHECK="$want_check" human_send "$local_rpc" "$HUMAN_LOCAL" .forge/human-fork.out --unlocked
-        grep -E "^ *(BADGES|CHECK) " .forge/human-fork.out || true
-        rm -f .forge/human-fork.out
-        same "$human_badges" "$want_badges" && same "$human_check" "$want_check" \
-          || stop "the sends put the badges at $human_badges and the check at $human_check, the nonces give $want_badges and $want_check"
-        human_prove "$local_rpc" "$n" "$human_badges" "$human_check"
-        human_gas "$HUMAN_LOCAL" > .forge/human-gas.out || { cat .forge/human-gas.out; stop "no gas from the fork's receipts"; }
-        grep -v '^HUMAN_GAS' .forge/human-gas.out
-        read -r gas txs <<< "$(awk '$1=="HUMAN_GAS"{print $2, $3}' .forge/human-gas.out)"; rm -f .forge/human-gas.out
-        [ "$txs" = 4 ] || stop "the fork's record holds $txs sends, not 4"
-        # 2. once and for ever; a voucher the server signs with the real KMS key mints a badge that counts for the pot
-        draw_once_on_fork "$POT" "$human_check" "the pot"
-        draw_kms_probe_on_fork "$human_badges" "$POT" "the pot"
-        # 3. the payback itself on the live pool: a stand-in provider joins it beside what it holds, a stranger swaps and the pot fills
-        #    from both lists, a badge holder is paid back from the pot, the stranger is not, refused and replayed vouchers fail
-        fund_stranger
-        HOOK="$HOOK" forge script "$SCRIPT" --sig 'joinAny()' --rpc-url "$local_rpc" --sender "$STRANGER" --unlocked --broadcast --slow -vv \
-          > .forge/human-join.out 2>&1 || { cat .forge/human-join.out; stop "the stand-in provider could not join the pool on the fork"; }
-        grep -A1 JOINED .forge/human-join.out || true
-        rm -f .forge/human-join.out
-        FORK=true BADGES="$human_badges" CHECK="$human_check" STRANGER="$STRANGER" forge script "$HUMAN_SCRIPT" --sig 'rehearseHuman()' \
-          --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv > .forge/human-rehearse.out 2>&1 \
-          || { cat .forge/human-rehearse.out; stop "the payback rehearsal failed on the fork"; }
-        grep -E "POT_HELD|REBATE_PAID|REHEARSED:" .forge/human-rehearse.out
-        grep -q "REHEARSED:" .forge/human-rehearse.out || stop "the payback rehearsal did not finish"
-        rm -f .forge/human-rehearse.out
-        # 4. the record live human writes, written here into a copy; the verification payloads; the ceiling
-        human_write_on_fork
-        DRY=1 verify_badge_pair human "$human_badges" "$human_check"
-        draw_ceiling "$gas" check 0
-        write_human_rehearsed "$n" "$gas"
-        echo "check human done: World ID's payback passes on a fork of Ethereum from nonce $n. live human sends 4 transactions from nonce $n"
+        human_check
         ;;
       *) stop "check | check pool | check human | check draw";;
     esac
@@ -1983,28 +1638,7 @@ case "${1:-}" in
         ;;
       human)
         human_only
-        clean script/EthereumHuman.s.sol script/HumanStage.sol
-        clean_access0x1
-        draw_flashbots_only
-        on_chain "$RPC"
-        on_chain "$READ_RPC"
-        human_env
-        human_none_earlier "$READ_RPC"
-        human_safe_one_owner "$READ_RPC"
-        why="$(human_stale)"
-        [ -z "$why" ] || stop "World ID's rehearsal is stale ($why): run  bash script/mainnet.sh ethereum check human  first"
-        n="$(nonce_now)"
-        echo "ok   chain 1 (ethereum), deployer nonce $n, as rehearsed"
-        draw_ceiling "$(human_rehearsed gas)" live 0
-        [ -f "${ENV_FILE:-$HOME/.config/estate/etherscan.env}" ] || stop "no Etherscan key file: verification on Etherscan runs in this command"
-        confirm "World ID's payback (4 transactions: CredentialSbt with the Safe as admin, the Safe's grant of ISSUER_ROLE to $ISSUER, HumanCheck, the Safe's setHuman on the pot $POT, once for ever)"
-        EXPECT_BADGES="$(human_rehearsed badges)" EXPECT_CHECK="$(human_rehearsed check)" \
-          human_send "$RPC" "$HUMAN_DIR" - --account "$ACCOUNT"
-        human_prove "$READ_RPC" "$n" "$human_badges" "$human_check"
-        write_human "$READ_RPC" "$HUMAN_DIR" "$STATE" "$human_badges" "$human_check"
-        verify_badge_pair human
-        bash "$self" ethereum read human
-        echo "World ID's 4 sends are done: the pot pays back every wallet that holds the badge (access0x1.com/hook/human hands it out)"
+        human_live
         ;;
       *) stop "live kit | live pool | live human | live draw";;
     esac
@@ -2025,7 +1659,7 @@ case "${1:-}" in
   read)
     [ -f "$STATE" ] || stop "no $STATE yet"
     if [ "${2:-}" = draw ]; then draw_only; on_chain "$READ_RPC"; read_draw; exit 0; fi
-    if [ "${2:-}" = human ]; then human_only; on_chain "$READ_RPC"; read_human; exit 0; fi
+    if [ "${2:-}" = human ]; then human_only; on_chain "$READ_RPC"; human_paths; read_human; exit 0; fi
     read_back "$RPC" "$(jget "$STATE" safe)" "$(jget "$STATE" source)" "$(jget "$STATE" hook)" "$(jget "$STATE" stats)" "$(jget "$STATE" pot)" "$(jget "$STATE" tipJar)" "$(jget "$STATE" floor)"
     ;;
   sourcify)
@@ -2045,8 +1679,8 @@ case "${1:-}" in
     case "${2:-}" in
       human)
         human_only
-        python3 -c "import json;json.load(open('$STATE'))['human']" 2>/dev/null || stop "no human in $STATE: live human has not run"
-        verify_badge_pair human
+        human_paths
+        human_verify
         ;;
       draw)
         draw_only
@@ -2092,5 +1726,5 @@ case "${1:-}" in
     bash "$self" ethereum safe draw
     echo "the draw's 5 sends are on chain and recorded. The Safe signs the batch in $DRAW_SAFE_JSON; then: bash script/mainnet.sh ethereum read draw"
     ;;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum only: check human | live human | verify human | read human | check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum, base, unichain: check human | live human | verify human | read human; ethereum only: check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac

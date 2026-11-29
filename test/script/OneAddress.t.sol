@@ -52,7 +52,7 @@ contract OneAddressTest is Test {
     OneAddressHarness internal one;
     address internal stranger = makeAddr("stranger");
 
-    string[11] internal names = [
+    string[13] internal names = [
         "Mandate",
         "ChainlinkSource",
         "MandateStats",
@@ -63,7 +63,9 @@ contract OneAddressTest is Test {
         "StockGate",
         "StockLens",
         "StockShelf",
-        "AgentFloat"
+        "AgentFloat",
+        "CredentialSbt", // World ID's badges (script/HumanStage.sol)
+        "HumanCheck"
     ];
 
     function setUp() public {
