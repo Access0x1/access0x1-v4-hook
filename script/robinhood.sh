@@ -4,18 +4,25 @@
 #
 #   bash script/robinhood.sh check        sends nothing: committed tree, chain, nonce 0, balance, the analysis gate, stage 1 on a
 #                                         local fork of the live chain (every address checked), the live node's gas for stage 1
-#   bash script/robinhood.sh check pools  sends nothing: stage 1 (or the live kit, once sent), a day passed, stage 2 with the real
-#                                         split file, and a swap each way through each new pool, all on a local fork
+#   bash script/robinhood.sh check pools  sends nothing: stage 1 (or the live kit, once sent), the gate's wait passed, stage 2 with
+#                                         the real split file, and a swap each way through each new pool, all on a local fork
 #   (live kit and live pools run check / check pools themselves, and commit the new pin, when it is missing or stale)
-#   bash script/robinhood.sh live kit     SENDS stage 1 (the number its pin records): six linked libraries, the Safe, the hook at an address
-#                                         mined for 0x28C8, the door, the gate, the stats helper, then through the Safe the five
+#                                         check prints the hook's address and STOPS unless it is the one address of
+#                                         script/utils/OneAddress.sol (HOOK), the same on Ethereum, Base, Unichain and here
+#   bash script/robinhood.sh live kit     SENDS stage 1 (the number its pin records): six linked libraries, the Safe (kept where an
+#                                         earlier kit made it), then through CreateX's CREATE3 (one address per contract type on every
+#                                         network, nothing upgradeable) the hook at its one address, the door, the gate, the stats helper, then through the Safe the five
 #                                         coins (NVDA, TSLA, USDG, native ETH, WETH) with their Chainlink feeds and the four routes, then the pot (src/helpers/HumanRebate.sol,
 #                                         owned by the Safe: verified humans are paid back a tenth of the lowest fee from it), and
 #                                         the tip jar (src/helpers/TipJar.sol: DONATE only, no VRF on this chain), and last the
-#                                         three helpers around the stock pools (StockLens, StockShelf, AgentFloat: no owner, no setting);
-#                                         verifies every contract on Sourcify
-#                                         and on Blockscout (the explorer the Uniswap hooklist reads on 4663; HOOKLIST.md)
-#   (wait a day: a coin the gate lists counts a day after it is added; send stage 2 on a weekday while the stock feeds print)
+#                                         three helpers around the stock pools (StockLens, StockShelf, AgentFloat: no owner, no setting).
+#                                         The send carries no verification: right after it the wrapper checks every receipt and
+#                                         writes the record, THEN submits every contract to Sourcify and to Blockscout (the explorer
+#                                         the Uniswap hooklist reads on 4663; HOOKLIST.md), retrying through rate limits and
+#                                         challenge pages for up to 30 minutes; what is left is carried on by `sourcify` / `explorer`
+#   bash script/robinhood.sh finish kit   sends nothing: for a stage 1 that landed while its run stopped before the record was written
+#   (wait WAIT, one hour (RobinhoodChain.WAIT, fixed in the gate for ever): a coin the gate lists counts that long after it is
+#    added; send stage 2 on a weekday while the stock feeds print)
 #   bash script/robinhood.sh live pools   SENDS stage 2 (10 transactions): each pool opened with the pot last on both of its lists
 #                                         (script/utils/PotLists.sol), its two coins approved and its first deposit, in that order
 #                                         (script/utils/KitPool.sol: never an open and empty pool); then through the Safe the pot's
@@ -24,8 +31,10 @@
 #                                         Join with a Stock Token, with stand-in split wallets, a stand-in Tesla holder and the page's
 #                                         stocks block in .forge/stocks.fork.json; Ctrl-C stops it
 #   bash script/robinhood.sh read         sends nothing: reads the deployment back from the chain
-#   bash script/robinhood.sh sourcify     sends nothing: asks Sourcify whether every contract is verified
-#   bash script/robinhood.sh explorer     sends no transaction: verifies on Blockscout any contract of stage 1 not verified there
+#   bash script/robinhood.sh sourcify     sends no transaction: submits to Sourcify every contract of stage 1 not verified there yet,
+#                                         retrying for up to VERIFY_MINUTES (default 30); safe to run any number of times
+#   bash script/robinhood.sh explorer     sends no transaction: verifies on Blockscout any contract of stage 1 not verified there,
+#                                         retrying the same way
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-4663.json), shaped like script/mandate-split.example.json.
@@ -33,8 +42,10 @@
 # each pool's first deposit in raw units (6 decimals), are required live; the stock side is its worth at the gate's Chainlink price
 # read at run time. Refused before anything is sent: a deposit under the hook's dust floors (1,000 raw units of a coin held), a base
 # fee under 50 pips, a spacing under 10 with a base fee of 500 pips or more, a key already open. check pools rehearses 100 USDG a pool.
-# The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73). Each live stage refuses unless the deployer's
-# nonce, latest AND pending, is the one the stage was rehearsed at, needs a terminal, the typed word SEND, then the keystore password.
+# The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73). live pools refuses unless the deployer's nonce,
+# latest AND pending, is the one it was rehearsed at; live kit only needs latest and pending to agree (with CREATE3 no address follows
+# from the nonce, 2026-11-29), the pin's hook to be the one address and no code to be there yet. Each live stage needs a terminal,
+# the typed word SEND, then the keystore password.
 # If a live stage stops part way, do not run it again: paste the output.
 set -euo pipefail
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -63,12 +74,13 @@ FEEDS="0x379EC4f7C378F34a1B47E4F3cbeBCbAC3E8E9F15 0x4A1166a659A55625345e9515b32a
 # address, the nonce after the stage, the gas) into deployments/4663.rehearsal.json, the pin; `check pools` adds stage 2's nonces and
 # gas. The live stages, `read` and `serve` take every expected address from that pin, and refuse without it or with it uncommitted. A
 # code change needs one command (`check`, then `check pools`) and every number follows; the course repo's hookathon/scripts/pins-doc.py renders the documents from
-# the pins and fails when one drifts. How the addresses follow from the nonces: the six libraries go to their CREATE2 addresses (salt
-# 0, nonces 0-5), the Safe is the proxy factory's CREATE2 of the script's salt (nonce 6), the hook a call to the CREATE2 deployer
-# (nonce 7) at an address mined for 0x28C8 that names the gate, the door a plain create at nonce 8, the gate at nonce 9, the stats
-# helper at 10, the Safe's calls for the gate's tables, the pot, the tip jar, then StockLens, StockShelf and AgentFloat, the last three
-# plain creates (their addresses come from the fork's record by contract name).
+# the pins and fails when one drifts. Where the addresses come from (none from a nonce): the six libraries go to their CREATE2
+# addresses (salt 0), the Safe is the proxy factory's CREATE2 of the script's salt, and every kit contract is a CREATE3 through CreateX
+# at its type's one address (script/utils/OneAddress.sol): the hook (its 0x28C8 bits mined once), the door, the gate, the stats
+# helper, the pot, the tip jar, StockLens, StockShelf and AgentFloat (their addresses come from the stage's manifest).
 PIN=deployments/4663.rehearsal.json
+# the hook's one address on every network (script/utils/OneAddress.sol HOOK, mined once): read from the source, never typed here
+ONE_HOOK="$(grep -oE 'address internal constant HOOK = 0x[0-9a-fA-F]{40}' script/utils/OneAddress.sol | grep -oE '0x[0-9a-fA-F]{40}')"
 pin_get() { python3 -c "import json,sys;v=json.load(open('$PIN')).get(sys.argv[1]);print('' if v is None else v)" "$1"; }
 EXPECT_SAFE=""; EXPECT_HOOK=""; EXPECT_DOOR=""; EXPECT_GATE=""; EXPECT_STATS=""; EXPECT_POT=""; EXPECT_TIPJAR=""
 EXPECT_LENS=""; EXPECT_SHELF=""; EXPECT_FLOAT=""
@@ -89,9 +101,12 @@ pin_stale() {  # kit | pools
   if [ "$1" = kit ]; then commit="$(pin_get rehearsedAtCommit)"; want="$(pin_get nonceKit)"
   else commit="$(pin_get poolsRehearsedAtCommit)"; want="$(pin_get noncePools)"; [ -n "$want" ] || want="$(pin_get nonceKitEnd)"; fi
   [ -n "$commit" ] || { echo "stage 2 has no pin yet"; return; }
+  [ "$(pin_get hook | tr '[:upper:]' '[:lower:]')" = "$(echo "$ONE_HOOK" | tr '[:upper:]' '[:lower:]')" ] || { echo "the pin's hook $(pin_get hook) is not the one address $ONE_HOOK"; return; }
+  [ "$(pin_get uncommitted)" != True ] || { echo "the pin was rehearsed on an uncommitted tree"; return; }
   git cat-file -e "$commit^{commit}" 2>/dev/null || { echo "the pin's commit ${commit:0:7} is not in this repository"; return; }
   git diff --quiet "$commit" HEAD -- src script/RobinhoodChain.s.sol script/utils script/robinhood.sh foundry.toml foundry.lock lib remappings.txt \
     || { echo "what gets deployed changed since the rehearsal at ${commit:0:7}"; return; }
+  [ "$1" = kit ] && return   # stage 1: no address follows from the nonce (CREATE3); kit_landed holds the send to its own nonces
   n="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
   [ "$n" = "$want" ] || echo "the deployer's nonce is $n, the rehearsal ran at $want"
 }
@@ -127,13 +142,14 @@ $dirty"
   echo "ok   src, the deploy script, its helpers and foundry.toml are committed ($(git rev-parse --short HEAD))"
 }
 
-guard() {
+guard() {  # <nonce the stage was rehearsed at | any>
   local want="$1"
   [ "$(cast chain-id --rpc-url "$RPC")" = 4663 ] || stop "the RPC is not Robinhood Chain"
   local latest pending
   latest="$(cast nonce "$DEPLOYER" --rpc-url "$RPC")"
   pending="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"
-  [ "$latest" = "$want" ] && [ "$pending" = "$want" ] || stop "deployer nonce is latest $latest / pending $pending, this stage was rehearsed at $want"
+  [ "$latest" = "$pending" ] || stop "deployer nonce is latest $latest / pending $pending: wait for the pending send"
+  [ "$want" = any ] || [ "$latest" = "$want" ] || stop "deployer nonce is $latest, this stage was rehearsed at $want"
   echo "ok   chain 4663, deployer $DEPLOYER nonce $latest (latest and pending)"
 }
 
@@ -234,18 +250,71 @@ holdings() {
   done
 }
 
-# stage 1's public record into deployments/4663.mandate.json
+# Stage 1 landed whole: every transaction of its record has a receipt with status 1 on the chain, as many as the rehearsal sent, and
+# the deployer's nonce is where the record's own nonces end. Reads only. Run right after every live send, and by finish kit.
+kit_landed() {
+  python3 - "$KIT_RECORD" "$PIN" "$RPC" "$DEPLOYER" <<'PY2'
+import json, subprocess, sys
+rec_path, pin_path, rpc, deployer = sys.argv[1:5]
+rec, pin = json.load(open(rec_path)), json.load(open(pin_path))
+want = int(pin["nonceKitEnd"]) - int(pin["nonceKit"])
+txs = rec["transactions"]
+if len(txs) != want:
+    sys.exit(f"STOP: stage 1's record holds {len(txs)} transactions, the rehearsal sent {want}")
+bad = []
+for t in txs:
+    p = subprocess.run(["cast", "receipt", t["hash"], "--rpc-url", rpc, "--json"], capture_output=True, text=True)
+    status = json.loads(p.stdout).get("status") if p.returncode == 0 and p.stdout.strip() else None
+    if status not in ("0x1", 1):
+        bad.append(f"{t['hash']} ({t.get('contractName') or t.get('function')}): {status}")
+if bad:
+    sys.exit("STOP: not every stage-1 transaction is on the chain with status 1:\n" + "\n".join(bad))
+n = int(subprocess.run(["cast", "nonce", deployer, "--rpc-url", rpc], capture_output=True, text=True).stdout.strip())
+first = int(str(txs[0]["transaction"]["nonce"]), 0)
+if n != first + len(txs):
+    sys.exit(f"STOP: the deployer's nonce is {n}, stage 1's {len(txs)} transactions from nonce {first} end at {first + len(txs)}")
+print(f"ok   stage 1 landed whole: {len(txs)} of {len(txs)} transactions with status 1, nonces {first} to {n - 1}")
+PY2
+}
+
+# WAIT in words, from the gate's own wait() as the rehearsal read it (deployments/4663.rehearsal.json "wait", seconds)
+wait_words() {
+  python3 -c "import json,sys;w=int(json.load(open(sys.argv[1])).get('wait',0));print(f'{w // 3600} hour' + ('s' if w // 3600 != 1 else '') if w and w % 3600 == 0 else f'{w} s')" "$PIN"
+}
+
+# what the verification step reads: the live record when it names its contracts (every kit since the one address), else the send's record
+verify_source() {
+  if [ -f "$STATE" ] && python3 -c "import json,sys;sys.exit(0 if 'contracts' in json.load(open(sys.argv[1])) else 1)" "$STATE"; then echo "$STATE"
+  else echo "$KIT_RECORD"; fi
+}
+
+# every contract of stage 1 on Sourcify, then on Blockscout, each retried through rate limits and challenge pages for up to
+# VERIFY_MINUTES (default 30); never a STOP: what is left is named with the command that carries on
+verify_kit() {
+  local src="$1" left=""
+  python3 script/utils/explorer_verify.py sourcify "$src" 4663 "${VERIFY_MINUTES:-30}" || left="$left sourcify"
+  python3 script/utils/explorer_verify.py verify "$src" 4663 "${VERIFY_MINUTES:-30}" || left="$left explorer"
+  if [ -z "$left" ]; then
+    echo "ok   every contract of stage 1 is verified on Sourcify and on Blockscout"
+  else
+    for m in $left; do echo "NOTE not every contract is verified yet ($m): carry on any time with  bash script/robinhood.sh $m"; done
+  fi
+}
+
+# stage 1's public record into deployments/4663.mandate.json, with every contract's name, address and constructor arguments from the
+# stage's own manifest (each held to its CreateX call: script/utils/explorer_verify.py manifest), for the verification step
 write_kit() {
-  python3 - "$KIT_RECORD" "$STATE" "$EXPECT_HOOK" "$EXPECT_SAFE" "$EXPECT_DOOR" "$EXPECT_GATE" "$EXPECT_STATS" "$EXPECT_POT" "$EXPECT_TIPJAR" \
-    "$EXPECT_LENS" "$EXPECT_SHELF" "$EXPECT_FLOAT" <<'PY2'
+  python3 script/utils/explorer_verify.py manifest "$KIT_RECORD" 4663 > .forge/rh-manifest.json || stop "the stage's manifest does not match its record (above)"
+  python3 - "$KIT_RECORD" "$STATE" .forge/rh-manifest.json "$(pin_get wait)" "$EXPECT_HOOK" "$EXPECT_SAFE" "$EXPECT_DOOR" "$EXPECT_GATE" \
+    "$EXPECT_STATS" "$EXPECT_POT" "$EXPECT_TIPJAR" "$EXPECT_LENS" "$EXPECT_SHELF" "$EXPECT_FLOAT" <<'PY2'
 import json, sys
-rec_path, state_path, *expect = sys.argv[1:]
-rec = json.load(open(rec_path))
+rec_path, state_path, man_path, wait, *expect = sys.argv[1:]
+rec, man = json.load(open(rec_path)), json.load(open(man_path))
 r = rec["returns"]
 def created(name):
-    found = [t["contractAddress"] for t in rec["transactions"] if t.get("transactionType") == "CREATE" and t.get("contractName") == name]
+    found = [c["address"] for c in man["contracts"] if c["name"] == name]
     if len(found) != 1:
-        sys.exit(f"STOP: stage 1's record has {len(found)} creations of {name}, not 1; nothing written")
+        sys.exit(f"STOP: stage 1's manifest names {len(found)} {name}, not 1; nothing written")
     return found[0]
 got = [r["hook"]["value"], r["safe"]["value"], r["door"]["value"], r["gate"]["value"], r["stats"]["value"], r["pot"]["value"],
        r["tipJar"]["value"], created("StockLens"), created("StockShelf"), created("AgentFloat")]
@@ -254,13 +323,14 @@ for name, g, e in zip(("hook", "safe", "door", "gate", "stats", "pot", "tipJar",
         sys.exit(f"STOP: stage 1's record names the {name} {g}, the rehearsal predicted {e}; nothing written")
 state = {"chainId": 4663, "deployer": rec["transactions"][0]["transaction"]["from"], "commit": rec.get("commit"),
          "hook": got[0], "safe": got[1], "door": got[2], "gate": got[3], "stats": got[4], "pot": got[5], "tipJar": got[6],
-         "lens": got[7], "shelf": got[8], "float": got[9],
-         "libraries": rec.get("libraries", []),
+         "lens": got[7], "shelf": got[8], "float": got[9], "wait": int(wait) if wait else None,
+         "libraries": rec.get("libraries", []), "contracts": man["contracts"],
          "kitTransactions": [{"hash": t["hash"], "contract": t.get("contractName"), "address": t.get("contractAddress"),
                               "function": t.get("function")} for t in rec["transactions"]]}
 json.dump(state, open(state_path, "w"), indent=2)
 print("wrote", state_path)
 PY2
+  rm -f .forge/rh-manifest.json
 }
 
 # the pools' ids into deployments/4663.mandate.json (never the split's addresses: those are on chain only)
@@ -302,12 +372,17 @@ fork_up() {
 kit_on_fork() {
   forge script "$SCRIPT" --sig 'kit()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > .forge/rh-kit.out 2>&1 || { cat .forge/rh-kit.out; stop "stage 1 failed on the fork"; }
-  grep -E "^ *(SAFE|HOOK|DOOR|GATE|STATS|POT|TIPJAR|LENS|SHELF|FLOAT) " .forge/rh-kit.out
+  grep -E "^ *(SAFE|HOOK|DOOR|GATE|STATS|POT|TIPJAR|LENS|SHELF|FLOAT|CREATE3) " .forge/rh-kit.out
   got() { grep -E "^ *$1 +0x" .forge/rh-kit.out | head -1 | grep -oE '0x[0-9a-fA-F]{40}'; }
   fork_safe="$(got SAFE)"; fork_hook="$(got HOOK)"; fork_door="$(got DOOR)"; fork_gate="$(got GATE)"
   fork_stats="$(got STATS)"; fork_pot="$(got POT)"; fork_tipjar="$(got TIPJAR)"
   fork_lens="$(got LENS)"; fork_shelf="$(got SHELF)"; fork_float="$(got FLOAT)"
   for v in fork_safe fork_hook fork_door fork_gate fork_stats fork_pot fork_tipjar fork_lens fork_shelf fork_float; do [ -n "${!v}" ] || stop "the fork's stage 1 printed no ${v#fork_}"; done
+  echo "HOOK ADDRESS on Robinhood Chain (4663): $fork_hook"
+  same "$fork_hook" "$ONE_HOOK" || stop "the hook landed at $fork_hook on the fork, not at its one address $ONE_HOOK (script/utils/OneAddress.sol)"
+  echo "ok   the hook is at its one address $ONE_HOOK, the same on Ethereum, Base, Unichain and Robinhood Chain"
+  fork_wait="$(cast call "$fork_gate" 'wait()(uint256)' --rpc-url "$local_rpc" | cut -d' ' -f1)"
+  echo "ok   the gate's wait is $fork_wait s (RobinhoodChain.WAIT, fixed for ever once sent): the pool stage can go out that long after stage 1"
   if [ -n "$EXPECT_HOOK" ]; then
     for pair in "safe $EXPECT_SAFE $fork_safe" "hook $EXPECT_HOOK $fork_hook" "door $EXPECT_DOOR $fork_door" "gate $EXPECT_GATE $fork_gate" \
       "stats $EXPECT_STATS $fork_stats" "pot $EXPECT_POT $fork_pot" "tipJar $EXPECT_TIPJAR $fork_tipjar" \
@@ -331,11 +406,12 @@ kit_on_fork() {
 write_pin() {
   python3 - "$PIN" "$(git rev-parse HEAD)" "$(cast block-number --rpc-url "$RPC")" "$DEPLOYER" "$NONCE_KIT" "$fork_kit_end" \
     "$EXPECT_SAFE" "$EXPECT_HOOK" "$EXPECT_DOOR" "$EXPECT_GATE" "$EXPECT_STATS" "$EXPECT_POT" "$EXPECT_TIPJAR" "$1" \
-    .forge/rh-code.json "$EXPECT_LENS" "$EXPECT_SHELF" "$EXPECT_FLOAT" <<'PY2'
+    .forge/rh-code.json "$EXPECT_LENS" "$EXPECT_SHELF" "$EXPECT_FLOAT" "$fork_wait" "$ONE_HOOK" "${REHEARSE_UNCOMMITTED:-}" <<'PY2'
 import json, sys
-path, commit, block, deployer, n0, n1, safe, hook, door, gate, stats, pot, jar, gas, code, lens, shelf, flt = sys.argv[1:]
-json.dump({"chainId": 4663, "chain": "robinhood", "rehearsedAtCommit": commit, "rehearsedAtBlock": int(block), "deployer": deployer,
-           "nonceKit": int(n0), "nonceKitEnd": int(n1), "safe": safe, "hook": hook, "door": door, "gate": gate, "stats": stats,
+path, commit, block, deployer, n0, n1, safe, hook, door, gate, stats, pot, jar, gas, code, lens, shelf, flt, wait, one, dirty = sys.argv[1:]
+json.dump({"chainId": 4663, "chain": "robinhood", "rehearsedAtCommit": commit, **({"uncommitted": True} if dirty == "1" else {}),
+           "rehearsedAtBlock": int(block), "deployer": deployer,
+           "nonceKit": int(n0), "nonceKitEnd": int(n1), "oneAddressHook": one, "wait": int(wait), "safe": safe, "hook": hook, "door": door, "gate": gate, "stats": stats,
            "pot": pot, "tipJar": jar, "lens": lens, "shelf": shelf, "float": flt, "kitGas": int(gas), "code": json.load(open(code))},
           open(path, "w"), indent=2)
 open(path, "a").write("\n")
@@ -370,7 +446,10 @@ def rpc_call(url, method, params):
     p = subprocess.run(["cast", "rpc", method, *params, "--rpc-url", url], capture_output=True, text=True)
     return json.loads(p.stdout) if p.returncode == 0 else None
 bad = 0
-for i, t in enumerate(json.load(open(path))["transactions"]):
+txs = json.load(open(path))["transactions"]
+# the first call to CreateX (the hook, through CREATE3): the libraries and the Safe, where this run makes them, come before it
+first_create3 = next(i for i, t in enumerate(txs) if (t["transaction"].get("to") or "").lower() == "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed")
+for i, t in enumerate(txs):
     tx = rpc_call(fork, "eth_getTransactionByHash", [t["hash"]])
     rc = rpc_call(fork, "eth_getTransactionReceipt", [t["hash"]])
     if not tx or not rc or rc.get("status") != "0x1":
@@ -378,7 +457,7 @@ for i, t in enumerate(json.load(open(path))["transactions"]):
     limit, used = int(tx["gas"], 16), int(rc["gasUsed"], 16)
     what = t.get("function") or t.get("contractName") or t["transactionType"]
     need, src = used, "fork used"
-    if i <= 6:  # the libraries and the Safe: nothing they need is made earlier in the stage, so the live node can price them
+    if i < first_create3:  # the libraries and the Safe: nothing they need is made earlier in the stage, so the live node can price them
         where = ["--create", t["transaction"]["input"]] if t["transaction"].get("to") is None else [t["transaction"]["to"], t["transaction"]["input"]]
         p = subprocess.run(["cast", "estimate", "--from", sender, "--rpc-url", rpc, *where], capture_output=True, text=True)
         if p.returncode != 0:
@@ -406,12 +485,15 @@ print(f"ok   stage total {total:,} gas")
 PY2
 }
 
-# a day later on the fork, and every feed with a fresh answer: when the stock market is shut the real feeds stop printing, so the
-# rehearsal puts script/utils/FreshFeed.sol's code at each feed's address holding that feed's own last answer (FORK ONLY, said aloud)
+# the gate's WAIT (its own wait(), RobinhoodChain.WAIT) and a minute later on the fork, and every feed with a fresh answer: when the
+# stock market is shut the real feeds stop printing, so the rehearsal puts script/utils/FreshFeed.sol's code at each feed's address
+# whose last print is past the 12-hour limit, holding that feed's own last answer (FORK ONLY, said aloud)
 fresh_feeds() {
-  cast rpc evm_increaseTime 86460 --rpc-url "$local_rpc" >/dev/null
+  local code feed answer dec round now wait
+  wait="$(cast call "$EXPECT_GATE" 'wait()(uint256)' --rpc-url "$local_rpc" | cut -d' ' -f1)"
+  cast rpc evm_increaseTime "$((wait + 60))" --rpc-url "$local_rpc" >/dev/null
   cast rpc evm_mine --rpc-url "$local_rpc" >/dev/null
-  local code feed answer dec round now
+  echo "note the fork's clock moves $((wait + 60)) s ahead: the gate's wait ($wait s) and a minute (fork only)"
   code="$(forge inspect script/utils/FreshFeed.sol:FreshFeed deployedBytecode)"
   now="$(cast block latest --field timestamp --rpc-url "$local_rpc")"
   for feed in $FEEDS; do
@@ -422,7 +504,7 @@ fresh_feeds() {
     cast rpc anvil_setStorageAt "$feed" 0x0 "$(cast to-uint256 "$answer")" --rpc-url "$local_rpc" >/dev/null
     cast rpc anvil_setStorageAt "$feed" 0x1 "$(cast to-uint256 "$dec")" --rpc-url "$local_rpc" >/dev/null
     cast rpc anvil_setStorageAt "$feed" 0x2 "$(cast to-uint256 "$round")" --rpc-url "$local_rpc" >/dev/null
-    echo "NOTE feed $feed last printed $((now - updated)) s before the fork's clock (a day ahead, past the 12-hour limit): the FORK ONLY answers its last real answer $answer now"
+    echo "NOTE feed $feed last printed $((now - updated)) s before the fork's clock (past the 12-hour limit): the FORK ONLY answers its last real answer $answer now"
   done
 }
 
@@ -523,18 +605,16 @@ read_back() {
   fi
 }
 
-sourcify() {
-  local a status bad=0
-  for a in $EXPECT_HOOK $EXPECT_DOOR $EXPECT_GATE $EXPECT_STATS $EXPECT_POT $EXPECT_TIPJAR $EXPECT_LENS $EXPECT_SHELF $EXPECT_FLOAT $(python3 -c "import json;[print(l.split(':')[-1]) for l in json.load(open('$STATE')).get('libraries',[])]" 2>/dev/null); do
-    status="$(curl -sS --max-time 15 "https://sourcify.dev/server/v2/contract/4663/$a" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('match') or d.get('error') or d.get('message') or 'unknown')" 2>/dev/null || echo unreachable)"
-    case "$status" in exact_match|match) echo "ok   Sourcify $a: $status";; *) echo "MISS Sourcify $a: $status"; bad=1;; esac
-  done
-  return $bad
-}
 
 case "${1:-}" in
   check)
-    clean
+    # REHEARSE_UNCOMMITTED=1 (a check only, never a live stage): rehearse the tree on disk; the pin is marked uncommitted, and every
+    # live stage takes such a pin as stale and rehearses again from the committed tree first
+    if [ "${REHEARSE_UNCOMMITTED:-}" = 1 ]; then
+      echo "note REHEARSE_UNCOMMITTED=1: rehearsing the tree on disk; the pin it writes is marked uncommitted (stale for every live stage)"
+    else
+      clean
+    fi
     forge build >/dev/null
     case "${2:-kit}" in
       kit)
@@ -549,7 +629,11 @@ case "${1:-}" in
         kit_gas="$(used_gas kit | tail -1 | grep -oE '[0-9][0-9,]*' | tail -1 | tr -d ,)"
         echo "ok   stage 1 used $kit_gas gas on the fork"
         read_back "$local_rpc"
-        python3 script/utils/code_match.py "$LOCAL_DIR/kit-latest.json" "$local_rpc" "Mandate=$fork_hook" > .forge/rh-code.json \
+        # every contract CREATE3 made (forge's record shows them as calls to CreateX), by the stage's own manifest
+        extras="$(python3 script/utils/explorer_verify.py manifest "$LOCAL_DIR/kit-latest.json" 4663 | python3 -c "import json,sys;print(' '.join(c['name'] + '=' + c['address'] for c in json.load(sys.stdin)['contracts']))")" \
+          || stop "the fork's stage named no contracts in its manifest"
+        # shellcheck disable=SC2086  # one Name=address word each
+        python3 script/utils/code_match.py "$LOCAL_DIR/kit-latest.json" "$local_rpc" $extras > .forge/rh-code.json \
           || stop "the fork's code is not this commit's build"
         write_pin "$kit_gas"
         ceiling check
@@ -557,14 +641,17 @@ case "${1:-}" in
           || { cat .forge/rh-explorer.out; stop "the Blockscout files for stage 1 could not be built from the fork's record"; }
         echo "ok   Blockscout's files for every stage-1 contract build from the fork's record (constructor arguments = the bytes sent)"
         rm -rf .forge/rh-explorer.out .forge/verify-json/4663
-        echo "check done: stage 1 passes on a fork; the live stage sends $((fork_kit_end - NONCE_KIT)) transactions from nonce $NONCE_KIT. Commit $PIN"
+        echo "check done: stage 1 passes on a fork; the hook at its one address $fork_hook; the live stage sends $((fork_kit_end - NONCE_KIT)) transactions. Commit $PIN"
         ;;
       pools)
         envs="$(split_env check)" || exit 1; eval "$envs"
         seeds check
         fork_up
         need_pin
-        if [ -f "$STATE" ]; then
+        if [ -f "$STATE" ] && ! same "$(state_get hook)" "$ONE_HOOK"; then
+          echo "note the live kit in $STATE (hook $(state_get hook)) is not the kit at the one address $ONE_HOOK: stage 1 runs on the fork first"
+          kit_on_fork
+        elif [ -f "$STATE" ]; then
           same "$(state_get hook)" "$EXPECT_HOOK" || stop "$STATE does not name the rehearsed hook"
           NONCE_POOLS="$(cast nonce "$DEPLOYER" --block pending --rpc-url "$RPC")"   # stage 2 starts from the chain's own nonce
           echo "ok   the live kit is on chain: the fork starts from it, stage 2 from nonce $NONCE_POOLS"
@@ -586,16 +673,23 @@ case "${1:-}" in
   live)
     case "${2:-}" in
       kit)
-        clean "$PIN"; fresh_pin kit; need_pin; guard "$NONCE_KIT"; ceiling live
-        confirm "stage 1 (libraries, the Safe, the hook mined for 0x28C8, the door, the gate, the stats helper, the gate's coins and routes, the pot, the tip jar, StockLens, StockShelf, AgentFloat)"
+        clean "$PIN"
+        [ ! -f "$STATE" ] || stop "$STATE exists: stage 1 was sent already"
+        fresh_pin kit; need_pin; guard any
+        same "$EXPECT_HOOK" "$ONE_HOOK" || stop "the pin's hook $EXPECT_HOOK is not the one address $ONE_HOOK"
+        [ "$(cast codesize "$ONE_HOOK" --rpc-url "$RPC")" = 0 ] || stop "code is at the hook's one address $ONE_HOOK on Robinhood Chain already: stage 1 was sent here (a second run is refused)"
+        echo "ok   no code at the hook's one address $ONE_HOOK on Robinhood Chain yet"
+        ceiling live
+        confirm "stage 1 (libraries, the Safe, through CreateX the hook at its one address $ONE_HOOK, the door, the gate, the stats helper, the gate's coins and routes, the pot, the tip jar, StockLens, StockShelf, AgentFloat)"
+        # the send carries no verification: forge ends non-zero only when a send failed, and every receipt is checked next either way
         forge script "$SCRIPT" --sig 'kit()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow \
-          --verify --verifier sourcify --chain 4663 -vv
+          --chain 4663 -vv \
+          || echo "NOTE forge ended with an error: checking the chain"
+        kit_landed
         write_kit
         bash "$self" read
-        sourcify || echo "NOTE a contract is not on Sourcify yet: run bash script/robinhood.sh sourcify again in a minute"
-        python3 script/utils/explorer_verify.py verify "$KIT_RECORD" 4663 \
-          || echo "NOTE not every contract is on Blockscout yet: bash script/robinhood.sh explorer (the hooklist reads Blockscout only)"
-        echo "stage 1 sent. After a day, on a weekday while the stock feeds print: bash script/robinhood.sh check pools, then live pools"
+        verify_kit "$STATE"
+        echo "stage 1 sent. After $(wait_words) (the gate's wait), on a weekday while the stock feeds print: bash script/robinhood.sh check pools, then live pools"
         ;;
       pools)
         clean "$PIN"; fresh_pin pools; need_pin; guard "$NONCE_POOLS"
@@ -619,17 +713,34 @@ case "${1:-}" in
     same "$(state_get hook)" "$EXPECT_HOOK" || stop "$STATE names the hook $(state_get hook), not the rehearsed $EXPECT_HOOK"
     read_back "$RPC"
     ;;
+  finish)
+    # SENDS NOTHING. For a stage 1 that landed whole while its run stopped before the record was written: checks every receipt,
+    # writes deployments/4663.mandate.json from the send's own record, reads the kit back, and submits what is not yet verified.
+    [ "${2:-}" = kit ] || stop "usage: bash script/robinhood.sh finish kit"
+    [ -f "$KIT_RECORD" ] || stop "no $KIT_RECORD: stage 1 has not been sent"
+    [ ! -f "$STATE" ] || stop "$STATE exists: stage 1 is recorded already"
+    need_pin
+    kit_landed
+    write_kit
+    bash "$self" read
+    verify_kit "$STATE"
+    echo "stage 1 recorded. After $(wait_words) (the gate's wait), on a weekday while the stock feeds print: bash script/robinhood.sh check pools, then live pools"
+    ;;
   sourcify)
-    [ -f "$STATE" ] || stop "no $STATE yet"
-    sourcify
+    # sends no transaction; safe to run any number of times: what is verified already is skipped
+    src="$(verify_source)"; [ -f "$src" ] || stop "no $STATE and no $KIT_RECORD: stage 1 has not been sent"
+    forge build >/dev/null
+    python3 script/utils/explorer_verify.py sourcify "$src" 4663 "${VERIFY_MINUTES:-30}" \
+      || echo "NOTE not every contract is on Sourcify yet: run bash script/robinhood.sh sourcify again later"
     ;;
   explorer)
-    [ -f "$KIT_RECORD" ] || stop "no $KIT_RECORD: stage 1 has not been sent"
+    src="$(verify_source)"; [ -f "$src" ] || stop "no $STATE and no $KIT_RECORD: stage 1 has not been sent"
     forge build >/dev/null
-    python3 script/utils/explorer_verify.py verify "$KIT_RECORD" 4663
+    python3 script/utils/explorer_verify.py verify "$src" 4663 "${VERIFY_MINUTES:-30}" \
+      || echo "NOTE not every contract is on Blockscout yet: run bash script/robinhood.sh explorer again later (the hooklist reads Blockscout only)"
     ;;
   serve)
-    # SENDS NOTHING LIVE. The whole kit on a local fork that STAYS UP, for the pages: stage 1, a day, stage 2 with its first
+    # SENDS NOTHING LIVE. The whole kit on a local fork that STAYS UP, for the pages: stage 1, the gate's wait, stage 2 with its first
     # deposits, the swaps and the pot's COLLECT (exactly as check pools), then a stand-in Stock Token holder with
     # TSLA from the PoolManager, and the page's stocks block in .forge/stocks.fork.json. Stand-in split wallets only: the private
     # split file is never read here. Build the money page against it with
@@ -675,5 +786,5 @@ PY2
     echo "SERVING (Ctrl-C stops the fork)"
     wait "$apid"
     ;;
-  *) echo "usage: bash script/robinhood.sh check | check pools | serve | live kit | live pools | read | sourcify | explorer" >&2; exit 2;;
+  *) echo "usage: bash script/robinhood.sh check | check pools | serve | live kit | finish kit | live pools | read | sourcify | explorer" >&2; exit 2;;
 esac

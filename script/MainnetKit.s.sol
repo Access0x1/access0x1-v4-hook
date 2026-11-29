@@ -16,7 +16,6 @@ import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {IVRFCoordinatorV2Plus} from "@chainlink/contracts/src/v0.8/vrf/interfaces/IVRFCoordinatorV2Plus.sol";
 import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
-import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {ISources} from "../src/interfaces/IReferencePrice.sol";
@@ -28,31 +27,39 @@ import {FloorToDollars, IFlEth} from "../src/helpers/FloorToDollars.sol";
 import {SafeOwner, ISafe} from "./utils/SafeOwner.sol";
 import {PotLists} from "./utils/PotLists.sol";
 import {KitPool} from "./utils/KitPool.sol";
+import {OneAddress} from "./utils/OneAddress.sol";
 
 /// Mandate on Ethereum (1), Base (8453), Unichain (130), Arc (5042) and Ink (57073): one kit for the five (plan 08 part Q). Robinhood Chain
 /// (4663), the stock satellite, has its own kit (script/RobinhoodChain.s.sol).
 ///
 /// The hook's list of price sources is a ChainlinkSource whose owner, wait and sequencer feed can never change, so the Safe of
 /// script/utils/SafeOwner.sol (one address on every chain) owns it from its first block. A coin the source lists counts only after
-/// WAIT (one day), so the deployment takes two stages:
-///   kit()    the linked libraries, the Safe, the source, the hook at an address mined for 0x28C8 that names the source, the stats
+/// WAIT (one hour, below), so the deployment takes two stages. Every contract of stage 1 is created through CreateX's CREATE3
+/// (script/utils/OneAddress.sol), so each has ONE address on Ethereum, Base, Unichain and Robinhood Chain whatever its arguments:
+/// the hook at OneAddress.HOOK (its bits 0x28C8 mined once), each other contract type at its own fixed salt. Nothing is upgradeable:
+/// each contract's code sits directly at its address, with no proxy in front of it.
+///   kit()    the linked libraries, the Safe, the source, the hook at its one address that names the source, the stats
 ///            helper (URC-3), through the Safe the pool's two coins with their Chainlink feeds, the pot (HumanRebate, plan 08
 ///            part R), which must exist before the pool opens because a pool's lists are fixed then, and last the tip jar
 ///            (TipJar, part R3 and R4: the daily draw on Ethereum and Base, DONATE only elsewhere) and, on Ethereum and Base, the
 ///            floor helper (FloorToDollars, part R5), so DONATE works from the pool's first block (14 transactions, 15 on
 ///            Ethereum and Base)
-///   pool()   a day later: the chain's pool, every switch on, the pot at 1,000 of 10,000 on both lists, opened AND given its first
+///   pool()   WAIT (one hour) later: the chain's pool, every switch on, the pot at 1,000 of 10,000 on both lists, opened AND given its first
 ///            deposit in the same run (script/utils/KitPool.sol: never an open and empty pool), SEED1 of coin1 and its worth of
 ///            coin0 at Chainlink's price; then through the Safe the pot's terms for the pool
 ///   swaps()  ON A FORK ONLY (script/mainnet.sh check pool): a small swap each way through the new pool
 /// The pools: native ETH / Circle's USDC on Ethereum, Base, Unichain and Ink; Circle's USDC / EURC on Arc.
 /// Run only through script/mainnet.sh. Nothing in this file holds a key or an address of the split.
-contract MainnetKit is SafeOwner {
+contract MainnetKit is SafeOwner, OneAddress {
     using PoolIdLibrary for PoolKey;
 
-    address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
     uint160 internal constant MASK = 0x28C8;
-    uint256 internal constant WAIT = 1 days; // a coin the source lists counts a day after it is added
+    /// WAIT: the public notice between listing a coin and any pool being able to open on it. ChainlinkSource counts a coin's feed only
+    /// WAIT after the Safe lists it (`addCoin`), and a feed, once listed, can never be changed or removed, so anyone watching the
+    /// source sees every feed WAIT before it can price a pool. It is a constructor argument of ChainlinkSource (`wait`), FIXED FOR
+    /// EVER when stage 1 is sent: the pool stage (pool()) can go out WAIT after stage 1, not before. One hour on every main network
+    /// (owner, 2026-11-29: "why do we need one day to wait. can we just cut that time"); it was one day before.
+    uint256 internal constant WAIT = 1 hours;
     uint24 internal constant FEE_BASE = 500; // 0.05%, the hook's tier (2026-11-05)
     int24 internal constant SPACING = 10; // the kit's key; KIT_SPACING names another when this key is already open (fix round D9)
     int24 internal constant WIDTH = 1200; // the opening range, about 6% each side of Chainlink's price
@@ -241,10 +248,8 @@ contract MainnetKit is SafeOwner {
     }
 
     function _checkChain(Net memory n) internal view {
-        require(
-            address(n.manager).code.length != 0 && CREATE2_DEPLOYER.code.length != 0,
-            "PoolManager or CREATE2 deployer missing"
-        );
+        require(address(n.manager).code.length != 0, "PoolManager missing");
+        checkCreateX();
         _checkSafeCode();
         require(n.coin0 < n.coin1, "the coins are not sorted");
         if (n.coin0 != address(0)) require(IERC20(n.coin0).decimals() == 6, "coin0 is not a 6-decimal coin");
@@ -274,8 +279,10 @@ contract MainnetKit is SafeOwner {
     // ================================================================ stage 1: the kit
 
     /// When the wrapper sets EXPECT_SOURCE, EXPECT_HOOK, EXPECT_STATS, EXPECT_POT, EXPECT_TIPJAR and EXPECT_FLOOR (the live
-    /// stage), the run stops before anything is sent unless each lands where the rehearsal put it: the deployer's nonce moved, or
-    /// the tree is not the rehearsed one. `floor` is zero on a chain with no flETH (Unichain, Arc, Ink).
+    /// stage), the run stops before anything is sent unless each lands where the rehearsal put it. With CREATE3 every address is
+    /// fixed by OneAddress (the sender and a named salt), so this holds unless the tree is not the rehearsed one. `floor` is zero on
+    /// a chain with no flETH (Unichain, Arc, Ink). `manifest` names every contract the stage created, with its address and
+    /// constructor arguments, for the verification step (script/utils/explorer_verify.py reads it from the send's own record).
     function kit()
         external
         returns (
@@ -285,24 +292,27 @@ contract MainnetKit is SafeOwner {
             MandateStats stats,
             HumanRebate pot,
             TipJar tipJar,
-            FloorToDollars floor
+            FloorToDollars floor,
+            string memory manifest_
         )
     {
+        require(msg.sender == DEPLOYER, "the sender is not the deployer every one address belongs to");
         Net memory n = net();
         _checkChain(n);
         vm.startBroadcast();
         uint256 safeCalls;
         (safe, safeCalls) = _estateSafe();
-        source = new ChainlinkSource(safe, WAIT, n.sequencer);
-        bytes32 salt;
-        (hook, salt) = _mineHook(n, source);
-        stats = new MandateStats(hook);
+        source = ChainlinkSource(
+            _deployOne("ChainlinkSource", type(ChainlinkSource).creationCode, abi.encode(safe, WAIT, n.sequencer))
+        );
+        hook = _hook(n, source);
+        stats = MandateStats(_deployOne("MandateStats", type(MandateStats).creationCode, abi.encode(hook)));
         _expect("EXPECT_SOURCE", address(source));
         _expect("EXPECT_HOOK", address(hook));
         _expect("EXPECT_STATS", address(stats));
         _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin0), n.feed0, n.limit0)));
         _viaSafe(safe, address(source), abi.encodeCall(ChainlinkSource.addCoin, (Currency.wrap(n.coin1), n.feed1, n.limit1)));
-        pot = new HumanRebate(hook, safe);
+        pot = HumanRebate(payable(_deployOne("HumanRebate", type(HumanRebate).creationCode, abi.encode(hook, safe))));
         _expect("EXPECT_POT", address(pot));
         (tipJar, floor) = _jarAndFloor(hook, safe);
         vm.stopBroadcast();
@@ -318,28 +328,36 @@ contract MainnetKit is SafeOwner {
         console2.log("POT", address(pot));
         console2.log("TIPJAR", address(tipJar));
         console2.log("FLOOR", address(floor));
-        console2.logBytes32(salt);
+        console2.logBytes32(saltOf("Mandate"));
+        manifest_ = manifest;
     }
 
-    /// The hook at an address mined for 0x28C8. The CREATE2 deployer is called directly (salt, then init code), so the address
-    /// does not depend on how forge routes a salted `new` (script/Deploy.s.sol).
-    function _mineHook(Net memory n, ChainlinkSource source) internal returns (Mandate hook, bytes32 salt) {
-        bytes memory args = abi.encode(n.manager, ISources(address(source)));
-        address expected;
-        (expected, salt) = HookMiner.find(CREATE2_DEPLOYER, MASK, type(Mandate).creationCode, args);
-        (bool ok,) = CREATE2_DEPLOYER.call(abi.encodePacked(salt, type(Mandate).creationCode, args));
-        require(ok && expected.code.length != 0, "the hook's constructor refused the address");
-        hook = Mandate(expected);
+    /// The hook at its one address (OneAddress.HOOK, the same on every network: its 0x28C8 bits were mined once), with this
+    /// network's PoolManager and source as its arguments, created directly there: no proxy in front of it, nothing upgradeable.
+    /// Its constructor runs at that address, so BaseHook's own check of the permission bits applies.
+    function _hook(Net memory n, ChainlinkSource source) internal returns (Mandate hook) {
+        hook = Mandate(_deployOne("Mandate", type(Mandate).creationCode, abi.encode(n.manager, ISources(address(source)))));
+        require(address(hook) == HOOK, "the hook is not at its one address");
     }
 
     /// Stage 1's last transactions: the tip jar with this chain's draw (or none), then the floor helper where NFTX's flETH is.
     function _jarAndFloor(Mandate hook, address safe) internal returns (TipJar tipJar, FloorToDollars floor) {
         Draw memory d = draw();
-        tipJar = new TipJar(hook, safe, d.coordinator, d.lane, d.confirmations, prizeCoins());
+        tipJar = TipJar(
+            payable(
+                _deployOne(
+                    "TipJar",
+                    type(TipJar).creationCode,
+                    abi.encode(hook, safe, d.coordinator, d.lane, d.confirmations, prizeCoins())
+                )
+            )
+        );
         _expect("EXPECT_TIPJAR", address(tipJar));
         IFlEth fl = flEth();
         if (address(fl) != address(0)) {
-            floor = new FloorToDollars(hook, fl);
+            floor = FloorToDollars(
+                payable(_deployOne("FloorToDollars", type(FloorToDollars).creationCode, abi.encode(hook, fl)))
+            );
             _expect("EXPECT_FLOOR", address(floor));
         }
     }

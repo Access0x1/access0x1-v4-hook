@@ -5,8 +5,8 @@ happen if someone runs our thing").
     python3 script/utils/code_match.py <fork broadcast record> <fork rpc> [Name=0xaddress ...]
 
 Every contract of the record (its CREATE and CREATE2 transactions and its linked libraries, as script/utils/explorer_verify.py lists
-them), plus any Name=address given (the hook, which is created through the CREATE2 deployer by a plain call), is read back from the
-fork with eth_getCode and compared with .forge/out/<file>/<Name>.json's deployedBytecode, byte for byte, outside the places a build
+them), plus any Name=address given (every contract the kits create through CreateX's CREATE3, which forge's record shows as a call:
+the wrappers pass each from the stage's own manifest, the hook included), is read back from the fork with eth_getCode and compared with .forge/out/<file>/<Name>.json's deployedBytecode, byte for byte, outside the places a build
 cannot know: its immutables (set by the constructor, per chain), its linked library addresses (per deployer nonce), and, in a library,
 the PUSH20 of its own address that solc puts first. The first two are masked by the artifact's own immutableReferences and
 linkReferences, the third only where the fork holds exactly that library's own address, never by a guess.
