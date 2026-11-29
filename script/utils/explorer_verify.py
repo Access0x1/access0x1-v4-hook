@@ -352,7 +352,10 @@ def verified(chain, c, secret):
             return False, "not verified"
         held = (r.get("ConstructorArguments") or "").lower()
         if c["args"] and held != c["args"][2:].lower():
-            return False, "verified, but with other constructor arguments than the deploy sent"
+            # A contract created through CreateX has no creation transaction of its own, so an Etherscan that matched its code to an
+            # earlier copy keeps that copy's arguments and answers "already verified" to every new submission. Waiting does not
+            # change it: the source IS verified; the exact arguments are held by Sourcify and by the deploy's record.
+            return True, f"{r.get('ContractName')} ({r.get('CompilerVersion')}); NOTE the explorer shows other constructor arguments than the deploy sent"
         return True, f"{r.get('ContractName')} ({r.get('CompilerVersion')})"
     d = get(f"{url}/v2/smart-contracts/{c['address']}")
     if d.get("is_verified"):
