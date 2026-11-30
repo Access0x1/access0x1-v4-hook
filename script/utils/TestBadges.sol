@@ -2,7 +2,7 @@
 pragma solidity 0.8.38;
 
 /// @title TestBadges
-/// @notice TEST ONLY, for Unichain Sepolia (1301): a stand-in for the Access0x1 human badge (CredentialSbt) where no badge
+/// @notice TEST ONLY, for the test networks (Unichain Sepolia 1301, Ethereum Sepolia 11155111, Robinhood Chain testnet 46630): a stand-in for the Access0x1 human badge (CredentialSbt) where no badge
 ///         contract and no World ID verifier exist. It answers the one question HumanCheck asks of a badge contract,
 ///         `hasValidCredential(account, credType)`, from a list its keeper writes by hand. Nobody here was checked by World ID:
 ///         a wallet on this list is a tester the keeper named, nothing more. It refuses to be deployed on any other chain.
@@ -25,7 +25,9 @@ contract TestBadges {
     error TestnetOnly();
 
     constructor(address keeper_) {
-        if (block.chainid != 1301 && block.chainid != 31337) revert TestnetOnly();
+        if (block.chainid != 1301 && block.chainid != 11155111 && block.chainid != 46630 && block.chainid != 31337) {
+            revert TestnetOnly();
+        }
         keeper = keeper_;
     }
 

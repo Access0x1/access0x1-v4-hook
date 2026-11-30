@@ -67,6 +67,8 @@ EXPLORERS = {
     5042: ("etherscan", "https://api.etherscan.io/v2/api?chainid=5042"),
     1301: ("etherscan", "https://api.etherscan.io/v2/api?chainid=1301"),  # Unichain Sepolia: not on the hooklist, the same API
     4663: ("blockscout", "https://robinhoodchain.blockscout.com/api"),
+    11155111: ("etherscan", "https://api.etherscan.io/v2/api?chainid=11155111"),  # Ethereum Sepolia: the testnet e2e (docs/TESTNET-E2E.md)
+    46630: ("blockscout", "https://explorer.testnet.chain.robinhood.com/api"),  # Robinhood Chain testnet: the testnet e2e
     57073: ("blockscout", "https://explorer.inkonchain.com/api"),  # Ink: Etherscan's API does not list 57073 (read 2026-11-21)
 }
 SOURCIFY = os.environ.get("SOURCIFY_URL", "https://sourcify.dev/server")

@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# Mandate's whole kit on the two TEST networks, pressed end to end in Chrome before anything goes to a main network
+# (owner, 2026-11-30; docs/TESTNET-E2E.md). script/TestnetKit.s.sol says what is deployed and what differs from the main networks.
+#
+#   bash script/testnet.sh <net> rehearse          sends nothing: on a local anvil fork at the head, the deployer at its live nonce: the
+#                                                   kit, WAIT, the pools (faucet coins dealt on the fork only), the routes, WAIT, the
+#                                                   mirrors pushed (46630), every read back; writes .forge/testnet-<id>-rehearsed.json
+#   bash script/testnet.sh <net> live kit           SENDS stage 1 from the keystore ACCOUNT (refuses without a rehearsal of this commit
+#                                                   at this nonce); writes deployments/<id>.testnet.json; verifies every contract on
+#                                                   Sourcify and the chain's explorer in the same run
+#   bash script/testnet.sh <net> live pools         SENDS stage 2, 10 minutes after the kit: each coin's pool against USDG, opened and
+#                                                   seeded from the DEPLOYER'S OWN faucet coins (SEED_<COIN>, raw USDG units; 0 skips)
+#   bash script/testnet.sh <net> live routes        SENDS stage 3 after the pools: each coin's route to USDG through its own pool
+#   bash script/testnet.sh robinhood-testnet live push   SENDS the mirrors' answers, copied from Chainlink's feeds on 4663 now
+#   bash script/testnet.sh <net> read               sends nothing: the record read back from the chain, with each pool and route
+#   bash script/testnet.sh <net> verify             sends nothing: Sourcify and the explorer again for the record (safe to repeat)
+#
+#   <net> is sepolia (Ethereum Sepolia, 11155111) or robinhood-testnet (Robinhood Chain testnet, 46630).
+# Every read, fork and send goes to ONE fixed node, Alchemy (~/Desktop/claude/fleet/scripts/alchemy-rpc.sh; owner 11-22: "anon with the
+# alchemy or one only"), never a load-balanced public node; the keyed URL is never printed and is scrubbed from forge's cache after each
+# run. Privacy, as the README's three layers: visitors' reads on the pages go over Tor (app/extend/anon.ts, fail closed); our own Ethereum
+# MAINNET sends go through Flashbots Protect (script/mainnet.sh). Flashbots Protect serves no Sepolia today (rpc-sepolia.flashbots.net has
+# no DNS record, read 2026-11-30, and its quick start lists mainnet only), so a Sepolia send goes to the one node; 46630's sequencer has
+# no public mempool. Each forge run waits for /tmp/claude-502/heavy.lock: never wrap this script in
+# another lockf. If a live stage stops part way, do not run it again: paste the output.
+set -euo pipefail
+self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+cd "$(dirname "$self")/.."
+mkdir -p .forge deployments
+
+NET="${1:-}"; MODE="${2:-}"; STAGE="${3:-}"
+ACCOUNT="${ACCOUNT:-default}"
+DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
+export OWNER_A="$DEPLOYER" OWNER_B=0x19E56831a10d43CfF5d77f886c799C6b916da7Ae
+LOCK=/tmp/claude-502/heavy.lock
+ALCHEMY=~/Desktop/claude/fleet/scripts/alchemy-rpc.sh
+SCRIPT=script/TestnetKit.s.sol:TestnetKit
+WAIT=600
+
+stop() { echo "STOP: $*" >&2; exit 1; }
+usage() { sed -n '2,22p' "$self"; exit 1; }
+lower() { tr '[:upper:]' '[:lower:]'; }
+locked() { lockf -k "$LOCK" "$@"; }
+
+case "$NET" in
+  sepolia) ID=11155111; COINS="USDC EURC DAI ETH"
+           # the same addresses as TestnetKit.coins(), which checks each one's code and feed before the kit is sent
+           TOKENS="USDC:0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238 EURC:0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4 DAI:0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357 ETH:0x0000000000000000000000000000000000000000"
+           USDG=0xfBb2A78CceEb415b00300925e464C3E44E6e06b0
+           # the first deposits' USDG sides (raw, 6 decimals); 20 USDG a pool unless set
+           : "${SEED_USDC:=20000000}" "${SEED_EURC:=20000000}" "${SEED_DAI:=20000000}" "${SEED_ETH:=20000000}"
+           export SEED_USDC SEED_EURC SEED_DAI SEED_ETH ;;
+  robinhood-testnet) ID=46630; COINS="TSLA ETH"
+           TOKENS="TSLA:0xC9f9c86933092BbbfFF3CCb4b105A4A94bf3Bd4E ETH:0x0000000000000000000000000000000000000000"
+           USDG=0x7E955252E15c84f5768B83c41a71F9eba181802F
+           : "${SEED_TSLA:=20000000}" "${SEED_ETH:=10000000}"; export SEED_TSLA SEED_ETH ;;
+  *) usage ;;
+esac
+RECORD="deployments/$ID.testnet.json"
+REHEARSED=".forge/testnet-$ID-rehearsed.json"
+SPLIT_FILE="${SPLIT_FILE:-$HOME/.config/estate/mandate-split-$ID.json}"
+
+READ_RPC="${READ_RPC_URL:-$(bash "$ALCHEMY" $ID)}"
+RPC="${RPC_URL:-$READ_RPC}"
+redact() { sed -e "s#${READ_RPC}#<rpc>#g" -e "s#${RPC}#<rpc>#g"; }
+# forge files a script run's sensitive record (with the RPC URL) under cache/: the keyed URL never stays on disk
+scrub() {
+  grep -rlF -e "$READ_RPC" -e "$RPC" cache .forge/cache broadcast 2>/dev/null | while IFS= read -r f; do
+    python3 -c 'import sys
+f, *urls = sys.argv[1:]
+t = open(f).read(); n = t
+for u in urls:
+    n = n.replace(u, "<rpc>") if u else n
+if n != t: open(f, "w").write(n)' "$f" "$READ_RPC" "$RPC"
+  done
+}
+[ "$(cast chain-id --rpc-url "$READ_RPC")" = "$ID" ] || stop "the read node is not chain $ID"
+
+# the swap-fee lists from the private split file (never from this repository), checked
+split_env() {
+  python3 - "$SPLIT_FILE" <<'EOF'
+import json, os, re, sys
+p = sys.argv[1]
+if not os.path.exists(p):
+    sys.exit(f"STOP: no split file at {p} (the same shape as ~/.config/estate/mandate-split-1301.json)")
+d = json.load(open(p)); w = d.get("wallets") or []; share = d.get("shareBps")
+ok = 1 <= len(w) <= 8 and sum(x.get("bps", 0) for x in w) == 10000 and isinstance(share, int) and 1 <= share <= 3000 \
+     and all(re.fullmatch(r"0x[0-9a-fA-F]{40}", str(x.get("to", ""))) for x in w)
+if not ok:
+    sys.exit(f"STOP: split file {p}: 1 to 8 wallets, bps summing to 10,000, shareBps 1 to 3,000")
+print("export SPLIT_TO=" + ",".join(x["to"] for x in w))
+print("export SPLIT_BPS=" + ",".join(str(x["bps"]) for x in w) + f" SHARE_BPS={share}")
+EOF
+}
+envs="$(split_env)" || exit 1; eval "$envs"
+
+# 46630: each mirror's answer, read from Chainlink's own feed on Robinhood Chain main network (4663) right now
+FEED_4663_USDG=0x61B7e5650328764B076A108EFF5fa7282a1B9aD2
+FEED_4663_TSLA=0x4A1166a659A55625345e9515b32adECea5547C38
+FEED_4663_ETH=0x78F3556b67E17Df817D51Ef5a990cDaF09E8d3A9
+mirrors() {
+  [ "$ID" = 46630 ] || return 0
+  local main_rpc; main_rpc="$(bash "$ALCHEMY" 4663)"
+  [ "$(cast chain-id --rpc-url "$main_rpc")" = 4663 ] || stop "the 4663 node is not chain 4663"
+  for c in USDG TSLA ETH; do
+    local feed="FEED_4663_$c" a
+    a="$(cast call "${!feed}" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url "$main_rpc" | sed -n 2p | awk '{print $1}')"
+    [[ "$a" =~ ^[0-9]+$ ]] && [ "$a" -gt 0 ] || stop "Chainlink's $c feed on 4663 gave no answer"
+    export "MIRROR_$c=$a"
+    echo "ok   mirror $c: $a (8 decimals), Chainlink 4663 ${!feed}"
+  done
+}
+
+nonce_both() {
+  local l p
+  l="$(cast nonce "$DEPLOYER" --rpc-url "$1" --block latest)"; p="$(cast nonce "$DEPLOYER" --rpc-url "$1" --block pending)"
+  [ "$l" = "$p" ] || stop "the deployer's nonce: latest $l, pending $p (a send is waiting; let it land first)"
+  echo "$l"
+}
+
+run() {  # <rpc> <sig> <out> <forge args...>
+  local rpc="$1" sig="$2" out="$3"; shift 3
+  locked forge script "$SCRIPT" --sig "$sig" --rpc-url "$rpc" --sender "$DEPLOYER" --broadcast --slow \
+    --gas-estimate-multiplier 200 -vv "$@" > "$out" 2>&1 || { scrub; redact < "$out" | tail -30; return 1; }
+  scrub
+  redact < "$out" | grep -E '^\s+[A-Z_]+[A-Za-z0-9_ /]* (0x[0-9a-fA-F]+|[0-9]+)' | sed 's/^ */     /' || true
+}
+
+# the kit's log lines into the record
+record_kit() {  # <forge output> <record>
+  python3 - "$1" "$2" "$ID" "$USDG" <<'EOF'
+import json, re, sys
+out, rec, cid, usdg = sys.argv[1:5]
+d = {"chainId": int(cid), "usdg": usdg}
+for line in open(out):
+    m = re.match(r"\s+([A-Z][A-Z_0-9]+) (0x[0-9a-fA-F]{40})\s*$", line)
+    if m: d[m.group(1).lower()] = m.group(2)
+need = ["safe", "hook", "door", "gate", "pot", "stocklend", "lenderpot", "starter", "badges", "human"]
+miss = [k for k in need if k not in d]
+if miss: sys.exit(f"STOP: the kit's output names no {', '.join(miss)}")
+json.dump(d, open(rec, "w"), indent=2); open(rec, "a").write("\n")
+print(f"ok   wrote {rec}")
+EOF
+}
+rec() { python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2],''))" "$RECORD" "$1"; }
+
+read_back() {  # <rpc>
+  local rpc="$1" hook gate safe
+  hook="$(rec hook)"; gate="$(rec gate)"; safe="$(rec safe)"
+  [ "$(echo "$hook" | lower)" = 0x0e35514b94e46fbd75db57606173f72b3e0628c8 ] || stop "the record's hook is not the one address"
+  [ "$(cast call "$hook" 'sources()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$gate" | lower)" ] || stop "the hook's sources() is not the gate"
+  [ "$(cast call "$gate" 'owner()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$safe" | lower)" ] || stop "the gate's owner is not the Safe"
+  echo "ok   hook $hook reads gate $gate, owned by Safe $safe (wait $(cast call "$gate" 'wait()(uint256)' --rpc-url "$rpc" | awk '{print $1}') s)"
+  [ "$(cast call "$(rec stocklend)" 'feeTo()(address)' --rpc-url "$rpc" | lower)" = "$(rec lenderpot | lower)" ] || stop "StockLend's feeTo is not the LenderPot"
+  echo "ok   StockLend $(rec stocklend) pays a tenth of its interest to LenderPot $(rec lenderpot); StockStarter $(rec starter)"
+  local now; now="$(cast block --rpc-url "$rpc" --field timestamp)"
+  local pair
+  for pair in $TOKENS; do
+    local c="${pair%%:*}" token="${pair#*:}"
+    local at hops
+    at="$(cast call "$gate" 'routeOf(address,address)(uint64,(address,address,uint24,int24,address)[])' "$token" "$USDG" --rpc-url "$rpc" 2>/dev/null | head -1 | awk '{print $1}')"
+    hops="$(cast call "$gate" 'routeOf(address,address)(uint64,(address,address,uint24,int24,address)[])' "$token" "$USDG" --rpc-url "$rpc" 2>/dev/null | tail -1)"
+    if [ -n "$at" ] && [ "$at" != 0 ]; then
+      if [ "$at" -le "$now" ]; then echo "ok   $c to USDG: route counts ($hops)"; else echo "ok   $c to USDG: route counts in $((at - now)) s"; fi
+    else
+      echo "--   $c to USDG: no route yet"
+    fi
+  done
+}
+
+verify_all() {
+  local bc="broadcast/TestnetKit.s.sol/$ID/kit-latest.json"
+  [ -f "$bc" ] || stop "no broadcast record at $bc"
+  python3 script/utils/explorer_verify.py sourcify "$bc" "$ID" "${VERIFY_MINUTES:-30}" \
+    || stop "Sourcify does not read every contract back verified yet; the kit is live. Resume: bash script/testnet.sh $NET verify"
+  python3 script/utils/explorer_verify.py verify "$bc" "$ID" "${VERIFY_MINUTES:-30}" \
+    || stop "the explorer does not read every contract back verified yet; the kit is live. Resume: bash script/testnet.sh $NET verify"
+  echo "ok   every contract of the kit verified on Sourcify and the explorer"
+}
+
+fork_up() {
+  local port=8571
+  anvil --fork-url "$READ_RPC" --port "$port" --auto-impersonate --silent --compute-units-per-second 300 & apid=$!
+  trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local-tn .forge/cache/local-tn' EXIT
+  FORK="http://127.0.0.1:$port"
+  for _ in $(seq 1 60); do cast chain-id --rpc-url "$FORK" >/dev/null 2>&1 && break; sleep 0.5; done
+  case "$(cast rpc web3_clientVersion --rpc-url "$FORK")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
+  [ "$(cast chain-id --rpc-url "$FORK")" = "$ID" ] || stop "the fork is not chain $ID"
+}
+warp() { cast rpc evm_increaseTime "$1" --rpc-url "$FORK" >/dev/null; cast rpc evm_mine --rpc-url "$FORK" >/dev/null; }
+
+rehearse() {
+  [ ! -f "$RECORD" ] || stop "$RECORD exists: the kit is live on $NET (read it with: bash script/testnet.sh $NET read)"
+  [ -z "$(git status --porcelain -- src script/TestnetKit.s.sol script/utils)" ] || stop "uncommitted changes in what gets deployed"
+  mirrors
+  local nonce block
+  nonce="$(nonce_both "$READ_RPC")"
+  fork_up
+  block="$(cast block-number --rpc-url "$FORK")"
+  export FOUNDRY_BROADCAST=broadcast/local-tn FOUNDRY_CACHE_PATH=.forge/cache/local-tn
+  echo "stage 1: the kit, on a fork of $NET at block $block, deployer nonce $nonce"
+  run "$FORK" 'kit()' .forge/testnet-rehearse-kit.out --unlocked || stop "the kit failed on the fork"
+  RECORD=".forge/testnet-$ID-fork.json"; record_kit .forge/testnet-rehearse-kit.out "$RECORD"
+  export HOOK; HOOK="$(rec hook)"; export POT; POT="$(rec pot)"
+  warp $((WAIT + 1))
+  if [ "$ID" = 46630 ]; then run "$FORK" 'push()' .forge/testnet-rehearse-push.out --unlocked || stop "the mirrors' push failed on the fork"; fi
+  echo "stage 2: the pools, $WAIT s later (the deployer's faucet coins dealt on the fork only)"
+  deal_seeds
+  run "$FORK" 'pools()' .forge/testnet-rehearse-pools.out --unlocked || stop "the pools failed on the fork"
+  echo "stage 3: the routes"
+  run "$FORK" 'routes()' .forge/testnet-rehearse-routes.out --unlocked || stop "the routes failed on the fork"
+  warp $((WAIT + 1))
+  read_back "$FORK"
+  python3 - "$REHEARSED" "$nonce" "$(git rev-parse --short HEAD)" "$block" "$HOOK" <<'EOF'
+import json, sys
+f, nonce, commit, block, hook = sys.argv[1:6]
+json.dump({"nonce": int(nonce), "commit": commit, "forkBlock": int(block), "hook": hook}, open(f, "w"), indent=2)
+EOF
+  rm -f "$RECORD"
+  echo "ok   rehearsed: wrote $REHEARSED; live kit refuses if the nonce or the commit moved"
+}
+
+# on the FORK only: the deployer is given the faucet coins its live run will need (live, it must hold its own)
+deal_seeds() {
+  cast rpc anvil_setBalance "$DEPLOYER" 0x56BC75E2D63100000 --rpc-url "$FORK" >/dev/null
+  local t pair
+  for pair in "USDG:$USDG" $TOKENS; do
+    t="${pair#*:}"
+    [ "$t" = 0x0000000000000000000000000000000000000000 ] && continue
+    cast rpc anvil_dealERC20 "$DEPLOYER" "$t" 0x3635C9ADC5DEA00000 --rpc-url "$FORK" >/dev/null 2>&1 || true
+  done
+}
+
+live_stage() {
+  [ "$(cast chain-id --rpc-url "$RPC")" = "$ID" ] || stop "the send endpoint is not chain $ID"
+  [ -t 0 ] || stop "live needs a terminal"
+  local nonce out=".forge/testnet-live-$STAGE.out"
+  nonce="$(nonce_both "$RPC")"
+  case "$STAGE" in
+    kit)
+      [ ! -f "$RECORD" ] || stop "$RECORD exists: the kit is already live on $NET"
+      [ -z "$(git status --porcelain -- src script/TestnetKit.s.sol script/utils)" ] || stop "uncommitted changes in what gets deployed"
+      [ -f "$REHEARSED" ] || stop "no rehearsal: run  bash script/testnet.sh $NET rehearse  first"
+      [ "$nonce" = "$(python3 -c "import json;print(json.load(open('$REHEARSED'))['nonce'])")" ] || stop "the deployer's nonce moved since the rehearsal: rehearse again"
+      git diff --quiet "$(python3 -c "import json;print(json.load(open('$REHEARSED'))['commit'])")" HEAD -- src script/TestnetKit.s.sol script/utils \
+        || stop "what gets deployed changed since the rehearsal: rehearse again"
+      mirrors ;;
+    pools|routes)
+      [ -f "$RECORD" ] || stop "no $RECORD: send the kit first"
+      export HOOK; HOOK="$(rec hook)"; export POT; POT="$(rec pot)" ;;
+    push)
+      [ "$ID" = 46630 ] || stop "push is for robinhood-testnet only"
+      [ -f "$RECORD" ] || stop "no $RECORD: send the kit first"
+      export HOOK; HOOK="$(rec hook)"; mirrors ;;
+    *) usage ;;
+  esac
+  echo "plan $STAGE on $NET ($ID) from $DEPLOYER at nonce $nonce, keystore account $ACCOUNT ($(cast balance --ether "$DEPLOYER" --rpc-url "$RPC") ETH)"
+  printf 'Type SEND to send %s on %s: ' "$STAGE" "$NET"; read -r word; [ "$word" = SEND ] || stop "not sent"
+  run "$RPC" "$STAGE()" "$out" --account "$ACCOUNT" --chain "$ID" || stop "$STAGE stopped: paste this output, do not run it again"
+  if [ "$STAGE" = kit ]; then
+    record_kit "$out" "$RECORD"
+    read_back "$READ_RPC"
+    verify_all
+    echo "DONE the kit on $NET. Next, from $(date -u -r $(( $(date +%s) + WAIT )) +%H:%M) UTC: bash script/testnet.sh $NET live pools"
+  else
+    read_back "$READ_RPC"
+    echo "DONE $STAGE on $NET"
+  fi
+}
+
+case "$MODE" in
+  rehearse) rehearse ;;
+  live) live_stage ;;
+  read) [ -f "$RECORD" ] || stop "no $RECORD yet"; read_back "$READ_RPC" ;;
+  verify) [ -f "$RECORD" ] || stop "no $RECORD yet"; verify_all ;;
+  *) usage ;;
+esac
