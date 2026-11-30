@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Mandate on Robinhood Chain (4663), the main network: the hook, its door, its price gate (owned by a Safe), the stats helper,
-# then the NVDA/USDG and TSLA/USDG pools. script/RobinhoodChain.s.sol holds what is sent; this file decides when.
+# then the NVDA/USDG, TSLA/USDG and ETH/USDG pools. script/RobinhoodChain.s.sol holds what is sent; this file decides when.
 #
 #   bash script/robinhood.sh check        sends nothing: committed tree, chain, nonce 0, balance, the analysis gate, stage 1 on a
 #                                         local fork of the live chain (every address checked), the live node's gas for stage 1
@@ -23,7 +23,7 @@
 #   bash script/robinhood.sh finish kit   sends nothing: for a stage 1 that landed while its run stopped before the record was written
 #   (wait WAIT, one hour (RobinhoodChain.WAIT, fixed in the gate for ever): a coin the gate lists counts that long after it is
 #    added; send stage 2 while the stock feeds print (each printed within the last 12 hours; they print outside market hours too))
-#   bash script/robinhood.sh live pools   SENDS stage 2 (10 transactions): each pool opened with the pot last on both of its lists
+#   bash script/robinhood.sh live pools   SENDS stage 2 (its pin records how many): each pool opened with the pot last on both of its lists
 #                                         (script/utils/PotLists.sol), its two coins approved and its first deposit, in that order
 #                                         (script/utils/KitPool.sol: never an open and empty pool); then through the Safe the pot's
 #                                         terms for each pool (a tenth of the lowest fee, 5 dollars of each coin a caller a day).
@@ -62,9 +62,10 @@
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
 #   SPLIT_FILE (default ~/.config/estate/mandate-split-4663.json), shaped like script/mandate-split.example.json.
-# Every pool is opened AND given its first deposit in one run (fix round S8): SEED_NVDA_USDG and SEED_TSLA_USDG, the USDG side of
-# each pool's first deposit in raw units (6 decimals), are required live; the stock side is its worth at the gate's Chainlink price
-# read at run time. Refused before anything is sent: a deposit under the hook's dust floors (1,000 raw units of a coin held), a base
+# Every pool is opened AND given its first deposit in one run (fix round S8): SEED_NVDA_USDG, SEED_TSLA_USDG and SEED_ETH_USDG, the
+# USDG side of each pool's first deposit in raw units (6 decimals), are required live; the other side (a stock, or native ETH paid
+# as value) is its worth at the gate's Chainlink price read at run time. The ETH/USDG pool (0.05%, spacing 10) is there so a buy
+# with ETH (access0x1.com/buy) goes through Mandate on both legs. Refused before anything is sent: a deposit under the hook's dust floors (1,000 raw units of a coin held), a base
 # fee under 50 pips, a spacing under 10 with a base fee of 500 pips or more, a key already open. check pools rehearses 100 USDG a pool.
 # The deployer is the keystore account ACCOUNT (default "default", 0xA121...8D73). live pools refuses unless the deployer's nonce,
 # latest AND pending, is the one it was rehearsed at; live kit only needs latest and pending to agree (with CREATE3 no address follows
@@ -240,24 +241,25 @@ PY2
 seeds() {
   local v
   if [ "${1:-}" = live ]; then
-    [ -n "${SEED_NVDA_USDG:-}" ] && [ -n "${SEED_TSLA_USDG:-}" ] || stop "SEED_NVDA_USDG and SEED_TSLA_USDG: the USDG side of each pool's first deposit (raw, 6 decimals); no pool opens empty"
+    [ -n "${SEED_NVDA_USDG:-}" ] && [ -n "${SEED_TSLA_USDG:-}" ] && [ -n "${SEED_ETH_USDG:-}" ] || stop "SEED_NVDA_USDG, SEED_TSLA_USDG and SEED_ETH_USDG: the USDG side of each pool's first deposit (raw, 6 decimals); no pool opens empty"
   fi
   SEED_NVDA_USDG="${SEED_NVDA_USDG:-$REHEARSAL_SEED_USDG}"; SEED_TSLA_USDG="${SEED_TSLA_USDG:-$REHEARSAL_SEED_USDG}"
-  for v in "$SEED_NVDA_USDG" "$SEED_TSLA_USDG"; do
+  SEED_ETH_USDG="${SEED_ETH_USDG:-$REHEARSAL_SEED_USDG}"
+  for v in "$SEED_NVDA_USDG" "$SEED_TSLA_USDG" "$SEED_ETH_USDG"; do
     [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" != 0 ] || stop "a first deposit's USDG side is a raw amount above 0, not '$v'"
   done
-  export SEED_NVDA_USDG SEED_TSLA_USDG
-  echo "ok   first deposits: SEED_NVDA_USDG=$SEED_NVDA_USDG SEED_TSLA_USDG=$SEED_TSLA_USDG raw USDG; the stock sides at the gate's price now"
+  export SEED_NVDA_USDG SEED_TSLA_USDG SEED_ETH_USDG
+  echo "ok   first deposits: SEED_NVDA_USDG=$SEED_NVDA_USDG SEED_TSLA_USDG=$SEED_TSLA_USDG SEED_ETH_USDG=$SEED_ETH_USDG raw USDG; the other sides at the gate's price now"
 }
 
-# the two first deposits at the gate's Chainlink price now (sends nothing): NVDA_MAX0 (USDG) NVDA_MAX1 (NVDA), TSLA_MAX0 (TSLA)
-# TSLA_MAX1 (USDG), the most each JOIN may take
+# the three first deposits at the gate's Chainlink price now (sends nothing): NVDA_MAX0 (USDG) NVDA_MAX1 (NVDA), TSLA_MAX0 (TSLA)
+# TSLA_MAX1 (USDG), ETH_MAX0 (ETH, wei) ETH_MAX1 (USDG), the most each JOIN may take
 seed_plan() {  # rpc hook
   HOOK="$2" forge script "$SCRIPT" --sig 'seed()' --rpc-url "$1" --sender "$DEPLOYER" -vv > .forge/rh-seed.out 2>&1 \
     || { cat .forge/rh-seed.out; stop "the first deposits are refused before anything is sent (above)"; }
   grep -E "_(SHARES|MAX0|MAX1|HOLD0|HOLD1|LOWER|UPPER) " .forge/rh-seed.out | sed 's/^ */plan /'
   local n
-  for n in NVDA_MAX0 NVDA_MAX1 TSLA_MAX0 TSLA_MAX1; do
+  for n in NVDA_MAX0 NVDA_MAX1 TSLA_MAX0 TSLA_MAX1 ETH_MAX0 ETH_MAX1; do
     printf -v "$n" '%s' "$(grep -E " $n " .forge/rh-seed.out | awk '{print $2}')"
     [ -n "${!n}" ] || stop "no $n in the plan"
   done
@@ -267,9 +269,10 @@ seed_plan() {  # rpc hook
 # the deployer's tokens against the first deposits (refused below them on the live chain)
 holdings() {
   local rpc="$1" want token have name
-  for pair in "USDG $USDG $(add "$NVDA_MAX0" "$TSLA_MAX1")" "NVDA $NVDA $NVDA_MAX1" "TSLA $TSLA $TSLA_MAX0"; do
+  for pair in "USDG $USDG $(add "$NVDA_MAX0" "$TSLA_MAX1" "$ETH_MAX1")" "NVDA $NVDA $NVDA_MAX1" "TSLA $TSLA $TSLA_MAX0" "ETH native $ETH_MAX0"; do
     set -- $pair; name=$1; token=$2; want=$3
-    have="$(cast call "$token" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$rpc" | cut -d' ' -f1)"
+    if [ "$token" = native ]; then have="$(cast balance "$DEPLOYER" --rpc-url "$rpc")"   # paid as value; gas comes on top
+    else have="$(cast call "$token" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$rpc" | cut -d' ' -f1)"; fi
     [ "$(python3 -c "print(int($have >= $want))")" = 1 ] || stop "the deployer holds $have $name units, the first deposits need $want"
     echo "ok   deployer holds $have $name units, the first deposits take at most $want"
   done
@@ -371,6 +374,8 @@ state["pools"] = {
                  "currency1": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC", "fee": "0x800000", "tickSpacing": 60},
     "tslaUsdg": {"poolId": r["tslaId"]["value"], "currency0": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
                  "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", "fee": "0x800000", "tickSpacing": 60},
+    "ethUsdg": {"poolId": r["ethId"]["value"], "currency0": "0x0000000000000000000000000000000000000000",
+                "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", "fee": "0x800000", "tickSpacing": 10},
     "transactions": [t["hash"] for t in rec["transactions"]]}
 json.dump(state, open(state_path, "w"), indent=2)
 print("wrote", state_path)
@@ -537,7 +542,7 @@ fresh_feeds() {
 fund_on_fork() {
   local pair name token want
   cast rpc anvil_setBalance "$MANAGER" 0xDE0B6B3A7640000 --rpc-url "$local_rpc" >/dev/null
-  for pair in "USDG $USDG $(add "$NVDA_MAX0" "$TSLA_MAX1" 50000000)" "NVDA $NVDA $(add "$NVDA_MAX1" 10000000000000000)" "TSLA $TSLA $(add "$TSLA_MAX0" 10000000000000000)"; do
+  for pair in "USDG $USDG $(add "$NVDA_MAX0" "$TSLA_MAX1" "$ETH_MAX1" 50000000)" "NVDA $NVDA $(add "$NVDA_MAX1" 10000000000000000)" "TSLA $TSLA $(add "$TSLA_MAX0" 10000000000000000)"; do
     set -- $pair; name=$1; token=$2; want=$3
     cast send "$token" 'transfer(address,uint256)' "$DEPLOYER" "$want" --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
       || stop "the fork could not move $want $name units from the PoolManager"
@@ -548,7 +553,7 @@ fund_on_fork() {
 pools_on_fork() {
   HOOK="$1" POT="$EXPECT_POT" forge script "$SCRIPT" --sig 'pools()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked \
     --broadcast --slow -vv > .forge/rh-pools.out 2>&1 || { cat .forge/rh-pools.out; stop "stage 2 failed on the fork"; }
-  grep -A1 -E "NVDA_POOL|TSLA_POOL" .forge/rh-pools.out
+  grep -A1 -E "NVDA_POOL|TSLA_POOL|ETH_POOL" .forge/rh-pools.out
   grep -E "_(SHARES|MAX0|MAX1|HOLD0|HOLD1|LOWER|UPPER) " .forge/rh-pools.out
   grep -E "POT_CAP" .forge/rh-pools.out
   local sent2; sent2="$(python3 -c "import json;print(len(json.load(open('$LOCAL_DIR/pools-latest.json'))['transactions']))")"
@@ -558,7 +563,7 @@ pools_on_fork() {
   pools_gas="$(tail -1 .forge/rh-pools-gas.out | grep -oE '[0-9][0-9,]*' | tail -1 | tr -d ,)"; rm -f .forge/rh-pools-gas.out
   HOOK="$1" forge script "$SCRIPT" --sig 'swaps()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv \
     > .forge/rh-swaps.out 2>&1 || { cat .forge/rh-swaps.out; stop "a swap through a new pool failed on the fork"; }
-  grep -q "SWAPS 4" .forge/rh-swaps.out || stop "the swaps did not all run"
+  grep -q "SWAPS 6" .forge/rh-swaps.out || stop "the swaps did not all run"
   # gate G-R3 (plan 08 part R2): on each pool SETTLE UP credits the share list from the swaps' fees; the pot's COLLECT must move
   # exactly what the hook logged for it, and the node must show nothing more owed to it
   # TO_BLOCK from the node: on this Arbitrum chain the EVM's block.number is Ethereum's block (invalid range, 2026-11-21)
@@ -567,13 +572,13 @@ pools_on_fork() {
     || { cat .forge/rh-collect.out; stop "gate G-R3 failed on the fork: the output above says which check"; }
   grep -E "_POT_CREDIT_LOGS|_POT_COLLECTED" .forge/rh-collect.out
   local name pid owed
-  for name in NVDA TSLA; do
+  for name in NVDA TSLA ETH; do
     pid="$(grep -A1 "${name}_POOL_ID" .forge/rh-collect.out | tail -1 | tr -d ' ')"
     owed="$(cast call "$1" 'owedOf(bytes32,address)(uint256,uint256)' "$pid" "$EXPECT_POT" --rpc-url "$local_rpc" | awk '{print $1}' | tr '\n' ' ')"
     [ "$owed" = "0 0 " ] || stop "after COLLECT the fork's hook still owes the pot $owed in the $name pool"
   done
   rm -f .forge/rh-pools.out .forge/rh-swaps.out .forge/rh-collect.out
-  echo "ok   stage 2 on the fork: both pools open with every switch on and their first deposits, a swap each way through each one, and the pot collected exactly its credited share of each (gate G-R3)"
+  echo "ok   stage 2 on the fork: the three pools open with every switch on and their first deposits, a swap each way through each one, and the pot collected exactly its credited share of each (gate G-R3)"
 }
 
 state_get() { python3 -c "import json;print(json.load(open('$STATE'))['$1'])"; }
@@ -925,7 +930,7 @@ case "${1:-}" in
         same "$(state_get hook)" "$EXPECT_HOOK" || stop "$STATE names the hook $(state_get hook), not the rehearsed $EXPECT_HOOK"
         seed_plan "$RPC" "$EXPECT_HOOK"
         holdings "$RPC"
-        confirm "stage 2 (the USDG/NVDA and TSLA/USDG pools with every switch on and the pot on both lists, each with its approvals and first deposit of at most NVDA pool $NVDA_MAX0 USDG + $NVDA_MAX1 NVDA, TSLA pool $TSLA_MAX0 TSLA + $TSLA_MAX1 USDG raw, then the pot's terms)"
+        confirm "stage 2 (the USDG/NVDA, TSLA/USDG and ETH/USDG pools with every switch on and the pot on both lists, each with its approvals and first deposit of at most NVDA pool $NVDA_MAX0 USDG + $NVDA_MAX1 NVDA, TSLA pool $TSLA_MAX0 TSLA + $TSLA_MAX1 USDG, ETH pool $ETH_MAX0 wei + $ETH_MAX1 USDG raw, then the pot's terms)"
         HOOK="$EXPECT_HOOK" POT="$EXPECT_POT" forge script "$SCRIPT" --sig 'pools()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" \
           --broadcast --slow --chain 4663 -vv
         write_pools
@@ -1006,15 +1011,15 @@ case "${1:-}" in
     cast send "$TSLA" 'transfer(address,uint256)' "$SIGNER" 50000000000000000 --from "$MANAGER" --unlocked --rpc-url "$local_rpc" >/dev/null \
       || stop "the fork could not move 0.05 TSLA from the PoolManager to anvil's dev account 1"
     echo "note the fork gives anvil's dev account 1 ($SIGNER) 0.05 TSLA, to sign a permit on the fork (fork only)"
-    key_id() { cast keccak "$(cast abi-encode 'f(address,address,uint24,int24,address)' "$1" "$2" 8388608 60 "$EXPECT_HOOK")"; }
-    python3 - "$EXPECT_HOOK" "$EXPECT_GATE" "$USDG" "$NVDA" "$TSLA" "$(key_id "$USDG" "$NVDA")" "$(key_id "$TSLA" "$USDG")" > .forge/stocks.fork.json <<'PY2'
+    key_id() { cast keccak "$(cast abi-encode 'f(address,address,uint24,int24,address)' "$1" "$2" 8388608 "${3:-60}" "$EXPECT_HOOK")"; }
+    python3 - "$EXPECT_HOOK" "$EXPECT_GATE" "$USDG" "$NVDA" "$TSLA" "$(key_id "$USDG" "$NVDA")" "$(key_id "$TSLA" "$USDG")" "$(key_id 0x0000000000000000000000000000000000000000 "$USDG" 10)" > .forge/stocks.fork.json <<'PY2'
 import json, sys
-hook, gate, usdg, nvda, tsla, nvda_id, tsla_id = sys.argv[1:8]
-pool = lambda i, label, c0, c1: {"id": i, "label": label, "key": {"currency0": c0, "currency1": c1, "fee": 8388608, "tickSpacing": 60}}
+hook, gate, usdg, nvda, tsla, nvda_id, tsla_id, eth_id = sys.argv[1:9]
+pool = lambda i, label, c0, c1, sp=60: {"id": i, "label": label, "key": {"currency0": c0, "currency1": c1, "fee": 8388608, "tickSpacing": sp}}
 print(json.dumps({
     "about": "A LOCAL FORK of Robinhood Chain (script/robinhood.sh serve): the predicted addresses, deployed on the fork only.",
     "chainId": 4663, "chainName": "Robinhood Chain (local fork)", "deployed": True, "hook": hook, "gate": gate,
-    "pools": [pool(nvda_id, "USDG / NVIDIA", usdg, nvda), pool(tsla_id, "Tesla / USDG", tsla, usdg)],
+    "pools": [pool(nvda_id, "USDG / NVIDIA", usdg, nvda), pool(tsla_id, "Tesla / USDG", tsla, usdg), pool(eth_id, "ETH / USDG", "0x0000000000000000000000000000000000000000", usdg, 10)],
     "coins": [tsla, nvda, usdg, "0x0000000000000000000000000000000000000000", "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73"],
 }, indent=2))
 PY2

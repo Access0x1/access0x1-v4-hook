@@ -52,7 +52,7 @@ interface IBeacon {
 ///            first block, then the three helpers around the stock pools, none with an owner or a setting: StockLens (what
 ///            a holder should see before acting), StockShelf (one stock as a ladder of limit orders) and AgentFloat (an AI
 ///            agent's money inside caps its owner sets) (script/robinhood.sh check pins what the transactions produce)
-///   pools()  WAIT (one hour) later, on a weekday while the stock feeds print: the NVDA/USDG and TSLA/USDG pools, every switch on,
+///   pools()  WAIT (one hour) later, on a weekday while the stock feeds print: the NVDA/USDG, TSLA/USDG and ETH/USDG pools, every switch on,
 ///            the pot at 1,000 of 10,000 on both lists of each, each seeded with at most the amounts the owner sets; then
 ///            through the Safe the pot's terms for each pool
 ///   swaps()  ON A FORK ONLY (script/robinhood.sh check pools): a small swap each way through each new pool, so the gate
@@ -107,6 +107,10 @@ contract RobinhoodChain is SafeOwner, OneAddress {
     // ---- the pools ----
     int24 internal constant SPACING = 60; // the live hookless NVDA/USDG and TSLA/USDG pools' spacing
     int24 internal constant WIDTH = 1200; // the opening range, about 6% each side of Chainlink's price
+    // the ETH/USDG pool (owner, 2026-11-30: "We should use ours and ours uses theirs"): every buy on access0x1.com/buy pays ETH, so
+    // the ETH -> USDG leg goes through Mandate too. Ethereum's own Mandate pool's numbers (script/MainnetKit.s.sol): 0.05%, spacing 10
+    int24 internal constant ETH_SPACING = 10;
+    uint24 internal constant ETH_FEE_BASE = 500;
     /// The calls stage 1 makes through the Safe: five coins (NVDA, TSLA, USDG, native ETH, WETH) and four routes.
     uint256 internal constant KIT_SAFE_CALLS = 9;
 
@@ -323,6 +327,23 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         pure
         returns (Store.Settings memory s)
     {
+        s = _settings(curator, source, shareBps, 3000);
+    }
+
+    /// @notice The ETH/USDG pool's: the same switches, Ethereum's 0.05% base (ETH_FEE_BASE) on spacing 10.
+    function ethPoolSettings(address curator, address source, uint16 shareBps)
+        public
+        pure
+        returns (Store.Settings memory s)
+    {
+        s = _settings(curator, source, shareBps, ETH_FEE_BASE);
+    }
+
+    function _settings(address curator, address source, uint16 shareBps, uint24 feeBase)
+        internal
+        pure
+        returns (Store.Settings memory s)
+    {
         s.curator = curator;
         s.feeCapBps = 2000; // the curator's share of fees, at most 20%
         s.vestPeriod = 1 days; // the hook's minimum
@@ -333,7 +354,7 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         s.widthMax = 6000;
         s.offsetMax = 120; // at least the spacing, and 2 x offsetMax under widthMin
         s.capacity = 1e30;
-        s.feeBase = 3000; // 0.30% when the pool's price sits on Chainlink's
+        s.feeBase = feeBase; // 0.30% (stocks) or 0.05% (ETH) when the pool's price sits on Chainlink's
         s.feeCap = 10_000; // never above 1%
         s.gapSlope = 10; // + 0.001% per tick the swap leaves between the pool's price and Chainlink's
         s.moveSlope = 20; // + 0.002% per tick Chainlink moved in the block
@@ -352,6 +373,11 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         return PoolKey(Currency.wrap(TSLA), Currency.wrap(USDG), LPFeeLibrary.DYNAMIC_FEE_FLAG, SPACING, IHooks(hook));
     }
 
+    /// Native ETH (the zero address sorts first) and USDG.
+    function ethKey(address hook) public pure returns (PoolKey memory) {
+        return PoolKey(Currency.wrap(address(0)), Currency.wrap(USDG), LPFeeLibrary.DYNAMIC_FEE_FLAG, ETH_SPACING, IHooks(hook));
+    }
+
     /// @notice The lists: the split from the environment the wrapper fills from a private file (never from this repository),
     ///         each owner wallet at 9/10 of its file weight, then the pot (POT) at 1,000 of 10,000, the same on both lists.
     function lists() public view returns (Store.Lists memory l, uint16 shareBps) {
@@ -363,13 +389,13 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         shareBps = uint16(share);
     }
 
-    /// @notice Both pools opened AND given their first deposit in ONE run (fix round S8: never an open and empty pool for a
-    ///         stranger to price). Each first deposit is sized from its USDG side, SEED_NVDA_USDG and SEED_TSLA_USDG (raw
-    ///         units, 6 decimals), both required; the stock side is its worth at the gate's Chainlink price read now, in the
+    /// @notice The three pools opened AND given their first deposit in ONE run (fix round S8: never an open and empty pool for a
+    ///         stranger to price). Each first deposit is sized from its USDG side, SEED_NVDA_USDG, SEED_TSLA_USDG and
+    ///         SEED_ETH_USDG (raw units, 6 decimals), all required; the ETH side is paid as value; the stock side is its worth at the gate's Chainlink price read now, in the
     ///         range of WIDTH centred there (KitPool.plan). Before anything is sent: the key's base fee and spacing
     ///         (KitPool.checkKey), each key free (KitPool.checkFree) and each deposit above the hook's dust floors. The shares
     ///         land with the deployer, the first 1,000 of each pool locked for ever.
-    function pools() external returns (PoolId nvdaId, PoolId tslaId) {
+    function pools() external returns (PoolId nvdaId, PoolId tslaId, PoolId ethId) {
         _checkChain();
         Mandate hook = Mandate(vm.envAddress("HOOK"));
         address gate = _pricedGate(hook);
@@ -378,29 +404,51 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         uint256 safeCalls = ISafe(safe).nonce(); // the Safe's calls before this stage (an earlier kit's included)
         _checkPot(pot, hook, safe);
         (Store.Lists memory l, uint16 shareBps) = lists();
-        Store.Settings memory s = poolSettings(msg.sender, gate, shareBps);
-        (uint160 sn, KitPool.Plan memory pn) = _plan(hook, nvdaKey(address(hook)), s, false, vm.envUint("SEED_NVDA_USDG"));
-        (uint160 st, KitPool.Plan memory pt) = _plan(hook, tslaKey(address(hook)), s, true, vm.envUint("SEED_TSLA_USDG"));
+        // every plan is made (and refused) before anything is broadcast
+        Opened[3] memory o;
+        o[0] = _planned(hook, nvdaKey(address(hook)), poolSettings(msg.sender, gate, shareBps), false, "SEED_NVDA_USDG");
+        o[1] = _planned(hook, tslaKey(address(hook)), poolSettings(msg.sender, gate, shareBps), true, "SEED_TSLA_USDG");
+        o[2] = _planned(hook, ethKey(address(hook)), ethPoolSettings(msg.sender, gate, shareBps), true, "SEED_ETH_USDG");
         vm.startBroadcast();
-        (nvdaId,,) = KitPool.openAndSeed(hook, nvdaKey(address(hook)), s, WIDTH, l, pn, msg.sender);
-        (tslaId,,) = KitPool.openAndSeed(hook, tslaKey(address(hook)), s, WIDTH, l, pt, msg.sender);
+        for (uint256 i; i < 3; ++i) {
+            (o[i].id,,) = KitPool.openAndSeed(hook, o[i].key, o[i].s, WIDTH, l, o[i].p, msg.sender);
+        }
         vm.stopBroadcast();
-        KitPool.checkSeeded(hook, nvdaKey(address(hook)), s, sn, pn, msg.sender);
-        KitPool.checkSeeded(hook, tslaKey(address(hook)), s, st, pt, msg.sender);
-        _checkPool(hook, nvdaId, gate, shareBps, address(pot));
-        _checkPool(hook, tslaId, gate, shareBps, address(pot));
-        _potTerms(pot, safe, nvdaKey(address(hook)));
-        _potTerms(pot, safe, tslaKey(address(hook)));
-        _checkSafe(safe, safeCalls + 2); // the pot's terms for each of the two pools
-        _logPlan("NVDA", pn);
-        _logPlan("TSLA", pt);
-        console2.log("NVDA_POOL");
-        console2.logBytes32(PoolId.unwrap(nvdaId));
-        console2.log("TSLA_POOL");
-        console2.logBytes32(PoolId.unwrap(tslaId));
+        for (uint256 i; i < 3; ++i) {
+            KitPool.checkSeeded(hook, o[i].key, o[i].s, o[i].sqrtRef, o[i].p, msg.sender);
+            _checkPool(hook, o[i].id, gate, shareBps, address(pot), o[i].s.feeBase);
+            _potTerms(pot, safe, o[i].key);
+        }
+        _checkSafe(safe, safeCalls + 3); // the pot's terms for each of the three pools
+        string[3] memory names = ["NVDA", "TSLA", "ETH"];
+        for (uint256 i; i < 3; ++i) {
+            _logPlan(names[i], o[i].p);
+            console2.log(string.concat(names[i], "_POOL"));
+            console2.logBytes32(PoolId.unwrap(o[i].id));
+        }
+        (nvdaId, tslaId, ethId) = (o[0].id, o[1].id, o[2].id);
     }
 
-    /// @notice Read only: the two first deposits pools() would make now (the wrapper funds and checks the deployer by these).
+    /// One pool of stage 2: its key, settings and first deposit, planned before the broadcast; its id once opened.
+    struct Opened {
+        PoolKey key;
+        Store.Settings s;
+        uint160 sqrtRef;
+        KitPool.Plan p;
+        PoolId id;
+    }
+
+    function _planned(Mandate hook, PoolKey memory k, Store.Settings memory s, bool usdgIs1, string memory seedEnv)
+        internal
+        view
+        returns (Opened memory o)
+    {
+        o.key = k;
+        o.s = s;
+        (o.sqrtRef, o.p) = _plan(hook, k, s, usdgIs1, vm.envUint(seedEnv));
+    }
+
+    /// @notice Read only: the three first deposits pools() would make now (the wrapper funds and checks the deployer by these).
     function seed() external view {
         _checkChain();
         Mandate hook = Mandate(vm.envAddress("HOOK"));
@@ -408,8 +456,11 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         Store.Settings memory s = poolSettings(msg.sender, gate, 1);
         (, KitPool.Plan memory pn) = _plan(hook, nvdaKey(address(hook)), s, false, vm.envUint("SEED_NVDA_USDG"));
         (, KitPool.Plan memory pt) = _plan(hook, tslaKey(address(hook)), s, true, vm.envUint("SEED_TSLA_USDG"));
+        Store.Settings memory se = ethPoolSettings(msg.sender, gate, 1);
+        (, KitPool.Plan memory pe) = _plan(hook, ethKey(address(hook)), se, true, vm.envUint("SEED_ETH_USDG"));
         _logPlan("NVDA", pn);
         _logPlan("TSLA", pt);
+        _logPlan("ETH", pe);
     }
 
     /// The checks before any send and one pool's first deposit at the gate's Chainlink price, from its USDG side.
@@ -419,7 +470,7 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         returns (uint160 sqrtRef, KitPool.Plan memory p)
     {
         KitPool.checkKey(k, s);
-        int24[] memory none = new int24[](0); // the stock pools' spacing is the live hookless pools' own: no other is listed
+        int24[] memory none = new int24[](0); // each pool's spacing is fixed above: no other is listed
         KitPool.checkFree(hook, k, s, WIDTH, none);
         (sqrtRef,) = IReferencePrice(s.source).price(k.currency0, k.currency1);
         p = KitPool.plan(sqrtRef, WIDTH, k.tickSpacing, usdgIs1, usdg);
@@ -438,7 +489,7 @@ contract RobinhoodChain is SafeOwner, OneAddress {
     /// 5 dollars' worth of one of the pools' coins, from the feed the gate lists it with.
     function _dailyCap(Currency coin) internal view returns (uint112) {
         address c = Currency.unwrap(coin);
-        address feed = c == NVDA ? NVDA_USD : c == TSLA ? TSLA_USD : c == USDG ? USDG_USD : address(0);
+        address feed = c == NVDA ? NVDA_USD : c == TSLA ? TSLA_USD : c == USDG ? USDG_USD : c == address(0) ? ETH_USD : address(0);
         require(feed != address(0), "a coin the kit has no feed for");
         return PotLists.dailyCap(c, feed, 90_000);
     }
@@ -458,7 +509,7 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         console2.log("POT_CAP1", cap1);
     }
 
-    /// The hook's gate, which must name it and price both pools now.
+    /// The hook's gate, which must name it and price the three pools now.
     function _pricedGate(Mandate hook) internal view returns (address) {
         StockGate gate = StockGate(address(hook.sources()));
         require(address(gate.hook()) == address(hook), "the hook's gate does not name it");
@@ -466,16 +517,18 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         PoolKey memory tk = tslaKey(address(hook));
         (uint160 pn,) = gate.price(nk.currency0, nk.currency1);
         (uint160 pt,) = gate.price(tk.currency0, tk.currency1);
+        PoolKey memory ek = ethKey(address(hook));
+        (uint160 pe,) = gate.price(ek.currency0, ek.currency1);
         require(
-            pn != 0 && pt != 0, "no price: the coins' wait has not passed, or a stock's last print is past 12 hours"
+            pn != 0 && pt != 0 && pe != 0, "no price: the coins' wait has not passed, or a stock's last print is past 12 hours"
         );
         return address(gate);
     }
 
-    function _checkPool(Mandate hook, PoolId id, address gate, uint16 shareBps, address pot) internal view {
+    function _checkPool(Mandate hook, PoolId id, address gate, uint16 shareBps, address pot, uint24 feeBase) internal view {
         Store.Settings memory got = hook.settingsOf(id);
         require(
-            got.source == gate && got.curator == msg.sender && got.feeBase == 3000 && got.feeCap == 10_000
+            got.source == gate && got.curator == msg.sender && got.feeBase == feeBase && got.feeCap == 10_000
                 && got.flow == 1 && got.receipts == 1 && got.standing == 1 && got.shareBps == shareBps
                 && got.maxAge == 90_000 && got.registry == address(0),
             "settings readback"
@@ -491,13 +544,14 @@ contract RobinhoodChain is SafeOwner, OneAddress {
 
     // ================================================================ fork only: the pools trade
 
-    /// @notice ON A FORK ONLY, after pools(): a small swap each way through each pool. Never run against the live chain
+    /// @notice ON A FORK ONLY, after pools(): a small swap each way through each of the three pools. Never run against the live chain
     ///         (script/robinhood.sh calls it only on its local fork, and it deploys a test router).
     function swaps() external {
         require(block.chainid == 4663, "Robinhood Chain fork only");
         Mandate hook = Mandate(vm.envAddress("HOOK"));
         PoolKey memory nk = nvdaKey(address(hook));
         PoolKey memory tk = tslaKey(address(hook));
+        PoolKey memory ek = ethKey(address(hook));
         vm.startBroadcast();
         PoolSwapTest router = new PoolSwapTest(MANAGER);
         IERC20(USDG).approve(address(router), type(uint256).max);
@@ -507,11 +561,13 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         _swap(router, nk, false, 0.01e18); // 0.01 NVDA for USDG
         _swap(router, tk, true, 0.01e18); // 0.01 TSLA for USDG
         _swap(router, tk, false, 10e6); // 10 USDG for TSLA
+        _swapEth(router, ek, 0.001 ether); // 0.001 ETH for USDG
+        _swap(router, ek, false, 2e6); // 2 USDG for ETH
         vm.stopBroadcast();
-        console2.log("SWAPS 4");
+        console2.log("SWAPS 6");
     }
 
-    /// @notice ROBINHOOD CHAIN FORK ONLY, after swaps(): gate G-R3 (plan 08 part R2) on both pools. For each, SETTLE UP
+    /// @notice ROBINHOOD CHAIN FORK ONLY, after swaps(): gate G-R3 (plan 08 part R2) on the three pools. For each, SETTLE UP
     ///         (anyone) collects the swaps' fees, which credits each name on the share list its part; then the pot's COLLECT
     ///         (anyone) must move exactly every part the hook ever logged for the pot in that pool (ShareCredited, read from the
     ///         fork's first own block FROM_BLOCK to TO_BLOCK, both the node's own numbers: the EVM's block.number here is
@@ -522,6 +578,7 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         HumanRebate pot = HumanRebate(payable(vm.envAddress("POT")));
         _collectShare(hook, pot, nvdaKey(address(hook)), "NVDA");
         _collectShare(hook, pot, tslaKey(address(hook)), "TSLA");
+        _collectShare(hook, pot, ethKey(address(hook)), "ETH");
     }
 
     function _collectShare(Mandate hook, HumanRebate pot, PoolKey memory k, string memory name) internal {
@@ -537,6 +594,16 @@ contract RobinhoodChain is SafeOwner, OneAddress {
         console2.log(string.concat(name, "_POT_COLLECTED1"), credited1);
         console2.log(string.concat(name, "_POOL_ID"));
         console2.logBytes32(PoolId.unwrap(k.toId()));
+    }
+
+    /// Native ETH in (coin0 of the ETH/USDG key), paid as value.
+    function _swapEth(PoolSwapTest router, PoolKey memory k, uint256 amountIn) internal {
+        router.swap{value: amountIn}(
+            k,
+            SwapParams({zeroForOne: true, amountSpecified: -int256(amountIn), sqrtPriceLimitX96: TickMath.MIN_SQRT_PRICE + 1}),
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
+            ""
+        );
     }
 
     function _swap(PoolSwapTest router, PoolKey memory k, bool zeroForOne, uint256 amountIn) internal {
