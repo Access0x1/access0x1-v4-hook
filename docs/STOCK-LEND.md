@@ -1,0 +1,75 @@
+# Bring a stock, keep it, earn Uniswap fees: StockLend
+
+`src/helpers/StockLend.sol` · tests `test/StockLend.t.sol` (18, one fuzz at 10000 runs, six checks sabotaged) · fork proof `test/fork/StockLend.fork.t.sol` (3, Robinhood Chain at the live head, real TSLA and USDG).
+
+## What it does
+
+1. **Lenders** put USDG in the pot, or any coin the gate lists (`lendWith`: ETH, a stock, syrupUSDG once listed), which is
+   swapped into USDG through the gate's pinned Uniswap route. They get lend shares (an ERC-20, `mLEND`) and earn the
+   interest that holders pay.
+2. **A holder brings a stock** (TSLA, NVDA, any Stock Token with a Mandate pool against USDG) through the same page as
+   anyone: `bring`. StockLend lends USDG against it from the pot, and puts the stock and the borrowed USDG together
+   into the stock's Mandate pool. The pool's shares are held in StockLend for the holder.
+3. The borrowed USDG is both the debt and the dollar half of the position, so the two cancel: **the holder stays long
+   the stock** and earns the pool's swap fees without selling.
+4. **Exit** (`exit`): the shares leave the pool through the hook, the debt is repaid from the USDG that comes out, and
+   the stock and the rest go back to the holder. It needs no price, so it works on a weekend or with the oracle paused.
+5. **If the stock falls** so far that the debt passes 80% of the position's value, anyone may close it (`liquidate`): they
+   repay the whole debt and take shares worth the debt plus 5%. The holder keeps every other share.
+
+There is no deployer seed and no special path for us: our own stock comes in through `bring`, like everyone's.
+
+## Why each part is there, for Uniswap
+
+| Part | Its reason for Uniswap |
+|---|---|
+| `bring` | Stock that sits idle in wallets becomes Uniswap v4 liquidity, both sides at once, without the holder selling. The stock/USDG pair gets deeper, so Uniswap's router sends more swaps to it. |
+| The lenders' pot | Lenders' USDG becomes the dollar side of Uniswap stock pools instead of sitting outside Uniswap. The pot is lent only into Mandate pools: no dollar of it leaves Uniswap. |
+| `lendWith` any coin | Money held anywhere (ETH, stocks, syrupUSDG) comes in through a Uniswap swap on the gate's pinned route, with a Mandate pool on the way filling first, and then becomes Uniswap liquidity. |
+| The fee to a LenderPot (World ID) | A tenth of the interest is minted as lend shares to the existing LenderPot: nine tenths to the owners, one tenth streamed to verified humans (World ID) who stake their lend shares. Real people get more for keeping their money in Uniswap pools. |
+| Valuing at Chainlink, amounts at Chainlink's price | Pushing a Uniswap pool's price either way leaves a position's value, what it may borrow and when it may be closed where they were. Nobody gains by moving a Uniswap pool (test `test_value_isNotMovedByPushingThePool_eitherWay`, which fails at 1.56% when the contract values at the pool's price). |
+| Shares are plain Mandate shares | A holder's exit and a closer's exit go through the hook's own exit: no gate, no pause, never blocked. |
+| ETH holders | Someone holding ETH turns it into USDG at access0x1.com/buy, which routes through Mandate's ETH/USDG pool first, and lends that. The ETH side also pays the swap fees of a Uniswap pool. |
+| Arrakis | Its private vaults can run their own range on the same Mandate pools (checked in `ARRAKIS-ROBINHOOD.md`): more depth on the same pair. StockLend does not depend on it. |
+| syrupUSDG | **Brought back to Uniswap, never the other way.** The pot never parks cash in Maple. syrupUSDG holders lend it through `lendWith`: it is swapped to USDG through Uniswap (the syrupUSDG/USDG v4 pool Arrakis runs) and lent into Mandate pools. Listing it on the gate needs a dollar price: Chainlink's "syrupUSDG / USDG Exchange Rate" feed (`0xDd19…1cF0`) times USDG / USD. That listing is a Safe batch (see the gates). |
+
+## The numbers it is built with (fixed at deployment, no owner)
+
+| Setting | Value | Why |
+|---|---|---|
+| `openBps` | 6000 | A centred position borrows about half its value (the dollar half); 60% leaves room for rounding and a range that is not centred. |
+| `liqBps` | 8000 | Reached when the stock falls about 40% from where it was brought, inside the hook's range width of 1200 ticks. |
+| `bonusBps` | 500 | Pays a closer for the gas and the stock risk; `liqBps × (1 + bonus)` stays under the whole value, so a close always has shares to pay from (the constructor refuses otherwise). |
+| `baseRateBps`, `slopeBps` | 200, 1800 | 2% a year with nothing lent, up to 20% with the whole pot lent. |
+| `maxAge` | the gate's stock print limit (12 hours) plus an hour | No new borrowing and no closing on a price older than that. Exit never needs one. |
+| `feeBps`, `feeTo` | 1000, the LenderPot | A tenth of the interest; the pot's address is known before deployment (the next address of the deployer), so nothing is set afterwards. |
+
+## Time is Chainlink's
+
+Every age StockLend checks is the age of a Chainlink answer (`updatedAt`, through the gate), never a clock of ours. The gate
+prices stocks from Chainlink's market-hours feeds ("RHTSLA / USD", 12-hour print limit). So outside market hours and on
+weekends a new position cannot open and a falling one cannot be closed until Chainlink prints again; exit still works.
+Chainlink also publishes 24/7 feeds for these stocks ("Robinhood TSLA (24/7)", `0x39eD…BC37`, measured 11-30 printing within
+seconds of the market feed). Moving the gate's stocks to those feeds is a queued feed replacement the Safe signs; it would
+let the pools and StockLend run at night and on weekends. It is listed below as a gate, not done.
+
+## What it does not do (stated, not hidden)
+
+- It does not open a pool. A stock's pool is started by `StockStarter` (one coin, one transaction).
+- A paused Stock Token cannot leave a pool (the token refuses the transfer): exit waits until the issuer lifts the pause.
+  A close moves shares, not the token, so it still works.
+- Interest is simple between actions and compounds at each action.
+- A lender withdraws only from cash not lent. When the pot is fully lent, the rate is at its highest, which brings
+  repayment and new lenders.
+
+## Gates before it goes live on Robinhood Chain
+
+| Gate | Pass condition | If it fails |
+|---|---|---|
+| L1 fork proof | **PASSED 11-30** at the live head: 0.01 TSLA brought, 4.479553 USDG borrowed against a position worth 8.578114, a swap each way, a week of interest; exit gave back 0.009945 TSLA and 0.017028 USDG, the pot whole with interest. | — |
+| L2 fall proof | **PASSED 11-30**: TSLA down 45%, debt 4.479553 over value 4.796427; the closer repaid exactly 4.479553 and the holder kept 138778106661 shares. | — |
+| L2b any coin | **PASSED 11-30**: 0.01 TSLA lent through the gate's live route; 4.091488 USDG arrived in the pot. | — |
+| S1 syrupUSDG listed | The Safe lists syrupUSDG on the gate with a rate-times-dollar feed and its route to USDG; a fork swap through it. | syrupUSDG holders swap at /buy first. |
+| T1 24/7 | The Safe queues the 24/7 feeds for the stocks; after the gate's wait, a fork shows a price on a Saturday. | Market hours only, as now. |
+| L3 deploy | check / rehearse / live / read script that verifies on Sourcify and Blockscout in the same run. | Nothing goes live unverified. |
+| L4 page | access0x1.com "Bring a stock" page on the live contract: bring, exit, lend, withdraw. | The page stays off until L3. |
