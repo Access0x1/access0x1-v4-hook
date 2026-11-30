@@ -116,7 +116,7 @@ def runtime(inp, path, name):
     return out["contracts"][path][name]["evm"]["deployedBytecode"]["object"]
 for name, payload, swap in (("StockLend", ".forge/stock-lend-payload.json", ("VIRTUAL = 1e6", "VIRTUAL = 1e7")),
                             ("LenderPot", ".forge/lender-pot-payload.json", ("STREAM = 7 days", "STREAM = 8 days")),
-                            ("RateFeed", ".forge/rate-feed-payload.json", ("rd > 36", "rd > 37"))):
+                            ("RateFeed", ".forge/rate-feed-payload.json", ("rAt < dAt ? rAt : dAt", "rAt <= dAt ? rAt : dAt"))):
     path = f"src/helpers/{name}.sol"
     p = json.load(open(payload))
     built = json.load(open(f".forge/out/{name}.sol/{name}.json"))["deployedBytecode"]["object"].removeprefix("0x")
