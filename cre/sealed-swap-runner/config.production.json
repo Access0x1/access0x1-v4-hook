@@ -2,7 +2,7 @@
   "schedule": "0 * * * * *",
   "rpcUrl": "https://ethereum-rpc.publicnode.com",
   "chainId": 1,
-  "privateSwap": "REPLACE: the PrivateSwap on Ethereum that script/private-swap.sh ethereum live deploys (it writes the address here)",
+  "privateSwap": "0xbfCfA1D41a7117088d993a145ABcD2C6d332D433",
   "orderSecretId": "SEALED_ORDER",
   "saltSecretId": "SEALED_SALT"
 }
