@@ -1385,8 +1385,8 @@
   {
     "id": "S80",
     "file": "extend/components/floor-sale-panel.tsx",
-    "from": "if (!s.quoted) return \"Reading the quote…\";",
-    "to": "if (false) return \"Reading the quote…\";",
+    "from": "if (!s.quoted) return \"Reading the quote\u2026\";",
+    "to": "if (false) return \"Reading the quote\u2026\";",
     "tests": [
       "extend/tests/floor-sale.test.ts"
     ],
@@ -5232,7 +5232,7 @@
     "id": "WV136",
     "file": "extend/components/world-verify.tsx",
     "from": "            ? s.tx === null && (s.wait === \"ready\" || s.wait === \"switch\")\n              ? READY_WORDS",
-    "to": "            ? s.tx === null && (s.wait === \"ready\" || s.wait === \"switch\")\n              ? \"Waiting for your wallet and the network…\"",
+    "to": "            ? s.tx === null && (s.wait === \"ready\" || s.wait === \"switch\")\n              ? \"Waiting for your wallet and the network\u2026\"",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -5314,7 +5314,7 @@
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "thirteenth review of G-D4, 2026-11-25: while the wallet's jar read hangs before the ask, the Enter button says 'Confirm in your wallet…'"
+    "note": "thirteenth review of G-D4, 2026-11-25: while the wallet's jar read hangs before the ask, the Enter button says 'Confirm in your wallet\u2026'"
   },
   {
     "id": "S178",
@@ -5850,7 +5850,7 @@
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "sixteenth review of G-D4, 2026-11-25: the busy label says 'Confirm in your wallet…' before the last chain read, for a send that read stops (re-pointed in the twenty-fourth review)"
+    "note": "sixteenth review of G-D4, 2026-11-25: the busy label says 'Confirm in your wallet\u2026' before the last chain read, for a send that read stops (re-pointed in the twenty-fourth review)"
   },
   {
     "id": "WV164",
@@ -6207,7 +6207,7 @@
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "seventeenth review of G-D4, 2026-11-25: a SentLine unlock the ledger refused says 'unlocked on your word … the page lets you send again' (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
+    "note": "seventeenth review of G-D4, 2026-11-25: a SentLine unlock the ledger refused says 'unlocked on your word \u2026 the page lets you send again' (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "S198",
@@ -6905,8 +6905,8 @@
   {
     "id": "PG2",
     "file": "extend/components/frame.tsx",
-    "from": "{status === \"reading\" && <p role=\"status\">{`Reading ${chainName}…`}</p>}",
-    "to": "{status === \"reading\" && <p role=\"status\">Reading the chain…</p>}",
+    "from": "{status === \"reading\" && <p role=\"status\">{`Reading ${chainName}\u2026`}</p>}",
+    "to": "{status === \"reading\" && <p role=\"status\">Reading the chain\u2026</p>}",
     "tests": [
       "extend/tests/deployed-words.test.ts"
     ],
@@ -7270,7 +7270,7 @@
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: a refusal kept on the draw page says 'cannot save … is full' in the present after the storage recovered (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
+    "note": "twenty-second review of G-D4, 2026-11-26: a refusal kept on the draw page says 'cannot save \u2026 is full' in the present after the storage recovered (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
   },
   {
     "id": "WV215",
@@ -7311,7 +7311,7 @@
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save … is blocked' after site data is allowed and nothing is unsaved (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
+    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save \u2026 is blocked' after site data is allowed and nothing is unsaved (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "PG13",
@@ -8785,5 +8785,96 @@
       "extend/tests/gates.test.ts"
     ],
     "note": "a visitor who chose direct reads while Tor started is never told the reads are private"
+  },
+  {
+    "id": "B1",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(onBehalf) !== me || getAddress(receiver) !== me) throw new NotOurCall(\"You borrow on your own account, to your own wallet.\");",
+    "to": "if (getAddress(onBehalf) !== me) throw new NotOurCall(\"You borrow on your own account, to your own wallet.\");",
+    "tests": [
+      "extend/tests/borrow.test.ts"
+    ],
+    "note": "a BORROW pays only the person's own wallet: the receiver is checked, not only the account"
+  },
+  {
+    "id": "B2",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(onBehalf) !== me) throw new NotOurCall(\"The call is for your own account, nobody else's.\");",
+    "to": "if (getAddress(onBehalf) === \"0x\") throw new NotOurCall(\"The call is for your own account, nobody else's.\");",
+    "tests": [
+      "extend/tests/borrow.test.ts"
+    ],
+    "note": "PUT UP and PAY BACK are for the person's own account"
+  },
+  {
+    "id": "B3",
+    "file": "extend/calls.ts",
+    "from": "if ((args[1] as bigint) !== (inner.args[1] as bigint)) throw new NotOurCall(\"An approval is for exactly the amount of the call, never more.\");",
+    "to": "if ((args[1] as bigint) < (inner.args[1] as bigint)) throw new NotOurCall(\"An approval is for exactly the amount of the call, never more.\");",
+    "tests": [
+      "extend/tests/borrow.test.ts"
+    ],
+    "note": "an approval to Morpho is for exactly the call's amount, never more"
+  },
+  {
+    "id": "B4",
+    "file": "extend/calls.ts",
+    "from": "  BigInt(a.lltv) === m.lltv;",
+    "to": "  true;",
+    "tests": [
+      "extend/tests/borrow.test.ts"
+    ],
+    "note": "a call names one of the record's markets in all five parameters, lltv included"
+  },
+  {
+    "id": "B5",
+    "file": "extend/calls.ts",
+    "from": "    if (cb !== \"0x\") throw new NotOurCall(\"The call carries no callback data.\");",
+    "to": "",
+    "tests": [
+      "extend/tests/borrow.test.ts"
+    ],
+    "note": "PUT UP and PAY BACK carry no callback data"
+  },
+  {
+    "id": "B6",
+    "file": "extend/borrow.ts",
+    "from": "export const maxBorrowOf = (collateral: bigint, price: bigint, lltv: bigint): bigint => mulDivDown(worthOf(collateral, price), lltv, WAD);",
+    "to": "export const maxBorrowOf = (collateral: bigint, price: bigint, lltv: bigint): bigint => worthOf(collateral, price);",
+    "tests": [
+      "extend/tests/borrow.test.ts"
+    ],
+    "note": "the most Morpho lends is the stock's worth times the market's limit"
+  },
+  {
+    "id": "B7",
+    "file": "extend/borrow.ts",
+    "from": "  borrowShares === 0n ? 0n : mulDivUp(borrowShares, totalBorrowAssets + VIRTUAL_ASSETS, totalBorrowShares + VIRTUAL_SHARES);",
+    "to": "  borrowShares === 0n ? 0n : mulDivDown(borrowShares, totalBorrowAssets + VIRTUAL_ASSETS, totalBorrowShares + VIRTUAL_SHARES);",
+    "tests": [
+      "extend/tests/borrow.test.ts"
+    ],
+    "note": "what a loan owes rounds up, as Morpho's toAssetsUp"
+  },
+  {
+    "id": "B8",
+    "file": "extend/borrow.ts",
+    "from": "    if (a.allowance < a.collateral) out.push",
+    "to": "    if (a.allowance <= 0n) out.push",
+    "tests": [
+      "extend/tests/borrow.test.ts"
+    ],
+    "note": "the stock's approval is added whenever the one there is short of the amount"
+  },
+  {
+    "id": "B9",
+    "file": "extend/components/site.ts",
+    "from": "export const borrowOpen = (rec: BorrowRecord): boolean => rec.morpho !== null && rec.markets.length > 0;",
+    "to": "export const borrowOpen = (rec: BorrowRecord): boolean => rec.morpho !== null;",
+    "tests": [
+      "extend/tests/borrow.test.ts",
+      "extend/tests/deployed-words.test.ts"
+    ],
+    "note": "the Borrow page and its menu entry exist only while a market is listed"
   }
 ]
