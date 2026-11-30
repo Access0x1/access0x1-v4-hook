@@ -247,6 +247,62 @@ export const stockKey = (rec: StockRecord, key: Omit<PoolKey, "hooks">): PoolKey
   return { ...key, hooks: rec.hook };
 };
 
+// ---- Robinhood Chain: borrow dollars against a stock (Morpho Blue) ----
+// The Borrow page lends nothing of ours: it is a door to Morpho Blue's own markets on chain 4663, the ones that lend USDG against a Stock
+// Token Mandate lists. script/borrow.py reads them from Morpho's CreateMarket events and market() at one block and writes the block
+// mandate.stocks.borrow, only the markets with at least `minOffer` USDG left to borrow. Every call the page builds goes to `morpho` and names
+// one of these markets exactly (calls.ts assertBorrowCall); the numbers shown are read again from the chain when the page opens (lens.ts).
+
+export type BorrowMarket = {
+  id: Hex;
+  loanToken: Address;
+  collateralToken: Address;
+  oracle: Address;
+  irm: Address;
+  /** Morpho's liquidation loan-to-value, scaled by 1e18: a loan above this share of what the stock is worth can be liquidated. */
+  lltv: bigint;
+  symbol: string;
+  tokenDecimals: number;
+};
+export type BorrowRecord = { chainId: 4663; block: bigint; morpho: Address | null; loanToken: Address | null; minOffer: bigint; markets: BorrowMarket[] };
+
+/** Reads and checks the borrow block. A wrong shape is an error; a missing block is no market. */
+export function parseBorrow(value: unknown): BorrowRecord {
+  const b = value as Record<string, unknown> | null | undefined;
+  if (!b) return { chainId: 4663, block: 0n, morpho: null, loanToken: null, minOffer: 0n, markets: [] };
+  if (b.chainId !== 4663) throw new Error("the borrow block is for Robinhood Chain (chain 4663) only");
+  const morpho = addressOrNull(b.morpho, "stocks.borrow.morpho");
+  const loanToken = addressOrNull(b.loanToken, "stocks.borrow.loanToken");
+  const markets = (Array.isArray(b.markets) ? b.markets : []).map((m, i): BorrowMarket => {
+    const e = m as Record<string, unknown>;
+    const at = `mandate.stocks.borrow.markets[${i}]`;
+    const named = (v: unknown, n: string): Address => {
+      const a = addressOrNull(v, `${at}.${n}`);
+      if (!a) throw new Error(`deployment.json ${at}.${n} is missing`);
+      return a;
+    };
+    if (typeof e.id !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(e.id)) throw new Error(`deployment.json ${at}.id is not a market id`);
+    const lltv = BigInt(String(e.lltv));
+    if (lltv <= 0n || lltv >= 10n ** 18n) throw new Error(`deployment.json ${at}.lltv is not between 0 and 1e18`);
+    if (typeof e.tokenDecimals !== "number" || !Number.isInteger(e.tokenDecimals)) throw new Error(`deployment.json ${at}.tokenDecimals is not a whole number`);
+    const market: BorrowMarket = {
+      id: e.id as Hex,
+      loanToken: named(e.loanToken, "loanToken"),
+      collateralToken: named(e.collateralToken, "collateralToken"),
+      oracle: named(e.oracle, "oracle"),
+      irm: named(e.irm, "irm"),
+      lltv,
+      symbol: String(e.symbol ?? ""),
+      tokenDecimals: e.tokenDecimals,
+    };
+    if (loanToken && market.loanToken !== loanToken) throw new Error(`deployment.json ${at} lends a coin other than the block's loanToken`);
+    return market;
+  });
+  if (markets.length && (!morpho || !loanToken)) throw new Error("deployment.json names borrow markets but no Morpho or loan coin");
+  return { chainId: 4663, block: BigInt(String(b.block ?? 0)), morpho, loanToken, minOffer: BigInt(String(b.minOffer ?? 0)), markets };
+}
+export const borrow = parseBorrow((stocksSource() as { borrow?: unknown } | undefined)?.borrow);
+
 // ---- Ethereum: the daily draw (plan 08 R4, gate G-D4) ----
 // Chainlink VRF v2.5 has no Unichain network, so the jar with the daily draw lives on Ethereum (chain 1), and the draw page and its human
 // step run there, against deployment.json's own "draw" record (beside "mandate", never inside it): the jar, and once G-D5's sends are read
