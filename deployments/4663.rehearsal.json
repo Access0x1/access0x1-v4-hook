@@ -100,5 +100,9 @@
       "runtimeHash": "0x85eec141e562e65ef1c86aba9c08df62403128d4bc17564c0ba3800ea4e89ce7",
       "buildHash": "0xe9fa031b2d6948c7e0b5f71a3a943f0f224574fca91c39eec3abf335580ad3f2"
     }
-  }
+  },
+  "noncePools": 48,
+  "nonceEndPools": 58,
+  "poolGas": 2753732,
+  "poolsRehearsedAtCommit": "29fa5424ed404fde2cb9cb444a05d190c74136f4"
 }

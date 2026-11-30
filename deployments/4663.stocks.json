@@ -1,6 +1,6 @@
 {
   "chainId": 4663,
-  "block": 126201611,
+  "block": 126493982,
   "gate": "0x9a087efd1fec79af1e41f22baa57967f5d095cee",
   "sources": [
     "https://reference-data-directory.vercel.app/feeds-robinhood-mainnet.json",
@@ -23,7 +23,7 @@
         "fee": 3000,
         "tickSpacing": 60,
         "poolId": "0xc748f4671a867db48b552f6b7650bf3255e05f80f00e3f7aad1b17ccb7898fdb",
-        "liquidity": 137838558464707134
+        "liquidity": 137838671419486737
       }
     },
     {
@@ -40,7 +40,7 @@
         "fee": 10000,
         "tickSpacing": 200,
         "poolId": "0xde9f85fdd9e05a943a52f2c69ffafe3064a3287df03d02c9b431bc92d4781274",
-        "liquidity": 37345035156450192
+        "liquidity": 37362669122759438
       }
     },
     {
@@ -202,7 +202,7 @@
         "fee": 3000,
         "tickSpacing": 60,
         "poolId": "0xd4ecb79fdc521d7725d22b33ed43cb4e47aa96bfad76aa29577e3151f723ac5e",
-        "liquidity": 15225117273589445
+        "liquidity": 16465136707620424
       }
     },
     {
@@ -246,7 +246,7 @@
         "fee": 3000,
         "tickSpacing": 60,
         "poolId": "0x5875d407a42965b0e768c8925cea290e06fa50603ef34fc99eb92a1050e6ae36",
-        "liquidity": 97838252663677525
+        "liquidity": 98513902386561996
       }
     },
     {
@@ -263,7 +263,7 @@
         "fee": 3000,
         "tickSpacing": 60,
         "poolId": "0x9194a557b6a6bb2236b49ea7e2bbccec5d3eeb705aef00903be4b3de1d949579",
-        "liquidity": 37091889336489637
+        "liquidity": 36608880785317347
       }
     },
     {
@@ -290,7 +290,7 @@
         "fee": 10000,
         "tickSpacing": 200,
         "poolId": "0x6fa3ee0048e78bf0a513eb0ab56f482944a767c21db990fcf555605e69f05659",
-        "liquidity": 19153351515429300
+        "liquidity": 19579945057173283
       }
     },
     {
@@ -317,7 +317,7 @@
         "fee": 3000,
         "tickSpacing": 60,
         "poolId": "0x3bb34a44f1b2b5f32c034c38a53065a521a47b199700fa9bd19d60985ff24bf1",
-        "liquidity": 23642916029468953
+        "liquidity": 23772411648865196
       }
     },
     {
@@ -351,7 +351,7 @@
         "fee": 10000,
         "tickSpacing": 200,
         "poolId": "0xee430ee1003e1985e1828a01b9a20dad67ad4302994fe2abb4a173de4ac54623",
-        "liquidity": 76665346174806774
+        "liquidity": 77150454354423696
       }
     },
     {
@@ -439,7 +439,7 @@
         "fee": 10000,
         "tickSpacing": 200,
         "poolId": "0x2707cb88a6a40fa0f948f58958051ba097d6f6a3cf7f87929bd68ccc5becea24",
-        "liquidity": 20676468316217396
+        "liquidity": 20919013238344649
       }
     },
     {
@@ -456,7 +456,7 @@
         "fee": 10000,
         "tickSpacing": 200,
         "poolId": "0xcb6ffbcc84359535c2cc0a5688c0a76520ea6e0a4820fddd3ac8d7880e576370",
-        "liquidity": 248930552689220283
+        "liquidity": 248930717131079659
       }
     },
     {
@@ -473,7 +473,7 @@
         "fee": 3000,
         "tickSpacing": 60,
         "poolId": "0xfe2a80bb5618fd14984b92ca6d45bf5ba67443ddb1435e28b2e48df2fc1526cd",
-        "liquidity": 506154991056621631
+        "liquidity": 506120554588401938
       }
     },
     {
@@ -490,7 +490,7 @@
         "fee": 3000,
         "tickSpacing": 60,
         "poolId": "0x8517f8071ae5b831b738052f12125e8e3d6c158b78728aa44ce3b25e5104d32e",
-        "liquidity": 123060789782154682
+        "liquidity": 85616952683320255
       }
     },
     {
@@ -1379,9 +1379,9 @@
           {
             "c0": "0x117cc2133c37b721f49de2a7a74833232b3b4c0c",
             "c1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
-            "fee": 500,
-            "spacing": 5,
-            "id": "0xe5923c8a8be481ec89a2ca784a2bbfa4235de6d88f92260fd66b660c4babf907"
+            "fee": 3000,
+            "spacing": 60,
+            "id": "0xfe2a80bb5618fd14984b92ca6d45bf5ba67443ddb1435e28b2e48df2fc1526cd"
           }
         ]
       },
@@ -1393,9 +1393,9 @@
           {
             "c0": "0x117cc2133c37b721f49de2a7a74833232b3b4c0c",
             "c1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
-            "fee": 500,
-            "spacing": 5,
-            "id": "0xe5923c8a8be481ec89a2ca784a2bbfa4235de6d88f92260fd66b660c4babf907"
+            "fee": 3000,
+            "spacing": 60,
+            "id": "0xfe2a80bb5618fd14984b92ca6d45bf5ba67443ddb1435e28b2e48df2fc1526cd"
           }
         ]
       },
@@ -2005,8 +2005,8 @@
         10000,
         10000,
         10000,
-        500,
-        500,
+        3000,
+        3000,
         3000,
         7500,
         7500,
@@ -2060,8 +2060,8 @@
         200,
         200,
         200,
-        5,
-        5,
+        60,
+        60,
         60,
         75,
         75,
@@ -2115,8 +2115,8 @@
         "0x2707cb88a6a40fa0f948f58958051ba097d6f6a3cf7f87929bd68ccc5becea24",
         "0xcb6ffbcc84359535c2cc0a5688c0a76520ea6e0a4820fddd3ac8d7880e576370",
         "0xcb6ffbcc84359535c2cc0a5688c0a76520ea6e0a4820fddd3ac8d7880e576370",
-        "0xe5923c8a8be481ec89a2ca784a2bbfa4235de6d88f92260fd66b660c4babf907",
-        "0xe5923c8a8be481ec89a2ca784a2bbfa4235de6d88f92260fd66b660c4babf907",
+        "0xfe2a80bb5618fd14984b92ca6d45bf5ba67443ddb1435e28b2e48df2fc1526cd",
+        "0xfe2a80bb5618fd14984b92ca6d45bf5ba67443ddb1435e28b2e48df2fc1526cd",
         "0x8517f8071ae5b831b738052f12125e8e3d6c158b78728aa44ce3b25e5104d32e",
         "0x0ba5d53d2f6255f334b7c8ead4f56b6aef5af3402c5e4d11180afd38c6b85fb1",
         "0x0ba5d53d2f6255f334b7c8ead4f56b6aef5af3402c5e4d11180afd38c6b85fb1",
