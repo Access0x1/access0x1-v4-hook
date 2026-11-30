@@ -172,6 +172,17 @@ describe("the money, StockLend's formulas worked by hand", () => {
     expect(sharesForAmount(10n ** 9n, ta, ts, 77n)).toBe(77n);
     expect(sharesForAmount(0n, ta, ts, ts)).toBe(0n);
   });
+  it("taking all the shares are worth burns every share, leaving none behind (Robinhood testnet 11-30, block 159634278)", () => {
+    // the pot as read on chain before the e2e withdrawal: rounding the amount back up to shares left 999998 shares behind
+    const ta = 20_000_022n;
+    const ts = 20_000_001_999_998n;
+    const held = 20_000_000_000_000n;
+    const all = valueOfShares(held, ta, ts);
+    expect(all).toBe(20_000_019n);
+    expect(sharesForAmount(all, ta, ts, held)).toBe(held);
+    // less than all still burns the fewest shares that pay it
+    expect(sharesForAmount(all - 1n, ta, ts, held)).toBeLessThan(held);
+  });
   it("the minimum is half a percent under what the rehearsal got; a rate prints with two decimals", () => {
     expect(floorOf(1_000_000n)).toBe(995_000n);
     expect(floorOf(199n)).toBe(199n);

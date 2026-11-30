@@ -19,9 +19,11 @@ export const ZERO: Address = "0x0000000000000000000000000000000000000000";
 
 /** What `shares` of the pot pay out now: StockLend.withdraw's own formula, rounded down. */
 export const valueOfShares = (shares: bigint, totalAssets: bigint, totalSupply: bigint): bigint => (shares * (totalAssets + 1n)) / (totalSupply + VIRTUAL);
-/** The shares a withdrawal of `amount` USDG burns: the fewest that pay at least `amount`, never more than `held`. */
+/** The shares a withdrawal of `amount` USDG burns: the fewest that pay at least `amount`, never more than `held`. Taking all that
+ *  `held` is worth burns every share: rounding the amount back up to shares would otherwise leave a few behind. */
 export function sharesForAmount(amount: bigint, totalAssets: bigint, totalSupply: bigint, held: bigint): bigint {
   if (amount <= 0n) return 0n;
+  if (amount >= valueOfShares(held, totalAssets, totalSupply)) return held;
   const num = amount * (totalSupply + VIRTUAL);
   const den = totalAssets + 1n;
   const up = (num + den - 1n) / den;
