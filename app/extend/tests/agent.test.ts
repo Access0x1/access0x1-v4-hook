@@ -12,6 +12,8 @@ import partr from "../partr.abi.json";
 import calls from "../calls.json";
 import deployment from "../../deployment.json";
 import { drawCanRun } from "../draw-runs.mjs";
+import { borrow } from "../deployment";
+import { borrowOpen } from "../components/site";
 
 describe("the agent file says what the pages say", () => {
   it("carries the exact ABI the pages encode with", () => {
@@ -45,7 +47,10 @@ describe("the agent file says what the pages say", () => {
     const runs = drawCanRun((deployment as unknown as { draw: unknown }).draw);
     const m = deployment.mandate as unknown as Record<string, unknown> & { stocks?: { deployed?: boolean; gate?: string | null } };
     const NAMED_BY: Record<string, string> = { HumanCheck: "humanCheck", HumanRebate: "pot", TipJar: "tipJar", FloorToDollars: "floorToDollars" };
-    const named = (contract: string): boolean => (contract in NAMED_BY ? Boolean(m[NAMED_BY[contract]!]) : m.stocks?.deployed === true && Boolean(m.stocks?.gate));
+    // Morpho's calls (the Borrow page) while the record's borrow block names Morpho and a market to lend in
+    const lends = borrowOpen(borrow);
+    const named = (contract: string): boolean =>
+      contract === "Morpho" ? lends : contract in NAMED_BY ? Boolean(m[NAMED_BY[contract]!]) : m.stocks?.deployed === true && Boolean(m.stocks?.gate);
     const expected = calls.calls.filter((c) => {
       const x = c as { page?: string; contract?: string };
       if (x.page === "draw") return runs;
@@ -217,7 +222,7 @@ describe("twenty-sixth review: the agent file's approve names only the spenders 
 
   it("both ways: a record naming every spender gets calls.json's whole entry; one naming none gets only the hook and the swap router", () => {
     const S = "0x00000000000000000000000000000000000000c1";
-    const all = approveOf({ pot: S, tipJar: { address: S, draw: false }, floorToDollars: S, stocks: { deployed: true, gate: S } });
+    const all = approveOf({ pot: S, tipJar: { address: S, draw: false }, floorToDollars: S, stocks: { deployed: true, gate: S, borrow: { morpho: S, markets: [{}] } } });
     expect(all).toEqual({ target: callsApprove.target, spender: callsApprove.spender, words: callsApprove.words });
     const none = approveOf({});
     expect(none.target).toBe("token0 or token1 of the pool");

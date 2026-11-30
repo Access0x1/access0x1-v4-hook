@@ -14,7 +14,7 @@ import abiJson from "./mandate.abi.json";
 import partrJson from "./partr.abi.json";
 import stockJson from "./stock.abi.json";
 import table from "./calls.json";
-import type { DrawRecord, MandateRecord, PoolKey, StockRecord } from "./deployment";
+import type { BorrowMarket, BorrowRecord, DrawRecord, MandateRecord, PoolKey, StockRecord } from "./deployment";
 import type { DrawCheck, PartRCheck } from "./record";
 
 export const MANDATE_ABI = abiJson as Abi;
@@ -72,7 +72,9 @@ export const SWAP_ROUTER_ABI = [
   },
 ] as const;
 
-export type CallName = "exit" | "join" | "steer" | "approve" | "swap" | PartRCall | "enterWithStock" | "enterWithPermit";
+export type CallName = "exit" | "join" | "steer" | "approve" | "swap" | PartRCall | "enterWithStock" | "enterWithPermit" | BorrowCall;
+/** The Borrow page's Morpho Blue calls (Robinhood Chain): each goes to the Morpho the borrow record names, never anywhere else. */
+export type BorrowCall = "supplyCollateral" | "borrowUsdg" | "repay" | "withdrawCollateral";
 /** Part R's calls (file 08): each goes to the part R contract the record names, never to the hook. */
 export type PartRCall = "swapWithRebate" | "collect" | "donate" | "tip" | "enter" | "close" | "expire" | "claimPrize" | "sell";
 export const PART_R_CALLS: readonly PartRCall[] = ["swapWithRebate", "collect", "donate", "tip", "enter", "close", "expire", "claimPrize", "sell"];
@@ -546,6 +548,125 @@ export function assertStockCall(rec: StockRecord, call: { to: string; data: Hex;
     return { name: "enterWithPermit", args };
   }
   return { name: "enterWithStock", args };
+}
+
+// ---- Robinhood Chain: borrow dollars against a stock (Morpho Blue) ----
+// Four Morpho calls and their approvals, against the borrow record only: each goes to the record's Morpho, names one of the record's markets
+// exactly (all five of its parameters), carries no value and no callback data, and is for the person's own account: the collateral and the
+// loan are theirs (onBehalf) and what comes out goes to them (receiver). An approval names Morpho as the spender for exactly the amount of
+// the call it goes with, of the coin that call takes: the stock for PUT YOUR STOCK UP, the loan coin for PAY BACK. Nothing of another
+// network's table passes here, and nothing of this passes there.
+
+/** Morpho Blue's four calls, written from its signatures; each selector is in the live contract's code on chain 4663 (PUSH4 in the
+ *  dispatcher, read 2026-11-30) and extend/tests/borrow.test.ts checks each against the table. */
+export const MORPHO_ABI = parseAbi([
+  "struct MarketParams { address loanToken; address collateralToken; address oracle; address irm; uint256 lltv; }",
+  "function supplyCollateral(MarketParams marketParams, uint256 assets, address onBehalf, bytes data)",
+  "function borrow(MarketParams marketParams, uint256 assets, uint256 shares, address onBehalf, address receiver) returns (uint256, uint256)",
+  "function repay(MarketParams marketParams, uint256 assets, uint256 shares, address onBehalf, bytes data) returns (uint256, uint256)",
+  "function withdrawCollateral(MarketParams marketParams, uint256 assets, address onBehalf, address receiver)",
+]);
+const MORPHO_FN: Record<BorrowCall, "supplyCollateral" | "borrow" | "repay" | "withdrawCollateral"> = {
+  supplyCollateral: "supplyCollateral",
+  borrowUsdg: "borrow",
+  repay: "repay",
+  withdrawCollateral: "withdrawCollateral",
+};
+export const BORROW_CALLS = Object.keys(MORPHO_FN) as BorrowCall[];
+
+type MarketTuple = { loanToken: Address; collateralToken: Address; oracle: Address; irm: Address; lltv: bigint };
+const paramsOf = (m: BorrowMarket): MarketTuple => ({ loanToken: m.loanToken, collateralToken: m.collateralToken, oracle: m.oracle, irm: m.irm, lltv: m.lltv });
+const sameMarket = (a: MarketTuple, m: BorrowMarket): boolean =>
+  getAddress(a.loanToken) === m.loanToken &&
+  getAddress(a.collateralToken) === m.collateralToken &&
+  getAddress(a.oracle) === m.oracle &&
+  getAddress(a.irm) === m.irm &&
+  BigInt(a.lltv) === m.lltv;
+
+function morphoOf(rec: BorrowRecord): Address {
+  if (!rec.morpho) throw new NotOurCall("No Morpho market is listed for Robinhood Chain: nothing can be sent.");
+  return getAddress(rec.morpho);
+}
+
+/** One Morpho call for `who`, in `market`, of `amount` (the stock for supply and withdraw, the loan coin for borrow and repay). */
+export function buildBorrowCall(rec: BorrowRecord, name: BorrowCall, market: BorrowMarket, amount: bigint, who: Address, code = builderCode()): Built {
+  const morpho = morphoOf(rec);
+  if (!rec.markets.some((m) => m.id === market.id)) throw new NotOurCall("This market is not one the borrow record lists.");
+  const p = paramsOf(market);
+  const me = getAddress(who);
+  const data =
+    name === "supplyCollateral"
+      ? encodeFunctionData({ abi: MORPHO_ABI, functionName: "supplyCollateral", args: [p, amount, me, "0x"] })
+      : name === "borrowUsdg"
+        ? encodeFunctionData({ abi: MORPHO_ABI, functionName: "borrow", args: [p, amount, 0n, me, me] })
+        : name === "repay"
+          ? encodeFunctionData({ abi: MORPHO_ABI, functionName: "repay", args: [p, amount, 0n, me, "0x"] })
+          : encodeFunctionData({ abi: MORPHO_ABI, functionName: "withdrawCollateral", args: [p, amount, me, me] });
+  return { name, to: morpho, value: 0n, ...withSuffix(data, code), words: entry(name).words };
+}
+
+/** The approval a PUT YOUR STOCK UP (the stock) or a PAY BACK (the loan coin) needs: Morpho as the spender, exactly the call's amount. */
+export function buildBorrowApprove(rec: BorrowRecord, token: Address, amount: bigint, code = builderCode()): Built {
+  const morpho = morphoOf(rec);
+  const data = encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [morpho, amount] });
+  return { name: "approve", to: getAddress(token), value: 0n, ...withSuffix(data, code), words: entry("approve").words };
+}
+
+/** What a borrow call is checked against: whose account it is for, and for an approval, the Morpho call it goes with. */
+export type BorrowContext = { from: Address; forCall?: { to: string; data: Hex; value?: bigint } };
+
+/** The Borrow page's table, enforced. Returns the decoded call; throws NotOurCall for anything else. */
+export function assertBorrowCall(rec: BorrowRecord, call: { to: string; data: Hex; value?: bigint }, ctx: BorrowContext): { name: BorrowCall | "approve"; args: readonly unknown[]; market: BorrowMarket | null } {
+  const morpho = morphoOf(rec);
+  const me = getAddress(ctx.from);
+  if ((call.value ?? 0n) !== 0n) throw new NotOurCall("A Borrow page call carries no value.");
+  const stripped = decodeSuffix(call.data);
+  const data = (stripped ? stripped.txData : call.data) as Hex;
+  const selector = data.slice(0, 10).toLowerCase();
+  const isApprove = selector === entry("approve").selector;
+  const name = isApprove ? "approve" : BORROW_CALLS.find((n) => entry(n).selector === selector);
+  if (!name) throw new NotOurCall(`Selector ${selector} is not a call of the Borrow page.`);
+  const abi = (isApprove ? ERC20_ABI : MORPHO_ABI) as Abi;
+  let decoded: { functionName: string; args?: readonly unknown[] };
+  try {
+    decoded = decodeFunctionData({ abi, data }) as { functionName: string; args?: readonly unknown[] };
+  } catch {
+    throw new NotOurCall("The call's data does not decode exactly: extra or missing bytes.");
+  }
+  const again = encodeFunctionData({ abi, functionName: decoded.functionName, args: decoded.args } as never);
+  if (again.toLowerCase() !== data.toLowerCase()) throw new NotOurCall("The call carries bytes the table does not allow.");
+  const args = decoded.args ?? [];
+  const to = getAddress(call.to);
+  if (name === "approve") {
+    if (!ctx.forCall) throw new NotOurCall("An approval to Morpho goes with the call it is for.");
+    const inner = assertBorrowCall(rec, ctx.forCall, { from: me });
+    if (inner.name !== "supplyCollateral" && inner.name !== "repay") throw new NotOurCall("Only PUT YOUR STOCK UP and PAY BACK take a coin from you.");
+    const m = inner.market as BorrowMarket;
+    const coin = inner.name === "supplyCollateral" ? m.collateralToken : m.loanToken;
+    if (to !== coin) throw new NotOurCall("The approval is for the coin the call takes, nothing else.");
+    if (getAddress(args[0] as string) !== morpho) throw new NotOurCall("This approval names the record's Morpho as the spender, nothing else.");
+    if ((args[1] as bigint) !== (inner.args[1] as bigint)) throw new NotOurCall("An approval is for exactly the amount of the call, never more.");
+    return { name: "approve", args, market: m };
+  }
+  if (to !== morpho) throw new NotOurCall("A Borrow page call goes to the record's Morpho, nothing else.");
+  const market = rec.markets.find((m) => sameMarket(args[0] as MarketTuple, m));
+  if (!market) throw new NotOurCall("This market is not one the borrow record lists.");
+  const amount = args[1] as bigint;
+  if (amount === 0n) throw new NotOurCall("A Borrow page call moves more than nothing.");
+  if (name === "supplyCollateral" || name === "repay") {
+    const [, , third, onBehalf, cb] = name === "repay" ? (args as [MarketTuple, bigint, bigint, Address, Hex]) : ([args[0], args[1], 0n, args[2], args[3]] as [MarketTuple, bigint, bigint, Address, Hex]);
+    if (third !== 0n) throw new NotOurCall("PAY BACK names an amount of dollars, never shares.");
+    if (getAddress(onBehalf) !== me) throw new NotOurCall("The call is for your own account, nobody else's.");
+    if (cb !== "0x") throw new NotOurCall("The call carries no callback data.");
+  } else if (name === "borrowUsdg") {
+    const [, , shares, onBehalf, receiver] = args as [MarketTuple, bigint, bigint, Address, Address];
+    if (shares !== 0n) throw new NotOurCall("BORROW names an amount of dollars, never shares.");
+    if (getAddress(onBehalf) !== me || getAddress(receiver) !== me) throw new NotOurCall("You borrow on your own account, to your own wallet.");
+  } else {
+    const [, , onBehalf, receiver] = args as [MarketTuple, bigint, Address, Address];
+    if (getAddress(onBehalf) !== me || getAddress(receiver) !== me) throw new NotOurCall("You take back your own stock, to your own wallet.");
+  }
+  return { name, args, market };
 }
 
 // ---- Ethereum: the daily draw (plan 08 R4, gate G-D4) ----

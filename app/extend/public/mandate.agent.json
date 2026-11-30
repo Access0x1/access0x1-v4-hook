@@ -152,8 +152,8 @@
       "name": "approve",
       "signature": "approve(address,uint256)",
       "selector": "0x095ea7b3",
-      "target": "token0 or token1 of the pool",
-      "spender": "hook; swapRouter for the coin a restoring swap puts in",
+      "target": "token0 or token1 of the pool; on the Borrow page, the stock a PUT YOUR STOCK UP moves or the USDG a PAY BACK pays",
+      "spender": "hook; swapRouter for the coin a restoring swap puts in; Morpho, for exactly the amount of the Borrow page's call it goes with",
       "page": "money",
       "needsPrice": false,
       "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in. Never an unlimited amount, and never for ETH (it is sent with the call).",
@@ -187,6 +187,130 @@
         }
       ],
       "payable": true
+    },
+    {
+      "name": "supplyCollateral",
+      "contract": "Morpho",
+      "signature": "supplyCollateral((address,address,address,address,uint256),uint256,address,bytes)",
+      "selector": "0x238d6579",
+      "target": "morpho",
+      "page": "borrow",
+      "needsPrice": false,
+      "words": "PUT YOUR STOCK UP: move exactly the amount of the stock shown into Morpho's market for it, as your collateral. It stays yours: you take it back with WITHDRAW once the loan is paid. Nothing is sold.",
+      "inputs": [
+        {
+          "name": "marketParams",
+          "type": "(address,address,address,address,uint256)"
+        },
+        {
+          "name": "assets",
+          "type": "uint256"
+        },
+        {
+          "name": "onBehalf",
+          "type": "address"
+        },
+        {
+          "name": "data",
+          "type": "bytes"
+        }
+      ],
+      "payable": false
+    },
+    {
+      "name": "borrowUsdg",
+      "contract": "Morpho",
+      "signature": "borrow((address,address,address,address,uint256),uint256,uint256,address,address)",
+      "selector": "0x50d8cd4b",
+      "target": "morpho",
+      "page": "borrow",
+      "needsPrice": false,
+      "words": "BORROW: take exactly the dollars shown from Morpho's market against your stock, to your own wallet. Interest runs at the market's rate until you pay it back; if the loan grows past the market's limit of what the stock is worth, anyone may sell part of your stock to repay it.",
+      "inputs": [
+        {
+          "name": "marketParams",
+          "type": "(address,address,address,address,uint256)"
+        },
+        {
+          "name": "assets",
+          "type": "uint256"
+        },
+        {
+          "name": "shares",
+          "type": "uint256"
+        },
+        {
+          "name": "onBehalf",
+          "type": "address"
+        },
+        {
+          "name": "receiver",
+          "type": "address"
+        }
+      ],
+      "payable": false
+    },
+    {
+      "name": "repay",
+      "contract": "Morpho",
+      "signature": "repay((address,address,address,address,uint256),uint256,uint256,address,bytes)",
+      "selector": "0x20b76e81",
+      "target": "morpho",
+      "page": "borrow",
+      "needsPrice": false,
+      "words": "PAY BACK: pay exactly the dollars shown toward your own loan in this market.",
+      "inputs": [
+        {
+          "name": "marketParams",
+          "type": "(address,address,address,address,uint256)"
+        },
+        {
+          "name": "assets",
+          "type": "uint256"
+        },
+        {
+          "name": "shares",
+          "type": "uint256"
+        },
+        {
+          "name": "onBehalf",
+          "type": "address"
+        },
+        {
+          "name": "data",
+          "type": "bytes"
+        }
+      ],
+      "payable": false
+    },
+    {
+      "name": "withdrawCollateral",
+      "contract": "Morpho",
+      "signature": "withdrawCollateral((address,address,address,address,uint256),uint256,address,address)",
+      "selector": "0x8720316d",
+      "target": "morpho",
+      "page": "borrow",
+      "needsPrice": false,
+      "words": "TAKE YOUR STOCK BACK: move exactly the amount of the stock shown out of Morpho, to your own wallet. Morpho refuses it while the loan left would be above the market's limit.",
+      "inputs": [
+        {
+          "name": "marketParams",
+          "type": "(address,address,address,address,uint256)"
+        },
+        {
+          "name": "assets",
+          "type": "uint256"
+        },
+        {
+          "name": "onBehalf",
+          "type": "address"
+        },
+        {
+          "name": "receiver",
+          "type": "address"
+        }
+      ],
+      "payable": false
     }
   ],
   "reads": [

@@ -204,8 +204,30 @@ DRAW_ABIS = ["TipJar", "HumanCheck"]
 STOCK_FAMILY = ["StockDoor", "StockGate", "StockLens", "StockShelf"]
 
 
+# The Borrow page's Morpho Blue calls (Robinhood Chain): Morpho is not built here, so its four functions are written from Morpho Blue's
+# signatures (each selector read in the live contract's code on chain 4663, 2026-11-30), named only while the record's stocks.borrow block
+# lists a market with dollars to lend (script/borrow.py).
+_MP = {"name": "marketParams", "type": "tuple", "components": [{"name": "loanToken", "type": "address"}, {"name": "collateralToken", "type": "address"},
+       {"name": "oracle", "type": "address"}, {"name": "irm", "type": "address"}, {"name": "lltv", "type": "uint256"}]}
+_U = lambda n: {"name": n, "type": "uint256"}  # noqa: E731
+_A = lambda n: {"name": n, "type": "address"}  # noqa: E731
+MORPHO_FNS = [
+    {"type": "function", "name": "supplyCollateral", "stateMutability": "nonpayable", "inputs": [_MP, _U("assets"), _A("onBehalf"), {"name": "data", "type": "bytes"}]},
+    {"type": "function", "name": "borrow", "stateMutability": "nonpayable", "inputs": [_MP, _U("assets"), _U("shares"), _A("onBehalf"), _A("receiver")]},
+    {"type": "function", "name": "repay", "stateMutability": "nonpayable", "inputs": [_MP, _U("assets"), _U("shares"), _A("onBehalf"), {"name": "data", "type": "bytes"}]},
+    {"type": "function", "name": "withdrawCollateral", "stateMutability": "nonpayable", "inputs": [_MP, _U("assets"), _A("onBehalf"), _A("receiver")]},
+]
+
+
+def borrow_named(m: dict) -> bool:
+    b = (m.get("stocks") or {}).get("borrow") or {}
+    return bool(b.get("morpho")) and len(b.get("markets") or []) > 0
+
+
 def contract_named(m: dict, contract: str) -> bool:
     """Whether the record m names the contract a call goes to: a call to a contract it does not name is left out of the file."""
+    if contract == "Morpho":
+        return borrow_named(m)
     if contract in STOCK:
         st = m.get("stocks") or {}
         return st.get("deployed") is True and bool(st.get("gate"))
@@ -232,6 +254,9 @@ def approve_for(m: dict) -> dict:
     if stock:
         target += ", or the Stock Token a JOIN WITH A STOCK TOKEN pays in"
         spender += "; or the record's stockGate for a JOIN WITH A STOCK TOKEN"
+    if borrow_named(m):
+        target += "; on the Borrow page, the stock a PUT YOUR STOCK UP moves or the USDG a PAY BACK pays"
+        spender += "; Morpho, for exactly the amount of the Borrow page's call it goes with"
     words += ". Never an unlimited amount, and never for ETH (it is sent with the call)."
     if stock:
         words += " For a JOIN WITH A STOCK TOKEN: let Mandate's StockGate take exactly the amount of the Stock Token you typed."
@@ -248,6 +273,13 @@ def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict, draw_runs: 
     for c in table:
         # while the draw cannot run, its calls (the draw page's) are not in the file (twenty-fifth review)
         if c.get("page") == "draw" and not draw_runs:
+            continue
+        if c.get("contract") == "Morpho":
+            f = {sig(x): x for x in MORPHO_FNS}.get(c["signature"])
+            if f is None or c["selector"] != k256(c["signature"])[:10]:
+                sys.exit(f"STOP: calls.json {c['name']} does not match Morpho Blue's {c['signature']}")
+            if m is None or contract_named(m, "Morpho"):
+                out.append({**c, "inputs": params(f["inputs"]), "payable": False})
             continue
         if "contract" in c:
             # a call to a part R contract: its signature must be a function of that contract, with forge's selector

@@ -1,5 +1,5 @@
 {
-  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json; for swap the record's swapRouter (v4-core's PoolSwapTest), sent only to put the pool's price back at Chainlink's before a join, its price limit Chainlink's price; for approve one of the pool's two tokens with the hook, or for the coin a swap puts in the swapRouter, as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0), which carries exactly its ETH maximum (the hook sends back what the shares did not cost in the same transaction), and a swap that puts ETH in, which carries exactly its most (the router sends back what the swap did not use in the same call). ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. Part R's calls (file 08) go to the part R contract the record names (the pot, the tip jar, the floor-token sale) and only once the record check of extend/record.ts passed on a read of the chain; their value is the one each contract's own check demands, an approval for one of them names that contract as the spender for exactly what the call it goes with takes, and ENTER carries none. extend/tests/calls.test.ts checks every selector against the ABI forge built (mandate.abi.json, partr.abi.json), and the swap against v4-core's PoolSwapTest source. JOIN WITH A STOCK TOKEN (Robinhood Chain only; enter, or enterWithPermit with the person's EIP-2612 signature) goes to the StockGate the record's stocks block names, in a pool of that block's hook, carries no value, and names a minimum of shares above zero; its approval goes to the token it pays in, names that StockGate as the spender, for exactly the amount it pays in (extend/calls.ts assertStockCall).",
+  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json; for swap the record's swapRouter (v4-core's PoolSwapTest), sent only to put the pool's price back at Chainlink's before a join, its price limit Chainlink's price; for approve one of the pool's two tokens with the hook, or for the coin a swap puts in the swapRouter, as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0), which carries exactly its ETH maximum (the hook sends back what the shares did not cost in the same transaction), and a swap that puts ETH in, which carries exactly its most (the router sends back what the swap did not use in the same call). ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. Part R's calls (file 08) go to the part R contract the record names (the pot, the tip jar, the floor-token sale) and only once the record check of extend/record.ts passed on a read of the chain; their value is the one each contract's own check demands, an approval for one of them names that contract as the spender for exactly what the call it goes with takes, and ENTER carries none. extend/tests/calls.test.ts checks every selector against the ABI forge built (mandate.abi.json, partr.abi.json), and the swap against v4-core's PoolSwapTest source. JOIN WITH A STOCK TOKEN (Robinhood Chain only; enter, or enterWithPermit with the person's EIP-2612 signature) goes to the StockGate the record's stocks block names, in a pool of that block's hook, carries no value, and names a minimum of shares above zero; its approval goes to the token it pays in, names that StockGate as the spender, for exactly the amount it pays in (extend/calls.ts assertStockCall). The Borrow page's four calls (Robinhood Chain) go only to the Morpho Blue address deployment.json's mandate.stocks.borrow names, each naming one of its markets exactly, the person's own account as the one it is for and as the receiver, no callback data and no value (calls.ts assertBorrowCall).",
   "calls": [
     {
       "name": "exit",
@@ -33,8 +33,8 @@
       "name": "approve",
       "signature": "approve(address,uint256)",
       "selector": "0x095ea7b3",
-      "target": "token0 or token1 of the pool, the coin a part R call takes, or the Stock Token a JOIN WITH A STOCK TOKEN pays in",
-      "spender": "hook; swapRouter for the coin a restoring swap puts in; the part R contract whose call takes the coin (pot, tipJar, floorToDollars); or the record's stockGate for a JOIN WITH A STOCK TOKEN",
+      "target": "token0 or token1 of the pool, the coin a part R call takes, or the Stock Token a JOIN WITH A STOCK TOKEN pays in; on the Borrow page, the stock a PUT YOUR STOCK UP moves or the USDG a PAY BACK pays",
+      "spender": "hook; swapRouter for the coin a restoring swap puts in; the part R contract whose call takes the coin (pot, tipJar, floorToDollars); or the record's stockGate for a JOIN WITH A STOCK TOKEN; Morpho, for exactly the amount of the Borrow page's call it goes with",
       "page": "money",
       "needsPrice": false,
       "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in; or let the pot, the tip jar or the floor sale take exactly what its own call takes. Never an unlimited amount, and never for ETH (it is sent with the call). For a JOIN WITH A STOCK TOKEN: let Mandate's StockGate take exactly the amount of the Stock Token you typed."
@@ -162,6 +162,46 @@
       "page": "money",
       "needsPrice": true,
       "words": "JOIN WITH A STOCK TOKEN, SIGNED: the same join as JOIN WITH A STOCK TOKEN, with the permit you signed (free, no network fee) in place of an approval sent before: one transaction. A permit that does not cover the amount is refused unless an approval already does."
+    },
+    {
+      "name": "supplyCollateral",
+      "contract": "Morpho",
+      "signature": "supplyCollateral((address,address,address,address,uint256),uint256,address,bytes)",
+      "selector": "0x238d6579",
+      "target": "morpho",
+      "page": "borrow",
+      "needsPrice": false,
+      "words": "PUT YOUR STOCK UP: move exactly the amount of the stock shown into Morpho's market for it, as your collateral. It stays yours: you take it back with WITHDRAW once the loan is paid. Nothing is sold."
+    },
+    {
+      "name": "borrowUsdg",
+      "contract": "Morpho",
+      "signature": "borrow((address,address,address,address,uint256),uint256,uint256,address,address)",
+      "selector": "0x50d8cd4b",
+      "target": "morpho",
+      "page": "borrow",
+      "needsPrice": false,
+      "words": "BORROW: take exactly the dollars shown from Morpho's market against your stock, to your own wallet. Interest runs at the market's rate until you pay it back; if the loan grows past the market's limit of what the stock is worth, anyone may sell part of your stock to repay it."
+    },
+    {
+      "name": "repay",
+      "contract": "Morpho",
+      "signature": "repay((address,address,address,address,uint256),uint256,uint256,address,bytes)",
+      "selector": "0x20b76e81",
+      "target": "morpho",
+      "page": "borrow",
+      "needsPrice": false,
+      "words": "PAY BACK: pay exactly the dollars shown toward your own loan in this market."
+    },
+    {
+      "name": "withdrawCollateral",
+      "contract": "Morpho",
+      "signature": "withdrawCollateral((address,address,address,address,uint256),uint256,address,address)",
+      "selector": "0x8720316d",
+      "target": "morpho",
+      "page": "borrow",
+      "needsPrice": false,
+      "words": "TAKE YOUR STOCK BACK: move exactly the amount of the stock shown out of Morpho, to your own wallet. Morpho refuses it while the loan left would be above the market's limit."
     }
   ]
 }
