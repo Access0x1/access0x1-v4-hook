@@ -341,6 +341,7 @@ rehearse_remirror() {
   warp "$(cast call "$gate" 'replaceWait()(uint256)' --rpc-url "$FORK" | awk '{print $1}')"
   warp 1
   local pair c token feed want
+  cast rpc anvil_setBalance "$keeper" 0xDE0B6B3A7640000 --rpc-url "$FORK" >/dev/null  # the fork's keeper; live, the owner sends it testnet ETH
   for pair in "USDG:$USDG" $TOKENS; do
     c="${pair%%:*}"; token="${pair#*:}"
     want="$(redact < .forge/testnet-rehearse-remirror.out | sed -n "s/^ *MIRROR_FEED_$c \(0x[0-9a-fA-F]*\).*/\1/p")"
@@ -350,7 +351,6 @@ rehearse_remirror() {
     [ "$(echo "$feed" | lower)" = "$(echo "$want" | lower)" ] || stop "$c's feed after applyCoin is $feed, not $want"
     [ "$(cast call "$feed" 'keeper()(address)' --rpc-url "$FORK" | lower)" = "$(echo "$keeper" | lower)" ] || stop "$c's new feed has another keeper"
     local now; now="$(cast block --rpc-url "$FORK" --field timestamp)"
-    cast rpc anvil_setBalance "$keeper" 0xDE0B6B3A7640000 --rpc-url "$FORK" >/dev/null
     cast send "$feed" 'push(int256,uint256)' 1 "$now" --from "$keeper" --unlocked --rpc-url "$FORK" >/dev/null || stop "the keeper's push to $c failed"
     if cast send "$feed" 'push(int256,uint256)' 1 "$now" --from "$keeper" --unlocked --rpc-url "$FORK" >/dev/null 2>&1; then stop "$c's feed took the same round twice"; fi
     if cast send "$feed" 'push(int256,uint256)' 1 "$((now + 1))" --from "$DEPLOYER" --unlocked --rpc-url "$FORK" >/dev/null 2>&1; then stop "$c's feed took a push from the deployer"; fi
