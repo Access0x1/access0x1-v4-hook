@@ -40,6 +40,14 @@
 #   bash script/robinhood.sh live human   SENDS those 4, right after live kit or after live pools the same day (a rehearsal made stale
 #                                         by the nonce is run again first, sending nothing); writes "human" into the record; verifies
 #                                         both on Sourcify and Blockscout with the retries of stage 1 (never stops the stage)
+#   bash script/robinhood.sh check stocks sends nothing: every stock Chainlink prices that has a hookless USDG pool and is not listed yet
+#                                         (deployments/4663.stocks.json, which `python3 script/stocks.py --check` must still match),
+#                                         listed by the Safe in ONE transaction (script/RobinhoodStocks.s.sol: addCoin then addRoute for
+#                                         each, one MultiSendCallOnly batch): the live node's gas for it, then the same bytes sent on a
+#                                         local fork and every coin and route read back
+#   bash script/robinhood.sh live stocks  SENDS that one transaction (to the Safe, from the deployer, nonce pinned to the chain's,
+#                                         gas limit the live node's estimate plus a quarter), then reads every coin and route back.
+#                                         Each counts after the gate's wait (one hour); then anyone may open a Mandate pool of it
 #   bash script/robinhood.sh verify human | read human
 #                                         send no transaction: verify the badges and the check again (safe to repeat) | read them back
 #   bash script/robinhood.sh sourcify     sends no transaction: submits to Sourcify every contract of stage 1 not verified there yet,
@@ -688,6 +696,74 @@ human_fork_pool() {
   rm -f .forge/human-join.out
 }
 
+# EVERY STOCK AT ONCE (check stocks / live stocks): the Safe's one transaction from script/RobinhoodStocks.s.sol
+STOCKS=script/RobinhoodStocks.s.sol:RobinhoodStocks
+stocks_payload() {  # rpc -> sets stock_safe, stock_rows, stock_data (the checks of every row run inside, on that node)
+  local out
+  out="$(GATE="$(state_get gate)" forge script "$STOCKS" --sig 'payload(address)' "$DEPLOYER" --rpc-url "$1" 2>&1)" \
+    || { echo "$out" | tail -20; stop "a row of deployments/4663.stocks.json does not pass its checks on chain"; }
+  stock_safe="$(echo "$out" | grep -oE 'SAFE 0x[0-9a-fA-F]{40}' | grep -oE '0x[0-9a-fA-F]{40}')"
+  stock_rows="$(echo "$out" | grep -oE 'ROWS [0-9]+' | grep -oE '[0-9]+')"
+  stock_data="$(echo "$out" | grep -oE '0x6a761202[0-9a-f]+')"
+  [ -n "$stock_safe" ] && [ -n "$stock_rows" ] && [ -n "$stock_data" ] || stop "the payload was not printed"
+  same "$stock_safe" "$(cast call "$(state_get gate)" 'owner()(address)' --rpc-url "$1")" || stop "the Safe is not the gate's owner"
+}
+stocks_read() {  # rpc
+  GATE="$(state_get gate)" forge script "$STOCKS" --sig 'readback()' --rpc-url "$1" 2>&1 | grep -E '^ +(ok|READ)' \
+    || stop "the coins and routes do not read back"
+}
+stocks_check() {
+  python3 script/stocks.py --check || stop "deployments/4663.stocks.json is stale: run python3 script/stocks.py and commit it"
+  [ -f "$STATE" ] || stop "no $STATE: the kit is not recorded"
+  forge build >/dev/null
+  stocks_payload "$RPC"
+  echo "ok   $stock_rows stocks pass their checks on the live chain; the Safe $stock_safe is the gate's owner"
+  stock_gas="$(cast estimate "$stock_safe" "$stock_data" --from "$DEPLOYER" --rpc-url "$RPC")" \
+    || stop "the live node refuses the Safe's transaction"
+  echo "ok   the live node's estimate for the one transaction: $stock_gas gas"
+  fork_up
+  local before after
+  before="$(cast call "$stock_safe" 'nonce()(uint256)' --rpc-url "$local_rpc")"
+  cast send "$stock_safe" "$stock_data" --from "$DEPLOYER" --unlocked --gas-limit "$(( stock_gas * 5 / 4 ))" \
+    --rpc-url "$local_rpc" --json > .forge/stocks-fork.json || stop "the Safe's transaction failed on the fork"
+  [ "$(python3 -c "import json;print(int(json.load(open('.forge/stocks-fork.json'))['status'],16))")" = 1 ] || stop "status 0 on the fork"
+  after="$(cast call "$stock_safe" 'nonce()(uint256)' --rpc-url "$local_rpc")"
+  [ "$after" = "$((before + 1))" ] || stop "the Safe's nonce moved from $before to $after, not by one"
+  echo "ok   on the fork: status 1, $(python3 -c "import json;print(int(json.load(open('.forge/stocks-fork.json'))['gasUsed'],16))") gas used, the Safe's nonce $before -> $after"
+  stocks_read "$local_rpc" | tail -3
+  rm -rf .forge/stocks-fork.json broadcast/local/RobinhoodStocks.s.sol
+  echo "check stocks done: one Safe transaction lists $stock_rows stocks on a fork of the live chain"
+}
+stocks_live() {
+  clean script/RobinhoodStocks.s.sol script/stocks.py deployments/4663.stocks.json
+  python3 script/stocks.py --check || stop "deployments/4663.stocks.json is stale: run python3 script/stocks.py, check stocks, commit"
+  [ -f "$STATE" ] || stop "no $STATE: the kit is not recorded"
+  forge build >/dev/null
+  guard any
+  local nonce price wei need before after hash
+  nonce="$(cast nonce "$DEPLOYER" --rpc-url "$RPC")"
+  stocks_payload "$RPC"
+  stock_gas="$(cast estimate "$stock_safe" "$stock_data" --from "$DEPLOYER" --rpc-url "$RPC")" \
+    || stop "the live node refuses the Safe's transaction"
+  price="$(cast gas-price --rpc-url "$RPC")"; wei="$(cast balance "$DEPLOYER" --rpc-url "$RPC")"
+  need="$(python3 -c "print($stock_gas * 5 // 4 * $price * 2)")"
+  [ "$(python3 -c "print(int($wei >= $need))")" = 1 ] || stop "the deployer holds $(cast from-wei "$wei") ETH, under $(cast from-wei "$need")"
+  echo "ok   $stock_rows stocks, the live node's estimate $stock_gas gas (limit $(( stock_gas * 5 / 4 ))), at most $(cast from-wei "$need") ETH, nonce $nonce"
+  before="$(cast call "$stock_safe" 'nonce()(uint256)' --rpc-url "$RPC")"
+  confirm "ONE transaction of the Safe $stock_safe listing $stock_rows stocks on StockGate $(state_get gate) (nonce $nonce)"
+  cast send "$stock_safe" "$stock_data" --account "$ACCOUNT" --from "$DEPLOYER" --nonce "$nonce" --chain 4663 \
+    --gas-limit "$(( stock_gas * 5 / 4 ))" --rpc-url "$RPC" --json > .forge/stocks-live.json || stop "the send failed: paste this output"
+  hash="$(python3 -c "import json;print(json.load(open('.forge/stocks-live.json'))['transactionHash'])")"
+  echo "sent $hash"
+  [ "$(cast receipt "$hash" status --rpc-url "$RPC")" = "1 (success)" ] || [ "$(cast receipt "$hash" status --rpc-url "$RPC")" = 1 ] \
+    || stop "the receipt of $hash is not status 1"
+  after="$(cast call "$stock_safe" 'nonce()(uint256)' --rpc-url "$RPC")"
+  [ "$after" = "$((before + 1))" ] || stop "the Safe's nonce is $after, not $((before + 1))"
+  stocks_read "$RPC" | tail -3
+  rm -f .forge/stocks-live.json
+  echo "live stocks done: $stock_rows stocks listed in $hash; each counts after the gate's wait"
+}
+
 case "${1:-}" in
   check)
     # REHEARSE_UNCOMMITTED=1 (a check only, never a live stage): rehearse the tree on disk; the pin is marked uncommitted, and every
@@ -752,7 +828,10 @@ case "${1:-}" in
       human)
         human_check
         ;;
-      *) stop "check | check pools | check human";;
+      stocks)
+        stocks_check
+        ;;
+      *) stop "check | check pools | check human | check stocks";;
     esac
     ;;
   live)
@@ -793,7 +872,10 @@ case "${1:-}" in
       human)
         human_live
         ;;
-      *) stop "live kit | live pools | live human";;
+      stocks)
+        stocks_live
+        ;;
+      *) stop "live kit | live pools | live human | live stocks";;
     esac
     ;;
   read)

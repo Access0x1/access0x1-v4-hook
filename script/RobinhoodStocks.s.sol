@@ -15,10 +15,11 @@ import {SafeOwner, ISafe} from "./utils/SafeOwner.sol";
 ///         `deployments/4663.stocks.json`, which `script/stocks.py` writes from Chainlink's directory, the issuer's asset list and
 ///         the chain (`python3 script/stocks.py --check` refuses a stale file). Each coin and route counts only after the gate's
 ///         wait (one hour on this kit); after that anyone may open a Mandate pool of that stock against USDG.
-///   list()   SENDS one transaction from the deployer: the Safe's batch. Before it, every row is checked on chain (the gate does
-///            not list the coin yet, the feed answers, the route's pool id is the one in the file and holds liquidity); after it,
-///            every coin and route is read back.
-///   plan()   sends nothing: prints the rows and the batch's size.
+///   payload(sender)  sends nothing: checks every row on chain (the gate does not list the coin yet, the feed answers, the route's
+///                    pool id is the one the file's key makes) and prints the Safe and the exact calldata of its one transaction,
+///                    which script/robinhood.sh sends with `cast send` at the live node's own gas estimate (on a fork first)
+///   readback()       sends nothing: every coin and route read back after the send
+///   plan()           sends nothing: prints the rows and the batch's size
 /// Run only through script/robinhood.sh (check stocks / live stocks).
 contract RobinhoodStocks is SafeOwner {
     using PoolIdLibrary for PoolKey;
@@ -100,26 +101,32 @@ contract RobinhoodStocks is SafeOwner {
         console2.log("rows", r.length, "batch bytes", batch(gate, r).length);
     }
 
-    function list() external {
+    /// Sends nothing: the Safe and the exact calldata script/robinhood.sh sends to it, for the live node's own gas estimate (cast estimate).
+    function payload(address sender) external view {
         StockGate gate = _gate();
-        address safe = gate.owner();
         Row[] memory r = rows();
-        require(r.length != 0, "nothing to list");
         _before(gate, r);
-        uint256 calls = ISafe(safe).nonce();
         bytes memory data = abi.encodeWithSignature("multiSend(bytes)", batch(gate, r));
-        bytes memory signature = abi.encodePacked(uint256(uint160(msg.sender)), uint256(0), uint8(1));
-        vm.startBroadcast();
-        bool done = ISafe(safe).execTransaction(MULTISEND, 0, data, 1, 0, 0, 0, address(0), payable(address(0)), signature);
-        vm.stopBroadcast();
-        require(done, "the Safe's batch failed");
-        _checkSafe(safe, calls + 1);
+        bytes memory signature = abi.encodePacked(uint256(uint160(sender)), uint256(0), uint8(1));
+        console2.log("SAFE", gate.owner());
+        console2.log("ROWS", r.length);
+        console2.logBytes(
+            abi.encodeCall(ISafe.execTransaction, (MULTISEND, 0, data, 1, 0, 0, 0, address(0), payable(address(0)), signature))
+        );
+    }
+
+    /// Sends nothing: after the send, every row is read back from the gate: the coin with its feed, as a stock, the kit's print
+    /// limit and a start time (counting only after the gate's wait), and its one-hop route through the file's pool.
+    function readback() external view {
+        StockGate gate = _gate();
+        Row[] memory r = rows();
         for (uint256 i; i < r.length; i++) {
             (IChainlinkFeed f,,, bool stock, uint40 activeAt, uint32 maxPrint) = gate.coins(Currency.wrap(r[i].token));
-            require(address(f) == r[i].feed && stock && maxPrint == PRINT && activeAt > block.timestamp, r[i].symbol);
+            require(address(f) == r[i].feed && stock && maxPrint == PRINT && activeAt != 0, string.concat(r[i].symbol, ": the coin"));
             (uint64 from, PoolKey[] memory hops) = gate.routeOf(Currency.wrap(r[i].token), Currency.wrap(USDG));
-            require(from > block.timestamp && hops.length == 1 && PoolId.unwrap(hops[0].toId()) == r[i].poolId, r[i].symbol);
+            require(from != 0 && hops.length == 1 && PoolId.unwrap(hops[0].toId()) == r[i].poolId, string.concat(r[i].symbol, ": the route"));
+            console2.log("ok", r[i].symbol, activeAt);
         }
-        console2.log("listed", r.length);
+        console2.log("READ", r.length);
     }
 }
