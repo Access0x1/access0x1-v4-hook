@@ -28,7 +28,9 @@ PAGES=app/deployment.json
 LOCK=/tmp/claude-502/heavy.lock
 
 stop() { echo "STOP: $*" >&2; exit 1; }
-locked() { mkdir -p "$(dirname "$LOCK")"; until mkdir "$LOCK" 2>/dev/null; do sleep 30; done; trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT; "$@"; rmdir "$LOCK"; trap - EXIT; }
+# The machine's lock is a FILE held with lockf (-k keeps it; without -k the lock silently breaks). The old mkdir lock waited forever:
+# mkdir on that path never succeeds while the file exists.
+locked() { mkdir -p "$(dirname "$LOCK")"; lockf -k "$LOCK" "$@"; }
 
 [ "$(cast chain-id --rpc-url "$RPC")" = 1301 ] || stop "$RPC is not Unichain Sepolia (1301)"
 [ -f "$RECORD" ] || stop "no $RECORD"
