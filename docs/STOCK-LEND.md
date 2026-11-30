@@ -33,6 +33,25 @@ There is no deployer seed and no special path for us: our own stock comes in thr
 | Arrakis | Its private vaults can run their own range on the same Mandate pools (checked in `ARRAKIS-ROBINHOOD.md`): more depth on the same pair. StockLend does not depend on it. |
 | syrupUSDG | **Brought back to Uniswap, never the other way.** The pot never parks cash in Maple. syrupUSDG holders lend it through `lendWith`: it is swapped to USDG through Uniswap (the syrupUSDG/USDG v4 pool Arrakis runs) and lent into Mandate pools. Listing it on the gate needs a dollar price: Chainlink's "syrupUSDG / USDG Exchange Rate" feed (`0xDd19…1cF0`) times USDG / USD. That listing is a Safe batch (see the gates). |
 
+## Against holding syrupUSDG (measured 11-30, not promised)
+
+syrupUSDG's yield is read from Chainlink's own "syrupUSDG / USDG Exchange Rate" feed (`0xDd19…1cF0`): from 1.008949745969910580
+to 1.020997793871653011 over 90.02 days, **4.9307% a year** (7 days: 4.9600%; 30 days: 4.8817%).
+
+A StockLend lender earns the borrow rate times the share of the pot lent, less the tenth that goes to the LenderPot:
+
+| Pot lent | Holders pay | Lender earns | Against syrupUSDG's 4.93% |
+|---|---|---|---|
+| 25% | 6.50% | 1.4625% | lower |
+| 50% | 11.00% | 4.9500% | about even |
+| 75% | 15.50% | 10.4625% | about 2.1 times |
+| 90% | 18.20% | 14.7420% | about 3 times |
+
+So lending through Mandate pays more than holding syrupUSDG only once more than about half the pot is lent: that is, when enough
+stock holders bring their stock. A verified human (World ID) who stakes lend shares in the LenderPot also receives a share of the
+pot's tenth on top. These figures are the contract's formula (`rateBps`), not a measurement of a live pot: none is deployed yet.
+Swap fees from the pools go to the holders who brought the stock, not to lenders.
+
 ## The numbers it is built with (fixed at deployment, no owner)
 
 | Setting | Value | Why |
@@ -69,7 +88,7 @@ let the pools and StockLend run at night and on weekends. It is listed below as 
 | L1 fork proof | **PASSED 11-30** at the live head: 0.01 TSLA brought, 4.479553 USDG borrowed against a position worth 8.578114, a swap each way, a week of interest; exit gave back 0.009945 TSLA and 0.017028 USDG, the pot whole with interest. | — |
 | L2 fall proof | **PASSED 11-30**: TSLA down 45%, debt 4.479553 over value 4.796427; the closer repaid exactly 4.479553 and the holder kept 138778106661 shares. | — |
 | L2b any coin | **PASSED 11-30**: 0.01 TSLA lent through the gate's live route; 4.091488 USDG arrived in the pot. | — |
-| S1 syrupUSDG listed | The Safe lists syrupUSDG on the gate with a rate-times-dollar feed and its route to USDG; a fork swap through it. | syrupUSDG holders swap at /buy first. |
-| T1 24/7 | The Safe queues the 24/7 feeds for the stocks; after the gate's wait, a fork shows a price on a Saturday. | Market hours only, as now. |
-| L3 deploy | check / rehearse / live / read script that verifies on Sourcify and Blockscout in the same run. | Nothing goes live unverified. |
+| S1 syrupUSDG listed | **PASSED 11-30 on a fork** (`test/fork/Syrup.fork.t.sol`): `RateFeed` (`src/helpers/RateFeed.sol`, Chainlink's rate times the gate's USDG / USD feed, the older time) listed on the live gate by the Safe with its route through Arrakis's syrupUSDG/USDG v4 pool (fee 800, spacing 5, no hook); 1000 syrupUSDG lent with `lendWith` arrived as 1019.025735 USDG against Chainlink's 1020.99741. Live: RateFeed is the deploy's third creation, then the Safe's two calls. | syrupUSDG holders swap at /buy first. |
+| T1 24/7 | Chainlink has 24/7 feeds for four stocks only (TSLA, NVDA, GOOGL, SNDK; 24-hour heartbeat, 0.5% move). Measured on chain for TSLA over the 11-28 weekend: the market feed printed nothing from Fri 18:46 to Mon 01:40 UTC; the 24/7 feed printed Sat 18:41, Sun 06:10, 11:15, 13:42, 15:14, Mon 00:57. The gate caps a stock's print limit at 12 hours, so with the 24/7 feeds those four have a price for most of the weekend (not Saturday daytime). The Safe queues `replaceCoin` for the four; after one day anyone calls `applyCoin`. | Market hours only, as now. |
+| L3 deploy | `bash script/stock-lend.sh check / rehearse / live / verify / read`: StockLend, LenderPot and RateFeed, verified on Sourcify and Blockscout in the same run. | Nothing goes live unverified. |
 | L4 page | access0x1.com "Bring a stock" page on the live contract: bring, exit, lend, withdraw. | The page stays off until L3. |
