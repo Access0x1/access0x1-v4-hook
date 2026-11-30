@@ -150,9 +150,9 @@ nonce_both() {
   echo "$l"
 }
 
-ceiling_ok() {  # <gas> <rpc>
+ceiling_ok() {  # <gas> <rpc whose balance is read>; the price is always the live chain's (a local anvil fork prices at 1 gwei)
   local price bal
-  price="$(cast gas-price --rpc-url "$2")"; bal="$(cast balance "$DEPLOYER" --rpc-url "$2")"
+  price="$(cast gas-price --rpc-url "$PUBLIC_RPC")"; bal="$(cast balance "$DEPLOYER" --rpc-url "$2")"
   CEILING="$(python3 -c "import sys;print(int(sys.argv[1]) * 2 * int(sys.argv[2]))" "$1" "$price")"
   echo "ok   spend ceiling $(cast from-wei "$CEILING") ETH ($1 gas at 2 x $(cast from-wei "$price" gwei) gwei); the deployer holds $(cast from-wei "$bal") ETH"
   [ "$(python3 -c "import sys;print(int(int(sys.argv[1]) >= int(sys.argv[2])))" "$bal" "$CEILING")" = 1 ] \
@@ -169,7 +169,7 @@ rehearse() {
   check
   local port=8563 local_rpc nonce lend pot block commit used
   nonce="$(nonce_both "$READ_RPC")"
-  anvil --fork-url "$READ_RPC" --port "$port" --auto-impersonate --silent --compute-units-per-second 300 & apid=$!
+  anvil --fork-url "$READ_RPC" --port "$port" --auto-impersonate --silent --gas-price "$(cast gas-price --rpc-url "$PUBLIC_RPC")" --base-fee 0 --compute-units-per-second 300 & apid=$!
   trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local/StockLendDeploy.s.sol .forge/cache/local-sl' EXIT
   local_rpc="http://127.0.0.1:$port"
   for _ in $(seq 1 60); do cast chain-id --rpc-url "$local_rpc" >/dev/null 2>&1 && break; sleep 0.5; done
