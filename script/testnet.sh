@@ -11,7 +11,11 @@
 #   bash script/testnet.sh <net> live pools         SENDS stage 2, 10 minutes after the kit: each coin's pool against USDG, opened and
 #                                                   seeded from the DEPLOYER'S OWN faucet coins (SEED_<COIN>, raw USDG units; 0 skips)
 #   bash script/testnet.sh <net> live routes        SENDS stage 3 after the pools: each coin's route to USDG through its own pool
-#   bash script/testnet.sh robinhood-testnet live push   SENDS the mirrors' answers, copied from Chainlink's feeds on 4663 now
+#   bash script/testnet.sh robinhood-testnet live push   SENDS the first mirrors' answers by hand (until the keeper's mirrors apply)
+#   bash script/testnet.sh robinhood-testnet rehearse remirror   sends nothing: on a fork, new mirrors signed by the keeper, queued
+#                                                   by the Safe, the gate's wait passed, applied, one keeper push; every read back
+#   bash script/testnet.sh robinhood-testnet live remirror       SENDS that (refuses without its rehearsal at this commit and nonce):
+#                                                   from then on the keeper (fleet scripts/mirror-keeper) keeps every price fresh by itself
 #   bash script/testnet.sh <net> read               sends nothing: the record read back from the chain, with each pool and route
 #   bash script/testnet.sh <net> verify             sends nothing: Sourcify and the explorer again for the record (safe to repeat)
 #
@@ -103,11 +107,13 @@ mirrors() {
   local main_rpc; main_rpc="$(bash "$ALCHEMY" 4663)"
   [ "$(cast chain-id --rpc-url "$main_rpc")" = 4663 ] || stop "the 4663 node is not chain 4663"
   for c in USDG TSLA ETH; do
-    local feed="FEED_4663_$c" a
-    a="$(cast call "${!feed}" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url "$main_rpc" | sed -n 2p | awk '{print $1}')"
+    local feed="FEED_4663_$c" a at
+    local round; round="$(cast call "${!feed}" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url "$main_rpc")"
+    a="$(echo "$round" | sed -n 2p | awk '{print $1}')"; at="$(echo "$round" | sed -n 4p | awk '{print $1}')"
     [[ "$a" =~ ^[0-9]+$ ]] && [ "$a" -gt 0 ] || stop "Chainlink's $c feed on 4663 gave no answer"
-    export "MIRROR_$c=$a"
-    echo "ok   mirror $c: $a (8 decimals), Chainlink 4663 ${!feed}"
+    [[ "$at" =~ ^[0-9]+$ ]] && [ "$at" -gt 0 ] || stop "Chainlink's $c feed on 4663 gave no time"
+    export "MIRROR_$c=$a" "MIRROR_${c}_AT=$at"
+    echo "ok   mirror $c: $a (8 decimals) at $at, Chainlink 4663 ${!feed}"
   done
 }
 
@@ -180,7 +186,7 @@ read_back() {  # <rpc>
 }
 
 verify_all() {
-  local bc="broadcast/TestnetKit.s.sol/$ID/kit-latest.json"
+  local bc="broadcast/TestnetKit.s.sol/$ID/${BC_STAGE:-kit}-latest.json"
   [ -f "$bc" ] || stop "no broadcast record at $bc"
   python3 script/utils/explorer_verify.py sourcify "$bc" "$ID" "${VERIFY_MINUTES:-30}" \
     || stop "Sourcify does not read every contract back verified yet; the kit is live. Resume: bash script/testnet.sh $NET verify"
@@ -269,6 +275,15 @@ live_stage() {
     pools|routes)
       [ -f "$RECORD" ] || stop "no $RECORD: send the kit first"
       export HOOK; HOOK="$(rec hook)"; export POT; POT="$(rec pot)" ;;
+    remirror)
+      [ "$ID" = 46630 ] || stop "remirror is for robinhood-testnet only"
+      [ -f "$RECORD" ] || stop "no $RECORD: send the kit first"
+      [ -z "$(git status --porcelain -- src script/TestnetKit.s.sol script/utils)" ] || stop "uncommitted changes in what gets deployed"
+      [ -f "$REMIRRORED" ] || stop "no rehearsal: run  bash script/testnet.sh $NET rehearse remirror  first"
+      [ "$nonce" = "$(python3 -c "import json;print(json.load(open('$REMIRRORED'))['nonce'])")" ] || stop "the deployer's nonce moved since the rehearsal: rehearse again"
+      git diff --quiet "$(python3 -c "import json;print(json.load(open('$REMIRRORED'))['commit'])")" HEAD -- src script/TestnetKit.s.sol script/utils \
+        || stop "what gets deployed changed since the rehearsal: rehearse again"
+      export HOOK; HOOK="$(rec hook)"; mirrors ;;
     push)
       [ "$ID" = 46630 ] || stop "push is for robinhood-testnet only"
       [ -f "$RECORD" ] || stop "no $RECORD: send the kit first"
@@ -279,7 +294,25 @@ live_stage() {
   echo "plan $STAGE on $NET ($ID) from $DEPLOYER at nonce $nonce, keystore account $ACCOUNT ($(cast balance --ether "$DEPLOYER" --rpc-url "$RPC") ETH)"
   printf 'Type SEND to send %s on %s: ' "$STAGE" "$NET"; read -r word; [ "$word" = SEND ] || stop "not sent"
   run "$RPC" "$STAGE()" "$out" --account "$ACCOUNT" --chain "$ID" || stop "$STAGE stopped: paste this output, do not run it again"
-  if [ "$STAGE" = kit ]; then
+  if [ "$STAGE" = remirror ]; then
+    python3 - "$out" "$RECORD" <<'PY'
+import json, re, sys
+out, rec = sys.argv[1:3]
+d = json.load(open(rec))
+got = {}
+for line in open(out):
+    m = re.match(r"\s+MIRROR_FEED_([A-Z]+) (0x[0-9a-fA-F]{40})\s*$", line)
+    if m: got[m.group(1)] = m.group(2)
+    m = re.match(r"\s+REPLACEMENT_APPLIES_AT ([0-9]+)\s*$", line)
+    if m: d["mirrors_apply_at"] = int(m.group(1))
+if sorted(got) != ["ETH", "TSLA", "USDG"]: sys.exit(f"STOP: the run named feeds for {sorted(got)}")
+for k, v in got.items(): d[f"queued_feed_{k.lower()}"] = v
+json.dump(d, open(rec, "w"), indent=2); open(rec, "a").write("\n")
+print(f"ok   {rec}: the queued feeds, applying from {d['mirrors_apply_at']}")
+PY
+    BC_STAGE=remirror verify_all
+    echo "DONE remirror on $NET. The keeper applies the new feeds by itself from $(date -u -r "$(rec mirrors_apply_at)" '+%Y-%m-%d %H:%M') UTC; until then: live push"
+  elif [ "$STAGE" = kit ]; then
     record_kit "$out" "$RECORD"
     read_back "$READ_RPC"
     verify_all
@@ -290,8 +323,49 @@ live_stage() {
   fi
 }
 
+# 46630: the keeper's mirrors on a fork at the head: made and queued by the Safe (the deployer at its live nonce), the gate's replacement
+# wait passed, applied by anyone (as the keeper will), then one keeper push of a newer round taken; every coin read back on its new feed.
+REMIRRORED=".forge/testnet-$ID-remirror-rehearsed.json"
+rehearse_remirror() {
+  [ "$ID" = 46630 ] || stop "remirror is for robinhood-testnet only"
+  [ -f "$RECORD" ] || stop "no $RECORD: send the kit first"
+  [ -z "$(git status --porcelain -- src script/TestnetKit.s.sol script/utils)" ] || stop "uncommitted changes in what gets deployed"
+  export HOOK; HOOK="$(rec hook)"; mirrors
+  local nonce block gate keeper=0x99e86cEE28dbDB448BbE82a5aCFD2a7BE54B497d
+  nonce="$(nonce_both "$READ_RPC")"
+  fork_up
+  block="$(cast block-number --rpc-url "$FORK")"; gate="$(rec gate)"
+  export FOUNDRY_BROADCAST=broadcast/local-tn FOUNDRY_CACHE_PATH=.forge/cache/local-tn
+  echo "remirror on a fork of $NET at block $block, deployer nonce $nonce"
+  run "$FORK" 'remirror()' .forge/testnet-rehearse-remirror.out --unlocked || stop "remirror failed on the fork"
+  warp "$(cast call "$gate" 'replaceWait()(uint256)' --rpc-url "$FORK" | awk '{print $1}')"
+  warp 1
+  local pair c token feed want
+  for pair in "USDG:$USDG" $TOKENS; do
+    c="${pair%%:*}"; token="${pair#*:}"
+    want="$(redact < .forge/testnet-rehearse-remirror.out | sed -n "s/^ *MIRROR_FEED_$c \(0x[0-9a-fA-F]*\).*/\1/p")"
+    [ -n "$want" ] || stop "the run names no new feed for $c"
+    cast send "$gate" 'applyCoin(address)' "$token" --from "$keeper" --unlocked --rpc-url "$FORK" >/dev/null || stop "applyCoin($c) failed"
+    feed="$(cast call "$gate" 'coins(address)(address,uint8,uint8,bool,uint40,uint32)' "$token" --rpc-url "$FORK" | head -1)"
+    [ "$(echo "$feed" | lower)" = "$(echo "$want" | lower)" ] || stop "$c's feed after applyCoin is $feed, not $want"
+    [ "$(cast call "$feed" 'keeper()(address)' --rpc-url "$FORK" | lower)" = "$(echo "$keeper" | lower)" ] || stop "$c's new feed has another keeper"
+    local now; now="$(cast block --rpc-url "$FORK" --field timestamp)"
+    cast rpc anvil_setBalance "$keeper" 0xDE0B6B3A7640000 --rpc-url "$FORK" >/dev/null
+    cast send "$feed" 'push(int256,uint256)' 1 "$now" --from "$keeper" --unlocked --rpc-url "$FORK" >/dev/null || stop "the keeper's push to $c failed"
+    if cast send "$feed" 'push(int256,uint256)' 1 "$now" --from "$keeper" --unlocked --rpc-url "$FORK" >/dev/null 2>&1; then stop "$c's feed took the same round twice"; fi
+    if cast send "$feed" 'push(int256,uint256)' 1 "$((now + 1))" --from "$DEPLOYER" --unlocked --rpc-url "$FORK" >/dev/null 2>&1; then stop "$c's feed took a push from the deployer"; fi
+    echo "ok   $c: feed $feed applied, keeper's push taken, a repeat and a stranger refused"
+  done
+  python3 - "$REMIRRORED" "$nonce" "$(git rev-parse --short HEAD)" "$block" <<'PY'
+import json, sys
+f, nonce, commit, block = sys.argv[1:5]
+json.dump({"nonce": int(nonce), "commit": commit, "forkBlock": int(block)}, open(f, "w"), indent=2)
+PY
+  echo "ok   rehearsed: wrote $REMIRRORED; live remirror refuses if the nonce or the commit moved"
+}
+
 case "$MODE" in
-  rehearse) rehearse ;;
+  rehearse) if [ "$STAGE" = remirror ]; then rehearse_remirror; else rehearse; fi ;;
   live) live_stage ;;
   read) [ -f "$RECORD" ] || stop "no $RECORD yet"; read_back "$READ_RPC" ;;
   verify) [ -f "$RECORD" ] || stop "no $RECORD yet"; verify_all ;;

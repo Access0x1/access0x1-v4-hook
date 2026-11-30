@@ -70,6 +70,10 @@ contract TestnetKit is SafeOwner, OneAddress {
     int24 internal constant SPACING = 60; // StockStarter's
     int24 internal constant WIDTH = 1200;
     uint32 internal constant AGE = 90_000; // a day's heartbeat and an hour
+    /// 46630: the testnet-only key that copies Chainlink 4663's rounds into the mirrors every minute (fleet scripts/mirror-keeper, its
+    /// private key only in Parameter Store /mandate/testnet/mirror_keeper_pk; owner 11-30: "it should always automatically. thats how
+    /// mainnet will be"). It can push a mirror's price and nothing else.
+    address internal constant MIRROR_KEEPER = 0x99e86cEE28dbDB448BbE82a5aCFD2a7BE54B497d;
 
     // StockLend: the numbers of docs/STOCK-LEND.md, unchanged
     uint256 internal constant OPEN_BPS = 6000;
@@ -259,7 +263,8 @@ contract TestnetKit is SafeOwner, OneAddress {
         }
     }
 
-    /// Sepolia: Chainlink's feeds as they are. 46630: one MirrorFeed per coin, its first answer the 4663 feed's (MIRROR_<COIN>).
+    /// Sepolia: Chainlink's feeds as they are. 46630: one MirrorFeed per coin, its first round the 4663 feed's latest (MIRROR_<COIN>,
+    /// MIRROR_<COIN>_AT), kept fresh from then on by MIRROR_KEEPER.
     function _feeds(Coin[] memory c) internal returns (address[] memory feeds) {
         feeds = new address[](c.length);
         for (uint256 i; i < c.length; ++i) {
@@ -267,14 +272,7 @@ contract TestnetKit is SafeOwner, OneAddress {
                 feeds[i] = c[i].feed;
             } else {
                 int256 first = vm.envInt(string.concat("MIRROR_", c[i].name));
-                feeds[i] = address(
-                    new MirrorFeed(
-                        DEPLOYER,
-                        8,
-                        string.concat("TESTNET MIRROR of Chainlink 4663 ", c[i].feedDesc, " ", vm.toString(c[i].feed)),
-                        first
-                    )
-                );
+                feeds[i] = address(_mirror(c[i], first));
             }
         }
     }
@@ -443,21 +441,70 @@ contract TestnetKit is SafeOwner, OneAddress {
 
     // ================================================================ 46630: the mirrors
 
+    function _mirror(Coin memory c, int256 first) internal returns (MirrorFeed) {
+        return new MirrorFeed(
+            MIRROR_KEEPER,
+            c.feed,
+            8,
+            string.concat("TESTNET MIRROR of Chainlink 4663 ", c.feedDesc, " ", vm.toString(c.feed)),
+            first,
+            vm.envUint(string.concat("MIRROR_", c.name, "_AT"))
+        );
+    }
+
+    /// 46630: a new mirror for each coin, signed by MIRROR_KEEPER (the first round Chainlink 4663's latest), and the Safe QUEUES each as
+    /// the coin's replacement feed with the same print limit (StockGate.replaceCoin). Nothing changes now: the gate keeps the old feed
+    /// until its replacement wait (at least a day) has passed and someone calls applyCoin, which the keeper does by itself.
+    function remirror() external {
+        require(block.chainid == 46630 || block.chainid == 31337, "the mirrors are on Robinhood Chain testnet only");
+        StockGate gate = StockGate(address(Mandate(vm.envAddress("HOOK")).sources()));
+        address safe = gate.owner();
+        uint256 calls = ISafe(safe).nonce();
+        Coin[] memory c = coins();
+        address[] memory made = new address[](c.length);
+        vm.startBroadcast();
+        for (uint256 i; i < c.length; ++i) {
+            (IChainlinkFeed old,,,,, uint32 maxPrint) = gate.coins(Currency.wrap(c[i].token));
+            require(address(old) != address(0), string.concat(c[i].name, " is not listed"));
+            made[i] = address(_mirror(c[i], vm.envInt(string.concat("MIRROR_", c[i].name))));
+            _viaSafe(
+                safe,
+                address(gate),
+                abi.encodeCall(StockGate.replaceCoin, (Currency.wrap(c[i].token), IChainlinkFeed(made[i]), maxPrint))
+            );
+        }
+        vm.stopBroadcast();
+        _checkSafe(safe, calls + c.length);
+        for (uint256 i; i < c.length; ++i) {
+            (IChainlinkFeed q,,,, uint40 at,) = gate.queuedCoins(Currency.wrap(c[i].token));
+            require(address(q) == made[i] && at == block.timestamp + gate.replaceWait(), "a replacement is not queued");
+            require(MirrorFeed(made[i]).keeper() == MIRROR_KEEPER && MirrorFeed(made[i]).source() == c[i].feed, "a mirror's keeper or source");
+            console2.log(string.concat("MIRROR_FEED_", c[i].name), made[i]);
+        }
+        console2.log("REPLACEMENT_APPLIES_AT", block.timestamp + gate.replaceWait());
+    }
+
+    /// The FIRST mirrors (keeper: the deployer) until the replacement applies: the deployer copies Chainlink 4663's answers by hand.
+    /// A coin whose feed is already the keeper's is skipped. Goes once every coin's feed is the keeper's.
     function push() external {
         require(block.chainid == 46630 || block.chainid == 31337, "the mirrors are on Robinhood Chain testnet only");
         StockGate gate = StockGate(address(Mandate(vm.envAddress("HOOK")).sources()));
         Coin[] memory c = coins();
+        uint256 pushed;
         vm.startBroadcast();
         for (uint256 i; i < c.length; ++i) {
             (IChainlinkFeed f,,,,,) = gate.coins(Currency.wrap(c[i].token));
-            MirrorFeed(address(f)).push(vm.envInt(string.concat("MIRROR_", c[i].name)));
+            if (FirstMirror(address(f)).keeper() != msg.sender) continue;
+            FirstMirror(address(f)).push(vm.envInt(string.concat("MIRROR_", c[i].name)));
+            ++pushed;
         }
         vm.stopBroadcast();
-        for (uint256 i; i < c.length; ++i) {
-            (IChainlinkFeed f,,,,,) = gate.coins(Currency.wrap(c[i].token));
-            (, int256 a,, uint256 when,) = f.latestRoundData();
-            require(a == vm.envInt(string.concat("MIRROR_", c[i].name)) && when == block.timestamp, "a mirror did not take its push");
-            console2.log(string.concat("MIRROR_", c[i].name), uint256(a));
-        }
+        console2.log("MIRRORS_PUSHED", pushed);
     }
+}
+
+/// The first mirrors' push (keeper: the deployer, the time of a round the time of the push); replaced by MirrorFeed's keeper.
+interface FirstMirror {
+    function keeper() external view returns (address);
+    function push(int256 answer) external;
 }
