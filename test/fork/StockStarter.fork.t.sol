@@ -67,7 +67,7 @@ contract StockStarterForkTest is Test {
 
     function _list() internal {
         RobinhoodStocks script = new RobinhoodStocks();
-        bytes memory data = abi.encodeWithSignature("multiSend(bytes)", script.batch(gate, script.rows()));
+        bytes memory data = abi.encodeWithSignature("multiSend(bytes)", script.batch(gate, script.coinRows(), script.routeRows()));
         bytes memory sig = abi.encodePacked(uint256(uint160(DEPLOYER)), uint256(0), uint8(1));
         ISafe safe = ISafe(gate.owner());
         vm.prank(DEPLOYER, DEPLOYER);
@@ -120,7 +120,7 @@ contract StockStarterForkTest is Test {
         uint256 u0 = u.balanceOf(holder);
         vm.prank(holder);
         PoolId id;
-        (id, shares) = starter.start(stock, amountIn, 1, holder, block.timestamp + 1 hours);
+        (id, shares) = starter.start(stock, stock, amountIn, 1, holder, block.timestamp + 1 hours);
         assertEq(PoolId.unwrap(id), PoolId.unwrap(key.toId()), "the pool");
         uint256 sid = uint256(PoolId.unwrap(id));
 
@@ -176,6 +176,42 @@ contract StockStarterForkTest is Test {
         _startAndCheck(NVDA, 2e18);
     }
 
+    function test_usdgAlone_startsTheNvdaPool_atChainlinksPrice() public {
+        if (!onFork) return;
+        _ready(NVDA, true); // USDG to NVDA is a route the Safe's batch pins (the gate on chain holds only NVDA to USDG)
+        uint256 amountIn = 300e6; // $300 of USDG, no stock at all
+        _fund(USDG, amountIn);
+        PoolKey memory key = starter.keyOf(NVDA);
+        IERC20 s = IERC20(Currency.unwrap(NVDA));
+        IERC20 u = IERC20(Currency.unwrap(USDG));
+        uint256 s0 = s.balanceOf(holder);
+        vm.prank(holder);
+        (PoolId id, uint256 shares) = starter.start(NVDA, USDG, amountIn, 1, holder, block.timestamp + 1 hours);
+        assertEq(PoolId.unwrap(id), PoolId.unwrap(key.toId()), "the pool");
+        assertEq(hook.settingsOf(id).curator, address(starter), "curator");
+        assertEq(hook.totalSupply(uint256(PoolId.unwrap(id))), shares + 1000, "supply");
+        assertEq(s.balanceOf(address(starter)), 0, "stock left");
+        assertEq(u.balanceOf(address(starter)), 0, "USDG left");
+        uint256 usdIn = _usd(USDG, amountIn - u.balanceOf(holder)) - _usd(NVDA, s.balanceOf(holder) - s0);
+        (uint256 out0, uint256 out1) = _exitValue(key, shares);
+        assertGe(out0 + out1, usdIn * 98 / 100, "the deposit's worth");
+        uint256 usdBack = _usd(USDG, u.balanceOf(holder)) + _usd(NVDA, s.balanceOf(holder) - s0);
+        assertLe(usdBack, _usd(USDG, amountIn) * 3 / 100, "most of the USDG went into the pool");
+        emit log_named_uint("USDG in, dollars x 1e18", usdIn);
+        emit log_named_uint("an exit pays, dollars x 1e18", out0 + out1);
+        emit log_named_uint("came back, dollars x 1e18", usdBack);
+    }
+
+    function test_aCoinWithNoRoute_isRefused_andTakesNothing() public {
+        if (!onFork) return;
+        _ready(NVDA, false);
+        _fund(AAPL, 1e18); // AAPL is not listed on the gate before the Safe's batch: no route from it
+        vm.prank(holder);
+        vm.expectRevert(StockGate.NoRoute.selector);
+        starter.start(NVDA, AAPL, 1e18, 1, holder, block.timestamp + 1 hours);
+        assertEq(IERC20(Currency.unwrap(AAPL)).balanceOf(holder), 1e18, "nothing taken");
+    }
+
     function test_oneCoin_startsAStockTheSafesBatchLists() public {
         if (!onFork) return;
         _ready(AAPL, true);
@@ -190,7 +226,7 @@ contract StockStarterForkTest is Test {
         uint256 had = IERC20(Currency.unwrap(NVDA)).balanceOf(holder);
         vm.prank(holder);
         vm.expectRevert(IMandate.AlreadyOpen.selector);
-        starter.start(NVDA, 1e18, 1, holder, block.timestamp + 1 hours);
+        starter.start(NVDA, NVDA, 1e18, 1, holder, block.timestamp + 1 hours);
         assertEq(IERC20(Currency.unwrap(NVDA)).balanceOf(holder), had, "nothing taken");
     }
 
@@ -204,7 +240,7 @@ contract StockStarterForkTest is Test {
         vm.prank(address(manager));
         IERC20(Currency.unwrap(USDG)).transfer(address(starter), 5e6);
         vm.prank(holder);
-        (, uint256 shares) = starter.start(NVDA, 2e18, 1, holder, block.timestamp + 1 hours);
+        (, uint256 shares) = starter.start(NVDA, NVDA, 2e18, 1, holder, block.timestamp + 1 hours);
         assertGt(shares, 0);
         assertEq(IERC20(Currency.unwrap(NVDA)).balanceOf(address(starter)), 1e18, "the gift stays, unspent");
         assertEq(IERC20(Currency.unwrap(USDG)).balanceOf(address(starter)), 5e6, "the gift stays, unspent");
@@ -216,15 +252,15 @@ contract StockStarterForkTest is Test {
         _fund(NVDA, 2e18);
         vm.startPrank(holder);
         vm.expectRevert(StockStarter.NoPrice.selector);
-        starter.start(ASML_LIKE, 1e18, 1, holder, block.timestamp + 1 hours);
+        starter.start(ASML_LIKE, ASML_LIKE, 1e18, 1, holder, block.timestamp + 1 hours);
         vm.expectRevert(IMandate.Expired.selector);
-        starter.start(NVDA, 1e18, 1, holder, block.timestamp - 1);
+        starter.start(NVDA, NVDA, 1e18, 1, holder, block.timestamp - 1);
         vm.expectRevert(StockStarter.NothingIn.selector);
-        starter.start(NVDA, 0, 1, holder, block.timestamp + 1 hours);
+        starter.start(NVDA, NVDA, 0, 1, holder, block.timestamp + 1 hours);
         vm.expectRevert(StockStarter.TooFewShares.selector);
-        starter.start(NVDA, 2e18, type(uint256).max, holder, block.timestamp + 1 hours);
+        starter.start(NVDA, NVDA, 2e18, type(uint256).max, holder, block.timestamp + 1 hours);
         vm.expectRevert(StockStarter.SameCoin.selector);
-        starter.start(USDG, 1e6, 1, holder, block.timestamp + 1 hours);
+        starter.start(USDG, USDG, 1e6, 1, holder, block.timestamp + 1 hours);
         vm.stopPrank();
         assertEq(hook.settingsOf(starter.keyOf(NVDA).toId()).curator, address(0), "no pool left open by a refused start");
     }
@@ -242,7 +278,7 @@ contract StockStarterForkTest is Test {
         );
         vm.prank(holder);
         vm.expectRevert(StockStarter.NoPrice.selector);
-        starter.start(NVDA, 2e18, 1, holder, block.timestamp + 1 hours);
+        starter.start(NVDA, NVDA, 2e18, 1, holder, block.timestamp + 1 hours);
     }
 
     /// forge-config: default.fuzz.runs = 12
@@ -252,7 +288,7 @@ contract StockStarterForkTest is Test {
         _ready(NVDA, false);
         _fund(NVDA, amountIn);
         vm.prank(holder);
-        try starter.start(NVDA, amountIn, 1, holder, block.timestamp + 1 hours) returns (PoolId id, uint256 shares) {
+        try starter.start(NVDA, NVDA, amountIn, 1, holder, block.timestamp + 1 hours) returns (PoolId id, uint256 shares) {
             assertEq(hook.balanceOf(holder, uint256(PoolId.unwrap(id))), shares);
             assertEq(IERC20(Currency.unwrap(NVDA)).balanceOf(address(starter)), 0);
             assertEq(IERC20(Currency.unwrap(USDG)).balanceOf(address(starter)), 0);

@@ -20,11 +20,11 @@ import {PoolMath} from "../libraries/PoolMath.sol";
 import {StockGate} from "./StockGate.sol";
 
 /// @title StockStarter
-/// @notice The first deposit of a stock's Mandate pool from ONE coin: a holder of a stock token that the gate lists (with
-///         its Chainlink feed and a pinned route to USDG) brings only the stock, and in one transaction this contract
-///         swaps the part the opening range needs into USDG THROUGH THE GATE (its pinned route, refused under Chainlink's
-///         price less the gate's band), opens the stock/USDG pool at Chainlink's price and makes its first deposit for the
-///         holder. What is not needed comes back. A pool is never left open and empty: open and deposit are one call.
+/// @notice The first deposit of a stock's Mandate pool from ONE coin: the stock itself, USDG, or any other coin the gate
+///         lists with routes to both. In one transaction this contract swaps what the opening range needs THROUGH THE GATE
+///         (its pinned routes, each refused under Chainlink's price less the gate's band), opens the stock/USDG pool at
+///         Chainlink's price and makes its first deposit for the holder. What is not needed comes back. A pool is never
+///         left open and empty: open and deposit are one call.
 /// @dev No owner, no setting, nothing held between calls. Every pool it opens has the same shape, fixed here: the kit's
 ///      stock pools (script/RobinhoodChain.s.sol poolSettings, SPACING 60, WIDTH 1200, a changing fee), with this
 ///      contract as the curator and a curator's fee of 0: the curator role gives it nothing, and since it signs nothing
@@ -47,7 +47,7 @@ contract StockStarter {
     bool private transient _busy; // one start at a time: no call back into `start` while one runs
 
     /// @notice One stock pool started: `holder` holds `shares` of it.
-    event Started(PoolId indexed id, address indexed holder, Currency stock, uint256 stockIn, uint256 shares);
+    event Started(PoolId indexed id, address indexed holder, Currency stock, Currency tokenIn, uint256 amountIn, uint256 shares);
 
     error ShortArrival();
     error NoPrice();
@@ -56,6 +56,7 @@ contract StockStarter {
     error TooSmall();
     error TooFewShares();
     error Busy();
+    error NativeIn();
 
     constructor(Mandate hook_, StockGate gate_, Currency usdg_, uint16 shareBps_, address[] memory to, uint16[] memory bps) {
         hook = hook_;
@@ -99,12 +100,12 @@ contract StockStarter {
         s.shareBps = shareBps;
     }
 
-    /// @notice Start `stock`'s pool with `amountIn` of it: the part the range needs is swapped to USDG through the gate,
-    ///         the pool is opened at Chainlink's price, and its first deposit is made for `to`. The rest comes back to
-    ///         the caller in kind.
+    /// @notice Start `stock`'s pool with `amountIn` of `tokenIn` (the stock, USDG, or another ERC-20 the gate lists with a
+    ///         route to each): each side's part is swapped through the gate, the pool is opened at Chainlink's price, and
+    ///         its first deposit is made for `to`. The rest comes back to the caller in kind.
     /// @return id the pool
     /// @return shares the shares `to` holds (the first deposit's, less the 1,000 the hook locks for ever)
-    function start(Currency stock, uint256 amountIn, uint256 minShares, address to, uint256 deadline)
+    function start(Currency stock, Currency tokenIn, uint256 amountIn, uint256 minShares, address to, uint256 deadline)
         external
         returns (PoolId id, uint256 shares)
     {
@@ -112,6 +113,7 @@ contract StockStarter {
         _busy = true;
         if (block.timestamp > deadline) revert IMandate.Expired();
         if (amountIn == 0) revert NothingIn();
+        if (tokenIn.isAddressZero()) revert NativeIn();
         Run memory r;
         r.key = keyOf(stock);
         r.stockIs0 = r.key.currency0 == stock;
@@ -123,23 +125,39 @@ contract StockStarter {
         r.before0 = t0.balanceOf(address(this));
         r.before1 = t1.balanceOf(address(this));
 
-        IERC20 s = IERC20(Currency.unwrap(stock));
-        s.safeTransferFrom(msg.sender, address(this), amountIn);
-        if (s.balanceOf(address(this)) - (r.stockIs0 ? r.before0 : r.before1) != amountIn) revert ShortArrival();
-
-        // 1 swap the USDG side's share of the range's worth, through the gate's pinned route at Chainlink's price
-        uint256 part = _part(r.sqrtRef, r.lower, r.upper, r.stockIs0, amountIn);
-        s.forceApprove(address(gate), part);
-        uint256 got = gate.swap(stock, usdg, part, 0, address(this), deadline);
-        s.forceApprove(address(gate), 0);
-        (r.held0, r.held1) = r.stockIs0 ? (amountIn - part, got) : (got, amountIn - part);
+        _fill(r, stock, tokenIn, amountIn, deadline);
 
         // 2 open at Chainlink's price, then 3 the first deposit, sized by the coin that runs out first
         id = hook.openWith(r.key, settings(), WIDTH, Store.Lists(new address[](0), new uint16[](0), _shareTo, _shareBps));
         shares = _deposit(r, t0, t1, to, deadline);
         if (shares < minShares) revert TooFewShares();
-        emit Started(id, to, stock, amountIn, shares);
+        emit Started(id, to, stock, tokenIn, amountIn, shares);
         _busy = false;
+    }
+
+    /// @dev Pull `amountIn` of `tokenIn` and turn it into the two sides the range needs, each through the gate.
+    function _fill(Run memory r, Currency stock, Currency tokenIn, uint256 amountIn, uint256 deadline) private {
+        IERC20 inT = IERC20(Currency.unwrap(tokenIn));
+        uint256 beforeIn = inT.balanceOf(address(this));
+        inT.safeTransferFrom(msg.sender, address(this), amountIn);
+        if (inT.balanceOf(address(this)) - beforeIn != amountIn) revert ShortArrival();
+        // each side's share of the range's worth, swapped through the gate's pinned routes at Chainlink's price
+        uint256 toUsdg = _part(r.sqrtRef, r.lower, r.upper, r.stockIs0, amountIn);
+        uint256 heldStock = _swap(tokenIn, stock, amountIn - toUsdg, deadline);
+        uint256 heldUsdg = _swap(tokenIn, usdg, toUsdg, deadline);
+        (r.held0, r.held1) = r.stockIs0 ? (heldStock, heldUsdg) : (heldUsdg, heldStock);
+        // a third coin is spent whole: nothing of it stays here
+        if (!(tokenIn == stock) && !(tokenIn == usdg) && inT.balanceOf(address(this)) != beforeIn) revert ShortArrival();
+    }
+
+    /// @dev `amount` of `tokenIn` as `tokenOut`: kept as it is when they are the same coin, else swapped through the gate.
+    function _swap(Currency tokenIn, Currency tokenOut, uint256 amount, uint256 deadline) private returns (uint256) {
+        if (tokenIn == tokenOut || amount == 0) return amount;
+        IERC20 t = IERC20(Currency.unwrap(tokenIn));
+        t.forceApprove(address(gate), amount);
+        uint256 got = gate.swap(tokenIn, tokenOut, amount, 0, address(this), deadline);
+        t.forceApprove(address(gate), 0);
+        return got;
     }
 
     /// @dev One start's numbers, kept in memory (the stack holds too few).
