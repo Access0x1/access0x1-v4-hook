@@ -1,6 +1,6 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
-import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, borrow, draw, mandate, stocksReadable, type BorrowRecord, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
+import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, borrow, draw, lend, mandate, stocksReadable, type BorrowRecord, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
 import { BOOTSTRAP_RPC, TOR_BUNDLE_ORIGIN } from "../anon";
 import { drawCanRun as drawRuns } from "../draw-runs.mjs";
 import { LIVE_ON } from "../proof";
@@ -75,6 +75,7 @@ export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw, borrowRec:
     { href: at("/pool/"), label: "The pool" },
     { href: at("/money/"), label: "Put money in" },
     ...(borrowOpen(borrowRec) ? [{ href: at("/borrow/"), label: "Borrow against a stock" }] : []),
+    ...(lend.length > 0 ? [{ href: at("/lend/"), label: "Lend and bring (testnets)" }] : []),
     { href: at("/curators/"), label: "Curators" },
     { href: at("/sign/"), label: "Curator tools" },
     ...(humanOpen(rec) ? [{ href: at("/human/"), label: "Verified humans" }] : []),

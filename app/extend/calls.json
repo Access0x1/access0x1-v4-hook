@@ -33,8 +33,8 @@
       "name": "approve",
       "signature": "approve(address,uint256)",
       "selector": "0x095ea7b3",
-      "target": "token0 or token1 of the pool, the coin a part R call takes, or the Stock Token a JOIN WITH A STOCK TOKEN pays in; on the Borrow page, the stock a PUT YOUR STOCK UP moves or the USDG a PAY BACK pays",
-      "spender": "hook; swapRouter for the coin a restoring swap puts in; the part R contract whose call takes the coin (pot, tipJar, floorToDollars); or the record's stockGate for a JOIN WITH A STOCK TOKEN; Morpho, for exactly the amount of the Borrow page's call it goes with",
+      "target": "token0 or token1 of the pool, the coin a part R call takes, or the Stock Token a JOIN WITH A STOCK TOKEN pays in; on the Borrow page, the stock a PUT YOUR STOCK UP moves or the USDG a PAY BACK pays; on the Lend page, the USDG a LEND or REPAY pays, the coin a LEND WITH pays, or the token a BRING moves",
+      "spender": "hook; swapRouter for the coin a restoring swap puts in; the part R contract whose call takes the coin (pot, tipJar, floorToDollars); or the record's stockGate for a JOIN WITH A STOCK TOKEN; Morpho, for exactly the amount of the Borrow page's call it goes with; StockLend, for exactly the amount of the Lend page's call it goes with",
       "page": "money",
       "needsPrice": false,
       "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in; or let the pot, the tip jar or the floor sale take exactly what its own call takes. Never an unlimited amount, and never for ETH (it is sent with the call). For a JOIN WITH A STOCK TOKEN: let Mandate's StockGate take exactly the amount of the Stock Token you typed."
@@ -202,6 +202,67 @@
       "page": "borrow",
       "needsPrice": false,
       "words": "TAKE YOUR STOCK BACK: move exactly the amount of the stock shown out of Morpho, to your own wallet. Morpho refuses it while the loan left would be above the market's limit."
+    },
+    {
+      "name": "lendUsdg",
+      "contract": "StockLend",
+      "signature": "lend(uint256,address)",
+      "selector": "0xb1884744",
+      "target": "stockLend",
+      "page": "lend",
+      "needsPrice": false,
+      "words": "LEND: move exactly the USDG shown into StockLend's pot and get lend shares for your own wallet. Your USDG earns the interest people pay to borrow from the pot; WITHDRAW turns the shares back into USDG while the pot holds that much cash."
+    },
+    {
+      "name": "lendWith",
+      "contract": "StockLend",
+      "signature": "lendWith(address,uint256,uint256,address,uint256)",
+      "selector": "0x697fd8d5",
+      "target": "stockLend",
+      "page": "lend",
+      "needsPrice": true,
+      "value": "exactly amountIn when the coin in is the network's own (ETH, tokenIn the zero address), else 0",
+      "words": "LEND WITH A COIN: pay exactly the amount shown of a coin the gate lists (ETH is sent with the call); it is swapped into USDG through the gate's pinned Mandate pool, never under Chainlink's price less the gate's band and never under the minimum shown, and what arrives is lent for your own wallet."
+    },
+    {
+      "name": "withdrawLend",
+      "contract": "StockLend",
+      "signature": "withdraw(uint256,address)",
+      "selector": "0x00f714ce",
+      "target": "stockLend",
+      "page": "lend",
+      "needsPrice": false,
+      "words": "WITHDRAW: burn exactly the lend shares shown and take their USDG to your own wallet. Only cash the pot holds now can be paid; what is lent out comes back as borrowers repay."
+    },
+    {
+      "name": "bring",
+      "contract": "StockLend",
+      "signature": "bring((address,address,uint24,int24,address),uint256,uint256,uint256,uint256)",
+      "selector": "0xed489592",
+      "target": "stockLend",
+      "page": "lend",
+      "needsPrice": true,
+      "words": "BRING: move up to the amount shown of your token into its Mandate pool with USDG borrowed from the pot, at most the amount shown and at most the share of the position's value the pot allows at Chainlink's price; the position is yours, and what the pool does not take comes back to you. Interest runs until you repay or exit."
+    },
+    {
+      "name": "repayLoan",
+      "contract": "StockLend",
+      "signature": "repay(uint256,uint256)",
+      "selector": "0xd8aed145",
+      "target": "stockLend",
+      "page": "lend",
+      "needsPrice": false,
+      "words": "REPAY: pay down your position's debt with exactly the USDG shown (never more than it owes)."
+    },
+    {
+      "name": "exitLoan",
+      "contract": "StockLend",
+      "signature": "exit(uint256,uint256,uint256,uint256)",
+      "selector": "0x359697be",
+      "target": "stockLend",
+      "page": "lend",
+      "needsPrice": false,
+      "words": "EXIT: take your position out of the pool, at least the amounts shown, repay its whole debt from the USDG that comes out (and from your wallet for any shortfall), and take the token and the rest of the USDG to your own wallet. Needs no price."
     }
   ]
 }

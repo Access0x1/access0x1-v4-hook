@@ -26,6 +26,11 @@ export const PAGE_META = {
     description:
       "Keep your Stock Token and borrow dollars against it on Morpho, on Robinhood Chain: the most you can borrow, the rate and the price that ends the loan.",
   },
+  lend: {
+    title: "Lend and bring",
+    description:
+      "On Sepolia and Robinhood Chain testnet: lend USDG or any listed coin to StockLend's pot, or bring a token to its Mandate pool and borrow against it.",
+  },
   curators: {
     title: "Curators",
     description:

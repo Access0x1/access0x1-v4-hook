@@ -40,6 +40,9 @@ PARTR = ["HumanCheck", "HumanRebate", "TipJar", "FloorToDollars"]
 # Robinhood Chain's Stock Token door: the money page's "Join with a Stock Token" calls StockGate.enter (and approves it). Its own network.
 STOCK_FILE = ROOT / "app" / "extend" / "stock.abi.json"
 STOCK = ["StockGate"]
+# The Lend page's StockLend (src/helpers/StockLend.sol): checked against forge's ABI like a part R contract, and in the file only where the
+# record names a stockLend (today only the testnet records of app/deployment.json "lend" do, and those are not this file's record).
+LEND = ["StockLend"]
 # THE MAIN NETWORKS, AS THE FRONT PAGE STATES THEM (extend/proof.ts reads this file): the ones script/mainnet.sh deploys to, then
 # script/robinhood.sh's one, each LIVE once deployments/<id>.mandate.json names its hook (written by the live run and read back from the
 # chain), else rehearsed when deployments/<id>.rehearsal.json exists. Never typed into the page: a send moves a network from next to live.
@@ -228,6 +231,8 @@ def contract_named(m: dict, contract: str) -> bool:
     """Whether the record m names the contract a call goes to: a call to a contract it does not name is left out of the file."""
     if contract == "Morpho":
         return borrow_named(m)
+    if contract in LEND:
+        return bool(m.get("stockLend"))
     if contract in STOCK:
         st = m.get("stocks") or {}
         return st.get("deployed") is True and bool(st.get("gate"))
@@ -257,6 +262,9 @@ def approve_for(m: dict) -> dict:
     if borrow_named(m):
         target += "; on the Borrow page, the stock a PUT YOUR STOCK UP moves or the USDG a PAY BACK pays"
         spender += "; Morpho, for exactly the amount of the Borrow page's call it goes with"
+    if contract_named(m, "StockLend"):
+        target += "; on the Lend page, the USDG a LEND or REPAY pays, the coin a LEND WITH pays, or the token a BRING moves"
+        spender += "; StockLend, for exactly the amount of the Lend page's call it goes with"
     words += ". Never an unlimited amount, and never for ETH (it is sent with the call)."
     if stock:
         words += " For a JOIN WITH A STOCK TOKEN: let Mandate's StockGate take exactly the amount of the Stock Token you typed."
@@ -283,7 +291,7 @@ def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict, draw_runs: 
             continue
         if "contract" in c:
             # a call to a part R contract: its signature must be a function of that contract, with forge's selector
-            if c["contract"] not in PARTR + STOCK:
+            if c["contract"] not in PARTR + STOCK + LEND:
                 sys.exit(f"STOP: calls.json {c['name']} names {c['contract']}, which is neither a part R contract nor the Stock Token door")
             f = {sig(x): x for x in partr[c["contract"]] if x["type"] == "function"}.get(c["signature"])
             if f is None or partr_sel[c["contract"]].get(c["signature"]) != c["selector"]:
@@ -372,6 +380,10 @@ def build(dep: "dict | None" = None) -> tuple[str, str, str, str]:
     for h in STOCK:
         stock[h] = artifact(h)["abi"]
         partr_sel[h] = checked_selectors(artifact(h), h)
+    lend = {}
+    for h in LEND:
+        lend[h] = artifact(h)["abi"]
+        partr_sel[h] = checked_selectors(artifact(h), h)
     agent = {
         "about": (
             "Mandate, a Uniswap v4 hook, for any app or agent: the chain and addresses, every read, the writes the public pages build, "
@@ -392,7 +404,7 @@ def build(dep: "dict | None" = None) -> tuple[str, str, str, str]:
             "A curator moves the range only inside the bounds fixed when the pool opened; nothing it signs can move members' coins.",
             "Decode any revert with the errors below; an unknown selector means the call did not reach this hook.",
         ],
-        "writes": writes(abi, sel, {**partr, **stock}, partr_sel, draw_runs, dep["mandate"]),
+        "writes": writes(abi, sel, {**partr, **stock, **lend}, partr_sel, draw_runs, dep["mandate"]),
         **describe(abi, sel),
         # TWENTY-SIXTH REVIEW: only the ABIs of contracts the file can name (while the draw cannot run, a part R contract the record
         # does not name is left out: no payable tip with no jar to send it to); the pages keep every part R ABI (partr.abi.json)

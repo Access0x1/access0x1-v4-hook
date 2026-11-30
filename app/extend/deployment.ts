@@ -376,3 +376,108 @@ const drawSource = (): unknown => {
   return (raw as { draw?: unknown }).draw;
 };
 export const draw = parseDraw(drawSource());
+
+// ---- The testnets: lend dollars to StockLend, or bring a coin and borrow against it (owner 11-30: "on eth sepolia and Robinhood sepolia we
+// should run it e2e on chrome... then if it works e2e then we deploy"). deployment.json "lend" is written by script/lend-record.py from the
+// kit's own record and the chain (StockLend's usdg/gate/hook/feeTo read back, each route read from the gate at one block); nothing here is
+// typed by hand. Two networks, each its own record: a call checked for one is never sent on the other (calls.ts assertLendCall), and every
+// send asks the wallet for that network first (wallet.ts sendLend). A testnet coin has no value; the page says so.
+
+export type LendCoin = { address: Address; symbol: string; decimals: number };
+/** A USDG pool of Mandate a person may BRING a token to: the token's side and the pool's key (its hook is the record's hook). */
+export type LendPool = { id: Hex; stock: LendCoin; key: Omit<PoolKey, "hooks"> };
+export type LendRecord = Network & {
+  block: bigint;
+  stockLend: Address;
+  lenderPot: Address;
+  gate: Address;
+  hook: Address;
+  /** The most a new position may borrow, in basis points of its value at Chainlink's price (StockLend.openBps). */
+  openBps: number;
+  /** The oldest a Chainlink price may be, in seconds, to open a position (StockLend.maxAge). */
+  maxAge: number;
+  usdg: LendCoin;
+  /** The coins the gate routes to USDG, the network's own ETH (the zero address) among them: LEND WITH takes any of these. */
+  coins: LendCoin[];
+  pools: LendPool[];
+};
+
+const LEND_CHAINS = [11155111, 46630] as const;
+
+const coinOf = (v: unknown, at: string): LendCoin => {
+  const c = v as { address?: unknown; symbol?: unknown; decimals?: unknown } | null;
+  if (!c || typeof c !== "object") throw new Error(`deployment.json ${at} is not a coin`);
+  const address = addressOrNull(c.address, at, "lend");
+  if (!address) throw new Error(`deployment.json ${at} has no address`);
+  if (typeof c.symbol !== "string" || !c.symbol.trim()) throw new Error(`deployment.json ${at} has no symbol`);
+  if (typeof c.decimals !== "number" || !Number.isInteger(c.decimals) || c.decimals < 0 || c.decimals > 36) throw new Error(`deployment.json ${at} has no decimals`);
+  return { address, symbol: c.symbol.trim(), decimals: c.decimals };
+};
+
+/** Reads and checks the lend records. A wrong shape is an error; a missing block is no testnet. */
+export function parseLend(value: unknown): LendRecord[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("deployment.json lend is a list of networks");
+  const seen = new Set<number>();
+  return value.map((v, i): LendRecord => {
+    const n = v as Record<string, unknown>;
+    const at = `lend[${i}]`;
+    const chainId = n.chainId as number;
+    if (!(LEND_CHAINS as readonly number[]).includes(chainId)) throw new Error(`deployment.json ${at} is for chain ${String(n.chainId)}: the Lend page runs on Sepolia (11155111) and Robinhood Chain testnet (46630) only`);
+    if (seen.has(chainId)) throw new Error(`deployment.json lend names chain ${chainId} twice`);
+    seen.add(chainId);
+    const need = (name: string) => {
+      const a = addressOrNull(n[name], `${at}.${name}`, "lend");
+      if (!a) throw new Error(`deployment.json ${at}.${name} is missing`);
+      return a;
+    };
+    const rpcUrls = Array.isArray(n.rpcUrls) ? n.rpcUrls.filter((u): u is string => typeof u === "string" && u.startsWith("https://")) : [];
+    if (!rpcUrls.length) throw new Error(`deployment.json ${at}.rpcUrls needs a public https address`);
+    if (typeof n.explorer !== "string" || !n.explorer.startsWith("https://")) throw new Error(`deployment.json ${at}.explorer is not an https address`);
+    const usdg = coinOf(n.usdg, `${at}.usdg`);
+    const coins = (Array.isArray(n.coins) ? n.coins : []).map((c, j) => coinOf(c, `${at}.coins[${j}]`));
+    if (coins.some((c) => c.address === usdg.address)) throw new Error(`deployment.json ${at}.coins lists USDG itself: LEND takes USDG directly`);
+    const hook = need("hook");
+    const pools = (Array.isArray(n.pools) ? n.pools : []).map((p, j): LendPool => {
+      const e = p as { id?: unknown; stock?: unknown; key?: Record<string, unknown> };
+      const where = `${at}.pools[${j}]`;
+      if (typeof e.id !== "string" || !/^0x[0-9a-f]{64}$/i.test(e.id) || !e.key) throw new Error(`deployment.json ${where} needs an id and a key`);
+      const stock = coinOf(e.stock, `${where}.stock`);
+      if (stock.address === "0x0000000000000000000000000000000000000000") throw new Error(`deployment.json ${where}: BRING takes a token, never the network's own ETH`);
+      const c0 = addressOrNull(e.key.currency0, `${where}.key.currency0`, "lend");
+      const c1 = addressOrNull(e.key.currency1, `${where}.key.currency1`, "lend");
+      if (!c0 || !c1) throw new Error(`deployment.json ${where}.key needs both currencies`);
+      const sides = [c0, c1];
+      if (!sides.includes(usdg.address) || !sides.includes(stock.address)) throw new Error(`deployment.json ${where} is not a pool of ${stock.symbol} and USDG`);
+      const whole = (x: unknown, k: string) => {
+        if (typeof x !== "number" || !Number.isInteger(x)) throw new Error(`deployment.json ${where}.key.${k} is not a whole number`);
+        return x;
+      };
+      return { id: e.id as Hex, stock, key: { currency0: c0, currency1: c1, fee: whole(e.key.fee, "fee"), tickSpacing: whole(e.key.tickSpacing, "tickSpacing") } };
+    });
+    const bps = n.openBps;
+    if (typeof bps !== "number" || !Number.isInteger(bps) || bps <= 0 || bps >= 10_000) throw new Error(`deployment.json ${at}.openBps is not a share in basis points`);
+    if (typeof n.maxAge !== "number" || !Number.isInteger(n.maxAge) || n.maxAge <= 0) throw new Error(`deployment.json ${at}.maxAge is not a number of seconds`);
+    return {
+      chainId,
+      chainName: String(n.chainName ?? chainId),
+      rpcUrls,
+      explorer: n.explorer,
+      nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+      block: BigInt(String(n.block ?? 0)),
+      stockLend: need("stockLend"),
+      lenderPot: need("lenderPot"),
+      gate: need("gate"),
+      hook,
+      openBps: bps,
+      maxAge: n.maxAge,
+      usdg,
+      coins,
+      pools,
+    };
+  });
+}
+
+export const lend = parseLend((raw as { lend?: unknown }).lend);
+export const lendOn = (chainId: number): LendRecord | null => lend.find((r) => r.chainId === chainId) ?? null;
+export const lendKey = (rec: LendRecord, pool: LendPool): PoolKey => ({ ...pool.key, hooks: rec.hook });

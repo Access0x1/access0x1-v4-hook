@@ -401,8 +401,8 @@ describe("twenty-fourth review: the draw page is not in the export while the dra
     expect(labels.indexOf("Daily draw")).toBe(labels.indexOf("Send it") - 1);
     expect(nav(DEPLOYED, await runs()).find((l) => l.label === "Daily draw")?.href).toMatch(/\/draw\/$/);
     const withDesk = { ...DEPLOYED, pot: "0x00000000000000000000000000000000000000a7" as `0x${string}`, privateSwap: "0x00000000000000000000000000000000000d35c0" as `0x${string}` };
-    expect(nav(withDesk, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Borrow against a stock", "Curators", "Curator tools", "Verified humans", "Pay privately", "Daily draw", "Send it"]);
-    expect(nav(DEPLOYED, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Borrow against a stock", "Curators", "Curator tools", "Daily draw", "Send it"]);
+    expect(nav(withDesk, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Borrow against a stock", "Lend and bring (testnets)", "Curators", "Curator tools", "Verified humans", "Pay privately", "Daily draw", "Send it"]);
+    expect(nav(DEPLOYED, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Borrow against a stock", "Lend and bring (testnets)", "Curators", "Curator tools", "Daily draw", "Send it"]);
     // the Borrow page is in the menu only while the borrow record lists a Morpho market (script/borrow.py)
     const { parseBorrow } = await import("../deployment");
     expect(nav(DEPLOYED, await runs(), parseBorrow(undefined)).map((l) => l.label)).not.toContain("Borrow against a stock");
@@ -458,7 +458,7 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the draw runs only once 
 
   it("badges and human check named but no jarSetAt (the Safe batch not read back): cannot run: no draw words in the footer, no /draw in the menu; with jarSetAt it can; the rule's comment says what jarSetAt is", async () => {
     const { drawCanRun } = await import("../draw-runs.mjs");
-    const { footerWords } = (await import("../components/site")) as unknown as { footerWords: (rec: typeof mandate, d: unknown, st: unknown) => string };
+    const { footerWords } = (await import("../components/site")) as unknown as { footerWords: (rec: typeof mandate, d: unknown, st: unknown, b?: unknown) => string };
     const dep = await import("../deployment");
     const nav = navOf as unknown as (rec: typeof mandate, d: unknown, b?: unknown) => { href: string; label: string }[];
     const { jarSetAt: _j, ...named } = await runs();

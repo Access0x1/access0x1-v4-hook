@@ -9,6 +9,7 @@
 import {
   AbiDecodingDataSizeTooSmallError,
   AbiDecodingZeroDataError,
+  decodeEventLog,
   BaseError,
   ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
@@ -24,10 +25,10 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { mainnet, robinhood, unichainSepolia } from "viem/chains";
+import { mainnet, robinhood, robinhoodTestnet, sepolia, unichainSepolia } from "viem/chains";
 import { BOOTSTRAP_RPC, READY_TIMEOUT_MS, REQUEST_TIMEOUT_MS, reads } from "./anon";
-import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI } from "./calls";
-import { DRAW_NETWORK, NETWORK, PART_R, STOCK_NETWORK, type BorrowMarket, type BorrowRecord, type DrawRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
+import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI, STOCK_LEND_ABI } from "./calls";
+import { DRAW_NETWORK, NETWORK, PART_R, STOCK_NETWORK, type BorrowMarket, type BorrowRecord, type DrawRecord, type LendRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
 import type { DrawRead, PartRRead, Permissions } from "./record";
 import { permitDomainSeparator, type PermitDomain } from "./sign";
 
@@ -44,7 +45,7 @@ const modeFor = (fork: string | undefined): Mode => (!fork && typeof window !== 
 
 /** One client per network and mode, each made once, on first use, by the one line below that makes a client. */
 const clients = new Map<string, Client>();
-function clientOf(chain: typeof unichainSepolia | typeof robinhood | typeof mainnet, urls: readonly string[], timeout: number, mode: Mode): Client {
+function clientOf(chain: typeof unichainSepolia | typeof robinhood | typeof mainnet | typeof sepolia | typeof robinhoodTestnet, urls: readonly string[], timeout: number, mode: Mode): Client {
   const key = `${chain.id}:${mode}`;
   let c = clients.get(key);
   if (!c) {
@@ -845,3 +846,116 @@ export async function borrowReadOf(rec: BorrowRecord, m: BorrowMarket, account: 
 /** The Borrow page's calls, run first from the person's own account on Robinhood Chain's head (eth_simulateV1). Nothing is sent. */
 export const rehearseBorrow = (from: Address, calls: readonly { to: Address; data: Hex; value: bigint }[], c: Rehearser = stockClient() as unknown as Rehearser) =>
   rehearseCalls(from, calls, c);
+
+// ---- The testnets: StockLend (the Lend page) ----
+// Each testnet has its own client, made by clientOf like every other: Sepolia or Robinhood Chain testnet, read through the record's public
+// address (over Tor in a visitor's browser). A read of one network never goes through the other's client.
+
+/** The one client of a lend network: MANDATE_LEND_RPC_URL for a fork, else the record's public addresses. */
+export function lendClient(rec: LendRecord): Reader {
+  const fork = process.env.MANDATE_LEND_RPC_URL;
+  const chain = rec.chainId === sepolia.id ? sepolia : rec.chainId === robinhoodTestnet.id ? robinhoodTestnet : null;
+  if (!chain) throw new Error(`The Lend page has no client for chain ${rec.chainId}.`);
+  return clientOf(chain, fork ? [fork] : rec.rpcUrls, 15000, modeFor(fork));
+}
+
+export type LendPosition = { id: bigint; shares: bigint; key: PoolKey; debt: bigint; value: bigint | null };
+export type LendHolding = { coin: Address; balance: bigint; allowance: bigint };
+export type LendRead = {
+  totalAssets: bigint;
+  totalSupply: bigint;
+  cash: bigint;
+  rateBps: bigint;
+  nextId: bigint;
+  mine: { lendShares: bigint; usdg: LendHolding; coins: LendHolding[]; pools: LendHolding[]; positions: LendPosition[] } | null;
+};
+/** The most positions the page looks through for one account, newest first; the page says so when there are more. */
+export const LEND_POSITIONS_SCANNED = 50n;
+
+export async function lendReadOf(rec: LendRecord, account: Address | null, block: bigint, c: Reader = lendClient(rec)): Promise<Reading<LendRead>> {
+  const read = <T>(address: Address, abi: Abi, functionName: string, args: readonly unknown[] = []) =>
+    c.readContract({ address, abi, functionName, args, blockNumber: block } as never) as Promise<T>;
+  const L = rec.stockLend;
+  const [totalAssets, totalSupply, cash, rateBps, nextId] = await Promise.all([
+    read<bigint>(L, STOCK_LEND_ABI, "totalAssets"),
+    read<bigint>(L, STOCK_LEND_ABI, "totalSupply"),
+    read<bigint>(L, STOCK_LEND_ABI, "cash"),
+    read<bigint>(L, STOCK_LEND_ABI, "rateBps"),
+    read<bigint>(L, STOCK_LEND_ABI, "nextId"),
+  ]);
+  let mine: LendRead["mine"] = null;
+  if (account) {
+    const holding = async (coin: Address): Promise<LendHolding> => {
+      if (isNative(coin)) return { coin, balance: await c.getBalance({ address: account, blockNumber: block }), allowance: 0n };
+      const [balance, allowance] = await Promise.all([read<bigint>(coin, ERC20_ABI, "balanceOf", [account]), read<bigint>(coin, ERC20_ABI, "allowance", [account, L])]);
+      return { coin, balance, allowance };
+    };
+    const first = nextId > LEND_POSITIONS_SCANNED ? nextId - LEND_POSITIONS_SCANNED : 1n;
+    const ids: bigint[] = [];
+    for (let id = nextId - 1n; id >= first; id--) ids.push(id);
+    const [lendShares, usdg, coins, pools, found] = await Promise.all([
+      read<bigint>(L, STOCK_LEND_ABI, "balanceOf", [account]),
+      holding(rec.usdg.address),
+      Promise.all(rec.coins.map((k) => holding(k.address))),
+      Promise.all(rec.pools.map((p) => holding(p.stock.address))),
+      Promise.all(ids.map((id) => read<{ holder: Address; shares: bigint; key: PoolKey }>(L, STOCK_LEND_ABI, "positionOf", [id]).then((p) => ({ id, p })))),
+    ]);
+    const positions: LendPosition[] = [];
+    for (const { id, p } of found) {
+      if (getAddress(p.holder) !== getAddress(account)) continue;
+      const debt = await read<bigint>(L, STOCK_LEND_ABI, "debtOf", [id]);
+      let value: bigint | null = null;
+      try {
+        value = await read<bigint>(L, STOCK_LEND_ABI, "valueOf", [id]);
+      } catch {
+        value = null; // no live price (NoPrice): the page says the value is not known, never a guess
+      }
+      positions.push({ id, shares: p.shares, key: p.key, debt, value });
+    }
+    mine = { lendShares, usdg, coins, pools, positions };
+  }
+  return at(
+    { totalAssets, totalSupply, cash, rateBps, nextId, mine },
+    "token units (smallest); rate in basis points a year",
+    "StockLend.totalAssets/totalSupply/cash/rateBps/nextId/balanceOf/positionOf/debtOf/valueOf, ERC20.balanceOf/allowance(account, StockLend)",
+    block,
+  );
+}
+
+/** What a list of Lend calls would do, run first on the network's head from the person's account: refused (with why), or what StockLend
+ *  said it did (its LentWith and Brought events), so the real call can carry those numbers as its minimums. Nothing is sent. */
+export type LendPreview =
+  | { ok: true; usdgIn: bigint | null; brought: { stockIn: bigint; borrowed: bigint; shares: bigint } | null }
+  | Extract<Rehearsal, { ok: false }>;
+export async function previewLend(rec: LendRecord, from: Address, calls: readonly { to: Address; data: Hex; value: bigint }[], c: Rehearser = lendClient(rec) as unknown as Rehearser): Promise<LendPreview> {
+  const r = await c.simulateCalls({ account: from, calls: calls.map((x) => ({ to: x.to, data: x.data, value: x.value })) });
+  const i = r.results.findIndex((x) => x.status !== "success");
+  if (i >= 0) {
+    const failed = r.results[i] as { data?: Hex; error?: { message?: string } };
+    return { ok: false, index: i, revert: failed.data && failed.data !== "0x" ? failed.data : null, message: failed.error?.message ?? "" };
+  }
+  let usdgIn: bigint | null = null;
+  let brought: { stockIn: bigint; borrowed: bigint; shares: bigint } | null = null;
+  for (const res of r.results as readonly { logs?: readonly { address: Address; topics: readonly Hex[]; data: Hex }[] }[]) {
+    for (const log of res.logs ?? []) {
+      if (getAddress(log.address) !== rec.stockLend) continue;
+      try {
+        const e = decodeEventLog({ abi: STOCK_LEND_ABI, topics: log.topics as [Hex, ...Hex[]], data: log.data });
+        if (e.eventName === "LentWith") usdgIn = e.args.usdgIn;
+        if (e.eventName === "Brought") brought = { stockIn: e.args.stockIn, borrowed: e.args.borrowed, shares: e.args.shares };
+      } catch {
+        // an event of StockLend's the page does not read (Lent, Fee, Transfer): skipped
+      }
+    }
+  }
+  return { ok: true, usdgIn, brought };
+}
+
+/** The Lend page's rehearsal of the exact calls it is about to send, on that network. */
+export const rehearseLend = (rec: LendRecord, from: Address, calls: readonly { to: Address; data: Hex; value: bigint }[], c: Rehearser = lendClient(rec) as unknown as Rehearser) =>
+  rehearseCalls(from, calls, c);
+export const lendHead = (rec: LendRecord, c: Reader = lendClient(rec)) => head(c);
+export const lendReceiptOf = (rec: LendRecord, hash: Hex, c: Reader = lendClient(rec)) => receiptOf(hash, c);
+/** What EXIT would take out of the pool for a position: the hook's own exit run as a read from StockLend's account (it holds the shares). */
+export const previewLendExit = (rec: LendRecord, key: PoolKey, shares: bigint, deadline: bigint, block: bigint, c: Reader = lendClient(rec)) =>
+  previewExit(rec.hook, key, rec.stockLend, shares, deadline, block, c);

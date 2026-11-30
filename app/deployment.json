@@ -147,5 +147,122 @@
     },
     "badges": "0x74Ee632b405B06b6b57832ecd4B800E2da5a6343",
     "humanCheck": "0xd18C5FeDC0F13AA912f57a1194e62D68987E5f7F"
-  }
+  },
+  "lend": [
+    {
+      "chainId": 46630,
+      "chainName": "Robinhood Chain testnet",
+      "rpcUrls": [
+        "https://rpc.testnet.chain.robinhood.com"
+      ],
+      "explorer": "https://explorer.testnet.chain.robinhood.com",
+      "block": 159601512,
+      "stockLend": "0xF8916c57e4b6bcF57a01Ba0a29535700e5008Bfb",
+      "lenderPot": "0xD1f6d3cF3568c4D2b8365F43CC29F82ca1c5D7b9",
+      "gate": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "openBps": 6000,
+      "maxAge": 93600,
+      "usdg": {
+        "address": "0x7E955252E15c84f5768B83c41a71F9eba181802F",
+        "symbol": "USDG",
+        "decimals": 6
+      },
+      "coins": [
+        {
+          "address": "0xC9f9c86933092BbbfFF3CCb4b105A4A94bf3Bd4E",
+          "symbol": "TSLA",
+          "decimals": 18
+        },
+        {
+          "address": "0x0000000000000000000000000000000000000000",
+          "symbol": "ETH",
+          "decimals": 18
+        }
+      ],
+      "pools": [
+        {
+          "id": "0xcf2df7f5e9259412aa931ce011746dda85605b34b419b1ce74814188a4219703",
+          "stock": {
+            "address": "0xC9f9c86933092BbbfFF3CCb4b105A4A94bf3Bd4E",
+            "symbol": "TSLA",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x7E955252E15c84f5768B83c41a71F9eba181802F",
+            "currency1": "0xC9f9c86933092BbbfFF3CCb4b105A4A94bf3Bd4E",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        }
+      ]
+    },
+    {
+      "chainId": 11155111,
+      "chainName": "Ethereum Sepolia",
+      "rpcUrls": [
+        "https://ethereum-sepolia-rpc.publicnode.com"
+      ],
+      "explorer": "https://sepolia.etherscan.io",
+      "block": 12245960,
+      "stockLend": "0xD809EBA317da30A5b015495274C3ADfBDA009ad0",
+      "lenderPot": "0x73213a4D966f6B8B12290ecaE5E019fAaFE740E5",
+      "gate": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "openBps": 6000,
+      "maxAge": 93600,
+      "usdg": {
+        "address": "0xfBb2A78CceEb415b00300925e464C3E44E6e06b0",
+        "symbol": "USDG",
+        "decimals": 6
+      },
+      "coins": [
+        {
+          "address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+          "symbol": "USDC",
+          "decimals": 6
+        },
+        {
+          "address": "0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4",
+          "symbol": "EURC",
+          "decimals": 6
+        },
+        {
+          "address": "0x0000000000000000000000000000000000000000",
+          "symbol": "ETH",
+          "decimals": 18
+        }
+      ],
+      "pools": [
+        {
+          "id": "0x9784f3213692ac8055eeb4c3f38437a2c39503e321402edbf495e04576e0ed92",
+          "stock": {
+            "address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "key": {
+            "currency0": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+            "currency1": "0xfBb2A78CceEb415b00300925e464C3E44E6e06b0",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xaf6c17cf12f4b7cf3525f77981632c9e928dd61f881d3170ddfa26a9a665b6eb",
+          "stock": {
+            "address": "0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4",
+            "symbol": "EURC",
+            "decimals": 6
+          },
+          "key": {
+            "currency0": "0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4",
+            "currency1": "0xfBb2A78CceEb415b00300925e464C3E44E6e06b0",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        }
+      ]
+    }
+  ]
 }

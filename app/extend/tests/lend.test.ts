@@ -1,0 +1,198 @@
+// LEND AND BRING (the testnets): the StockLend calls the page builds, the check every one passes (calls.ts assertLendCall), the record
+// script/lend-record.py wrote, and the money (lend.ts) against StockLend's own formulas, worked by hand here. Nothing here reads a chain or
+// asks a wallet.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { encodeFunctionData, getAddress, toEventSelector, toFunctionSelector, type AbiEvent, type AbiFunction, type Hex } from "viem";
+import { describe, expect, it } from "vitest";
+import raw from "../../deployment.json";
+import { assertLendCall, buildLendApprove, buildLendCall, CALLS, ERC20_ABI, LEND_CALLS, NotOurCall, STOCK_LEND_ABI, assertBorrowCall } from "../calls";
+import { lend, parseLend, type LendRecord } from "../deployment";
+import { bringSteps, exitSteps, floorOf, lendRefusalWords, lendSteps, percentOf, repaySteps, sharesForAmount, valueOfShares, VIRTUAL, withdrawSteps, ZERO } from "../lend";
+import { navOf } from "../components/site";
+import { mandate, draw, parseBorrow } from "../deployment";
+
+const recs = parseLend((raw as { lend: unknown }).lend);
+const sep = recs.find((r) => r.chainId === 11155111)!;
+const rht = recs.find((r) => r.chainId === 46630)!;
+const ME = getAddress("0x1111111111111111111111111111111111111111");
+const OTHER = getAddress("0x2222222222222222222222222222222222222222");
+const refuses = (rec: LendRecord, call: { to: string; data: Hex; value?: bigint }, ctx: Parameters<typeof assertLendCall>[2] = { from: ME }) =>
+  expect(() => assertLendCall(rec, call, ctx)).toThrow(NotOurCall);
+const DEADLINE = 2_000_000_000n;
+
+describe("the lend record", () => {
+  it("is the record script/lend-record.py wrote: StockLend on Sepolia and Robinhood Chain testnet, the same kit addresses on both", () => {
+    expect(recs.map((r) => r.chainId).sort((a, b) => a - b)).toEqual([46630, 11155111]);
+    expect(lend.map((r) => r.chainId)).toEqual(recs.map((r) => r.chainId));
+    expect(sep.stockLend).toBe(getAddress("0xD809EBA317da30A5b015495274C3ADfBDA009ad0"));
+    expect(rht.stockLend).toBe(getAddress("0xF8916c57e4b6bcF57a01Ba0a29535700e5008Bfb"));
+    for (const r of recs) {
+      expect(r.hook).toBe(getAddress("0x0e35514B94E46FBd75Db57606173f72B3E0628c8"));
+      expect(r.gate).toBe(getAddress("0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE"));
+      expect(r.usdg.symbol).toBe("USDG");
+      expect(r.usdg.decimals).toBe(6);
+      expect(r.coins.length).toBeGreaterThan(0);
+      expect(r.coins.some((c) => c.address === ZERO)).toBe(true); // ETH routes to USDG on both
+      for (const p of r.pools) expect(p.stock.address).not.toBe(ZERO); // BRING takes a token
+    }
+    // the pools opened 11-30 (docs/TESTNET-E2E.md E1b, E2b)
+    expect(sep.pools.map((p) => p.id.slice(0, 10))).toEqual(["0x9784f321", "0xaf6c17cf"]);
+    expect(rht.pools.map((p) => [p.stock.symbol, p.id.slice(0, 10)])).toEqual([["TSLA", "0xcf2df7f5"]]);
+  });
+
+  it("refuses a record that is not one of the two testnets, names a chain twice, lists USDG as a coin, or lets BRING take ETH", () => {
+    const one = (raw as { lend: Record<string, unknown>[] }).lend[0]!;
+    expect(() => parseLend([{ ...one, chainId: 1 }])).toThrow(/Sepolia/);
+    expect(() => parseLend([one, one])).toThrow(/twice/);
+    expect(() => parseLend([{ ...one, coins: [one.usdg] }])).toThrow(/USDG itself/);
+    const pools = one.pools as { stock: Record<string, unknown> }[];
+    expect(() => parseLend([{ ...one, pools: [{ ...pools[0], stock: { ...pools[0]!.stock, address: ZERO } }] }])).toThrow();
+    expect(() => parseLend([{ ...one, rpcUrls: ["http://plain"] }])).toThrow(/https/);
+    expect(parseLend(undefined)).toEqual([]);
+  });
+
+  it("the menu names the page while a lend record exists", () => {
+    expect(navOf(mandate, draw, parseBorrow(undefined)).some((l) => l.href.endsWith("/lend/"))).toBe(lend.length > 0);
+  });
+});
+
+describe("the calls table", () => {
+  it("lists every StockLend call with the selector of its signature and the ABI's", () => {
+    for (const n of LEND_CALLS) {
+      const e = CALLS.find((c) => c.name === n)!;
+      expect(e, n).toBeTruthy();
+      expect(e.page).toBe("lend");
+      expect(toFunctionSelector(e.signature)).toBe(e.selector);
+      const fn = { lendUsdg: "lend", lendWith: "lendWith", withdrawLend: "withdraw", bring: "bring", repayLoan: "repay", exitLoan: "exit" }[n];
+      const abiFn = STOCK_LEND_ABI.find((x) => x.type === "function" && x.name === fn)!;
+      expect(toFunctionSelector(abiFn as never)).toBe(e.selector);
+    }
+  });
+});
+
+describe("the builders, checked by assertLendCall", () => {
+  const pool = rht.pools[0]!;
+  const eth = rht.coins.find((c) => c.address === ZERO)!;
+  const tsla = rht.coins.find((c) => c.symbol === "TSLA")!;
+  const built = {
+    lendUsdg: buildLendCall(rht, { name: "lendUsdg", amount: 5_000_000n }, ME, null),
+    lendWithEth: buildLendCall(rht, { name: "lendWith", coin: eth.address, amount: 10n ** 15n, minUsdg: 1_000_000n, deadline: DEADLINE }, ME, null),
+    lendWithTsla: buildLendCall(rht, { name: "lendWith", coin: tsla.address, amount: 10n ** 16n, minUsdg: 1_000_000n, deadline: DEADLINE }, ME, null),
+    withdraw: buildLendCall(rht, { name: "withdrawLend", shares: 123n }, ME, null),
+    bring: buildLendCall(rht, { name: "bring", pool, stockIn: 10n ** 16n, maxBorrow: 2_000_000n, minShares: 7n, deadline: DEADLINE }, ME, null),
+    repay: buildLendCall(rht, { name: "repayLoan", id: 1n, amount: 1_000_000n }, ME, null),
+    exit: buildLendCall(rht, { name: "exitLoan", id: 1n, min0: 1n, min1: 2n, deadline: DEADLINE }, ME, null),
+  };
+
+  it("every call the page builds passes, to the record's StockLend, and only LEND WITH ETH carries a value (exactly its amount)", () => {
+    for (const [k, c] of Object.entries(built)) {
+      expect(c.to, k).toBe(rht.stockLend);
+      expect(assertLendCall(rht, c, { from: ME }).name).toBe(c.name);
+      expect(c.value).toBe(k === "lendWithEth" ? 10n ** 15n : 0n);
+    }
+  });
+
+  it("an approval passes only with its call, for the coin it takes, StockLend as spender, the exact amount", () => {
+    const usdgOk = buildLendApprove(rht, rht.usdg.address, 5_000_000n, null);
+    expect(assertLendCall(rht, usdgOk, { from: ME, forCall: built.lendUsdg }).name).toBe("approve");
+    expect(assertLendCall(rht, buildLendApprove(rht, pool.stock.address, 10n ** 16n, null), { from: ME, forCall: built.bring }).name).toBe("approve");
+    expect(assertLendCall(rht, buildLendApprove(rht, tsla.address, 10n ** 16n, null), { from: ME, forCall: built.lendWithTsla }).name).toBe("approve");
+    refuses(rht, usdgOk); // alone
+    refuses(rht, buildLendApprove(rht, rht.usdg.address, 5_000_001n, null), { from: ME, forCall: built.lendUsdg }); // one unit more
+    refuses(rht, buildLendApprove(rht, tsla.address, 5_000_000n, null), { from: ME, forCall: built.lendUsdg }); // the wrong coin
+    refuses(rht, buildLendApprove(rht, rht.usdg.address, 10n ** 15n, null), { from: ME, forCall: built.lendWithEth }); // ETH needs none
+    refuses(rht, buildLendApprove(rht, rht.usdg.address, 1n, null), { from: ME, forCall: built.withdraw }); // takes nothing
+    const otherSpender = { to: rht.usdg.address, data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [OTHER, 5_000_000n] }) };
+    refuses(rht, otherSpender, { from: ME, forCall: built.lendUsdg });
+  });
+
+  it("refuses another target, another network's record, a value where none belongs, a wrong ETH value, someone else's account", () => {
+    refuses(rht, { ...built.lendUsdg, to: OTHER });
+    refuses(rht, { ...built.lendUsdg, value: 1n });
+    refuses(rht, { ...built.lendWithEth, value: 10n ** 15n - 1n });
+    refuses(rht, { ...built.lendWithEth, value: 0n });
+    refuses(rht, built.lendUsdg, { from: OTHER }); // lends for ME, sent from OTHER
+    refuses(rht, built.withdraw, { from: OTHER });
+    // a Sepolia call is not a Robinhood testnet call: StockLend's address differs, so the target check refuses it
+    const onSep = buildLendCall(sep, { name: "lendUsdg", amount: 1n }, ME, null);
+    refuses(rht, onSep);
+    // and the Borrow page's checker refuses every Lend call
+    expect(() => assertBorrowCall(parseBorrow(undefined), built.lendUsdg, { from: ME })).toThrow();
+  });
+
+  it("refuses a coin or pool the record does not list, a zero amount or a zero minimum, and trailing bytes", () => {
+    const stranger = getAddress("0x3333333333333333333333333333333333333333");
+    refuses(rht, { to: rht.stockLend, data: encodeFunctionData({ abi: STOCK_LEND_ABI, functionName: "lendWith", args: [stranger, 1n, 1n, ME, DEADLINE] }) });
+    refuses(rht, { to: rht.stockLend, data: encodeFunctionData({ abi: STOCK_LEND_ABI, functionName: "lendWith", args: [tsla.address, 1n, 0n, ME, DEADLINE] }) });
+    refuses(rht, { to: rht.stockLend, data: encodeFunctionData({ abi: STOCK_LEND_ABI, functionName: "lend", args: [0n, ME] }) });
+    const badKey = { ...pool.key, fee: 3000, hooks: rht.hook };
+    refuses(rht, { to: rht.stockLend, data: encodeFunctionData({ abi: STOCK_LEND_ABI, functionName: "bring", args: [badKey, 1n, 0n, 1n, DEADLINE] }) });
+    refuses(rht, { to: rht.stockLend, data: encodeFunctionData({ abi: STOCK_LEND_ABI, functionName: "bring", args: [{ ...pool.key, hooks: rht.hook }, 1n, 0n, 0n, DEADLINE] }) });
+    refuses(rht, { ...built.repay, data: `${built.repay.data}00` as Hex });
+    refuses(rht, { to: rht.stockLend, data: "0xdeadbeef" });
+  });
+});
+
+describe("the steps for one press", () => {
+  const pool = sep.pools[0]!;
+  it("LEND USDG: approval first when short, none when enough; LEND WITH ETH: one call with its value", () => {
+    expect(lendSteps(sep, ME, { coin: sep.usdg.address, amount: 5n, allowance: 0n, minUsdg: 0n, deadline: DEADLINE }).map((s) => s.call.name)).toEqual(["approve", "lendUsdg"]);
+    expect(lendSteps(sep, ME, { coin: sep.usdg.address, amount: 5n, allowance: 5n, minUsdg: 0n, deadline: DEADLINE }).map((s) => s.call.name)).toEqual(["lendUsdg"]);
+    const eth = lendSteps(sep, ME, { coin: ZERO, amount: 9n, allowance: 0n, minUsdg: 3n, deadline: DEADLINE });
+    expect(eth.map((s) => [s.call.name, s.call.value])).toEqual([["lendWith", 9n]]);
+    expect(lendSteps(sep, ME, { coin: ZERO, amount: 0n, allowance: 0n, minUsdg: 3n, deadline: DEADLINE })).toEqual([]);
+  });
+  it("every step of every list passes the checker, approvals with the call they go with", () => {
+    const lists = [
+      lendSteps(sep, ME, { coin: sep.coins[0]!.address, amount: 7n, allowance: 0n, minUsdg: 1n, deadline: DEADLINE }),
+      withdrawSteps(sep, ME, 3n),
+      bringSteps(sep, ME, { pool, stockIn: 11n, maxBorrow: 4n, minShares: 2n, allowance: 0n, deadline: DEADLINE }),
+      repaySteps(sep, ME, { id: 2n, amount: 6n, allowance: 0n }),
+      exitSteps(sep, ME, { id: 2n, min0: 1n, min1: 1n, deadline: DEADLINE }),
+    ];
+    for (const steps of lists) for (const s of steps) expect(() => assertLendCall(sep, s.call, { from: ME, ...s.ctx })).not.toThrow();
+  });
+});
+
+describe("the money, StockLend's formulas worked by hand", () => {
+  it("a share is worth (totalAssets + 1) / (totalSupply + 1e6), rounded down", () => {
+    expect(VIRTUAL).toBe(1_000_000n);
+    // an empty pot: 1 USDG raw (1e6) buys 1e6 * (0 + 1e6) / (0 + 1) = 1e12 shares; those are worth 1e12 * 1000001 / (1e12 + 1e6)
+    expect(valueOfShares(10n ** 12n, 1_000_000n, 10n ** 12n)).toBe((10n ** 12n * 1_000_001n) / (10n ** 12n + 10n ** 6n));
+    expect(valueOfShares(0n, 5n, 5n)).toBe(0n);
+  });
+  it("a withdrawal burns the fewest shares that pay at least the amount, never more than held", () => {
+    const ta = 1_000_000n;
+    const ts = 10n ** 12n;
+    const s = sharesForAmount(500_000n, ta, ts, ts);
+    expect(valueOfShares(s, ta, ts)).toBeGreaterThanOrEqual(500_000n);
+    expect(valueOfShares(s - 1n, ta, ts)).toBeLessThan(500_000n);
+    expect(sharesForAmount(10n ** 9n, ta, ts, 77n)).toBe(77n);
+    expect(sharesForAmount(0n, ta, ts, ts)).toBe(0n);
+  });
+  it("the minimum is half a percent under what the rehearsal got; a rate prints with two decimals", () => {
+    expect(floorOf(1_000_000n)).toBe(995_000n);
+    expect(floorOf(199n)).toBe(199n);
+    expect(percentOf(6000n)).toBe("60.00%");
+    expect(percentOf(205n)).toBe("2.05%");
+  });
+  it("names StockLend's own errors in words", () => {
+    // errors encode like a function with no arguments: the selector alone
+    const data = (name: string) => toFunctionSelector(`${name}()`) as Hex;
+    expect(lendRefusalWords({ ok: false, index: 0, revert: data("ShortCash"), message: "" })).toMatch(/cash/);
+    expect(lendRefusalWords({ ok: false, index: 0, revert: data("TooMuchDebt"), message: "" })).toMatch(/borrow less/);
+    expect(lendRefusalWords({ ok: false, index: 0, revert: data("NoPrice"), message: "" })).toMatch(/Chainlink/);
+    expect(lendRefusalWords({ ok: false, index: 0, revert: null, message: "something else" })).toMatch(/something else/);
+  });
+  it("every function, event and error of the page's StockLend ABI is in forge's own build of src/helpers/StockLend.sol, with the same signature", () => {
+    const forge = (JSON.parse(readFileSync(join(process.cwd(), "..", ".forge", "out", "StockLend.sol", "StockLend.json"), "utf8")) as { abi: (AbiFunction | AbiEvent | { type: "error"; name: string; inputs: { type: string }[] })[] }).abi;
+    const key = (x: { type: string }) =>
+      x.type === "event" ? `e:${toEventSelector(x as AbiEvent)}` : x.type === "function" || x.type === "error" ? `${x.type[0]}:${toFunctionSelector(x as AbiFunction)}` : "";
+    const built = new Set(forge.map(key));
+    const ours = STOCK_LEND_ABI.map(key).filter(Boolean);
+    expect(ours.length).toBeGreaterThan(20);
+    for (const k of ours) expect(built.has(k), k).toBe(true);
+  });
+});

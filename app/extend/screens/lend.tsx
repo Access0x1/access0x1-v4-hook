@@ -1,0 +1,421 @@
+"use client";
+
+// LEND AND BRING, ON THE TESTNETS: lend USDG (or any coin the gate routes to USDG) to StockLend's pot and earn what borrowers pay; or bring a
+// token to its Mandate pool on Uniswap with USDG borrowed from the pot, and leave with both whenever you like. It runs on Ethereum Sepolia and
+// Robinhood Chain testnet only, the end-to-end test before any of it goes to a main network (owner 11-30). Every number is read from the
+// chosen network at one block (extend/lens.ts lendReadOf); every call passes extend/calls.ts assertLendCall and is run first on the chain
+// from the person's own account (lens.ts previewLend, rehearseLend) before the wallet is asked; a minimum the call carries comes from that
+// run, never from a typed guess.
+
+import { useEffect, useState } from "react";
+import { type Address, type Hex } from "viem";
+import { Banner } from "../../components/kit/banner";
+import { PageFrame } from "../components/frame";
+import { lend as records, type LendCoin, type LendPool, type LendRecord } from "../deployment";
+import {
+  bringSteps,
+  deadlineFrom,
+  exitSteps,
+  floorOf,
+  lendRefusalWords,
+  lendSteps,
+  percentOf,
+  repaySteps,
+  sendLendSteps,
+  sharesForAmount,
+  valueOfShares,
+  withdrawSteps,
+  type LendStep,
+} from "../lend";
+import { lendHead, lendReadOf, lendReceiptOf, previewLend, previewLendExit, rehearseLend, type LendPosition, type LendRead } from "../lens";
+import { formatAbout, formatUnitsExact, parseUnitsExact } from "../shares";
+import { autoAccount, problemOf, useRunner } from "../use-account";
+import { batchSupport, connectToLend, injected, walletOrError } from "../wallet";
+
+const now = () => Date.now() / 1000;
+
+export function LendPage({ recs = records }: { recs?: LendRecord[] }) {
+  return (
+    <PageFrame
+      title="Lend and bring"
+      lead="Lend dollars to the pot and earn what borrowers pay, or bring a token to its Mandate pool on Uniswap with dollars borrowed from the pot. Test networks only: their coins have no value."
+    >
+      {recs.length ? <LendBody recs={recs} /> : <Banner tone="info">No test network is set up for lending yet.</Banner>}
+    </PageFrame>
+  );
+}
+
+function LendBody({ recs }: { recs: LendRecord[] }) {
+  const [net, setNet] = useState(0);
+  const rec = recs[net]!;
+  const [account, setAccount] = useState<Address | null>(null);
+  const [read, setRead] = useState<{ value: LendRead; block: bigint } | null>(null);
+  const [readProblem, setReadProblem] = useState<string | null>(null);
+  const [canBatch, setCanBatch] = useState(false);
+  const [coinAt, setCoinAt] = useState(0);
+  const [amount, setAmount] = useState("");
+  const [out, setOut] = useState("");
+  const [poolAt, setPoolAt] = useState(0);
+  const [bringIn, setBringIn] = useState("");
+  const [borrowIn, setBorrowIn] = useState("");
+  const [repayIn, setRepayIn] = useState<Record<string, string>>({});
+  const [phase, setPhase] = useState<string | null>(null);
+  const [done, setDone] = useState<{ what: string; hash: Hex; block: bigint } | null>(null);
+  const { problem, busy, run } = useRunner();
+
+  const lendCoins: LendCoin[] = [rec.usdg, ...rec.coins];
+  const coin = lendCoins[coinAt] ?? rec.usdg;
+  const pool: LendPool | null = rec.pools[poolAt] ?? null;
+
+  useEffect(() => {
+    setAccount(null);
+    setRead(null);
+    setCoinAt(0);
+    setPoolAt(0);
+    const w = injected();
+    if (!w) return;
+    void autoAccount(w, { chainId: rec.chainId }).then(setAccount, () => undefined);
+  }, [net]);
+
+  useEffect(() => {
+    setCanBatch(false);
+    const w = injected();
+    if (!w || !account) return;
+    let gone = false;
+    void batchSupport(w, account, rec.chainId).then((s) => !gone && setCanBatch(s !== null));
+    return () => {
+      gone = true;
+    };
+  }, [account, net]);
+
+  const readAll = async () => {
+    setReadProblem(null);
+    try {
+      const h = await lendHead(rec);
+      const r = await lendReadOf(rec, account, h.value.number);
+      setRead({ value: r.value, block: h.value.number });
+    } catch (e) {
+      setReadProblem(`${rec.chainName} did not answer: ${problemOf(e)} Press Read again.`);
+    }
+  };
+  useEffect(() => {
+    void readAll();
+    // a new account or network starts a read; readAll is a new function every render
+  }, [account, net]);
+
+  const r = read?.value ?? null;
+  const mine = r?.mine ?? null;
+  const usdgRaw = (raw: bigint) => `${formatAbout(raw, rec.usdg.decimals, 2)} USDG`;
+  const holdingOf = (c: LendCoin) =>
+    c.address === rec.usdg.address ? mine?.usdg : mine?.coins.find((h) => h.coin === c.address) ?? mine?.pools.find((h) => h.coin === c.address);
+
+  // LEND
+  const amountRaw = amount.trim() === "" ? 0n : parseUnitsExact(amount, coin.decimals);
+  const coinHeld = holdingOf(coin)?.balance ?? 0n;
+  const lendProblem =
+    amountRaw === null ? "Type the amount as a plain number." : mine && amountRaw > coinHeld ? `Your wallet holds ${formatUnitsExact(coinHeld, coin.decimals)} ${coin.symbol}: lend that or less.` : null;
+  const lendReady = account !== null && r !== null && lendProblem === null && (amountRaw ?? 0n) > 0n;
+
+  // WITHDRAW
+  const myValue = r && mine ? valueOfShares(mine.lendShares, r.totalAssets, r.totalSupply) : 0n;
+  const outRaw = out.trim() === "" ? 0n : parseUnitsExact(out, rec.usdg.decimals);
+  const outShares = r && mine && outRaw ? sharesForAmount(outRaw, r.totalAssets, r.totalSupply, mine.lendShares) : 0n;
+  const outProblem =
+    outRaw === null
+      ? "Type the amount as a plain number."
+      : r && outRaw > myValue
+        ? `Your lend shares are worth about ${usdgRaw(myValue)}: take that or less.`
+        : r && outRaw > r.cash
+          ? `The pot holds ${usdgRaw(r.cash)} in cash right now (the rest is lent out): take that or less.`
+          : null;
+
+  // BRING
+  const stockRaw = pool && bringIn.trim() !== "" ? parseUnitsExact(bringIn, pool.stock.decimals) : 0n;
+  const borrowRaw = borrowIn.trim() === "" ? 0n : parseUnitsExact(borrowIn, rec.usdg.decimals);
+  const stockHeld = pool ? (holdingOf(pool.stock)?.balance ?? 0n) : 0n;
+  const bringProblem =
+    stockRaw === null || borrowRaw === null
+      ? "Type the amounts as plain numbers."
+      : pool && mine && stockRaw > stockHeld
+        ? `Your wallet holds ${formatUnitsExact(stockHeld, pool.stock.decimals)} ${pool.stock.symbol}: bring that or less.`
+        : r && borrowRaw > r.cash
+          ? `The pot holds ${usdgRaw(r.cash)} in cash to lend right now: borrow that or less.`
+          : null;
+
+  const send = (what: string, steps: LendStep[]) =>
+    sendLendSteps(
+      {
+        provider: walletOrError(),
+        rec,
+        account: account!,
+        canBatch,
+        rehearse: (from, calls) => rehearseLend(rec, from, calls),
+        receipt: (hash) => lendReceiptOf(rec, hash),
+        onPhase: (p, step, of) => setPhase(p === "wallet" ? (of > 1 ? `Step ${step} of ${of}: confirm in your wallet…` : "Confirm in your wallet…") : "Waiting for the network…"),
+      },
+      steps,
+    )
+      .finally(() => setPhase(null))
+      .then(async (sent) => {
+        setDone({ what, hash: sent.hashes.at(-1)!, block: sent.block });
+        await readAll();
+      });
+
+  /** The calls, first run with the least minimum the table allows, to learn what the contract would give; then built again with half a
+   *  percent under that as the real minimum. */
+  const learn = async (steps: LendStep[]) => {
+    const p = await previewLend(rec, account!, steps.map((s) => s.call));
+    if (!p.ok) throw new Error(lendRefusalWords(p));
+    return p;
+  };
+
+  const connectOr = (f: () => Promise<void>) =>
+    run(async () => {
+      if (!account) {
+        setAccount(await connectToLend(walletOrError(), rec));
+        return;
+      }
+      if (!r || !mine) throw new Error("Wait for the network to be read.");
+      setDone(null);
+      await f();
+    });
+
+  const pressLend = connectOr(async () => {
+    const amt = amountRaw ?? 0n;
+    const held = holdingOf(coin);
+    const base = { coin: coin.address, amount: amt, allowance: held?.allowance ?? 0n, deadline: deadlineFrom(now()) };
+    let minUsdg = 0n;
+    if (coin.address !== rec.usdg.address) {
+      const p = await learn(lendSteps(rec, account!, { ...base, minUsdg: 1n }));
+      if (p.ok && p.usdgIn === null) throw new Error("The rehearsal did not say how much USDG would arrive. Nothing was sent.");
+      minUsdg = floorOf(p.ok ? p.usdgIn! : 0n);
+      if (minUsdg === 0n) throw new Error("That comes to less than one cent of USDG. Nothing was sent: lend more.");
+    }
+    await send("Lent", lendSteps(rec, account!, { ...base, minUsdg }));
+    setAmount("");
+  });
+
+  const pressWithdraw = connectOr(async () => {
+    await send("Withdrawn", withdrawSteps(rec, account!, outShares));
+    setOut("");
+  });
+
+  const pressBring = connectOr(async () => {
+    if (!pool) throw new Error("No pool to bring to on this network.");
+    const held = holdingOf(pool.stock);
+    const base = { pool, stockIn: stockRaw ?? 0n, maxBorrow: borrowRaw ?? 0n, allowance: held?.allowance ?? 0n, deadline: deadlineFrom(now()) };
+    const p = await learn(bringSteps(rec, account!, { ...base, minShares: 1n }));
+    if (!p.ok || !p.brought) throw new Error("The rehearsal did not say how many shares the pool would give. Nothing was sent.");
+    await send("Brought", bringSteps(rec, account!, { ...base, minShares: floorOf(p.brought.shares) }));
+    setBringIn("");
+    setBorrowIn("");
+  });
+
+  const pressRepay = (pos: LendPosition) =>
+    connectOr(async () => {
+      const raw = parseUnitsExact(repayIn[pos.id.toString()] ?? "", rec.usdg.decimals);
+      if (!raw) throw new Error("Type the amount to repay as a plain number.");
+      await send("Repaid", repaySteps(rec, account!, { id: pos.id, amount: raw > pos.debt ? pos.debt : raw, allowance: mine!.usdg.allowance }));
+      setRepayIn((x) => ({ ...x, [pos.id.toString()]: "" }));
+    });
+
+  const pressExit = (pos: LendPosition) =>
+    connectOr(async () => {
+      const deadline = deadlineFrom(now());
+      const ex = await previewLendExit(rec, pos.key, pos.shares, deadline, read!.block);
+      await send("Exited", exitSteps(rec, account!, { id: pos.id, min0: floorOf(ex.value.out0), min1: floorOf(ex.value.out1), deadline }));
+    });
+
+  const label = phase ?? (account ? "Lend" : `Connect wallet on ${rec.chainName}`);
+  const tokenOf = (key: { currency0: Address; currency1: Address }) => rec.pools.find((p) => p.key.currency0 === key.currency0 && p.key.currency1 === key.currency1)?.stock ?? null;
+
+  return (
+    <>
+      <div className="panel stack">
+        <label className="field">
+          Network
+          <select value={net} onChange={(e) => setNet(Number(e.target.value))} disabled={busy}>
+            {recs.map((x, i) => (
+              <option key={x.chainId} value={i}>
+                {x.chainName}
+              </option>
+            ))}
+          </select>
+        </label>
+        {r && (
+          <dl className="facts">
+            <dt>The pot</dt>
+            <dd className="num">
+              {usdgRaw(r.totalAssets)}, of which {usdgRaw(r.cash)} in cash
+            </dd>
+            <dt>Rate now</dt>
+            <dd className="num">{percentOf(r.rateBps)} a year, paid by borrowers; it rises as more of the pot is lent</dd>
+            {mine && (
+              <>
+                <dt>Your lending</dt>
+                <dd className="num">about {usdgRaw(myValue)}</dd>
+              </>
+            )}
+            <dt>Read at</dt>
+            <dd className="num">block {read!.block.toString()}</dd>
+          </dl>
+        )}
+      </div>
+
+      <div className="panel stack">
+        <h2>Lend</h2>
+        <label className="field">
+          With
+          <select value={coinAt} onChange={(e) => setCoinAt(Number(e.target.value))} disabled={busy}>
+            {lendCoins.map((c, i) => (
+              <option key={c.address} value={i}>
+                {c.symbol}
+                {c.address === rec.usdg.address ? "" : ", swapped to USDG through its Mandate pool"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          {coin.symbol} to lend
+          <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={busy} />
+        </label>
+        {mine && <p className="muted">Your wallet holds {formatAbout(coinHeld, coin.decimals)} {coin.symbol}.</p>}
+        {lendProblem && <p className="hint">{lendProblem}</p>}
+        <button type="button" data-primary="true" onClick={pressLend} disabled={busy || (account !== null && !lendReady)} aria-busy={busy}>
+          {label}
+        </button>
+      </div>
+
+      {mine && mine.lendShares > 0n && (
+        <div className="panel stack">
+          <h2>Withdraw</h2>
+          <label className="field">
+            USDG to take out
+            <input inputMode="decimal" value={out} onChange={(e) => setOut(e.target.value)} disabled={busy} />
+          </label>
+          {r && (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setOut(formatUnitsExact(myValue < r.cash ? myValue : r.cash, rec.usdg.decimals))}
+              disabled={busy}
+            >
+              All I can take now
+            </button>
+          )}
+          {outProblem && <p className="hint">{outProblem}</p>}
+          <button type="button" onClick={pressWithdraw} disabled={busy || outProblem !== null || outShares === 0n} aria-busy={busy}>
+            {phase ?? "Withdraw"}
+          </button>
+        </div>
+      )}
+
+      {rec.pools.length > 0 && pool && (
+        <div className="panel stack">
+          <h2>Bring a token, borrow against it</h2>
+          <label className="field">
+            Pool
+            <select value={poolAt} onChange={(e) => setPoolAt(Number(e.target.value))} disabled={busy}>
+              {rec.pools.map((p, i) => (
+                <option key={p.id} value={i}>
+                  {p.stock.symbol} and USDG
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            {pool.stock.symbol} to bring
+            <input inputMode="decimal" value={bringIn} onChange={(e) => setBringIn(e.target.value)} disabled={busy} />
+          </label>
+          {mine && (
+            <p className="muted">
+              Your wallet holds {formatAbout(stockHeld, pool.stock.decimals)} {pool.stock.symbol}.
+            </p>
+          )}
+          <label className="field">
+            USDG to borrow from the pot, at most
+            <input inputMode="decimal" value={borrowIn} onChange={(e) => setBorrowIn(e.target.value)} disabled={busy} />
+          </label>
+          <p className="muted">
+            Both go into the {pool.stock.symbol}/USDG Mandate pool as one position that is yours; what the pool does not take comes back. A new position
+            may borrow at most {percentOf(BigInt(rec.openBps))} of its value at Chainlink&apos;s price.
+          </p>
+          {bringProblem && <p className="hint">{bringProblem}</p>}
+          <button type="button" onClick={pressBring} disabled={busy || !account || bringProblem !== null || (stockRaw ?? 0n) === 0n} aria-busy={busy}>
+            {phase ?? "Bring"}
+          </button>
+        </div>
+      )}
+
+      {mine && mine.positions.length > 0 && (
+        <div className="panel stack">
+          <h2>Your positions</h2>
+          {mine.positions.map((pos) => {
+            const t = tokenOf(pos.key);
+            return (
+              <div key={pos.id.toString()} className="stack">
+                <dl className="facts">
+                  <dt>Position {pos.id.toString()}</dt>
+                  <dd className="num">{t ? `${t.symbol} and USDG` : "a Mandate pool"}</dd>
+                  <dt>You owe</dt>
+                  <dd className="num">{usdgRaw(pos.debt)}</dd>
+                  <dt>Worth</dt>
+                  <dd className="num">{pos.value === null ? "not known: Chainlink's price is too old to value it" : usdgRaw(pos.value)}</dd>
+                </dl>
+                {pos.debt > 0n && (
+                  <>
+                    <label className="field">
+                      USDG to repay
+                      <input
+                        inputMode="decimal"
+                        value={repayIn[pos.id.toString()] ?? ""}
+                        onChange={(e) => setRepayIn((x) => ({ ...x, [pos.id.toString()]: e.target.value }))}
+                        disabled={busy}
+                      />
+                    </label>
+                    <button type="button" onClick={pressRepay(pos)} disabled={busy} aria-busy={busy}>
+                      {phase ?? "Repay"}
+                    </button>
+                  </>
+                )}
+                <button type="button" className="ghost" onClick={pressExit(pos)} disabled={busy} aria-busy={busy}>
+                  {phase ?? "Exit: repay from the pool and take the rest"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {done && (
+        <p role="status">
+          {done.what} in block {done.block.toString()}.{" "}
+          <a href={`${rec.explorer}/tx/${done.hash}`} target="_blank" rel="noreferrer">
+            Open it on the explorer
+          </a>
+          .
+        </p>
+      )}
+      <p className="muted">
+        {account ? (
+          <>
+            Connected: <code>{account}</code> on {rec.chainName}
+          </>
+        ) : (
+          "No wallet connected."
+        )}{" "}
+        Get test coins from the networks&apos; faucets; the page never gives or buys any.
+      </p>
+      {(problem || readProblem) && (
+        <p role="alert" className="hint" data-kind="error">
+          {problem ?? readProblem}
+        </p>
+      )}
+      {readProblem && (
+        <button type="button" className="ghost" onClick={() => void readAll()} disabled={busy}>
+          Read again
+        </button>
+      )}
+    </>
+  );
+}

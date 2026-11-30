@@ -222,7 +222,7 @@ describe("twenty-sixth review: the agent file's approve names only the spenders 
 
   it("both ways: a record naming every spender gets calls.json's whole entry; one naming none gets only the hook and the swap router", () => {
     const S = "0x00000000000000000000000000000000000000c1";
-    const all = approveOf({ pot: S, tipJar: { address: S, draw: false }, floorToDollars: S, stocks: { deployed: true, gate: S, borrow: { morpho: S, markets: [{}] } } });
+    const all = approveOf({ pot: S, tipJar: { address: S, draw: false }, floorToDollars: S, stocks: { deployed: true, gate: S, borrow: { morpho: S, markets: [{}] } }, stockLend: S });
     expect(all).toEqual({ target: callsApprove.target, spender: callsApprove.spender, words: callsApprove.words });
     const none = approveOf({});
     expect(none.target).toBe("token0 or token1 of the pool");

@@ -4,8 +4,8 @@
 
 import { decodeFunctionResult, encodeFunctionData, getAddress, parseAbi, toHex, type Address, type Hex } from "viem";
 import { chainOf, injected, type Eip1193 } from "../lib/kit/wallet";
-import { assertBorrowCall, assertClaimCall, assertDrawCall, assertOurCall, assertStockCall, drawNotOpen, type BorrowContext, type Built, type Context, type DrawContext, type StockContext } from "./calls";
-import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, type BorrowRecord, type DrawRecord, type MandateRecord, type Network, type StockRecord } from "./deployment";
+import { assertBorrowCall, assertClaimCall, assertDrawCall, assertLendCall, assertOurCall, assertStockCall, drawNotOpen, type BorrowContext, type Built, type Context, type DrawContext, type LendContext, type StockContext } from "./calls";
+import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, type BorrowRecord, type DrawRecord, type LendRecord, type MandateRecord, type Network, type StockRecord } from "./deployment";
 
 export { injected, type Eip1193 };
 
@@ -320,4 +320,28 @@ export function tracked<P extends { request(r: { method: string; params?: unknow
     },
   });
   return { provider, asked: () => asked };
+}
+
+// THE TESTNETS, LEND (Sepolia, Robinhood Chain testnet): each call passes extend/calls.ts assertLendCall for the person's own account BEFORE
+// the wallet is asked anything, and goes out pinned to the record's network (a wallet moved to another chain since it connected sends nothing).
+
+export const connectToLend = (provider: Eip1193, rec: LendRecord): Promise<Address> => connectTo(provider, { chainId: rec.chainId, chainName: rec.chainName }, rec);
+
+export async function sendLendCall(provider: Eip1193, rec: LendRecord, from: Address, call: Built, ctx: Omit<LendContext, "from"> = {}): Promise<Hex> {
+  assertLendCall(rec, call, { ...ctx, from });
+  return pinnedSend(provider, { chainId: rec.chainId, chainName: rec.chainName }, { from, to: call.to, data: call.data, value: toHex(call.value) });
+}
+
+export async function sendLendBatch(provider: Eip1193, rec: LendRecord, from: Address, items: readonly { call: Built; ctx?: Omit<LendContext, "from"> }[]): Promise<string> {
+  if (items.length < 2) throw new Error("A batch is two calls or more: one call is sent on its own.");
+  for (const { call, ctx } of items) assertLendCall(rec, call, { ...ctx, from });
+  const current = await chainOf(provider);
+  if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${rec.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
+  const sent = await provider.request({
+    method: "wallet_sendCalls",
+    params: [{ version: "2.0.0", from, chainId: toHex(rec.chainId), atomicRequired: true, calls: items.map(({ call }) => ({ to: call.to, data: call.data, value: toHex(call.value) })) }],
+  });
+  const id = typeof sent === "string" ? sent : (sent as { id?: unknown } | null)?.id;
+  if (typeof id !== "string" || !id) throw new Error("The wallet gave no batch id. Check your wallet's activity before trying again.");
+  return id;
 }

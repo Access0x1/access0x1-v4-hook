@@ -18,8 +18,8 @@ Every stock routes to USDG. The dollar side takes USDG, and also DAI, USDC and E
 | ETH | native | ETH / USD `0x694AA1769357215DE4FAC081bf1f309aDC325306` (1642.05590663) |
 
 v4 PoolManager `0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`. Deployer 1.5125 ETH, nonce 604. There are no stock tokens on
-Sepolia: the stock side of StockLend is tested on Robinhood testnet; on Sepolia the volatile coin a holder brings is ETH,
-priced by Chainlink's ETH / USD, and the page says so.
+Sepolia: the stock side of StockLend is tested on Robinhood testnet (TSLA). BRING takes an ERC-20 only (it is not payable), so on
+Sepolia a holder brings USDC or EURC to its USDG pool; ETH is lent WITH (swapped into USDG), never brought.
 
 ### Robinhood Chain testnet (46630)
 
@@ -68,5 +68,6 @@ quick start lists mainnet only), so a Sepolia send goes to the one node; Robinho
 | E2 Robinhood testnet kit | **LIVE 11-30**: 28 transactions, nonces 139-166, every receipt read by hash (success, from 0xA121); the same hook, door, gate and helpers at the same addresses as Sepolia; mirrors USDG `0xeB8e…2364`, TSLA `0xE204…7b66`, ETH `0xAF95…D912`, each described on chain as "TESTNET MIRROR of Chainlink 4663 …"; StockLend `0xF891…8Bfb` pays LenderPot `0xD1f6…D7b9`; Sourcify 24 of 24 and Blockscout 24 of 24. On Sepolia every contract of ours is on Sourcify and Etherscan (22 plus the Safe proxy; the nine unnamed creations are CreateX's 8-byte CREATE3 proxy `363d3d37363d34f0`, which has no source of ours) | as E1 |
 | E2b Robinhood testnet pools | **OPEN 11-30**: 9 transactions, nonces 167-175, every receipt read by hash (success, from 0xA121); TSLA/USDG `0xcf2d…9703` (liquidity 35158215268575, tick 216097 = about 411.6 USDG a TSLA against the mirror's 412.54), ETH/USDG `0x0946…10c6` (7875557024609, tick -202406 = about 1622 against 1622.06); each liquidity read from the PoolManager's storage equals the shares printed | as E1b |
 | E2c routes | **SET 11-30**: Sepolia USDC, EURC, ETH to USDG (3 Safe calls, nonces 645-647, counting from 1796072640); Robinhood testnet TSLA, ETH to USDG (2 Safe calls, nonces 176-177, counting from 1796073481); every receipt success from 0xA121 | — |
-| E3 Chrome e2e | on access0x1.com in Chrome, a wallet that got its coins from the faucets: lend USDG, lend DAI/USDC/EURC (swapped to USDG through the pinned route), bring a stock (46630) or ETH (Sepolia), a swap through the pool, exit, withdraw; every step read back on chain | The mainnet command is not handed over |
+| E2d Lend page | **BUILT 11-30**: access0x1.com/hook/lend/ ("Lend and bring", testnets only), its record written by `python3 script/lend-record.py --app` from the chain and the kit files (StockLend's usdg, gate, hook and feeTo must equal the kit's; a coin is listed only while its route to USDG is active; Robinhood testnet block 159601512: TSLA, ETH, pool TSLA/USDG; Sepolia block 12245960: USDC, EURC, ETH, pools USDC/USDG and EURC/USDG). Reads over Tor; every call rehearsed from the visitor's own account first, its minimum half a percent under what the rehearsal got; no unlimited approval | Rerun `lend-record.py --app` after any new pool or route (DAI) |
+| E3 Chrome e2e | on access0x1.com/hook/lend/ in Chrome, a wallet that got its coins from the faucets: lend USDG, lend with USDC/EURC/ETH (DAI once its pool opens; swapped to USDG through the pinned route), bring TSLA (46630) or USDC/EURC (Sepolia) and borrow USDG, repay, exit, withdraw; every step read back on chain | The mainnet command is not handed over |
 | E4 mainnet | only after E3: `bash script/stock-lend.sh live` and the Safe batches, each through /tx-handoff | — |
