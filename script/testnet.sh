@@ -220,14 +220,24 @@ EOF
   echo "ok   rehearsed: wrote $REHEARSED; live kit refuses if the nonce or the commit moved"
 }
 
-# on the FORK only: the deployer is given the faucet coins its live run will need (live, it must hold its own)
+# on the FORK only: the deployer is given the faucet coins its live run will need (live, it must hold its own). anvil_dealERC20 first;
+# where a token keeps its balances elsewhere (Paxos's USDG on Sepolia: a plain mapping at slot 1 behind its proxy, found 11-30), the
+# mapping's slot is found by writing and reading back, never assumed.
 deal_seeds() {
   cast rpc anvil_setBalance "$DEPLOYER" 0x56BC75E2D63100000 --rpc-url "$FORK" >/dev/null
-  local t pair
+  local t pair want=0x3635C9ADC5DEA00000 s k
   for pair in "USDG:$USDG" $TOKENS; do
     t="${pair#*:}"
     [ "$t" = 0x0000000000000000000000000000000000000000 ] && continue
-    cast rpc anvil_dealERC20 "$DEPLOYER" "$t" 0x3635C9ADC5DEA00000 --rpc-url "$FORK" >/dev/null 2>&1 || true
+    cast rpc anvil_dealERC20 "$DEPLOYER" "$t" "$want" --rpc-url "$FORK" >/dev/null 2>&1 || true
+    [ "$(cast call "$t" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$FORK" | awk '{print $1}')" != 0 ] && continue
+    for s in $(seq 0 60); do
+      k="$(cast index address "$DEPLOYER" "$s")"
+      cast rpc anvil_setStorageAt "$t" "$k" "$(cast to-uint256 "$want")" --rpc-url "$FORK" >/dev/null
+      [ "$(cast call "$t" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$FORK" | awk '{print $1}')" != 0 ] && break
+      cast rpc anvil_setStorageAt "$t" "$k" 0x0000000000000000000000000000000000000000000000000000000000000000 --rpc-url "$FORK" >/dev/null
+    done
+    [ "$(cast call "$t" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$FORK" | awk '{print $1}')" != 0 ] || stop "the fork could not give the deployer ${pair%%:*}"
   done
 }
 
