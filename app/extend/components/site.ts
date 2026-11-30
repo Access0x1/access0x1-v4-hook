@@ -1,6 +1,6 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
-import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, draw, mandate, stocksReadable, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
+import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, borrow, draw, mandate, stocksReadable, type BorrowRecord, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
 import { BOOTSTRAP_RPC, TOR_BUNDLE_ORIGIN } from "../anon";
 import { drawCanRun as drawRuns } from "../draw-runs.mjs";
 
@@ -66,10 +66,14 @@ export const humanOpen = (rec: MandateRecord): boolean => rec.pot !== null;
 
 /** The menu for a record: every page, Verified humans only while humanOpen, the private one only while privateOpen, the daily draw only while its record can run (twenty-fourth
  *  review: `drawCanRun`; until then its page is not in the export either). */
-export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw): { href: string; label: string }[] {
+/** Whether the Borrow page exists: only while the borrow record lists a Morpho market with dollars to lend (script/borrow.py). */
+export const borrowOpen = (rec: BorrowRecord): boolean => rec.morpho !== null && rec.markets.length > 0;
+
+export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw, borrowRec: BorrowRecord = borrow): { href: string; label: string }[] {
   return [
     { href: at("/pool/"), label: "The pool" },
     { href: at("/money/"), label: "Put money in" },
+    ...(borrowOpen(borrowRec) ? [{ href: at("/borrow/"), label: "Borrow against a stock" }] : []),
     { href: at("/curators/"), label: "Curators" },
     { href: at("/sign/"), label: "Curator tools" },
     ...(humanOpen(rec) ? [{ href: at("/human/"), label: "Verified humans" }] : []),
@@ -78,7 +82,7 @@ export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw): { href: s
     { href: at("/share/"), label: "Send it" },
   ];
 }
-export const NAV = navOf(mandate, draw);
+export const NAV = navOf(mandate, draw, borrow);
 
 /** The three links a person can send: each opens one page, so a shop can print "put money in" and "take it out" apart. */
 export const SHARE_LINKS = [
@@ -101,11 +105,12 @@ export function drawCanRun(d: DrawRecord): boolean {
  *  deployed record never shows the sample), and which network each part runs on, never "testnet only" for the whole site: the daily draw
  *  on Ethereum with real ETH only while the draw record says it can run (twenty-third review: `drawCanRun`), Join with a Stock Token on
  *  Robinhood Chain with real Stock Tokens while its block can be read, every other part on the record's test network. */
-export function footerWords(rec: MandateRecord, drawRec: DrawRecord, stockRec: StockRecord): string {
+export function footerWords(rec: MandateRecord, drawRec: DrawRecord, stockRec: StockRecord, borrowRec: BorrowRecord = borrow): string {
   const numbers = rec.deployed ? "Every number is read from the chain or worked out from what was read." : "Every number is read from the chain, worked out from what was read, or marked Sample.";
   const parts = [
     ...(drawCanRun(drawRec) ? [`the daily draw runs on ${drawRec.chainName} and sends real ETH`] : []),
     ...(stocksReadable(stockRec) ? [`Join with a Stock Token runs on ${stockRec.chainName} with real Stock Tokens`] : []),
+    ...(borrowOpen(borrowRec) ? [`Borrow against a stock runs on ${STOCK_NETWORK.chainName}, where Morpho lends real USDG against real Stock Tokens`] : []),
   ];
   const where = parts.length
     ? `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}; every other part runs on the ${rec.chainName} test network.`

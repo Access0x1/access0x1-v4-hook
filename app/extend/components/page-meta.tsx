@@ -21,6 +21,11 @@ export const PAGE_META = {
     description:
       "Put money into a Mandate pool on Uniswap v4 by typing one amount and see your shares. Withdrawing is one click away and needs no price.",
   },
+  borrow: {
+    title: "Borrow against your stock",
+    description:
+      "Keep your Stock Token and borrow dollars against it on Morpho, on Robinhood Chain: the most you can borrow, the rate and the price that ends the loan.",
+  },
   curators: {
     title: "Curators",
     description:

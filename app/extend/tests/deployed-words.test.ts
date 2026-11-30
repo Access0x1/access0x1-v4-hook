@@ -14,7 +14,10 @@ import { describe, expect, it, vi } from "vitest";
 import { OfferCard } from "../components/offer-card";
 import { PAGE_META } from "../components/page-meta";
 import { NAV, navOf, privateOpen } from "../components/site";
-import { mandate } from "../deployment";
+import { mandate, parseBorrow } from "../deployment";
+
+/** A record with no Borrow block: the footer tests of the draw and the stocks read it, so the live Borrow clause does not move them. */
+const NO_BORROW = parseBorrow(undefined);
 import { CuratorsPage } from "../screens/curators";
 import { ExitPage } from "../screens/exit";
 import { HomeBody, HomePage, offerOf } from "../screens/home";
@@ -238,58 +241,63 @@ describe("twenty-second review: the footer says what is true, and the home line 
     return html.slice(html.indexOf("<footer"));
   };
 
-  it("twenty-third review (the live record: the draw's jar on Ethereum, its badges and human check still null, so the draw cannot run): no 'marked Sample', no 'Testnet only'; the footer says nothing about the draw on any page, /draw included: every page runs on the Unichain Sepolia test network", async () => {
+  it("twenty-third review, on the live record: no 'marked Sample', no 'Testnet only'; the draw sentence exactly while the draw record can run (its jar, badges and human check on Ethereum), and the borrow sentence exactly while Borrow is open", async () => {
     const dep = await import("../deployment");
+    const { drawCanRun, borrowOpen } = (await import("../components/site")) as unknown as {
+      drawCanRun: (d: typeof dep.draw) => boolean;
+      borrowOpen: (b: typeof dep.borrow) => boolean;
+    };
     expect(mandate.deployed).toBe(true);
     expect(dep.draw.tipJar).not.toBeNull();
-    expect(dep.draw.badges).toBeNull();
-    expect(dep.draw.humanCheck).toBeNull();
     const footer = await footerOf();
     expect(footer).not.toContain("Sample");
     expect(footer).not.toContain("Testnet only");
     expect(footer).toContain("Every number is read from the chain or worked out from what was read.");
-    expect(footer).not.toMatch(/draw|real ETH|Ethereum/);
-    expect(footer).toContain("Every page runs on the Unichain Sepolia test network.");
-    // every page as the export renders it, inside the site's layout
+    if (drawCanRun(dep.draw)) expect(footer).toContain("The daily draw runs on Ethereum and sends real ETH");
+    else expect(footer).not.toMatch(/draw|real ETH/);
+    if (borrowOpen(dep.borrow)) expect(footer).toContain("Borrow against a stock runs on Robinhood Chain, where Morpho lends real USDG against real Stock Tokens");
+    else expect(footer).not.toContain("Morpho");
+    // every page as the export renders it, inside the site's layout: the same footer on each
     const Layout = (await import("../app/layout")).default as FunctionComponent<{ children: React.ReactNode }>;
     for (const dir of PAGE_DIRS) {
       const Page = await appPage(dir);
       const html = renderToStaticMarkup(createElement(Layout, null, createElement(Page)));
-      const foot = html.slice(html.indexOf("<footer"));
-      expect(foot, dir || "home").not.toMatch(/draw|real ETH/);
-      expect(html, dir || "home").not.toContain("sends real ETH");
+      expect(html.slice(html.indexOf("<footer")), dir || "home").toBe(footer);
     }
   });
 
   it("twenty-third review: a draw record whose badges and human check are named (the draw can run) has the draw sentence; the jar alone, or no jar, has none", async () => {
     const { footerWords, drawCanRun } = (await import("../components/site")) as unknown as {
-      footerWords: (rec: typeof mandate, d: typeof import("../deployment").draw, st: typeof import("../deployment").stocks) => string;
+      footerWords: (rec: typeof mandate, d: typeof import("../deployment").draw, st: typeof import("../deployment").stocks, b?: typeof import("../deployment").borrow) => string;
       drawCanRun: (d: typeof import("../deployment").draw) => boolean;
     };
     const dep = await import("../deployment");
     const runs = { ...dep.draw, badges: MADE as `0x${string}`, humanCheck: MADE as `0x${string}`, jarSetAt: 26_487_200 };
     expect(drawCanRun(runs)).toBe(true);
-    expect(footerWords(DEPLOYED, runs, dep.stocks)).toContain("The daily draw runs on Ethereum and sends real ETH; every other part runs on the Unichain Sepolia test network.");
+    expect(footerWords(DEPLOYED, runs, dep.stocks, NO_BORROW)).toContain("The daily draw runs on Ethereum and sends real ETH; every other part runs on the Unichain Sepolia test network.");
     expect(drawCanRun(dep.draw)).toBe(false);
-    expect(footerWords(DEPLOYED, dep.draw, dep.stocks)).not.toMatch(/draw|real ETH|Ethereum/);
-    expect(footerWords(DEPLOYED, { ...runs, tipJar: null }, dep.stocks)).not.toMatch(/draw|real ETH|Ethereum/);
+    expect(footerWords(DEPLOYED, dep.draw, dep.stocks, NO_BORROW)).not.toMatch(/draw|real ETH|Ethereum/);
+    expect(footerWords(DEPLOYED, { ...runs, tipJar: null }, dep.stocks, NO_BORROW)).not.toMatch(/draw|real ETH|Ethereum/);
   });
 
   it("footerWords both ways: a record with nothing deployed keeps 'or marked Sample'; no jar on Ethereum names no Ethereum; a readable Robinhood Chain block names it", async () => {
     const { footerWords } = (await import("../components/site")) as unknown as {
-      footerWords: (rec: typeof mandate, d: typeof import("../deployment").draw, st: typeof import("../deployment").stocks) => string;
+      footerWords: (rec: typeof mandate, d: typeof import("../deployment").draw, st: typeof import("../deployment").stocks, b?: typeof import("../deployment").borrow) => string;
     };
     const dep = await import("../deployment");
     const noJar = { ...dep.draw, tipJar: null, badges: null, humanCheck: null };
-    expect(footerWords(NOT_DEPLOYED, dep.draw, dep.stocks)).toContain("Every number is read from the chain, worked out from what was read, or marked Sample.");
-    expect(footerWords(DEPLOYED, dep.draw, dep.stocks)).not.toContain("Sample");
-    expect(footerWords(DEPLOYED, noJar, dep.stocks)).not.toContain("Ethereum");
-    expect(footerWords(DEPLOYED, noJar, dep.stocks)).toContain("Every page runs on the Unichain Sepolia test network.");
+    expect(footerWords(NOT_DEPLOYED, dep.draw, dep.stocks, NO_BORROW)).toContain("Every number is read from the chain, worked out from what was read, or marked Sample.");
+    expect(footerWords(DEPLOYED, dep.draw, dep.stocks, NO_BORROW)).not.toContain("Sample");
+    expect(footerWords(DEPLOYED, noJar, dep.stocks, NO_BORROW)).not.toContain("Ethereum");
+    expect(footerWords(DEPLOYED, noJar, dep.stocks, NO_BORROW)).toContain("Every page runs on the Unichain Sepolia test network.");
     const readable = { ...dep.stocks, deployed: true, hook: MADE as `0x${string}`, gate: MADE as `0x${string}` };
     expect(dep.stocksReadable(readable)).toBe(true);
     // twenty-third review: Robinhood Chain is a mainnet, so the footer says the join uses real Stock Tokens
-    expect(footerWords(DEPLOYED, dep.draw, readable)).toContain("Join with a Stock Token runs on Robinhood Chain with real Stock Tokens; every other part runs on the Unichain Sepolia test network.");
-    expect(footerWords(DEPLOYED, dep.draw, dep.stocks)).not.toContain("Robinhood");
+    expect(footerWords(DEPLOYED, dep.draw, readable, NO_BORROW)).toContain("Join with a Stock Token runs on Robinhood Chain with real Stock Tokens; every other part runs on the Unichain Sepolia test network.");
+    expect(footerWords(DEPLOYED, dep.draw, dep.stocks, NO_BORROW)).not.toContain("Robinhood");
+    // Borrow: its sentence only for a record that lends (borrowOpen), never for an empty one
+    expect(footerWords(DEPLOYED, noJar, dep.stocks, dep.borrow)).toContain(dep.borrow.markets.length ? "Borrow against a stock runs on Robinhood Chain" : "Every page runs on the Unichain Sepolia test network.");
+    expect(footerWords(DEPLOYED, noJar, dep.stocks, { ...dep.borrow, markets: [] })).toContain("Every page runs on the Unichain Sepolia test network.");
   });
 
   it("the home line under the pool: 'marked Sample' only for the sample's view", () => {
@@ -387,14 +395,17 @@ describe("twenty-fourth review: the draw page is not in the export while the dra
   it("the menu: no 'Daily draw' and no link to /draw/ while the draw cannot run; with a record that can run it is back, in its old place (after Verified humans, before Send it)", async () => {
     expect(NAV.map((l) => l.label)).not.toContain("Daily draw");
     expect(NAV.some((l) => l.href.includes("/draw"))).toBe(false);
-    const nav = navOf as unknown as (rec: typeof mandate, d: unknown) => { href: string; label: string }[];
+    const nav = navOf as unknown as (rec: typeof mandate, d: unknown, b?: unknown) => { href: string; label: string }[];
     const labels = nav(DEPLOYED, await runs()).map((l) => l.label);
     expect(labels).toContain("Daily draw");
     expect(labels.indexOf("Daily draw")).toBe(labels.indexOf("Send it") - 1);
     expect(nav(DEPLOYED, await runs()).find((l) => l.label === "Daily draw")?.href).toMatch(/\/draw\/$/);
     const withDesk = { ...DEPLOYED, pot: "0x00000000000000000000000000000000000000a7" as `0x${string}`, privateSwap: "0x00000000000000000000000000000000000d35c0" as `0x${string}` };
-    expect(nav(withDesk, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Curators", "Curator tools", "Verified humans", "Pay privately", "Daily draw", "Send it"]);
-    expect(nav(DEPLOYED, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Curators", "Curator tools", "Daily draw", "Send it"]);
+    expect(nav(withDesk, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Borrow against a stock", "Curators", "Curator tools", "Verified humans", "Pay privately", "Daily draw", "Send it"]);
+    expect(nav(DEPLOYED, await runs()).map((l) => l.label)).toEqual(["The pool", "Put money in", "Borrow against a stock", "Curators", "Curator tools", "Daily draw", "Send it"]);
+    // the Borrow page is in the menu only while the borrow record lists a Morpho market (script/borrow.py)
+    const { parseBorrow } = await import("../deployment");
+    expect(nav(DEPLOYED, await runs(), parseBorrow(undefined)).map((l) => l.label)).not.toContain("Borrow against a stock");
   });
 
   it("no rendered page of the live record, nor the layout around it, links to /draw/, names 'Daily draw', or says 'real ETH'; and the human panel itself (its Verify words, drawn on /human only after its chain reads, so mounted here on its own for the live record) says neither", async () => {
@@ -449,16 +460,16 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the draw runs only once 
     const { drawCanRun } = await import("../draw-runs.mjs");
     const { footerWords } = (await import("../components/site")) as unknown as { footerWords: (rec: typeof mandate, d: unknown, st: unknown) => string };
     const dep = await import("../deployment");
-    const nav = navOf as unknown as (rec: typeof mandate, d: unknown) => { href: string; label: string }[];
+    const nav = navOf as unknown as (rec: typeof mandate, d: unknown, b?: unknown) => { href: string; label: string }[];
     const { jarSetAt: _j, ...named } = await runs();
     for (const d of [named, { ...named, jarSetAt: 0 }, { ...named, jarSetAt: -5 }, { ...named, jarSetAt: "26487200" }]) {
       expect(drawCanRun(d), JSON.stringify(d)).toBe(false);
-      expect(footerWords(DEPLOYED, d, dep.stocks)).not.toMatch(/draw|real ETH|Ethereum/);
+      expect(footerWords(DEPLOYED, d, dep.stocks, NO_BORROW)).not.toMatch(/draw|real ETH|Ethereum/);
       expect(nav(DEPLOYED, d).some((l) => l.href.includes("/draw"))).toBe(false);
     }
     const set = await runs();
     expect(drawCanRun(set)).toBe(true);
-    expect(footerWords(DEPLOYED, set, dep.stocks)).toContain("The daily draw runs on Ethereum and sends real ETH");
+    expect(footerWords(DEPLOYED, set, dep.stocks, NO_BORROW)).toContain("The daily draw runs on Ethereum and sends real ETH");
     expect(nav(DEPLOYED, set).some((l) => l.href.endsWith("/draw/"))).toBe(true);
     const rule = readFileSync(join(__dirname, "..", "draw-runs.mjs"), "utf8");
     expect(rule).toMatch(/jarSetAt/);
