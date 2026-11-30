@@ -1,0 +1,118 @@
+# Confidential payments and swaps on Ethereum
+
+Owner, 2026-11-30: Ethereum first; our payments and swaps should be confidential.
+This note says what that can mean, where the trust lies, and how a payment and a swap each move.
+It covers two Chainlink CRE Confidential Workflows (`handlerInTee`):
+
+- `a0x1-confidential-notify` lives in the Access0x1 repository, `cre/confidential-notify/`.
+- `mandate-sealed-swap-runner` lives in this repository, `cre/sealed-swap-runner/`.
+
+**State on 2026-11-30: nothing here is live.**
+- Both workflows are built, tested, and simulated against a fork of Ethereum.
+- Neither is deployed.
+- `Access0x1Receiver` and `PrivateSwap` are rehearsed on a fork of Ethereum, not sent.
+- No run of ours has been read back as attested.
+
+## In one line
+
+**Confidential covers two things:**
+1. **The merchant's side of a payment:** where the notice goes, the key that signs it, and the notice itself.
+2. **A swap, until it runs.**
+
+**Payment amounts stay public on chain. A swap is public once it runs.** This is not a shielded pool, and no page may say so.
+
+## What stays private, and what is public
+
+| | Private | Public on Ethereum |
+|---|---|---|
+| A payment | the merchant's webhook address, the key that signs the notice, the notice body and its signature, and the merchant's server's answer | the whole `PaymentReceived` event (merchant id, payer, coin, gross, fee, net, dollar value, order id), the audit entry written to `Access0x1Receiver`, and the forwarder's transaction |
+| A swap | until the run: the pool, the direction, the amount, the limit, the recipient and the salt (only the order's hash is on chain, in `seal`) | the `Sealed(wallet, commitment)` event; once it runs, every field of the order, in the run call's calldata and in the pool's own events |
+| Both | values kept inside the enclave while a run works | the workflow's source and binary, its trigger (a public log or a public cron), its chain reads and writes, its result, and anything passed out through `usingTheDons()` |
+
+Some things leak by being public, and we name them rather than hide them:
+
+- The node the swap workflow asks learns that someone is watching one seal id. That id is already public from the `Sealed` event.
+- The merchant's server sees a connection from a Chainlink node.
+- Several workflows may share one enclave today, isolated by Wasmtime. Side channels are a risk Chainlink states.
+
+## Where the trust lies
+
+1. **The enclave (AWS Nitro, us-west-2), and Chainlink's runtime inside it.**
+   - The vault releases a secret only into an enclave whose attestation the DON checks.
+   - A run completes only after DON consensus verifies that attestation.
+   - We trust Chainlink's code in the enclave and AWS's hardware. We cannot inspect either.
+2. **The Vault DON.**
+   - It holds the secrets under threshold encryption, with keys split across a quorum of node operators.
+   - A quorum that colluded could release a secret. No single node can.
+3. **The owner's CRE login.**
+   - `cre secrets create --secrets-auth browser` and every deploy are authorised by `cre login`.
+   - Whoever holds that login can replace a secret or a workflow.
+   - Nothing is signed on chain for this, and nothing costs gas.
+4. **On chain, nothing is trusted to stay private.**
+   - `Access0x1Receiver` accepts a report only when all three checks pass:
+     - the sender is Ethereum's KeystoneForwarder `0x0b93082D9b3C7C97fAcd250082899BAcf3af3885`;
+     - the workflow owner is ours, `0x8b01…5682`;
+     - the workflow name is `a0x1-confidential-notify`.
+   - All three checks start closed. The Access0x1 treasury Safe (2 of 3) turns them on after the deploy.
+   - The rehearsal sends a wrong sender, a wrong owner and a wrong name. It refuses each one with that check's own error.
+   - The forwarder address is kept per chain. The same address is a permissionless mock on Robinhood's test network.
+5. **The swapper's own wallet.**
+   - Only a wallet bound to a person can seal: the World ID badge issuer signs `PrivateBinding`.
+   - For native ETH input, only that wallet may send the run (`WrongValue` otherwise).
+   - The workflow holds no key and sends nothing. It hands back the call.
+
+## How a payment flows on Ethereum
+
+1. The buyer pays through `Access0x1Router` (`0xe922…6EB5`) on Ethereum. The money moves in that one transaction, exactly as it does without CRE. `PaymentReceived` is public.
+2. CRE's log trigger fires on that event once it is FINALIZED. The handler runs in the enclave (`handlerInTee`).
+3. In the enclave, the handler:
+   - reads `MERCHANT_WEBHOOK_URL` and `MERCHANT_SIGNING_KEY` from the vault, with one batched call;
+   - builds the notice;
+   - signs it: `X-Access0x1-Signature: t=<time>,v1=HMAC-SHA256(key, "<time>.<body>")`;
+   - POSTs it with the plain `HTTPClient`. The confidential HTTP client cannot be used inside a TEE handler.
+4. Only the 224-byte audit entry crosses back out through `usingTheDons()`. It holds the merchant id, coin, gross, dollar value, order id, source chain and notice time, all of which are already public in the event.
+5. The DON signs the report. The KeystoneForwarder writes it to `Access0x1Receiver.onReport`, which checks the sender, owner and name, then emits `SettlementAudited`.
+
+The leak test (`confidential.test.ts`, 14 pass) runs the real handler and checks four places: the report bytes, the result, every log line and the request.
+No secret value and no part of the webhook address appears in any of them, as text or as hex. A planted leak fails it.
+
+## How a swap flows on Ethereum
+
+1. A person's wallet is bound once (`bind`, signed by the World ID badge issuer).
+2. The wallet seals an order: `seal(keccak256(abi.encode(chainid, privateSwap, order, salt)))`. Only the hash goes on chain.
+3. The order and its salt go into the vault as `SEALED_ORDER` and `SEALED_SALT`. They are never put in a file or a config.
+4. Every minute, the runner works in the enclave:
+   - It computes the seal id.
+   - It asks one node, in one batched request, for three things: the chain id, the head block and `seals(sealId)`. It does not pre-check `run` with `eth_call`, because that would hand the order to the RPC provider.
+   - It applies `run`'s own checks: no seal, too soon, seal older than a day, past the deadline.
+5. When every check passes, it returns `PrivateSwap.run(wallet, order, salt)`. From that moment the order is public, by design.
+6. The wallet sends the run. For native input it must be the wallet itself. On Ethereum it goes through a private send path, never the public mempool. The run swaps through the Mandate ETH/USDC pool (hook `0x0e35…28c8`).
+
+## What was proven, 2026-11-30 (on forks of Ethereum; nothing was sent)
+
+**`PrivateSwap`** (`bash script/private-swap.sh ethereum rehearse`):
+- The deploy script runs beside the live hook. A bound wallet seals, and a block later runs a real swap through the live pool: 0.0001 ETH paid 166074 USDC units.
+- The guardian blocks the person.
+- The node's estimate for the creation is 2898111 gas. It used 2874133 gas on the fork, from the deployer's nonce 113.
+- The verification payload recompiles to the build. A one-byte change does not.
+
+**The sealed swap runner** (`bash cre/sealed-swap-runner/sim/ethereum-fork.sh`):
+- `PrivateSwap` was created on the fork beside the live hook, and a person was bound.
+- **Before the seal:** the CRE simulation said `no-seal`. Its whole output holds the amount, the deadline, the salt, the wallet and the recipient 0 times.
+- **After the seal:** it said `ready` and returned the run call. That call, sent on the fork, was paid 166074 USDC units by the live pool.
+
+**`Access0x1Receiver`** (`bash script/handoff/cre-receiver.sh ethereum rehearse`, in the Access0x1 repository):
+- It was created from the deployer's nonce 114, owned by the treasury Safe, using 480233 gas.
+- The Safe's batch was executed with two owners' approvals and emitted `ExecutionSuccess`.
+- The right 64-byte report was recorded. A wrong sender, owner and name were each refused with their own error.
+
+**The confidential notice** (`bash cre/sim/ethereum-fork.sh`, in the Access0x1 repository):
+- A real `payNative` was made to merchant 1 of the live Ethereum router, on the fork.
+- The CRE simulation on its `PaymentReceived` log delivered one signed POST. Its HMAC matched one computed outside the workflow.
+- The simulator's whole output holds the webhook address, its path and the key 0 times.
+
+## Not proven
+
+- No workflow has run on a DON. The simulator says "The simulator is not a real TEE".
+- No execution has been read back as attested. Say "ran as a handlerInTee workflow", never "attested", until `cre execution` shows it.
+- The order and the webhook are still one vault value per order and per merchant. That does not scale past the vault's 100 secrets. The scalable path is in the toolkit's `knowledge/chainlink/access0x1-confidential-design.md`: sealed blobs on chain and one vault key.
