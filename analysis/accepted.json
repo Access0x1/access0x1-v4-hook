@@ -5038,5 +5038,166 @@
   "file": "src/libraries/Curation.sol",
   "code": "manager.unlock(abi.encode(STEER, abi.encode(Signed(key, width, sender, deadline, signature))));",
   "reason": "this verb's unlock returns nothing the caller needs; the callback's effects and events are the result"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "uint256 got = gate.swap(stock, usdg, part, 0, address(this), deadline);",
+  "reason": "the only state written after an outside call is the transient lock's release; while it is held `start` refuses (Busy), the gate and the hook hold their own locks, and only coins the gate lists (the issuer's beacon tokens and USDG) get past gate.price"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "id = hook.openWith(r.key, settings(), WIDTH, Store.Lists(new address[](0), new uint16[](0), _shareTo, _shareBps));",
+  "reason": "the only state written after an outside call is the transient lock's release; while it is held `start` refuses (Busy), the gate and the hook hold their own locks, and only coins the gate lists (the issuer's beacon tokens and USDG) get past gate.price"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "(uint256 paid0, uint256 paid1) = hook.join(r.key, total, r.held0, r.held1, to, deadline);",
+  "reason": "the only state written after an outside call is the transient lock's release; while it is held `start` refuses (Busy), the gate and the hook hold their own locks, and only coins the gate lists (the issuer's beacon tokens and USDG) get past gate.price"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "the caller's deadline: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "emit Started(id, to, stock, amountIn, shares);",
+  "reason": "the event is emitted after the outside calls on purpose, from the values they returned; the transient lock refuses a call back into start"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "(r.sqrtRef,) = gate.price(r.key.currency0, r.key.currency1);",
+  "reason": "gate.price answers 0 when either price is missing, guarded or older than its coin's print limit (checked: NoPrice); its age is the gate's to judge"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "if (s.balanceOf(address(this)) - (r.stockIs0 ? r.before0 : r.before1) != amountIn) revert ShortArrival();",
+  "reason": "deliberate exact accounting: a token that delivers less than sent is refused, and nothing of a call may stay here; coins sent here before are counted out (r.before0 / r.before1), so a gift can neither pay for nor stop a call"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "if (t0.balanceOf(address(this)) != r.before0 || t1.balanceOf(address(this)) != r.before1) revert ShortArrival();",
+  "reason": "deliberate exact accounting: a token that delivers less than sent is refused, and nothing of a call may stay here; coins sent here before are counted out (r.before0 / r.before1), so a gift can neither pay for nor stop a call"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "(uint256 h0, uint256 h1) = Range.amountsAt(sqrtRef, lower, upper, uint128(total));",
+  "reason": "total is 99% of a uint128 liquidity, so it fits uint128"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-balance",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "uint256 got = gate.swap(stock, usdg, part, 0, address(this), deadline);",
+  "reason": "the balances are read before the outside calls on purpose: the coins held before the call are counted out at the end (any difference reverts ShortArrival), and the transient lock refuses a call back into start"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-balance",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "id = hook.openWith(r.key, settings(), WIDTH, Store.Lists(new address[](0), new uint16[](0), _shareTo, _shareBps));",
+  "reason": "the balances are read before the outside calls on purpose: the coins held before the call are counted out at the end (any difference reverts ShortArrival), and the transient lock refuses a call back into start"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-balance",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "shares = _deposit(r, t0, t1, to, deadline);",
+  "reason": "the balances are read before the outside calls on purpose: the coins held before the call are counted out at the end (any difference reverts ShortArrival), and the transient lock refuses a call back into start"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "uint256 got = gate.swap(stock, usdg, part, 0, address(this), deadline);",
+  "reason": "the only state written after an outside call is the transient lock's release; while it is held `start` refuses (Busy), the gate and the hook hold their own locks, and only coins the gate lists (the issuer's beacon tokens and USDG) get past gate.price"
+ },
+ {
+  "tool": "slither",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "Run memory r;",
+  "reason": "the run's numbers are filled field by field before any is read"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "(r.sqrtRef,) = gate.price(r.key.currency0, r.key.currency1);",
+  "reason": "gate.price answers 0 when either price is missing, guarded or older than its coin's print limit (checked: NoPrice); its age is the gate's to judge"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "uint256 got = gate.swap(stock, usdg, part, 0, address(this), deadline);",
+  "reason": "the event is emitted after the outside calls on purpose, from the values they returned; the transient lock refuses a call back into start"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "if (block.timestamp > deadline) revert IMandate.Expired();",
+  "reason": "the caller's deadline: a validator's few seconds of drift change nothing material"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "s.maxAge = 90_000; // USDG prints once a day; a stock's own limit is the gate's",
+  "reason": "the kit's stock-pool settings, written as in script/RobinhoodChain.s.sol poolSettings so the two read the same"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "s.feeCap = 10_000;",
+  "reason": "the kit's stock-pool settings, written as in script/RobinhoodChain.s.sol poolSettings so the two read the same"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "total = uint256(liq) * 99 / 100;",
+  "reason": "the first deposit's sizing as script/utils/KitPool.sol plan writes it (99% of the liquidity; over 100 times the locked shares), kept the same so the two read the same"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "if (total <= PoolMath.LOCKED_SHARES * 100) revert TooSmall();",
+  "reason": "the first deposit's sizing as script/utils/KitPool.sol plan writes it (99% of the liquidity; over 100 times the locked shares), kept the same so the two read the same"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "state-variable-could-be-immutable",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "address[] private _shareTo;",
+  "reason": "a dynamic array cannot be immutable; it is written once in the constructor and has no setter"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "state-variable-could-be-immutable",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "uint16[] private _shareBps;",
+  "reason": "a dynamic array cannot be immutable; it is written once in the constructor and has no setter"
  }
 ]

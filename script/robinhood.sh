@@ -48,6 +48,11 @@
 #   bash script/robinhood.sh live stocks  SENDS that one transaction (to the Safe, from the deployer, nonce pinned to the chain's,
 #                                         gas limit the live node's estimate plus a quarter), then reads every coin and route back.
 #                                         Each counts after the gate's wait (one hour); then anyone may open a Mandate pool of it
+#   bash script/robinhood.sh check starter  sends nothing: StockStarter (src/helpers/StockStarter.sol: a stock's Mandate pool started
+#                                         with the stock alone) created through CreateX at its one address on a local fork, every
+#                                         immutable read back, and the live node's gas for the same call
+#   bash script/robinhood.sh live starter   SENDS that one creation from the deployer, then verifies it on Sourcify and Blockscout
+#                                         in the same run and writes "starter" into deployments/4663.mandate.json
 #   bash script/robinhood.sh verify human | read human
 #                                         send no transaction: verify the badges and the check again (safe to repeat) | read them back
 #   bash script/robinhood.sh sourcify     sends no transaction: submits to Sourcify every contract of stage 1 not verified there yet,
@@ -764,6 +769,58 @@ stocks_live() {
   echo "live stocks done: $stock_rows stocks listed in $hash; each counts after the gate's wait"
 }
 
+# STOCKSTARTER (check starter / live starter): one CREATE3 through CreateX (script/RobinhoodStarter.s.sol)
+STARTER=script/RobinhoodStarter.s.sol:RobinhoodStarter
+STARTER_RECORD=broadcast/RobinhoodStarter.s.sol/4663/deploy-latest.json
+starter_at() {  # rpc -> the one address, refused when code is there already
+  forge script "$STARTER" --sig 'expect()' --rpc-url "$1" 2>&1 | grep -oE 'STARTER 0x[0-9a-fA-F]{40}' | grep -oE '0x[0-9a-fA-F]{40}' \
+    || stop "StockStarter's one address is not free (or the record is not the one-address kit)"
+}
+starter_check() {
+  local envs at input gas
+  EXPECT_HOOK="$ONE_HOOK"; envs="$(split_env check)" || exit 1; eval "$envs"
+  [ -f "$STATE" ] || stop "no $STATE: the kit is not recorded"
+  forge build >/dev/null
+  at="$(starter_at "$RPC")"
+  echo "ok   StockStarter's one address $at holds no code on Robinhood Chain"
+  fork_up
+  forge script "$STARTER" --sig 'deploy()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast -vv \
+    > .forge/starter-fork.out 2>&1 || { tail -30 .forge/starter-fork.out; stop "StockStarter's creation failed on the fork"; }
+  grep -q "CREATE3 StockStarter $at" .forge/starter-fork.out || { grep CREATE3 .forge/starter-fork.out; stop "it did not land at $at on the fork"; }
+  echo "ok   on the fork: StockStarter at $at, its hook, gate, USDG, share and lists read back"
+  input="$(python3 -c "import json;print(json.load(open('broadcast/local/RobinhoodStarter.s.sol/4663/deploy-latest.json'))['transactions'][0]['transaction']['input'])")"
+  gas="$(cast estimate 0xba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed "$input" --from "$DEPLOYER" --rpc-url "$RPC")" || stop "the live node refuses the creation"
+  echo "ok   the live node's estimate for the creation: $gas gas (with the rehearsal's stand-in wallets; the live split changes only the lists)"
+  rm -rf .forge/starter-fork.out broadcast/local/RobinhoodStarter.s.sol
+  echo "check starter done"
+}
+starter_live() {
+  local envs at
+  clean script/RobinhoodStarter.s.sol
+  EXPECT_HOOK="$ONE_HOOK"; envs="$(split_env live)" || exit 1; eval "$envs"
+  [ -f "$STATE" ] || stop "no $STATE: the kit is not recorded"
+  forge build >/dev/null
+  guard any
+  at="$(starter_at "$RPC")"
+  echo "ok   StockStarter's one address $at holds no code on Robinhood Chain"
+  confirm "ONE creation: StockStarter through CreateX at $at"
+  forge script "$STARTER" --sig 'deploy()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow --chain 4663 -vv \
+    || echo "NOTE forge ended with an error: checking the chain"
+  [ "$(cast codesize "$at" --rpc-url "$RPC")" != 0 ] || stop "no code at $at: paste this output"
+  python3 - "$STATE" "$at" <<'PY2'
+import json, sys
+p, at = sys.argv[1:3]
+d = json.load(open(p)); d["starter"] = at
+json.dump(d, open(p, "w"), indent=2); open(p, "a").write("\n")
+PY2
+  echo "ok   StockStarter at $at; written into $STATE"
+  python3 script/utils/explorer_verify.py sourcify "$STARTER_RECORD" 4663 "${VERIFY_MINUTES:-30}" \
+    || echo "NOTE Sourcify not done yet: carry on with  python3 script/utils/explorer_verify.py sourcify $STARTER_RECORD 4663 30"
+  python3 script/utils/explorer_verify.py verify "$STARTER_RECORD" 4663 "${VERIFY_MINUTES:-30}" \
+    || echo "NOTE Blockscout not done yet: carry on with  python3 script/utils/explorer_verify.py verify $STARTER_RECORD 4663 30"
+  echo "live starter done: commit $STATE and $STARTER_RECORD"
+}
+
 case "${1:-}" in
   check)
     # REHEARSE_UNCOMMITTED=1 (a check only, never a live stage): rehearse the tree on disk; the pin is marked uncommitted, and every
@@ -831,7 +888,10 @@ case "${1:-}" in
       stocks)
         stocks_check
         ;;
-      *) stop "check | check pools | check human | check stocks";;
+      starter)
+        starter_check
+        ;;
+      *) stop "check | check pools | check human | check stocks | check starter";;
     esac
     ;;
   live)
@@ -875,7 +935,10 @@ case "${1:-}" in
       stocks)
         stocks_live
         ;;
-      *) stop "live kit | live pools | live human | live stocks";;
+      starter)
+        starter_live
+        ;;
+      *) stop "live kit | live pools | live human | live stocks | live starter";;
     esac
     ;;
   read)
