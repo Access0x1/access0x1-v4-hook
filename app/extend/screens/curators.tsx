@@ -86,14 +86,24 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
           <div className="panel stack">
             <h2>The curator record</h2>
             {view.sample && <SampleTag />}
-            <p>Set once when the pool opened, and never changed: the hook has no owner, no pause and no way to edit them.</p>
+            <p>Set once when the pool opened. No one can change it.</p>
             <dl className="facts">
               <dt>Curator</dt>
               <dd>
                 <code>{s.curator}</code>
               </dd>
               <dt>Curator fee</dt>
-              <dd className="num">{(s.feeCapBps / 100).toString()}% of the gain above the high-water mark (feeCapBps {s.feeCapBps}, at most 2,000)</dd>
+              <dd className="num">{(s.feeCapBps / 100).toString()}% of the gain above the high-water mark</dd>
+              <dt>Range width</dt>
+              <dd className="num">
+                {s.widthMin} to {s.widthMax} ticks
+              </dd>
+            </dl>
+            <details>
+              <summary>The full record</summary>
+            <dl className="facts">
+              <dt>Curator fee, as stored</dt>
+              <dd className="num">feeCapBps {s.feeCapBps}, at most 2000</dd>
               <dt>Fee released over</dt>
               <dd className="num">{s.vestPeriod} seconds ({(s.vestPeriod / 86_400).toFixed(2)} days)</dd>
               <dt>Oldest price that counts</dt>
@@ -101,10 +111,6 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
               <dt>Price source</dt>
               <dd>
                 <code>{s.source}</code> (on the hook&apos;s approved list when the pool opened)
-              </dd>
-              <dt>Range width</dt>
-              <dd className="num">
-                {s.widthMin} to {s.widthMax} ticks
               </dd>
               <dt>A join&apos;s price at most this far from Chainlink</dt>
               <dd className="num">{s.offsetMax} ticks (offsetMax)</dd>
@@ -129,6 +135,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
               <dd className="num">{book.marks.unvested.toString()} shares, until {book.marks.vestEnd.toString()} (unix seconds)</dd>
             </dl>
             <Source r={view.book} sample={view.sample} />
+            </details>
           </div>
 
           <div className="panel stack">

@@ -176,7 +176,7 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
   return (
     <PageFrame
       title="Withdraw my money"
-      lead="Hand back your shares and get your part of both coins. No exit fee, no waiting, no one's permission."
+      lead="Your part of both coins: it needs no price, no exit fee, no waiting and no permission."
       reads={{ chain: rec.chainName, now: false }}
     >
       <NetLine />

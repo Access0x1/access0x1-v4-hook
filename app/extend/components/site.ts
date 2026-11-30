@@ -3,6 +3,7 @@
 import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, borrow, draw, mandate, stocksReadable, type BorrowRecord, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
 import { BOOTSTRAP_RPC, TOR_BUNDLE_ORIGIN } from "../anon";
 import { drawCanRun as drawRuns } from "../draw-runs.mjs";
+import { LIVE_ON } from "../proof";
 
 // A static host cannot send headers, so the content policy is a meta tag. The page may talk to itself, to the network's RPC (and to a local
 // fork when MANDATE_RPC_URL names one), to what private reads need (anon.ts) and to World's bridge for the Verify panel, nothing else. Inline script is allowed because a static Next.js export inlines its own boot data.
@@ -86,9 +87,9 @@ export const NAV = navOf(mandate, draw, borrow);
 
 /** The three links a person can send: each opens one page, so a shop can print "put money in" and "take it out" apart. */
 export const SHARE_LINKS = [
-  { key: "money", label: "Put money in", link: `${PUBLIC_URL}money/`, words: "Put two test coins into one Uniswap pool and take them out whenever you like." },
+  { key: "money", label: "Put money in", link: `${PUBLIC_URL}money/`, words: "Put two coins into one Uniswap pool and take them out whenever you like." },
   { key: "exit", label: "Withdraw my money", link: `${PUBLIC_URL}exit/`, words: "Your money out of the Mandate pool, with your own wallet, any time." },
-  { key: "home", label: "What Mandate is", link: PUBLIC_URL, words: "Mandate: one Uniswap pool whose price follows Chainlink, and you can take your money out any time." },
+  { key: "home", label: "What Mandate is", link: PUBLIC_URL, words: `Mandate: a Uniswap v4 hook whose pools follow Chainlink's price, and you can take your money out any time.${LIVE_ON ? ` ${LIVE_ON}.` : ""}` },
 ] as const;
 
 
@@ -113,7 +114,7 @@ export function footerWords(rec: MandateRecord, drawRec: DrawRecord, stockRec: S
     ...(borrowOpen(borrowRec) ? [`Borrow against a stock runs on ${STOCK_NETWORK.chainName}, where Morpho lends real USDG against real Stock Tokens`] : []),
   ];
   const where = parts.length
-    ? `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}; every other part runs on the ${rec.chainName} test network.`
-    : `Every page runs on the ${rec.chainName} test network.`;
+    ? `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}; every other button uses a test pool on ${rec.chainName}.`
+    : `The buttons on these pages use a test pool on ${rec.chainName}.`;
   return `${where} ${numbers}`;
 }

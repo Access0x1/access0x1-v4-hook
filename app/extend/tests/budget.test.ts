@@ -3,7 +3,8 @@
 // anything (a closed <details> counts only its summary). Each customer page holds exactly one element marked as its primary action.
 //
 // Measured on 2026-11-29 before the clean-up (git b0deec2) and after it; the budgets are the after numbers, rounded up a little, so a page
-// that grows its words again fails here first. The cut is held on the page drawn with a pool (what a visitor reads once the pool is read).
+// that grows its words again fails here first. 2026-11-30: the net line names where Mandate is live (money before the read 62 to 64);
+// pool and curators moved their numbers behind Details, and their budgets follow (290 to 160, 320 to 190). The cut is held on the page drawn with a pool (what a visitor reads once the pool is read).
 // Before its read a page draws only its frame, and there the new chip, test-network line and path add words to the pool page (36 then).
 
 import { appendFileSync } from "node:fs";
@@ -46,11 +47,11 @@ export function restWords(html: string): number {
 type Budget = { sample: number; loading: number; before: { sample: number; loading: number } };
 type Page = { name: string; page: FunctionComponent<{ rec?: MandateRecord }>; customer: boolean; budget: Budget };
 const PAGES: Page[] = [
-  { name: "home", page: HomePage, customer: true, budget: { sample: 240, loading: 140, before: { sample: 950, loading: 834 } } },
-  { name: "pool", page: PoolPage, customer: true, budget: { sample: 290, loading: 45, before: { sample: 615, loading: 36 } } },
-  { name: "money", page: MoneyPage, customer: true, budget: { sample: 106, loading: 62, before: { sample: 177, loading: 90 } } },
+  { name: "home", page: HomePage, customer: true, budget: { sample: 235, loading: 140, before: { sample: 950, loading: 834 } } },
+  { name: "pool", page: PoolPage, customer: true, budget: { sample: 160, loading: 45, before: { sample: 615, loading: 36 } } },
+  { name: "money", page: MoneyPage, customer: true, budget: { sample: 106, loading: 64, before: { sample: 177, loading: 90 } } },
   { name: "exit", page: ExitPage, customer: true, budget: { sample: 150, loading: 126, before: { sample: 291, loading: 259 } } },
-  { name: "curators", page: CuratorsPage, customer: false, budget: { sample: 320, loading: 32, before: { sample: 613, loading: 41 } } },
+  { name: "curators", page: CuratorsPage, customer: false, budget: { sample: 190, loading: 32, before: { sample: 613, loading: 41 } } },
   { name: "sign", page: SignPage, customer: false, budget: { sample: 209, loading: 72, before: { sample: 279, loading: 132 } } },
 ];
 
@@ -83,7 +84,9 @@ describe("words at rest", () => {
         for (const html of [sample, loading]) {
           expect(html.match(/<(a|button)\b[^>]*data-primary="true"/g) ?? []).toHaveLength(1);
           const rest = atRest(html);
-          expect(rest).toContain("Test network: test coins of no value.");
+          // owner, 2026-11-30: where Mandate is live comes first; the test coins are said as what these buttons use
+          expect(rest).toContain("Live on Ethereum");
+          expect(rest).toContain("Here: test coins only.");
           expect(rest).toMatch(/always open/);
         }
       });

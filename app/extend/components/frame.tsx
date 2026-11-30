@@ -6,6 +6,7 @@ import { at } from "./site";
 import { Banner } from "../../components/kit/banner";
 import { ReadsBadge } from "./reads-badge";
 import type { Reading } from "../lens";
+import { LIVE_ON } from "../proof";
 
 export const EXIT_HREF = at("/exit/");
 
@@ -73,10 +74,17 @@ export function FirstActions({ primary }: { primary: { href: string; label: stri
   );
 }
 
-/** One short line: a test network and coins of no value (the record's pools are on a test network, NETWORK; the chip above names it), and,
- *  where the exit is a button rather than the exit link that says so, that leaving is always open. */
+/** One short line: where the hook is live (networks.json, owner 2026-11-30: never "test network only"), that these pages' buttons use the
+ *  record's test pool (NETWORK; the chip above names it) with coins of no value, and, where the exit is a button rather than the exit link
+ *  that says so, that leaving is always open. */
+/** What the buttons here use, said once (the chip above names the network, NETWORK). */
+export const TEST_WORDS = "test coins only.";
+export function netWords(leaving: boolean): string {
+  const live = LIVE_ON ? `${LIVE_ON}. ` : "";
+  return `${live}Here: ${TEST_WORDS}${leaving ? " Leaving is always open." : ""}`;
+}
 export function NetLine({ leaving = false }: { leaving?: boolean }) {
-  return <p className="net-line">{leaving ? "Test network: test coins of no value. Leaving is always open." : "Test network: test coins of no value."}</p>;
+  return <p className="net-line">{netWords(leaving)}</p>;
 }
 
 export function NotDeployed({ chainName }: { chainName: string }) {

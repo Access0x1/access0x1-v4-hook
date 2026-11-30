@@ -380,6 +380,7 @@ def build(dep: "dict | None" = None) -> tuple[str, str, str, str]:
         ),
         "format": "mandate.agent/1",
         "deployment": record(dep),
+        "live": live_networks(),
         **({"draw": draw_record(dep)} if draw_runs else {}),
         "rules": [
             "Exit needs no price, no permission and no one else: exit(key, shares, min0, min1, to, deadline) always works for a holder.",
@@ -408,6 +409,29 @@ def build(dep: "dict | None" = None) -> tuple[str, str, str, str]:
         json.dumps(stock, indent=2) + "\n",
         json.dumps(agent, indent=2) + "\n",
     )
+
+
+def live_networks() -> list:
+    """WHERE MANDATE IS LIVE (owner, 2026-11-30: the helper said "test network only" while the hook was live on four main networks): each
+    main network whose record names a hook, with the hook, its open pool (or none yet) and its PrivateSwap when the record names one. Read
+    from deployments/<id>.mandate.json only, never typed. `deployment` above stays the network these pages' buttons use."""
+    out = []
+    for cid, name, explorer in MAINNETS:
+        rec = ROOT / "deployments" / f"{cid}.mandate.json"
+        data = json.loads(rec.read_text()) if rec.exists() else {}
+        if not data.get("hook"):
+            continue
+        pool = data.get("pool")
+        out.append({
+            "chainId": cid,
+            "chainName": name,
+            "explorer": explorer,
+            "hook": data["hook"],
+            "pool": ({"id": pool["poolId"], "currency0": pool["currency0"], "currency1": pool["currency1"], "tickSpacing": pool["tickSpacing"]}
+                     if pool else None),
+            **({"privateSwap": data["privateSwap"]} if data.get("privateSwap") else {}),
+        })
+    return out
 
 
 def networks() -> list:

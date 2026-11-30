@@ -28,5 +28,10 @@ export const MAINNETS = networks as MainNetwork[];
 /** "A, B and C" */
 export const listed = (names: string[]): string => (names.length < 2 ? (names[0] ?? "") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
 
+/** The main networks where the hook is live (read back into its record), by name, in the deploy scripts' order. */
+export const LIVE_NAMES: string[] = MAINNETS.filter((m) => m.status === "live" && m.hook).map((m) => m.name);
+/** "Live on Ethereum, Base, Unichain and Robinhood Chain": what every page and the helper say first, from networks.json. */
+export const LIVE_ON: string = LIVE_NAMES.length ? `Live on ${listed(LIVE_NAMES)}` : "";
+
 /** A count with thousands written out, as the docs write it (2,659). */
 export const n = (x: number): string => x.toLocaleString("en-US");

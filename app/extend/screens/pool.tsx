@@ -159,8 +159,11 @@ export function PoolBody({ view }: { view: PoolView }) {
         {src(view.book, view.slot0)}
       </div>
 
-      <div className="panel stack">
-        <h2>The two prices</h2>
+      <details className="panel">
+        <summary>
+          <h2>The two prices</h2>
+        </summary>
+        <div className="stack">
         {view.sample && <SampleTag />}
         <dl className="facts">
           <dt>Chainlink&apos;s price (the pool&apos;s source)</dt>
@@ -177,10 +180,14 @@ export function PoolBody({ view }: { view: PoolView }) {
           <summary>How the prices are shown</summary>
           <p className="muted">Prices are shown at the lower edge of their tick, with each token&apos;s decimals applied; every rule of the hook works on the tick itself.</p>
         </details>
-      </div>
+        </div>
+      </details>
 
-      <div className="panel stack">
-        <h2>How old the price is</h2>
+      <details className="panel">
+        <summary>
+          <h2>How old the price is</h2>
+        </summary>
+        <div className="stack">
         {view.sample && <SampleTag />}
         <p>
           <span className="chip" data-state={age.live ? "ok" : "bad"}>
@@ -193,15 +200,19 @@ export function PoolBody({ view }: { view: PoolView }) {
           <p className="muted">JOIN, SETTLE UP and range moves refuse; swaps and exits carry on, and the exit needs no price at all.</p>
           {src(view.ref, view.now)}
         </details>
-      </div>
+        </div>
+      </details>
 
       <div className="panel stack">
         <h2>The swap fee</h2>
         {view.sample && <SampleTag />}
-        <p>{feeSentence(fee)}</p>
-        {directionSentence(view, age.live) && <p>{directionSentence(view, age.live)}</p>}
+        <p>
+          A swap pays <strong>{pipsToPercent(fee.fee)}</strong> now{fee.kind === "fixed" ? ", the pool's fixed fee" : `, at most ${pipsToPercent(fee.cap)}`}.
+        </p>
         <details>
           <summary>The fee, part by part</summary>
+        <p>{feeSentence(fee)}</p>
+        {directionSentence(view, age.live) && <p>{directionSentence(view, age.live)}</p>}
         <div className="table-scroll">
           <table>
             <caption className="sr-only">The swap fee, part by part, in pips (1 pip is 0.0001%)</caption>
@@ -271,7 +282,7 @@ export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
   return (
     <PageFrame
       title="The pool"
-      lead="The range, the prices and the fee, read from the chain."
+      lead="Read from the chain."
       reads={{ chain: rec.chainName, now: status === "reading" }}
       actions={<FirstActions primary={{ href: at("/money/"), label: "Put money in" }} />}
     >

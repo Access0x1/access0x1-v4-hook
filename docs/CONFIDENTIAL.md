@@ -7,10 +7,12 @@ It covers two Chainlink CRE Confidential Workflows (`handlerInTee`):
 - `a0x1-confidential-notify` lives in the Access0x1 repository, `cre/confidential-notify/`.
 - `mandate-sealed-swap-runner` lives in this repository, `cre/sealed-swap-runner/`.
 
-**State on 2026-11-30: nothing here is live.**
-- Both workflows are built, tested, and simulated against a fork of Ethereum.
-- Neither is deployed.
-- `Access0x1Receiver` and `PrivateSwap` are rehearsed on a fork of Ethereum, not sent.
+**State on 2026-11-30:**
+- `PrivateSwap` is live on Ethereum at `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433` (nonce 114, verified on Etherscan and Sourcify;
+  `deployments/1.mandate.json` `privateSwap`).
+- Both workflows are built, tested, and simulated against a fork of Ethereum. Neither is deployed.
+- `Access0x1Receiver` (Access0x1 repository) is live on Ethereum at `0x85862a1845deea19b7538267a1995623dbd8f7c7` (nonce 115, block
+  26528482, verified; Access0x1 commit `4930f31`).
 - No run of ours has been read back as attested.
 
 ## In one line

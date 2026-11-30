@@ -77,11 +77,13 @@ describe("the box on the front page", () => {
     expect(a).not.toContain('href="https://evil.example');
   });
 
-  it("is on the front page, after the offer and before the closing exit line", () => {
+  // the closing "Leaving?" line repeated the exit button at the top of the page (owner, 2026-11-30: less text); the box is the page's last part
+  it("is on the front page, after the offer, as the page's last part", () => {
     const home = draw(HomePage, { rec: NOT_DEPLOYED });
     const at = home.indexOf('data-ask-panel="true"');
     expect(at).toBeGreaterThan(-1);
     expect(at).toBeGreaterThan(home.indexOf('aria-labelledby="offer-title"'));
-    expect(at).toBeLessThan(home.lastIndexOf("Leaving?"));
+    expect(home).not.toContain("Leaving?");
+    expect(home.indexOf("<details", at)).toBe(-1);
   });
 });

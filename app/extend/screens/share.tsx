@@ -20,12 +20,15 @@ type Choice = (typeof SHARE_LINKS)[number];
 const shown = (link: string) => link.replace(/^https:\/\//, "");
 
 /** The picture for Instagram, a status or a story: the same words as the link, the address printed on it, its QR code on it. */
+/** A link that opens a page with buttons says its pool is a test pool; the link to what Mandate is says where it is live instead. */
+export const testNote = (c: Choice, chainName: string): string => (c.key === "home" ? "" : ` Test coins only, on ${chainName}.`);
+
 export function postOf(c: Choice, chainName: string): GalleryPost {
   return {
     kind: "book",
     title: `The picture for "${c.label}"`,
     headline: c.key === "exit" ? "Your money out, any time." : "Your coins, working where the swaps are.",
-    sub: `${c.words} Test coins only, on ${chainName}.`,
+    sub: `${c.words}${testNote(c, chainName)}`,
     cta: c.label,
     link: c.link,
     alt: `Mandate: ${c.label}. ${c.words}`,
@@ -35,11 +38,11 @@ export function postOf(c: Choice, chainName: string): GalleryPost {
 export function SharePage({ rec = mandate }: { rec?: MandateRecord }) {
   const [key, setKey] = useState<Choice["key"]>("money");
   const c = SHARE_LINKS.find((x) => x.key === key) ?? SHARE_LINKS[0];
-  const text = `${c.words} Test coins only, on ${rec.chainName}.`;
+  const text = `${c.words}${testNote(c, rec.chainName)}`;
   return (
     <PageFrame
       title="Send Mandate to someone"
-      lead="A link, a QR code to print, or a picture to post. Pick what it opens; the rest follows. Nothing here sends money: the page the link opens asks the person's own wallet."
+      lead="A link, a QR code or a picture. Nothing here sends money."
     >
       {!rec.deployed && <NotDeployed chainName={rec.chainName} />}
 
@@ -61,7 +64,6 @@ export function SharePage({ rec = mandate }: { rec?: MandateRecord }) {
 
       <div className="panel stack">
         <h2>3. Print or save its QR code</h2>
-        <p className="muted">A phone camera opens the link. Print the card for a counter or a window, or save the code to put on your own flyer.</p>
         <Qr value={c.link} label={`Mandate: ${c.label}`} />
         {c.key === "exit" ? (
           <p className="muted">Save or show this code from here; the printed card is for joining, so it is offered for the other two links.</p>

@@ -32,6 +32,52 @@
       }
     ]
   },
+  "live": [
+    {
+      "chainId": 1,
+      "chainName": "Ethereum",
+      "explorer": "https://etherscan.io",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "pool": {
+        "id": "0x3690a121f1b83b01bfc50ed3bd68507976439231938a78a0cd95b906dcbc8fba",
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "tickSpacing": 10
+      },
+      "privateSwap": "0xbfCfA1D41a7117088d993a145ABcD2C6d332D433"
+    },
+    {
+      "chainId": 8453,
+      "chainName": "Base",
+      "explorer": "https://basescan.org",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "pool": {
+        "id": "0x382133c248f2906089a0034a88e702f5bdf46824d5aa27272e16b12ca022ebe9",
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "tickSpacing": 10
+      }
+    },
+    {
+      "chainId": 130,
+      "chainName": "Unichain",
+      "explorer": "https://uniscan.xyz",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "pool": {
+        "id": "0x72cb6863f2b965db1aac6f7e96a6449a5a68eb7e41d52353c8c4681e606d6926",
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0x078D782b760474a361dDA0AF3839290b0EF57AD6",
+        "tickSpacing": 10
+      }
+    },
+    {
+      "chainId": 4663,
+      "chainName": "Robinhood Chain",
+      "explorer": "https://robinhoodchain.blockscout.com",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "pool": null
+    }
+  ],
   "rules": [
     "Exit needs no price, no permission and no one else: exit(key, shares, min0, min1, to, deadline) always works for a holder.",
     "Join and steer refuse while the pool's price is further from Chainlink's than the pool allows; read before you send.",

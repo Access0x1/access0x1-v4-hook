@@ -61,7 +61,10 @@ export function RangeBand(p: BandProps) {
           {Math.max(p.outerHigh, p.upper, p.poolTick, p.refTick ?? p.poolTick)}
         </text>
       </svg>
-      <figcaption className="table-scroll">
+      <figcaption>
+        <details>
+          <summary>The numbers, in ticks</summary>
+        <div className="table-scroll">
         <table>
           <caption className="sr-only">The same numbers as the picture, in ticks</caption>
           <tbody>
@@ -97,6 +100,8 @@ export function RangeBand(p: BandProps) {
             </tr>
           </tbody>
         </table>
+        </div>
+        </details>
       </figcaption>
     </figure>
   );

@@ -1,5 +1,9 @@
 # What a submission form asks, and where each answer comes from
 
+**Mandate: one Uniswap v4 hook, priced by Chainlink.** Swappers pay a fee that follows the market; providers hold shares of one range
+that follows the price and leave any time. Live at `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` on Ethereum, Base, Unichain and
+Robinhood Chain. Try it: https://access0x1.com/hook. The facts behind each line follow.
+
 Every fact below is copied from the file named beside it; when that file changes, this page follows it. Addresses are read from
 `deployments/1.mandate.json` and `deployments/4663.mandate.json`, never typed.
 
@@ -29,6 +33,8 @@ Every fact below is copied from the file named beside it; when that file changes
 - **Pools open, each with its first deposit:** ETH/USDC on Ethereum `0x3690a121f1b83b01bfc50ed3bd68507976439231938a78a0cd95b906dcbc8fba`,
   Base `0x382133c248f2906089a0034a88e702f5bdf46824d5aa27272e16b12ca022ebe9` and Unichain `0x72cb6863f2b965db1aac6f7e96a6449a5a68eb7e41d52353c8c4681e606d6926`.
   Robinhood Chain's NVDA/USDG and TSLA/USDG pools follow while the stock feeds print (each printed within the last 12 hours; they print outside market hours too).
+- **PrivateSwap (Ethereum):** `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433`, live since 2026-11-30 (nonce 114, verified on Etherscan and
+  Sourcify). Source: `deployments/1.mandate.json` `privateSwap`; what it keeps private is in `docs/CONFIDENTIAL.md`.
 - **Repository:** github.com/Access0x1/access0x1-v4-hook, private and proprietary (`LICENSE`); judges have read access.
 - **Start and end commit:** start `311d999` (tag `HK-UHI11-1185`, 2026-11-15, `README.md`). The end commit is the commit of the git tag
   `uhi11-submission`. That tag is made at submission, so it does not exist before then; after that, `git rev-parse 'uhi11-submission^{commit}'` prints it.

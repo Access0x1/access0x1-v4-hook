@@ -8,13 +8,13 @@ import { useState } from "react";
 import type { Address } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { Stat, StatGrid } from "../../components/kit/stat";
-import { EXIT_HREF, FirstActions, PageFrame, ReadState } from "../components/frame";
+import { FirstActions, PageFrame, ReadState } from "../components/frame";
 import { StepTracker, freeCoinLinks } from "../components/step-tracker";
 import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
 import { NETWORK, mandate, type MandateRecord } from "../deployment";
-import { MAINNETS, PROOF, listed, n } from "../proof";
+import { LIVE_ON, MAINNETS, PROOF, listed, n } from "../proof";
 import { pipsToPercent } from "../fee";
 import type { Settings } from "../lens";
 import { priceAtTick } from "../math";
@@ -288,17 +288,39 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
   const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
   const live = MAINNETS.filter((m) => m.status === "live" && m.hook);
   const next = MAINNETS.filter((m) => m.status !== "live");
+  const oneAddress = live.length > 0 && live.every((m) => (m.hook as string).toLowerCase() === (live[0].hook as string).toLowerCase());
   return (
     <details className="panel">
       <summary>
-        <h2>Where it runs, and how it is checked</h2>
+        <h2>Where it is live, and how it is checked</h2>
       </summary>
       <div className="stack">
+      {live.length > 0 && (
+        <p>
+          <strong>{LIVE_ON}</strong>
+          {oneAddress ? (
+            <>
+              , at one address, <code>{live[0].hook}</code>:{" "}
+            </>
+          ) : (
+            ": "
+          )}
+          {live.map((m, i) => (
+            <span key={m.chainId}>
+              {i > 0 && (i === live.length - 1 ? " and " : ", ")}
+              <a href={`${m.explorer}/address/${m.hook}#code`}>{oneAddress ? m.name : `${m.name} (${short(m.hook as string)})`}</a>
+            </span>
+          ))}
+          , read back from the chain after its deploy.
+          {/* a live hook whose record names no pool yet: one sentence, no pool panel (owner: a part that is off is not rendered) */}
+          {live.some((m) => !m.pool) && ` No pool is open on ${listed(live.filter((m) => !m.pool).map((m) => m.name))} yet.`}
+        </p>
+      )}
       <p>
-        <strong>Today:</strong> {rec.chainName}, a test network, with test coins only.{" "}
+        <strong>These pages:</strong> their buttons use a test pool on {rec.chainName}, with test coins of no value.{" "}
         {rec.hook ? (
           <>
-            The hook&apos;s source is published on the network&apos;s explorer:{" "}
+            Its hook&apos;s source is on the explorer:{" "}
             <a href={`${NETWORK.explorer}/address/${rec.hook}#code`}>
               <code>{short(rec.hook)}</code>
             </a>
@@ -308,25 +330,6 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
           "No hook address is in this copy's record yet."
         )}
       </p>
-      {live.length > 0 && (
-        <p>
-          <strong>Live:</strong> the same hook on{" "}
-          {live.map((m, i) => (
-            <span key={m.chainId}>
-              {i > 0 && (i === live.length - 1 ? " and " : ", ")}
-              {m.name} (
-              <a href={`${m.explorer}/address/${m.hook}#code`}>
-                <code>{short(m.hook as string)}</code>
-              </a>
-              )
-            </span>
-          ))}
-          , read back from the chain after its deploy.
-          {/* a live hook whose record names no pool yet: one sentence, no pool panel (owner: a part that is off is not rendered) */}
-          {live.some((m) => !m.pool) &&
-            ` No pool is open on ${listed(live.filter((m) => !m.pool).map((m) => m.name))} yet: the price source counts a coin one day after it is listed, so each pool and its first deposit follow at least a day after the hook${live.some((m) => !m.pool && m.chainId === 4663) ? ", a stock pool on a weekday while the stock feeds print" : ""}.`}
-        </p>
-      )}
       {next.length > 0 && (
         <p>
           <strong>Next:</strong> the same hook on {listed(next.map((m) => m.name))}. Its deploy has been rehearsed on a copy of each of these
@@ -369,7 +372,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
       hero
       kicker="A Uniswap v4 hook · priced by Chainlink"
       title="A Uniswap pool that keeps your coins where the swaps are."
-      lead="Put two coins in, hold shares, and collect your part of every swap's fee."
+      lead="Swaps pay a fee that follows the market. Providers hold shares, collect every swap's fee, and leave any time."
       reads={{ chain: rec.chainName, now: status === "reading" }}
       actions={<FirstActions primary={{ href: at("/money/"), label: "Put money in" }} />}
     >
@@ -393,9 +396,6 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
         </summary>
         <AskPanel />
       </details>
-      <p className="muted">
-        Leaving? <a href={EXIT_HREF}>Withdraw my money</a> is always one press away, at the top of every page.
-      </p>
     </PageFrame>
   );
 }

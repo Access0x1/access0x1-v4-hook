@@ -274,7 +274,7 @@ describe("twenty-second review: the footer says what is true, and the home line 
     const dep = await import("../deployment");
     const runs = { ...dep.draw, badges: MADE as `0x${string}`, humanCheck: MADE as `0x${string}`, jarSetAt: 26_487_200 };
     expect(drawCanRun(runs)).toBe(true);
-    expect(footerWords(DEPLOYED, runs, dep.stocks, NO_BORROW)).toContain("The daily draw runs on Ethereum and sends real ETH; every other part runs on the Unichain Sepolia test network.");
+    expect(footerWords(DEPLOYED, runs, dep.stocks, NO_BORROW)).toContain("The daily draw runs on Ethereum and sends real ETH; every other button uses a test pool on Unichain Sepolia.");
     expect(drawCanRun(dep.draw)).toBe(false);
     expect(footerWords(DEPLOYED, dep.draw, dep.stocks, NO_BORROW)).not.toMatch(/draw|real ETH|Ethereum/);
     expect(footerWords(DEPLOYED, { ...runs, tipJar: null }, dep.stocks, NO_BORROW)).not.toMatch(/draw|real ETH|Ethereum/);
@@ -289,15 +289,15 @@ describe("twenty-second review: the footer says what is true, and the home line 
     expect(footerWords(NOT_DEPLOYED, dep.draw, dep.stocks, NO_BORROW)).toContain("Every number is read from the chain, worked out from what was read, or marked Sample.");
     expect(footerWords(DEPLOYED, dep.draw, dep.stocks, NO_BORROW)).not.toContain("Sample");
     expect(footerWords(DEPLOYED, noJar, dep.stocks, NO_BORROW)).not.toContain("Ethereum");
-    expect(footerWords(DEPLOYED, noJar, dep.stocks, NO_BORROW)).toContain("Every page runs on the Unichain Sepolia test network.");
+    expect(footerWords(DEPLOYED, noJar, dep.stocks, NO_BORROW)).toContain("The buttons on these pages use a test pool on Unichain Sepolia.");
     const readable = { ...dep.stocks, deployed: true, hook: MADE as `0x${string}`, gate: MADE as `0x${string}` };
     expect(dep.stocksReadable(readable)).toBe(true);
     // twenty-third review: Robinhood Chain is a mainnet, so the footer says the join uses real Stock Tokens
-    expect(footerWords(DEPLOYED, dep.draw, readable, NO_BORROW)).toContain("Join with a Stock Token runs on Robinhood Chain with real Stock Tokens; every other part runs on the Unichain Sepolia test network.");
+    expect(footerWords(DEPLOYED, dep.draw, readable, NO_BORROW)).toContain("Join with a Stock Token runs on Robinhood Chain with real Stock Tokens; every other button uses a test pool on Unichain Sepolia.");
     expect(footerWords(DEPLOYED, dep.draw, dep.stocks, NO_BORROW)).not.toContain("Robinhood");
     // Borrow: its sentence only for a record that lends (borrowOpen), never for an empty one
-    expect(footerWords(DEPLOYED, noJar, dep.stocks, dep.borrow)).toContain(dep.borrow.markets.length ? "Borrow against a stock runs on Robinhood Chain" : "Every page runs on the Unichain Sepolia test network.");
-    expect(footerWords(DEPLOYED, noJar, dep.stocks, { ...dep.borrow, markets: [] })).toContain("Every page runs on the Unichain Sepolia test network.");
+    expect(footerWords(DEPLOYED, noJar, dep.stocks, dep.borrow)).toContain(dep.borrow.markets.length ? "Borrow against a stock runs on Robinhood Chain" : "The buttons on these pages use a test pool on Unichain Sepolia.");
+    expect(footerWords(DEPLOYED, noJar, dep.stocks, { ...dep.borrow, markets: [] })).toContain("The buttons on these pages use a test pool on Unichain Sepolia.");
   });
 
   it("the home line under the pool: 'marked Sample' only for the sample's view", () => {

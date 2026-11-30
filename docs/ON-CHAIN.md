@@ -26,6 +26,7 @@ transaction hash and each contract's constructor arguments. Every receipt below 
 | MandateStats (the stats helper) | `0x7B0E70356a7653451dF96a948F3eF0E2CA940317` | all four |
 | HumanRebate (the pot) | `0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9` | all four |
 | TipJar (donate; the draw once its VRF subscription is named) | `0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB` | all four |
+| PrivateSwap (verified people only; a swap stays hidden until it runs, `docs/CONFIDENTIAL.md`; nonce 114, 2026-11-30, verified on Etherscan and Sourcify) | `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433` | Ethereum |
 | FloorToDollars (sells NFTX's flETH into the hook's pools) | `0xe15Aa833eDB31b0bc45547E272388De5aFb3920e` | Ethereum, Base |
 | CredentialSbt (World ID's badges) | `0x74Ee632b405B06b6b57832ecd4B800E2da5a6343` | all four |
 | HumanCheck (reads the badges; named on the pot once, by the Safe's `setHuman`) | `0xd18C5FeDC0F13AA912f57a1194e62D68987E5f7F` | all four |

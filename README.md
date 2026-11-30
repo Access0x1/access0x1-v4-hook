@@ -2,6 +2,15 @@
 
 ![Mandate: a range that follows Chainlink's price inside fixed bounds](docs/hero.svg)
 
+**One Uniswap v4 hook, priced by Chainlink.** Swappers pay a fee that follows the market. Providers hold shares of one range that
+follows the price, collect every swap's fee, and leave any time with nothing but their shares.
+
+- **Live** on Ethereum, Base, Unichain and Robinhood Chain at one address, `0x0e35514B94E46FBd75Db57606173f72B3E0628c8`
+  (`deployments/*.mandate.json`). ETH/USDC pools are open on Ethereum, Base and Unichain; Robinhood Chain's stock pools are not open yet.
+- **Try it:** [access0x1.com/hook](https://access0x1.com/hook) (its buttons use the test pool on Unichain Sepolia, test coins).
+
+## In more detail
+
 Mandate is one Uniswap v4 hook for curated liquidity. A curator opens a pool and chooses its range's width inside bounds that are fixed when the pool opens; the hook places the range by what the pool holds. Providers join and hold shares of that one range. Chainlink is the only price the hook trusts. The hook has no owner, no pause and no upgrade, and an exit needs nothing but the shares.
 
 It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), written from the start of the Hookathon. Start: commit `311d999` (tag `HK-UHI11-1185`, 2026-11-15), the root of this history, which adds only a three-line README; the end commit is the commit of the git tag `uhi11-submission`, which is made at submission (`docs/SUBMISSION.md`). Licence: proprietary, all rights reserved (`LICENSE`).
@@ -10,18 +19,18 @@ It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), writt
 
 ## Where it runs, and why
 
-Six main networks. The hook is the same contract on each, at an address mined for the same bits (`0x28C8`), with its own price
-source owned by its own Safe. Every address is read from the chain records (`deployments/<chain id>.mandate.json` once sent,
+Six main networks, four of them live. On the four the hook and its helpers have one address each, made by CREATE3 through CreateX
+(the hook's bits are `0x28C8`), and the price source or gate is owned by the one Safe (`docs/ON-CHAIN.md`). Every address is read from the chain records (`deployments/<chain id>.mandate.json` once sent,
 `deployments/<chain id>.rehearsal.json` before), never typed here.
 
 | Network | What runs there | Why there | Now |
 |---|---|---|---|
-| Ethereum (1) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | The deepest ETH and USDC on any network, and Chainlink's ETH / USD and USDC / USD feeds. Its sends go through Flashbots Protect, because its mempool is public | the fixed build's kit is live (2026-11-28, `docs/ON-CHAIN.md`); its pool and first deposit follow a day later |
-| Base (8453) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | Where Access0x1, the first app to route through the hook, takes wallet payments; the Arrakis private-vault test passed on a Base fork | rehearsed on a fork, not sent |
-| Unichain (130) | the hook, an ETH/USDC pool, the pot, the tip jar | Uniswap's own network, a Hookathon partner, and the main network of the live test pool on Unichain Sepolia | rehearsed on a fork, not sent |
+| Ethereum (1) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | The deepest ETH and USDC on any network, and Chainlink's ETH / USD and USDC / USD feeds. Its sends go through Flashbots Protect, because its mempool is public | live at the one address since 2026-11-29; its ETH/USDC pool is open with its first deposit; PrivateSwap is live (`deployments/1.mandate.json`, `docs/ON-CHAIN.md`) |
+| Base (8453) | the hook, an ETH/USDC pool, the pot, the tip jar, the floor helper | Where Access0x1, the first app to route through the hook, takes wallet payments; the Arrakis private-vault test passed on a Base fork | live at the one address since 2026-11-29; its ETH/USDC pool is open with its first deposit (`docs/ON-CHAIN.md`) |
+| Unichain (130) | the hook, an ETH/USDC pool, the pot, the tip jar | Uniswap's own network, a Hookathon partner, and the main network of the live test pool on Unichain Sepolia | live at the one address since 2026-11-29; its ETH/USDC pool is open with its first deposit (`docs/ON-CHAIN.md`) |
 | Arc (5042) | the hook, a USDC/EURC pool, the pot, the tip jar (donate only: Chainlink's VRF is not on Arc) | The dollar network: Arc's own coin is USDC, so gas is paid in dollars and the pool's USDC side is the chain's money, not a bridged token; Circle's USDC and EURC with Chainlink's USDC / USD and EURC / USD feeds. | stage 1 rehearsed on a fork; its pool is rehearsed on Arc's test network, because a local copy of Arc refuses every token transfer (measured 2026-10-12) |
 | Ink (57073) | the hook, an ETH/USDC pool, the pot, the tip jar | A Hookathon partner; Blockscout, which the Uniswap hooklist reads there | rehearsed on a fork, not sent |
-| Robinhood Chain (4663) | the hook with the stock satellite: StockGate (the price source and the way in with any listed token), StockDoor (one transaction in), StockLens (what a holder sees before acting), StockShelf (one stock as a ladder of limit orders), AgentFloat (an AI agent's money inside its owner's caps); the pot, the tip jar; NVDA/USDG and TSLA/USDG pools | Robinhood's Stock Tokens with Chainlink feeds for each stock. A stock pool is the one place where "Chainlink is the only price" matters most: the market closes, the feed stops, and joins stop while exits stay open | the fixed build's kit is live (2026-11-28, 26 transactions, `docs/ON-CHAIN.md`); its NVDA/USDG and TSLA/USDG pools are not open yet and follow at least a day later while the stock feeds print (each printed within the last 12 hours; they print outside market hours too) ([`docs/ROBINHOOD.md`](docs/ROBINHOOD.md)) |
+| Robinhood Chain (4663) | the hook with the stock satellite: StockGate (the price source and the way in with any listed token), StockDoor (one transaction in), StockLens (what a holder sees before acting), StockShelf (one stock as a ladder of limit orders), AgentFloat (an AI agent's money inside its owner's caps); the pot, the tip jar; NVDA/USDG and TSLA/USDG pools | Robinhood's Stock Tokens with Chainlink feeds for each stock. A stock pool is the one place where "Chainlink is the only price" matters most: the market closes, the feed stops, and joins stop while exits stay open | live at the one address since 2026-11-29 (`docs/ON-CHAIN.md`); its NVDA/USDG and TSLA/USDG pools are not open yet and follow while the stock feeds print (each printed within the last 12 hours; they print outside market hours too) ([`docs/ROBINHOOD.md`](docs/ROBINHOOD.md)) |
 
 The live test pool stays on Unichain Sepolia, where anyone can try the pages with free test coins.
 
