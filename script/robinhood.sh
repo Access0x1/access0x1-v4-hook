@@ -22,7 +22,7 @@
 #                                         challenge pages for up to 30 minutes; what is left is carried on by `sourcify` / `explorer`
 #   bash script/robinhood.sh finish kit   sends nothing: for a stage 1 that landed while its run stopped before the record was written
 #   (wait WAIT, one hour (RobinhoodChain.WAIT, fixed in the gate for ever): a coin the gate lists counts that long after it is
-#    added; send stage 2 on a weekday while the stock feeds print)
+#    added; send stage 2 while the stock feeds print (each printed within the last 12 hours; they print outside market hours too))
 #   bash script/robinhood.sh live pools   SENDS stage 2 (10 transactions): each pool opened with the pot last on both of its lists
 #                                         (script/utils/PotLists.sol), its two coins approved and its first deposit, in that order
 #                                         (script/utils/KitPool.sol: never an open and empty pool); then through the Safe the pot's
@@ -913,7 +913,7 @@ case "${1:-}" in
         write_kit
         bash "$self" read
         verify_kit "$STATE"
-        echo "stage 1 sent. After $(wait_words) (the gate's wait), on a weekday while the stock feeds print: bash script/robinhood.sh check pools, then live pools"
+        echo "stage 1 sent. After $(wait_words) (the gate's wait) while the stock feeds print (each printed within the last 12 hours; they print outside market hours too): bash script/robinhood.sh check pools, then live pools"
         ;;
       pools)
         clean "$PIN"; fresh_pin pools; need_pin; guard "$NONCE_POOLS"
@@ -958,7 +958,7 @@ case "${1:-}" in
     write_kit
     bash "$self" read
     verify_kit "$STATE"
-    echo "stage 1 recorded. After $(wait_words) (the gate's wait), on a weekday while the stock feeds print: bash script/robinhood.sh check pools, then live pools"
+    echo "stage 1 recorded. After $(wait_words) (the gate's wait) while the stock feeds print (each printed within the last 12 hours; they print outside market hours too): bash script/robinhood.sh check pools, then live pools"
     ;;
   sourcify)
     # sends no transaction; safe to run any number of times: what is verified already is skipped

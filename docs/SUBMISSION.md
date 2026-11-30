@@ -28,7 +28,7 @@ Every fact below is copied from the file named beside it; when that file changes
 - **Source, on Sourcify:** https://repo.sourcify.dev/1/0x0e35514B94E46FBd75Db57606173f72B3E0628c8 (match on creation and runtime code; the same on chains 8453, 130 and 4663).
 - **Pools open, each with its first deposit:** ETH/USDC on Ethereum `0x3690a121f1b83b01bfc50ed3bd68507976439231938a78a0cd95b906dcbc8fba`,
   Base `0x382133c248f2906089a0034a88e702f5bdf46824d5aa27272e16b12ca022ebe9` and Unichain `0x72cb6863f2b965db1aac6f7e96a6449a5a68eb7e41d52353c8c4681e606d6926`.
-  Robinhood Chain's NVDA/USDG and TSLA/USDG pools follow on a weekday while the stock feeds print.
+  Robinhood Chain's NVDA/USDG and TSLA/USDG pools follow while the stock feeds print (each printed within the last 12 hours; they print outside market hours too).
 - **Repository:** github.com/Access0x1/access0x1-v4-hook, private and proprietary (`LICENSE`); judges have read access.
 - **Start and end commit:** start `311d999` (tag `HK-UHI11-1185`, 2026-11-15, `README.md`). The end commit is the commit of the git tag
   `uhi11-submission`. That tag is made at submission, so it does not exist before then; after that, `git rev-parse 'uhi11-submission^{commit}'` prints it.
@@ -75,7 +75,7 @@ Every fact below is copied from the file named beside it; when that file changes
   every receipt status 1. Sourcify and each explorer verify every contract;
   `python3 script/hooklist-check.py <ethereum|base|unichain> 0x0e35514B94E46FBd75Db57606173f72B3E0628c8` printed 11 ok, 0 failed on each.
 - **Pools open since 2026-11-29:** ETH/USDC on Ethereum (nonces 108 to 111), Base (149 to 152) and Unichain (66 to 69), each with its first deposit.
-- **Next, Robinhood Chain:** the NVDA/USDG and TSLA/USDG pools, each with its first deposit in the same run, on a weekday while the stock
+- **Next, Robinhood Chain:** the NVDA/USDG and TSLA/USDG pools, each with its first deposit in the same run, while the stock
   feeds print. **Not set up yet:** the daily draw (no tip jar names a VRF subscription).
 - The kits sent before it, among them the first Ethereum deployment (2026-11-24) the first cold read faulted, are replaced and named in `docs/ON-CHAIN.md`.
 - **The test pages, on Unichain Sepolia (from `deployments/1301.mandate.json`):** the fixed build's test kit, live since 2026-11-28:

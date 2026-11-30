@@ -80,7 +80,7 @@ No floor helper here: the record's `floor` reads `0x0000000000000000000000000000
 Kit: 18 transactions at nonces 26 to 43 (blocks 125944594 to 125944916, 30438485 gas); the libraries were already at their
 addresses. World ID: nonces 44 to 47 (blocks 125961533 to 125961592). The gate lists NVDA, TSLA, USDG, native ETH and WETH, each on its
 Chainlink feed; enter and swap refuse 2% under Chainlink's price. **The stock pools are not open yet:** the NVDA/USDG and TSLA/USDG pools
-and their first deposits go out in one run, on a weekday while the stock feeds print, once the deployer holds USDG, NVDA and TSLA.
+and their first deposits go out in one run while the stock feeds print (each printed within the last 12 hours; they print outside market hours too), once the deployer holds USDG, NVDA and TSLA.
 Stock Tokens are not offered in the US and some other countries. Verified: Sourcify 16 of 16 for the kit and 2 of 2 for World ID's contracts. Blockscout, the explorer the hooklist reads on this network, answered every request on 2026-11-29 with its challenge page (HTTP 403), so none is submitted there yet; `bash script/robinhood.sh explorer` and `bash script/robinhood.sh verify human` send nothing and submit what is left when it answers.
 
 ## Replaced kits (still on chain, nothing points at them)
