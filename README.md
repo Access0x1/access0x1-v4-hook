@@ -9,6 +9,34 @@ follows the price, collect every swap's fee, and leave any time with nothing but
   (`deployments/*.mandate.json`). ETH/USDC pools are open on Ethereum, Base and Unichain; Robinhood Chain's stock pools are not open yet.
 - **Try it:** [access0x1.com/hook](https://access0x1.com/hook) (its buttons use the test pool on Unichain Sepolia, test coins).
 
+## Why someone puts money in Mandate
+
+Two reasons, each one a rule in the code, not a promise:
+
+1. **Their money earns on Uniswap, more ways than one.**
+   - A provider earns every swap's fee in the pool. The fee is higher while the pool is away from Chainlink's price, so the
+     swappers who take the most from a pool pay the most (`beforeSwap`).
+   - Waiting swaps that meet each other at Chainlink's price pay half the fee, and that half goes to providers too.
+   - A stock holder can bring a Stock Token and keep it while it earns a pool's fees (StockLend, `docs/STOCK-LEND.md`, built, not live).
+   - A dollar lender's USDG becomes the dollar half of those pools. Measured against holding syrupUSDG (4.9307% a year from
+     Chainlink's own rate feed), a lender earns more once more than about half the pot is lent: 10.4625% at 75%, 14.742% at 90%.
+     Below half lent, syrupUSDG pays more, and this README says so.
+   - A verified human (World ID) who swaps gets a tenth of the pool's lowest fee back from the pot; one who stakes lend shares in the LenderPot gets a share of a tenth of StockLend's interest.
+2. **They can always leave.**
+   - `exit` needs nothing but the shares: no price, no permission, no one else, and it works on a weekend or with a feed paused.
+   - The hook's address has no remove-liquidity bit, no owner, no pause and no upgrade, so nobody can lock a provider in.
+   - Exit can wait on one thing: a paused Stock Token cannot leave a pool until its issuer lifts the pause.
+
+**Privately, in three layers (Ethereum first):**
+
+| Layer | What it hides | State on 2026-11-30 |
+|---|---|---|
+| Private reads (anon RPC) | Which pool or wallet a visitor looks at: reads go over Tor, and fail closed | Live on access0x1.com/hook through the EF demo gateway. Our own gateways and a cached server for public reads are planned, NOT built. |
+| Sealed swaps (Chainlink CRE Confidential) | A swap's pool, direction, amount, limit and recipient until it runs; only its hash is on chain (`seal`) | `PrivateSwap` live on Ethereum (`0xbfCf…D433`, verified); its workflow is built and simulated, not deployed (`docs/CONFIDENTIAL.md`) |
+| Private sends (Flashbots Protect) | The transaction itself, from the public mempool until it is in a block | Every Ethereum send of ours goes this way |
+
+These are not a shielded pool. Once a swap runs, its amounts are public on chain like any Uniswap swap, and the pages never say otherwise.
+
 ## In more detail
 
 Mandate is one Uniswap v4 hook for curated liquidity. A curator opens a pool and chooses its range's width inside bounds that are fixed when the pool opens; the hook places the range by what the pool holds. Providers join and hold shares of that one range. Chainlink is the only price the hook trusts. The hook has no owner, no pause and no upgrade, and an exit needs nothing but the shares.
@@ -147,12 +175,13 @@ Only what runs today is listed.
 
 ### The integrations Mandate is built around
 
-Mandate's set is nine: **Arrakis, Morpho, NFTX, ENS, Chainlink, World ID, ClickReserv, Colmado and Realsley**, with Uniswap v4 under all of them. The tables above and below say where each one stands today; one that is not live is never described as live.
+Mandate's set is ten: **Arrakis, Morpho, NFTX, ENS, Chainlink, World ID, Paxos, ClickReserv, Colmado and Realsley**, with Uniswap v4 under all of them. The tables above and below say where each one stands today; one that is not live is never described as live.
 
 | Partner | Where it stands today | What it does with Mandate |
 |---|---|---|
 | Chainlink | Live (above) | The hook's only price |
 | World ID | Live on Ethereum (above) | One badge per person; the pot's rebate only for a verified human |
+| Paxos | Live on Robinhood Chain: Paxos's USDG is the gate's dollar | Every Stock Token routes to USDG; USDG is the dollar half of each stock pool and what StockLend's lenders hold. Its Chainlink USDG / USD feed prices it. On the testnets the coins are Paxos's own USDG (`docs/TESTNET-E2E.md`) |
 | Morpho | Live on the pages (above) | Borrow USDG against a Stock Token held beside a Mandate pool |
 | Arrakis | Proven on forks (below) | A managed vault places liquidity beside the hook's range |
 | NFTX | Proven on forks (below) | A floor token sold for dollars through a Mandate pool |
