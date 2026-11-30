@@ -7,10 +7,10 @@
 #                                         the verification payload recompiled to the build with a one-byte control
 #   bash script/stock-lend.sh rehearse    sends nothing: check, then the deploy itself on a local anvil fork at the head with the REAL
 #                                         arguments, from the deployer at its live nonce; read back; writes .forge/stock-lend-rehearsed.json
-#                                         (nonce, both addresses, gas, commit), which live requires
-#   bash script/stock-lend.sh live        SENDS two transactions (StockLend, then LenderPot) from the keystore account ACCOUNT; refuses
-#                                         unless the rehearsal matches this commit and the nonce; reads both back; writes "stockLend" into
-#                                         deployments/4663.mandate.json; verifies both on Sourcify AND Blockscout in the same run
+#                                         (nonce, the three addresses, gas, commit), which live requires
+#   bash script/stock-lend.sh live        SENDS three creations (StockLend, LenderPot, RateFeed for syrupUSDG) from the keystore ACCOUNT; refuses
+#                                         unless the rehearsal matches this commit and the nonce; reads all three back; writes "stockLend"
+#                                         into deployments/4663.mandate.json; verifies all three on Sourcify AND Blockscout in the same run
 #   bash script/stock-lend.sh verify      sends nothing: Sourcify and Blockscout again for the recorded pair (safe to repeat)
 #   bash script/stock-lend.sh read        sends nothing: reads the recorded pair back from the chain
 #
@@ -31,6 +31,7 @@ OWNER_B=0x19E56831a10d43CfF5d77f886c799C6b916da7Ae
 PUBLIC_RPC=https://rpc.mainnet.chain.robinhood.com
 USDG=0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168
 STOCK=0x322F0929c4625eD5bAd873c95208D54E1c003b2d   # TSLA: its print limit sets maxAge (every listed stock has the same limit)
+SYRUP_RATE=0xDd194C66aDcb422F188a04434e4824D70c151cF0   # Chainlink "syrupUSDG / USDG Exchange Rate" (the deploy checks its description)
 RECORD=deployments/4663.mandate.json
 REHEARSED=.forge/stock-lend-rehearsed.json
 BROADCAST=broadcast/StockLendDeploy.s.sol/4663/run-latest.json
@@ -54,7 +55,7 @@ r = json.load(open(sys.argv[1]))
 print(f'GATE={r["gate"]} HUMAN={r["human"]["humanCheck"]} SAFE={r["safe"]}')
 EOF
 )"
-export GATE USDG STOCK HUMAN
+export GATE USDG STOCK HUMAN SYRUP_RATE
 export OWNER_A="$DEPLOYER" OWNER_B
 
 what_ships() { git status --porcelain -- src script/StockLendDeploy.s.sol test/fork/StockLend.fork.t.sol; }
@@ -103,6 +104,8 @@ verify_payload() {
     --show-standard-json-input > .forge/stock-lend-payload.json 2>/dev/null || stop "could not build StockLend's verification payload"
   forge verify-contract 0x000000000000000000000000000000000000dEaD src/helpers/LenderPot.sol:LenderPot --chain $ID \
     --show-standard-json-input > .forge/lender-pot-payload.json 2>/dev/null || stop "could not build LenderPot's verification payload"
+  forge verify-contract 0x000000000000000000000000000000000000dEaD src/helpers/RateFeed.sol:RateFeed --chain $ID \
+    --show-standard-json-input > .forge/rate-feed-payload.json 2>/dev/null || stop "could not build RateFeed's verification payload"
   python3 - "$solc" <<'EOF'
 import json, subprocess, sys, copy
 solc = sys.argv[1]
@@ -112,7 +115,8 @@ def runtime(inp, path, name):
     out = json.loads(subprocess.run([solc, "--standard-json"], input=json.dumps(inp), capture_output=True, text=True).stdout)
     return out["contracts"][path][name]["evm"]["deployedBytecode"]["object"]
 for name, payload, swap in (("StockLend", ".forge/stock-lend-payload.json", ("VIRTUAL = 1e6", "VIRTUAL = 1e7")),
-                            ("LenderPot", ".forge/lender-pot-payload.json", ("STREAM = 7 days", "STREAM = 8 days"))):
+                            ("LenderPot", ".forge/lender-pot-payload.json", ("STREAM = 7 days", "STREAM = 8 days")),
+                            ("RateFeed", ".forge/rate-feed-payload.json", ("rd > 36", "rd > 37"))):
     path = f"src/helpers/{name}.sol"
     p = json.load(open(payload))
     built = json.load(open(f".forge/out/{name}.sol/{name}.json"))["deployedBytecode"]["object"].removeprefix("0x")
@@ -129,8 +133,8 @@ for name, payload, swap in (("StockLend", ".forge/stock-lend-payload.json", ("VI
 EOF
 }
 
-read_back() {  # <lend> <pot> <rpc>
-  local lend="$1" pot="$2" rpc="$3"
+read_back() {  # <lend> <pot> <rateFeed> <rpc>
+  local lend="$1" pot="$2" feed="$3" rpc="$4"
   [ "$(cast call "$lend" 'gate()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$GATE" | lower)" ] || stop "$lend: gate() is not $GATE"
   [ "$(cast call "$lend" 'usdg()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$USDG" | lower)" ] || stop "$lend: usdg() is not USDG"
   [ "$(cast call "$lend" 'feeTo()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$pot" | lower)" ] || stop "$lend: feeTo() is not the pot $pot"
@@ -141,6 +145,8 @@ read_back() {  # <lend> <pot> <rpc>
   [ "$(cast call "$pot" 'human()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$HUMAN" | lower)" ] || stop "$pot: human() is not $HUMAN"
   echo "ok   StockLend $lend: gate $GATE, USDG, open 6000, close 8000, fee 1000 to $pot, maxAge $(cast call "$lend" 'maxAge()(uint256)' --rpc-url "$rpc" | awk '{print $1}')"
   echo "ok   LenderPot $pot: vault StockLend, human $HUMAN, owners $DEPLOYER and $OWNER_B (4500 each)"
+  [ "$(cast call "$feed" 'rate()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$SYRUP_RATE" | lower)" ] || stop "$feed: rate() is not $SYRUP_RATE"
+  echo "ok   RateFeed $feed: syrupUSDG at $(cast call "$feed" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url "$rpc" | sed -n 2p | awk '{print $1}') (8 decimals), Chainlink's rate times the gate's USDG feed"
 }
 
 nonce_both() {
@@ -167,7 +173,7 @@ deploy() {  # <rpc> <extra forge args...>; prints the two addresses
 
 rehearse() {
   check
-  local port=8563 local_rpc nonce lend pot block commit used
+  local port=8563 local_rpc nonce lend pot feed block commit used
   nonce="$(nonce_both "$READ_RPC")"
   anvil --fork-url "$READ_RPC" --port "$port" --auto-impersonate --silent --gas-price "$(cast gas-price --rpc-url "$PUBLIC_RPC")" --base-fee 0 --compute-units-per-second 300 & apid=$!
   trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local/StockLendDeploy.s.sol .forge/cache/local-sl' EXIT
@@ -176,36 +182,38 @@ rehearse() {
   case "$(cast rpc web3_clientVersion --rpc-url "$local_rpc")" in *anvil*) ;; *) stop "the local node is not anvil";; esac
   [ "$(cast chain-id --rpc-url "$local_rpc")" = $ID ] || stop "the fork is not chain $ID"
   block="$(cast block-number --rpc-url "$local_rpc")"
-  ceiling_ok "$((GAS_LEND * 3))" "$local_rpc"
+  ceiling_ok "$((GAS_LEND * 4))" "$local_rpc"
   FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=.forge/cache/local-sl deploy "$local_rpc" --unlocked \
     > .forge/stock-lend-rehearse.out 2>&1 || { tail -30 .forge/stock-lend-rehearse.out; stop "the deploy failed on the fork"; }
   lend="$(grep -Eo 'stockLend 0x[0-9a-fA-F]{40}' .forge/stock-lend-rehearse.out | awk '{print $2}' | tail -1)"
   pot="$(grep -Eo 'lenderPot 0x[0-9a-fA-F]{40}' .forge/stock-lend-rehearse.out | awk '{print $2}' | tail -1)"
-  [ -n "$lend" ] && [ -n "$pot" ] || stop "no addresses in the fork deploy's output"
+  feed="$(grep -Eo 'rateFeed 0x[0-9a-fA-F]{40}' .forge/stock-lend-rehearse.out | awk '{print $2}' | tail -1)"
+  [ -n "$lend" ] && [ -n "$pot" ] && [ -n "$feed" ] || stop "no addresses in the fork deploy's output"
   [ "$(echo "$lend" | lower)" = "$(cast compute-address "$DEPLOYER" --nonce "$nonce" | awk '{print $NF}' | lower)" ] || stop "StockLend is not at nonce $nonce's address"
   [ "$(echo "$pot" | lower)" = "$(cast compute-address "$DEPLOYER" --nonce $((nonce + 1)) | awk '{print $NF}' | lower)" ] || stop "LenderPot is not at nonce $((nonce + 1))'s address"
-  read_back "$lend" "$pot" "$local_rpc"
-  [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$((nonce + 2))" ] || stop "the deployer's nonce on the fork did not move by exactly two"
+  [ "$(echo "$feed" | lower)" = "$(cast compute-address "$DEPLOYER" --nonce $((nonce + 2)) | awk '{print $NF}' | lower)" ] || stop "RateFeed is not at nonce $((nonce + 2))'s address"
+  read_back "$lend" "$pot" "$feed" "$local_rpc"
+  [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$((nonce + 3))" ] || stop "the deployer's nonce on the fork did not move by exactly three"
   used="$(python3 -c "import json;r=json.load(open('broadcast/local/StockLendDeploy.s.sol/$ID/run-latest.json'));print(sum(int(x['gasUsed'],16) for x in r['receipts']))")"
   commit="$(git rev-parse --short HEAD)"
-  python3 - "$REHEARSED" "$nonce" "$lend" "$pot" "$used" "$GAS_LEND" "$commit" "$block" <<'EOF'
+  python3 - "$REHEARSED" "$nonce" "$lend" "$pot" "$used" "$GAS_LEND" "$commit" "$block" "$feed" <<'EOF'
 import json, sys
-f, nonce, lend, pot, used, node, commit, block = sys.argv[1:9]
-json.dump({"chainId": 4663, "nonce": int(nonce), "stockLend": lend, "lenderPot": pot, "gasUsed": int(used), "nodeGasStockLend": int(node),
+f, nonce, lend, pot, used, node, commit, block, feed = sys.argv[1:10]
+json.dump({"chainId": 4663, "nonce": int(nonce), "stockLend": lend, "lenderPot": pot, "rateFeed": feed, "gasUsed": int(used), "nodeGasStockLend": int(node),
            "commit": commit, "forkBlock": int(block)}, open(f, "w"), indent=2)
 EOF
-  echo "ok   rehearsed on a fork of Robinhood Chain at block $block: StockLend $lend (nonce $nonce), LenderPot $pot (nonce $((nonce + 1))), gas used $used"
+  echo "ok   rehearsed on a fork of Robinhood Chain at block $block: StockLend $lend (nonce $nonce), LenderPot $pot, RateFeed $feed, gas used $used"
   echo "ok   wrote $REHEARSED; live sends these exact creations and refuses if the nonce or the commit moved"
 }
 
-record() {  # <lend> <pot>
-  python3 - "$RECORD" "$1" "$2" "$BROADCAST" <<'EOF'
+record() {  # <lend> <pot> <rateFeed>
+  python3 - "$RECORD" "$1" "$2" "$BROADCAST" "$3" <<'EOF'
 import json, sys, subprocess
-rec_path, lend, pot, bc = sys.argv[1:5]
+rec_path, lend, pot, bc, feed = sys.argv[1:6]
 man = json.loads(subprocess.run(["python3", "script/utils/explorer_verify.py", "manifest", bc, "4663"], capture_output=True, text=True, check=True).stdout)
 text = open(rec_path).read()
 d = json.loads(text)
-d["stockLend"] = {"stockLend": lend, "lenderPot": pot, "contracts": man["contracts"]}
+d["stockLend"] = {"stockLend": lend, "lenderPot": pot, "rateFeed": feed, "contracts": man["contracts"]}
 open(rec_path, "w").write(json.dumps(d, indent=2) + ("\n" if text.endswith("\n") else ""))
 print(f"ok   stockLend {lend} and lenderPot {pot} written to {rec_path}")
 EOF
@@ -226,7 +234,7 @@ live() {
   [ -z "$(python3 -c "import json;print(json.load(open('$RECORD')).get('stockLend') or '')")" ] || stop "$RECORD already names a stockLend"
   [ -z "$(what_ships)" ] || stop "uncommitted changes in what gets deployed"
   [ -f "$REHEARSED" ] || stop "no rehearsal: run  bash script/stock-lend.sh rehearse  first"
-  local nonce r_nonce r_commit r_lend r_pot r_node lend pot
+  local nonce r_nonce r_commit r_lend r_pot r_node lend pot feed
   r_nonce="$(python3 -c "import json;print(json.load(open('$REHEARSED'))['nonce'])")"
   r_commit="$(python3 -c "import json;print(json.load(open('$REHEARSED'))['commit'])")"
   r_lend="$(python3 -c "import json;print(json.load(open('$REHEARSED'))['stockLend'])")"
@@ -236,22 +244,23 @@ live() {
   [ "$nonce" = "$r_nonce" ] || stop "the deployer's nonce is $nonce; the rehearsal was at $r_nonce. Rehearse again: bash script/stock-lend.sh rehearse"
   git diff --quiet "$r_commit" HEAD -- src script/StockLendDeploy.s.sol || stop "what gets deployed changed since the rehearsal at $r_commit: rehearse again"
   [ -z "$(cast code "$r_lend" --rpc-url "$RPC" | sed 's/^0x$//')" ] || stop "code is already at $r_lend"
-  ceiling_ok "$((r_node * 3))" "$RPC"
-  echo "plan two creations from $DEPLOYER on Robinhood Chain: StockLend at $r_lend (nonce $nonce), LenderPot at $r_pot (nonce $((nonce + 1)))"
+  ceiling_ok "$((r_node * 4))" "$RPC"
+  echo "plan three creations from $DEPLOYER on Robinhood Chain: StockLend at $r_lend (nonce $nonce), LenderPot at $r_pot (nonce $((nonce + 1))), RateFeed (nonce $((nonce + 2)))"
   echo "     gate $GATE, USDG, open 6000, close 8000, bonus 500, rate 200 + 1800, fee 1000 to the pot; pot: human $HUMAN, owners 4500 + 4500"
   [ -t 0 ] || stop "live needs a terminal"
-  printf 'Type SEND to deploy StockLend and LenderPot from %s on Robinhood Chain: ' "$DEPLOYER"; read -r word; [ "$word" = SEND ] || stop "not sent"
+  printf 'Type SEND to deploy StockLend, LenderPot and RateFeed from %s on Robinhood Chain: ' "$DEPLOYER"; read -r word; [ "$word" = SEND ] || stop "not sent"
   deploy "$RPC" --account "$ACCOUNT" --chain $ID > .forge/stock-lend-live.out 2>&1 \
     || { tail -20 .forge/stock-lend-live.out; stop "the deploy stopped: paste this output, do not run it again"; }
   lend="$(grep -Eo 'stockLend 0x[0-9a-fA-F]{40}' .forge/stock-lend-live.out | awk '{print $2}' | tail -1)"
   pot="$(grep -Eo 'lenderPot 0x[0-9a-fA-F]{40}' .forge/stock-lend-live.out | awk '{print $2}' | tail -1)"
-  [ -n "$lend" ] && [ -n "$pot" ] || stop "no addresses in the deploy output: paste .forge/stock-lend-live.out"
+  feed="$(grep -Eo 'rateFeed 0x[0-9a-fA-F]{40}' .forge/stock-lend-live.out | awk '{print $2}' | tail -1)"
+  [ -n "$lend" ] && [ -n "$pot" ] && [ -n "$feed" ] || stop "no addresses in the deploy output: paste .forge/stock-lend-live.out"
   [ "$(echo "$lend" | lower)" = "$(echo "$r_lend" | lower)" ] || echo "NOTE StockLend $lend differs from the rehearsal's $r_lend: paste this output"
-  for _ in $(seq 1 60); do [ -n "$(cast code "$pot" --rpc-url "$READ_RPC" 2>/dev/null | sed 's/^0x$//')" ] && break; sleep 2; done
-  read_back "$lend" "$pot" "$READ_RPC"
-  record "$lend" "$pot"
+  for _ in $(seq 1 60); do [ -n "$(cast code "$feed" --rpc-url "$READ_RPC" 2>/dev/null | sed 's/^0x$//')" ] && break; sleep 2; done
+  read_back "$lend" "$pot" "$feed" "$READ_RPC"
+  record "$lend" "$pot" "$feed"
   verify_both
-  echo "DONE StockLend $lend and LenderPot $pot on Robinhood Chain, verified on Sourcify and Blockscout. Commit $RECORD."
+  echo "DONE StockLend $lend, LenderPot $pot and RateFeed $feed on Robinhood Chain, verified on Sourcify and Blockscout. Commit $RECORD."
 }
 
 case "$MODE" in
@@ -262,7 +271,8 @@ case "$MODE" in
   read)
     lend="$(python3 -c "import json;print((json.load(open('$RECORD')).get('stockLend') or {}).get('stockLend') or '')")"
     pot="$(python3 -c "import json;print((json.load(open('$RECORD')).get('stockLend') or {}).get('lenderPot') or '')")"
+    feed="$(python3 -c "import json;print((json.load(open('$RECORD')).get('stockLend') or {}).get('rateFeed') or '')")"
     [ -n "$lend" ] || stop "the record names no stockLend yet"
-    read_back "$lend" "$pot" "$READ_RPC" ;;
+    read_back "$lend" "$pot" "$feed" "$READ_RPC" ;;
   *) sed -n '2,20p' "$self"; exit 1 ;;
 esac
