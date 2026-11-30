@@ -63,7 +63,7 @@ quick start lists mainnet only), so a Sepolia send goes to the one node; Robinho
 
 | Gate | Pass condition | If it fails |
 |---|---|---|
-| E1 Sepolia kit | Mandate hook, StockGate (USDG, USDC, DAI, EURC, ETH listed on their Chainlink feeds), StockLend, LenderPot deployed and verified in one run; read back | Fix, redeploy at the next nonce |
+| E1 Sepolia kit | **LIVE 11-30**: 27 transactions, nonces 604-630, every receipt read by hash (status true, from 0xA121), 4540877959 wei in all; hook `0x0e35…28c8`, gate `0x9a08…5CeE` lists USDG, USDC, EURC, DAI and ETH on their Chainlink feeds, StockLend `0xD809…9ad0` pays LenderPot `0x7321…40E5`, Safe `0x303d…5c12`; Sourcify 15 of 15. Addresses in `deployments/11155111.testnet.json` | Fix, redeploy at the next nonce |
 | E2 Robinhood testnet kit | the same on 46630 with USDG and the faucet stocks, mirror feeds labelled | as E1 |
 | E3 Chrome e2e | on access0x1.com in Chrome, a wallet that got its coins from the faucets: lend USDG, lend DAI/USDC/EURC (swapped to USDG through the pinned route), bring a stock (46630) or ETH (Sepolia), a swap through the pool, exit, withdraw; every step read back on chain | The mainnet command is not handed over |
 | E4 mainnet | only after E3: `bash script/stock-lend.sh live` and the Safe batches, each through /tx-handoff | — |
