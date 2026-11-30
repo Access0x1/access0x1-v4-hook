@@ -8,6 +8,9 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {StockGate, IChainlinkFeed} from "../../src/helpers/StockGate.sol";
 import {RobinhoodStocks} from "../../script/RobinhoodStocks.s.sol";
 import {ISafe} from "../../script/utils/SafeOwner.sol";
+import {FreshFeed} from "../../script/utils/FreshFeed.sol";
+import {IERC20} from "forge-std/interfaces/IERC20.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 
 /// @notice The batch of script/RobinhoodStocks.s.sol on a fork of Robinhood Chain at its head, against the LIVE gate and Safe:
 ///         one Safe transaction lists every row of deployments/4663.stocks.json (coin then route), nothing else in the gate
@@ -19,6 +22,7 @@ contract RobinhoodStocksForkTest is Test {
 
     address constant DEPLOYER = 0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73;
     address constant USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
+    address constant WETH = 0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73;
     address constant NVDA = 0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC;
     address constant MULTISEND = 0x9641d764fc13c8B624c04430C7356C1C7C8102e2;
 
@@ -37,18 +41,20 @@ contract RobinhoodStocksForkTest is Test {
     }
 
     function _send() internal returns (bool) {
-        RobinhoodStocks.Row[] memory r = script.rows();
-        bytes memory data = abi.encodeWithSignature("multiSend(bytes)", script.batch(gate, r));
+        bytes memory data =
+            abi.encodeWithSignature("multiSend(bytes)", script.batch(gate, script.coinRows(), script.routeRows()));
         bytes memory sig = abi.encodePacked(uint256(uint160(DEPLOYER)), uint256(0), uint8(1));
         ISafe safe = ISafe(gate.owner()); // read before the prank: a prank is spent on the next call, whichever it is
         vm.prank(DEPLOYER, DEPLOYER);
         return safe.execTransaction(MULTISEND, 0, data, 1, 0, 0, 0, address(0), payable(address(0)), sig);
     }
 
-    function test_oneSafeTransaction_listsEveryRow_coinThenRoute_countingOnlyAfterTheWait() public {
+    function test_oneSafeTransaction_listsEveryCoinAndRoute_countingOnlyAfterTheWait() public {
         if (!onFork) return;
-        RobinhoodStocks.Row[] memory r = script.rows();
-        assertGt(r.length, 0, "rows");
+        RobinhoodStocks.CoinRow[] memory c = script.coinRows();
+        RobinhoodStocks.RouteRow[] memory r = script.routeRows();
+        assertGt(c.length, 0, "coins");
+        assertGt(r.length, 0, "routes");
         address safe = gate.owner();
         uint256 calls = ISafe(safe).nonce();
         (IChainlinkFeed nvdaFeed,,,, uint40 nvdaAt,) = gate.coins(Currency.wrap(NVDA));
@@ -57,16 +63,21 @@ contract RobinhoodStocksForkTest is Test {
         assertEq(ISafe(safe).nonce(), calls + 1, "ONE Safe transaction");
 
         uint256 wait = gate.wait();
+        for (uint256 i; i < c.length; i++) {
+            (IChainlinkFeed f,,, bool stock, uint40 activeAt, uint32 maxPrint) = gate.coins(Currency.wrap(c[i].token));
+            assertEq(address(f), c[i].feed, c[i].symbol);
+            assertEq(stock, c[i].token != WETH, c[i].symbol); // every row is a stock token, but WETH
+            assertEq(maxPrint, c[i].maxPrint, c[i].symbol);
+            assertEq(activeAt, block.timestamp + wait, c[i].symbol);
+        }
         for (uint256 i; i < r.length; i++) {
-            (IChainlinkFeed f,,, bool stock, uint40 activeAt, uint32 maxPrint) = gate.coins(Currency.wrap(r[i].token));
-            assertEq(address(f), r[i].feed, r[i].symbol);
-            assertTrue(stock, r[i].symbol);
-            assertEq(maxPrint, 12 hours, r[i].symbol);
-            assertEq(activeAt, block.timestamp + wait, r[i].symbol);
-            (uint64 from, PoolKey[] memory hops) = gate.routeOf(Currency.wrap(r[i].token), Currency.wrap(USDG));
+            (uint64 from, PoolKey[] memory hops) = gate.routeOf(Currency.wrap(r[i].tokenIn), Currency.wrap(r[i].tokenOut));
             assertEq(from, block.timestamp + wait, r[i].symbol);
-            assertEq(hops.length, 1);
-            assertEq(PoolId.unwrap(hops[0].toId()), r[i].poolId, r[i].symbol);
+            assertEq(hops.length, r[i].hops.length, r[i].symbol);
+            for (uint256 j; j < hops.length; j++) {
+                assertEq(PoolId.unwrap(hops[j].toId()), PoolId.unwrap(r[i].hops[j].toId()), r[i].symbol);
+            }
+            assertTrue(r[i].tokenIn == USDG || r[i].tokenOut == USDG, "every route has USDG at one end");
         }
         // what was listed before is untouched
         (IChainlinkFeed nvdaFeed2,,,, uint40 nvdaAt2,) = gate.coins(Currency.wrap(NVDA));
@@ -89,13 +100,62 @@ contract RobinhoodStocksForkTest is Test {
 
     function test_onlyTheDeployer_canSendTheSafesBatch() public {
         if (!onFork) return;
-        RobinhoodStocks.Row[] memory r = script.rows();
-        bytes memory data = abi.encodeWithSignature("multiSend(bytes)", script.batch(gate, r));
+        bytes memory data =
+            abi.encodeWithSignature("multiSend(bytes)", script.batch(gate, script.coinRows(), script.routeRows()));
         address eve = makeAddr("eve");
         bytes memory sig = abi.encodePacked(uint256(uint160(eve)), uint256(0), uint8(1));
         address safe = gate.owner();
         vm.prank(eve, eve);
         vm.expectRevert(bytes("GS026")); // eve sends her own pre-validated signature (GS025 passes), but she is not an owner
         ISafe(safe).execTransaction(MULTISEND, 0, data, 1, 0, 0, 0, address(0), payable(address(0)), sig);
+    }
+
+    /// @dev Fork only: `coin`'s feed answers its last real answer now, so a swap is priced as it would be on a trading day.
+    function _fresh(Currency coin) internal {
+        (IChainlinkFeed feed,,,,,) = gate.coins(coin);
+        if (address(feed).code.length == type(FreshFeed).runtimeCode.length) return;
+        (uint80 round, int256 answer,,,) = feed.latestRoundData();
+        uint8 dec = feed.decimals();
+        vm.etch(address(feed), type(FreshFeed).runtimeCode);
+        vm.store(address(feed), bytes32(uint256(0)), bytes32(uint256(answer)));
+        vm.store(address(feed), bytes32(uint256(1)), bytes32(uint256(dec)));
+        vm.store(address(feed), bytes32(uint256(2)), bytes32(uint256(round)));
+    }
+
+    /// @notice Every route the batch pins takes a $20 swap whole, under the gate's Chainlink band: a pool that is deep by its
+    ///         in-range liquidity but one narrow position (PartFilled) or a price off the feed (BelowFeed) is caught here,
+    ///         before the Safe signs. Every failing route is named, not only the first.
+    function test_everyRoute_takesATwentyDollarSwap_afterTheWait() public {
+        if (!onFork) return;
+        RobinhoodStocks.RouteRow[] memory r = script.routeRows();
+        assertTrue(_send(), "the Safe's batch");
+        vm.warp(block.timestamp + gate.wait() + 60);
+        address who = makeAddr("swapper");
+        uint256 failed;
+        for (uint256 i; i < r.length; i++) {
+            Currency tin = Currency.wrap(r[i].tokenIn);
+            Currency tout = Currency.wrap(r[i].tokenOut);
+            _fresh(tin);
+            _fresh(tout);
+            (IChainlinkFeed feed,,,,,) = gate.coins(tin);
+            (, int256 answer,,,) = feed.latestRoundData();
+            uint256 dec = IERC20(r[i].tokenIn).decimals();
+            uint256 amount = FullMath.mulDiv(20 * 10 ** feed.decimals(), 10 ** dec, uint256(answer)); // $20 of tokenIn
+            deal(r[i].tokenIn, who, amount);
+            vm.startPrank(who);
+            IERC20(r[i].tokenIn).approve(address(gate), amount);
+            try gate.swap(tin, tout, amount, 1, who, block.timestamp + 1 hours) returns (uint256 got) {
+                assertGt(got, 0, r[i].symbol);
+            } catch (bytes memory why) {
+                failed++;
+                emit log_named_bytes(string.concat(r[i].symbol, r[i].tokenOut == USDG ? " out" : " in"), why);
+                // one line per pool, read by script/stocks-prove.sh so script/stocks.py picks another pool next round
+                for (uint256 j; j < r[i].hops.length; j++) {
+                    emit log(string.concat("REFUSED ", vm.toString(PoolId.unwrap(r[i].hops[j].toId()))));
+                }
+            }
+            vm.stopPrank();
+        }
+        assertEq(failed, 0, "routes that refused a $20 swap");
     }
 }
