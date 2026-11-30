@@ -47,6 +47,19 @@ A StockLend lender earns the borrow rate times the share of the pot lent, less t
 | 75% | 15.50% | 10.4625% | about 2.1 times |
 | 90% | 18.20% | 14.7420% | about 3 times |
 
+**One holder's year, worked through (the fork's own numbers, 11-30).** 1000 syrupUSDG is worth 1020.99741 dollars at Chainlink's
+price. Kept as syrupUSDG at 4.9307% it earns about 50.34 dollars in a year. Brought to Mandate with `lendWith`, it is swapped through
+Uniswap and arrives as 1019.025735 USDG: the swap costs 1.97 dollars (0.19%), so the move itself is not a better price. What wins
+is what the USDG then earns as the dollar half of Mandate stock pools:
+
+| Pot lent | A year on 1019.025735 USDG | Against keeping syrupUSDG (50.34) |
+|---|---|---|
+| 50% | 50.44 | about even (+0.10) |
+| 75% | 106.62 | +56.27 |
+| 90% | 150.22 | +99.88 |
+
+(lender rate times 1019.025735; `rateBps` at that share lent, less the LenderPot's tenth; simple interest, before gas.)
+
 So lending through Mandate pays more than holding syrupUSDG only once more than about half the pot is lent: that is, when enough
 stock holders bring their stock. A verified human (World ID) who stakes lend shares in the LenderPot also receives a share of the
 pot's tenth on top. These figures are the contract's formula (`rateBps`), not a measurement of a live pot: none is deployed yet.

@@ -21,6 +21,8 @@ Two reasons, each one a rule in the code, not a promise:
    - A dollar lender's USDG becomes the dollar half of those pools. Measured against holding syrupUSDG (4.9307% a year from
      Chainlink's own rate feed), a lender earns more once more than about half the pot is lent: 10.4625% at 75%, 14.742% at 90%.
      Below half lent, syrupUSDG pays more, and this README says so.
+     Worked through for 1000 syrupUSDG (1020.99741 dollars): kept, it earns about 50.34 a year; brought over, it arrives as 1019.025735
+     USDG (the swap costs 1.97) and earns 106.62 a year at 75% lent, 56.27 more (`docs/STOCK-LEND.md`).
    - A verified human (World ID) who swaps gets a tenth of the pool's lowest fee back from the pot; one who stakes lend shares in the LenderPot gets a share of a tenth of StockLend's interest.
 2. **They can always leave.**
    - `exit` needs nothing but the shares: no price, no permission, no one else, and it works on a weekend or with a feed paused.
