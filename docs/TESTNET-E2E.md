@@ -1,0 +1,48 @@
+# Testnet first, then mainnet (owner, 11-30)
+
+Every new or changed contract (StockLend, LenderPot, RateFeed, any Mandate update) goes to **Ethereum Sepolia** and
+**Robinhood Chain testnet (46630)** first. The page is run end to end in Chrome on the testnet. Only after that passes is
+a mainnet command handed over. People bring their own tokens (testnet faucets); we buy nothing and seed nothing for them.
+Every stock routes to USDG. The dollar side takes USDG, and also DAI, USDC and EURC.
+
+## What each testnet has (read on chain 11-30, block time 1796062477)
+
+### Ethereum Sepolia (11155111)
+
+| Coin | Token | Chainlink feed (answer at read) |
+|---|---|---|
+| USDG (Paxos, listed in Paxos's own testnet table) | `0xfBb2A78CceEb415b00300925e464C3E44E6e06b0` (6 decimals) | USDG / USD `0x90E422f6B8cB0bD178C0F84764ad790715cbc2aa` (1.00005911) |
+| USDC (Circle) | `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238` | USDC / USD `0xA2F78ab2355fe2f984D808B5CeE7FD0A93D5270E` (0.99985073) |
+| EURC (Circle) | `0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4` | EUR / USD `0x1a81afB8146aeFfCFc5E50e8479e826E7D55b910` (1.0889) |
+| DAI (Aave's testnet faucet) | `0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357` (18 decimals) | DAI / USD `0x14866185B1962B63C3Ea9E03Bc1da838bab34C19` (0.99947855) |
+| ETH | native | ETH / USD `0x694AA1769357215DE4FAC081bf1f309aDC325306` (1642.05590663) |
+
+v4 PoolManager `0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`. Deployer 1.5125 ETH, nonce 604. There are no stock tokens on
+Sepolia: the stock side of StockLend is tested on Robinhood testnet; on Sepolia the volatile coin a holder brings is ETH,
+priced by Chainlink's ETH / USD, and the page says so.
+
+### Robinhood Chain testnet (46630)
+
+| Coin | Token | Price |
+|---|---|---|
+| USDG (Paxos, listed in Paxos's own testnet table) | `0x7E955252E15c84f5768B83c41a71F9eba181802F` (6 decimals) | no Chainlink feed |
+| TSLA, NFLX, AMD, AMZN, PLTR (Robinhood's faucet stock tokens, one beacon `0x1df3…6ca5`) | TSLA `0xC9f9c86933092BbbfFF3CCb4b105A4A94bf3Bd4E`, NFLX `0x3b8262A63d25f0477c4DDE23F83cfe22Cb768C93` | no Chainlink feed |
+
+The v4 stack is at the mainnet addresses (PoolManager `0x8366…0951`). Deployer 0.0788 ETH, nonce 139. The explorer lists
+several look-alike "USDG" and "TSLA" tokens: identity is the address above, never the symbol.
+
+**Chainlink has no Data Feeds on 46630** (toolkit knowledge/chainlink, verified 09-11). Data Streams are there (VerifierProxy
+`0x7279…Db64`) but paid only. So on 46630 the gate cannot be priced by Chainlink. The testnet run there uses a
+**mirror feed**: a contract that answers exactly what Chainlink's mainnet feed on 4663 answered (same answer, same
+`updatedAt`), pushed by the deployer, named "TESTNET MIRROR of Chainlink 4663 <feed>" in its description. The gate,
+StockLend, LenderPot and RateFeed are the same bytecode as on mainnet; only the feed address differs, and the record says
+which feed is a mirror. Nothing on mainnet ever reads a mirror.
+
+## Gates
+
+| Gate | Pass condition | If it fails |
+|---|---|---|
+| E1 Sepolia kit | Mandate hook, StockGate (USDG, USDC, DAI, EURC, ETH listed on their Chainlink feeds), StockLend, LenderPot deployed and verified in one run; read back | Fix, redeploy at the next nonce |
+| E2 Robinhood testnet kit | the same on 46630 with USDG and the faucet stocks, mirror feeds labelled | as E1 |
+| E3 Chrome e2e | on access0x1.com in Chrome, a wallet that got its coins from the faucets: lend USDG, lend DAI/USDC/EURC (swapped to USDG through the pinned route), bring a stock (46630) or ETH (Sepolia), a swap through the pool, exit, withdraw; every step read back on chain | The mainnet command is not handed over |
+| E4 mainnet | only after E3: `bash script/stock-lend.sh live` and the Safe batches, each through /tx-handoff | — |
