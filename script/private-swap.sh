@@ -216,9 +216,9 @@ ceiling_ok() {  # <gas limit> <rpc>
 
 rehearse() {
   check
-  local port=8561 local_rpc apid nonce sim_out desk gas_used block commit
+  local port=8561 local_rpc nonce desk gas_used block commit
   nonce="$(nonce_both "$READ_RPC")"
-  anvil --fork-url "$READ_RPC" --port "$port" --silent --compute-units-per-second 300 & apid=$!
+  anvil --fork-url "$READ_RPC" --port "$port" --auto-impersonate --silent --compute-units-per-second 300 & apid=$!
   trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local/PrivateSwapDeploy.s.sol .forge/cache/local-ps' EXIT
   local_rpc="http://127.0.0.1:$port"
   for _ in $(seq 1 60); do cast chain-id --rpc-url "$local_rpc" >/dev/null 2>&1 && break; sleep 0.5; done
