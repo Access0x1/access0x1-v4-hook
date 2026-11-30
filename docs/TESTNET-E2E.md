@@ -34,7 +34,11 @@ several look-alike "USDG" and "TSLA" tokens: identity is the address above, neve
 **Chainlink has no Data Feeds on 46630** (toolkit knowledge/chainlink, verified 09-11). Data Streams are there (VerifierProxy
 `0x7279…Db64`) but paid only. So on 46630 the gate cannot be priced by Chainlink. The testnet run there uses a
 **mirror feed**: a contract that answers exactly what Chainlink's mainnet feed on 4663 answered (same answer, same
-`updatedAt`), pushed by the deployer, named "TESTNET MIRROR of Chainlink 4663 <feed>" in its description. The gate,
+`updatedAt`), named "TESTNET MIRROR of Chainlink 4663 <feed>" in its description. The first mirrors (kit, 11-30) are pushed by the
+deployer by hand. Their replacements (`remirror`) are kept by a testnet-only keeper key (`0x99e8…497d`, Parameter Store
+`/mandate/testnet/mirror_keeper_pk`) that the always-on server runs every minute (fleet `scripts/mirror-keeper`): it copies each new
+Chainlink 4663 round, never ahead of the chain and never the same round twice, and moves the gate's queued switch in once its one-day
+wait has passed. So the testnet price is exactly as fresh as Chainlink's on mainnet, weekends included. The gate,
 StockLend, LenderPot and RateFeed are the same bytecode as on mainnet; only the feed address differs, and the record says
 which feed is a mirror. Nothing on mainnet ever reads a mirror.
 
@@ -52,7 +56,8 @@ forge's cache after each run.
 | 3 | `bash script/testnet.sh robinhood-testnet live kit` | the mirrors are read from Chainlink 4663 at the send |
 | 4 | 10 minutes later: `bash script/testnet.sh <net> live pools` | the deployer's OWN faucet coins, 20 USDG a pool by default (`SEED_<COIN>`): Sepolia 80 USDG, 16.53 USDC, 17.71 EURC, 22.08 DAI, 0.0112 ETH; 46630: 30 USDG, 0.0549 TSLA, 0.0057 ETH |
 | 5 | `bash script/testnet.sh <net> live routes` | after the pools; each route counts 10 minutes later |
-| 6 | 46630, before each test session: `bash script/testnet.sh robinhood-testnet live push` | copies Chainlink 4663's answers into the mirrors |
+| 6 | 46630, once: `bash script/testnet.sh robinhood-testnet rehearse remirror`, then `live remirror`, then 0.005 ETH to the keeper | the keeper's mirrors, queued on the gate by the Safe; the keeper applies them one day later and keeps them fresh every minute |
+| 6b | 46630, only until the switch applies, before a test session: `bash script/testnet.sh robinhood-testnet live push` | copies Chainlink 4663's answers into the first mirrors by hand |
 | 7 | `bash script/testnet.sh <net> read` | nothing sent |
 
 Privacy, as the README's three layers: the pages' reads go over Tor (`app/extend/anon.ts`, fail closed); Ethereum mainnet sends go
@@ -69,5 +74,6 @@ quick start lists mainnet only), so a Sepolia send goes to the one node; Robinho
 | E2b Robinhood testnet pools | **OPEN 11-30**: 9 transactions, nonces 167-175, every receipt read by hash (success, from 0xA121); TSLA/USDG `0xcf2d…9703` (liquidity 35158215268575, tick 216097 = about 411.6 USDG a TSLA against the mirror's 412.54), ETH/USDG `0x0946…10c6` (7875557024609, tick -202406 = about 1622 against 1622.06); each liquidity read from the PoolManager's storage equals the shares printed | as E1b |
 | E2c routes | **SET 11-30**: Sepolia USDC, EURC, ETH to USDG (3 Safe calls, nonces 645-647, counting from 1796072640); Robinhood testnet TSLA, ETH to USDG (2 Safe calls, nonces 176-177, counting from 1796073481); every receipt success from 0xA121 | — |
 | E2d Lend page | **BUILT 11-30**: access0x1.com/hook/lend/ ("Lend and bring", testnets only), its record written by `python3 script/lend-record.py --app` from the chain and the kit files (StockLend's usdg, gate, hook and feeTo must equal the kit's; a coin is listed only while its route to USDG is active; Robinhood testnet block 159601512: TSLA, ETH, pool TSLA/USDG; Sepolia block 12245960: USDC, EURC, ETH, pools USDC/USDG and EURC/USDG). Reads over Tor; every call rehearsed from the visitor's own account first, its minimum half a percent under what the rehearsal got; no unlimited approval | Rerun `lend-record.py --app` after any new pool or route (DAI) |
+| E2e fresh prices | **KEEPER LIVE 11-30** on the always-on server (systemd `mirror-keeper.timer`, every minute, fleet bed4f126b, its first run read back: the first mirrors are the deployer's, left alone). `remirror` rehearsed on a fork at block 159609974 (the three feeds made and queued, applied after the wait, the keeper's push taken, a repeat and a stranger refused). Waiting on the owner's `live remirror` and the keeper's 0.005 ETH | `live push` by hand until it applies |
 | E3 Chrome e2e | on access0x1.com/hook/lend/ in Chrome, a wallet that got its coins from the faucets: lend USDG, lend with USDC/EURC/ETH (DAI once its pool opens; swapped to USDG through the pinned route), bring TSLA (46630) or USDC/EURC (Sepolia) and borrow USDG, repay, exit, withdraw; every step read back on chain | The mainnet command is not handed over |
 | E4 mainnet | only after E3: `bash script/stock-lend.sh live` and the Safe batches, each through /tx-handoff | — |
