@@ -102,7 +102,7 @@
     }
   },
   "noncePools": 49,
-  "nonceEndPools": 59,
-  "poolGas": 2753620,
-  "poolsRehearsedAtCommit": "0f29dcfb3aadb89fdb03fc01d6e3e9a01aa0db7d"
+  "nonceEndPools": 63,
+  "poolGas": 4090708,
+  "poolsRehearsedAtCommit": "f6a48f18d3ee977d2f2af7686a0681313df4fb99"
 }
