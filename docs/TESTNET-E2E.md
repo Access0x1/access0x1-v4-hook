@@ -38,6 +38,27 @@ several look-alike "USDG" and "TSLA" tokens: identity is the address above, neve
 StockLend, LenderPot and RateFeed are the same bytecode as on mainnet; only the feed address differs, and the record says
 which feed is a mirror. Nothing on mainnet ever reads a mirror.
 
+## Commands (`script/testnet.sh`, `script/TestnetKit.s.sol`)
+
+Rehearsed 11-30 on forks at the head, every stage read back: Sepolia block 12245402 (kit, 4 pools USDC/EURC/DAI/ETH against USDG,
+4 routes) and Robinhood testnet block 159575811 (mirrors from 4663, kit, 2 pools TSLA/ETH against USDG, 2 routes). The hook lands at
+the one address `0x0e35…28c8` on both. Every read, fork and send goes to one fixed node (Alchemy); the keyed URL is scrubbed from
+forge's cache after each run.
+
+| Step | Command | Needs |
+|---|---|---|
+| 1 | `bash script/testnet.sh sepolia rehearse` and `bash script/testnet.sh robinhood-testnet rehearse` | nothing sent |
+| 2 | `bash script/testnet.sh sepolia live kit` | 27 creations and Safe calls; Sepolia charges 7.55 times mainnet's creation gas, so the limits are sized from the node (1000%); the largest is 59969280 against a block limit of 199804689 |
+| 3 | `bash script/testnet.sh robinhood-testnet live kit` | the mirrors are read from Chainlink 4663 at the send |
+| 4 | 10 minutes later: `bash script/testnet.sh <net> live pools` | the deployer's OWN faucet coins, 20 USDG a pool by default (`SEED_<COIN>`): Sepolia 80 USDG, 16.53 USDC, 17.71 EURC, 22.08 DAI, 0.0112 ETH; 46630: 30 USDG, 0.0549 TSLA, 0.0057 ETH |
+| 5 | `bash script/testnet.sh <net> live routes` | after the pools; each route counts 10 minutes later |
+| 6 | 46630, before each test session: `bash script/testnet.sh robinhood-testnet live push` | copies Chainlink 4663's answers into the mirrors |
+| 7 | `bash script/testnet.sh <net> read` | nothing sent |
+
+Privacy, as the README's three layers: the pages' reads go over Tor (`app/extend/anon.ts`, fail closed); Ethereum mainnet sends go
+through Flashbots Protect. Flashbots Protect serves no Sepolia today (`rpc-sepolia.flashbots.net` has no DNS record, read 11-30; its
+quick start lists mainnet only), so a Sepolia send goes to the one node; Robinhood Chain's sequencer has no public mempool.
+
 ## Gates
 
 | Gate | Pass condition | If it fails |

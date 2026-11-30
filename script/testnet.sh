@@ -118,10 +118,21 @@ nonce_both() {
   echo "$l"
 }
 
+# forge sizes each gas limit from its own EVM (mainnet's prices). Sepolia's node charges far more for a creation (measured 11-30: a 10000-byte
+# contract 15634968 gas against mainnet's 2071693, 7.55 times; 1542 gas a byte), so a limit forge sized would run out of gas (tx-handoff,
+# BINDING 2026-10-06). The NODE is asked at send time, and the multiplier is its ratio to mainnet's figure plus 30%, at least 200%.
+GAS_MULT=200
+gas_mult() {  # <rpc>
+  local est
+  est="$(cast estimate --from "$DEPLOYER" --rpc-url "$1" --create 0x6127106000f3 2>/dev/null)" || stop "the node would not estimate a creation"
+  GAS_MULT="$(python3 -c "import math,sys;print(max(200, math.ceil(int(sys.argv[1]) / 2071693 * 130 / 50) * 50))" "$est")"
+  echo "ok   the node prices a 10000-byte creation at $est gas (mainnet 2071693): forge's gas limits times $GAS_MULT%"
+}
+
 run() {  # <rpc> <sig> <out> <forge args...>
   local rpc="$1" sig="$2" out="$3"; shift 3
   locked forge script "$SCRIPT" --sig "$sig" --rpc-url "$rpc" --sender "$DEPLOYER" --broadcast --slow \
-    --gas-estimate-multiplier 200 -vv "$@" > "$out" 2>&1 || { scrub; redact < "$out" | tail -30; return 1; }
+    --gas-estimate-multiplier "$GAS_MULT" -vv "$@" > "$out" 2>&1 || { scrub; redact < "$out" | tail -30; return 1; }
   scrub
   redact < "$out" | grep -E '^\s+[A-Z_]+[A-Za-z0-9_ /]* (0x[0-9a-fA-F]+|[0-9]+)' | sed 's/^ */     /' || true
 }
@@ -264,6 +275,7 @@ live_stage() {
       export HOOK; HOOK="$(rec hook)"; mirrors ;;
     *) usage ;;
   esac
+  gas_mult "$RPC"
   echo "plan $STAGE on $NET ($ID) from $DEPLOYER at nonce $nonce, keystore account $ACCOUNT ($(cast balance --ether "$DEPLOYER" --rpc-url "$RPC") ETH)"
   printf 'Type SEND to send %s on %s: ' "$STAGE" "$NET"; read -r word; [ "$word" = SEND ] || stop "not sent"
   run "$RPC" "$STAGE()" "$out" --account "$ACCOUNT" --chain "$ID" || stop "$STAGE stopped: paste this output, do not run it again"
