@@ -1,7 +1,7 @@
 # Mandate sealed swap runner (handlerInTee, cron): the sealed order and its salt are vault secrets; the
 # workflow produces PrivateSwap.run(wallet, order, salt) from the block after the seal.
-# STATUS: simulated on a LOCAL FIXTURE only, NOT DEPLOYED. PrivateSwap is deployed on no network (the record's
-# privateSwap is null), so there is nothing to run against until it is.
+# ETHEREUM FIRST (owner, 2026-11-30): production-settings targets Ethereum (chain 1). STATUS: NOT DEPLOYED. PrivateSwap is
+# rehearsed on a fork of Ethereum and not sent; config.production.json names it once script/private-swap.sh ethereum live has.
 local-simulation:
   user-workflow:
     workflow-name: "mandate-sealed-swap-runner-local-simulation"
@@ -9,4 +9,13 @@ local-simulation:
   workflow-artifacts:
     workflow-path: "./main.ts"
     config-path: "./config.local-fixture.json"
+    secrets-path: "./secret-names.yaml"
+
+production-settings:
+  user-workflow:
+    workflow-name: "mandate-sealed-swap-runner"
+    deployment-registry: "private"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.production.json"
     secrets-path: "./secret-names.yaml"

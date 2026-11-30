@@ -1,4 +1,5 @@
-// Mandate sealed swap runner (Chainlink CRE, handlerInTee). NOT DEPLOYED, and PrivateSwap is deployed nowhere.
+// Mandate sealed swap runner (Chainlink CRE, handlerInTee). NOT DEPLOYED. Ethereum first: PrivateSwap is rehearsed on a fork of
+// Ethereum, not sent yet.
 //
 // PrivateSwap (src/helpers/PrivateSwap.sol) lets a World-ID-bound wallet `seal` the hash of a swap order; from
 // the NEXT block on, anyone holding the order and its salt may `run` it. Until then nobody can tell the pool,
@@ -140,6 +141,8 @@ export const makeOnCron =
   (deps: Deps) =>
   (runtime: TeeRuntime<SealedConfig>, _trigger: unknown): Result => {
     const cfg = runtime.config;
+    // a config whose PrivateSwap is still a REPLACE note (Ethereum's, until the deploy writes it) fails before the vault and the node
+    if (!/^0x[0-9a-fA-F]{40}$/.test(cfg.privateSwap)) throw new Error('privateSwap is not an address');
     // PRIVATE: the order, the wallet and the salt stay in this scope until the run call.
     const s = runtime.getSecrets([{ id: cfg.orderSecretId }, { id: cfg.saltSecretId }]).result();
     const raw = s[cfg.orderSecretId]?.value;

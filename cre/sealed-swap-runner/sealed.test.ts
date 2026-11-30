@@ -7,7 +7,7 @@
 // own words: "Once it runs ALL of it is public"); a positive control checks that.
 import { describe, expect, test } from 'bun:test';
 import type { TeeRuntime } from '@chainlink/cre-sdk';
-import { decodeFunctionData, encodeAbiParameters, getAddress, keccak256, numberToHex, toHex, type Hex } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, getAddress, keccak256, numberToHex, toHex, type Address, type Hex } from 'viem';
 import { type SealedConfig, type Status, commitmentOf, makeOnCron, privateSwapAbi, sealIdOf } from './sealed';
 
 const PRIVATE_SWAP = getAddress('0x00000000000000000000000000000000005ea1ed'); // a fixture address: PrivateSwap is deployed nowhere
@@ -181,5 +181,21 @@ describe('commitment', () => {
   test('control: a planted leak would be caught', () => {
     expect(leaks(`amount ${ORDER.amountIn}`).length).toBeGreaterThan(0);
     expect(leaks(toHex(ORDER.minOut, { size: 32 })).length).toBeGreaterThan(0);
+  });
+});
+
+// Ethereum first (owner, 2026-11-30): the production config is Ethereum's. Until PrivateSwap is deployed there its address in the
+// config is a REPLACE note; a run with such a config must fail closed before it reads the vault or asks any node.
+describe('config guard (Ethereum production)', () => {
+  test('a PrivateSwap that is not an address fails closed, before the vault and before the node', () => {
+    const cfg = { ...config, chainId: 1, privateSwap: 'REPLACE: the PrivateSwap on Ethereum' as Address };
+    expect(() => run(states[0][1], cfg)).toThrow('privateSwap is not an address');
+  });
+  test('the production config targets Ethereum (chain 1) and names the vault ids, never a value', async () => {
+    const prod = (await import('./config.production.json')).default as Record<string, unknown>;
+    expect(prod.chainId).toBe(1);
+    expect(prod.orderSecretId).toBe('SEALED_ORDER');
+    expect(prod.saltSecretId).toBe('SEALED_SALT');
+    expect(String(prod.rpcUrl).startsWith('https://')).toBe(true);
   });
 });

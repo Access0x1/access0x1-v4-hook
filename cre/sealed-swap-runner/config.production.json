@@ -1,0 +1,8 @@
+{
+  "schedule": "0 * * * * *",
+  "rpcUrl": "https://ethereum-rpc.publicnode.com",
+  "chainId": 1,
+  "privateSwap": "REPLACE: the PrivateSwap on Ethereum that script/private-swap.sh ethereum live deploys (it writes the address here)",
+  "orderSecretId": "SEALED_ORDER",
+  "saltSecretId": "SEALED_SALT"
+}

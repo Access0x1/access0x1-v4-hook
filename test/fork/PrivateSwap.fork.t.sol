@@ -13,11 +13,12 @@ import {PrivateSwapDeploy} from "../../script/PrivateSwapDeploy.s.sol";
 /// A stand-in for the Safe on the fork: the deploy script requires the guardian to hold code.
 contract StandInSafe {}
 
-/// The deploy rehearsed on a fork of Unichain Sepolia at its head: script/PrivateSwapDeploy.s.sol deploys beside the LIVE hook and reads
+/// The deploy rehearsed on a fork of Ethereum or Unichain Sepolia at its head: script/PrivateSwapDeploy.s.sol deploys beside the LIVE hook and reads
 /// every immutable back; then a bound wallet seals and, a block later, runs a real swap of ETH for USDC through the LIVE pool, the
 /// recipient is paid, nothing stays in the contract; the guardian blocks the person and their next seal is refused. Sends nothing to
 /// the live chain. The issuer key is a throwaway made here (fork only); on the live chain the issuer is the badge issuer's key.
-/// It runs only when UNICHAIN_SEPOLIA_RPC is set; the hook and the pool come from the record (script/private-swap.sh check passes them):
+/// It runs only when PRIVATE_SWAP_FORK_RPC (or UNICHAIN_SEPOLIA_RPC) is set; the hook and the pool come from the record
+/// (script/private-swap.sh [ethereum] check passes them):
 ///   UNICHAIN_SEPOLIA_RPC=https://sepolia.unichain.org forge test --match-path test/fork/PrivateSwap.fork.t.sol -vv
 contract PrivateSwapForkTest is Test {
     bytes32 constant TAG = keccak256("fork-person");
@@ -32,7 +33,7 @@ contract PrivateSwapForkTest is Test {
     StandInSafe safe;
 
     function setUp() public {
-        string memory rpc = vm.envOr("UNICHAIN_SEPOLIA_RPC", string(""));
+        string memory rpc = vm.envOr("PRIVATE_SWAP_FORK_RPC", vm.envOr("UNICHAIN_SEPOLIA_RPC", string("")));
         if (bytes(rpc).length == 0) return; // offline: every test returns at once
         vm.createSelectFork(rpc);
         onFork = true;
@@ -77,7 +78,7 @@ contract PrivateSwapForkTest is Test {
         _bind();
         assertTrue(desk.canSeal(person));
 
-        uint128 amountIn = 1e14; // 0.0001 test ETH
+        uint128 amountIn = 1e14; // 0.0001 ETH (fork money only)
         PrivateSwap.Order memory o = PrivateSwap.Order(key, true, amountIn, 1, payee, uint64(block.timestamp + 1 hours));
         bytes32 c = desk.commitmentOf(o, SALT);
         vm.prank(person);
@@ -92,7 +93,7 @@ contract PrivateSwapForkTest is Test {
         assertGt(got, 0, "the live pool paid nothing");
         assertEq(usdc.balanceOf(payee) - before, got);
         assertEq(address(desk).balance + usdc.balanceOf(address(desk)), 0);
-        emit log_named_uint("live pool: test USDC (6 decimals) for 0.0001 test ETH", got);
+        emit log_named_uint("live pool: USDC (6 decimals) for 0.0001 ETH", got);
 
         vm.prank(address(safe));
         desk.blockTag(TAG, keccak256("fork rehearsal"));
