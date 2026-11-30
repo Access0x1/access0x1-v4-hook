@@ -27,7 +27,7 @@ import {
 import { mainnet, robinhood, unichainSepolia } from "viem/chains";
 import { BOOTSTRAP_RPC, READY_TIMEOUT_MS, REQUEST_TIMEOUT_MS, reads } from "./anon";
 import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI } from "./calls";
-import { DRAW_NETWORK, NETWORK, PART_R, STOCK_NETWORK, type DrawRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
+import { DRAW_NETWORK, NETWORK, PART_R, STOCK_NETWORK, type BorrowMarket, type BorrowRecord, type DrawRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
 import type { DrawRead, PartRRead, Permissions } from "./record";
 import { permitDomainSeparator, type PermitDomain } from "./sign";
 
@@ -771,3 +771,77 @@ export async function permitDomainOf(token: Address, owner: Address, chainId: nu
     return at(null, "EIP-712 domain, nonce", "the token answers no EIP-2612 permit", block);
   }
 }
+
+// ---- Robinhood Chain: borrow dollars against a stock (Morpho Blue) ----
+// Every number the Borrow page shows, read at one block through the Robinhood Chain client: the market's totals (Morpho.market), Morpho's
+// own price for the stock (the market's oracle, USDG raw per stock raw scaled by 1e36, the same price Morpho checks on every borrow), the
+// rate the market's interest model gives now (borrowRateView), and with a wallet the person's position, balances and approvals to Morpho.
+
+const MORPHO_READ_ABI = parseAbi([
+  "struct MarketParams { address loanToken; address collateralToken; address oracle; address irm; uint256 lltv; }",
+  "struct Market { uint128 totalSupplyAssets; uint128 totalSupplyShares; uint128 totalBorrowAssets; uint128 totalBorrowShares; uint128 lastUpdate; uint128 fee; }",
+  "function market(bytes32 id) view returns (uint128, uint128, uint128, uint128, uint128, uint128)",
+  "function position(bytes32 id, address user) view returns (uint256 supplyShares, uint128 borrowShares, uint128 collateral)",
+  "function price() view returns (uint256)",
+  "function borrowRateView(MarketParams marketParams, Market market) view returns (uint256)",
+]);
+
+export type BorrowRead = {
+  totalSupplyAssets: bigint;
+  totalBorrowAssets: bigint;
+  totalBorrowShares: bigint;
+  /** The loan coin's decimals (ERC20.decimals). */
+  loanDecimals: number;
+  /** Morpho's price: loan coin raw per stock raw, scaled by 1e36. */
+  price: bigint;
+  /** The borrow rate now, per second, scaled by 1e18; null when the interest model gives no view. */
+  ratePerSecond: bigint | null;
+  mine: { borrowShares: bigint; collateral: bigint; stock: bigint; dollars: bigint; stockAllowance: bigint; dollarAllowance: bigint } | null;
+};
+
+export async function borrowReadOf(rec: BorrowRecord, m: BorrowMarket, account: Address | null, block: bigint, c: Reader = stockClient()): Promise<Reading<BorrowRead>> {
+  if (!rec.morpho) throw new Error("No Morpho market is listed for Robinhood Chain.");
+  const morpho = rec.morpho;
+  const t = (await c.readContract({ address: morpho, abi: MORPHO_READ_ABI, functionName: "market", args: [m.id], blockNumber: block })) as readonly bigint[];
+  const [totalSupplyAssets, totalSupplyShares, totalBorrowAssets, totalBorrowShares, lastUpdate, fee] = t as [bigint, bigint, bigint, bigint, bigint, bigint];
+  const price = (await c.readContract({ address: m.oracle, abi: MORPHO_READ_ABI, functionName: "price", blockNumber: block })) as bigint;
+  const loanDecimals = Number(await c.readContract({ address: m.loanToken, abi: ERC20_ABI, functionName: "decimals", blockNumber: block }));
+  let ratePerSecond: bigint | null = null;
+  try {
+    ratePerSecond = (await c.readContract({
+      address: m.irm,
+      abi: MORPHO_READ_ABI,
+      functionName: "borrowRateView",
+      args: [
+        { loanToken: m.loanToken, collateralToken: m.collateralToken, oracle: m.oracle, irm: m.irm, lltv: m.lltv },
+        { totalSupplyAssets, totalSupplyShares, totalBorrowAssets, totalBorrowShares, lastUpdate, fee },
+      ],
+      blockNumber: block,
+    })) as bigint;
+  } catch {
+    ratePerSecond = null; // the page says the rate is not known, never a guess
+  }
+  let mine: BorrowRead["mine"] = null;
+  if (account) {
+    const read = <T>(address: Address, abi: Abi, functionName: string, args: readonly unknown[]) =>
+      c.readContract({ address, abi, functionName, args, blockNumber: block } as never) as Promise<T>;
+    const [pos, stock, dollars, stockAllowance, dollarAllowance] = await Promise.all([
+      read<readonly [bigint, bigint, bigint]>(morpho, MORPHO_READ_ABI, "position", [m.id, account]),
+      read<bigint>(m.collateralToken, ERC20_ABI, "balanceOf", [account]),
+      read<bigint>(m.loanToken, ERC20_ABI, "balanceOf", [account]),
+      read<bigint>(m.collateralToken, ERC20_ABI, "allowance", [account, morpho]),
+      read<bigint>(m.loanToken, ERC20_ABI, "allowance", [account, morpho]),
+    ]);
+    mine = { borrowShares: pos[1], collateral: pos[2], stock, dollars, stockAllowance, dollarAllowance };
+  }
+  return at(
+    { totalSupplyAssets, totalBorrowAssets, totalBorrowShares, loanDecimals, price, ratePerSecond, mine },
+    "token units (smallest); price scaled by 1e36; rate per second scaled by 1e18",
+    "Morpho.market, Morpho.position, oracle.price, irm.borrowRateView, ERC20.balanceOf/allowance(account, Morpho)",
+    block,
+  );
+}
+
+/** The Borrow page's calls, run first from the person's own account on Robinhood Chain's head (eth_simulateV1). Nothing is sent. */
+export const rehearseBorrow = (from: Address, calls: readonly { to: Address; data: Hex; value: bigint }[], c: Rehearser = stockClient() as unknown as Rehearser) =>
+  rehearseCalls(from, calls, c);

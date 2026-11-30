@@ -4,8 +4,8 @@
 
 import { decodeFunctionResult, encodeFunctionData, getAddress, parseAbi, toHex, type Address, type Hex } from "viem";
 import { chainOf, injected, type Eip1193 } from "../lib/kit/wallet";
-import { assertClaimCall, assertDrawCall, assertOurCall, assertStockCall, drawNotOpen, type Built, type Context, type DrawContext, type StockContext } from "./calls";
-import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, type DrawRecord, type MandateRecord, type Network, type StockRecord } from "./deployment";
+import { assertBorrowCall, assertClaimCall, assertDrawCall, assertOurCall, assertStockCall, drawNotOpen, type BorrowContext, type Built, type Context, type DrawContext, type StockContext } from "./calls";
+import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, type BorrowRecord, type DrawRecord, type MandateRecord, type Network, type StockRecord } from "./deployment";
 
 export { injected, type Eip1193 };
 
@@ -207,6 +207,30 @@ export async function sendStockBatch(provider: Eip1193, rec: StockRecord, from: 
         calls: items.map(({ call }) => ({ to: call.to, data: call.data, value: toHex(call.value) })),
       },
     ],
+  });
+  const id = typeof sent === "string" ? sent : (sent as { id?: unknown } | null)?.id;
+  if (typeof id !== "string" || !id) throw new Error("The wallet gave no batch id. Check your wallet's activity before trying again.");
+  return id;
+}
+
+// ROBINHOOD CHAIN, BORROW AGAINST A STOCK: each call passes extend/calls.ts assertBorrowCall for the person's own account BEFORE the wallet
+// is asked anything, and goes out pinned to Robinhood Chain (a wallet moved to another chain since it connected sends nothing).
+
+export const connectToBorrow = (provider: Eip1193): Promise<Address> => connectTo(provider, { chainId: STOCK_NETWORK.chainId, chainName: STOCK_NETWORK.chainName }, STOCK_NETWORK);
+
+export async function sendBorrowCall(provider: Eip1193, rec: BorrowRecord, from: Address, call: Built, ctx: Omit<BorrowContext, "from"> = {}): Promise<Hex> {
+  assertBorrowCall(rec, call, { ...ctx, from });
+  return pinnedSend(provider, { chainId: rec.chainId, chainName: STOCK_NETWORK.chainName }, { from, to: call.to, data: call.data, value: toHex(call.value) });
+}
+
+export async function sendBorrowBatch(provider: Eip1193, rec: BorrowRecord, from: Address, items: readonly { call: Built; ctx?: Omit<BorrowContext, "from"> }[]): Promise<string> {
+  if (items.length < 2) throw new Error("A batch is two calls or more: one call is sent on its own.");
+  for (const { call, ctx } of items) assertBorrowCall(rec, call, { ...ctx, from });
+  const current = await chainOf(provider);
+  if (current !== rec.chainId) throw new Error(`Your wallet is on chain ${current}. Switch it to ${STOCK_NETWORK.chainName} (chain ${rec.chainId}) first: nothing was sent.`);
+  const sent = await provider.request({
+    method: "wallet_sendCalls",
+    params: [{ version: "2.0.0", from, chainId: toHex(rec.chainId), atomicRequired: true, calls: items.map(({ call }) => ({ to: call.to, data: call.data, value: toHex(call.value) })) }],
   });
   const id = typeof sent === "string" ? sent : (sent as { id?: unknown } | null)?.id;
   if (typeof id !== "string" || !id) throw new Error("The wallet gave no batch id. Check your wallet's activity before trying again.");
