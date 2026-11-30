@@ -3,6 +3,8 @@ src = "src"
 test = "test"
 script = "script"
 libs = ["lib"]
+# the stock list (script/stocks.py writes it) and the records, read by script/RobinhoodStocks.s.sol and its fork test
+fs_permissions = [{ access = "read", path = "./deployments" }]
 # build output lives in .forge/ so the folders out/ and cache/ of the earlier work are left alone
 out = ".forge/out"
 cache_path = ".forge/cache"

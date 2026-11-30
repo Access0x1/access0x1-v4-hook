@@ -1,0 +1,652 @@
+{
+  "chainId": 4663,
+  "block": 126114957,
+  "gate": "0x9a087efd1fec79af1e41f22baa57967f5d095cee",
+  "sources": [
+    "https://reference-data-directory.vercel.app/feeds-robinhood-mainnet.json",
+    "https://api.robinhood.com/rhj/assets/",
+    "the chain at block"
+  ],
+  "stocks": [
+    {
+      "symbol": "AAPL",
+      "token": "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9",
+      "feed": "0x6b22a786baa607d76728168703a39ea9c99f2cd0",
+      "feedLabel": "Robinhood AAPL / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "poolId": "0xc748f4671a867db48b552f6b7650bf3255e05f80f00e3f7aad1b17ccb7898fdb",
+        "liquidity": 137838558464707134
+      }
+    },
+    {
+      "symbol": "AMD",
+      "token": "0x86923f96303d656e4aa86d9d42d1e57ad2023fdc",
+      "feed": "0x943a29e7ae51a4798823ca9eed2ed533b2a22c72",
+      "feedLabel": "Robinhood AMD / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0x86923f96303d656e4aa86d9d42d1e57ad2023fdc",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0xde9f85fdd9e05a943a52f2c69ffafe3064a3287df03d02c9b431bc92d4781274",
+        "liquidity": 37345035153449431
+      }
+    },
+    {
+      "symbol": "AMZN",
+      "token": "0x12f190a9f9d7d37a250758b26824b97ce941bf54",
+      "feed": "0xd5a1508ced74c084ebf3cbe853e2c968fb2a651c",
+      "feedLabel": "Robinhood AMZN / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x12f190a9f9d7d37a250758b26824b97ce941bf54",
+        "currency1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "poolId": "0xd32646872e6712af8cf778e34b6bbef1d2ae0bddd83764e1b07333518ad59333",
+        "liquidity": 6445235027103787
+      }
+    },
+    {
+      "symbol": "ASML",
+      "token": "0x47f93d52cbec7c6d2cfc080e154002370a60daea",
+      "feed": "0xb4106147e8cce40b7d46124090d373a71b70f87d",
+      "feedLabel": "Robinhood ASML / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "BABA",
+      "token": "0xad25ac6c84d497db898fa1e8387bf6af3532a1c4",
+      "feed": "0x62cc8f9b5f56a33c9c8a60c8b92779f523c4e984",
+      "feedLabel": "Robinhood BABA / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "CLSK",
+      "token": "0xcbb95bbf36099d34da091dc6fa6f49efa257cee3",
+      "feed": "0x810c12d3a554bc47fd39597fe3b3aac4941f50ef",
+      "feedLabel": "Robinhood CLSK / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "COIN",
+      "token": "0x6330d8c3178a418788df01a47479c0ce7ccf450b",
+      "feed": "0xa3a468a452940b7d6b69991207b508c609a98ef2",
+      "feedLabel": "Robinhood COIN / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0x6330d8c3178a418788df01a47479c0ce7ccf450b",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0x007a13fa152f6dc383cad20a8eaab4e1e2538b606936eae2a424f8aa47d6db31",
+        "liquidity": 29481908083484953
+      }
+    },
+    {
+      "symbol": "CRCL",
+      "token": "0xdf0992e440dd0be65bd8439b609d6d4366bf1cb5",
+      "feed": "0x6652edf64ba3731c4f2d3ce821a0fb1f1f6b482a",
+      "feedLabel": "Robinhood CRCL / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "CRWV",
+      "token": "0x5f10a1c971b69e47e059e1dc91901b59b3fb49c3",
+      "feed": "0xe1b3aabcafad1c94708dc1367dcff8aa4407487c",
+      "feedLabel": "Robinhood CRWV / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "DELL",
+      "token": "0x941ae714ec6d8130c7b75d67160ca08f1e7d11dd",
+      "feed": "0x1c6c8cadbe02e19129c39ddb92281ce4c0bf206b",
+      "feedLabel": "Robinhood DELL-USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "EWY",
+      "token": "0x7f0abef0c07280f82c6a08ead09ded6bae2c13fc",
+      "feed": "0xefdf54610b62a7753ec30bdc380847c12d32e1d1",
+      "feedLabel": "Robinhood EWY / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0x7f0abef0c07280f82c6a08ead09ded6bae2c13fc",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0x3a8a5ae2bfec683c97cae706d5cd4775cf01abd691504a19860ec2218da0e858",
+        "liquidity": 25425619359603
+      }
+    },
+    {
+      "symbol": "GME",
+      "token": "0x1b0e319c6a659f002271b69db8a7df2f911c153e",
+      "feed": "0x27c71df6a64fb476468edf256cf72c038bab5b67",
+      "feedLabel": "Robinhood GME / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x1b0e319c6a659f002271b69db8a7df2f911c153e",
+        "currency1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0x3d436b4fdc532c61a0bf15d6cae80a66eb8f28ee9daec34dbec4b5bc9964063b",
+        "liquidity": 1778065729995055
+      }
+    },
+    {
+      "symbol": "GOOGL",
+      "token": "0x2e0847e8910a9732eb3fb1bb4b70a580adad4fe3",
+      "feed": "0xf6f373a037c30f0e5010d854385ca89185ae638b",
+      "feedLabel": "Robinhood GOOGL / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x2e0847e8910a9732eb3fb1bb4b70a580adad4fe3",
+        "currency1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "poolId": "0xd4ecb79fdc521d7725d22b33ed43cb4e47aa96bfad76aa29577e3151f723ac5e",
+        "liquidity": 16462538125232623
+      }
+    },
+    {
+      "symbol": "INTC",
+      "token": "0xc72b96e0e48ecd4dc75e1e45396e26300bc39681",
+      "feed": "0x3f390c5c24628ac7c489515402235fead71d1913",
+      "feedLabel": "Robinhood INTC / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xc72b96e0e48ecd4dc75e1e45396e26300bc39681",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0xf2e329e631d0fb315a5c563ee3a9120f24822b5ef6c502a91cb56b174d5d8c22",
+        "liquidity": 2478671385744220
+      }
+    },
+    {
+      "symbol": "IONQ",
+      "token": "0x558378e000d634a36593e338ebacdd6207640efe",
+      "feed": "0x22efec4919baf55f360e0edee4abeb26de4971eb",
+      "feedLabel": "Robinhood IONQ / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "META",
+      "token": "0xc0d6457c16cc70d6790dd43521c899c87ce02f35",
+      "feed": "0x7c38c00c30bee9378381e7b6135d7283356d71b1",
+      "feedLabel": "Robinhood META / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xc0d6457c16cc70d6790dd43521c899c87ce02f35",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "poolId": "0x5875d407a42965b0e768c8925cea290e06fa50603ef34fc99eb92a1050e6ae36",
+        "liquidity": 96158657533929735
+      }
+    },
+    {
+      "symbol": "MSFT",
+      "token": "0xe93237c50d904957cf27e7b1133b510c669c2e74",
+      "feed": "0x45c3c877c15e6ba2ebb19ea114ea508d14c1af2e",
+      "feedLabel": "Robinhood MSFT / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xe93237c50d904957cf27e7b1133b510c669c2e74",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "poolId": "0x9194a557b6a6bb2236b49ea7e2bbccec5d3eeb705aef00903be4b3de1d949579",
+        "liquidity": 37091889336489637
+      }
+    },
+    {
+      "symbol": "MSTR",
+      "token": "0xec262a75e413fafd0df80480274532c79d42da09",
+      "feed": "0x396118bdfb181e6240e74d243f266b061c0edc3d",
+      "feedLabel": "Robinhood MSTR / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "MU",
+      "token": "0xff080c8ce2e5feadaca0da81314ae59d232d4afd",
+      "feed": "0x425eefdcf05ed6526c3ce61af99429a228a6d596",
+      "feedLabel": "Robinhood MU / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xff080c8ce2e5feadaca0da81314ae59d232d4afd",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0x6fa3ee0048e78bf0a513eb0ab56f482944a767c21db990fcf555605e69f05659",
+        "liquidity": 19153351515429300
+      }
+    },
+    {
+      "symbol": "NBIS",
+      "token": "0x9d9c6684f596f66a64c030b93a886d51fd4d7931",
+      "feed": "0xe1d87b116ba0fe898998f1d140339d1fa1e09705",
+      "feedLabel": "Robinhood NBIS / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "NVDA",
+      "token": "0xd0601ce157db5bdc3162bbac2a2c8af5320d9eec",
+      "feed": "0x379ec4f7c378f34a1b47e4f3cbebcbac3e8e9f15",
+      "feedLabel": "Robinhood NVDA / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": true,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xd0601ce157db5bdc3162bbac2a2c8af5320d9eec",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "poolId": "0x3bb34a44f1b2b5f32c034c38a53065a521a47b199700fa9bd19d60985ff24bf1",
+        "liquidity": 38153094361770051
+      }
+    },
+    {
+      "symbol": "ORCL",
+      "token": "0xb0992820e760d836549ba69bc7598b4af75dee03",
+      "feed": "0x0e6a64a2b58a6693a531e6c555f3a5d042eea844",
+      "feedLabel": "Robinhood ORCL / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xb0992820e760d836549ba69bc7598b4af75dee03",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0xc2ce4784e1e72cf0221b51b30c8aaadf6c0b12863cf03ab3687854fb7b1d850a",
+        "liquidity": 53413822351946306
+      }
+    },
+    {
+      "symbol": "PLTR",
+      "token": "0x894e1ec2d74ffe5aef8dc8a9e84686accb964f2a",
+      "feed": "0x820abedff239034956b7a9d2f0a331f9f075eb4c",
+      "feedLabel": "Robinhood PLTR / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0x894e1ec2d74ffe5aef8dc8a9e84686accb964f2a",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0xee430ee1003e1985e1828a01b9a20dad67ad4302994fe2abb4a173de4ac54623",
+        "liquidity": 71500204075609735
+      }
+    },
+    {
+      "symbol": "QQQ",
+      "token": "0xd5f3879160bc7c32ebb4dc785f8a4f505888de68",
+      "feed": "0x80901d846d5d7b030f26b480776ee3b29374c2ae",
+      "feedLabel": "Robinhood QQQ / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xd5f3879160bc7c32ebb4dc785f8a4f505888de68",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "poolId": "0xf9568ec0cba6e9ba30d9daabbf3e807813b8852e5737b7d83ea06529c73c9758",
+        "liquidity": 27185714519916
+      }
+    },
+    {
+      "symbol": "RGTI",
+      "token": "0x284358abc07f9359f19f4b5b4ac91901be2597ba",
+      "feed": "0x2a045cf1c49c61c166c036d2f06fa2d2d984f765",
+      "feedLabel": "Robinhood RGTI / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "RKLB",
+      "token": "0x3b14c39e89d60d627b42a1a4ca45b5bb45fc12e2",
+      "feed": "0x045477bf65aef6f4f2386ad0164579e48381cc74",
+      "feedLabel": "Robinhood RKLB / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "SGOV",
+      "token": "0x92fd66527192e3e61d4ddd13322aa222de86f9b5",
+      "feed": "0xa0df4ee0fff975306345875e3548fcc519577a11",
+      "feedLabel": "Robinhood SGOV-USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0x92fd66527192e3e61d4ddd13322aa222de86f9b5",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0x811d9676a31fb1cf01edb0cb42da1fb56d8af4b16bc8f594548e0e1c6888972e",
+        "liquidity": 6780826905816
+      }
+    },
+    {
+      "symbol": "SLV",
+      "token": "0x411efb0e7f985935daec3d4c3ebaea0d0ad7d89f",
+      "feed": "0x209b73908e92ae021826ed79609845451ecba2ce",
+      "feedLabel": "Robinhood SLV / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x411efb0e7f985935daec3d4c3ebaea0d0ad7d89f",
+        "currency1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0x0871c31296256801c7e892796fc59122dfa666ce359e4418ab5cf78933fececb",
+        "liquidity": 4368005707162
+      }
+    },
+    {
+      "symbol": "SNDK",
+      "token": "0xb90a19ff0af67f7779aff50a882a9cff42446400",
+      "feed": "0xfb133fa4b7b385802b693a293606682df47109a3",
+      "feedLabel": "Robinhood SNDK / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xb90a19ff0af67f7779aff50a882a9cff42446400",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0x2707cb88a6a40fa0f948f58958051ba097d6f6a3cf7f87929bd68ccc5becea24",
+        "liquidity": 20676882499399534
+      }
+    },
+    {
+      "symbol": "SPCX",
+      "token": "0x4a0e65a3eccec6dbe60ae065f2e7bb85fae35eea",
+      "feed": "0xb265810950ba6c5c0ff821c9963014a56fd8bffb",
+      "feedLabel": "Robinhood SPCX / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x4a0e65a3eccec6dbe60ae065f2e7bb85fae35eea",
+        "currency1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0xcb6ffbcc84359535c2cc0a5688c0a76520ea6e0a4820fddd3ac8d7880e576370",
+        "liquidity": 235119715758242750
+      }
+    },
+    {
+      "symbol": "SPY",
+      "token": "0x117cc2133c37b721f49de2a7a74833232b3b4c0c",
+      "feed": "0x319724394d3a0e3669269846abe664cd621f9f6a",
+      "feedLabel": "Robinhood SPY / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x117cc2133c37b721f49de2a7a74833232b3b4c0c",
+        "currency1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "poolId": "0xfe2a80bb5618fd14984b92ca6d45bf5ba67443ddb1435e28b2e48df2fc1526cd",
+        "liquidity": 453914028327208092
+      }
+    },
+    {
+      "symbol": "TSLA",
+      "token": "0x322f0929c4625ed5bad873c95208d54e1c003b2d",
+      "feed": "0x4a1166a659a55625345e9515b32adecea5547c38",
+      "feedLabel": "Robinhood TSLA / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": true,
+      "route": {
+        "currency0": "0x322f0929c4625ed5bad873c95208d54e1c003b2d",
+        "currency1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "poolId": "0x8517f8071ae5b831b738052f12125e8e3d6c158b78728aa44ce3b25e5104d32e",
+        "liquidity": 123069211857391075
+      }
+    },
+    {
+      "symbol": "TSM",
+      "token": "0x58ffe4a942d3885baa22d7520691f611ef09e7aa",
+      "feed": "0x874cf94aa8ec88fd9560094dd065f2fb3e41fc2f",
+      "feedLabel": "Robinhood TSM / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "USAR",
+      "token": "0xd917b029c761d264c6a312bbbcda868658ef86a6",
+      "feed": "0xa994d3684e8400a6c8078226925779fdee682dd9",
+      "feedLabel": "Robinhood USAR-USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": null
+    },
+    {
+      "symbol": "USO",
+      "token": "0xa30fa36db767ad9ed3f7a60fc79526fb4d56d344",
+      "feed": "0x75a9c76ef439e2c7c2e5a34ab105ecfe3766431c",
+      "feedLabel": "Robinhood USO / USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "listed": false,
+      "route": {
+        "currency0": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+        "currency1": "0xa30fa36db767ad9ed3f7a60fc79526fb4d56d344",
+        "fee": 10000,
+        "tickSpacing": 200,
+        "poolId": "0x95c7a15eb2322e4c14ad70b9a04769e3e5a02947c428a8b50609e9e930965394",
+        "liquidity": 891850212881
+      }
+    }
+  ],
+  "refused": [],
+  "feedWithoutToken": [],
+  "toList": {
+    "symbol": [
+      "AAPL",
+      "AMD",
+      "AMZN",
+      "COIN",
+      "EWY",
+      "GME",
+      "GOOGL",
+      "INTC",
+      "META",
+      "MSFT",
+      "MU",
+      "ORCL",
+      "PLTR",
+      "QQQ",
+      "SGOV",
+      "SLV",
+      "SNDK",
+      "SPCX",
+      "SPY",
+      "USO"
+    ],
+    "token": [
+      "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9",
+      "0x86923f96303d656e4aa86d9d42d1e57ad2023fdc",
+      "0x12f190a9f9d7d37a250758b26824b97ce941bf54",
+      "0x6330d8c3178a418788df01a47479c0ce7ccf450b",
+      "0x7f0abef0c07280f82c6a08ead09ded6bae2c13fc",
+      "0x1b0e319c6a659f002271b69db8a7df2f911c153e",
+      "0x2e0847e8910a9732eb3fb1bb4b70a580adad4fe3",
+      "0xc72b96e0e48ecd4dc75e1e45396e26300bc39681",
+      "0xc0d6457c16cc70d6790dd43521c899c87ce02f35",
+      "0xe93237c50d904957cf27e7b1133b510c669c2e74",
+      "0xff080c8ce2e5feadaca0da81314ae59d232d4afd",
+      "0xb0992820e760d836549ba69bc7598b4af75dee03",
+      "0x894e1ec2d74ffe5aef8dc8a9e84686accb964f2a",
+      "0xd5f3879160bc7c32ebb4dc785f8a4f505888de68",
+      "0x92fd66527192e3e61d4ddd13322aa222de86f9b5",
+      "0x411efb0e7f985935daec3d4c3ebaea0d0ad7d89f",
+      "0xb90a19ff0af67f7779aff50a882a9cff42446400",
+      "0x4a0e65a3eccec6dbe60ae065f2e7bb85fae35eea",
+      "0x117cc2133c37b721f49de2a7a74833232b3b4c0c",
+      "0xa30fa36db767ad9ed3f7a60fc79526fb4d56d344"
+    ],
+    "feed": [
+      "0x6b22a786baa607d76728168703a39ea9c99f2cd0",
+      "0x943a29e7ae51a4798823ca9eed2ed533b2a22c72",
+      "0xd5a1508ced74c084ebf3cbe853e2c968fb2a651c",
+      "0xa3a468a452940b7d6b69991207b508c609a98ef2",
+      "0xefdf54610b62a7753ec30bdc380847c12d32e1d1",
+      "0x27c71df6a64fb476468edf256cf72c038bab5b67",
+      "0xf6f373a037c30f0e5010d854385ca89185ae638b",
+      "0x3f390c5c24628ac7c489515402235fead71d1913",
+      "0x7c38c00c30bee9378381e7b6135d7283356d71b1",
+      "0x45c3c877c15e6ba2ebb19ea114ea508d14c1af2e",
+      "0x425eefdcf05ed6526c3ce61af99429a228a6d596",
+      "0x0e6a64a2b58a6693a531e6c555f3a5d042eea844",
+      "0x820abedff239034956b7a9d2f0a331f9f075eb4c",
+      "0x80901d846d5d7b030f26b480776ee3b29374c2ae",
+      "0xa0df4ee0fff975306345875e3548fcc519577a11",
+      "0x209b73908e92ae021826ed79609845451ecba2ce",
+      "0xfb133fa4b7b385802b693a293606682df47109a3",
+      "0xb265810950ba6c5c0ff821c9963014a56fd8bffb",
+      "0x319724394d3a0e3669269846abe664cd621f9f6a",
+      "0x75a9c76ef439e2c7c2e5a34ab105ecfe3766431c"
+    ],
+    "fee": [
+      3000,
+      10000,
+      3000,
+      10000,
+      10000,
+      10000,
+      3000,
+      10000,
+      3000,
+      3000,
+      10000,
+      10000,
+      10000,
+      3000,
+      10000,
+      10000,
+      10000,
+      10000,
+      3000,
+      10000
+    ],
+    "tickSpacing": [
+      60,
+      200,
+      60,
+      200,
+      200,
+      200,
+      60,
+      200,
+      60,
+      60,
+      200,
+      200,
+      200,
+      60,
+      200,
+      200,
+      200,
+      200,
+      60,
+      200
+    ],
+    "poolId": [
+      "0xc748f4671a867db48b552f6b7650bf3255e05f80f00e3f7aad1b17ccb7898fdb",
+      "0xde9f85fdd9e05a943a52f2c69ffafe3064a3287df03d02c9b431bc92d4781274",
+      "0xd32646872e6712af8cf778e34b6bbef1d2ae0bddd83764e1b07333518ad59333",
+      "0x007a13fa152f6dc383cad20a8eaab4e1e2538b606936eae2a424f8aa47d6db31",
+      "0x3a8a5ae2bfec683c97cae706d5cd4775cf01abd691504a19860ec2218da0e858",
+      "0x3d436b4fdc532c61a0bf15d6cae80a66eb8f28ee9daec34dbec4b5bc9964063b",
+      "0xd4ecb79fdc521d7725d22b33ed43cb4e47aa96bfad76aa29577e3151f723ac5e",
+      "0xf2e329e631d0fb315a5c563ee3a9120f24822b5ef6c502a91cb56b174d5d8c22",
+      "0x5875d407a42965b0e768c8925cea290e06fa50603ef34fc99eb92a1050e6ae36",
+      "0x9194a557b6a6bb2236b49ea7e2bbccec5d3eeb705aef00903be4b3de1d949579",
+      "0x6fa3ee0048e78bf0a513eb0ab56f482944a767c21db990fcf555605e69f05659",
+      "0xc2ce4784e1e72cf0221b51b30c8aaadf6c0b12863cf03ab3687854fb7b1d850a",
+      "0xee430ee1003e1985e1828a01b9a20dad67ad4302994fe2abb4a173de4ac54623",
+      "0xf9568ec0cba6e9ba30d9daabbf3e807813b8852e5737b7d83ea06529c73c9758",
+      "0x811d9676a31fb1cf01edb0cb42da1fb56d8af4b16bc8f594548e0e1c6888972e",
+      "0x0871c31296256801c7e892796fc59122dfa666ce359e4418ab5cf78933fececb",
+      "0x2707cb88a6a40fa0f948f58958051ba097d6f6a3cf7f87929bd68ccc5becea24",
+      "0xcb6ffbcc84359535c2cc0a5688c0a76520ea6e0a4820fddd3ac8d7880e576370",
+      "0xfe2a80bb5618fd14984b92ca6d45bf5ba67443ddb1435e28b2e48df2fc1526cd",
+      "0x95c7a15eb2322e4c14ad70b9a04769e3e5a02947c428a8b50609e9e930965394"
+    ]
+  }
+}
