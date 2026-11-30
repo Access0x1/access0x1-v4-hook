@@ -790,7 +790,7 @@ starter_check() {
   echo "ok   on the fork: StockStarter at $at, its hook, gate, USDG, share and lists read back"
   input="$(python3 -c "import json;print(json.load(open('broadcast/local/RobinhoodStarter.s.sol/4663/deploy-latest.json'))['transactions'][0]['transaction']['input'])")"
   gas="$(cast estimate 0xba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed "$input" --from "$DEPLOYER" --rpc-url "$RPC")" || stop "the live node refuses the creation"
-  echo "ok   the live node's estimate for the creation: $gas gas (with the rehearsal's stand-in wallets; the live split changes only the lists)"
+  echo "ok   the live node's estimate for the creation: $gas gas (with the split file's wallets when it exists, else stand-ins)"
   rm -rf .forge/starter-fork.out broadcast/local/RobinhoodStarter.s.sol
   echo "check starter done"
 }
