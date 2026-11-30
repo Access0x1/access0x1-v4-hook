@@ -760,7 +760,9 @@ stocks_live() {
     --gas-limit "$(( stock_gas * 5 / 4 ))" --rpc-url "$RPC" --json > .forge/stocks-live.json || stop "the send failed: paste this output"
   hash="$(python3 -c "import json;print(json.load(open('.forge/stocks-live.json'))['transactionHash'])")"
   echo "sent $hash"
-  [ "$(cast receipt "$hash" status --rpc-url "$RPC")" = "1 (success)" ] || [ "$(cast receipt "$hash" status --rpc-url "$RPC")" = 1 ] \
+  # the receipt's JSON status field, never `cast receipt … status`: its words differ by cast version ("1 (success)", "1", "true"),
+  # and on 2026-11-30 the word "true" stopped a send that had landed (0x3161…a731, status 1) before its readback
+  [ "$(cast receipt "$hash" --rpc-url "$RPC" --json | python3 -c "import json,sys;print(int(json.load(sys.stdin)['status'],16))")" = 1 ] \
     || stop "the receipt of $hash is not status 1"
   after="$(cast call "$stock_safe" 'nonce()(uint256)' --rpc-url "$RPC")"
   [ "$after" = "$((before + 1))" ] || stop "the Safe's nonce is $after, not $((before + 1))"
