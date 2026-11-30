@@ -134,6 +134,24 @@ Only what runs today is listed.
 | World ID | A wallet proves once with World ID; the server's issuer key signs a voucher and the wallet mints a badge (`CredentialSbt`), one per World ID per chain. `HumanCheck` reads the badge, and the pot (`HumanRebate`) pays a rebate only to a wallet it answers yes for | Ethereum, the pot deployed, its human check not named yet on this kit; the fixed build's test kit on Unichain Sepolia has no pot and no human check, so the pages show no World ID part there |
 | Safe | A Safe made by Safe's own proxy factory (`createProxyWithNonce`) is the `owner` of the price source (it can only add a coin's feed, after a public wait) and the `safe` of the pot (its rate, caps and human check; it can never take the pot's coins) | Ethereum, live (the price source's `owner()` and the pot's `safe()` read 2026-11-28 at block 26516365); the pot on Unichain Sepolia (`deployments/1301.mandate.json`) |
 
+| Morpho | The pages' Borrow screen (`app/extend/screens/borrow.tsx`): a person puts a Stock Token up in a Morpho Blue market on Robinhood Chain (`0x9D53d5E3bd5E8d4Cbfa6DB1ca238AEA02E651010`) and borrows USDG, then pays back and takes the stock back. The markets are read from Morpho's own `CreateMarket` events (`script/borrow.py`); every call is checked against the record before the wallet is asked (`assertBorrowCall`). Uniswap comes first on that screen: the stock earns in a Mandate pool, and Morpho lends against it | Robinhood Chain, live at access0x1.com/hook/borrow since 2026-11-30 (fork round trip 3 of 3, `app/extend/tests/borrow.fork.test.ts`) |
+
+### The integrations Mandate is built around
+
+Mandate's set is nine: **Arrakis, Morpho, NFTX, ENS, Chainlink, World ID, ClickReserv, Colmado and Realsley**, with Uniswap v4 under all of them. The tables above and below say where each one stands today; one that is not live is never described as live.
+
+| Partner | Where it stands today | What it does with Mandate |
+|---|---|---|
+| Chainlink | Live (above) | The hook's only price |
+| World ID | Live on Ethereum (above) | One badge per person; the pot's rebate only for a verified human |
+| Morpho | Live on the pages (above) | Borrow USDG against a Stock Token held beside a Mandate pool |
+| Arrakis | Proven on forks (below) | A managed vault places liquidity beside the hook's range |
+| NFTX | Proven on forks (below) | A floor token sold for dollars through a Mandate pool |
+| ENS | Being connected | A name that resolves to the hook's one address on all four networks |
+| ClickReserv | Being connected | Bookings paid in any coin swap through a Mandate pool before the business is paid |
+| Colmado | Being connected | Orders paid in any coin swap through a Mandate pool before the store is paid |
+| Realsley | Being connected | Listing fees paid in any coin swap through a Mandate pool |
+
 ### Proven on forks of the live networks
 
 Not live with real money: each test copies the live network at a recent block, runs against the partner's real contracts there, and sends nothing. Both ran at hook commit `69491d2` on 2026-11-29 (`src/` is the same at this commit). Arrakis also ships its own v4 hook, so Arrakis is a peer as well as an integration.
