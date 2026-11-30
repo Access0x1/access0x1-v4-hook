@@ -174,6 +174,7 @@ Without `ETHEREUM_RPC` and `BASE_RPC` set, each of these tests returns at once a
 
 ### Built but not live
 
+- **StockLend, LenderPot and RateFeed** (`docs/STOCK-LEND.md`): a holder brings a Stock Token and keeps it while it earns a Mandate pool's fees; lenders' USDG is the dollar half; a tenth of the interest goes to the LenderPot, where World ID verified people stake. Proven at the live Robinhood Chain head (L1, L2, L2b, S1), not deployed. Measured against holding syrupUSDG (4.9307% a year from Chainlink's rate feed): a lender earns more only once more than about half the pot is lent. They go to Ethereum Sepolia and Robinhood testnet first and are run end to end in Chrome before any mainnet send (`docs/TESTNET-E2E.md`).
 - `ChainlinkSource` checks a chain's sequencer-uptime feed where Chainlink publishes one. Unichain Sepolia has none, so the live source holds the zero address there.
 - `PriceRelay` and `PriceMirror` carry a price by Chainlink CCIP or CRE. They are tested against mocks only (`test/PriceRelay.t.sol`, `test/PriceMirror.t.sol`).
 - `FloorToDollars`, the NFTX route in the table above, is deployed on Ethereum (`0xE74B03D481315d8De205fFda33ec93734C16d6C8`, `deployments/1.mandate.json`) and on Base (`0x5431DeDD90cd65da474f547d6daf70A64369A9B6`, `deployments/8453.mandate.json`), but a sale fills only once that network's Mandate ETH pool holds liquidity, and neither pool is open yet.
@@ -185,6 +186,8 @@ Without `ETHEREUM_RPC` and `BASE_RPC` set, each of these tests returns at once a
 | [`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md) | Every part, the life of a pool, where the money and the price live, one swap step by step, who may call what, and each callback as a diagram |
 | [`docs/INTEGRATING.md`](docs/INTEGRATING.md) | For an app or an agent: one example call per verb, the events, attribution with a builder code. There is no allowlist and no key of ours between an app and the hook. |
 | [`docs/ROBINHOOD.md`](docs/ROBINHOOD.md) | The helpers for tokenized stocks on Robinhood Chain: `StockDoor`, `StockGate`, `StockLens`, `StockShelf`, `AgentFloat`, with their fork results |
+| [`docs/STOCK-LEND.md`](docs/STOCK-LEND.md) | Bring a stock, keep it, earn Uniswap fees: the lending pot, its numbers, its gates |
+| [`docs/TESTNET-E2E.md`](docs/TESTNET-E2E.md) | Which coins and Chainlink feeds each testnet has (read on chain), and the testnet-then-mainnet order |
 | [`docs/PROOF.md`](docs/PROOF.md) | Tests, sabotage, static analysis, sizes, gas, and what was not checked |
 | [`docs/ON-CHAIN.md`](docs/ON-CHAIN.md) | Every deployment and its addresses, generated from the chain record |
 | [`HOOKLIST.md`](HOOKLIST.md) | The two filings with Uniswap (the hooklist and the routing allowlist), and what their review should find |
