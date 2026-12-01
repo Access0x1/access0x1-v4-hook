@@ -243,11 +243,21 @@ contract ArrakisForkTest is Test {
     /// desk its curator, and the desk lets Arrakis's live universal executor (read from Arrakis's manager on the fork) choose
     /// the pool's width. The hook still places the range at Chainlink's price inside the pool's bounds; a stranger is
     /// refused; the hook's provider still leaves in full. Sends nothing.
+    function test_fork_ethereum_arrakisExecutor_choosesTheMandateRange_throughARangeDesk() public {
+        string memory rpc = vm.envOr("ETHEREUM_RPC", string(""));
+        if (bytes(rpc).length == 0) return; // offline
+        _desk(rpc, 1);
+    }
+
     function test_fork_base_arrakisExecutor_choosesTheMandateRange_throughARangeDesk() public {
         string memory rpc = vm.envOr("BASE_RPC", string(""));
         if (bytes(rpc).length == 0) return; // offline
+        _desk(rpc, 8453);
+    }
+
+    function _desk(string memory rpc, uint256 chainId) internal {
         vm.createSelectFork(rpc);
-        require(block.chainid == 8453, "not Base");
+        require(block.chainid == chainId, "wrong network");
         console.log("forked at block", block.number);
         _noCode(curator);
         _noCode(alice);
@@ -285,7 +295,7 @@ contract ArrakisForkTest is Test {
         assertEq(r.usdc.balanceOf(address(desk)), 0, "the desk holds dollars");
     }
 
-    /// Set by the desk test: the pool opens through a RangeDesk whose chooser is Arrakis's executor.
+    /// Set by the desk test: the pool opens through a RangeDesk, where Arrakis's executor chooses.
     bool viaDesk;
     RangeDesk desk;
 
@@ -384,19 +394,19 @@ contract ArrakisForkTest is Test {
         r.id = r.key.toId();
         Store.Settings memory s = r.kit.poolSettings(curator, address(source), 0); // read first: a prank is spent on the next call
         if (viaDesk) {
+            // Arrakis chooses; no workflow door on this fork; what the curator's fee leaves at the desk goes to the payee
             desk = new RangeDesk(
                 r.hook,
                 curator,
-                address(0),
                 IArrakisExecutorSource(address(MANAGER)),
                 address(0),
-                bytes32(0),
-                address(0)
+                address(0),
+                bytes10(0),
+                makeAddr("payee")
             );
             s.curator = address(desk);
-            s.feeCapBps = 0; // the desk is never paid
             vm.prank(curator);
-            desk.open(r.key, s, 1200);
+            desk.open(r.key, s, 1200, Store.Lists(new address[](0), new uint16[](0), new address[](0), new uint16[](0)));
         } else {
             vm.prank(curator);
             r.hook.open(r.key, s, 1200);

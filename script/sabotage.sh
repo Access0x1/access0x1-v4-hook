@@ -1593,17 +1593,27 @@ mutate r4-rule-move-measured-at-the-pools-price src/libraries/Curation.sol \
 mutate r4-signed-move-measured-at-the-pools-price src/libraries/Curation.sol \
   "uint8 coin = _coin(manager, id, width, key.tickSpacing, total0, total1, sqrtRefX96);" \
   "(uint160 spotM,,,) = StateLibrary.getSlot0(manager, id); uint8 coin = _coin(manager, id, width, key.tickSpacing, total0, total1, spotM);" "$R3"
-# RangeDesk (owner 2026-11-30, "make it that arrakis can also choose the range"): a contract curator that approves only the
-# width it is sending, only for its chooser, Arrakis's executor or its one CRE workflow, and is never paid.
+# RangeDesk (owner 2026-11-30, "Arrakis chooses"): a contract curator that approves only the width it is sending, only for
+# Arrakis's live executor or its one CRE workflow (owner + name); its pools pay their lists, and the curator's rest goes on.
 RD=test/RangeDesk.t.sol
 mutate rd-approves-any-digest src/helpers/RangeDesk.sol \
   "return p != bytes32(0) && digest == p ? MAGIC : bytes4(0xffffffff);" "return MAGIC;" "$RD"
 mutate rd-anyone-chooses src/helpers/RangeDesk.sol \
-  "if (who == chooser) return true;" "return true;" "$RD"
-mutate rd-any-workflow src/helpers/RangeDesk.sol \
-  "if (bytes32(metadata[0:32]) != workflowId || address(bytes20(metadata[42:62])) != workflowOwner) {" "if (false) {" "$RD"
-mutate rd-desk-may-be-paid src/helpers/RangeDesk.sol \
-  "if (settings.feeCapBps != 0) revert PaysTheCurator();" "" "$RD"
+  "return who == arrakis.universalExecutor();" "return true;" "$RD"
+mutate rd-zero-chooses-when-arrakis-names-none src/helpers/RangeDesk.sol \
+  "if (who == address(0) || address(arrakis) == address(0)) return false;" "if (address(arrakis) == address(0)) return false;" "$RD"
+mutate rd-any-workflow-name src/helpers/RangeDesk.sol \
+  "if (bytes10(metadata[32:42]) != workflowName || address(bytes20(metadata[42:62])) != workflowOwner) {" "if (address(bytes20(metadata[42:62])) != workflowOwner) {" "$RD"
+mutate rd-any-workflow-owner src/helpers/RangeDesk.sol \
+  "if (bytes10(metadata[32:42]) != workflowName || address(bytes20(metadata[42:62])) != workflowOwner) {" "if (bytes10(metadata[32:42]) != workflowName) {" "$RD"
+mutate rd-any-metadata-length src/helpers/RangeDesk.sol \
+  "if (metadata.length != 64) revert WrongWorkflow();" "if (metadata.length < 62) revert WrongWorkflow();" "$RD"
+mutate rd-desk-on-its-own-list src/helpers/RangeDesk.sol \
+  "if (_names(lists.splitTo) || _names(lists.shareTo)) revert ListsNameTheDesk();" "if (_names(lists.shareTo)) revert ListsNameTheDesk();" "$RD"
+mutate rd-forward-keeps-the-shares src/helpers/RangeDesk.sol \
+  "if (shares != 0) hook.transfer(payee, shareId, shares);" "" "$RD"
+mutate rd-no-payee-allowed src/helpers/RangeDesk.sol \
+  "if (payee_ == address(0) || payee_ == address(this)) revert NoPayee();" "" "$RD"
 mutate rd-approval-outlives-its-call src/helpers/RangeDesk.sol \
   "        pending = bytes32(0);" "" "$RD"
 echo "sabotage: $red red, $bad not caught or not applied"
