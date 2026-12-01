@@ -2,7 +2,7 @@
   "name": "mandate-cre-range-chooser",
   "version": "0.1.0",
   "private": true,
-  "description": "Mandate range chooser (handlerInTee): a secret width strategy over Chainlink ETH / USD rounds, written as a DON-signed report to a RangeDesk, the pool curator. Deployed 2026-12-01 on CRE (private registry); writes to the live RangeDesk on Ethereum and Base.",
+  "description": "Mandate range chooser (handlerInTee): a secret width strategy over Chainlink ETH / USD rounds, written as a DON-signed report to a RangeDesk, the pool curator. It holds, and writes nothing, when the hook would refuse the width.",
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {

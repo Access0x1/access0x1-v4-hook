@@ -1,0 +1,2 @@
+# no trailing slash: here node_modules can be a link, and "node_modules/" matches only a real folder
+node_modules

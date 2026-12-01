@@ -23,7 +23,7 @@
     },
     {
       "name": "base",
-      "rpcUrl": "https://mainnet.base.org",
+      "rpcUrl": "https://base-rpc.publicnode.com",
       "chainId": 8453,
       "chainSelectorName": "ethereum-mainnet-base-1",
       "feed": "0x50015f8b17fb2C290Dde41fDc246ed0dcEE93a8b",
