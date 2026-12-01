@@ -13,7 +13,11 @@ import { SAMPLE_MARKS } from "../sample-marks.mjs";
 const SCRIPT = join(__dirname, "..", "export-check.mjs");
 /** The head every built page carries (app/layout.tsx): the wait script, as net.ts NET_WAIT_SCRIPT writes it (fix round of the switch). */
 const WAIT_HEAD = `<head><meta charset="utf-8"/><script>if((function netWaits(search){var q=new URLSearchParams(search||"").get("net");var k=q===null?"":q.toLowerCase();return k==="base"||k==="unichain"||k==="ethereum"})(location.search))document.documentElement.setAttribute("data-net-wait","")</script></head>`;
-const PAGE = (body: string, head: string = WAIT_HEAD) => `<!DOCTYPE html><html>${head}<body><main>${body}</main><footer>Every number is read from the chain or worked out from what was read.</footer></body></html>`;
+/** What every built page carries right after </main> (app/layout.tsx): the script that takes the built page out of <main> while the wait is
+ *  set, as net.ts NET_MAIN_SCRIPT writes it (2026-12-01). */
+const MAIN_SCRIPT = `<script>if(document.documentElement.hasAttribute("data-net-wait")){var m=document.getElementById("main");if(m)m.textContent=""}</script>`;
+const PAGE = (body: string, head: string = WAIT_HEAD, afterMain: string = MAIN_SCRIPT) =>
+  `<!DOCTYPE html><html>${head}<body><main>${body}</main>${afterMain}<footer>Every number is read from the chain or worked out from what was read.</footer></body></html>`;
 const made: string[] = [];
 afterEach(() => {
   for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -338,16 +342,43 @@ describe("the wait script in every page's head (fix round of the switch, 2026-12
   });
 });
 
+describe("the script right after </main> in every page (2026-12-01: a main network's first draw must agree with the document)", () => {
+  it("the made-up script is the one the pages are built with", async () => {
+    const { NET_MAIN_SCRIPT } = await import("../net");
+    expect(MAIN_SCRIPT).toBe(`<script>${NET_MAIN_SCRIPT}</script>`);
+  });
+
+  it("passes with the script right after </main> in each index.html; fails, naming the file, when a page has none, has it elsewhere, has it only as a src, or has a script there that does not empty <main>", () => {
+    const ok = run(...(Object.values(exportOf({ "pool/index.html": PAGE("Pool") })) as [string, string]));
+    expect(ok.code, ok.text).toBe(0);
+    expect(ok.text).toContain("ok    the script that empties <main> on a main network's load is right after </main> in all 2 index.html page(s)");
+    const bad: [string, string][] = [
+      ["none", PAGE("Pool", WAIT_HEAD, "")],
+      ["in the head only", PAGE("Pool", WAIT_HEAD.replace("</head>", `${MAIN_SCRIPT}</head>`), "")],
+      ["after the footer, not after </main>", PAGE("Pool", WAIT_HEAD, "").replace("</body>", `${MAIN_SCRIPT}</body>`)],
+      ["only a src", PAGE("Pool", WAIT_HEAD, '<script src="/hook/_next/main.js" data-net-wait=""></script>')],
+      ["never empties <main>", PAGE("Pool", WAIT_HEAD, '<script>if(document.documentElement.hasAttribute("data-net-wait")){var m=document.getElementById("main")}</script>')],
+      ["empties it whatever the wait says", PAGE("Pool", WAIT_HEAD, '<script>var m=document.getElementById("main");if(m)m.textContent=""</script>')],
+    ];
+    for (const [why, text] of bad) {
+      const e = exportOf({ "pool/index.html": text });
+      const r = run(e.out, e.rec);
+      expect(r.code, why).toBe(1);
+      expect(r.text, why).toMatch(/FAIL  the script after <\/main> .* is missing in pool\/index\.html/);
+    }
+  });
+});
+
 describe("script/build-site.sh --check: the same wait-script test on a site export (fix round of the switch, 2026-12-01)", () => {
   const SITE = join(__dirname, "..", "..", "..", "script", "build-site.sh");
   const NETWORKS = join(__dirname, "..", "main-networks.json");
   /** A made-up site export that passes every other test of check(): a page loading from /hook/_next/, the sandbox, one description and
    *  its canonical per page, and main-networks.json byte for byte. */
-  function siteOf(head: string) {
+  function siteOf(head: string, afterMain: string = MAIN_SCRIPT) {
     const root = mkdtempSync(join(tmpdir(), "site-check-"));
     made.push(root);
     const page = (slug: string) =>
-      `<!DOCTYPE html><html>${head.replace("</head>", `<meta name="description" content="About ${slug || "home"}"/><link rel="canonical" href="https://access0x1.com/hook${slug ? "/" + slug : ""}"/><script src="/hook/_next/app.js"></script></head>`)}<body>Mandate</body></html>`;
+      `<!DOCTYPE html><html>${head.replace("</head>", `<meta name="description" content="About ${slug || "home"}"/><link rel="canonical" href="https://access0x1.com/hook${slug ? "/" + slug : ""}"/><script src="/hook/_next/app.js"></script></head>`)}<body><main id="main">Mandate</main>${afterMain}</body></html>`;
     const files: Record<string, string> = {
       "index.html": page(""),
       "pool/index.html": page("pool"),
@@ -371,6 +402,15 @@ describe("script/build-site.sh --check: the same wait-script test on a site expo
     const r = check(siteOf(WAIT_HEAD));
     expect(r.code, r.text).toBe(0);
     expect(r.text).toContain("the wait script in the head of 2 index.html pages");
+    expect(r.text).toContain("the script that empties <main> after </main> in 2,");
+  });
+
+  it("stops on a page with no script right after </main> that empties <main> while the wait is set, naming the page", () => {
+    for (const afterMain of ["", '<script src="/hook/_next/app.js"></script>', '<script>var m=document.getElementById("main");if(m)m.textContent=""</script>', '<p>x</p>' + MAIN_SCRIPT]) {
+      const r = check(siteOf(WAIT_HEAD, afterMain));
+      expect(r.code, afterMain).not.toBe(0);
+      expect(r.text, afterMain).toContain("index.html has no script after </main> that empties <main> while data-net-wait is set");
+    }
   });
 
   it("the build copies main-networks.json into the export, byte for byte, after next build and before the check", () => {

@@ -9433,6 +9433,66 @@
     "note": "fix round of the switch: the menu draws a link's real-money mark beside its label"
   },
   {
+    "id": "NS56",
+    "file": "extend/net.ts",
+    "from": "export const NET_MAIN_SCRIPT = `if(document.documentElement.hasAttribute(\"${NET_WAIT_ATTR}\")){var m=document.getElementById(\"${NET_MAIN_ID}\");if(m)m.textContent=\"\"}`;",
+    "to": "export const NET_MAIN_SCRIPT = `{var m=document.getElementById(\"${NET_MAIN_ID}\");if(m)m.textContent=\"\"}`;",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "2026-12-01: the script after </main> empties <main> only while the wait is set (a test load keeps its built page)"
+  },
+  {
+    "id": "NS57",
+    "file": "extend/components/net-link.tsx",
+    "from": "  const builtPageTakenOut = net === null && NET !== \"test\";",
+    "to": "  const builtPageTakenOut = false;",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "2026-12-01: on a main network the first draw leaves <main> empty, as the script left the document (React's error 418 otherwise)"
+  },
+  {
+    "id": "NS58",
+    "file": "extend/components/net-link.tsx",
+    "from": "  const builtPageTakenOut = net === null && NET !== \"test\";",
+    "to": "  const builtPageTakenOut = NET !== \"test\";",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "2026-12-01: the draw after the first puts the picked network's page into <main>"
+  },
+  {
+    "id": "NS59",
+    "file": "extend/app/layout.tsx",
+    "from": "        <script>{NET_MAIN_SCRIPT}</script>\n",
+    "to": "",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "2026-12-01: the layout puts the script that empties <main> right after </main>"
+  },
+  {
+    "id": "NS60",
+    "file": "extend/export-check.mjs",
+    "from": "  return text.includes(\"data-net-wait\") && text.includes('getElementById(\"main\")') && text.includes('textContent=\"\"');",
+    "to": "  return true;",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "2026-12-01: the export check finds a page with no script after </main> that empties <main> while the wait is set"
+  },
+  {
+    "id": "NS61",
+    "file": "../script/build-site.sh",
+    "from": "    if m and \"data-net-wait\" in m.group(1) and 'getElementById(\"main\")' in m.group(1) and 'textContent=\"\"' in m.group(1):",
+    "to": "    if True:",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "2026-12-01: the site check stops on a page with no script after </main> that empties <main> while the wait is set"
+  },
+  {
     "id": "WV252",
     "file": "extend/components/world-verify.tsx",
     "from": "const first = await humanVoucher(account, undefined, f, potChain(rec));",

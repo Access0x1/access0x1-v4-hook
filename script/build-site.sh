@@ -84,6 +84,19 @@ for p in sorted(pages):
         waits += 1
     else:
         problems.append(f"{os.path.relpath(p, out)} has no wait script (an inline <script> in <head> that sets data-net-wait)")
+# THE SCRIPT AFTER </main> (2026-12-01; app/extend/net.ts NET_MAIN_SCRIPT, the same test as app/extend/export-check.mjs): every index.html
+# carries, right after </main>, an inline <script> that takes the built page out of <main> while data-net-wait is set. Without it a main
+# network's page draws an empty <main> over a full one and React reports a hydration error (418) before it draws again.
+after_main_re = re.compile(r'</main>\s*<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>', re.S | re.I)
+empties = 0
+for p in sorted(pages):
+    if os.path.basename(p) != "index.html":
+        continue
+    m = after_main_re.search(open(p, encoding="utf-8").read())
+    if m and "data-net-wait" in m.group(1) and 'getElementById("main")' in m.group(1) and 'textContent=""' in m.group(1):
+        empties += 1
+    else:
+        problems.append(f"{os.path.relpath(p, out)} has no script after </main> that empties <main> while data-net-wait is set")
 # The network records the site's server reads: at the export's root, the same bytes as app/extend/main-networks.json
 copied = os.path.join(out, "main-networks.json")
 if not os.path.isfile(copied):
@@ -93,7 +106,7 @@ elif open(copied, "rb").read() != open(networks, "rb").read():
 if problems:
     print("\n".join(problems[:20]), file=sys.stderr)
     sys.exit(f"STOP: {len(problems)} problem(s) in {out}: this export would not work at access0x1.com{folder}/")
-print(f"site check PASS: {len(pages)} pages, {loads} script and style addresses, all under {folder}/_next/ and all in the export, the wait script in the head of {waits} index.html pages, and main-networks.json as built ({out})")
+print(f"site check PASS: {len(pages)} pages, {loads} script and style addresses, all under {folder}/_next/ and all in the export, the wait script in the head of {waits} index.html pages, the script that empties <main> after </main> in {empties}, and main-networks.json as built ({out})")
 EOF
 }
 

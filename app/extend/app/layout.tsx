@@ -6,9 +6,9 @@ import { EXIT_HREF } from "../components/frame";
 import { ReadsBadge } from "../components/reads-badge";
 import { SiteMenu } from "../components/site-menu";
 import { FooterWords } from "../components/footer-words";
-import { NetA, NetReady } from "../components/net-link";
+import { NetA, NetMain, NetReady } from "../components/net-link";
 import { CONTENT_POLICY, NAV, NAV_BY_NET, at } from "../components/site";
-import { NETS, NET_WAIT_SCRIPT, NET_WAIT_WORDS } from "../net";
+import { NETS, NET_MAIN_SCRIPT, NET_WAIT_SCRIPT, NET_WAIT_WORDS } from "../net";
 
 export const metadata: Metadata = {
   title: { default: "Mandate", template: "%s · Mandate" },
@@ -51,9 +51,10 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
         <div className="site-reads">
           <ReadsBadge />
         </div>
-        <main id="main" tabIndex={-1}>
-          {children}
-        </main>
+        <NetMain>{children}</NetMain>
+        {/* right after </main> and before the page's own script: on an address naming a main network (the head script's wait is set) the
+            built page, which is the test network's, is taken out of <main>, so the browser's first draw (NetMain: empty) agrees with it */}
+        <script>{NET_MAIN_SCRIPT}</script>
         <footer>
           <p>
             <FooterWords /> Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in the repository.

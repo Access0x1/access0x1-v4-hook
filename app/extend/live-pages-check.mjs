@@ -6,6 +6,8 @@
 //   node extend/live-pages-check.mjs                          (in app/) serve extend/out on 127.0.0.1:3078/hook and check it, reads private
 //   READS=direct node extend/live-pages-check.mjs             the same, each page switched to direct reads (faster; not what a visitor gets)
 //   APP_URL=https://access0x1.com/hook node extend/live-pages-check.mjs    against the running site
+//   NET=base APP_URL=https://access0x1.com/hook node extend/live-pages-check.mjs    every page opened on a real-money network of the
+//                                                                           switch (?net=base, unichain or ethereum): no wallet, reads only
 //
 // Why: 2026-11-28 access0x1.com/hook and /hook/pool showed "This page couldn't load" ("Cannot mix BigInt and other types") once the fixed
 // build's pool was read: viem returns a uint40 as a JS number and the pages did block arithmetic on it as a bigint. 2384 unit tests passed,
@@ -24,6 +26,10 @@ const from = process.env.PLAYWRIGHT_FROM ?? "/Users/Rensley/Desktop/claude/fleet
 const { chromium } = createRequire(from)("@playwright/test");
 const direct = process.env.READS === "direct";
 const SETTLE_S = Number(process.env.SETTLE_S ?? 150);
+// A real-money network of the pages' switch, by its name in the address (?net=). Unset: the pages' default, test coins.
+const NET = process.env.NET ?? "";
+if (NET && !/^(base|unichain|ethereum)$/.test(NET)) throw new Error(`NET is ${NET}: use base, unichain or ethereum`);
+const query = NET ? `?net=${NET}` : "";
 
 // The export's pages, read from the folder (never a typed list): every .html outside _next, as its address under /hook.
 const pages = [];
@@ -69,7 +75,7 @@ for (const path of pages) {
   const problems = [];
   let text = "";
   try {
-    const res = await page.goto(`${base}${path}`, { waitUntil: "load" });
+    const res = await page.goto(`${base}${path}${query}`, { waitUntil: "load" });
     // a real host answers its not-found pages with 404 (the local export server answers 200): that status, and the browser's own
     // "Failed to load resource … 404" line for the document, are right for those two paths and wrong for every other
     const notFound = /^\/(404|_not-found)\/$/.test(path);
@@ -120,5 +126,5 @@ for (const path of pages) {
 await browser.close();
 server?.close();
 const good = results.filter((r) => r.ok).length;
-console.log(`live pages check: ${good} of ${results.length} pages ok against ${base} (reads ${direct ? "direct" : "private"})`);
+console.log(`live pages check: ${good} of ${results.length} pages ok against ${base}${NET ? ` on ${NET} (real money, no wallet)` : ""} (reads ${direct ? "direct" : "private"})`);
 process.exit(good === results.length ? 0 : 1);

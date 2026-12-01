@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { getAddress } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NETS, NET_WAIT_ATTR, NET_WAIT_SCRIPT, NET_WAIT_WORDS, currentNet, hrefFor, netWaits, pickNet, withNet } from "../net";
+import { NETS, NET_MAIN_ID, NET_MAIN_SCRIPT, NET_WAIT_ATTR, NET_WAIT_SCRIPT, NET_WAIT_WORDS, currentNet, hrefFor, netWaits, pickNet, withNet } from "../net";
 import { NETWORKS, NET, NETWORK, borrow, draw as drawRecord, isTestChain, lend, recordFor, parseRecord, stocks } from "../deployment";
 import { CIRCLE_TEST_USDC, coinWords } from "../coins";
 import { OfferCard } from "../components/offer-card";
@@ -396,6 +396,30 @@ describe("before the page runs: the wait on a main network", () => {
     expect(html).not.toMatch(/<html[^>]*data-net-wait/);
   });
 
+  /** The script after </main> as the browser runs it: only `document` from the page. */
+  const runMain = (waiting: boolean, hasMain = true): string => {
+    const main = { textContent: "the page as built" };
+    runInNewContext(NET_MAIN_SCRIPT, {
+      document: { documentElement: { hasAttribute: (name: string) => waiting && name === NET_WAIT_ATTR }, getElementById: (id: string) => (hasMain && id === NET_MAIN_ID ? main : null) },
+    });
+    return main.textContent;
+  };
+
+  it("the script after </main> (its own text, run alone) takes the built page out of <main> only while the wait is set", () => {
+    expect(runMain(true)).toBe("");
+    expect(runMain(false)).toBe("the page as built");
+    expect(() => runMain(true, false)).not.toThrow();
+    expect(NET_MAIN_ID).toBe("main");
+  });
+
+  it("the layout draws <main> through NetMain, the page inside it, and puts that script right after </main>", async () => {
+    const Layout = (await import("../app/layout")).default as unknown as (p: { children: unknown }) => unknown;
+    const html = renderToStaticMarkup(createElement(Layout as never, null, createElement("p", null, "x")));
+    expect(html).toContain(`<main id="main" tabindex="-1"><p>x</p></main><script>${NET_MAIN_SCRIPT}</script>`);
+    // the script is plain text in the page: nothing in it that React or the HTML would have to escape
+    expect(NET_MAIN_SCRIPT).not.toMatch(/[<>&']/);
+  });
+
   it("look.css hides the whole body while waiting (nothing read, nothing pressed) and shows the one line after 6 s; the line is hidden otherwise", () => {
     const css = readOurs("look.css").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(css).toMatch(/html\[data-net-wait\] body \{\s*visibility: hidden;\s*\}/);
@@ -608,5 +632,54 @@ describe("the switch re-reads the address", () => {
     stop();
     expect(removed.sort()).toEqual(["hashchange", "popstate"]);
     expect(NETS).toEqual(["test", "base", "unichain", "ethereum"]);
+  });
+});
+
+
+// 2026-12-01, FOUND BY THE LIVE PAGES CHECK ON BASE: six pages reported React's hydration error 418 on an address naming a main network.
+// The HTML's <main> holds the page as built (the test network) and the browser's first draw held the picked network's page. Now, on such
+// an address, the script after </main> takes the built page out before the page's own script runs, and the first draw (the one React
+// compares with the document) leaves <main> empty; the draw after it puts the picked network's page in.
+describe("<main> on an address naming a main network: the first draw agrees with the document", () => {
+  afterEach(() => {
+    vi.doUnmock("react");
+    vi.resetModules();
+    vi.unstubAllGlobals();
+  });
+
+  /** NetMain as drawn on an address. `pass` is which answer React's useSyncExternalStore gives: "hydrating" is the draw React compares
+   *  with the document (the server's snapshot), "after" is every draw after it (the client's). */
+  async function mainOn(search: string | null, pass: "hydrating" | "after") {
+    vi.resetModules();
+    if (search !== null) vi.stubGlobal("window", { location: { search, pathname: "/money/", hash: "" }, addEventListener: () => {}, removeEventListener: () => {} });
+    vi.doMock("react", async (orig) => {
+      const real = (await orig()) as typeof import("react");
+      return { ...real, useSyncExternalStore: (_subscribe: unknown, client: () => unknown, server: () => unknown) => (pass === "hydrating" ? server() : client()) };
+    });
+    const { NetMain } = await import("../components/net-link");
+    return renderToStaticMarkup(createElement(NetMain, null, createElement("p", null, "the page")));
+  }
+  const FULL = '<main id="main" tabindex="-1"><p>the page</p></main>';
+  const EMPTY = '<main id="main" tabindex="-1"></main>';
+
+  it("while the pages are built, and on a test address, <main> holds the page in the first draw and after", async () => {
+    expect(await mainOn(null, "hydrating")).toBe(FULL);
+    for (const q of ["", "?net=test", "?net=solana", "?x=1"]) {
+      expect(await mainOn(q, "hydrating"), q).toBe(FULL);
+      expect(await mainOn(q, "after"), q).toBe(FULL);
+    }
+  });
+
+  it("on Base, Unichain and Ethereum the first draw leaves <main> empty, as the script left the document, and the next draw holds the page", async () => {
+    for (const q of ["?net=base", "?net=unichain", "?net=ethereum", "?net=BASE", "?x=1&net=ethereum"]) {
+      expect(await mainOn(q, "hydrating"), q).toBe(EMPTY);
+      expect(await mainOn(q, "after"), q).toBe(FULL);
+    }
+  });
+
+  it("the first draw is empty exactly when the head script waits, so the two scripts and the draw never disagree", async () => {
+    for (const q of ["", "?net=test", "?net=base", "?net=unichain", "?net=ethereum", "?net=BASE", "?net=mainnet", "?net=", "?x=1", "?net=base&net=test", "?net=%62ase"]) {
+      expect((await mainOn(q, "hydrating")) === EMPTY, q).toBe(netWaits(q));
+    }
   });
 });

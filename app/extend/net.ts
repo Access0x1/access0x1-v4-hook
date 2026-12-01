@@ -47,6 +47,15 @@ export const NET_WAIT_WORDS = "Loading this network is taking long. Reload the p
 /** The inline script in the document's head (app/layout.tsx; the content policy allows inline scripts, components/site.ts). */
 export const NET_WAIT_SCRIPT = `if((${netWaits.toString()})(location.search))document.documentElement.setAttribute("${NET_WAIT_ATTR}","")`;
 
+/** AFTER </main>, BEFORE THE PAGE'S OWN SCRIPT RUNS (2026-12-01; found by the live pages check on Base, where six pages reported React's
+ *  hydration error 418 on an address naming a main network: the HTML's <main> holds the page as built, the test network, and the
+ *  browser's first draw held this load's network, so the two differed and React threw the built page away with an error). While the head
+ *  script's wait is set, this script takes the built page out of <main>; the browser's first draw then leaves <main> empty as well
+ *  (components/net-link.tsx NetMain), so the two agree, and the draw after it puts this load's page in. A test load is left as it is.
+ *  It names nothing from outside it but the document. */
+export const NET_MAIN_ID = "main";
+export const NET_MAIN_SCRIPT = `if(document.documentElement.hasAttribute("${NET_WAIT_ATTR}")){var m=document.getElementById("${NET_MAIN_ID}");if(m)m.textContent=""}`;
+
 /** A link that names a network: ?net= written for every pick, "test" too (a link names its network, never leaves it to anything else),
  *  replacing any net already in it; the rest of the query is kept as written and the #part whole. It is split at the
  *  FIRST "#" and the FIRST "?", so a second "#" or "?" stays in its part. A link that is only a #part stays on this page, as it is. */

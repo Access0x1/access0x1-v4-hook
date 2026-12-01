@@ -157,6 +157,21 @@ const hasWaitScript = (html) => {
   if (missing.length) fail(`the wait script (an inline <script> in <head> that sets data-net-wait from location.search) is missing in ${missing.join(", ")}`);
   else console.log(`ok    the wait script is in the <head> of all ${indexes.length} index.html page(s)`);
 }
+// THE SCRIPT AFTER </main> (2026-12-01; net.ts NET_MAIN_SCRIPT): in every index.html, right after </main>, an inline <script> (no src)
+// that takes the built page out of <main> while data-net-wait is set. Without it the browser's first draw of a main network's page (an
+// empty <main>, components/net-link.tsx NetMain) differs from the document and React reports error 418. The same test as
+// script/build-site.sh check().
+const AFTER_MAIN = /<\/main>\s*<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/i;
+const hasMainScript = (html) => {
+  const text = AFTER_MAIN.exec(html)?.[1] ?? "";
+  return text.includes("data-net-wait") && text.includes('getElementById("main")') && text.includes('textContent=""');
+};
+{
+  const indexes = pages.filter((f) => f.endsWith("index.html"));
+  const missing = indexes.filter((f) => !hasMainScript(texts.get(f))).map((f) => relative(out, f));
+  if (missing.length) fail(`the script after </main> (an inline <script> that empties <main> while data-net-wait is set) is missing in ${missing.join(", ")}`);
+  else console.log(`ok    the script that empties <main> on a main network's load is right after </main> in all ${indexes.length} index.html page(s)`);
+}
 for (const rule of rules) {
   const hits = pages.filter((f) => rule.bad.test(texts.get(f))).map((f) => relative(out, f));
   if (hits.length) fail(`${rule.says}: found in ${hits.join(", ")}`);
