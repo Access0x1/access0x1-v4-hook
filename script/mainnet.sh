@@ -1403,13 +1403,22 @@ human_fork_pool() {
 # THE MAJORS (check coins / live coins): the Safe's ONE transaction (script/MainnetCoins.s.sol, a MultiSendCallOnly batch of
 # ChainlinkSource.addCoin) listing every coin of deployments/<id>.coins.json, which script/coins.py writes from Chainlink's directory,
 # Uniswap's default token list and the chain. A listing can never be undone: the source is add-only, a coin's feed and age limit are
-# fixed for ever. check coins writes COINS_PIN (commit, the deployer's nonce, the Safe's nonce, the calldata's hash, the gas); live
-# coins sends only what that pin proved, at that commit and that nonce.
+# fixed for ever. check coins writes COINS_PIN (commit, a hash of the committed files the listing is made from, the deployer's nonce,
+# the Safe's nonce, the calldata's hash, the gas); live coins sends only what that pin proved: the same files, the same bytes, the
+# same nonces. A commit that touches none of those files does not undo the check (coins_tree).
 COINS=script/MainnetCoins.s.sol:MainnetCoins
 COINS_FILE=deployments/$ID.coins.json
 COINS_PIN=.forge/coins-rehearsed-$ID.json
 COINS_FILES="script/MainnetCoins.s.sol script/coins.py script/utils script/mainnet.sh $COINS_FILE"
 COINS_SENT=.forge/coins-sent-$ID.json     # written the moment live coins has a hash: the hash, the deployer's nonce, the Safe's nonce before
+# What a coin listing is made from, as one hash of those files AS COMMITTED (<rev>, HEAD when none is given): the contracts, the
+# script that builds the batch, the list, this wrapper and the build settings. check coins writes it into its pin and live coins
+# compares it, so a later commit that touches none of them (a document, a page of the app) leaves the check standing, and one
+# that touches any of them does not. The bytes themselves are pinned as well (dataHash), and both nonces.
+coins_tree() {
+  git ls-tree -r "${1:-HEAD}" -- src lib script/MainnetCoins.s.sol script/coins.py script/utils script/mainnet.sh foundry.toml foundry.lock remappings.txt "$COINS_FILE" \
+    | shasum -a 256 | cut -c1-64
+}
 
 # forge script against a node, tried again when the NODE fails, never when the script itself refuses (a require, a revert: those
 # stop at once with the script's own words). A load-balanced public node answers "block not found" for a block another of its
@@ -1543,10 +1552,10 @@ PY2
   [ "$(echo "$out" | awk '$1=="PRICED"{print $2}')" = "$coin_rows" ] || stop "not every coin is priced after the wait"
   echo "ok   before the wait every coin's price(coin, USDC) is zero; after it (clock moved on the fork, feeds held at their last real answer) all $coin_rows are priced within 2% of the deepest hookless pool"
   python3 - "$COINS_PIN" "$ID" "$CHAIN" "$(git rev-parse HEAD)" "$dirty" "$n" "$coin_safe" "$coin_safe_nonce" "$(cast keccak "$coin_data")" \
-    "$gas" "$used" "$coin_rows" "$(cast block-number --rpc-url "$RPC")" <<'PY2'
+    "$gas" "$used" "$coin_rows" "$(cast block-number --rpc-url "$RPC")" "$(coins_tree)" <<'PY2'
 import json, sys
-path, cid, name, commit, dirty, n, safe, sn, h, gas, used, rows, block = sys.argv[1:]
-json.dump({"chainId": int(cid), "chain": name, "rehearsedAtCommit": commit, **({"uncommitted": True} if dirty else {}),
+path, cid, name, commit, dirty, n, safe, sn, h, gas, used, rows, block, tree = sys.argv[1:]
+json.dump({"chainId": int(cid), "chain": name, "rehearsedAtCommit": commit, "tree": tree, **({"uncommitted": True} if dirty else {}),
            "rehearsedAtBlock": int(block), "nonce": int(n), "safe": safe, "safeNonce": int(sn), "dataHash": h,
            "nodeGas": int(gas), "forkGasUsed": int(used), "coins": int(rows)}, open(path, "w"), indent=2)
 print("wrote", path)
@@ -1565,7 +1574,9 @@ coins_live() {
   [ "$(coins_count)" -gt 0 ] || stop "$COINS_FILE lists no coin on $CHAIN: nothing to send"
   [ -f "$COINS_PIN" ] || stop "no $COINS_PIN: run  bash script/mainnet.sh $CHAIN check coins  first"
   [ -z "$(coins_pin_get uncommitted)" ] || stop "check coins ran on an uncommitted tree: commit, then run check coins again"
-  [ "$(coins_pin_get rehearsedAtCommit)" = "$(git rev-parse HEAD)" ] || stop "check coins ran at $(coins_pin_get rehearsedAtCommit | cut -c1-7), this is $(git rev-parse --short HEAD): run check coins again"
+  [ -n "$(coins_pin_get tree)" ] && [ "$(coins_pin_get tree)" = "$(coins_tree)" ] \
+    || stop "what a coin listing is made from (src, the batch script, the list, this wrapper) changed since check coins ran at $(coins_pin_get rehearsedAtCommit | cut -c1-7); this is $(git rev-parse --short HEAD): run check coins again"
+  echo "ok   what the listing is made from is as check coins proved it at $(coins_pin_get rehearsedAtCommit | cut -c1-7) (this is $(git rev-parse --short HEAD))"
   forge build >/dev/null
   n="$(coins_nonce "$READ_RPC")"
   [ "$n" = "$(coins_pin_get nonce)" ] || stop "the deployer's nonce is $n, check coins ran at $(coins_pin_get nonce): run check coins again"
