@@ -112,7 +112,7 @@ check() {
     grep -q '\[PASS\]' .forge/mandate-fill-fork.out || stop "the fork test did not run"
     echo "ok   on a fork of $NET: $(grep -c '\[PASS\]' .forge/mandate-fill-fork.out) signed UniswapX orders filled or refused through the live reactor and the live Mandate pool ($FORK_TEST)"
   else
-    echo "note $NET runs the V3 Dutch reactor that Base's fork test proves (the same contract code); no Mandate ETH/USDC pool there to fill from on a fork"
+    echo "note $NET runs the V3 Dutch reactor that Base's fork test proves (the same contract code); no fork test fills an order on $NET itself"
   fi
   net_check "$READ_RPC"
   [ -z "$(cast code "$FILL" --rpc-url "$READ_RPC" | sed 's/^0x$//')" ] || stop "code is already at $FILL on $NET"
