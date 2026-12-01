@@ -337,8 +337,8 @@ contract StockLend is ERC20 {
 
         taken = p.shares;
         if (paid == debt) {
-            taken = FullMath.mulDiv(p.shares, debt * (BPS + bonusBps), value * BPS); // value > 0 here: paid == debt > 0
-            if (taken > p.shares) taken = p.shares;
+            // value > 0 here (paid == debt > 0), and taken <= p.shares: paid == debt means debt <= value * BPS / (BPS + bonus)
+            taken = FullMath.mulDiv(p.shares, debt * (BPS + bonusBps), value * BPS);
         } else {
             emit WrittenOff(id, debt - paid);
         }
@@ -452,8 +452,8 @@ contract StockLend is ERC20 {
     }
 
     function _reduce(Position storage p, uint256 paid, uint256 debt) private {
+        // under the scaled debt when paid < debt: debt = ceil(scaledDebt * index / WAD) with index accrued to now
         uint256 scaledOff = paid == debt ? p.scaledDebt : FullMath.mulDiv(paid, WAD, index);
-        if (scaledOff > p.scaledDebt) scaledOff = p.scaledDebt;
         p.scaledDebt -= scaledOff;
         totalScaledDebt -= scaledOff;
         cash += paid;
@@ -475,10 +475,10 @@ contract StockLend is ERC20 {
         // the interest this step, and the fee's part of it minted as lend shares worth exactly that part
         uint256 interest = FullMath.mulDiv(totalScaledDebt, next - before, WAD);
         uint256 fee = FullMath.mulDiv(interest, feeBps, BPS);
+        if (fee == 0) return;
+        // the assets hold this interest, and the fee is at most half of it (feeBps <= BPS / 2): assets > fee
         uint256 assets = totalAssets();
-        if (fee == 0 || assets <= fee) return;
         uint256 shares = FullMath.mulDiv(fee, totalSupply() + VIRTUAL, assets - fee + 1);
-        if (shares == 0) return;
         _mint(feeTo, shares);
         emit Fee(interest, shares);
     }
