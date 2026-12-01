@@ -1,0 +1,24 @@
+{
+  "name": "mandate-cre-range-chooser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mandate range chooser (handlerInTee): a secret width strategy over Chainlink ETH / USD rounds, written as a DON-signed report to a RangeDesk, the pool curator. Simulated read-only on Base; no RangeDesk is deployed.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "bun test chooser.test.ts",
+    "sabotage": "bun sabotage.ts"
+  },
+  "dependencies": {
+    "@chainlink/cre-sdk": "1.23.0",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.3",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "bun": ">=1.2.21"
+  }
+}

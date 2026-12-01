@@ -1,0 +1,20 @@
+# Mandate range chooser (handlerInTee, cron): the width strategy is a vault secret; the workflow writes a DON-signed
+# abi.encode(PoolKey, int24 width, uint256 deadline) to a RangeDesk, the pool's curator. STATUS: NOT DEPLOYED. No RangeDesk
+# is deployed; config.production.json names it once it is (a run fails closed until then).
+local-simulation:
+  user-workflow:
+    workflow-name: "mandate-range-chooser-local-simulation"
+    deployment-registry: "private"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.local-simulation.json"
+    secrets-path: "./secret-names.yaml"
+
+production-settings:
+  user-workflow:
+    workflow-name: "mandate-range-chooser"
+    deployment-registry: "private"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.production.json"
+    secrets-path: "./secret-names.yaml"
