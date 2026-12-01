@@ -218,6 +218,26 @@ contract ArrakisForkTest is Test {
         _run(rpc, 8453, BEACON_BASE);
     }
 
+    /// Gate for the live demo (owner 11-30, "show in demo of mainnet"), measured on a Base fork at block 64472918: a vault
+    /// that names its OWN executor (its owner's wallet) is refused at deploy. Arrakis's manager reverts
+    /// ExecutorNotWhitelisted(owner) and the factory surfaces CallFailed(). So on mainnet only an executor Arrakis has
+    /// whitelisted (its universal executor) places a vault's range in a Mandate pool: anyone may deploy a private vault
+    /// with no executor and deposit, and Arrakis places the range. This test holds that refusal.
+    function test_fork_base_aVaultsOwnExecutor_isRefused_soArrakisPlacesTheRange() public {
+        string memory rpc = vm.envOr("BASE_RPC", string(""));
+        if (bytes(rpc).length == 0) return; // offline
+        vm.createSelectFork(rpc);
+        require(block.chainid == 8453, "not Base");
+        _noCode(vaultOwner);
+        Run memory r = _openMandatePool();
+        _checkArrakis(r, BEACON_BASE);
+        ownExecutor = true;
+        _deployVault(r, BEACON_BASE);
+    }
+
+    /// Set by the gate above: the vault names its owner as its executor, and its deploy must be refused.
+    bool ownExecutor;
+
     function _run(string memory rpc, uint256 chainId, address beacon) internal {
         vm.createSelectFork(rpc);
         require(block.chainid == chainId, "not the chain asked for");
@@ -357,12 +377,14 @@ contract ArrakisForkTest is Test {
             ONE_PERCENT_PIPS // pcTolerance (must not be zero)
         );
         bytes memory management = abi.encode(
-            address(oracle), ONE_PERCENT_PIPS, uint256(60), address(0), vaultOwner, ONE_PERCENT_PIPS
+            address(oracle), ONE_PERCENT_PIPS, uint256(60), ownExecutor ? vaultOwner : address(0), vaultOwner, ONE_PERCENT_PIPS
         ); // SetupParams after the vault: oracle, maxDeviation, cooldownPeriod, executor, stratAnnouncer, maxSlippagePIPS
+        if (ownExecutor) vm.expectRevert(bytes4(keccak256("CallFailed()"))); // ExecutorNotWhitelisted inside
         vm.prank(vaultOwner);
         address v = FACTORY.deployPrivateVault(
             keccak256("mandate-arrakis-fork"), r.n.coin1, NATIVE_COIN, vaultOwner, beacon, moduleInit, management
         );
+        if (ownExecutor) return;
         r.vault = IArrakisPrivateVault(v);
         r.module = r.vault.module();
         require(FACTORY.isPrivateVault(v), "not a private vault of the factory");
