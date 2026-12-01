@@ -308,7 +308,9 @@ live_pool() {
   c1="$(python3 -c "import json;print(json.load(open('$RECORD'))['pool']['currency1'])")"
   have="$(cast call "$c1" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$READ_RPC" | cut -d' ' -f1)"
   [ "$(python3 -c "print(int($have >= $max1))")" = 1 ] || stop "the deployer holds $have USDC raw units; the first deposit may take $max1"
-  [ "$(python3 -c "print(int($(cast balance "$DEPLOYER" --rpc-url "$READ_RPC") >= $max0 + 10**16))")" = 1 ] || stop "the deployer holds under $max0 wei plus 0.01 ETH of gas"
+  # gas room: 8000000 gas at twice the node's gas price now (forge put stage 2 at 2685198 on the Ethereum fork; live doubles the limits)
+  local room; room="$(python3 -c "print(8000000 * 2 * $(cast gas-price --rpc-url "$READ_RPC"))")"
+  [ "$(python3 -c "print(int($(cast balance "$DEPLOYER" --rpc-url "$READ_RPC") >= $max0 + $room))")" = 1 ] || stop "the deployer holds under $max0 wei plus $room wei of gas room"
   nonce="$(nonce_both "$READ_RPC")"
   echo "plan from $DEPLOYER at nonce $nonce on $NET: the desk opens its pool (lists from the private file), the first deposit of at most $max0 wei and $max1 USDC raw units, the pot's terms through the Safe"
   [ -t 0 ] || stop "live needs a terminal"
