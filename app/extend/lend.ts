@@ -37,6 +37,14 @@ export const deadlineFrom = (nowSeconds: number): bigint => BigInt(Math.floor(no
 /** The rate a year, in basis points, as a percent with two decimals. */
 export const percentOf = (bps: bigint): string => `${bps / 100n}.${(bps % 100n).toString().padStart(2, "0")}%`;
 
+/** Keeps only the newest of overlapping reads: each read takes a ticket when it starts and shows what it got only if no read started
+ *  after it. A network switch starts a new read, so the first network's answer, arriving late, is dropped instead of shown under the
+ *  second network's coins (the Chrome e2e, 11-30). */
+export function newestOnly(): { begin: () => number; current: (ticket: number) => boolean } {
+  let last = 0;
+  return { begin: () => ++last, current: (ticket) => ticket === last };
+}
+
 export type LendStep = { call: Built; ctx?: Omit<LendContext, "from"> };
 
 const withApproval = (rec: LendRecord, call: Built, coin: Address, amount: bigint, allowance: bigint): LendStep[] =>

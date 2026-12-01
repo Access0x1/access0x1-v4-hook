@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import raw from "../../deployment.json";
 import { assertLendCall, buildLendApprove, buildLendCall, CALLS, ERC20_ABI, LEND_CALLS, NotOurCall, STOCK_LEND_ABI, assertBorrowCall } from "../calls";
 import { lend, parseLend, type LendRecord } from "../deployment";
-import { bringSteps, exitSteps, floorOf, lendRefusalWords, lendSteps, percentOf, repaySteps, sharesForAmount, valueOfShares, VIRTUAL, withdrawSteps, ZERO } from "../lend";
+import { bringSteps, exitSteps, floorOf, lendRefusalWords, lendSteps, percentOf, repaySteps, sharesForAmount, valueOfShares, VIRTUAL, withdrawSteps, ZERO, newestOnly } from "../lend";
 import { navOf } from "../components/site";
 import { mandate, draw, parseBorrow } from "../deployment";
 
@@ -171,6 +171,22 @@ describe("the money, StockLend's formulas worked by hand", () => {
     expect(valueOfShares(s - 1n, ta, ts)).toBeLessThan(500_000n);
     expect(sharesForAmount(10n ** 9n, ta, ts, 77n)).toBe(77n);
     expect(sharesForAmount(0n, ta, ts, ts)).toBe(0n);
+  });
+  it("a read that started before a network switch never lands after it (Chrome e2e 11-30: Sepolia's lists showed Robinhood's pot and wallet)", async () => {
+    const guard = newestOnly();
+    const shown: string[] = [];
+    let finishOld!: () => void;
+    const slow = new Promise<void>((r) => (finishOld = r));
+    const read = async (net: string, wait: Promise<void>) => {
+      const ticket = guard.begin();
+      await wait;
+      if (guard.current(ticket)) shown.push(net);
+    };
+    const old = read("robinhood", slow); // started on the first network
+    await read("sepolia", Promise.resolve()); // the switch starts a new read, which answers first
+    finishOld(); // the first network's read answers last
+    await old;
+    expect(shown).toEqual(["sepolia"]);
   });
   it("taking all the shares are worth burns every share, leaving none behind (Robinhood testnet 11-30, block 159634278)", () => {
     // the pot as read on chain before the e2e withdrawal: rounding the amount back up to shares left 999998 shares behind

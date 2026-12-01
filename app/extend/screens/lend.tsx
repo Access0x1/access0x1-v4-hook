@@ -7,7 +7,7 @@
 // from the person's own account (lens.ts previewLend, rehearseLend) before the wallet is asked; a minimum the call carries comes from that
 // run, never from a typed guess.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Address, type Hex } from "viem";
 import { Banner } from "../../components/kit/banner";
 import { PageFrame } from "../components/frame";
@@ -19,6 +19,7 @@ import {
   floorOf,
   lendRefusalWords,
   lendSteps,
+  newestOnly,
   percentOf,
   repaySteps,
   sendLendSteps,
@@ -62,6 +63,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
   const [phase, setPhase] = useState<string | null>(null);
   const [done, setDone] = useState<{ what: string; hash: Hex; block: bigint } | null>(null);
   const { problem, busy, run } = useRunner();
+  const reads = useRef(newestOnly());
 
   const lendCoins: LendCoin[] = [rec.usdg, ...rec.coins];
   const coin = lendCoins[coinAt] ?? rec.usdg;
@@ -74,7 +76,11 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
     setPoolAt(0);
     const w = injected();
     if (!w) return;
-    void autoAccount(w, { chainId: rec.chainId }).then(setAccount, () => undefined);
+    let gone = false;
+    void autoAccount(w, { chainId: rec.chainId }).then((a) => !gone && setAccount(a), () => undefined);
+    return () => {
+      gone = true;
+    };
   }, [net]);
 
   useEffect(() => {
@@ -89,13 +95,14 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
   }, [account, net]);
 
   const readAll = async () => {
+    const ticket = reads.current.begin();
     setReadProblem(null);
     try {
       const h = await lendHead(rec);
       const r = await lendReadOf(rec, account, h.value.number);
-      setRead({ value: r.value, block: h.value.number });
+      if (reads.current.current(ticket)) setRead({ value: r.value, block: h.value.number });
     } catch (e) {
-      setReadProblem(`${rec.chainName} did not answer: ${problemOf(e)} Press Read again.`);
+      if (reads.current.current(ticket)) setReadProblem(`${rec.chainName} did not answer: ${problemOf(e)} Press Read again.`);
     }
   };
   useEffect(() => {
