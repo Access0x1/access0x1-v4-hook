@@ -87,7 +87,30 @@ contract StandInReactor {
         }
     }
 
+    /// Calls back outside any fill, and gives back what the fill contract answered.
+    function callBackNow(MandateFill f) external returns (bytes memory why) {
+        try f.reactorCallback(new ResolvedOrder[](0), "") {} catch (bytes memory w) { why = w; }
+    }
+
+    /// Sends the fill contract what it is given, and says whether it was taken.
+    function sendTo(address to) external payable returns (bool ok) {
+        (ok,) = to.call{value: msg.value}("");
+    }
+
     receive() external payable {}
+}
+
+/// Fills, then in the same call has the reactor call back and send ETH in: the fill must be closed by then.
+contract FillThenPoke {
+    function run(MandateFill f, StandInReactor r, SignedOrder calldata order, PoolKey[] calldata path)
+        external
+        payable
+        returns (bytes memory why, bool ethTaken)
+    {
+        f.fill(address(r), order, path, 0);
+        why = r.callBackNow(f);
+        ethTaken = r.sendTo{value: msg.value}(address(f));
+    }
 }
 
 /// A caller that takes no ETH: its keep in ETH cannot be paid.
@@ -545,6 +568,58 @@ contract MandateFillTest is Fixture {
         SignedOrder memory o = _order(address(token1), amountIn, _one(address(0), out - 1, swapper));
         vm.expectRevert(MandateFill.SendFailed.selector);
         c.fill(f, address(reactor), o, _path(ethKey));
+    }
+
+    /// The event names the keep exactly, also when it is many times what the order owes.
+    function test_fill_namesTheKeep_whenItIsManyTimesWhatTheOrderOwes() public {
+        uint256 amountIn = 1e15;
+        uint256 out = _quote(_path(key), true, amountIn);
+        SignedOrder memory o = _order(address(token0), amountIn, _one(address(token1), 1, swapper));
+        vm.expectEmit(true, true, true, true, address(f));
+        emit MandateFill.Filled(
+            keccak256(abi.encode(address(token0), amountIn, uint256(1))), caller, address(reactor), amountIn, 1, out - 1
+        );
+        vm.prank(caller);
+        f.fill(address(reactor), o, _path(key), out - 1);
+        assertEq(token1.balanceOf(caller), out - 1, "the caller kept all but the one unit owed");
+        _empty();
+    }
+
+    /// A caller that takes no ETH fills a token order: nothing is sent to it in ETH when no ETH is left.
+    function test_aCallerThatTakesNoEth_fillsATokenOrder() public {
+        NoEthCaller c = new NoEthCaller();
+        uint256 amountIn = 1e15;
+        uint256 out = _quote(_path(key), true, amountIn);
+        SignedOrder memory o = _order(address(token0), amountIn, _one(address(token1), out - 3, swapper));
+        c.fill(f, address(reactor), o, _path(key));
+        assertEq(token1.balanceOf(address(c)), 3, "the contract caller kept its three units");
+        _empty();
+    }
+
+    /// A caller that takes no ETH sells WETH: the pool takes every unit of the input, so nothing of it is sent back in ETH.
+    function test_aCallerThatTakesNoEth_sellsWeth_andIsSentNoEth() public {
+        NoEthCaller c = new NoEthCaller();
+        uint256 amountIn = 1e15;
+        uint256 out = _quote(_path(ethKey), true, amountIn);
+        SignedOrder memory o = _order(address(weth), amountIn, _one(address(token1), out - 3, swapper));
+        c.fill(f, address(reactor), o, _path(ethKey));
+        assertEq(token1.balanceOf(address(c)), 3, "the contract caller kept its three units");
+        assertEq(address(c).balance, 0);
+        _empty();
+    }
+
+    /// The fill is over when `fill` returns: in the same transaction (one call here, so the transient run is the same), the
+    /// reactor can neither call back nor send ETH in any more.
+    function test_afterAFill_theRunIsClosed_inTheSameTransaction() public {
+        uint256 amountIn = 1e15;
+        uint256 out = _quote(_path(key), true, amountIn);
+        SignedOrder memory o = _order(address(token0), amountIn, _one(address(token1), out, swapper));
+        FillThenPoke p = new FillThenPoke();
+        vm.deal(address(this), 1);
+        (bytes memory why, bool ethTaken) = p.run{value: 1}(f, reactor, o, _path(key));
+        assertEq(why, abi.encodeWithSelector(MandateFill.NotYourCall.selector), "no call back once the fill is over");
+        assertFalse(ethTaken, "no ETH in once the fill is over");
+        _empty();
     }
 
     function testFuzz_fill_alwaysPaysTheOrder_andLeavesNothing(uint256 amountIn, uint16 keepBps) public {
