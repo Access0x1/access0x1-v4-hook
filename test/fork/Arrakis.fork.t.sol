@@ -19,6 +19,7 @@ import {Mandate} from "../../src/Mandate.sol";
 import {Store} from "../../src/libraries/Store.sol";
 import {ChainlinkSource, IAggregator} from "../../src/price/ChainlinkSource.sol";
 import {MainnetKit} from "../../script/MainnetKit.s.sol";
+import {RangeDesk, IArrakisExecutorSource} from "../../src/helpers/RangeDesk.sol";
 
 // Arrakis Modular, as far as this test meets it. Every signature below was copied from the source Etherscan holds verified
 // for the live contracts (read 2026-11-21): ArrakisMetaVaultFactory 0x820F…3982, ArrakisStandardManager (implementation
@@ -238,6 +239,56 @@ contract ArrakisForkTest is Test {
     /// Set by the gate above: the vault names its owner as its executor, and its deploy must be refused.
     bool ownExecutor;
 
+    /// Owner 11-30, "make it that arrakis can also choose the range": a Mandate pool opened through a RangeDesk names the
+    /// desk its curator, and the desk lets Arrakis's live universal executor (read from Arrakis's manager on the fork) choose
+    /// the pool's width. The hook still places the range at Chainlink's price inside the pool's bounds; a stranger is
+    /// refused; the hook's provider still leaves in full. Sends nothing.
+    function test_fork_base_arrakisExecutor_choosesTheMandateRange_throughARangeDesk() public {
+        string memory rpc = vm.envOr("BASE_RPC", string(""));
+        if (bytes(rpc).length == 0) return; // offline
+        vm.createSelectFork(rpc);
+        require(block.chainid == 8453, "not Base");
+        console.log("forked at block", block.number);
+        _noCode(curator);
+        _noCode(alice);
+        viaDesk = true;
+        Run memory r = _openMandatePool();
+        assertEq(r.hook.settingsOf(r.id).curator, address(desk), "the desk is not the curator");
+        assertEq(r.upper - r.lower, 1200);
+
+        address executor = MANAGER.universalExecutor();
+        require(executor != address(0), "Arrakis names no executor");
+        console.log("Arrakis universal executor", executor);
+        assertTrue(desk.isChooser(executor), "the desk does not follow Arrakis's executor");
+        assertFalse(desk.isChooser(trader), "a stranger may choose");
+
+        vm.roll(block.number + 1);
+        vm.prank(trader);
+        vm.expectRevert(RangeDesk.NotChooser.selector);
+        desk.choose(r.key, 600, block.timestamp + 1 hours);
+
+        vm.prank(executor);
+        desk.choose(r.key, 600, block.timestamp + 1 hours);
+        Store.Book memory b = r.hook.bookOf(r.id);
+        assertEq(b.upper - b.lower, 600, "Arrakis's width was not placed");
+        assertEq(b.nonce, 1);
+        console.log("range after Arrakis chose 600: lower", b.lower);
+        console.log("range after Arrakis chose 600: upper", b.upper);
+
+        vm.roll(block.number + 1);
+        vm.prank(executor);
+        vm.expectRevert(); // outside the pool's bounds (widthMax 6000): the hook refuses whoever chooses
+        desk.choose(r.key, 12_000, block.timestamp + 1 hours);
+
+        _providerExits(r, r.hook.balanceOf(alice, uint256(PoolId.unwrap(r.id))));
+        assertEq(address(desk).balance, 0, "the desk holds ETH");
+        assertEq(r.usdc.balanceOf(address(desk)), 0, "the desk holds dollars");
+    }
+
+    /// Set by the desk test: the pool opens through a RangeDesk whose chooser is Arrakis's executor.
+    bool viaDesk;
+    RangeDesk desk;
+
     function _run(string memory rpc, uint256 chainId, address beacon) internal {
         vm.createSelectFork(rpc);
         require(block.chainid == chainId, "not the chain asked for");
@@ -332,8 +383,24 @@ contract ArrakisForkTest is Test {
         r.key = r.kit.key(address(r.hook));
         r.id = r.key.toId();
         Store.Settings memory s = r.kit.poolSettings(curator, address(source), 0); // read first: a prank is spent on the next call
-        vm.prank(curator);
-        r.hook.open(r.key, s, 1200);
+        if (viaDesk) {
+            desk = new RangeDesk(
+                r.hook,
+                curator,
+                address(0),
+                IArrakisExecutorSource(address(MANAGER)),
+                address(0),
+                bytes32(0),
+                address(0)
+            );
+            s.curator = address(desk);
+            s.feeCapBps = 0; // the desk is never paid
+            vm.prank(curator);
+            desk.open(r.key, s, 1200);
+        } else {
+            vm.prank(curator);
+            r.hook.open(r.key, s, 1200);
+        }
         vm.deal(alice, 100 ether);
         _give(r.n.manager, r.n.coin1, alice, 200_000e6);
         vm.startPrank(alice);
@@ -357,7 +424,9 @@ contract ArrakisForkTest is Test {
         require(listed, "the V4 beacon is not whitelisted in Arrakis's private registry");
         address impl = IBeacon(beacon).implementation();
         require(IArrakisV4Module(impl).id() == V2_PRIVATE_ID, "the beacon does not serve the V2 private module");
-        require(IArrakisV4Module(impl).poolManager() == address(r.n.manager), "Arrakis's module is on another PoolManager");
+        require(
+            IArrakisV4Module(impl).poolManager() == address(r.n.manager), "Arrakis's module is on another PoolManager"
+        );
         console.log("Arrakis V4 module implementation", impl);
     }
 
@@ -377,7 +446,12 @@ contract ArrakisForkTest is Test {
             ONE_PERCENT_PIPS // pcTolerance (must not be zero)
         );
         bytes memory management = abi.encode(
-            address(oracle), ONE_PERCENT_PIPS, uint256(60), ownExecutor ? vaultOwner : address(0), vaultOwner, ONE_PERCENT_PIPS
+            address(oracle),
+            ONE_PERCENT_PIPS,
+            uint256(60),
+            ownExecutor ? vaultOwner : address(0),
+            vaultOwner,
+            ONE_PERCENT_PIPS
         ); // SetupParams after the vault: oracle, maxDeviation, cooldownPeriod, executor, stratAnnouncer, maxSlippagePIPS
         if (ownExecutor) vm.expectRevert(bytes4(keccak256("CallFailed()"))); // ExecutorNotWhitelisted inside
         vm.prank(vaultOwner);
@@ -424,9 +498,7 @@ contract ArrakisForkTest is Test {
         );
         r.vaultLiquidity = l * 999 / 1000; // a hair under the balances, for rounding
         IArrakisV4Module.LiquidityRange[] memory ranges = new IArrakisV4Module.LiquidityRange[](1);
-        ranges[0] = IArrakisV4Module.LiquidityRange(
-            IArrakisV4Module.Range(r.lower, r.upper), int128(r.vaultLiquidity)
-        );
+        ranges[0] = IArrakisV4Module.LiquidityRange(IArrakisV4Module.Range(r.lower, r.upper), int128(r.vaultLiquidity));
         IArrakisV4Module.SwapPayload memory noSwap;
         bytes[] memory calls = new bytes[](1);
         calls[0] = abi.encodeCall(IArrakisV4Module.rebalance, (ranges, noSwap, 0, 0, 0, 0));
