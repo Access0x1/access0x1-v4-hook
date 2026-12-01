@@ -41,7 +41,7 @@ often; a pool left at an opening width either sits idle (too wide) or falls out 
 
 ## What the workflow does every ten minutes
 
-This is what this source does on each cron run (the deployed build is the earlier one, and it is paused). Each run reads every
+This is what the deployed build does on each cron run. Each run reads every
 pool in `targets` fresh from the chain and keeps nothing from the run before. Each network is decided on its own: a hold or a
 failed read on Ethereum never stops Base, and the reverse. A hold is a successful run that writes nothing and logs one reason
 from a fixed list of seven: `cooldown`, `spike`, `steady`, `noPrice`, `poolPriceOff`, `fewRounds`, `shortHistory`. The

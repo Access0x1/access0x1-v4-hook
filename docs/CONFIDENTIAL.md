@@ -12,7 +12,7 @@ It covers three Chainlink CRE Confidential Workflows (`handlerInTee`):
 **State on 2026-12-01:**
 - `PrivateSwap` is live on Ethereum at `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433` (nonce 114, verified on Etherscan and Sourcify;
   `deployments/1.mandate.json` `privateSwap`). It emitted no log between blocks 26528000 and 26537397 (read 2026-12-01).
-- Both workflows are built, tested, and simulated against a fork of Ethereum. The third, `mandate-range-chooser`, was deployed on 2026-12-01 and paused at about 17:46 UTC.
+- Both workflows are built, tested, and simulated against a fork of Ethereum. The third, `mandate-range-chooser`, runs every ten minutes; it holds, and writes nothing, while a pool is further from Chainlink's price than the hook's limit.
 - `Access0x1Receiver` (Access0x1 repository) is live on Ethereum at `0x85862a1845deea19b7538267a1995623dbd8f7c7` (nonce 115, block
   26528482, verified; Access0x1 commit `4930f31`).
 - No run of ours has been read back as attested.
@@ -129,7 +129,7 @@ workflow `mandate-range-chooser` is on CRE's private registry since 2026-12-01 0
 minutes); its strategy is the vault secret `RANGE_STRATEGY`. The live pools opened earlier (`0x3690…8fba`, `0x3821…ebe9`) keep the
 deployer as their curator.
 
-**Runs:** `mandate-range-chooser` ran 36 times between 09:32 and 17:22 UTC on 2026-12-01 and every run failed, because the hook refuses a width while the pool sits further from Chainlink's price than its limit; it was paused at about 17:46 UTC. The fix (hold and write nothing when the hook would refuse) is built and under review. A run is proven only by `cre execution list mandate-range-chooser -T production-settings` showing it, and the
+**Runs:** `mandate-range-chooser` runs every ten minutes; it holds, and writes nothing, while a pool is further from Chainlink's price than the hook's limit. Its 36 runs of 2026-12-01 (09:32 to 17:22 UTC), before the hold, failed because the hook refused the width. A run is proven only by `cre execution list mandate-range-chooser -T production-settings` showing it, and the
 width read back on chain, prove it. Read on 2026-12-01, from RangeDesk's creation (Ethereum block 26532101, Base block 64501838) to Ethereum block 26535512 and
 Base block 64703854: the forwarder RangeDesk names (`forwarder()`) delivered 15 reports to it on Ethereum (blocks 26534380 to 26535373,
 09:30 to 12:50 UTC) and 66 on Base (blocks 64506194 to 64701186, 02:20 to 13:10 UTC), every one with `result` false, and RangeDesk
@@ -160,6 +160,6 @@ logged no `Chosen` on either: RangeDesk had set no width on chain at those block
 
 ## What the proof does not show
 
-- One workflow has run on a DON: `mandate-range-chooser` ran 36 times on 2026-12-01, every run failed (see Runs above). The simulator says "The simulator is not a real TEE".
+- One workflow runs on a DON: `mandate-range-chooser` (see Runs above). The simulator says "The simulator is not a real TEE".
 - No execution has been read back as attested. Say "ran as a handlerInTee workflow", never "attested", until `cre execution` shows it.
 - The order and the webhook are still one vault value per order and per merchant. That does not scale past the vault's 100 secrets. The scalable path is in the toolkit's `knowledge/chainlink/access0x1-confidential-design.md`: sealed blobs on chain and one vault key.
