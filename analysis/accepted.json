@@ -5448,13 +5448,6 @@
  {
   "tool": "slither",
   "rule": "incorrect-equality",
-  "file": "src/helpers/StockLend.sol",
-  "code": "if (shares == 0) return;",
-  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
- },
- {
-  "tool": "slither",
-  "rule": "incorrect-equality",
   "file": "src/helpers/LenderPot.sol",
   "code": "if (fresh == 0) revert NothingIn();",
   "reason": "fresh is the vault balance less what is staked and owed; an outside transfer can only make it larger, which is then split like any fee, and zero only means there is nothing to split"
@@ -5478,13 +5471,6 @@
   "rule": "incorrect-equality",
   "file": "src/helpers/StockLend.sol",
   "code": "if (next == before) return;",
-  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
- },
- {
-  "tool": "slither",
-  "rule": "incorrect-equality",
-  "file": "src/helpers/StockLend.sol",
-  "code": "if (fee == 0 || assets <= fee) return;",
   "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
  },
  {
@@ -5744,13 +5730,6 @@
   "rule": "timestamp",
   "file": "src/helpers/LenderPot.sol",
   "code": "if (amount == 0) revert NothingIn();",
-  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
- },
- {
-  "tool": "slither",
-  "rule": "timestamp",
-  "file": "src/helpers/StockLend.sol",
-  "code": "if (scaledOff > p.scaledDebt) scaledOff = p.scaledDebt;",
   "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
  },
  {
@@ -6067,5 +6046,222 @@
   "file": "src/helpers/LenderPot.sol",
   "code": "rate = total * 1e18 / lasts;",
   "reason": "1e18 is the fixed-point scale: rate carries it (coins per second times 1e18), and the second factor in the per-share sum makes the 1e36 scale that earned() divides away"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "if (reactors[i].code.length == 0) revert BadSetup();",
+  "reason": "constructor only: at most three reactors (the length is checked first); a reactor with no code, or one named twice, stops the deploy itself, which is the intent"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "if (reactors[j] == reactors[i]) revert BadSetup();",
+  "reason": "constructor only: at most three reactors (the length is checked first); a reactor with no code, or one named twice, stops the deploy itself, which is the intent"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "if (address(path[i].hooks) != address(hook)) revert NotMandatePool();",
+  "reason": "a path of at most MAX_HOPS (4) pools, its length checked before the loop; any pool that is not a Mandate pool must stop the whole fill before the reactor is called"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "emit Filled(o.hash, caller, reactor, paid, owed, got - owed);",
+  "reason": "fill runs under nonReentrant, and reactorCallback answers only the reactor of the fill in progress (a transient slot that is zero outside a fill); the calls before the event are the swap through the PoolManager and the payouts, and the event records the amounts they actually moved"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "if (outputs[i].token != outToken) revert MixedOutputs();",
+  "reason": "the order's own outputs: an order owed in more than one token cannot be paid from one path, so the whole fill is refused; the caller chose the order and pays the gas"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "manager.settle{value: paid}();",
+  "reason": "starts at zero on purpose: the first hop sets it (a path always has 1 to 4 pools, checked in fill); were it zero, the manager's unlock would revert on the unsettled debt, never pay out"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "zeroForOne: zeroForOne,",
+  "reason": "false is the intended value when a hop sells currency1; the only other case (the coin in hand is neither side) reverts BadPath"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "calls-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "BalanceDelta delta = manager.swap(",
+  "reason": "one swap per hop on the PoolManager (fixed at deploy), at most MAX_HOPS (4), inside the filler's own unlock; a hop that reverts must revert the whole fill"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "else if (!(current == key.currency1)) revert BadPath();",
+  "reason": "at most MAX_HOPS (4) hops; a hop whose pool does not hold the coin in hand is a broken path, and the whole fill must stop (a partial path is never wanted)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "if (i == 0) paid = uint256(uint128(-(zeroForOne ? delta.amount0() : delta.amount1())));",
+  "reason": "v4 sign rule: an exact-input swap's input delta is negative, so its negation (checked arithmetic) fits uint128 exactly; were the sign ever reversed, the wrapped figure is one no settle can meet and the fill reverts"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "amount = uint256(uint128(zeroForOne ? delta.amount1() : delta.amount0()));",
+  "reason": "v4 sign rule: an exact-input swap's output delta is >= 0 and fits uint128; were it negative, the wrapped figure is one the next hop or the final take cannot meet, and the unlock reverts"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "manager.settle{value: paid}();",
+  "reason": "settle's return is the amount just paid in, which the filler already knows (paid); the PoolManager's own delta accounting enforces it: a shortfall leaves the currency unsettled and the unlock reverts"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "manager.settle();",
+  "reason": "settle's return is the amount just paid in, which the filler already knows (paid); the PoolManager's own delta accounting enforces it: a shortfall leaves the currency unsettled and the unlock reverts"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "arbitrary-send-eth",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "(bool ok,) = to.call{value: amount}(\"\");",
+  "reason": "sends native ETH only to the fill's own caller (msg.sender of fill, carried unchanged through the reactor's callback data, which only the reactor of the fill in progress can deliver) or to that configured reactor for a native output it is owed; nothing is held between calls"
+ },
+ {
+  "tool": "slither",
+  "rule": "arbitrary-send-eth",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "(bool ok,) = to.call{value: amount}(\"\");",
+  "reason": "sends native ETH only to the fill's own caller (msg.sender of fill, carried unchanged through the reactor's callback data, which only the reactor of the fill in progress can deliver) or to that configured reactor for a native output it is owed; nothing is held between calls"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (fee == 0) return;",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "uint256 paid;",
+  "reason": "starts at zero on purpose: the first hop sets it (a path always has 1 to 4 pools, checked in fill); were it zero, the manager's unlock would revert on the unsettled debt, never pay out"
+ },
+ {
+  "tool": "slither",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "bool zeroForOne;",
+  "reason": "false is the intended value when a hop sells currency1; the only other case (the coin in hand is neither side) reverts BadPath"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "manager.settle{value: paid}();",
+  "reason": "settle's return is the amount just paid in, which the filler already knows (paid); the PoolManager's own delta accounting enforces it: a shortfall leaves the currency unsettled and the unlock reverts"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "manager.settle();",
+  "reason": "settle's return is the amount just paid in, which the filler already knows (paid); the PoolManager's own delta accounting enforces it: a shortfall leaves the currency unsettled and the unlock reverts"
+ },
+ {
+  "tool": "slither",
+  "rule": "calls-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "BalanceDelta delta = manager.swap(",
+  "reason": "one swap per hop on the PoolManager (fixed at deploy), at most MAX_HOPS (4), inside the filler's own unlock; a hop that reverts must revert the whole fill"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "Currency sell = _sell(o.input.token, amountIn);",
+  "reason": "fill runs under nonReentrant, and reactorCallback answers only the reactor of the fill in progress (a transient slot that is zero outside a fill); the calls before the event are the swap through the PoolManager and the payouts, and the event records the amounts they actually moved"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "uint256 scaledOff = paid == debt ? p.scaledDebt : FullMath.mulDiv(paid, WAD, index);",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "assembly",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "assembly (\"memory-safe\") {",
+  "reason": "tstore and tload of one fixed, named transient slot (keccak256 of \"mandate.fill.run\") holding the reactor of the fill in progress; touches no memory; the same pattern OpenZeppelin's transient reentrancy guard uses for its own slot"
+ },
+ {
+  "tool": "slither",
+  "rule": "low-level-calls",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "(bool ok,) = to.call{value: amount}(\"\");",
+  "reason": "native ETH is sent by call, never transfer (a 2300-gas send breaks smart wallets); the result is checked and a failure reverts SendFailed"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "manager = hook_.poolManager();",
+  "reason": "constructor: reads the PoolManager from the hook given at deploy (its code checked first); the immutables are written once while the contract has no code yet, so nothing can re-enter it, and they never change"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "for (uint256 i; i < hops; ++i) {",
+  "reason": "a path of at most MAX_HOPS (4) pools, its length checked before the loop; any pool that is not a Mandate pool must stop the whole fill before the reactor is called"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "for (uint256 i; i < n; ++i) {",
+  "reason": "the order's own outputs: an order owed in more than one token cannot be paid from one path, so the whole fill is refused; the caller chose the order and pays the gas"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "for (uint256 i; i < path.length; ++i) {",
+  "reason": "at most MAX_HOPS (4) hops; a hop whose pool does not hold the coin in hand is a broken path, and the whole fill must stop (a partial path is never wanted)"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "manager.settle();",
+  "reason": "settle's return is the amount just paid in, which the filler already knows (paid); the PoolManager's own delta accounting enforces it: a shortfall leaves the currency unsettled and the unlock reverts"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "uninitialized-local-variable",
+  "file": "src/helpers/MandateFill.sol",
+  "code": "for (uint256 j; j < i; ++j) {",
+  "reason": "a loop counter that starts at zero by default"
  }
 ]

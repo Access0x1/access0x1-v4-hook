@@ -1413,7 +1413,7 @@ TB=script/utils/TestBadges.sol
 TBT=test/TestBadges.t.sol
 mutate testbadges-any-type $TB 'return credType == HUMAN && listed[account];' 'return listed[account];' "$TBT"
 mutate testbadges-anyone-writes $TB 'if (msg.sender != keeper) revert NotKeeper();' '' "$TBT"
-mutate testbadges-any-chain $TB 'if (block.chainid != 1301 && block.chainid != 31337) revert TestnetOnly();' '' "$TBT"
+mutate testbadges-any-chain $TB 'block.chainid != 1301 && block.chainid != 11155111 && block.chainid != 46630 && block.chainid != 31337' 'false' "$TBT"
 mutate testbadges-never-off $TB 'listed[account] = on;' 'listed[account] = true;' "$TBT"
 
 # ---- PrivateSwap (08 part S): sealed swaps for World-verified humans, beside the hook ----------------
@@ -1632,5 +1632,23 @@ mutate cov-gate-lets-a-coin-back-in src/helpers/StockGate.sol \
   "if (_entered) revert Busy();" "" "test/StockGate.reenter.t.sol"
 mutate cov-rebate-lets-a-coin-back-in src/helpers/HumanRebate.sol \
   "if (_entered) revert Locked();" "" "test/HumanRebate.reenter.t.sol"
+mutate cov-rebate-takes-the-flag-for-a-fee src/helpers/HumanRebate.sol \
+  "if (LPFeeLibrary.isDynamicFee(key.fee)) return 0;" "" "test/HumanRebate.lowestFee.t.sol"
+mutate cov-rule-moves-a-held-pool-without-chainlink src/libraries/Curation.sol \
+  "if (!floats) sqrtRefX96 = _live(key, set);" "" "test/Mandate.ruleOutsideLp.t.sol"
+mutate cov-rebate-swap-unguarded src/helpers/HumanRebate.sol \
+  $'        payable\n        once\n        returns (uint256 amountOut, uint256 rebate)' $'        payable\n        returns (uint256 amountOut, uint256 rebate)' "test/HumanRebate.reenter.t.sol"
+mutate cov-rebate-collect-unguarded src/helpers/HumanRebate.sol \
+  "function collect(PoolKey calldata key) external once returns" "function collect(PoolKey calldata key) external returns" "test/HumanRebate.reenter.t.sol"
+mutate cov-rebate-cashout-unguarded src/helpers/HumanRebate.sol \
+  $'        onlySafe\n        once\n        returns (uint256 amount0, uint256 amount1)' $'        onlySafe\n        returns (uint256 amount0, uint256 amount1)' "test/HumanRebate.reenter.t.sol"
+mutate cov-rebate-retire-unguarded src/helpers/HumanRebate.sol \
+  "external onlySafe once returns (uint256 amount0, uint256 amount1)" "external onlySafe returns (uint256 amount0, uint256 amount1)" "test/HumanRebate.reenter.t.sol"
+mutate cov-gate-enter-unguarded src/helpers/StockGate.sol \
+  $'        payable\n        once\n        returns (uint256 shares)' $'        payable\n        returns (uint256 shares)' "test/StockGate.reenter.t.sol"
+mutate cov-gate-enter-with-permit-unguarded src/helpers/StockGate.sol \
+  ") external once returns (uint256 shares) {" ") external returns (uint256 shares) {" "test/StockGate.reenter.t.sol"
+mutate cov-gate-swap-unguarded src/helpers/StockGate.sol \
+  $'        payable\n        once\n        returns (uint256 amountOut)' $'        payable\n        returns (uint256 amountOut)' "test/StockGate.reenter.t.sol"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
