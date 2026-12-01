@@ -2,10 +2,12 @@
 
 Owner, 2026-11-30: Ethereum first; our payments and swaps should be confidential.
 This note says what that can mean, where the trust lies, and how a payment and a swap each move.
-It covers two Chainlink CRE Confidential Workflows (`handlerInTee`):
+It covers three Chainlink CRE Confidential Workflows (`handlerInTee`):
 
 - `a0x1-confidential-notify` lives in the Access0x1 repository, `cre/confidential-notify/`.
 - `mandate-sealed-swap-runner` lives in this repository, `cre/sealed-swap-runner/`.
+- `mandate-range-chooser` lives in this repository, `cre/range-chooser/`. It chooses a pool's range width with a private strategy
+  (on Base first, beside the live pool; section "Choosing a pool's range in private").
 
 **State on 2026-11-30:**
 - `PrivateSwap` is live on Ethereum at `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433` (nonce 114, verified on Etherscan and Sourcify;
@@ -89,6 +91,31 @@ No secret value and no part of the webhook address appears in any of them, as te
    - It applies `run`'s own checks: no seal, too soon, seal older than a day, past the deadline.
 5. When every check passes, it returns `PrivateSwap.run(wallet, order, salt)`. From that moment the order is public, by design.
 6. The wallet sends the run. For native input it must be the wallet itself. On Ethereum it goes through a private send path, never the public mempool. The run swaps through the Mandate ETH/USDC pool (hook `0x0e35…28c8`).
+
+## Choosing a pool's range in private
+
+`RangeDesk` (`src/helpers/RangeDesk.sol`) is a Mandate pool's curator. It takes a width from Arrakis's live executor, or from the one
+CRE workflow fixed when the desk was deployed (its id and owner are checked in the forwarder's metadata). The desk approves only
+the width it is sending, in the same call (ERC-1271), and holds no coin. The hook still enforces the pool's bounds, Chainlink's price
+and one move per block.
+
+The workflow follows Arrakis Flagship's published rules: a cooldown, a guard against short spikes, a width that widens or narrows
+only when a long and a short window agree, and a re-centre once the price drifts past a threshold. Arrakis's own numbers and code
+are private, and these are not them (`cre/range-chooser/README.md` maps each rule).
+
+| | Private | Public |
+|---|---|---|
+| A range move | the strategy's seven settings: never in a log, the result or a request (the requests are the same bytes whatever they are) | the width written and when; so enough moves let someone estimate the settings |
+
+**Proven, 2026-11-30 (nothing was sent):**
+- `test/RangeDesk.t.sol`: 13 pass. Includes the CRE simulator's own metadata, a borrowed approval refused, and the approval gone the
+  moment the steer returns.
+- `test/fork/Arrakis.fork.t.sol` on Base block 64482190: Arrakis's live executor chose 600 for a desk-curated Mandate pool. A width out
+  of bounds was refused. The provider left with everything, and the desk held 0.
+- `cre/range-chooser`: 19 tests pass and 9 sabotages are red. Its simulation, read-only against live Base, built the report for 600
+  with no setting anywhere in the simulator's output.
+
+**Not proven:** no RangeDesk is deployed. The live Base pool keeps the deployer as its curator, so a desk pool is a new pool.
 
 ## What was proven, 2026-11-30 (on forks of Ethereum; nothing was sent)
 

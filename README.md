@@ -36,6 +36,7 @@ Two reasons, each one a rule in the code, not a promise:
 | Private reads (anon RPC) | Which pool or wallet a visitor looks at: reads go over Tor, and fail closed | Live on access0x1.com/hook through the EF demo gateway. Our own gateways and a cached server for public reads are planned, NOT built. |
 | Sealed swaps (Chainlink CRE Confidential) | A swap's pool, direction, amount, limit and recipient until it runs; only its hash is on chain (`seal`) | `PrivateSwap` live on Ethereum (`0xbfCf…D433`, verified); its workflow is built and simulated, not deployed (`docs/CONFIDENTIAL.md`) |
 | Private sends (Flashbots Protect) | The transaction itself, from the public mempool until it is in a block | Every Ethereum send of ours goes this way |
+| Private range choice (Chainlink CRE Confidential) | The strategy that picks a pool's range width; the width itself is public once written | `RangeDesk` (a curator contract) and its workflow built and proven on a Base fork and in simulation; neither deployed (`cre/range-chooser/README.md`) |
 
 These are not a shielded pool. Once a swap runs, its amounts are public on chain like any Uniswap swap, and the pages never say otherwise.
 
@@ -185,7 +186,7 @@ Mandate's set is ten: **Arrakis, Morpho, NFTX, ENS, Chainlink, World ID, Paxos, 
 | World ID | Live on Ethereum (above) | One badge per person; the pot's rebate only for a verified human |
 | Paxos | Live on Robinhood Chain: Paxos's USDG is the gate's dollar | Every Stock Token routes to USDG; USDG is the dollar half of each stock pool and what StockLend's lenders hold. Its Chainlink USDG / USD feed prices it. On the testnets the coins are Paxos's own USDG (`docs/TESTNET-E2E.md`) |
 | Morpho | Live on the pages (above) | Borrow USDG against a Stock Token held beside a Mandate pool |
-| Arrakis | Proven on forks (below) | A managed vault places liquidity beside the hook's range |
+| Arrakis | Proven on forks (below) | A managed vault places liquidity beside the hook's range, and Arrakis's live executor can choose the width of a pool curated by a `RangeDesk` |
 | NFTX | Proven on forks (below) | A floor token sold for dollars through a Mandate pool |
 | ENS | Being connected | A name that resolves to the hook's one address on all four networks |
 | ClickReserv | Being connected | Bookings paid in any coin swap through a Mandate pool before the business is paid |
@@ -194,11 +195,11 @@ Mandate's set is ten: **Arrakis, Morpho, NFTX, ENS, Chainlink, World ID, Paxos, 
 
 ### Proven on forks of the live networks
 
-Not live with real money: each test copies the live network at a recent block, runs against the partner's real contracts there, and sends nothing. Both ran at hook commit `69491d2` on 2026-11-29 (`src/` is the same at this commit). Arrakis also ships its own v4 hook, so Arrakis is a peer as well as an integration.
+Not live with real money: each test copies the live network at a recent block, runs against the partner's real contracts there, and sends nothing. NFTX ran at hook commit `69491d2` on 2026-11-29 (`src/` is the same at this commit). Arrakis ran again on 2026-11-30, with `RangeDesk` added. Arrakis also ships its own v4 hook, so Arrakis is a peer as well as an integration.
 
 | Partner | What the hook's side does | Test | Result | Date and blocks | Run it again |
 |---|---|---|---|---|---|
-| Arrakis | A private vault made by Arrakis's own factory, on its `UniV4StandardModuleV2Private` module, places a position in a Mandate ETH/USDC pool beside the hook's range. One swap pays both at the same rate per unit of liquidity. The vault's deposit, placement and removal do not move the hook's books, shares or position; the module ends empty; the hook's provider still exits in full. The hook needs no change: Arrakis's module refuses only a hook with a remove-liquidity or after-add bit, and `0x28C8` has neither. | `test/fork/Arrakis.fork.t.sol` | 2 of 2 passed | 2026-11-29: Ethereum block 26521487, Base block 63859212 (first passed 2026-11-21 at `e82dc68`) | `ETHEREUM_RPC=https://ethereum-rpc.publicnode.com BASE_RPC=https://mainnet.base.org forge test --match-path test/fork/Arrakis.fork.t.sol -vv` |
+| Arrakis | A private vault made by Arrakis's own factory, on its `UniV4StandardModuleV2Private` module, places a position in a Mandate ETH/USDC pool beside the hook's range. One swap pays both at the same rate per unit of liquidity. The vault's deposit, placement and removal do not move the hook's books, shares or position; the module ends empty; the hook's provider still exits in full. The hook needs no change: Arrakis's module refuses only a hook with a remove-liquidity or after-add bit, and `0x28C8` has neither. On Base, Arrakis's live executor (read from its manager) also chooses the width of a pool whose curator is a `RangeDesk`: 600 was placed, a width out of bounds was refused, the provider left with everything and the desk held nothing. | `test/fork/Arrakis.fork.t.sol` | 4 of 4 passed | 2026-11-30: Ethereum block 26531840, Base block 64482190 (first passed 2026-11-21 at `e82dc68`) | `ETHEREUM_RPC=https://ethereum-rpc.publicnode.com BASE_RPC=https://mainnet.base.org forge test --match-path test/fork/Arrakis.fork.t.sol -vv` |
 | NFTX | `FloorToDollars` sells a floor token in its NFTX v4 pool for flETH, unwraps the flETH and sells the ETH for USDC in a Mandate ETH/USDC pool, in one transaction. The sale pays exactly its quote, the seller pays exactly the amount in, the Mandate pool's providers earn its fee, the helper keeps nothing, and the dollars are within 1% of the ETH's worth at Chainlink's price. The floor pools are NFTX's own: on each network the one holding the most flETH in NFTX's list (read 2026-11-21, named in the test). | `test/fork/FloorToDollars.fork.t.sol` | 2 of 2 passed | 2026-11-29: Ethereum block 26521487, Base block 63859236 | `ETHEREUM_RPC=https://ethereum-rpc.publicnode.com BASE_RPC=https://mainnet.base.org forge test --match-path test/fork/FloorToDollars.fork.t.sol -vv` |
 
 Without `ETHEREUM_RPC` and `BASE_RPC` set, each of these tests returns at once and counts as passed (`docs/PROOF.md`). No Arrakis vault and no floor sale has run on a live Mandate pool.
