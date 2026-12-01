@@ -45,6 +45,7 @@ contract StockLendTest is Fixture {
 
     uint256 constant POT = 1_000_000e6; // one million USDG lent
     uint256 constant BRING = 10e18; // ten NVDA at $180
+    int256 constant PRICE_CLOSABLE = 100e8; // NVDA at $100: closable (debt past 80% of value) but not under water
 
     function setUp() public override {
         super.setUp();
@@ -261,11 +262,12 @@ contract StockLendTest is Fixture {
         uint256 id = _bring(BRING);
         StockLend.Position memory p = lend.positionOf(id);
         int256[] memory steps = new int256[](3);
-        (steps[0], steps[1], steps[2]) = (int256(140e8), int256(110e8), int256(90e8));
+        (steps[0], steps[1], steps[2]) = (int256(140e8), int256(110e8), int256(PRICE_CLOSABLE));
         _priceTo(steps);
         uint256 debt = lend.debtOf(id);
         uint256 value = lend.valueOf(id);
         assertGt(debt * 10_000, value * 8000, "the fall should make it closable");
+        assertLt(debt * 10_500, value * 10_000, "but not under water");
 
         uint256 cashBefore = lend.cash();
         vm.prank(closer);
@@ -273,10 +275,40 @@ contract StockLendTest is Fixture {
         assertEq(lend.cash(), cashBefore + debt, "the pot was not repaid");
         assertEq(hook.balanceOf(closer, shareId), taken);
         assertEq(hook.balanceOf(holder, shareId), p.shares - taken, "the holder lost the shares left over");
+        assertLt(taken, p.shares, "the holder keeps the shares the debt and bonus did not need");
         // the closer's shares are worth the debt plus the bonus, not more
         assertLe(taken * value, p.shares * debt * 10_500 / 10_000 + p.shares);
         assertEq(lend.positionOf(id).holder, address(0));
         assertEq(hook.balanceOf(address(lend), shareId), 0);
+    }
+
+    /// @notice A position worth less than its debt plus the bonus can still be closed: the closer pays what the shares
+    ///         are worth less the bonus and takes them all, and the pot writes the rest of the debt off at once, so
+    ///         lend shares never carry a debt nobody will repay.
+    function test_liquidate_underwater_closerPaysTheValue_andThePotWritesTheRestOff() public {
+        uint256 id = _bring(BRING);
+        StockLend.Position memory p = lend.positionOf(id);
+        int256[] memory steps = new int256[](8);
+        (steps[0], steps[1], steps[2], steps[3]) = (int256(140e8), int256(110e8), int256(90e8), int256(70e8));
+        (steps[4], steps[5], steps[6], steps[7]) = (int256(55e8), int256(43e8), int256(34e8), int256(27e8));
+        _priceTo(steps);
+        uint256 debt = lend.debtOf(id);
+        uint256 value = lend.valueOf(id);
+        uint256 cover = value * 10_000 / 10_500;
+        assertGt(debt, cover, "the fall should leave the position under water");
+
+        uint256 cashBefore = lend.cash();
+        uint256 assetsBefore = lend.totalAssets();
+        uint256 closerBefore = usdg.balanceOf(closer);
+        vm.prank(closer);
+        uint256 taken = lend.liquidate(id, type(uint256).max);
+        uint256 paid = closerBefore - usdg.balanceOf(closer);
+        assertEq(paid, cover, "the closer pays the shares' value less the bonus");
+        assertEq(taken, p.shares, "the closer takes every share");
+        assertEq(hook.balanceOf(closer, shareId), p.shares);
+        assertEq(lend.cash(), cashBefore + paid);
+        assertEq(lend.totalScaledDebt(), 0);
+        assertEq(lend.totalAssets(), assetsBefore - debt + paid, "the rest of the debt is written off");
     }
 
     // ---- the pot ----

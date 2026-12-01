@@ -15,7 +15,11 @@
 4. **Exit** (`exit`): the shares leave the pool through the hook, the debt is repaid from the USDG that comes out, and
    the stock and the rest go back to the holder. It needs no price, so it works on a weekend or with the oracle paused.
 5. **If the stock falls** so far that the debt passes 80% of the position's value, anyone may close it (`liquidate`): they
-   repay the whole debt and take shares worth the debt plus 5%. The holder keeps every other share.
+   repay the whole debt and take shares worth the debt plus 5%. The holder keeps every other share. If it fell so far
+   that the shares are worth less than the debt plus 5% (under water), the closer pays what the shares are worth less 5%
+   and takes them all, and the pot writes the rest of the debt off at once (event `WrittenOff`): a loss the lenders share
+   through the lend share price, never a debt nobody will repay (test
+   `test_liquidate_underwater_closerPaysTheValue_andThePotWritesTheRestOff`).
 
 There is no deployer seed and no special path for us: our own stock comes in through `bring`, like everyone's.
 
@@ -93,6 +97,12 @@ let the pools and StockLend run at night and on weekends. It is listed below as 
 - Interest is simple between actions and compounds at each action.
 - A lender withdraws only from cash not lent. When the pot is fully lent, the rate is at its highest, which brings
   repayment and new lenders.
+- One position may borrow up to all of the pot's cash (bounded by `openBps` of its own value); there is no per-pool cap.
+- USDG and the stock are credited at the amount sent, not a measured balance change: a coin that takes a fee on transfer is
+  not supported (Stock Tokens and USDG take none).
+- Any Mandate pool of a gate-priced stock against USDG can be used, whatever its curator. A position's value counts the
+  range and idle coins, not a curator fee accrued but not yet settled (it settles at the next join or exit), so a value can
+  read high by at most that unsettled fee.
 
 ## Gates before it goes live on Robinhood Chain
 

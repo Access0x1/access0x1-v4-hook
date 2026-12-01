@@ -39,7 +39,9 @@ import {StockGate} from "./StockGate.sol";
 /// @dev No owner, no pause, no setting that changes after deployment. Lenders hold lend shares of the pot; the pot's
 ///      assets are its cash plus what is lent (with interest). Interest accrues per second at a rate that rises with
 ///      how much of the pot is lent. A position whose debt passes LIQ_BPS of its value can be closed by anyone who repays
-///      the whole debt: they take shares worth the debt plus BONUS_BPS, and the holder gets every other share.
+///      the whole debt: they take shares worth the debt plus BONUS_BPS, and the holder gets every other share. A position
+///      under water (worth less than its debt plus the bonus) is closed for what its shares are worth less the bonus: the
+///      closer takes every share and the pot writes the rest of the debt off at once, a loss its lenders share.
 contract StockLend is ERC20 {
     using SafeERC20 for IERC20;
     using StateLibrary for IPoolManager;
@@ -98,6 +100,7 @@ contract StockLend is ERC20 {
     event Repaid(uint256 indexed id, address indexed payer, uint256 amount);
     event Left(uint256 indexed id, address indexed holder, uint256 stockOut, uint256 usdgOut, uint256 repaid);
     event Closed(uint256 indexed id, address indexed closer, uint256 repaid, uint256 sharesTaken, uint256 sharesBack);
+    event WrittenOff(uint256 indexed id, uint256 debt);
 
     error Busy();
     error BadSettings();
@@ -310,7 +313,9 @@ contract StockLend is ERC20 {
 
     /// @notice CLOSE: when `id`'s debt is past liqBps of its value, anyone may repay the whole debt and take shares
     ///         worth the debt plus bonusBps at Chainlink's price. Every other share goes back to the holder. The shares
-    ///         are plain Mandate shares: the closer exits them through the hook whenever they like.
+    ///         are plain Mandate shares: the closer exits them through the hook whenever they like. Under water, the
+    ///         closer pays the shares' value less bonusBps, takes them all, and the rest of the debt is written off.
+    /// @param maxPay the most USDG the closer will pay
     function liquidate(uint256 id, uint256 maxPay) external once returns (uint256 taken) {
         Position memory p = _positions[id];
         if (p.holder == address(0)) revert NoPosition();
@@ -318,19 +323,29 @@ contract StockLend is ERC20 {
         uint256 debt = debtOf(id);
         uint256 value = valueOf(id);
         if (debt * BPS <= value * liqBps) revert NotLiquidatable();
-        if (debt > maxPay) revert TooMuchDebt();
+        // under water (the shares are worth less than the debt plus the bonus): the closer pays what the shares are
+        // worth less the bonus and takes them all, and the pot writes the rest of the debt off now, so lend shares
+        // never carry a debt nobody will repay
+        uint256 paid = FullMath.mulDiv(value, BPS, BPS + bonusBps);
+        if (paid > debt) paid = debt;
+        if (paid > maxPay) revert TooMuchDebt();
 
-        IERC20(Currency.unwrap(usdg)).safeTransferFrom(msg.sender, address(this), debt);
+        IERC20(Currency.unwrap(usdg)).safeTransferFrom(msg.sender, address(this), paid);
         totalScaledDebt -= p.scaledDebt;
-        cash += debt;
+        cash += paid;
         delete _positions[id];
 
-        taken = FullMath.mulDiv(p.shares, debt * (BPS + bonusBps), value * BPS);
-        if (taken > p.shares) taken = p.shares;
+        taken = p.shares;
+        if (paid == debt) {
+            taken = FullMath.mulDiv(p.shares, debt * (BPS + bonusBps), value * BPS); // value > 0 here: paid == debt > 0
+            if (taken > p.shares) taken = p.shares;
+        } else {
+            emit WrittenOff(id, debt - paid);
+        }
         uint256 shareId = uint256(PoolId.unwrap(p.key.toId()));
         hook.transfer(msg.sender, shareId, taken);
         if (p.shares > taken) hook.transfer(p.holder, shareId, p.shares - taken);
-        emit Closed(id, msg.sender, debt, taken, p.shares - taken);
+        emit Closed(id, msg.sender, paid, taken, p.shares - taken);
     }
 
     // =========================================================================================================
