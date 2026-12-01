@@ -98,6 +98,24 @@ contract LenderPotTest is Test {
         assertLt(b, 1e15); // half of one second of a 7-day stream of 100
     }
 
+    /// @notice Anyone may call split with a dust fee. That must not restart the stream: a stranger sending one unit and
+    ///         splitting every hour for a week must not hold the stakers' pot back past the stream's end.
+    function test_dustSplitsDoNotHoldThePotBack() public {
+        vm.prank(alice);
+        pot.stake(100e18);
+        _fee(1000e18);
+        pot.split(); // 100e18 to the pot, streamed until now + STREAM
+        uint256 end = pot.streamEnd();
+        for (uint256 i; i < 168; ++i) {
+            skip(1 hours);
+            _fee(1); // the stranger's one unit
+            pot.split();
+        }
+        skip(end + 1 hours - block.timestamp);
+        vm.prank(alice);
+        assertGe(pot.claim(), 100e18 - 1e12); // the whole pot, less rounding
+    }
+
     function test_nothingIsPaidToNobody() public {
         _fee(1000e18);
         pot.split(); // nobody stakes for three days: the stream waits

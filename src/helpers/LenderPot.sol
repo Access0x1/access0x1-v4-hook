@@ -11,12 +11,13 @@ import {IHuman} from "../interfaces/IHuman.sol";
 ///         - `split()`, anyone: every vault share that arrived since the last split is divided at once: nine tenths to
 ///           the owners by their weights, one tenth into the pot. POT_BPS is a constant: nothing can lower it.
 ///         - The pot streams what it receives over STREAM seconds to the shares staked here, in proportion to each
-///           stake and to the time it was staked. Only a verified human (World ID, through HumanCheck) can stake.
+///           stake and to the time it was staked. What arrives while a stream runs joins it, and the stream then ends at
+///           the amount-weighted mean of its old end and STREAM from now, so splitting dust often cannot hold it back. Only a verified human (World ID, through HumanCheck) can stake.
 ///           Staked shares stay vault shares, so they keep earning the vault's interest as well.
 ///         - `withdraw` and `claim` never ask for the human check and never wait: a stake is never trapped.
 /// @dev Nobody owns this contract and nothing in it can change after it is created. While nothing is staked the
 ///      stream pauses (its end moves later), so no part of the pot is paid to nobody. Rounding leaves at most
-///      STREAM - 1 units of each received amount in the pot, never with an owner.
+///      one unit per second of the stream's length of each received amount in the pot, never with an owner.
 contract LenderPot {
     using SafeERC20 for IERC20;
 
@@ -113,10 +114,15 @@ contract LenderPot {
             vault.safeTransfer(_owners[i], part);
         }
         uint256 toPot = fresh - toOwners; // the pot takes the rounding: never less than POT_BPS of fresh
-        uint256 left = block.timestamp < streamEnd ? (streamEnd - block.timestamp) * rate / 1e18 : 0;
+        uint256 remaining = block.timestamp < streamEnd ? streamEnd - block.timestamp : 0;
+        uint256 left = remaining * rate / 1e18;
         potHeld += toPot;
-        rate = (toPot + left) * 1e18 / STREAM;
-        streamEnd = block.timestamp + STREAM;
+        // the new part streams over STREAM, what is left keeps its own end: the stream ends at their mean weighted by
+        // amount, so a split of dust barely moves the end and nobody can hold the pot back by splitting often
+        uint256 total = toPot + left;
+        uint256 lasts = (left * remaining + toPot * STREAM) / total;
+        rate = total * 1e18 / lasts;
+        streamEnd = block.timestamp + lasts;
         lastUpdate = block.timestamp;
         emit Split(fresh, toOwners, toPot);
     }
