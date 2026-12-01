@@ -1593,5 +1593,18 @@ mutate r4-rule-move-measured-at-the-pools-price src/libraries/Curation.sol \
 mutate r4-signed-move-measured-at-the-pools-price src/libraries/Curation.sol \
   "uint8 coin = _coin(manager, id, width, key.tickSpacing, total0, total1, sqrtRefX96);" \
   "(uint160 spotM,,,) = StateLibrary.getSlot0(manager, id); uint8 coin = _coin(manager, id, width, key.tickSpacing, total0, total1, spotM);" "$R3"
+# RangeDesk (owner 2026-11-30, "make it that arrakis can also choose the range"): a contract curator that approves only the
+# width it is sending, only for its chooser, Arrakis's executor or its one CRE workflow, and is never paid.
+RD=test/RangeDesk.t.sol
+mutate rd-approves-any-digest src/helpers/RangeDesk.sol \
+  "return p != bytes32(0) && digest == p ? MAGIC : bytes4(0xffffffff);" "return MAGIC;" "$RD"
+mutate rd-anyone-chooses src/helpers/RangeDesk.sol \
+  "if (who == chooser) return true;" "return true;" "$RD"
+mutate rd-any-workflow src/helpers/RangeDesk.sol \
+  "if (bytes32(metadata[0:32]) != workflowId || address(bytes20(metadata[42:62])) != workflowOwner) {" "if (false) {" "$RD"
+mutate rd-desk-may-be-paid src/helpers/RangeDesk.sol \
+  "if (settings.feeCapBps != 0) revert PaysTheCurator();" "" "$RD"
+mutate rd-approval-outlives-its-call src/helpers/RangeDesk.sol \
+  "        pending = bytes32(0);" "" "$RD"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
