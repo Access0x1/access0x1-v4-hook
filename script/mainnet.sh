@@ -93,6 +93,21 @@
 #                                               .forge/draw-safe-batch.json, from the live addresses
 #   bash script/mainnet.sh ethereum read draw   sends nothing: the jar's human(), subId(), payInNative(), the pot's human() and the
 #                                               issuer's role, read from the chain against the record
+#   bash script/mainnet.sh <chain> check coins  sends nothing (Ethereum, Base, Unichain): the major coins of deployments/<id>.coins.json
+#                                               (`python3 script/coins.py --check` must still match it: Chainlink's directory, Uniswap's
+#                                               default token list and the chain), listed by the Safe in ONE transaction
+#                                               (script/MainnetCoins.s.sol: one MultiSendCallOnly batch of the source's addCoin): every row
+#                                               checked on the live chain, the live node's gas estimate for the Safe's transaction from
+#                                               the deployer, the same bytes sent on a local fork with the Safe's owner impersonated,
+#                                               every coin's feeds() row read back, then the clock moved past the source's wait and
+#                                               price(coin, USDC) read non-zero and within 2% of the deepest hookless Uniswap pool for
+#                                               every coin. Writes .forge/coins-rehearsed-<id>.json (commit, nonces, the calldata's hash)
+#   bash script/mainnet.sh <chain> live coins   SENDS that one transaction (to the Safe, from the deployer; Ethereum through Flashbots
+#                                               Protect only), FOR EVER (the source is add-only). Refuses without a terminal and the typed
+#                                               word SEND, and unless check coins ran at this commit, this deployer nonce and this Safe
+#                                               nonce with these exact bytes; gas limit the live node's estimate plus a quarter. Then reads
+#                                               every coin back from the chain and writes "coins" into deployments/<id>.mandate.json.
+#                                               Each coin counts after the source's wait (one hour); then anyone may open its Mandate pool
 # <chain> is ethereum, base, unichain, arc or ink.
 #
 # The split (the wallets and their basis points) is read from a PRIVATE file, never from this repository:
@@ -132,7 +147,7 @@ case "$CHAIN" in
   ink)      ID=57073; DEFAULT_RPC=https://rpc-gel.inkonchain.com; COIN=ETH; OP=1
             MANAGER=0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32; C0=0x0000000000000000000000000000000000000000; C1=0x2D270e6886d130D724215A266106e6832161EAEd
             REHEARSAL_SEED1=2500000; STANDIN_JOIN="JOIN0=30000000000000000 JOIN1=60000000";;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum, base, unichain: check human | live human | verify human | read human; ethereum only: check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum, base, unichain: check human | live human | verify human | read human | check coins | live coins; ethereum only: check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac
 
 EXPLORER=Etherscan; [ "$ID" = 57073 ] && EXPLORER=Blockscout  # Etherscan's API does not list Ink (57073)
@@ -1381,6 +1396,169 @@ human_fork_pool() {
   rm -f .forge/human-join.out
 }
 
+# THE MAJORS (check coins / live coins): the Safe's ONE transaction (script/MainnetCoins.s.sol, a MultiSendCallOnly batch of
+# ChainlinkSource.addCoin) listing every coin of deployments/<id>.coins.json, which script/coins.py writes from Chainlink's directory,
+# Uniswap's default token list and the chain. A listing can never be undone: the source is add-only, a coin's feed and age limit are
+# fixed for ever. check coins writes COINS_PIN (commit, the deployer's nonce, the Safe's nonce, the calldata's hash, the gas); live
+# coins sends only what that pin proved, at that commit and that nonce.
+COINS=script/MainnetCoins.s.sol:MainnetCoins
+COINS_FILE=deployments/$ID.coins.json
+COINS_PIN=.forge/coins-rehearsed-$ID.json
+COINS_FILES="script/MainnetCoins.s.sol script/coins.py script/utils script/mainnet.sh $COINS_FILE"
+
+coins_only() {
+  case "$ID" in 1|8453|130) ;; *) stop "check coins / live coins run on Ethereum, Base and Unichain";; esac
+  [ -f "$COINS_FILE" ] || stop "no $COINS_FILE: run  python3 script/coins.py --chain $ID"
+  [ -f "$STATE" ] || stop "no $STATE: the kit is not recorded"
+}
+coins_count() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['list']['count'])" "$COINS_FILE"; }
+coins_nonce() {  # <rpc>: the deployer's nonce, latest and pending agreeing
+  local latest pending
+  latest="$(rread "the deployer's nonce" nonce "$DEPLOYER" --rpc-url "$1")" || exit 1
+  pending="$(rread "the deployer's pending nonce" nonce "$DEPLOYER" --block pending --rpc-url "$1")" || exit 1
+  [ "$latest" = "$pending" ] || stop "deployer nonce is latest $latest / pending $pending: wait for the pending send"
+  echo "$latest"
+}
+# <rpc> -> coin_safe coin_rows coin_data coin_safe_nonce (every row's checks run inside, on that node)
+coins_payload() {
+  local out
+  out="$(forge script "$COINS" --sig 'payload(address)' "$DEPLOYER" --rpc-url "$1" 2>&1)" \
+    || { echo "$out" | tail -20 | redact; stop "a row of $COINS_FILE does not pass its checks on chain"; }
+  coin_safe="$(echo "$out" | awk '$1=="SAFE"{print $2}')"
+  coin_rows="$(echo "$out" | awk '$1=="ROWS"{print $2}')"
+  coin_safe_nonce="$(echo "$out" | awk '$1=="SAFENONCE"{print $2}')"
+  coin_data="$(echo "$out" | grep -oE '0x6a761202[0-9a-f]+')"
+  [ -n "$coin_safe" ] && [ -n "$coin_rows" ] && [ -n "$coin_safe_nonce" ] && [ -n "$coin_data" ] || stop "the payload was not printed"
+  same "$coin_safe" "$(jget "$STATE" safe)" || stop "the source's owner $coin_safe is not the record's Safe $(jget "$STATE" safe)"
+  same "$(echo "$out" | awk '$1=="SOURCE"{print $2}')" "$(jget "$STATE" source)" || stop "the batch is not for the record's source"
+  [ "$coin_rows" = "$(coins_count)" ] || stop "the batch holds $coin_rows coins, $COINS_FILE lists $(coins_count)"
+}
+coins_read() {  # <rpc>: every coin back from the source
+  local out
+  out="$(forge script "$COINS" --sig 'readback()' --rpc-url "$1" 2>&1)" || { echo "$out" | tail -20 | redact; stop "the coins do not read back"; }
+  echo "$out" | grep -E '^ +ok coin' || true
+  [ "$(echo "$out" | awk '$1=="READ"{print $2}')" = "$(coins_count)" ] || stop "not every coin reads back"
+  coins_from="$(echo "$out" | awk '$1=="COUNTS_FROM"{print $2}')"
+  echo "ok   $(coins_count) of $(coins_count) coins read back: feed, both decimals, age limit, each counting from $coins_from ($(date -u -r "$coins_from" '+%Y-%m-%d %H:%M:%S UTC'))"
+}
+coins_pin_get() { python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2], ''))" "$COINS_PIN" "$1"; }
+
+coins_check() {
+  local n before after gas used prices out dirty=""
+  coins_only
+  if [ -z "${NO_PIN:-}" ]; then clean $COINS_FILES; else dirty=1; fi
+  python3 script/coins.py --check --chain "$ID" || stop "$COINS_FILE is stale: run  python3 script/coins.py --chain $ID, then check coins again"
+  [ "$(coins_count)" -gt 0 ] || stop "$COINS_FILE lists no coin on $CHAIN (its \"leftOut\" says why for each major): nothing to send"
+  n="$(coins_nonce "$RPC")"
+  echo "ok   chain $ID ($CHAIN), deployer $DEPLOYER nonce $n (latest and pending)"
+  coins_payload "$RPC"
+  echo "ok   $coin_rows coins pass their checks on the live chain; the Safe $coin_safe (nonce $coin_safe_nonce) owns the source $(jget "$STATE" source)"
+  gas="$(cast estimate "$coin_safe" "$coin_data" --from "$DEPLOYER" --rpc-url "$RPC" 2>&1)" \
+    || { echo "$gas" | redact; stop "the live node refuses the Safe's transaction"; }
+  echo "ok   the live node's estimate for the one transaction from the deployer: $gas gas (live coins sends it with a limit of $(( gas * 5 / 4 )))"
+  fork_up
+  trap 'kill $apid 2>/dev/null || true; rm -rf broadcast/local/MainnetCoins.s.sol .forge/cache/local .forge/coins-fork.json' EXIT
+  before="$(cast call "$coin_safe" 'nonce()(uint256)' --rpc-url "$local_rpc")"
+  cast send "$coin_safe" "$coin_data" --from "$DEPLOYER" --unlocked --gas-limit "$(( gas * 5 / 4 ))" \
+    --rpc-url "$local_rpc" --json > .forge/coins-fork.json || stop "the Safe's transaction failed on the fork"
+  [ "$(python3 -c "import json;print(int(json.load(open('.forge/coins-fork.json'))['status'],16))")" = 1 ] || stop "status 0 on the fork"
+  used="$(python3 -c "import json;print(int(json.load(open('.forge/coins-fork.json'))['gasUsed'],16))")"
+  after="$(cast call "$coin_safe" 'nonce()(uint256)' --rpc-url "$local_rpc")"
+  [ "$after" = "$((before + 1))" ] || stop "the Safe's nonce moved from $before to $after, not by one"
+  echo "ok   the same bytes on the fork, sent by the Safe's owner (impersonated): status 1, $used gas used, the Safe's nonce $before -> $after"
+  coins_read "$local_rpc"
+  # the sanity prices coins.py --check read just now (the deepest hookless Uniswap pool of each coin and USDC), in row order
+  prices="$(python3 - ".forge/coins-sanity-$ID.json" "$COINS_FILE" <<'PY2'
+import json, sys
+s, f = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+if s["symbol"] != f["list"]["symbol"]:
+    sys.exit("the sanity prices are not for the file's coins")
+print(",".join(str(p) for p in s["poolPriceE18"]))
+PY2
+)" || stop "no sanity prices from coins.py --check"
+  out="$(POOL_PRICES="$prices" forge script "$COINS" --sig 'priced()' --rpc-url "$local_rpc" -vv 2>&1)" \
+    || { echo "$out" | tail -20 | redact; stop "a coin is not priced as it should be after the wait"; }
+  echo "$out" | grep -E '^ +priced ' || true
+  [ "$(echo "$out" | awk '$1=="ZERO_BEFORE_WAIT"{print $2}')" = "$coin_rows" ] || stop "not every coin read zero before the wait"
+  [ "$(echo "$out" | awk '$1=="PRICED"{print $2}')" = "$coin_rows" ] || stop "not every coin is priced after the wait"
+  echo "ok   before the wait every coin's price(coin, USDC) is zero; after it (clock moved on the fork, feeds held at their last real answer) all $coin_rows are priced within 2% of the deepest hookless pool"
+  python3 - "$COINS_PIN" "$ID" "$CHAIN" "$(git rev-parse HEAD)" "$dirty" "$n" "$coin_safe" "$coin_safe_nonce" "$(cast keccak "$coin_data")" \
+    "$gas" "$used" "$coin_rows" "$(cast block-number --rpc-url "$RPC")" <<'PY2'
+import json, sys
+path, cid, name, commit, dirty, n, safe, sn, h, gas, used, rows, block = sys.argv[1:]
+json.dump({"chainId": int(cid), "chain": name, "rehearsedAtCommit": commit, **({"uncommitted": True} if dirty else {}),
+           "rehearsedAtBlock": int(block), "nonce": int(n), "safe": safe, "safeNonce": int(sn), "dataHash": h,
+           "nodeGas": int(gas), "forkGasUsed": int(used), "coins": int(rows)}, open(path, "w"), indent=2)
+print("wrote", path)
+PY2
+  echo "check coins done: one Safe transaction lists $coin_rows coins on $CHAIN's source, proven on a fork of the live chain from deployer nonce $n"
+}
+
+coins_live() {
+  local n gas limit price wei need hash status before after fee tip base i rc
+  coins_only
+  clean $COINS_FILES
+  [ "$ID" != 1 ] || draw_flashbots_only
+  on_chain "$READ_RPC"
+  python3 script/coins.py --check --chain "$ID" || stop "$COINS_FILE is stale: run  python3 script/coins.py --chain $ID, check coins, commit"
+  [ "$(coins_count)" -gt 0 ] || stop "$COINS_FILE lists no coin on $CHAIN: nothing to send"
+  [ -f "$COINS_PIN" ] || stop "no $COINS_PIN: run  bash script/mainnet.sh $CHAIN check coins  first"
+  [ -z "$(coins_pin_get uncommitted)" ] || stop "check coins ran on an uncommitted tree: commit, then run check coins again"
+  [ "$(coins_pin_get rehearsedAtCommit)" = "$(git rev-parse HEAD)" ] || stop "check coins ran at $(coins_pin_get rehearsedAtCommit | cut -c1-7), this is $(git rev-parse --short HEAD): run check coins again"
+  forge build >/dev/null
+  n="$(coins_nonce "$READ_RPC")"
+  [ "$n" = "$(coins_pin_get nonce)" ] || stop "the deployer's nonce is $n, check coins ran at $(coins_pin_get nonce): run check coins again"
+  coins_payload "$READ_RPC"
+  [ "$coin_safe_nonce" = "$(coins_pin_get safeNonce)" ] || stop "the Safe's nonce is $coin_safe_nonce, check coins ran at $(coins_pin_get safeNonce)"
+  [ "$(cast keccak "$coin_data")" = "$(coins_pin_get dataHash)" ] || stop "the Safe's transaction is not the bytes check coins sent on the fork"
+  gas="$(cast estimate "$coin_safe" "$coin_data" --from "$DEPLOYER" --rpc-url "$READ_RPC")" || stop "the live node refuses the Safe's transaction"
+  limit=$(( gas * 5 / 4 ))
+  price="$(cast gas-price --rpc-url "$READ_RPC")"; wei="$(cast balance "$DEPLOYER" --rpc-url "$READ_RPC")"
+  need="$(python3 -c "print($limit * $price * 2 + ($OP * 300000000000000))")"
+  [ "$(python3 -c "print(int($wei >= $need))")" = 1 ] || stop "the deployer holds $(cast from-wei "$wei") $COIN on $CHAIN, under $(cast from-wei "$need")"
+  echo "ok   $coin_rows coins as check coins proved them; the live node's estimate $gas gas (limit $limit); at most $(cast from-wei "$need") $COIN; deployer nonce $n, the Safe's nonce $coin_safe_nonce"
+  before="$coin_safe_nonce"
+  confirm "ONE transaction of the Safe $coin_safe listing $coin_rows coins on the source $(jget "$STATE" source), FOR EVER (nonce $n)"
+  if [ "$ID" = 1 ]; then
+    # Flashbots Protect: the send only; fees from the public node; the receipt is read from the public node
+    base="$(cast base-fee --rpc-url "$READ_RPC")"; tip="$(cast rpc eth_maxPriorityFeePerGas --rpc-url "$READ_RPC" | tr -d '"')"
+    tip="$(python3 -c "print(max(int('$tip', 16), 1000000000))")"; fee="$(python3 -c "print($base * 2 + $tip)")"
+    hash="$(cast send "$coin_safe" "$coin_data" --account "$ACCOUNT" --from "$DEPLOYER" --nonce "$n" --chain "$ID" --gas-limit "$limit" \
+      --gas-price "$fee" --priority-gas-price "$tip" --async --rpc-url "$RPC")" || stop "the send failed: paste this output"
+  else
+    hash="$(cast send "$coin_safe" "$coin_data" --account "$ACCOUNT" --from "$DEPLOYER" --nonce "$n" --chain "$ID" --gas-limit "$limit" \
+      --async --rpc-url "$RPC")" || stop "the send failed: paste this output"
+  fi
+  hash="$(echo "$hash" | grep -oE '0x[0-9a-fA-F]{64}' | tail -1)"
+  [ -n "$hash" ] || stop "no transaction hash came back: paste this output"
+  echo "sent $hash"
+  status=""
+  for i in $(seq 1 90); do
+    if rc="$(cast receipt "$hash" --rpc-url "$READ_RPC" --json 2>/dev/null)" && [ -n "$rc" ]; then
+      status="$(echo "$rc" | python3 -c "import json,sys;print(int(json.load(sys.stdin)['status'],16))")"; break
+    fi
+    sleep 10
+  done
+  [ -n "$status" ] || stop "no receipt for $hash after 15 minutes: do not send again; read it later with  cast receipt $hash"
+  [ "$status" = 1 ] || stop "the receipt of $hash is not status 1"
+  after="$(rread "the Safe's nonce" call "$coin_safe" 'nonce()(uint256)' --rpc-url "$READ_RPC")" || exit 1
+  [ "$after" = "$((before + 1))" ] || stop "the Safe's nonce is $after, not $((before + 1))"
+  coins_read "$READ_RPC"
+  python3 - "$STATE" "$COINS_FILE" "$hash" "$(echo "$rc" | python3 -c "import json,sys;print(int(json.load(sys.stdin)['blockNumber'],16))")" \
+    "$(echo "$rc" | python3 -c "import json,sys;print(int(json.load(sys.stdin)['gasUsed'],16))")" "$n" "$before" "$coins_from" "$(git rev-parse --short HEAD)" <<'PY2'
+import json, sys
+state, cfile, h, block, used, n, sn, counts, commit = sys.argv[1:]
+s, c = json.load(open(state)), json.load(open(cfile))
+s["coins"] = {"transaction": h, "block": int(block), "gasUsed": int(used), "deployerNonce": int(n), "safeNonce": int(sn),
+              "countsFrom": int(counts), "commit": commit, "file": cfile,
+              "list": [{k: r[k] for k in ("symbol", "token", "feed", "description", "heartbeat", "ageLimit")} for r in c["coins"]]}
+json.dump(s, open(state, "w"), indent=2)
+open(state, "a").write("\n")
+print("wrote coins into", state)
+PY2
+  echo "live coins done: $coin_rows coins listed in $hash; they count from $coins_from (the source's wait); then anyone may open a Mandate pool of each"
+}
+
 case "${1:-}" in
   check)
     if [ "${REHEARSE_UNCOMMITTED:-}" = 1 ]; then
@@ -1557,7 +1735,10 @@ case "${1:-}" in
         human_only
         human_check
         ;;
-      *) stop "check | check pool | check human | check draw";;
+      coins)
+        coins_check
+        ;;
+      *) stop "check | check pool | check human | check draw | check coins";;
     esac
     ;;
   live)
@@ -1641,7 +1822,10 @@ case "${1:-}" in
         human_only
         human_live
         ;;
-      *) stop "live kit | live pool | live human | live draw";;
+      coins)
+        coins_live
+        ;;
+      *) stop "live kit | live pool | live human | live draw | live coins";;
     esac
     ;;
   finish)
@@ -1727,5 +1911,5 @@ case "${1:-}" in
     bash "$self" ethereum safe draw
     echo "the draw's 5 sends are on chain and recorded. The Safe signs the batch in $DRAW_SAFE_JSON; then: bash script/mainnet.sh ethereum read draw"
     ;;
-  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum, base, unichain: check human | live human | verify human | read human; ethereum only: check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
+  *) echo "usage: bash script/mainnet.sh ethereum|base|unichain|arc|ink check | check pool | live kit | finish kit | live pool | read | sourcify | explorer; ethereum, base, unichain: check human | live human | verify human | read human | check coins | live coins; ethereum only: check draw | live draw | resume draw | verify draw | safe draw | read draw" >&2; exit 2;;
 esac

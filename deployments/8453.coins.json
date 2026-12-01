@@ -1,0 +1,309 @@
+{
+  "chainId": 8453,
+  "chain": "base",
+  "block": 64839160,
+  "timestamp": 1796158207,
+  "sources": {
+    "directory": "https://reference-data-directory.vercel.app/feeds-ethereum-mainnet-base-1.json",
+    "tokenList": "https://tokens.uniswap.org",
+    "uniswapAddresses": "https://cdn.jsdelivr.net/npm/@uniswap/sdk-core@7.10.0/dist/sdk-core.cjs.development.js BASE_ADDRESSES",
+    "chain": "base at block 64839160"
+  },
+  "rules": {
+    "majors": [
+      "WETH",
+      "WBTC",
+      "cbBTC",
+      "USDT",
+      "DAI",
+      "USDS",
+      "LINK",
+      "UNI",
+      "AAVE",
+      "wstETH",
+      "cbETH",
+      "EURC",
+      "USDG"
+    ],
+    "feedCategory": [
+      "low",
+      "medium"
+    ],
+    "svr": "plain, else Shared SVR; never Aave SVR or Compound SVR",
+    "ageLimit": "heartbeat + heartbeat / 10 (MainnetKit._beat)",
+    "maxDiffBps": 200
+  },
+  "source": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+  "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+  "wait": 3600,
+  "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "usdcFeed": "0x7e860098F58bBFC8648a4311b374B1D669a2bc6B",
+  "uniswap": {
+    "v3Factory": "0x33128a8fC17869897dcE68Ed026d694621f6FDfD",
+    "v4PoolManager": "0x498581fF718922c3f8e6A244956aF099B2652b2b",
+    "v4StateView": "0xA3c0c9b65baD0b08107Aa264b0f3dB444b867A71"
+  },
+  "coins": [
+    {
+      "symbol": "WETH",
+      "token": "0x4200000000000000000000000000000000000006",
+      "feed": "0x50015f8b17fb2C290Dde41fDc246ed0dcEE93a8b",
+      "feedName": "ETH / USD",
+      "feedPath": "eth-usd-shared-svr-2",
+      "feedCategory": "low",
+      "svr": "Shared SVR",
+      "description": "ETH / USD",
+      "tokenName": "Wrapped Ether",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "heartbeat": 1200,
+      "ageLimit": 1320,
+      "answer": 168661000000,
+      "updatedAt": 1796158076,
+      "sanity": {
+        "pool": "v3 0x6c561b446416e1a00e8e93e221854d6ea4171372 fee 3000",
+        "liquidity": 23135874572411552752,
+        "poolPrice": "1688.179551",
+        "feedPrice": "1686.956737",
+        "diffBps": "7.25",
+        "poolPriceE18": 1688179551499426103028,
+        "feedPriceE18": 1686956737087741014288
+      }
+    },
+    {
+      "symbol": "cbBTC",
+      "token": "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf",
+      "feed": "0x07DA0E54543a844a80ABE69c8A12F22B3aA59f9D",
+      "feedName": "cbBTC / USD",
+      "feedPath": "cbbtc-usd",
+      "feedCategory": "low",
+      "svr": null,
+      "description": "cbBTC / USD",
+      "tokenName": "Coinbase Wrapped BTC",
+      "feedDecimals": 8,
+      "tokenDecimals": 8,
+      "heartbeat": 1200,
+      "ageLimit": 1320,
+      "answer": 6048641301650,
+      "updatedAt": 1796157900,
+      "sanity": {
+        "pool": "v3 0xfbb6eed8e7aa03b138556eedaf5d271a5e1e43ef fee 500",
+        "liquidity": 8470077441032,
+        "poolPrice": "60556.037299",
+        "feedPrice": "60498.847950",
+        "diffBps": "9.45",
+        "poolPriceE18": 60556037298859065963790,
+        "feedPriceE18": 60498847949707582896588
+      }
+    },
+    {
+      "symbol": "USDT",
+      "token": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+      "feed": "0xf19d560eB8d2ADf07BD6D13ed03e1D11215721F9",
+      "feedName": "USDT / USD",
+      "feedPath": "usdt-usd",
+      "feedCategory": "low",
+      "svr": null,
+      "description": "USDT / USD",
+      "tokenName": "Tether USD",
+      "feedDecimals": 8,
+      "tokenDecimals": 6,
+      "heartbeat": 86400,
+      "ageLimit": 95040,
+      "answer": 99894352,
+      "updatedAt": 1796130265,
+      "sanity": {
+        "pool": "v3 0xd56da2b74ba826f19015e6b7dd9dae1903e85da1 fee 100",
+        "liquidity": 166013859250458,
+        "poolPrice": "0.997851",
+        "feedPrice": "0.999149",
+        "diffBps": "12.99",
+        "poolPriceE18": 997850834478658999,
+        "feedPriceE18": 999148885061835609
+      }
+    },
+    {
+      "symbol": "DAI",
+      "token": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+      "feed": "0x591e79239a7d679378eC8c847e5038150364C78F",
+      "feedName": "DAI / USD",
+      "feedPath": "dai-usd",
+      "feedCategory": "low",
+      "svr": null,
+      "description": "DAI / USD",
+      "tokenName": "Dai Stablecoin",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "heartbeat": 86400,
+      "ageLimit": 95040,
+      "answer": 99950003,
+      "updatedAt": 1796074339,
+      "sanity": {
+        "pool": "v3 0xc18f50d6a832f12f6dcaaeee8d0c87a65b96787e fee 100",
+        "liquidity": 34429238892903503749,
+        "poolPrice": "0.998715",
+        "feedPrice": "0.999706",
+        "diffBps": "9.91",
+        "poolPriceE18": 998714677841655714,
+        "feedPriceE18": 999705509470416549
+      }
+    },
+    {
+      "symbol": "AAVE",
+      "token": "0x63706e401c06ac8513145b7687A14804d17f814b",
+      "feed": "0x3d6774EF702A10b20FCa8Ed40FC022f7E4938e07",
+      "feedName": "AAVE / USD",
+      "feedPath": "aave-usd",
+      "feedCategory": "low",
+      "svr": null,
+      "description": "AAVE / USD",
+      "tokenName": "Aave Token",
+      "feedDecimals": 8,
+      "tokenDecimals": 18,
+      "heartbeat": 86400,
+      "ageLimit": 95040,
+      "answer": 9879117000,
+      "updatedAt": 1796157773,
+      "sanity": {
+        "pool": "v3 0xc562998555779318b85284b7af71bebb2ada3461 fee 3000",
+        "liquidity": 10865295016406353,
+        "poolPrice": "98.337463",
+        "feedPrice": "98.811480",
+        "diffBps": "47.97",
+        "poolPriceE18": 98337463212035643997,
+        "feedPriceE18": 98811479711539909913
+      }
+    },
+    {
+      "symbol": "EURC",
+      "token": "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42",
+      "feed": "0xDAe398520e2B67cd3f27aeF9Cf14D93D927f8250",
+      "feedName": "EURC / USD",
+      "feedPath": "eurc-usd",
+      "feedCategory": "low",
+      "svr": null,
+      "description": "EURC / USD",
+      "tokenName": "EURC",
+      "feedDecimals": 8,
+      "tokenDecimals": 6,
+      "heartbeat": 86400,
+      "ageLimit": 95040,
+      "answer": 108746134,
+      "updatedAt": 1796137489,
+      "sanity": {
+        "pool": "v3 0x7279c08a36333e12c3fc81747963264c100d66fb fee 500",
+        "liquidity": 10919723178452,
+        "poolPrice": "1.085896",
+        "feedPrice": "1.087685",
+        "diffBps": "16.45",
+        "poolPriceE18": 1085895615354371742,
+        "feedPriceE18": 1087684902754912244
+      }
+    }
+  ],
+  "leftOut": [
+    {
+      "symbol": "WBTC",
+      "why": "Uniswap's default token list has 0 \"WBTC\" entries for chain 8453"
+    },
+    {
+      "symbol": "USDS",
+      "why": "Uniswap's default token list has 0 \"USDS\" entries for chain 8453"
+    },
+    {
+      "symbol": "LINK",
+      "why": "Uniswap's default token list has 0 \"LINK\" entries for chain 8453"
+    },
+    {
+      "symbol": "UNI",
+      "token": "0xc3de830ea07524a0761646a6a4e4be0e114a3c83",
+      "why": "Chainlink's directory lists no \"UNI / USD\" feed on this network"
+    },
+    {
+      "symbol": "wstETH",
+      "why": "Uniswap's default token list has 0 \"wstETH\" entries for chain 8453"
+    },
+    {
+      "symbol": "cbETH",
+      "token": "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22",
+      "feed": "0xd7818272b9e248357d13057aab0b417af31e817d",
+      "feedName": "CBETH / USD",
+      "feedPath": "cbeth-usd",
+      "feedCategory": "medium",
+      "svr": null,
+      "description": "CBETH / USD",
+      "why": "the feed's description() is 'CBETH / USD', not 'cbETH / USD'"
+    },
+    {
+      "symbol": "USDG",
+      "why": "Uniswap's default token list has 0 \"USDG\" entries for chain 8453"
+    }
+  ],
+  "list": {
+    "count": 6,
+    "symbol": [
+      "WETH",
+      "cbBTC",
+      "USDT",
+      "DAI",
+      "AAVE",
+      "EURC"
+    ],
+    "token": [
+      "0x4200000000000000000000000000000000000006",
+      "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf",
+      "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+      "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+      "0x63706e401c06ac8513145b7687A14804d17f814b",
+      "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42"
+    ],
+    "feed": [
+      "0x50015f8b17fb2C290Dde41fDc246ed0dcEE93a8b",
+      "0x07DA0E54543a844a80ABE69c8A12F22B3aA59f9D",
+      "0xf19d560eB8d2ADf07BD6D13ed03e1D11215721F9",
+      "0x591e79239a7d679378eC8c847e5038150364C78F",
+      "0x3d6774EF702A10b20FCa8Ed40FC022f7E4938e07",
+      "0xDAe398520e2B67cd3f27aeF9Cf14D93D927f8250"
+    ],
+    "ageLimit": [
+      1320,
+      1320,
+      95040,
+      95040,
+      95040,
+      95040
+    ],
+    "feedDecimals": [
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "tokenDecimals": [
+      18,
+      8,
+      6,
+      18,
+      18,
+      6
+    ],
+    "description": [
+      "ETH / USD",
+      "cbBTC / USD",
+      "USDT / USD",
+      "DAI / USD",
+      "AAVE / USD",
+      "EURC / USD"
+    ],
+    "poolPriceE18": [
+      1688179551499426103028,
+      60556037298859065963790,
+      997850834478658999,
+      998714677841655714,
+      98337463212035643997,
+      1085895615354371742
+    ]
+  }
+}

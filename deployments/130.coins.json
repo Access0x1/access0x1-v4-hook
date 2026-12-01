@@ -1,0 +1,130 @@
+{
+  "chainId": 130,
+  "chain": "unichain",
+  "block": 65409901,
+  "timestamp": 1796158260,
+  "sources": {
+    "directory": "https://reference-data-directory.vercel.app/feeds-ethereum-mainnet-unichain-1.json",
+    "tokenList": "https://tokens.uniswap.org",
+    "uniswapAddresses": "https://cdn.jsdelivr.net/npm/@uniswap/sdk-core@7.10.0/dist/sdk-core.cjs.development.js UNICHAIN_ADDRESSES",
+    "chain": "unichain at block 65409901"
+  },
+  "rules": {
+    "majors": [
+      "WETH",
+      "WBTC",
+      "cbBTC",
+      "USDT",
+      "DAI",
+      "USDS",
+      "LINK",
+      "UNI",
+      "AAVE",
+      "wstETH",
+      "cbETH",
+      "EURC",
+      "USDG"
+    ],
+    "feedCategory": [
+      "low",
+      "medium"
+    ],
+    "svr": "plain, else Shared SVR; never Aave SVR or Compound SVR",
+    "ageLimit": "heartbeat + heartbeat / 10 (MainnetKit._beat)",
+    "maxDiffBps": 200
+  },
+  "source": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+  "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+  "wait": 3600,
+  "usdc": "0x078D782b760474a361dDA0AF3839290b0EF57AD6",
+  "usdcFeed": "0xbd1cD1518eFB92a92100da62D4C488c810dFd75b",
+  "uniswap": {
+    "v3Factory": "0x1F98400000000000000000000000000000000003",
+    "v4PoolManager": "0x1F98400000000000000000000000000000000004",
+    "v4StateView": "0x86e8631A016F9068C3f085fAF484Ee3F5fDee8f2"
+  },
+  "coins": [],
+  "leftOut": [
+    {
+      "symbol": "WETH",
+      "token": "0x4200000000000000000000000000000000000006",
+      "why": "no \"ETH / USD\" feed qualifies: ETH / USD 0xBcE70e194940a157f3A80566505a7E96f5238CCa (eth-usd-svr): a dedicated Aave SVR feed (never taken)"
+    },
+    {
+      "symbol": "WBTC",
+      "token": "0x927b51f251480a681271180da4de28d44ec4afb8",
+      "why": "Chainlink's directory lists no \"WBTC / USD\" feed on this network"
+    },
+    {
+      "symbol": "cbBTC",
+      "token": "0xb6a3e8e5715fd4c99ecedaaae121bde4ab6a1ef1",
+      "why": "Chainlink's directory lists no \"cbBTC / USD\" feed on this network"
+    },
+    {
+      "symbol": "USDT",
+      "token": "0x588ce4f028d8e7b53b687865d6a67b3a54c75518",
+      "why": "Chainlink's directory lists no \"USDT / USD\" feed on this network"
+    },
+    {
+      "symbol": "DAI",
+      "token": "0x20cab320a855b39f724131c69424240519573f81",
+      "why": "Chainlink's directory lists no \"DAI / USD\" feed on this network"
+    },
+    {
+      "symbol": "USDS",
+      "token": "0x116ee4d63847fb295dd919ae57b768ea3b2f7bb4",
+      "why": "Chainlink's directory lists no \"USDS / USD\" feed on this network"
+    },
+    {
+      "symbol": "LINK",
+      "token": "0x5a53b6d19d8edcb7923f0d840eebb3f09bbeefb7",
+      "feed": "0x04343180aba8543a850a87d594644d84fe38a919",
+      "feedName": "LINK / USD",
+      "feedPath": "link-usd",
+      "feedCategory": "low",
+      "svr": null,
+      "description": "LINK / USD",
+      "why": "no hookless Uniswap v3 or v4 pool of it with USDC holds liquidity in range"
+    },
+    {
+      "symbol": "UNI",
+      "token": "0x8f187aa05619a017077f5308904739877ce9ea21",
+      "why": "no \"UNI / USD\" feed qualifies: UNI / USD 0xdAd6f90429a2C821496B78Fe7482412971E278f1 (uni-usd-svr): a dedicated Aave SVR feed (never taken)"
+    },
+    {
+      "symbol": "AAVE",
+      "token": "0x02a24c380da560e4032dc6671d8164cfbeeaae1e",
+      "why": "Chainlink's directory lists no \"AAVE / USD\" feed on this network"
+    },
+    {
+      "symbol": "wstETH",
+      "why": "Uniswap's default token list has 0 \"wstETH\" entries for chain 130"
+    },
+    {
+      "symbol": "cbETH",
+      "token": "0xeb64b50fef2a363940369285f86ae9a68211db59",
+      "why": "Chainlink's directory lists no \"cbETH / USD\" feed on this network"
+    },
+    {
+      "symbol": "EURC",
+      "token": "0x72f34bc403a005a9be390762eaa46ed42813b0a8",
+      "why": "Chainlink's directory lists no \"EURC / USD\" feed on this network"
+    },
+    {
+      "symbol": "USDG",
+      "token": "0x2a22868610610199d43fe93a16661473a9f86f1e",
+      "why": "Chainlink's directory lists no \"USDG / USD\" feed on this network"
+    }
+  ],
+  "list": {
+    "count": 0,
+    "symbol": [],
+    "token": [],
+    "feed": [],
+    "ageLimit": [],
+    "feedDecimals": [],
+    "tokenDecimals": [],
+    "description": [],
+    "poolPriceE18": []
+  }
+}
