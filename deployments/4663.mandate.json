@@ -279,5 +279,6 @@
   "mandateFill": {
     "address": "0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80",
     "record": "broadcast/MandateFillKit.s.sol/4663/fill-latest.json"
-  }
+  },
+  "starter": "0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E"
 }
