@@ -452,3 +452,16 @@ button.link-button:active:not(:disabled) {
   outline: 3px solid var(--color-accent);
   outline-offset: 3px;
 }
+
+/* The network switch: one small line at the top of every page, the current pick marked. Wraps on a phone. */
+.net-switch {
+  font-size: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
+.net-switch a[aria-current="true"] {
+  font-weight: 600;
+  text-decoration: none;
+}

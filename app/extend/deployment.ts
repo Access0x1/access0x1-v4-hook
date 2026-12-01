@@ -5,15 +5,49 @@
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import raw from "../deployment.json";
 
-/** The network these pages use, written once: the wallet is asked to add it if it does not know it, and the reads use both
- *  addresses in turn (each was checked to answer eth_chainId 0x515 on 2026-11-20). Public values, no key. */
-export const NETWORK = {
-  chainId: 1301,
-  chainName: "Unichain Sepolia",
-  rpcUrls: ["https://sepolia.unichain.org", "https://unichain-sepolia-rpc.publicnode.com"],
-  explorer: "https://sepolia.uniscan.xyz",
-  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-} as const;
+import mains from "../networks.json";
+import { currentNet, type NetKey } from "./net";
+
+export type Network = { chainId: number; chainName: string; rpcUrls: readonly string[]; explorer: string; nativeCurrency: { name: string; symbol: string; decimals: number } };
+
+/** Each network these pages can use, written once: the wallet is asked to add it if it does not know it (never Ethereum), and the reads use
+ *  the addresses in turn. Unichain Sepolia's two were checked to answer eth_chainId 0x515 on 2026-11-20. Public values, no key. */
+export const NETWORKS: Record<NetKey, Network> = {
+  test: {
+    chainId: 1301,
+    chainName: "Unichain Sepolia",
+    rpcUrls: ["https://sepolia.unichain.org", "https://unichain-sepolia-rpc.publicnode.com"],
+    explorer: "https://sepolia.uniscan.xyz",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  },
+  base: {
+    chainId: 8453,
+    chainName: "Base",
+    rpcUrls: ["https://mainnet.base.org", "https://base-rpc.publicnode.com"],
+    explorer: "https://basescan.org",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  },
+  unichain: {
+    chainId: 130,
+    chainName: "Unichain",
+    rpcUrls: ["https://mainnet.unichain.org", "https://unichain-rpc.publicnode.com"],
+    explorer: "https://uniscan.xyz",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  },
+  ethereum: {
+    chainId: 1,
+    chainName: "Ethereum",
+    rpcUrls: ["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com"],
+    explorer: "https://etherscan.io",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  },
+};
+/** The network switch's pick for this page load (extend/net.ts): "test" unless ?net= or this browser's memory names a main network. */
+export const NET: NetKey = currentNet();
+/** True on Base, Unichain and Ethereum: real money. */
+export const REAL_MONEY = NET !== "test";
+/** The network these pages use on this load. */
+export const NETWORK: Network = NETWORKS[NET];
 
 export type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
 /** One pool of the record. `note` is shown with it wherever it can be picked (for a pool of demo coins, who holds them). */
@@ -101,11 +135,12 @@ const floorPoolOf = (value: unknown, i: number): FloorPool => {
 export function parseRecord(value: unknown): MandateRecord {
   const m = (value as { mandate?: Record<string, unknown> })?.mandate;
   if (!m) throw new Error("deployment.json has no mandate record");
-  if (m.chainId !== 1301) throw new Error("these pages are built for Unichain Sepolia (chain 1301) only");
+  const net = Object.values(NETWORKS).find((n) => n.chainId === m.chainId);
+  if (!net) throw new Error("these pages are built for Unichain Sepolia (1301), Base (8453), Unichain (130) and Ethereum (1) only");
   const pools = Array.isArray(m.pools) ? m.pools : [];
   const rec: MandateRecord = {
-    chainId: 1301,
-    chainName: String(m.chainName ?? "Unichain Sepolia"),
+    chainId: net.chainId,
+    chainName: String(m.chainName ?? net.chainName),
     deployed: m.deployed === true,
     poolManager: addressOrNull(m.poolManager, "poolManager"),
     hook: addressOrNull(m.hook, "hook"),
@@ -145,7 +180,10 @@ export function parseRecord(value: unknown): MandateRecord {
   return rec;
 }
 
-export const mandate = parseRecord(raw);
+/** The record of one network: the test kit from deployment.json, a main network's from networks.json (scripts/build-networks.mjs). */
+export const recordFor = (net: NetKey): MandateRecord => (net === "test" ? parseRecord(raw) : parseRecord({ mandate: (mains as Record<string, unknown>)[net] }));
+
+export const mandate = recordFor(NET);
 
 /** True only when the record names everything a read needs. Even then a page says "live" only after its read returned. */
 export const readable = (rec: MandateRecord): boolean => rec.deployed && rec.hook !== null && rec.poolManager !== null;
@@ -169,7 +207,6 @@ export const STOCK_NETWORK = {
   explorer: "https://robinhoodchain.blockscout.com",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
 } as const;
-export type Network = { chainId: number; chainName: string; rpcUrls: readonly string[]; explorer: string; nativeCurrency: { name: string; symbol: string; decimals: number } };
 
 /** Robinhood's page on who may hold Stock Tokens. Until the page has an eligibility check, it says so beside the step. */
 export const STOCK_ELIGIBILITY = "https://docs.robinhood.com/rhj";

@@ -25,10 +25,10 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { mainnet, robinhood, robinhoodTestnet, sepolia, unichainSepolia } from "viem/chains";
+import { base, mainnet, robinhood, robinhoodTestnet, sepolia, unichain, unichainSepolia } from "viem/chains";
 import { BOOTSTRAP_RPC, READY_TIMEOUT_MS, REQUEST_TIMEOUT_MS, reads } from "./anon";
 import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI, STOCK_LEND_ABI } from "./calls";
-import { DRAW_NETWORK, NETWORK, PART_R, STOCK_NETWORK, type BorrowMarket, type BorrowRecord, type DrawRecord, type LendRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
+import { DRAW_NETWORK, NET, NETWORK, PART_R, STOCK_NETWORK, type BorrowMarket, type BorrowRecord, type DrawRecord, type LendRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
 import type { DrawRead, PartRRead, Permissions } from "./record";
 import { permitDomainSeparator, type PermitDomain } from "./sign";
 
@@ -45,7 +45,7 @@ const modeFor = (fork: string | undefined): Mode => (!fork && typeof window !== 
 
 /** One client per network and mode, each made once, on first use, by the one line below that makes a client. */
 const clients = new Map<string, Client>();
-function clientOf(chain: typeof unichainSepolia | typeof robinhood | typeof mainnet | typeof sepolia | typeof robinhoodTestnet, urls: readonly string[], timeout: number, mode: Mode): Client {
+function clientOf(chain: typeof unichainSepolia | typeof base | typeof unichain | typeof robinhood | typeof mainnet | typeof sepolia | typeof robinhoodTestnet, urls: readonly string[], timeout: number, mode: Mode): Client {
   const key = `${chain.id}:${mode}`;
   let c = clients.get(key);
   if (!c) {
@@ -57,11 +57,13 @@ function clientOf(chain: typeof unichainSepolia | typeof robinhood | typeof main
   }
   return c;
 }
-/** The one client of Unichain Sepolia. */
+/** The viem chain of each pick of the network switch (extend/net.ts). */
+const CHAIN_OF = { test: unichainSepolia, base, unichain, ethereum: mainnet } as const;
+/** The one client of the network these pages use on this load: Unichain Sepolia unless the switch picked a main network. */
 export function lensClient(): Reader {
   // A fork's address when one is set; otherwise both public addresses, the second tried when the first fails or is slow.
   const fork = process.env.MANDATE_RPC_URL;
-  return clientOf(unichainSepolia, fork ? [fork] : NETWORK.rpcUrls, 4000, modeFor(fork));
+  return clientOf(CHAIN_OF[NET], fork ? [fork] : NETWORK.rpcUrls, 4000, modeFor(fork));
 }
 /** The one client of Robinhood Chain (Join with a Stock Token): MANDATE_STOCKS_RPC_URL for a fork, else the public address. A route through
  *  Uniswap and a join run as one rehearsal, so it waits longer than the Unichain reads. */

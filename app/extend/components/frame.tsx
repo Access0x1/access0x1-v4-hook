@@ -7,6 +7,8 @@ import { Banner } from "../../components/kit/banner";
 import { ReadsBadge } from "./reads-badge";
 import type { Reading } from "../lens";
 import { LIVE_ON } from "../proof";
+import { NETWORK, REAL_MONEY } from "../deployment";
+import { NetSwitch } from "./net-switch";
 
 export const EXIT_HREF = at("/exit/");
 
@@ -45,6 +47,7 @@ export function PageFrame({
   return (
     <section className="stack">
       <header className={hero ? "hero" : undefined}>
+        <NetSwitch />
         {reads && <ReadsBadge reads={reads} />}
         {kicker && <p className="kicker">{kicker}</p>}
         <h1>{title}</h1>
@@ -81,7 +84,8 @@ export function FirstActions({ primary }: { primary: { href: string; label: stri
 export const TEST_WORDS = "test coins only.";
 export function netWords(leaving: boolean): string {
   const live = LIVE_ON ? `${LIVE_ON}. ` : "";
-  return `${live}Here: ${TEST_WORDS}${leaving ? " Leaving is always open." : ""}`;
+  const here = REAL_MONEY ? `real money on ${NETWORK.chainName}.` : TEST_WORDS;
+  return `${live}Here: ${here}${leaving ? " Leaving is always open." : ""}`;
 }
 export function NetLine({ leaving = false }: { leaving?: boolean }) {
   return <p className="net-line">{netWords(leaving)}</p>;
