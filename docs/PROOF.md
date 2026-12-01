@@ -144,6 +144,24 @@ The tests per file, from the run of 2026-12-01 (`python3 script/test-table.py` o
 
 `bash script/sabotage.sh <prefix>` runs only the mutations whose names start with the prefix.
 
+## Symbolic checks (halmos)
+
+A fuzz test tries sampled inputs. halmos (a16z, version 0.3.3) tries every input inside a check's stated bounds and either proves the check or prints a counterexample. `halmos/` is a project of its own: its `foundry.toml` compiles only the three libraries it checks (`FeeCurve`, `FeeSplit` and `PoolMath` from `src/libraries/`, the deployed code) with the main project's settings (solc 0.8.38, cancun, optimizer at 1,000,000 runs, no via-IR). On 2026-12-01 at `fcbe857` (`src/` unchanged since `56c7274`), `cd halmos && halmos --loop 4 --solver-timeout-assertion 120000` printed `Symbolic test result: 5 passed; 2 failed; time: 242.38s`:
+
+| Check (`halmos/test/MandateMath.t.sol`) | What must hold for every input in bounds | Result |
+|---|---|---|
+| `check_fee_between_base_and_cap` | for a valid base and cap, and a gap and a move under 2^21 ticks: base ≤ fee ≤ cap ≤ 1% | PASS, 0.20 s |
+| `check_gap_only_in_its_direction` | a swap pays the gap only in the pool's chosen direction, and never more than its distance from Chainlink's price | PASS, 0.16 s |
+| `check_accepted_list_adds_to_at_most_whole` | a 3-name share list the hook accepts adds to at most 10,000 basis points, gives every name a share above 0, names no empty address and never the hook | PASS, 0.06 s |
+| `check_split_pays_exactly_the_fee` | for an amount under 2^128, the parts and the rest add up to exactly the fee | PASS, 1.39 s |
+| `check_joiner_pays_at_least_what_a_leaver_gets` | for amounts and a supply under 2^64: a joiner's cost is at least a leaver's payout for the same shares, and at most 1 more | PASS, 0.13 s |
+| `check_wider_gap_never_lowers_fee` | a wider gap never lowers the fee | TIMEOUT, 120.25 s |
+| `check_leaver_never_paid_more_than_the_bucket` | for amounts and a supply under 2^64: a leaver is never paid more than the bucket holds | TIMEOUT, 120.16 s |
+
+A TIMEOUT is not a proof. The solver stopped at its 120-second limit on multiplication by symbolic values (the slopes, `mulDiv`). Each was run again alone with another solver, `halmos --contract MandateMathCheck --function <check> --solver bitwuzla-abs --solver-timeout-assertion 120000`, and timed out again (120.28 s and 120.24 s). Those two properties are not proven here.
+
+The controls: `halmos/test/MandateMathSabotage.t.sol` states five FALSE claims, one beside each kind of check above: the fee always stays below the cap; a swap toward Chainlink's price pays an away-only gap; an accepted list always adds to less than 100%; the split pays one unit more than the fee; a joiner's cost always equals a leaver's payout. `halmos --contract MandateMathSabotage --loop 4 --solver-timeout-assertion 60000` printed `Symbolic test result: 0 passed; 5 failed; time: 118.33s`, each FAIL with a counterexample. If a control passed, the checks beside it would prove nothing.
+
 ## Static analysis
 
 `bash script/analyze.sh` runs `forge lint`, slither and aderyn and compares every finding with `analysis/accepted.json`, where each accepted finding carries the reason it is not a defect. A new finding or an accepted one that no longer appears stops it. On 2026-12-01 at `56c7274` it printed `analysis: 895 findings from aderyn, forge-lint, slither; 895 reviewed with a reason, 0 new, 0 stale`. On 2026-11-28 at `ce7dd66`, after this slice reviewed the fix round's findings, it printed `analysis: 720 findings from aderyn, forge-lint, slither; 720 reviewed with a reason, 0 new, 0 stale`. Before that review it printed `673 reviewed with a reason, 47 new, 17 stale`: the 17 were entries for lines the round removed (the earlier `steer(key, lower, upper, …)`, `uint48` blocks, the earlier `recentre` call) and are gone from `analysis/accepted.json`; the 47 were the same kinds on the new lines (13 forge-lint unsafe-typecast, 10 slither unused-return, 8 reentrancy-events, 5 boolean-cst, 2 incorrect-equality, 3 literal rules, and one each of timestamp, block-timestamp, cyclomatic-complexity, unused-return, uninitialized-local and unchecked-return), each now accepted with its reason; none was a fault.

@@ -1,0 +1,19 @@
+# Symbolic checks of Mandate's pure money maths, run by halmos (a16z): `cd halmos && halmos --loop 4`.
+# A project of its own so halmos compiles only the libraries it checks, with the main project's compiler settings.
+[profile.default]
+src = "test"
+test = "test"
+out = "out"
+cache_path = "cache"
+libs = ["../lib"]
+allow_paths = [".."]
+solc_version = "0.8.38"
+evm_version = "cancun"
+via_ir = false
+optimizer = true
+optimizer_runs = 1_000_000
+remappings = [
+  "forge-std/=../lib/forge-std/src/",
+  "@uniswap/v4-core/=../lib/uniswap-hooks/lib/v4-core/",
+  "mandate/=../src/",
+]
