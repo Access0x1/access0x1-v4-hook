@@ -13,8 +13,8 @@
   "float": "0x44f545B4973222d04D8965063C34cbC9B4cf8c5e",
   "badges": "0x0238eC58Cc836DfFd29ABf52AC4Ad905E930cf69",
   "human": "0xaAF2bd639e11157FEaf8104aEa3f3DD660eaDA91",
-  "stocklend": "0xF8916c57e4b6bcF57a01Ba0a29535700e5008Bfb",
-  "lenderpot": "0xD1f6d3cF3568c4D2b8365F43CC29F82ca1c5D7b9",
+  "stocklend": "0x8b181c9505ee6fC56f613F99dbc08E0c8585eDD3",
+  "lenderpot": "0x02837A37815Ba9A41f92cd9FD7723aC0D0945Db4",
   "starter": "0x0949F0C6001a48193049A95D9A83E5Fd1DE736B0",
   "feed_usdg": "0xeB8e14d976daBb6B951B18bA352E5bb49bA32364",
   "feed_tsla": "0xE204E9Efb9745400C7792068381c928077Cc7b66",
@@ -22,5 +22,7 @@
   "mirrors_apply_at": 1796163416,
   "queued_feed_usdg": "0x03FC9Ff6b1063D6fBC7DfefF937d0190b87B0961",
   "queued_feed_tsla": "0x5876d84E805F314e4D07f90F83462d91BE66955a",
-  "queued_feed_eth": "0xdFeE93EaD3A62315FdaE3361bb72c665d90Bda91"
+  "queued_feed_eth": "0xdFeE93EaD3A62315FdaE3361bb72c665d90Bda91",
+  "replaced_stocklend": "0xF8916c57e4b6bcF57a01Ba0a29535700e5008Bfb",
+  "replaced_lenderpot": "0xD1f6d3cF3568c4D2b8365F43CC29F82ca1c5D7b9"
 }
