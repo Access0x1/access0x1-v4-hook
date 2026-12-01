@@ -213,5 +213,9 @@
       "tickSpacing": 20,
       "hooks": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8"
     }
+  },
+  "mandateFill": {
+    "address": "0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80",
+    "record": "broadcast/MandateFillKit.s.sol/8453/fill-latest.json"
   }
 }

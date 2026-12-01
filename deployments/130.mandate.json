@@ -189,5 +189,9 @@
       "0xb4cd8413e6944b6738be7e80460b332eb45f2d4c099d03ccbeeedbce6231f7e0",
       "0x70ecdd35efba4b611ca12cfa6d9769935bdf9ceb707d72316d618702038df1d4"
     ]
+  },
+  "mandateFill": {
+    "address": "0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80",
+    "record": "broadcast/MandateFillKit.s.sol/130/fill-latest.json"
   }
 }
