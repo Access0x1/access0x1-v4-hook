@@ -393,13 +393,17 @@ relend_check() {  # <rpc> <new lend> <new pot> <old lend> <old pot>
   [ "$(echo "$nl" | lower)" != "$(echo "$ol" | lower)" ] || stop "the new StockLend is the old one"
   for f in 'hook()(address)' 'gate()(address)' 'usdg()(address)' 'openBps()(uint256)' 'liqBps()(uint256)' 'bonusBps()(uint256)' \
            'baseRateBps()(uint256)' 'slopeBps()(uint256)' 'maxAge()(uint256)' 'feeBps()(uint256)'; do
-    a="$(cast call "$nl" "$f" --rpc-url "$rpc" | awk '{print $1}' | lower)"; b="$(cast call "$ol" "$f" --rpc-url "$rpc" | awk '{print $1}' | lower)"
+    a="$(cast call "$nl" "$f" --rpc-url "$rpc" 2>/dev/null)" || stop "the new StockLend $nl does not answer ${f%%(*}"
+    b="$(cast call "$ol" "$f" --rpc-url "$rpc" 2>/dev/null)" || stop "the replaced StockLend $ol does not answer ${f%%(*}"
+    a="$(echo "$a" | awk '{print $1}' | lower)"; b="$(echo "$b" | awk '{print $1}' | lower)"
     [ -n "$a" ] && [ "$a" = "$b" ] || stop "StockLend ${f%%(*}: new $a, replaced $b"
   done
   [ "$(cast call "$nl" 'feeTo()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$np" | lower)" ] || stop "the new StockLend's feeTo is not the new LenderPot"
   [ "$(cast call "$np" 'vault()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$nl" | lower)" ] || stop "the new LenderPot's vault is not the new StockLend"
   for f in 'human()(address)' 'owners()(address[],uint16[])' 'POT_BPS()(uint16)' 'STREAM()(uint256)'; do
-    a="$(cast call "$np" "$f" --rpc-url "$rpc" | lower)"; b="$(cast call "$op" "$f" --rpc-url "$rpc" | lower)"
+    a="$(cast call "$np" "$f" --rpc-url "$rpc" 2>/dev/null)" || stop "the new LenderPot $np does not answer ${f%%(*}"
+    b="$(cast call "$op" "$f" --rpc-url "$rpc" 2>/dev/null)" || stop "the replaced LenderPot $op does not answer ${f%%(*}"
+    a="$(echo "$a" | lower)"; b="$(echo "$b" | lower)"
     [ -n "$a" ] && [ "$a" = "$b" ] || stop "LenderPot ${f%%(*}: new $a, replaced $b"
   done
   [ "$(cast call "$nl" 'totalSupply()(uint256)' --rpc-url "$rpc" | awk '{print $1}')" = 0 ] || stop "the new StockLend is not empty"

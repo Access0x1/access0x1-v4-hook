@@ -38,9 +38,10 @@ several look-alike "USDG" and "TSLA" tokens: identity is the address above, neve
 deployer by hand. Their replacements (`remirror`) are kept by a testnet-only keeper key (`0x99e8…497d`, Parameter Store
 `/mandate/testnet/mirror_keeper_pk`) that the always-on server runs every minute (fleet `scripts/mirror-keeper`): it copies each new
 Chainlink 4663 round, never ahead of the chain and never the same round twice, and moves the gate's queued switch in once its one-day
-wait has passed. So the testnet price is exactly as fresh as Chainlink's on mainnet, weekends included. The gate,
-StockLend, LenderPot and RateFeed are the same bytecode as on mainnet; only the feed address differs, and the record says
-which feed is a mirror. Nothing on mainnet ever reads a mirror.
+wait has passed. So the testnet price is exactly as fresh as Chainlink's on mainnet, weekends included. The gate, StockLend,
+LenderPot and RateFeed on the testnets are compiled from the source that goes to the main networks, and whenever that source
+changes they are sent again here first (step 8): mainnet gets only code that passed E3 on a testnet. Only the feed address
+differs, and the record says which feed is a mirror. Nothing on mainnet ever reads a mirror.
 
 ## Commands (`script/testnet.sh`, `script/TestnetKit.s.sol`)
 
@@ -59,6 +60,7 @@ forge's cache after each run.
 | 6 | 46630, once: `bash script/testnet.sh robinhood-testnet rehearse remirror`, then `live remirror`, then 0.005 ETH to the keeper | the keeper's mirrors, queued on the gate by the Safe; the keeper applies them one day later and keeps them fresh every minute |
 | 6b | 46630, only until the switch applies, before a test session: `bash script/testnet.sh robinhood-testnet live push` | copies Chainlink 4663's answers into the first mirrors by hand |
 | 7 | `bash script/testnet.sh <net> read` | nothing sent |
+| 8 | after a change to StockLend or LenderPot: `bash script/testnet.sh <net> rehearse relend`, then `live relend`, then `python3 script/lend-record.py --app` | 2 creations from the deployer, no Safe call; the rehearsal reads every term, owner and check of the new pair against the pair it replaces and pins both addresses to the deployer's nonce |
 
 Privacy, as the README's three layers: the pages' reads go over Tor (`app/extend/anon.ts`, fail closed); Ethereum mainnet sends go
 through Flashbots Protect. Flashbots Protect serves no Sepolia today (`rpc-sepolia.flashbots.net` has no DNS record, read 11-30; its
