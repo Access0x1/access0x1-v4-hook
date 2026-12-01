@@ -57,6 +57,7 @@ import {TestBadges} from "./utils/TestBadges.sol";
 ///   routes()  stage 3: through the Safe, each coin's pinned route to USDG through its own Mandate pool (a route's pools must be
 ///             open, so this follows the pools); counts WAIT later, then lendWith and StockStarter work for that coin
 ///   push()    46630 only: the keeper copies each mirror's 4663 answer (MIRROR_<COIN>, read by the wrapper from 4663)
+///   relend()  a live kit's StockLend and LenderPot made again from this commit's code (the review fixes of 2026-12-01)
 /// Run only through script/testnet.sh. Nothing in this file holds a key or an address of the split.
 contract TestnetKit is SafeOwner, OneAddress {
     using PoolIdLibrary for PoolKey;
@@ -211,13 +212,42 @@ contract TestnetKit is SafeOwner, OneAddress {
     function _lending(address usdg_) internal {
         k_.badges = new TestBadges(DEPLOYER);
         k_.human = new HumanCheck(address(0), address(k_.badges), k_.badges.HUMAN());
-        address potAt = vm.computeCreateAddress(DEPLOYER, vm.getNonce(DEPLOYER) + 1);
-        k_.lend = new StockLend(
-            k_.gate, Currency.wrap(usdg_), OPEN_BPS, LIQ_BPS, BONUS_BPS, BASE_RATE_BPS, SLOPE_BPS, AGE + 1 hours, FEE_BPS, potAt
-        );
-        k_.lenderPot = new LenderPot(OzIERC20(address(k_.lend)), IHuman(address(k_.human)), _owners(), _ownerBps());
+        (k_.lend, k_.lenderPot) = _lendPair(k_.gate, usdg_, k_.human);
         (Store.Lists memory l, uint16 shareBps) = lists(address(k_.pot));
         k_.starter = new StockStarter(k_.hook, k_.gate, Currency.wrap(usdg_), shareBps, l.splitTo, l.splitBps);
+    }
+
+    /// StockLend with the numbers of docs/STOCK-LEND.md, then the LenderPot it pays, created next so StockLend can name it: the one
+    /// way both the kit and `relend` make the pair.
+    function _lendPair(StockGate gate, address usdg_, HumanCheck human) internal returns (StockLend lend, LenderPot lenderPot) {
+        address potAt = vm.computeCreateAddress(DEPLOYER, vm.getNonce(DEPLOYER) + 1);
+        lend = new StockLend(
+            gate, Currency.wrap(usdg_), OPEN_BPS, LIQ_BPS, BONUS_BPS, BASE_RATE_BPS, SLOPE_BPS, AGE + 1 hours, FEE_BPS, potAt
+        );
+        lenderPot = new LenderPot(OzIERC20(address(lend)), IHuman(address(human)), _owners(), _ownerBps());
+    }
+
+    /// On a network whose kit is live: a new StockLend and its LenderPot, made as the kit makes them, on the kit's gate and human
+    /// check. Sent after the review fixes of 2026-12-01 (StockLend's under-water close writes the bad debt off; LenderPot's stream
+    /// ends at the amount-weighted mean), so the testnets run the code that goes to the main networks. Nothing else changes and the
+    /// Safe signs nothing: the old pair stays on chain, owned by nobody, and whatever is in it is taken back by its own lenders; the
+    /// record and the Lend page name the new pair.
+    function relend() external {
+        require(msg.sender == DEPLOYER, "the sender is not the deployer");
+        _checkChain();
+        Mandate hook = Mandate(vm.envAddress("HOOK"));
+        StockGate gate = StockGate(address(hook.sources()));
+        HumanCheck human = HumanCheck(vm.envAddress("HUMAN"));
+        require(address(gate).code.length != 0 && address(human).code.length != 0, "the kit's gate or human check is missing");
+        require(gate.owner() == vm.envAddress("SAFE"), "the gate is not the kit's");
+        vm.startBroadcast();
+        (StockLend lend, LenderPot lenderPot) = _lendPair(gate, usdg(), human);
+        vm.stopBroadcast();
+        require(lend.feeTo() == address(lenderPot) && address(lenderPot.vault()) == address(lend), "StockLend and its pot");
+        require(address(lend.gate()) == address(gate) && Currency.unwrap(lend.usdg()) == usdg(), "StockLend's gate or USDG");
+        require(address(lenderPot.human()) == address(human), "the pot's human check");
+        console2.log("STOCKLEND", address(lend));
+        console2.log("LENDERPOT", address(lenderPot));
     }
 
     function _readBack(Coin[] memory c, uint256 safeCalls) internal view {

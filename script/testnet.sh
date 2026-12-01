@@ -16,6 +16,10 @@
 #                                                   by the Safe, the gate's wait passed, applied, one keeper push; every read back
 #   bash script/testnet.sh robinhood-testnet live remirror       SENDS that (refuses without its rehearsal at this commit and nonce):
 #                                                   from then on the keeper (fleet scripts/mirror-keeper) keeps every price fresh by itself
+#   bash script/testnet.sh <net> rehearse relend    sends nothing: on a fork, a new StockLend and its LenderPot made from this commit (the
+#                                                   review fixes of 2026-12-01), each number read against the pair it replaces
+#   bash script/testnet.sh <net> live relend        SENDS that (2 creations, no Safe call; refuses without its rehearsal at this commit and
+#                                                   nonce); the record names the new pair; both verified on Sourcify and the explorer
 #   bash script/testnet.sh <net> read               sends nothing: the record read back from the chain, with each pool and route
 #   bash script/testnet.sh <net> verify             sends nothing: Sourcify and the explorer again for the record (safe to repeat)
 #
@@ -42,7 +46,7 @@ SCRIPT=script/TestnetKit.s.sol:TestnetKit
 WAIT=600
 
 stop() { echo "STOP: $*" >&2; exit 1; }
-usage() { sed -n '2,22p' "$self"; exit 1; }
+usage() { sed -n '2,26p' "$self"; exit 1; }
 lower() { tr '[:upper:]' '[:lower:]'; }
 locked() { lockf -k "$LOCK" "$@"; }
 
@@ -284,6 +288,14 @@ live_stage() {
       git diff --quiet "$(python3 -c "import json;print(json.load(open('$REMIRRORED'))['commit'])")" HEAD -- src script/TestnetKit.s.sol script/utils \
         || stop "what gets deployed changed since the rehearsal: rehearse again"
       export HOOK; HOOK="$(rec hook)"; mirrors ;;
+    relend)
+      [ -f "$RECORD" ] || stop "no $RECORD: send the kit first"
+      [ -z "$(git status --porcelain -- src script/TestnetKit.s.sol script/utils)" ] || stop "uncommitted changes in what gets deployed"
+      [ -f "$RELENT" ] || stop "no rehearsal: run  bash script/testnet.sh $NET rehearse relend  first"
+      [ "$nonce" = "$(python3 -c "import json;print(json.load(open('$RELENT'))['nonce'])")" ] || stop "the deployer's nonce moved since the rehearsal: rehearse again"
+      git diff --quiet "$(python3 -c "import json;print(json.load(open('$RELENT'))['commit'])")" HEAD -- src script/TestnetKit.s.sol script/utils \
+        || stop "what gets deployed changed since the rehearsal: rehearse again"
+      relend_env ;;
     push)
       [ "$ID" = 46630 ] || stop "push is for robinhood-testnet only"
       [ -f "$RECORD" ] || stop "no $RECORD: send the kit first"
@@ -312,6 +324,11 @@ print(f"ok   {rec}: the queued feeds, applying from {d['mirrors_apply_at']}")
 PY
     BC_STAGE=remirror verify_all
     echo "DONE remirror on $NET. The keeper applies the new feeds by itself from $(date -u -r "$(rec mirrors_apply_at)" '+%Y-%m-%d %H:%M') UTC; until then: live push"
+  elif [ "$STAGE" = relend ]; then
+    relend_record "$out" "$RECORD" "$RELENT"
+    relend_check "$READ_RPC" "$(rec stocklend)" "$(rec lenderpot)" "$(rec replaced_stocklend)" "$(rec replaced_lenderpot)"
+    BC_STAGE=relend verify_all
+    echo "DONE relend on $NET: StockLend $(rec stocklend), LenderPot $(rec lenderpot). Next: python3 script/lend-record.py --app"
   elif [ "$STAGE" = kit ]; then
     record_kit "$out" "$RECORD"
     read_back "$READ_RPC"
@@ -364,8 +381,76 @@ PY
   echo "ok   rehearsed: wrote $REMIRRORED; live remirror refuses if the nonce or the commit moved"
 }
 
+# A new StockLend and LenderPot on a live kit: the kit's hook, gate, Safe and human check from the record, checked on chain by relend()
+RELENT=".forge/testnet-$ID-relend-rehearsed.json"
+relend_env() {
+  export HOOK SAFE HUMAN; HOOK="$(rec hook)"; SAFE="$(rec safe)"; HUMAN="$(rec human)"
+}
+# each number of the new pair read against the pair it replaces: the same terms, the same owners, the same human check, a new pot
+relend_check() {  # <rpc> <new lend> <new pot> <old lend> <old pot>
+  local rpc="$1" nl="$2" np="$3" ol="$4" op="$5" f a b
+  [ -n "$nl" ] && [ -n "$np" ] && [ -n "$ol" ] && [ -n "$op" ] || stop "relend_check: an address is missing"
+  [ "$(echo "$nl" | lower)" != "$(echo "$ol" | lower)" ] || stop "the new StockLend is the old one"
+  for f in 'hook()(address)' 'gate()(address)' 'usdg()(address)' 'openBps()(uint256)' 'liqBps()(uint256)' 'bonusBps()(uint256)' \
+           'baseRateBps()(uint256)' 'slopeBps()(uint256)' 'maxAge()(uint256)' 'feeBps()(uint256)'; do
+    a="$(cast call "$nl" "$f" --rpc-url "$rpc" | awk '{print $1}' | lower)"; b="$(cast call "$ol" "$f" --rpc-url "$rpc" | awk '{print $1}' | lower)"
+    [ -n "$a" ] && [ "$a" = "$b" ] || stop "StockLend ${f%%(*}: new $a, replaced $b"
+  done
+  [ "$(cast call "$nl" 'feeTo()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$np" | lower)" ] || stop "the new StockLend's feeTo is not the new LenderPot"
+  [ "$(cast call "$np" 'vault()(address)' --rpc-url "$rpc" | lower)" = "$(echo "$nl" | lower)" ] || stop "the new LenderPot's vault is not the new StockLend"
+  for f in 'human()(address)' 'owners()(address[],uint16[])' 'POT_BPS()(uint16)' 'STREAM()(uint256)'; do
+    a="$(cast call "$np" "$f" --rpc-url "$rpc" | lower)"; b="$(cast call "$op" "$f" --rpc-url "$rpc" | lower)"
+    [ -n "$a" ] && [ "$a" = "$b" ] || stop "LenderPot ${f%%(*}: new $a, replaced $b"
+  done
+  [ "$(cast call "$nl" 'totalSupply()(uint256)' --rpc-url "$rpc" | awk '{print $1}')" = 0 ] || stop "the new StockLend is not empty"
+  echo "ok   new StockLend $nl and LenderPot $np: every term, owner and check the same as the pair they replace ($ol, $op)"
+}
+# the run's two addresses into the record, the replaced pair kept beside them by name, each checked against the rehearsal's prediction
+relend_record() {  # <forge output> <record> <rehearsal>
+  python3 - "$1" "$2" "$3" <<'PY'
+import json, re, sys
+out, rec, reh = sys.argv[1:4]
+d = json.load(open(rec)); r = json.load(open(reh))
+got = {}
+for line in open(out):
+    m = re.match(r"\s+(STOCKLEND|LENDERPOT) (0x[0-9a-fA-F]{40})\s*$", line)
+    if m: got[m.group(1).lower()] = m.group(2)
+if sorted(got) != ["lenderpot", "stocklend"]: sys.exit(f"STOP: the run named {sorted(got)}")
+for k in ("stocklend", "lenderpot"):
+    if got[k].lower() != r[k].lower(): sys.exit(f"STOP: {k} is {got[k]}, the rehearsal said {r[k]}")
+    d[f"replaced_{k}"] = d[k]; d[k] = got[k]
+json.dump(d, open(rec, "w"), indent=2); open(rec, "a").write("\n")
+print(f"ok   {rec}: StockLend {got['stocklend']}, LenderPot {got['lenderpot']}, as rehearsed")
+PY
+}
+rehearse_relend() {
+  [ -f "$RECORD" ] || stop "no $RECORD: send the kit first"
+  [ -z "$(git status --porcelain -- src script/TestnetKit.s.sol script/utils)" ] || stop "uncommitted changes in what gets deployed"
+  relend_env
+  local nonce block
+  nonce="$(nonce_both "$READ_RPC")"
+  fork_up
+  block="$(cast block-number --rpc-url "$FORK")"
+  export FOUNDRY_BROADCAST=broadcast/local-tn FOUNDRY_CACHE_PATH=.forge/cache/local-tn
+  echo "relend on a fork of $NET at block $block, deployer nonce $nonce"
+  run "$FORK" 'relend()' .forge/testnet-rehearse-relend.out --unlocked || stop "relend failed on the fork"
+  local nl np
+  nl="$(redact < .forge/testnet-rehearse-relend.out | sed -n 's/^ *STOCKLEND \(0x[0-9a-fA-F]*\).*/\1/p')"
+  np="$(redact < .forge/testnet-rehearse-relend.out | sed -n 's/^ *LENDERPOT \(0x[0-9a-fA-F]*\).*/\1/p')"
+  [ "$(echo "$nl" | lower)" = "$(cast compute-address "$DEPLOYER" --nonce "$nonce" | awk '{print $NF}' | lower)" ] || stop "StockLend is not at the deployer's nonce $nonce"
+  [ "$(echo "$np" | lower)" = "$(cast compute-address "$DEPLOYER" --nonce "$((nonce + 1))" | awk '{print $NF}' | lower)" ] || stop "LenderPot is not at nonce $((nonce + 1))"
+  [ "$(nonce_both "$FORK")" = "$((nonce + 2))" ] || stop "relend sent other than two creations"
+  relend_check "$FORK" "$nl" "$np" "$(rec stocklend)" "$(rec lenderpot)"
+  python3 - "$RELENT" "$nonce" "$(git rev-parse --short HEAD)" "$block" "$nl" "$np" <<'PY'
+import json, sys
+f, nonce, commit, block, nl, np = sys.argv[1:7]
+json.dump({"nonce": int(nonce), "commit": commit, "forkBlock": int(block), "stocklend": nl, "lenderpot": np}, open(f, "w"), indent=2)
+PY
+  echo "ok   rehearsed: wrote $RELENT; live relend refuses if the nonce or the commit moved"
+}
+
 case "$MODE" in
-  rehearse) if [ "$STAGE" = remirror ]; then rehearse_remirror; else rehearse; fi ;;
+  rehearse) case "$STAGE" in remirror) rehearse_remirror ;; relend) rehearse_relend ;; *) rehearse ;; esac ;;
   live) live_stage ;;
   read) [ -f "$RECORD" ] || stop "no $RECORD yet"; read_back "$READ_RPC" ;;
   verify) [ -f "$RECORD" ] || stop "no $RECORD yet"; verify_all ;;
