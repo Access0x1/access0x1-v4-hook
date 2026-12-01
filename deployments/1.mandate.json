@@ -202,5 +202,17 @@
       "0x8e712e72221ff634a87a30bbc3d500ec083ef81b962c1c00c648217b6b0ac815"
     ]
   },
-  "privateSwap": "0xbfCfA1D41a7117088d993a145ABcD2C6d332D433"
+  "privateSwap": "0xbfCfA1D41a7117088d993a145ABcD2C6d332D433",
+  "rangeDesk": {
+    "address": "0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F",
+    "record": "broadcast/RangeDeskKit.s.sol/1/desk-latest.json",
+    "pool": {
+      "id": "0x8407db57a4bef7a531817cb889b6864b62f39afd044d08201892b90329514f34",
+      "currency0": "0x0000000000000000000000000000000000000000",
+      "currency1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "fee": "0x800000",
+      "tickSpacing": 20,
+      "hooks": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8"
+    }
+  }
 }

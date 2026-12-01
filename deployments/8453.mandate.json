@@ -201,5 +201,17 @@
       "0x6e79be432b9a15cf007e633d5780a3d09c30ac22110cfa5ea941eaf6056b1f85",
       "0x160eed26656897e76983a14b6c3c6a5c04d0028672df6d68688f6d4784e44e7e"
     ]
+  },
+  "rangeDesk": {
+    "address": "0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F",
+    "record": "broadcast/RangeDeskKit.s.sol/8453/desk-latest.json",
+    "pool": {
+      "id": "0x1eff438836dc63103c130a7b02feba31baaf6b35c84a9f8b803120fff0a446d0",
+      "currency0": "0x0000000000000000000000000000000000000000",
+      "currency1": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "fee": "0x800000",
+      "tickSpacing": 20,
+      "hooks": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8"
+    }
   }
 }
