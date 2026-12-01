@@ -2,7 +2,7 @@
   "name": "mandate-cre-sealed-swap-runner",
   "version": "0.1.0",
   "private": true,
-  "description": "Mandate sealed swap runner (handlerInTee): keeps a sealed order and its salt in the vault and produces PrivateSwap.run from the block after the seal. Simulated on a local fixture; PrivateSwap is not deployed.",
+  "description": "Mandate sealed swap runner (handlerInTee): keeps a sealed order and its salt in the vault and produces PrivateSwap.run from the block after the seal. Simulated on a local fixture and a fork of Ethereum; PrivateSwap is live on Ethereum, the workflow is not deployed.",
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {

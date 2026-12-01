@@ -1,5 +1,5 @@
-// Mandate sealed swap runner (Chainlink CRE, handlerInTee). NOT DEPLOYED. Ethereum first: PrivateSwap is rehearsed on a fork of
-// Ethereum, not sent yet.
+// Mandate sealed swap runner (Chainlink CRE, handlerInTee). Workflow NOT DEPLOYED. Ethereum first: PrivateSwap is live on
+// Ethereum at 0xbfCf…D433 since 2026-11-30 (README.md).
 //
 // PrivateSwap (src/helpers/PrivateSwap.sol) lets a World-ID-bound wallet `seal` the hash of a swap order; from
 // the NEXT block on, anyone holding the order and its salt may `run` it. Until then nobody can tell the pool,

@@ -1,15 +1,14 @@
 # Sealed swap runner (Chainlink CRE, `handlerInTee`)
 
-State: **NOT DEPLOYED. Simulated on a local fixture and on a fork of Ethereum; `PrivateSwap` is deployed on no network yet.** Read 2026-11-29: neither `deployments/1301.mandate.json` nor
-`app/deployment.json` in the main checkout has a `privateSwap` entry, and `app/extend/deployment.ts` reads the
-missing entry as null. `script/private-swap.sh live` deploys it and needs ISSUER and GUARDIAN (the owner's).
+State: **workflow NOT DEPLOYED; `PrivateSwap` LIVE on Ethereum** at `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433` since
+2026-11-30 (verified on Etherscan and Sourcify; `deployments/1.mandate.json` `privateSwap`), and `config.production.json` names it.
+The workflow waits for a real sealed order: its order and salt are vault secrets, and there is none to keep until a wallet seals one.
 
 ## Ethereum first (2026-11-30)
 
 `production-settings` targets Ethereum (chain 1, `config.production.json`, a cron every minute, one batched request to a public
-node). `PrivateSwap` is rehearsed on a fork of Ethereum and not sent: `script/private-swap.sh ethereum rehearse` (beside the live
-hook, nonce 113, 2874133 gas); `ethereum live` writes its address into the production config. Until then a run fails closed
-("privateSwap is not an address"). `bash cre/sealed-swap-runner/sim/ethereum-fork.sh` simulates the workflow end to end on a fork of
+node). `PrivateSwap` was rehearsed on a fork of Ethereum (`script/private-swap.sh ethereum rehearse`, beside the live hook,
+2874133 gas) and then sent by the owner on 2026-11-30; `ethereum live` wrote its address into the production config. `bash cre/sealed-swap-runner/sim/ethereum-fork.sh` simulates the workflow end to end on a fork of
 Ethereum: no-seal before the seal with 0 leaks in the whole simulator output, ready after it, and the run call it returns, sent on
 the fork, was paid 166074 USDC units for 0.0001 ETH by the live ETH/USDC pool. Tests: `bun test sealed.test.ts` 15 pass. What stays
 private and what does not: `docs/CONFIDENTIAL.md`.
