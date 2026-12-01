@@ -19,10 +19,14 @@ self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$self_dir/.." && pwd)"
 FOLDER="/hook"
 
+# THE NETWORK RECORDS (second review of the switch, 2026-12-01): the export carries app/extend/main-networks.json at its root, byte for byte,
+# so the site's server reads the same generated file the pages were built from (Base, Unichain, Ethereum: hook, badges, check, pot).
+NETWORKS_FILE="$repo/app/extend/main-networks.json"
+
 check() {
-  python3 - "$1" "$FOLDER" <<'EOF'
+  python3 - "$1" "$FOLDER" "$NETWORKS_FILE" <<'EOF'
 import os, re, sys
-out, folder = sys.argv[1], sys.argv[2]
+out, folder, networks = sys.argv[1], sys.argv[2], sys.argv[3]
 pages = [os.path.join(d, f) for d, _, fs in os.walk(out) for f in fs if f.endswith(".html")]
 if not pages:
     sys.exit(f"STOP: no pages in {out}")
@@ -66,10 +70,30 @@ for p in sorted(pages):
         seen[descs[0]] = rel
     if canons != [want]:
         problems.append(f"{rel} names {canons or 'no'} canonical, not {want}")
+# THE WAIT SCRIPT (fix round of the switch, 2026-12-01; app/extend/net.ts NET_WAIT_SCRIPT, the same test as app/extend/export-check.mjs):
+# every index.html carries, inside <head>, an inline <script> whose text sets data-net-wait from location.search. Without it an address
+# naming Base, Unichain or Ethereum shows the page built as the test network before the page's own script runs.
+head_re = re.compile(r'<head\b[^>]*>(.*?)</head>', re.S | re.I)
+inline_re = re.compile(r'<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>', re.S | re.I)
+waits = 0
+for p in sorted(pages):
+    if os.path.basename(p) != "index.html":
+        continue
+    head = head_re.search(open(p, encoding="utf-8").read())
+    if head and any("data-net-wait" in s and "location.search" in s for s in inline_re.findall(head.group(1))):
+        waits += 1
+    else:
+        problems.append(f"{os.path.relpath(p, out)} has no wait script (an inline <script> in <head> that sets data-net-wait)")
+# The network records the site's server reads: at the export's root, the same bytes as app/extend/main-networks.json
+copied = os.path.join(out, "main-networks.json")
+if not os.path.isfile(copied):
+    problems.append(f"main-networks.json is not at the export's root ({copied})")
+elif open(copied, "rb").read() != open(networks, "rb").read():
+    problems.append(f"{copied} differs from {networks}")
 if problems:
     print("\n".join(problems[:20]), file=sys.stderr)
     sys.exit(f"STOP: {len(problems)} problem(s) in {out}: this export would not work at access0x1.com{folder}/")
-print(f"site check PASS: {len(pages)} pages, {loads} script and style addresses, all under {folder}/_next/ and all in the export ({out})")
+print(f"site check PASS: {len(pages)} pages, {loads} script and style addresses, all under {folder}/_next/ and all in the export, the wait script in the head of {waits} index.html pages, and main-networks.json as built ({out})")
 EOF
 }
 
@@ -102,6 +126,7 @@ node extend/draw-readback.mjs || { echo "STOP: the draw record's jarSetAt does n
 # PRIVATE READS: the sandbox page the Tor worker runs in (extend/anon.ts), copied from the harness's own package, not typed
 node extend/copy-anon-iframe.mjs
 NEXT_BASE_PATH="$base" nice npx next build extend --webpack
+cp "$NETWORKS_FILE" "$repo/app/extend/out/main-networks.json"
 check "$repo/app/extend/out"
 echo "next, with the network: (cd app && node extend/live-pages-check.mjs) loads every page of this export against the live chain (extend/PROVE.md G1b)"
 

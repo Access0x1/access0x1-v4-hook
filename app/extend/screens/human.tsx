@@ -6,11 +6,12 @@
 // The swap is read first as an eth_call from the person's account (lens.previewPotSwap). It is sent with that output less half a percent
 // as its minimum, so it pays at least that or reverts. A token in is approved to the pot first, for exactly the amount the swap takes.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { type Address, type Hex } from "viem";
 import { Banner } from "../../components/kit/banner";
 import { buildApprove, buildCollect, buildSwapWithRebate, builderCode, verifyOpen, type Built, type Context } from "../calls";
-import { NETWORK, fullKey, mandate, readable, type MandateRecord, type PoolKey } from "../deployment";
+import { NETWORK, NETWORKS, fullKey, networkOfChain, readable, recordFor, type MandateRecord, type PoolKey } from "../deployment";
+import { NETS, type NetKey } from "../net";
 import { pipsToPercent } from "../fee";
 import { allowanceOf, balanceOf, head, isNative, owedOf, potHumanOf, potTermsOf, previewPotSwap, receiptOf, tokenOf, type PotTerms, type Reading } from "../lens";
 import { poolIdOf } from "../math";
@@ -20,6 +21,9 @@ import { partRSentence, usePartR, type PartRState } from "../use-partr";
 import { sendOurCall, walletOrError } from "../wallet";
 import { NotDeployed, PageFrame, Source, WalletLine } from "../components/frame";
 import { WorldVerify } from "../components/world-verify";
+import { useLoadNet } from "../components/net-link";
+import { PartElsewhere } from "../components/part-elsewhere";
+import { humanNets, humanOpen } from "../components/site";
 
 export const DEADLINE_SECONDS = 1200n;
 /** The minimum is what the read showed less this many thousandths: 5 is half a percent. */
@@ -102,7 +106,22 @@ export function swapBlocker(s: {
   return null;
 }
 
-export function HumanPage({ rec = mandate }: { rec?: MandateRecord }) {
+/** The switch's key of a record's network (the test network for any chain it does not offer). */
+const netOfRecord = (rec: MandateRecord): NetKey => NETS.find((k) => NETWORKS[k].chainId === rec.chainId) ?? "test";
+
+/** THE PAGE OF THIS LOAD'S NETWORK (second review of the switch, 2026-12-01): the record of the network this load picked (read once the
+ *  page runs, net-link.tsx useLoadNet; the test network's while built and hydrating, as the HTML was), or `rec` when one is given. A network
+ *  whose record names a pot draws the pot (its own badges, check and pot, its wallet asked for that network); any other says where Verified
+ *  humans runs, with a link to each (components/part-elsewhere.tsx). */
+export function HumanPage({ rec }: { rec?: MandateRecord }) {
+  const net = useLoadNet() ?? "test";
+  const loaded = useMemo(() => recordFor(net), [net]);
+  const r = rec ?? loaded;
+  if (!humanOpen(r)) return <PartElsewhere title="Verified humans" path="/human/" here={rec ? netOfRecord(rec) : net} nets={humanNets()} />;
+  return <HumanPot rec={r} />;
+}
+
+function HumanPot({ rec }: { rec: MandateRecord }) {
   const deployed = readable(rec);
   const pr = usePartR(rec);
   const sentence = potSentence(pr, rec);
@@ -285,7 +304,7 @@ export function HumanPage({ rec = mandate }: { rec?: MandateRecord }) {
             <>
               <dl className="facts">
                 <dt>Verified human, by the pot&apos;s check</dt>
-                <dd>{reads.human.value ? "yes: a swap through the pot pays your part back" : "not yet: a swap through the pot pays nothing back"}</dd>
+                <dd>{reads.human.value ? "yes: a swap through the pot pays your part back" : "no: a swap through the pot pays nothing back"}</dd>
               </dl>
               <Source r={reads.human} />
             </>
@@ -406,7 +425,7 @@ export function HumanPage({ rec = mandate }: { rec?: MandateRecord }) {
               {sent.result === "success" && `done in block ${sent.block?.toString()}.`}
               {sent.result === "reverted" && `refused by the chain in block ${sent.block?.toString()}: nothing moved except the network fee.`}
               {sent.result === "unknown" && "not seen yet after two minutes: check it in your wallet before sending again."}{" "}
-              <a href={`${NETWORK.explorer}/tx/${sent.hash}`} target="_blank" rel="noreferrer">
+              <a href={`${(networkOfChain(rec.chainId) ?? NETWORK).explorer}/tx/${sent.hash}`} target="_blank" rel="noreferrer">
                 Open it on the explorer
               </a>
               .

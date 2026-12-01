@@ -465,3 +465,26 @@ button.link-button:active:not(:disabled) {
   font-weight: 600;
   text-decoration: none;
 }
+
+/* BEFORE A MAIN NETWORK'S PAGE HAS DRAWN (second review of the switch): the HTML is built as the test network, so on an address naming
+   Base, Unichain or Ethereum the head script (net.ts NET_WAIT_SCRIPT) sets data-net-wait on <html> and nothing of the page can be read or
+   pressed (visibility: hidden) until net-link.tsx NetReady takes it away. After 6 s of waiting one plain line shows (a delay, not a motion:
+   the reduced-motion rules shorten durations, never this delay). On a test load the attribute is never set and the line never shows. */
+.net-wait-note {
+  display: none;
+}
+html[data-net-wait] body {
+  visibility: hidden;
+}
+html[data-net-wait] .net-wait-note {
+  display: block;
+  max-width: 40rem;
+  margin: 2rem auto;
+  padding: 0 16px;
+  animation: net-wait-late 0s linear 6s forwards;
+}
+@keyframes net-wait-late {
+  to {
+    visibility: visible;
+  }
+}

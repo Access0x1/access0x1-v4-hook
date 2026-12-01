@@ -679,7 +679,7 @@ export function assertBorrowCall(rec: BorrowRecord, call: { to: string; data: He
 const DRAW_CALLS: readonly PartRCall[] = ["tip", "enter", "close", "expire", "claimPrize"];
 
 /** The first words of the page's not-ready sentence, and of the wallet's refusal when its own network finds the jar not set. */
-export const drawNotOpen = (chainName: string): string => `The daily draw on ${chainName} is not open yet.`;
+export const drawNotOpen = (chainName: string): string => `The daily draw on ${chainName} takes no entries at this block.`;
 
 /** An approval of exactly `amount` of one token to the draw record's jar, for a tip. */
 export function buildDrawApprove(rec: DrawRecord, token: Address, amount: bigint, code = builderCode()): Built {
@@ -752,7 +752,7 @@ export const verifyOpen = (rec: BadgeRecord): boolean => rec.badges !== null && 
 
 /** The claim, checked against the record and the wallet that will send it. Returns the issuer and the voucher's nonce; throws NotOurCall otherwise. */
 export function assertClaimCall(rec: BadgeRecord, call: { to: string; data: Hex; value?: bigint }, from: Address): { issuer: Address; nonce: bigint } {
-  if (!verifyOpen(rec)) throw new NotOurCall(`World verification is not open on ${rec.chainName}: its record names no badges and check, or only a test list.`);
+  if (!verifyOpen(rec)) throw new NotOurCall(`World verification does not run on ${rec.chainName}: its record names no badges and check, or only a test list.`);
   if ((call.value ?? 0n) !== 0n) throw new NotOurCall("A badge claim carries no value.");
   if (getAddress(call.to) !== getAddress(rec.badges as Address)) throw new NotOurCall("A badge claim goes to the badges in the record, nothing else.");
   let decoded: { functionName: string; args?: readonly unknown[] };

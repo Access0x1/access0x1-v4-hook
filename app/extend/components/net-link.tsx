@@ -6,9 +6,9 @@
 // useSyncExternalStore: the server snapshot while hydrating, then the client's). Every link drawn through useNetHref or NetA names a network:
 // "test" until then, this load's pick after.
 
-import { useSyncExternalStore, type AnchorHTMLAttributes } from "react";
+import { useEffect, useSyncExternalStore, type AnchorHTMLAttributes } from "react";
 import { NET } from "../deployment";
-import { withNet, type NetKey } from "../net";
+import { NET_WAIT_ATTR, withNet, type NetKey } from "../net";
 
 const noChange = () => () => {};
 
@@ -25,4 +25,15 @@ export function useNetHref(href: string): string {
 /** An <a> to one of these pages, through useNetHref. */
 export function NetA({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
   return <a href={useNetHref(href)} {...rest} />;
+}
+
+/** THE END OF THE WAIT (second review of the switch): on a load whose address names a main network, the head script (net.ts
+ *  NET_WAIT_SCRIPT) hid the page, built as the test network, before it was shown. Once the page has drawn with this load's network and
+ *  that draw is on the screen (an effect runs only after its draw is committed), the page is shown. On a test load nothing was hidden. */
+export function NetReady() {
+  const net = useLoadNet();
+  useEffect(() => {
+    if (net !== null) document.documentElement.removeAttribute(NET_WAIT_ATTR);
+  }, [net]);
+  return null;
 }

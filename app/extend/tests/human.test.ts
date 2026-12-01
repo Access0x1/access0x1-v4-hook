@@ -45,12 +45,14 @@ describe("the verified humans page before the check", () => {
   it("the live test network's record, whatever the run wrote: no pot leaves the page out of the menu and the build; a pot on test badges says TEST and names them; nothing to press before the check", async () => {
     const html = draw(HumanPage, { rec: mandate });
     if (mandate.pot === null) {
-      // a part that is off is not rendered (2026-11-28, the fixed build's test kit has no pot): no menu link, no page in the export
+      // the test kit names no pot (2026-11-28): no menu link on the test network; the page is in the export for Base, Unichain and
+      // Ethereum (each names a pot, main-networks.json; second review of the switch, 2026-12-01), and on test it says where it runs
       const { navOf } = await import("../components/site");
       expect(navOf(mandate).some((l) => l.href.includes("/human"))).toBe(false);
       const cfg = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] } };
-      expect(cfg.default.pageExtensions).not.toContain("pot.tsx");
-      expect(html).toContain("Unichain Sepolia&#x27;s record names none of these contracts: there is nothing to press here.");
+      expect(cfg.default.pageExtensions).toContain("pot.tsx");
+      expect(html).toContain("Verified humans runs on Base, Unichain and Ethereum, with real money, not on test coins on Unichain Sepolia.");
+      expect(html).not.toMatch(/nothing to press|not yet|missing|coming/i);
     } else {
       expect(html).toContain("Checking these contracts on the chain before anything is shown");
       if (mandate.badgesTest) {
@@ -86,10 +88,13 @@ describe("the verified humans page before the check", () => {
     }
   });
 
-  it("a network with nothing deployed says not deployed, and has nothing to press", () => {
-    const html = draw(HumanPage, { rec: NOT_DEPLOYED });
+  it("a network with nothing deployed says not deployed, and has nothing to press; a record with no pot says where Verified humans runs", () => {
+    const html = draw(HumanPage, { rec: partRRecord({ pools: POOLS, deployed: false }) });
     expect(html).toContain("Not deployed yet");
     expect(buttons(html)).toEqual([]);
+    const none = draw(HumanPage, { rec: NOT_DEPLOYED });
+    expect(none).toContain("Verified humans runs on Base, Unichain and Ethereum");
+    expect(buttons(none)).toEqual([]);
   });
 
   it("a record that names the pot shows only that it is checking: no wallet, no swap, no collect, until the chain agrees", () => {

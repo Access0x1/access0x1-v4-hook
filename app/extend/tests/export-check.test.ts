@@ -4,14 +4,16 @@
 // lead's gate runs it over the real export.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SAMPLE_MARKS } from "../sample-marks.mjs";
 
 const SCRIPT = join(__dirname, "..", "export-check.mjs");
-const PAGE = (body: string) => `<!DOCTYPE html><html><body><main>${body}</main><footer>Every number is read from the chain or worked out from what was read.</footer></body></html>`;
+/** The head every built page carries (app/layout.tsx): the wait script, as net.ts NET_WAIT_SCRIPT writes it (fix round of the switch). */
+const WAIT_HEAD = `<head><meta charset="utf-8"/><script>if((function netWaits(search){var q=new URLSearchParams(search||"").get("net");var k=q===null?"":q.toLowerCase();return k==="base"||k==="unichain"||k==="ethereum"})(location.search))document.documentElement.setAttribute("data-net-wait","")</script></head>`;
+const PAGE = (body: string, head: string = WAIT_HEAD) => `<!DOCTYPE html><html>${head}<body><main>${body}</main><footer>Every number is read from the chain or worked out from what was read.</footer></body></html>`;
 const made: string[] = [];
 afterEach(() => {
   for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -280,5 +282,113 @@ describe("extend/export-check.mjs", () => {
     expect(r.code, r.text).toBe(0);
     const unread = exportOf({ "money/index.html": PAGE("Join with a Stock Token.") }, { deployed: true, privateSwap: null, stocks: { deployed: true, hook: S, gate: null } } as never);
     expect(run(unread.out, unread.rec).code).toBe(1);
+  });
+
+  // SECOND REVIEW OF THE SWITCH (2026-12-01): a main network's record (main-networks.json beside the record) counts as "a record names a pot
+  // or a privateSwap": the export then holds those pages, and must
+  it("a pot or privateSwap named by a main network (main-networks.json beside the record): the human/ and private/ pages must be there, and may name themselves", () => {
+    const withMains = (files: Record<string, string>, mains: unknown) => {
+      const e = exportOf(files);
+      writeFileSync(join(dirname(e.rec), "main-networks.json"), JSON.stringify(mains));
+      return e;
+    };
+    const mains = { base: { pot: "0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9", privateSwap: null }, ethereum: { pot: "0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9", privateSwap: "0xbfCfA1D41a7117088d993a145ABcD2C6d332D433" } };
+    const pages = { "human/index.html": PAGE("Verified humans runs on Base and Ethereum."), "private/index.html": PAGE("Pay privately runs on Ethereum."), "index.txt": '1:[{"href":"/hook/human/","label":"Verified humans"},{"href":"/hook/private/","label":"Pay privately"}]' };
+    const ok = withMains(pages, mains);
+    const r = run(ok.out, ok.rec);
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain("2 main network record(s)");
+    expect(r.text).toContain("ok    the human/ page is there");
+    expect(r.text).toContain("ok    the private/ page is there");
+    // the same export with no main network naming either: the pages and their links fail, as before
+    const none = exportOf(pages);
+    expect(run(none.out, none.rec).code).toBe(1);
+    // a main network names them but the export lacks the page: fails
+    const missing = withMains({}, mains);
+    const m = run(missing.out, missing.rec);
+    expect(m.code).toBe(1);
+    expect(m.text).toContain("FAIL  a human/ page");
+    expect(m.text).toContain("FAIL  a private/ page");
+  });
+
+  it("'not open yet' fails in any page file, whatever the records name", () => {
+    const e = exportOf({ "private/index.html": PAGE("Private swaps are not open yet.") }, { deployed: true, privateSwap: "0x00000000000000000000000000000000000d35c0" });
+    expect(run(e.out, e.rec).code).toBe(1);
+  });
+});
+
+describe("the wait script in every page's head (fix round of the switch, 2026-12-01)", () => {
+  it("passes with the script in each index.html's <head>; fails, naming the file, when one page has none, has it only in <body>, has it only as a src, or has a script that never sets data-net-wait", () => {
+    const ok = run(...(Object.values(exportOf({ "pool/index.html": PAGE("Pool") })) as [string, string]));
+    expect(ok.code, ok.text).toBe(0);
+    expect(ok.text).toContain("ok    the wait script is in the <head> of all 2 index.html page(s)");
+    const bad: [string, string][] = [
+      ["no head script", PAGE("Pool", "<head></head>")],
+      ["only in body", PAGE(`<script>if(location.search)document.documentElement.setAttribute("data-net-wait","")</script>`, "<head></head>")],
+      ["only a src", PAGE("Pool", '<head><script src="/hook/_next/wait.js" data-net-wait=""></script></head>')],
+      ["no data-net-wait", PAGE("Pool", "<head><script>if(location.search)document.title=1</script></head>")],
+      ["no head at all", "<!DOCTYPE html><html><body><main>Pool</main></body></html>"],
+    ];
+    for (const [why, text] of bad) {
+      const e = exportOf({ "pool/index.html": text });
+      const r = run(e.out, e.rec);
+      expect(r.code, why).toBe(1);
+      expect(r.text, why).toMatch(/FAIL  the wait script .* is missing in pool\/index\.html/);
+    }
+  });
+});
+
+describe("script/build-site.sh --check: the same wait-script test on a site export (fix round of the switch, 2026-12-01)", () => {
+  const SITE = join(__dirname, "..", "..", "..", "script", "build-site.sh");
+  const NETWORKS = join(__dirname, "..", "main-networks.json");
+  /** A made-up site export that passes every other test of check(): a page loading from /hook/_next/, the sandbox, one description and
+   *  its canonical per page, and main-networks.json byte for byte. */
+  function siteOf(head: string) {
+    const root = mkdtempSync(join(tmpdir(), "site-check-"));
+    made.push(root);
+    const page = (slug: string) =>
+      `<!DOCTYPE html><html>${head.replace("</head>", `<meta name="description" content="About ${slug || "home"}"/><link rel="canonical" href="https://access0x1.com/hook${slug ? "/" + slug : ""}"/><script src="/hook/_next/app.js"></script></head>`)}<body>Mandate</body></html>`;
+    const files: Record<string, string> = {
+      "index.html": page(""),
+      "pool/index.html": page("pool"),
+      "_next/app.js": "1",
+      "anon-rpc-iframe.html": '<script src="anon-rpc-iframe.js"></script>',
+      "anon-rpc-iframe.js": "1",
+      "main-networks.json": readFileSync(NETWORKS, "utf8"),
+    };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    return root;
+  }
+  const check = (dir: string) => {
+    const r = spawnSync("bash", [SITE, "--check", dir], { encoding: "utf8" });
+    return { code: r.status, text: `${r.stdout}${r.stderr}` };
+  };
+
+  it("passes with the wait script in each index.html's <head>, and says how many it found", () => {
+    const r = check(siteOf(WAIT_HEAD));
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain("the wait script in the head of 2 index.html pages");
+  });
+
+  it("the build copies main-networks.json into the export, byte for byte, after next build and before the check", () => {
+    const sh = readFileSync(SITE, "utf8");
+    const build = sh.indexOf("npx next build extend");
+    const copy = sh.indexOf('cp "$NETWORKS_FILE" "$repo/app/extend/out/main-networks.json"');
+    const checked = sh.indexOf('check "$repo/app/extend/out"');
+    expect(build).toBeGreaterThan(0);
+    expect(copy, "the copy line").toBeGreaterThan(build);
+    expect(checked).toBeGreaterThan(copy);
+    expect(sh).toContain('NETWORKS_FILE="$repo/app/extend/main-networks.json"');
+  });
+
+  it("stops on a page with no wait script in its <head>, naming the page", () => {
+    for (const head of ["<head></head>", '<head><script>document.title="x"</script></head>', '<head><script src="/hook/_next/app.js" data-net-wait=""></script></head>']) {
+      const r = check(siteOf(head));
+      expect(r.code, head).not.toBe(0);
+      expect(r.text, head).toContain("index.html has no wait script (an inline <script> in <head> that sets data-net-wait)");
+    }
   });
 });

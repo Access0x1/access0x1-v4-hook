@@ -3,7 +3,7 @@
 // JOIN WITH A STOCK TOKEN, on the money page: pick the coin you hold, type one amount, read what you get, press one button. Robinhood
 // Chain only, through the record's stocks block (deployment.ts), its own client (lens.ts stockClient) and its own check (calls.ts
 // assertStockCall). What the button does, and how many confirmations it takes, is extend/stocks.ts; this file draws it. Until the record
-// names a pool there (the kit is live since 2026-11-28, its pools are not open yet) the panel says so and offers nothing to press; the money
+// names a pool there (the kit is live since 2026-11-28) the panel says what its record names and offers nothing to press; the money
 // page does not render it at all until then (stocksReadable).
 
 import { useEffect, useState } from "react";
@@ -27,6 +27,7 @@ import {
   type StockJoinDone,
 } from "../stocks";
 import { autoAccount, problemOf, useRunner } from "../use-account";
+import { ownMoneyWords } from "./site";
 import { batchSupport, connectToStocks, injected, walletOrError } from "../wallet";
 
 /** Chainlink's dollar price, about, from the answer and its decimals. */
@@ -185,6 +186,10 @@ export function StockJoinPanel({ rec = stocks }: { rec?: StockRecord }) {
   return (
     <div className="panel stack" id="stock">
       <h2>Join with a Stock Token</h2>
+      {/* real money by itself, whatever the switch names (components/site.ts ownMoneyWords): said first, in one fixed line */}
+      <p className="own-money" data-own-money="true">
+        <strong>{ownMoneyWords(STOCK_NETWORK.chainName, "part")}</strong>
+      </p>
       <p>
         Hold Tesla or another Stock Token on {STOCK_NETWORK.chainName}? Put it straight into a Mandate pool on Uniswap. Mandate swaps it on Uniswap to the
         coin the pool needs, at no less than Chainlink&apos;s price less a small band, then swaps only the part the pool&apos;s mix needs and joins. The
@@ -197,11 +202,11 @@ export function StockJoinPanel({ rec = stocks }: { rec?: StockRecord }) {
         </a>
         .
       </p>
-      {/* the kit live with no pool open yet names a door and no pool (2026-11-28): say that, not that there is no door */}
+      {/* the kit live with a door and no pool in its record (2026-11-28): say that, not that there is no door */}
       {!on && (
         <Banner tone="info">
           {rec.gate && rec.pools.length === 0
-            ? `Mandate is live on ${STOCK_NETWORK.chainName}, and its Stock Token pools are not open yet: there is nothing to press here.`
+            ? `Mandate is live on ${STOCK_NETWORK.chainName}, and its record names no Stock Token pool: there is nothing to press here.`
             : `Mandate's record on ${STOCK_NETWORK.chainName} names no Stock Token door: there is nothing to press here.`}
         </Banner>
       )}

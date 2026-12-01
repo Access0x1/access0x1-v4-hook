@@ -408,8 +408,9 @@ describe("the record and the page", () => {
     expect(html).toContain("Join with a Stock Token");
     expect(html).toContain("Stock Tokens are not offered in the US and some other countries.");
     expect(html).toContain('href="https://docs.robinhood.com/rhj"');
-    // the live record names the door and no pool: it says the pools are not open, not that there is no door
-    expect(html).toContain("Mandate is live on Robinhood Chain, and its Stock Token pools are not open yet: there is nothing to press here.");
+    // the live record names the door and no pool: it says the record names no pool, not that there is no door, and never "not open yet"
+    expect(html).toContain("Mandate is live on Robinhood Chain, and its record names no Stock Token pool: there is nothing to press here.");
+    expect(html).not.toMatch(/not open yet/i);
     expect(html.match(/<button\b/g) ?? []).toEqual([]);
     const none = draw(StockJoinPanel, { rec: { ...stocks, deployed: false, hook: null, gate: null } });
     expect(none).toContain("Mandate&#x27;s record on Robinhood Chain names no Stock Token door: there is nothing to press here.");

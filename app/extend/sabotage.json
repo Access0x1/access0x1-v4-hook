@@ -1385,8 +1385,8 @@
   {
     "id": "S80",
     "file": "extend/components/floor-sale-panel.tsx",
-    "from": "if (!s.quoted) return \"Reading the quote\u2026\";",
-    "to": "if (false) return \"Reading the quote\u2026\";",
+    "from": "if (!s.quoted) return \"Reading the quote…\";",
+    "to": "if (false) return \"Reading the quote…\";",
     "tests": [
       "extend/tests/floor-sale.test.ts"
     ],
@@ -1955,12 +1955,12 @@
   {
     "id": "WV27",
     "file": "extend/components/world-verify.tsx",
-    "from": "const first = await humanVoucher(account, undefined, f);",
-    "to": "const first = await humanVoucher(account, undefined, f, rec.chainId);",
+    "from": "const first = await humanVoucher(account, undefined, f, rec.chainId);",
+    "to": "const first = await humanVoucher(account, undefined, f);",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "re-review of G-D4, 2026-11-24: the 1301 bodies gain a chainId"
+    "note": "re-review of G-D4, 2026-11-24: the 1301 bodies gain a chainId; re-anchored 2026-12-01: the voucher request names the record's chain id"
   },
   {
     "id": "WV28",
@@ -5232,7 +5232,7 @@
     "id": "WV136",
     "file": "extend/components/world-verify.tsx",
     "from": "            ? s.tx === null && (s.wait === \"ready\" || s.wait === \"switch\")\n              ? READY_WORDS",
-    "to": "            ? s.tx === null && (s.wait === \"ready\" || s.wait === \"switch\")\n              ? \"Waiting for your wallet and the network\u2026\"",
+    "to": "            ? s.tx === null && (s.wait === \"ready\" || s.wait === \"switch\")\n              ? \"Waiting for your wallet and the network…\"",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -5314,7 +5314,7 @@
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "thirteenth review of G-D4, 2026-11-25: while the wallet's jar read hangs before the ask, the Enter button says 'Confirm in your wallet\u2026'"
+    "note": "thirteenth review of G-D4, 2026-11-25: while the wallet's jar read hangs before the ask, the Enter button says 'Confirm in your wallet…'"
   },
   {
     "id": "S178",
@@ -5850,7 +5850,7 @@
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "sixteenth review of G-D4, 2026-11-25: the busy label says 'Confirm in your wallet\u2026' before the last chain read, for a send that read stops (re-pointed in the twenty-fourth review)"
+    "note": "sixteenth review of G-D4, 2026-11-25: the busy label says 'Confirm in your wallet…' before the last chain read, for a send that read stops (re-pointed in the twenty-fourth review)"
   },
   {
     "id": "WV164",
@@ -6207,7 +6207,7 @@
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "seventeenth review of G-D4, 2026-11-25: a SentLine unlock the ledger refused says 'unlocked on your word \u2026 the page lets you send again' (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
+    "note": "seventeenth review of G-D4, 2026-11-25: a SentLine unlock the ledger refused says 'unlocked on your word … the page lets you send again' (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "S198",
@@ -6905,8 +6905,8 @@
   {
     "id": "PG2",
     "file": "extend/components/frame.tsx",
-    "from": "{status === \"reading\" && <p role=\"status\">{`Reading ${chainName}\u2026`}</p>}",
-    "to": "{status === \"reading\" && <p role=\"status\">Reading the chain\u2026</p>}",
+    "from": "{status === \"reading\" && <p role=\"status\">{`Reading ${chainName}…`}</p>}",
+    "to": "{status === \"reading\" && <p role=\"status\">Reading the chain…</p>}",
     "tests": [
       "extend/tests/deployed-words.test.ts"
     ],
@@ -6995,7 +6995,7 @@
   {
     "id": "PG11",
     "file": "extend/app/private/page.open.tsx",
-    "from": "  if (!privateOpen(mandate)) notFound();",
+    "from": "  if (privateNets().length === 0) notFound();",
     "to": "  if (false) notFound();",
     "tests": [
       "extend/tests/deployed-words.test.ts"
@@ -7270,7 +7270,7 @@
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: a refusal kept on the draw page says 'cannot save \u2026 is full' in the present after the storage recovered (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
+    "note": "twenty-second review of G-D4, 2026-11-26: a refusal kept on the draw page says 'cannot save … is full' in the present after the storage recovered (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
   },
   {
     "id": "WV215",
@@ -7311,7 +7311,7 @@
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save \u2026 is blocked' after site data is allowed and nothing is unsaved (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
+    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save … is blocked' after site data is allowed and nothing is unsaved (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "PG13",
@@ -8047,8 +8047,8 @@
   {
     "id": "PG33",
     "file": "extend/components/site.ts",
-    "from": "...(drawCanRun(drawRec) ? [{ href: at(\"/draw/\"), label: \"Daily draw\" }] : []),",
-    "to": "{ href: at(\"/draw/\"), label: \"Daily draw\" },",
+    "from": "...(drawCanRun(drawRec) ? [{ href: at(\"/draw/\"), label: \"Daily draw\", realMoney: ownMoneyMark(drawRec.chainName) }] : []),",
+    "to": "{ href: at(\"/draw/\"), label: \"Daily draw\", realMoney: ownMoneyMark(drawRec.chainName) },",
     "tests": [
       "extend/tests/deployed-words.test.ts"
     ],
@@ -8211,8 +8211,8 @@
   {
     "id": "WV245",
     "file": "extend/components/world-verify.tsx",
-    "from": "NETWORK.chainId ? \"human\" : null;",
-    "to": "NETWORK.chainId ? null : null;",
+    "from": "humanNetOf(e.chainId) !== null ? \"human\" : null;",
+    "to": "humanNetOf(e.chainId) !== null ? null : null;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -8222,8 +8222,8 @@
   {
     "id": "WV246",
     "file": "extend/components/world-verify.tsx",
-    "from": "(drawPage ? \"draw\" : null)",
-    "to": "\"draw\"",
+    "from": "e.chainId === DRAW_NETWORK.chainId && drawPage ? \"draw\"",
+    "to": "e.chainId === DRAW_NETWORK.chainId ? \"draw\"",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -8518,12 +8518,12 @@
   {
     "id": "PG64",
     "file": "extend/components/world-verify.tsx",
-    "from": "e.chainId === DRAW_NETWORK.chainId ? (drawPage ? \"draw\" : null) : e.kind === \"claim\" && e.chainId === NETWORK.chainId ? \"human\" : null;",
-    "to": "e.kind === \"claim\" ? \"human\" : e.chainId === DRAW_NETWORK.chainId ? (drawPage ? \"draw\" : null) : null;",
+    "from": "e.chainId === DRAW_NETWORK.chainId && drawPage ? \"draw\" : e.kind === \"claim\" && humanNetOf(e.chainId) !== null ? \"human\" : null;",
+    "to": "e.kind === \"claim\" && humanNetOf(e.chainId) !== null ? \"human\" : e.chainId === DRAW_NETWORK.chainId && drawPage ? \"draw\" : null;",
     "tests": [
       "extend/tests/world-verify.test.ts"
     ],
-    "note": "twenty-sixth (2026-11-26): the held list picks a send's page by its kind, not its network (an Ethereum claim linked to /human/)"
+    "note": "twenty-sixth (2026-11-26): the held list picks a send's page by its kind, not its network (an Ethereum claim linked to /human/); re-anchored 2026-12-01 to the network-switch form"
   },
   {
     "id": "PG65",
@@ -8538,8 +8538,8 @@
   {
     "id": "PG66",
     "file": "extend/components/world-verify.tsx",
-    "from": ") : page === here ? (",
-    "to": ") : false ? (",
+    "from": "const onThisPage = page !== null && page === here && (page !== \"human\" || humanNet === loadNet);",
+    "to": "const onThisPage = false;",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -8910,8 +8910,8 @@
   {
     "id": "NS4",
     "file": "extend/components/offer-card.tsx",
-    "from": "{test ? \"Test pool\" : \"Real money\"} \u00b7 {chainName}",
-    "to": "{\"Test pool\"} \u00b7 {chainName}",
+    "from": "{test ? \"Test pool\" : \"Real money\"} · {chainName}",
+    "to": "{\"Test pool\"} · {chainName}",
     "tests": [
       "extend/tests/net-switch.test.ts"
     ],
@@ -8940,12 +8940,12 @@
   {
     "id": "NS7",
     "file": "extend/net.ts",
-    "from": "    window.sessionStorage.setItem(STORE, net);",
-    "to": "    window.localStorage.setItem(STORE, net);",
+    "from": "  return q === null ? \"test\" : (known(q.toLowerCase()) ?? \"test\");",
+    "to": "  return q === null ? (known(window.sessionStorage.getItem(\"mandate.net\")) ?? \"test\") : (known(q.toLowerCase()) ?? \"test\");",
     "tests": [
       "extend/tests/net-switch.test.ts"
     ],
-    "note": "the network pick is kept for the tab's session only"
+    "note": "the address is the only source of the network: no ?net= is the test network, nothing is read from the tab's memory"
   },
   {
     "id": "NS8",
@@ -9167,5 +9167,309 @@
       "extend/tests/net-switch.test.ts"
     ],
     "note": "the fork address is read only when the pick is the test network"
+  },
+  {
+    "id": "NS30",
+    "file": "extend/components/net-link.tsx",
+    "from": "  return useSyncExternalStore(noChange, () => NET, () => null);",
+    "to": "  return useSyncExternalStore(noChange, () => null, () => null);",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "once the page runs, its links name the load's network (?net=base on Base)"
+  },
+  {
+    "id": "NS31",
+    "file": "extend/net.ts",
+    "from": "  return k === \"base\" || k === \"unichain\" || k === \"ethereum\";",
+    "to": "  return k === \"base\" || k === \"unichain\";",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "every main pick waits for the page to run before it is shown"
+  },
+  {
+    "id": "NS32",
+    "file": "extend/look.css",
+    "from": "html[data-net-wait] body {\n  visibility: hidden;",
+    "to": "html[data-net-wait] body {\n  visibility: visible;",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a main pick's page is hidden until it runs, so no test words show"
+  },
+  {
+    "id": "NS33",
+    "file": "extend/components/site-menu.tsx",
+    "from": "  const shown = (net !== null && byNet?.[net]) || links;",
+    "to": "  const shown = links;",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the menu follows the load's network (Verified humans and Pay privately where they run)"
+  },
+  {
+    "id": "NS34",
+    "file": "extend/next.config.ts",
+    "from": "onAnyNetwork(\"privateSwap\", record.mandate, mains)",
+    "to": "record.mandate?.privateSwap",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the private page is exported when any offered network names a private-swap contract"
+  },
+  {
+    "id": "NS35",
+    "file": "extend/components/part-elsewhere.tsx",
+    "from": "<a href={withNet(at(path), k)} data-net={k}>",
+    "to": "<a href={at(path)} data-net={k}>",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "each link on a part's elsewhere page names its own network"
+  },
+  {
+    "id": "NS36",
+    "file": "extend/components/world-verify.tsx",
+    "from": "(isTestChain(rec.chainId) ? undefined : rec.chainId);",
+    "to": "(isTestChain(rec.chainId) ? undefined : undefined);",
+    "tests": [
+      "extend/tests/net-switch.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "a main network's human check asks for that network's own chain"
+  },
+  {
+    "id": "NS37",
+    "file": "extend/components/world-verify.tsx",
+    "from": "e.kind === \"claim\" && humanNetOf(e.chainId) !== null ? \"human\" : null",
+    "to": "e.kind === \"claim\" && e.chainId === NETWORK.chainId ? \"human\" : null",
+    "tests": [
+      "extend/tests/net-switch.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "a held claim links to the human page only on a network that has it"
+  },
+  {
+    "id": "NS38",
+    "file": "extend/components/world-verify.tsx",
+    "from": "<a href={withNet(at(HELD_LINK.human.path), humanNet)}>",
+    "to": "<a href={at(HELD_LINK.human.path)}>",
+    "tests": [
+      "extend/tests/net-switch.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "a held claim's link names the claim's network"
+  },
+  {
+    "id": "NS39",
+    "file": "extend/components/net-switch.tsx",
+    "from": "  w.addEventListener(\"popstate\", cb);",
+    "to": "",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the switch re-reads the address on back and forward"
+  },
+  {
+    "id": "NS40",
+    "file": "extend/export-check.mjs",
+    "from": "const pot = anyNetwork(\"pot\");",
+    "to": "const pot = record.pot ?? null;",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "the export check requires the human page when any network names a pot"
+  },
+  {
+    "id": "NS41",
+    "file": "extend/screens/home.tsx",
+    "from": "<a href={`${(networkOfChain(rec.chainId) ?? NETWORK).explorer}/address/${rec.hook}#code`}>",
+    "to": "<a href={`${NETWORK.explorer}/address/${rec.hook}#code`}>",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the home page's code link uses the record's own network explorer"
+  },
+  {
+    "id": "NS42",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  if (!isTestChain(rec.chainId)) return voucherFits(body, rec);",
+    "to": "",
+    "tests": [
+      "extend/tests/net-switch.test.ts",
+      "extend/tests/world-verify.test.ts"
+    ],
+    "note": "a main network's human check is fitted to that network's voucher"
+  },
+  {
+    "id": "NS43",
+    "file": "extend/export-check.mjs",
+    "from": "  return [...head.matchAll(INLINE)].some((m) => m[1].includes(\"data-net-wait\") && m[1].includes(\"location.search\"));",
+    "to": "  return true;",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "fix round of the switch: the export check finds a page whose <head> carries no wait script"
+  },
+  {
+    "id": "NS44",
+    "file": "../script/build-site.sh",
+    "from": "    if head and any(\"data-net-wait\" in s and \"location.search\" in s for s in inline_re.findall(head.group(1))):",
+    "to": "    if True:",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "fix round of the switch: the site build's check() stops on a page whose <head> carries no wait script"
+  },
+  {
+    "id": "NS45",
+    "file": "extend/components/net-link.tsx",
+    "from": "    if (net !== null) document.documentElement.removeAttribute(NET_WAIT_ATTR);",
+    "to": "",
+    "tests": [
+      "extend/tests/net-ready.test.ts"
+    ],
+    "note": "fix round of the switch: NetReady takes data-net-wait off <html> once the page has drawn with this load's network (else every main-network page stays hidden)"
+  },
+  {
+    "id": "NS46",
+    "file": "../script/build-site.sh",
+    "from": "cp \"$NETWORKS_FILE\" \"$repo/app/extend/out/main-networks.json\"\n",
+    "to": "",
+    "tests": [
+      "extend/tests/export-check.test.ts"
+    ],
+    "note": "fix round of the switch: the site build copies main-networks.json into the export before its check"
+  },
+  {
+    "id": "NS47",
+    "file": "extend/screens/private.tsx",
+    "from": "  noAnswer: (chain: string) => `The private-swap contract on ${chain} did not answer this read. Reload to read it again.`,",
+    "to": "  noAnswer: (chain: string) => `Private swaps are not open yet. (${chain} could not be read just now.)`,",
+    "tests": [
+      "extend/tests/private.test.ts"
+    ],
+    "note": "fix round of the switch: a failed read of the private-swap contract says what was read and how to read it again, never 'not open yet'"
+  },
+  {
+    "id": "NS48",
+    "file": "extend/screens/private.tsx",
+    "from": "title={check.title}",
+    "to": "title={check.open ? \"Open\" : \"Not open yet\"}",
+    "tests": [
+      "extend/tests/private.test.ts"
+    ],
+    "note": "fix round of the switch: the private page's failed-read banner is titled 'No answer', never 'Not open yet'"
+  },
+  {
+    "id": "NS49",
+    "file": "extend/screens/draw.tsx",
+    "from": "      realMoneyOn={DRAW_NETWORK.chainName}\n",
+    "to": "",
+    "tests": [
+      "extend/tests/own-money.test.ts"
+    ],
+    "note": "fix round of the switch: the daily draw says in its first screen that it always runs on Ethereum with real money"
+  },
+  {
+    "id": "NS50",
+    "file": "extend/screens/borrow.tsx",
+    "from": "      realMoneyOn={STOCK_NETWORK.chainName}\n",
+    "to": "",
+    "tests": [
+      "extend/tests/own-money.test.ts"
+    ],
+    "note": "fix round of the switch: the borrow page says in its first screen that it always runs on Robinhood Chain with real money"
+  },
+  {
+    "id": "NS51",
+    "file": "extend/components/stock-join-panel.tsx",
+    "from": "        <strong>{ownMoneyWords(STOCK_NETWORK.chainName, \"part\")}</strong>",
+    "to": "        <strong></strong>",
+    "tests": [
+      "extend/tests/own-money.test.ts"
+    ],
+    "note": "fix round of the switch: Join with a Stock Token says right under its title that it always runs on Robinhood Chain with real money"
+  },
+  {
+    "id": "NS52",
+    "file": "extend/components/frame.tsx",
+    "from": "            <strong>{ownMoneyWords(realMoneyOn)}</strong>",
+    "to": "            <strong></strong>",
+    "tests": [
+      "extend/tests/own-money.test.ts"
+    ],
+    "note": "fix round of the switch: PageFrame draws the real-money line of a page that runs on its own network"
+  },
+  {
+    "id": "NS53",
+    "file": "extend/components/site.ts",
+    "from": "label: \"Daily draw\", realMoney: ownMoneyMark(drawRec.chainName) }",
+    "to": "label: \"Daily draw\" }",
+    "tests": [
+      "extend/tests/own-money.test.ts"
+    ],
+    "note": "fix round of the switch: the menu marks the daily draw's link with Ethereum and real money"
+  },
+  {
+    "id": "NS54",
+    "file": "extend/components/site.ts",
+    "from": "label: \"Borrow against a stock\", realMoney: ownMoneyMark(STOCK_NETWORK.chainName) }",
+    "to": "label: \"Borrow against a stock\" }",
+    "tests": [
+      "extend/tests/own-money.test.ts"
+    ],
+    "note": "fix round of the switch: the menu marks the borrow page's link with Robinhood Chain and real money"
+  },
+  {
+    "id": "NS55",
+    "file": "extend/components/site-menu.tsx",
+    "from": "            {l.realMoney && (",
+    "to": "            {false && l.realMoney && (",
+    "tests": [
+      "extend/tests/own-money.test.ts"
+    ],
+    "note": "fix round of the switch: the menu draws a link's real-money mark beside its label"
+  },
+  {
+    "id": "WV252",
+    "file": "extend/components/world-verify.tsx",
+    "from": "const first = await humanVoucher(account, undefined, f, potChain(rec));",
+    "to": "const first = await humanVoucher(account, undefined, f);",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "2026-12-01: on a main network the pot path's first voucher request names that network's chain id (net-switch B3)"
+  },
+  {
+    "id": "PS1",
+    "file": "extend/screens/private.tsx",
+    "from": "          {check.open && where && (",
+    "to": "          {where && (",
+    "tests": [
+      "extend/tests/private.test.ts"
+    ],
+    "note": "2026-12-01: the Verified humans link shows only under an open banner"
+  },
+  {
+    "id": "PS2",
+    "file": "extend/screens/private.tsx",
+    "from": "  return net ? { net, href: withNet(at(\"/human/\"), net) } : null;",
+    "to": "  return net ? { net, href: at(\"/human/\") } : null;",
+    "tests": [
+      "extend/tests/private.test.ts"
+    ],
+    "note": "2026-12-01: the link names the record's own network (?net=)"
+  },
+  {
+    "id": "PS3",
+    "file": "extend/screens/private.tsx",
+    "from": "  if (!rec.hook) return { open: false, title: \"No hook\", says: DESK_WORDS.noHook(rec.chainName), block: null };",
+    "to": "  if (!rec.hook) return { open: false, title: \"No contract\", says: DESK_WORDS.noDesk(rec.chainName), block: null };",
+    "tests": [
+      "extend/tests/private.test.ts"
+    ],
+    "note": "2026-12-01: a record with a desk and no hook says 'no hook', not 'no private-swap contract'"
   }
 ]

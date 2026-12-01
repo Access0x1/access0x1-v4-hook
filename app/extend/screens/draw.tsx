@@ -564,9 +564,9 @@ export function EnterPanel({
       {v && v.human !== null && (
         <dl className="facts">
           <dt>Verified human, by the jar&apos;s check</dt>
-          <dd>{v.human ? "yes" : "not yet"}</dd>
+          <dd>{v.human ? "yes" : "no"}</dd>
           <dt>In today&apos;s draw</dt>
-          <dd>{v.entered ? "yes" : "not yet"}</dd>
+          <dd>{v.entered ? "yes" : "no"}</dd>
         </dl>
       )}
       {needsHuman && <WorldVerify rec={rec} account={account} connect={connect} onDone={onDone} inPage heldByPage={heldByPage} />}
@@ -1118,6 +1118,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
     <PageFrame
       netSwitch={false}
       title="Daily draw"
+      realMoneyOn={DRAW_NETWORK.chainName}
       lead="On Ethereum: a verified human enters once a day, with no coin to put in. Tips make the prize. When a day is over anyone may close it, Chainlink VRF picks one of that day's entrants, and the winner takes the prize to their own wallet."
     >
       <Banner tone={sentence.tone}>{sentence.words}</Banner>

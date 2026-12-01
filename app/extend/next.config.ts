@@ -26,8 +26,9 @@ const { drawCanRun } = createRequire(resolve(__dirname, "next.config.ts"))(resol
 // named and deployed with the draw, its badges and human check named, and, twenty-fifth review, the jar set and read back: jarSetAt). The
 // effective record is the fork's (MANDATE_DRAW_FILE) when set, else deployment.json's "draw", as deployment.ts reads it; a fork file that is
 // to build /draw names jarSetAt too (extend/tests/deployed-words.test.ts holds the default below to drawCanRun(drawRecordFor(env))).
-// THE VERIFIED HUMANS PAGE IS BUILT ONLY WHILE THE RECORD NAMES A pot (2026-11-28, the fixed build's test kit has none: a part that is off
-// is not rendered), the same way: its file is app/human/page.pot.tsx, a page only when "pot.tsx" is a page extension.
+// THE VERIFIED HUMANS PAGE IS BUILT ONLY WHILE A RECORD NAMES A pot (2026-11-28, the fixed build's test kit has none: a part that is off
+// is not rendered), the same way: its file is app/human/page.pot.tsx, a page only when "pot.tsx" is a page extension. Since the switch
+// (2026-12-01) "the record" of the pot and of the privateSwap is any network's the switch offers (onAnyNetwork, below).
 export const pageExtensionsFor = (privateSwap: unknown, drawRuns = false, pot: unknown = null): string[] => [
   "tsx",
   "ts",
@@ -38,12 +39,20 @@ export const pageExtensionsFor = (privateSwap: unknown, drawRuns = false, pot: u
   ...(pot === null || pot === undefined ? [] : ["pot.tsx"]),
 ];
 const record = JSON.parse(readFileSync(resolve(__dirname, "../deployment.json"), "utf8")) as { mandate?: { privateSwap?: unknown; pot?: unknown }; draw?: unknown };
+// THE PAGES OF EVERY NETWORK THE SWITCH OFFERS (second review of the switch, 2026-12-01): the export is built once and serves the test
+// network and Base, Unichain and Ethereum (extend/net.ts), so the Verified humans page is built while ANY of their records names a pot, and
+// the private page while any names a privateSwap: the test record (deployment.json) and each main network's (main-networks.json, written by
+// extend/scripts/build-networks.mjs). A load on a network without that part says where it runs (screens/human.tsx, screens/private.tsx).
+const mains = JSON.parse(readFileSync(resolve(__dirname, "main-networks.json"), "utf8")) as Record<string, { privateSwap?: unknown; pot?: unknown }>;
+/** The first value of `part` that any network's record names (the test record first, then the main networks in the file's order), or null. */
+export const onAnyNetwork = (part: "pot" | "privateSwap", test: { pot?: unknown; privateSwap?: unknown } | undefined, main: Record<string, { pot?: unknown; privateSwap?: unknown }>): unknown =>
+  [test?.[part], ...Object.values(main).map((m) => m?.[part])].find((v) => v !== null && v !== undefined) ?? null;
 /** The draw record the build uses: the fork's file (MANDATE_DRAW_FILE) when one is named, else deployment.json's "draw". */
 export const drawRecordFor = (env: Record<string, string | undefined>): unknown => (env.MANDATE_DRAW_FILE ? JSON.parse(readFileSync(env.MANDATE_DRAW_FILE, "utf8")) : record.draw);
 
 const nextConfig: NextConfig = {
   output: "export",
-  pageExtensions: pageExtensionsFor(record.mandate?.privateSwap, drawCanRun(drawRecordFor(process.env)), record.mandate?.pot),
+  pageExtensions: pageExtensionsFor(onAnyNetwork("privateSwap", record.mandate, mains), drawCanRun(drawRecordFor(process.env)), onAnyNetwork("pot", record.mandate, mains)),
   // Served under a folder of another site (access0x1.com/hook): the folder is read at build time and written into every link and asset address.
   basePath: process.env.NEXT_BASE_PATH ?? "",
   trailingSlash: true,

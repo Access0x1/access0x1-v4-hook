@@ -42,7 +42,7 @@ export const NETWORKS: Record<NetKey, Network> = {
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   },
 };
-/** The network switch's pick for this page load (extend/net.ts): "test" unless ?net= or this browser's memory names a main network. */
+/** The network switch's pick for this page load (extend/net.ts): "test" unless this load's address names a main network (?net=). */
 export const NET: NetKey = currentNet();
 /** The network these pages use on this load. */
 export const NETWORK: Network = NETWORKS[NET];
@@ -185,6 +185,8 @@ export function parseRecord(value: unknown): MandateRecord {
 }
 
 /** The record of one network: the test kit from deployment.json, a main network's from main-networks.json (extend/scripts/build-networks.mjs). */
+/** The network of a chain id among the four the switch offers, or null. */
+export const networkOfChain = (chainId: number): Network | null => Object.values(NETWORKS).find((n) => n.chainId === chainId) ?? null;
 export const recordFor = (net: NetKey): MandateRecord => (net === "test" ? parseRecord(raw) : parseRecord({ mandate: (mains as Record<string, unknown>)[net] }));
 
 export const mandate = recordFor(NET);

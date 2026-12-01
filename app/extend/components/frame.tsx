@@ -3,7 +3,7 @@
 // tests; the links and the network switch are small browser parts (net-link.tsx, net-switch.tsx) that name this load's network once it runs.
 
 import type { ReactNode } from "react";
-import { at } from "./site";
+import { at, ownMoneyWords } from "./site";
 import { Banner } from "../../components/kit/banner";
 import { ReadsBadge } from "./reads-badge";
 import type { Reading } from "../lens";
@@ -38,6 +38,7 @@ export function PageFrame({
   reads,
   actions,
   netSwitch = true,
+  realMoneyOn,
   children,
 }: {
   title: string;
@@ -48,6 +49,9 @@ export function PageFrame({
   actions?: ReactNode;
   /** False on a page that runs on its own networks (lend: the test networks; borrow: Robinhood Chain; the daily draw: Ethereum): the switch would change nothing there. */
   netSwitch?: boolean;
+  /** A page that is real money by itself (the daily draw, Borrow): its network, said in the first screen with one fixed line under the title
+   *  (components/site.ts ownMoneyWords). */
+  realMoneyOn?: string;
   children: ReactNode;
 }) {
   return (
@@ -57,6 +61,11 @@ export function PageFrame({
         {reads && <ReadsBadge reads={reads} />}
         {kicker && <p className="kicker">{kicker}</p>}
         <h1>{title}</h1>
+        {realMoneyOn && (
+          <p className="own-money" data-own-money="true">
+            <strong>{ownMoneyWords(realMoneyOn)}</strong>
+          </p>
+        )}
         <p className="lead">{lead}</p>
       </header>
       {actions ?? <ExitLink />}

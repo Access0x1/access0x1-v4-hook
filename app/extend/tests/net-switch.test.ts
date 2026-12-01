@@ -1,22 +1,26 @@
-// The network switch: the pick (URL, then memory, else test), each main network's record equal to the repository's deploy record, every
+// The network switch: the pick (the address alone, else test), each main network's record equal to the repository's deploy record, every
 // link naming its network, and the words of each surface for a main network and for test, all from the outside.
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import { createElement } from "react";
 import { getAddress } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { currentNet, hrefFor, pickNet, withNet } from "../net";
+import { NETS, NET_WAIT_ATTR, NET_WAIT_SCRIPT, NET_WAIT_WORDS, currentNet, hrefFor, netWaits, pickNet, withNet } from "../net";
 import { NETWORKS, NET, NETWORK, borrow, draw as drawRecord, isTestChain, lend, recordFor, parseRecord, stocks } from "../deployment";
 import { CIRCLE_TEST_USDC, coinWords } from "../coins";
 import { OfferCard } from "../components/offer-card";
-import { contentPolicy, footerWords, ownNetPage, pageFooterWords, shareLinks } from "../components/site";
-import { offerOf } from "../screens/home";
+import { NAV_BY_NET, contentPolicy, footerWords, humanNets, ownNetPage, pageFooterWords, privateNets, shareLinks } from "../components/site";
+import { WhereAndProof, offerOf } from "../screens/home";
+import { HumanPage } from "../screens/human";
+import { PrivatePage } from "../screens/private";
+import { elsewhereWords } from "../components/part-elsewhere";
 import { FirstActions, PageFrame, TEST_WORDS, netWords } from "../components/frame";
-import { NetSwitch, NetSwitchView } from "../components/net-switch";
+import { NetSwitch, NetSwitchView, onAddressMove } from "../components/net-switch";
 import { NetA } from "../components/net-link";
 import { SiteMenu } from "../components/site-menu";
 import { freeCoinLinks } from "../components/step-tracker";
-import { ONE_WALLET_WORDS, claimNeedsLedger, heldNetwork, testWalletWords, walletWordsFor } from "../components/world-verify";
+import { HeldSends, ONE_WALLET_WORDS, claimNeedsLedger, heldNetwork, heldPage, humanNetOf, potChain, startPotVerify, testWalletWords, walletWordsFor } from "../components/world-verify";
 import { forkFor } from "../lens";
 import { joinedLink, shortWords } from "../screens/money";
 import { zeroNote } from "../screens/exit";
@@ -28,25 +32,23 @@ const repo = join(__dirname, "..", "..", "..");
 const dep = (id: number) => JSON.parse(readFileSync(join(repo, "deployments", `${id}.mandate.json`), "utf8"));
 
 describe("the pick", () => {
-  it("is test by default (no URL, nothing remembered), and while the pages are built", () => {
-    expect(pickNet("", null)).toBe("test");
+  it("is test by default (no ?net= in the address), and while the pages are built", () => {
+    expect(pickNet("")).toBe("test");
+    expect(pickNet(null)).toBe("test");
     expect(NET).toBe("test");
     expect(NETWORK.chainId).toBe(1301);
   });
   it("?net=base picks Base 8453", () => {
-    expect(pickNet("?net=base", null)).toBe("base");
-    expect(NETWORKS[pickNet("?net=base", null)].chainId).toBe(8453);
-    expect(NETWORKS[pickNet("?net=unichain", null)].chainId).toBe(130);
-    expect(NETWORKS[pickNet("?net=ethereum", null)].chainId).toBe(1);
+    expect(pickNet("?net=base")).toBe("base");
+    expect(NETWORKS[pickNet("?net=base")].chainId).toBe(8453);
+    expect(NETWORKS[pickNet("?net=unichain")].chainId).toBe(130);
+    expect(NETWORKS[pickNet("?net=ethereum")].chainId).toBe(1);
+    expect(pickNet("?net=ETHEREUM")).toBe("ethereum");
   });
-  it("an unknown value picks test, in the URL and in memory", () => {
-    expect(pickNet("?net=mainnet", "base")).toBe("test");
-    expect(pickNet("?net=", "base")).toBe("test");
-    expect(pickNet("", "solana")).toBe("test");
-  });
-  it("the URL wins over memory; memory is used when the URL says nothing", () => {
-    expect(pickNet("?net=test", "base")).toBe("test");
-    expect(pickNet("?x=1", "ethereum")).toBe("ethereum");
+  it("an unknown value picks test", () => {
+    expect(pickNet("?net=mainnet")).toBe("test");
+    expect(pickNet("?net=")).toBe("test");
+    expect(pickNet("?x=1")).toBe("test");
   });
   it("hrefFor keeps the path, the rest of the query and the #part", () => {
     expect(hrefFor("base", { pathname: "/hook/join/", search: "?pool=1" })).toBe("/hook/join/?pool=1&net=base");
@@ -213,52 +215,40 @@ describe("the switch marks the pick", () => {
   });
 });
 
-describe("currentNet against a window", () => {
+describe("currentNet against a window: the address is the only source", () => {
   afterEach(() => vi.unstubAllGlobals());
-  const stub = (search: string, stored: string | null, opts: { throws?: boolean } = {}) => {
-    const saved: Record<string, string> = {};
-    const session = {
-      getItem: vi.fn(() => {
-        if (opts.throws) throw new Error("blocked");
-        return stored;
-      }),
-      setItem: vi.fn((k: string, v: string) => {
-        if (opts.throws) throw new Error("blocked");
-        saved[k] = v;
-      }),
-    };
-    const local = { getItem: vi.fn(() => null), setItem: vi.fn() };
+  /** A window whose storage says `stored` and records every touch: the pick must never read or write it. */
+  const stub = (search: string, stored: string | null) => {
+    const session = { getItem: vi.fn(() => stored), setItem: vi.fn() };
+    const local = { getItem: vi.fn(() => stored), setItem: vi.fn() };
     vi.stubGlobal("window", { location: { search }, sessionStorage: session, localStorage: local });
-    return { session, local, saved };
+    return { session, local };
   };
 
-  it("the URL wins and is remembered for this tab only (sessionStorage, never localStorage)", () => {
-    const { saved, local } = stub("?net=base", "ethereum");
+  it("?net= picks the network, and nothing is read from or written to any storage", () => {
+    const { session, local } = stub("?net=base", "ethereum");
     expect(currentNet()).toBe("base");
-    expect(saved["mandate.net"]).toBe("base");
-    expect(local.setItem).not.toHaveBeenCalled();
-    expect(local.getItem).not.toHaveBeenCalled();
+    for (const s of [session, local]) {
+      expect(s.getItem).not.toHaveBeenCalled();
+      expect(s.setItem).not.toHaveBeenCalled();
+    }
   });
 
-  it("with no ?net= the tab's memory is the fallback, and nothing remembered is test", () => {
+  it("an address with no ?net= is the test network, whatever a storage holds (a typed address, a canonical, an old card)", () => {
     stub("", "unichain");
-    expect(currentNet()).toBe("unichain");
+    expect(currentNet()).toBe("test");
     vi.unstubAllGlobals();
-    stub("?x=1", null);
+    stub("?x=1", "ethereum");
     expect(currentNet()).toBe("test");
   });
 
-  it("?net=test opens on test coins whatever the tab remembers", () => {
+  it("?net=test opens on test coins", () => {
     stub("?net=test", "ethereum");
     expect(currentNet()).toBe("test");
   });
 
-  it("storage that throws changes nothing but the default", () => {
-    stub("?net=ethereum", null, { throws: true });
-    expect(currentNet()).toBe("ethereum");
-    vi.unstubAllGlobals();
-    stub("", null, { throws: true });
-    expect(currentNet()).toBe("test");
+  it("net.ts reads no storage at all", () => {
+    expect(stripComments(readOurs("net.ts"))).not.toMatch(/sessionStorage|localStorage/);
   });
 });
 
@@ -365,5 +355,258 @@ describe("a page on its own networks shows no switch", () => {
     expect(withSwitch).toContain('aria-label="Network"');
     expect(without).not.toContain('aria-label="Network"');
     for (const page of ["screens/lend.tsx", "screens/borrow.tsx", "screens/draw.tsx"]) expect(stripComments(readOurs(page))).toContain("netSwitch={false}");
+  });
+});
+
+// SECOND REVIEW OF THE SWITCH (2026-12-01): before the page's script has run, an address naming a main network shows nothing (the HTML is
+// built as the test network); the head script's rule is netWaits, run as text in the page, and it agrees with the pick.
+describe("before the page runs: the wait on a main network", () => {
+  const searches = ["", "?net=test", "?net=base", "?net=unichain", "?net=ethereum", "?net=BASE", "?net=mainnet", "?net=", "?x=1", "?x=1&net=ethereum#a", "?net=base&net=test", "?net=%62ase"];
+
+  it("netWaits says wait exactly when the pick is a main network: each pick, no pick, and an unknown pick", () => {
+    expect(netWaits("?net=base")).toBe(true);
+    expect(netWaits("?net=unichain")).toBe(true);
+    expect(netWaits("?net=ethereum")).toBe(true);
+    expect(netWaits("?net=test")).toBe(false);
+    expect(netWaits("")).toBe(false);
+    expect(netWaits("?net=solana")).toBe(false);
+    for (const q of searches) expect(netWaits(q), q).toBe(pickNet(q) !== "test");
+  });
+
+  /** The head script as the browser runs it: only `location` and `document` from the page, nothing else from these modules. */
+  const runHead = (search: string): string[] => {
+    const set: string[] = [];
+    runInNewContext(NET_WAIT_SCRIPT, { location: { search }, URLSearchParams, document: { documentElement: { setAttribute: (name: string) => set.push(name) } } });
+    return set;
+  };
+
+  it("the head script (its own text, run alone) sets data-net-wait for each main network and never on a test load", () => {
+    for (const q of searches) expect(runHead(q), q).toEqual(pickNet(q) === "test" ? [] : [NET_WAIT_ATTR]);
+    expect(NET_WAIT_ATTR).toBe("data-net-wait");
+  });
+
+  it("the layout puts the script in the head and the one plain line in the body; nothing in the HTML sets the wait itself", async () => {
+    const Layout = (await import("../app/layout")).default as unknown as (p: { children: unknown }) => unknown;
+    const html = renderToStaticMarkup(createElement(Layout as never, null, createElement("p", null, "x")));
+    const head = html.slice(html.indexOf("<head>"), html.indexOf("</head>"));
+    expect(head).toContain("<script>");
+    expect(head).toContain("data-net-wait");
+    expect(html).toContain(`<p class="net-wait-note" role="status">${NET_WAIT_WORDS}</p>`);
+    expect(NET_WAIT_WORDS).toBe("Loading this network is taking long. Reload the page.");
+    expect(html).not.toMatch(/<html[^>]*data-net-wait/);
+  });
+
+  it("look.css hides the whole body while waiting (nothing read, nothing pressed) and shows the one line after 6 s; the line is hidden otherwise", () => {
+    const css = readOurs("look.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).toMatch(/html\[data-net-wait\] body \{\s*visibility: hidden;\s*\}/);
+    expect(css).toMatch(/\.net-wait-note \{\s*display: none;\s*\}/);
+    expect(css).toMatch(/html\[data-net-wait\] \.net-wait-note \{[^}]*animation: net-wait-late 0s linear 6s forwards;/);
+    expect(css).toMatch(/@keyframes net-wait-late \{\s*to \{\s*visibility: visible;\s*\}\s*\}/);
+  });
+});
+
+/** The pages' parts as drawn in the browser on an address: window's location is set before the modules load (deployment.ts reads the pick
+ *  once, then), and React's useSyncExternalStore answers with the CLIENT's snapshot, as the draw after hydration does. `path` is what
+ *  Next.js's usePathname says. */
+async function onClient(search: string, path = "/money/") {
+  vi.resetModules();
+  vi.stubGlobal("window", { location: { search, pathname: path, hash: "", href: `https://access0x1.com${path}${search}` }, addEventListener: () => {}, removeEventListener: () => {} });
+  vi.doMock("react", async (orig) => {
+    const real = (await orig()) as typeof import("react");
+    return { ...real, useSyncExternalStore: (_subscribe: unknown, client: () => unknown) => client() };
+  });
+  vi.doMock("next/navigation", async (orig) => ({ ...((await orig()) as object), usePathname: () => path }));
+  return {
+    link: await import("../components/net-link"),
+    menu: await import("../components/site-menu"),
+    frame: await import("../components/frame"),
+    site: await import("../components/site"),
+    footer: await import("../components/footer-words"),
+    human: await import("../screens/human"),
+    priv: await import("../screens/private"),
+    dep: await import("../deployment"),
+  };
+}
+const hrefsOf = (html: string): string[] => [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
+
+describe("on the client, with a main pick (?net=base): every link names it", () => {
+  afterEach(() => {
+    vi.doUnmock("react");
+    vi.doUnmock("next/navigation");
+    vi.resetModules();
+    vi.unstubAllGlobals();
+  });
+
+  it("NetA, the menu, ExitLink and FirstActions: every href carries net=base; FirstActions says real money on Base", async () => {
+    const c = await onClient("?net=base");
+    expect(c.dep.NET).toBe("base");
+    const parts = [
+      renderToStaticMarkup(createElement(c.link.NetA, { href: "/hook/share/" }, "Send it")),
+      renderToStaticMarkup(createElement(c.menu.SiteMenu, { links: [{ href: "/hook/pool/", label: "The pool" }, { href: "/hook/exit/", label: "Withdraw my money", exit: true }] })),
+      renderToStaticMarkup(createElement(c.frame.ExitLink)),
+      renderToStaticMarkup(createElement(c.frame.FirstActions, { primary: { href: "/hook/money/", label: "Put money in" } })),
+    ];
+    for (const html of parts) {
+      const hrefs = hrefsOf(html);
+      expect(hrefs.length, html).toBeGreaterThan(0);
+      for (const h of hrefs) expect(h, html).toMatch(/[?&]net=base(#|$)/);
+    }
+    expect(parts[3]).toContain("Here: real money on Base.");
+    expect(parts[3]).not.toContain(TEST_WORDS);
+  });
+
+  it("the menu follows the load's network: Verified humans on Base, Unichain and Ethereum, Pay privately on Ethereum, neither on test", async () => {
+    for (const [q, human, priv] of [
+      ["?net=base", true, false],
+      ["?net=unichain", true, false],
+      ["?net=ethereum", true, true],
+      ["", false, false],
+      ["?net=test", false, false],
+    ] as const) {
+      const c = await onClient(q);
+      // links is the list the server drew (the test network's): only byNet can bring the main network's parts in.
+      const html = renderToStaticMarkup(createElement(c.menu.SiteMenu, { links: c.site.NAV_BY_NET.test, byNet: c.site.NAV_BY_NET }));
+      expect(html.includes(">Verified humans<"), q).toBe(human);
+      expect(html.includes(">Pay privately<"), q).toBe(priv);
+      const net = pickNet(q);
+      for (const h of hrefsOf(html)) expect(h, q).toMatch(new RegExp(`[?&]net=${net}$`));
+      vi.doUnmock("react");
+      vi.doUnmock("next/navigation");
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("FooterWords on the client (usePathname mocked): lend, borrow and draw say their own network; a switch page says Base's pool with real money", async () => {
+    const words = async (path: string) => {
+      const c = await onClient("?net=base", path);
+      return renderToStaticMarkup(createElement(c.footer.FooterWords));
+    };
+    const lendWords = await words("/lend/");
+    expect(lendWords).toContain("with test coins of no value");
+    expect(lendWords).not.toMatch(/real money|Base/);
+    const borrowWords = await words("/hook/borrow/");
+    expect(borrowWords).toContain("Robinhood Chain");
+    expect(borrowWords).not.toMatch(/Mandate&#x27;s pool|test pool/);
+    const drawWords = await words("/draw/");
+    expect(drawWords).toContain("Ethereum and send real ETH");
+    expect(drawWords).not.toMatch(/test pool|test coins/);
+    const money = await words("/money/");
+    expect(money).toContain("Mandate&#x27;s pool on Base, with real money.");
+    expect(money).not.toMatch(/test pool|test coins/);
+  });
+
+  it("the Verified humans page on Base draws the pot of Base's record (no 'runs on' sentence); the private page on Ethereum draws the desk, reading first", async () => {
+    const c = await onClient("?net=base", "/human/");
+    const human = renderToStaticMarkup(createElement(c.human.HumanPage, {}));
+    expect(human).not.toContain('data-part-elsewhere="true"');
+    expect(human).toContain("<h1>Verified humans</h1>");
+    vi.doUnmock("react");
+    vi.unstubAllGlobals();
+    const e = await onClient("?net=ethereum", "/private/");
+    const priv = renderToStaticMarkup(createElement(e.priv.PrivatePage, {}));
+    expect(priv).not.toContain('data-part-elsewhere="true"');
+    expect(priv).toContain("Reading the private-swap contract on Ethereum.");
+    expect(priv).not.toMatch(/not open yet/i);
+  });
+});
+
+describe("the home page's 'These pages' sentence for a main record", () => {
+  it("Base: its pool with real money, Base's explorer, no test words", () => {
+    const html = draw(WhereAndProof, { rec: recordFor("base") });
+    expect(html).toContain("their buttons use Mandate&#x27;s pool on Base, with real money.");
+    expect(html).toContain(`https://basescan.org/address/${recordFor("base").hook}#code`);
+    const these = html.slice(html.indexOf("These pages:"));
+    expect(these.slice(0, these.indexOf("</p>"))).not.toMatch(/test coins|test pool|no value|uniscan/i);
+  });
+});
+
+describe("Verified humans and Pay privately: built for every network that has them, and where they run said on the others", () => {
+  it("the networks: Verified humans on Base, Unichain and Ethereum (each names pot 0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9), Pay privately on Ethereum", () => {
+    expect(humanNets()).toEqual(["base", "unichain", "ethereum"]);
+    expect(privateNets()).toEqual(["ethereum"]);
+    for (const k of humanNets()) expect(recordFor(k).pot).toBe(getAddress("0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9"));
+    expect(recordFor("test").pot).toBeNull();
+    expect(NAV_BY_NET.test.map((l) => l.label)).not.toContain("Verified humans");
+    expect(NAV_BY_NET.base.map((l) => l.label)).toContain("Verified humans");
+    expect(NAV_BY_NET.ethereum.map((l) => l.label)).toContain("Pay privately");
+    expect(NAV_BY_NET.unichain.map((l) => l.label)).not.toContain("Pay privately");
+  });
+
+  it("next.config exports both pages because a main network names a pot and a privateSwap (the test record names neither)", async () => {
+    const cfg = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] }; onAnyNetwork: (part: string, t: unknown, m: unknown) => unknown };
+    expect(cfg.default.pageExtensions).toContain("pot.tsx");
+    expect(cfg.default.pageExtensions).toContain("open.tsx");
+    expect(cfg.onAnyNetwork("pot", { pot: null }, { base: { pot: null }, ethereum: { pot: "0x01" } })).toBe("0x01");
+    expect(cfg.onAnyNetwork("privateSwap", { privateSwap: null }, { base: { privateSwap: null } })).toBeNull();
+    expect(cfg.onAnyNetwork("pot", { pot: "0x02" }, {})).toBe("0x02");
+  });
+
+  const SAYS_MISSING = /missing|broken|coming|soon|not yet|not open|not built|unavailable/i;
+
+  it("the human page on the test network (as built): one sentence of where it runs and a link to each network, each naming it", () => {
+    const html = draw(HumanPage, {});
+    expect(html).toContain("Verified humans runs on Base, Unichain and Ethereum, with real money, not on test coins on Unichain Sepolia.");
+    expect(hrefsOf(html)).toEqual(expect.arrayContaining(["/human/?net=base", "/human/?net=unichain", "/human/?net=ethereum"]));
+    expect(html.match(/<h1\b/g)?.length).toBe(1);
+    expect(html).not.toMatch(SAYS_MISSING);
+    expect(html).not.toContain("<button");
+  });
+
+  it("the private page anywhere but Ethereum says it runs on Ethereum, with a link naming it", () => {
+    for (const [rec, here] of [[undefined, "test coins on Unichain Sepolia"], [recordFor("base"), "Base"], [recordFor("unichain"), "Unichain"]] as const) {
+      const html = draw(PrivatePage, rec ? { rec } : {});
+      expect(html, here).toContain(`Pay privately runs on Ethereum, with real money, not on ${here}.`);
+      expect(hrefsOf(html), here).toContain("/private/?net=ethereum");
+      expect(html, here).not.toMatch(SAYS_MISSING);
+    }
+    expect(elsewhereWords("Pay privately", "base", ["ethereum"])).toBe("Pay privately runs on Ethereum, with real money, not on Base.");
+  });
+
+  it("B3: on a main network the pot's site bodies name that network's chain id and its answer must name it and its badges; the test network sends as before", async () => {
+    expect(potChain(recordFor("base"))).toBe(8453);
+    expect(potChain(recordFor("unichain"))).toBe(130);
+    expect(potChain(recordFor("ethereum"))).toBe(1);
+    expect(potChain(recordFor("test"))).toBeUndefined();
+    const base = recordFor("base");
+    const sent: unknown[] = [];
+    const answer = (body: unknown) => (async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    }) as never;
+    const claim = { to: base.badges, data: "0x" };
+    // an answer for the test network (no chain id) is refused on Base: never a claim to the wrong network's badges
+    expect(await startPotVerify("0x00000000000000000000000000000000000000e1", base, answer({ ok: true, step: claim }))).toMatchObject({ kind: "problem" });
+    expect(sent[0]).toEqual({ wallet: "0x00000000000000000000000000000000000000e1", chainId: 8453 });
+    expect(await startPotVerify("0x00000000000000000000000000000000000000e1", base, answer({ ok: true, chainId: 8453, badges: base.badges, step: claim }))).toMatchObject({ kind: "voucher" });
+  });
+
+  it("a held badge claim links to Verified humans on ITS network (?net= of the claim's chain), never this load's; on the test network (no pot) to no page", () => {
+    const claim = (chainId: number) => ({ id: `c${chainId}`, chainId, account: "0x00000000000000000000000000000000000000e1", hash: null, at: 1, askedAt: 1, status: "pending", kind: "claim", voucher: {} }) as const;
+    expect(heldPage(claim(8453), false)).toBe("human");
+    expect(heldPage(claim(130), false)).toBe("human");
+    expect(heldPage(claim(1), false)).toBe("human");
+    expect(heldPage(claim(1), true)).toBe("draw");
+    expect(heldPage(claim(1301), true)).toBeNull();
+    expect(humanNetOf(8453)).toBe("base");
+    expect(humanNetOf(1301)).toBeNull();
+    const html = draw(HeldSends as never, { sends: [claim(8453), claim(1)], live: () => false, drawPage: false } as never);
+    expect(hrefsOf(html)).toEqual(["/human/?net=base", "/human/?net=ethereum"]);
+    // on the human page of the test network a Base claim is not "on this page": it links to Base's
+    const here = draw(HeldSends as never, { sends: [claim(8453)], live: () => false, drawPage: false, here: "human" } as never);
+    expect(here).not.toContain("on this page");
+    expect(hrefsOf(here)).toEqual(["/human/?net=base"]);
+  });
+});
+
+describe("the switch re-reads the address", () => {
+  it("on an in-page jump (hashchange) and on back and forward (popstate), and stops listening when it goes", () => {
+    const added: string[] = [];
+    const removed: string[] = [];
+    const w = { addEventListener: (t: string) => added.push(t), removeEventListener: (t: string) => removed.push(t) };
+    const stop = onAddressMove(() => {}, w as never);
+    expect(added.sort()).toEqual(["hashchange", "popstate"]);
+    stop();
+    expect(removed.sort()).toEqual(["hashchange", "popstate"]);
+    expect(NETS).toEqual(["test", "base", "unichain", "ethereum"]);
   });
 });

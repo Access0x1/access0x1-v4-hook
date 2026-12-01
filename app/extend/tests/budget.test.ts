@@ -10,6 +10,8 @@
 // the top of every page that follows it; the budgets it pushed over are the numbers measured with it (WORDS_OUT): pool 45 to 47 before the
 // read, money 106 to 112 drawn and 64 to 71 before the read, exit 150 to 154 and 126 to 132, curators 32 to 36 before the read, sign 209 to
 // 213 and 72 to 75. The cut below is held on the page's own words: the switch is a new part, counted from its own drawing, not words grown back.
+// 2026-12-01, second review of the switch: the four budgets that still sat above what the pages draw are the counts measured with WORDS_OUT
+// (home 235 to 233 drawn and 140 to 134 before the read, pool 160 to 146, curators 190 to 183), so the switch's words hide in no old slack.
 
 import { appendFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -52,11 +54,11 @@ export function restWords(html: string): number {
 type Budget = { sample: number; loading: number; before: { sample: number; loading: number } };
 type Page = { name: string; page: FunctionComponent<{ rec?: MandateRecord }>; customer: boolean; budget: Budget };
 const PAGES: Page[] = [
-  { name: "home", page: HomePage, customer: true, budget: { sample: 235, loading: 140, before: { sample: 950, loading: 834 } } },
-  { name: "pool", page: PoolPage, customer: true, budget: { sample: 160, loading: 47, before: { sample: 615, loading: 36 } } },
+  { name: "home", page: HomePage, customer: true, budget: { sample: 233, loading: 134, before: { sample: 950, loading: 834 } } },
+  { name: "pool", page: PoolPage, customer: true, budget: { sample: 146, loading: 47, before: { sample: 615, loading: 36 } } },
   { name: "money", page: MoneyPage, customer: true, budget: { sample: 112, loading: 71, before: { sample: 177, loading: 90 } } },
   { name: "exit", page: ExitPage, customer: true, budget: { sample: 154, loading: 132, before: { sample: 291, loading: 259 } } },
-  { name: "curators", page: CuratorsPage, customer: false, budget: { sample: 190, loading: 36, before: { sample: 613, loading: 41 } } },
+  { name: "curators", page: CuratorsPage, customer: false, budget: { sample: 183, loading: 36, before: { sample: 613, loading: 41 } } },
   { name: "sign", page: SignPage, customer: false, budget: { sample: 213, loading: 75, before: { sample: 279, loading: 132 } } },
 ];
 

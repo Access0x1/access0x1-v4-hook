@@ -46,6 +46,7 @@ export function BorrowPage({ rec = borrow, stockRec = stocks }: { rec?: BorrowRe
   return (
     <PageFrame
       netSwitch={false}
+      realMoneyOn={STOCK_NETWORK.chainName}
       title="Borrow against your stock"
       lead={`Keep your Stock Token and get dollars for it. Morpho lends USDG against it on ${STOCK_NETWORK.chainName}; your stock stays yours, held as collateral, and comes back when you pay the loan.`}
     >

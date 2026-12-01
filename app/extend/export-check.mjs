@@ -8,7 +8,8 @@
 //  - the record deployed: no "Sample" anywhere (the sample's tag, the footer's "marked Sample"), and none of the sample's own marks
 //    (twenty-third review: SAMPLE_MARKS, the one list in sample-marks.mjs the deployed-words test reads too: its tag, its banner, its
 //    made-up coins, its Source line, its share part), each said by itself
-//  - the record names no privateSwap: no private/ folder, no "not open yet", and no link to /private/ (an href in the HTML or in a payload)
+//  - no "not open yet" in any page file; the record names no privateSwap: no private/ folder and no link to /private/ (an href in the HTML
+//    or in a payload); a record names one (or a pot): the private/ (human/) page is there
 //  - the draw record cannot run (twenty-fourth review: THE ONE RULE, draw-runs.mjs: the jar named and deployed with the draw, its badges and
 //    human check named; the EFFECTIVE record, MANDATE_DRAW_FILE's when set, as next.config.ts reads it): no draw/ folder, no link to /draw/
 //    (an href in the HTML or in a payload), no "Daily draw" (the menu's label), no "real ETH" anywhere ("sends real ETH" among it).
@@ -20,8 +21,17 @@
 //    Stock Token" while the Stock Token door's record (mandate.stocks, MANDATE_STOCKS when set) cannot be read
 // A missing export, or one with no page, fails: nothing checked is no pass.
 //
-//   node extend/export-check.mjs                     extend/out against ../deployment.json
-//   node extend/export-check.mjs <out> <record.json>  another export or record (extend/tests/export-check.test.ts)
+//  - SECOND REVIEW OF THE SWITCH (2026-12-01): the export serves every network the switch offers, so "the record names a pot" and "the
+//    record names a privateSwap" are said of ANY of them: the test record, or a main network's in main-networks.json (beside the record:
+//    extend/main-networks.json for the real export; a made-up record's folder for the tests, none there meaning none)
+//
+//  - FIX ROUND OF THE SWITCH (2026-12-01): every page (each index.html) carries, in its <head>, the inline script that hides a main
+//    network's page until it has drawn with that network (net.ts NET_WAIT_SCRIPT: it reads location.search and sets data-net-wait). It is
+//    built from netWaits' compiled text, so only the built page proves it is there; without it ?net=ethereum shows the test-built page.
+//
+//   node extend/export-check.mjs                     extend/out against ../deployment.json and extend/main-networks.json
+//   node extend/export-check.mjs <out> <record.json>  another export or record (extend/tests/export-check.test.ts), with the
+//                                                    main-networks.json beside that record if there is one
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -44,8 +54,14 @@ const record = whole.mandate ?? {};
 const drawRec = process.env.MANDATE_DRAW_FILE ? JSON.parse(readFileSync(process.env.MANDATE_DRAW_FILE, "utf8")) : (whole.draw ?? null);
 const drawRuns = drawCanRun(drawRec);
 const deployed = record.deployed === true;
-const privateSwap = record.privateSwap === null || record.privateSwap === undefined ? null : record.privateSwap;
 const named = (v) => typeof v === "string" && v.length > 0;
+// every main network's record the switch offers (as next.config.ts reads them): the real export's file, or the one beside a given record
+const mainsPath = process.argv[3] ? join(dirname(recordPath), "main-networks.json") : join(here, "main-networks.json");
+const mains = existsSync(mainsPath) ? Object.values(JSON.parse(readFileSync(mainsPath, "utf8"))) : [];
+/** The first value of `part` any network's record names: the test record first, then each main network's. */
+const anyNetwork = (part) => [record[part], ...mains.map((m) => m?.[part])].find(named) ?? null;
+const privateSwap = anyNetwork("privateSwap");
+const pot = anyNetwork("pot");
 // the record's tipJar is an object { address, draw } (MandateRecord.tipJar), not an address string
 const jarNamed = (v) => v !== null && typeof v === "object" && named(v.address);
 // the Stock Token door's record as deployment.ts reads it: the fork build's MANDATE_STOCKS when set, else mandate.stocks
@@ -84,7 +100,7 @@ if (!pages.some((f) => relative(out, f) === "index.html")) {
   process.exit(1);
 }
 
-console.log(`export ${out}, record ${recordPath} (deployed ${deployed}, privateSwap ${privateSwap ?? "none"}, draw can run ${drawRuns})`);
+console.log(`export ${out}, record ${recordPath} and ${mains.length} main network record(s) (deployed ${deployed}, privateSwap ${privateSwap ?? "none"}, pot ${pot ?? "none"}, draw can run ${drawRuns})`);
 console.log(`checked ${pages.length} page files (every served text file: .html, .txt, .json, .xml, .webmanifest and any other; _next/ left out)`);
 
 const rules = [];
@@ -114,28 +130,51 @@ rules.push({ says: 'no "Nothing is live on them yet"', bad: /nothing is live on 
 if (!jarNamed(record.tipJar) && !drawRuns) rules.push({ says: 'no "tip jar" (the record names no tipJar and the draw cannot run)', bad: /\btip jar\b/i });
 if (!named(record.floorToDollars)) rules.push({ says: 'no "Sell a floor token" (the record names no floorToDollars)', bad: /sell a floor token/i });
 if (!stocksReadable) rules.push({ says: 'no "Join with a Stock Token" (the Stock Token door cannot be read)', bad: /join with a stock token/i });
+// "not open yet" is never in a page file: the private page says it only after its own read of the chain (screens/private.tsx), and the
+// export is drawn as the test network, which names no privateSwap
+{
+  rules.push({ says: 'no "not open yet" (no page says it before a read)', bad: /not open yet/i });
+}
 if (privateSwap === null) {
-  rules.push({ says: 'no "not open yet" (no privateSwap)', bad: /not open yet/i });
   rules.push({ says: "no link to /private/ (no privateSwap)", bad: /href=["'][^"']*\/private\/?["']|"href":"[^"]*\/private\/?"/ });
 }
-// 2026-11-28: the record names no pot (the fixed build's test kit): the Verified humans page is not built, and nothing links to it
-if (!named(record.pot)) {
-  rules.push({ says: 'no "Verified humans" (the record names no pot)', bad: /verified humans/i });
-  rules.push({ says: "no link to /human/ (the record names no pot)", bad: /href=["'][^"']*\/human\/?["']|"href":"[^"]*\/human\/?"/ });
+// 2026-11-28: no network's record names a pot: the Verified humans page is not built, and nothing links to it
+if (pot === null) {
+  rules.push({ says: 'no "Verified humans" (no record names a pot)', bad: /verified humans/i });
+  rules.push({ says: "no link to /human/ (no record names a pot)", bad: /href=["'][^"']*\/human\/?["']|"href":"[^"]*\/human\/?"/ });
+}
+// THE WAIT SCRIPT (fix round of the switch): in every index.html, inside <head>, an inline <script> (no src) whose text sets data-net-wait
+// from location.search. The same test as script/build-site.sh check().
+const HEAD = /<head\b[^>]*>([\s\S]*?)<\/head>/i;
+const INLINE = /<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
+const hasWaitScript = (html) => {
+  const head = HEAD.exec(html)?.[1] ?? "";
+  return [...head.matchAll(INLINE)].some((m) => m[1].includes("data-net-wait") && m[1].includes("location.search"));
+};
+{
+  const indexes = pages.filter((f) => f.endsWith("index.html"));
+  const missing = indexes.filter((f) => !hasWaitScript(texts.get(f))).map((f) => relative(out, f));
+  if (missing.length) fail(`the wait script (an inline <script> in <head> that sets data-net-wait from location.search) is missing in ${missing.join(", ")}`);
+  else console.log(`ok    the wait script is in the <head> of all ${indexes.length} index.html page(s)`);
 }
 for (const rule of rules) {
   const hits = pages.filter((f) => rule.bad.test(texts.get(f))).map((f) => relative(out, f));
   if (hits.length) fail(`${rule.says}: found in ${hits.join(", ")}`);
   else console.log(`ok    ${rule.says}`);
 }
+if (privateSwap !== null) {
+  if (!existsSync(join(out, "private", "index.html"))) fail(`a private/ page (a record names a privateSwap: ${privateSwap}): ${join(out, "private", "index.html")} is missing`);
+  else console.log(`ok    the private/ page is there (a record names a privateSwap: ${privateSwap})`);
+}
 if (privateSwap === null) {
   if (existsSync(join(out, "private"))) fail(`no private/ folder (no privateSwap): ${join(out, "private")} exists, with ${walk(join(out, "private")).map((f) => relative(out, f)).join(", ")}`);
   else console.log("ok    no private/ folder (no privateSwap)");
 }
-if (!named(record.pot)) {
-  if (existsSync(join(out, "human"))) fail(`no human/ folder (the record names no pot): ${join(out, "human")} exists, with ${walk(join(out, "human")).map((f) => relative(out, f)).join(", ")}`);
-  else console.log("ok    no human/ folder (the record names no pot)");
-}
+if (pot === null) {
+  if (existsSync(join(out, "human"))) fail(`no human/ folder (no record names a pot): ${join(out, "human")} exists, with ${walk(join(out, "human")).map((f) => relative(out, f)).join(", ")}`);
+  else console.log("ok    no human/ folder (no record names a pot)");
+} else if (!existsSync(join(out, "human", "index.html"))) fail(`a human/ page (a record names a pot: ${pot}): ${join(out, "human", "index.html")} is missing`);
+else console.log(`ok    the human/ page is there (a record names a pot: ${pot})`);
 if (!drawRuns) {
   if (existsSync(join(out, "draw"))) fail(`no draw/ folder (the draw cannot run): ${join(out, "draw")} exists, with ${walk(join(out, "draw")).map((f) => relative(out, f)).join(", ")}`);
   else console.log("ok    no draw/ folder (the draw cannot run)");

@@ -130,8 +130,8 @@ describe("assertClaimCall lets through exactly one call", () => {
     expect(refused({ ...GOOD, data: `${GOOD.data}00` as Hex })).toThrow(NotOurCall);
     expect(refused({ ...GOOD, data: `${GOOD.data}${"00".repeat(32)}` as Hex })).toThrow(/bytes the call does not allow/);
     expect(refused({ ...GOOD, data: "0xa9059cbb" })).toThrow(/not a badge claim/);
-    expect(refused(GOOD, ME, partRRecord({ badgesTest: true }))).toThrow(/not open/);
-    expect(refused(GOOD, ME, partRRecord({ humanCheck: null }))).toThrow(/not open/);
+    expect(refused(GOOD, ME, partRRecord({ badgesTest: true }))).toThrow(/does not run on/);
+    expect(refused(GOOD, ME, partRRecord({ humanCheck: null }))).toThrow(/does not run on/);
   });
 });
 
@@ -402,7 +402,7 @@ describe("the draw's human step on Ethereum", () => {
     expect(asked.find((r) => r.method === "eth_sendTransaction")).toEqual({ method: "eth_sendTransaction", params: [{ from: ME, to: BADGES, data: GOOD.data, value: "0x0", chainId: "0x1" }] });
     asked.length = 0;
     await expect(sendDrawClaim(provider as never, ETH, ME, { ...GOOD, to: OTHER })).rejects.toThrow(/badges in the record/);
-    await expect(sendDrawClaim(provider as never, drawRecord({ badges: null, humanCheck: null }), ME, GOOD)).rejects.toThrow(/not open on Ethereum/);
+    await expect(sendDrawClaim(provider as never, drawRecord({ badges: null, humanCheck: null }), ME, GOOD)).rejects.toThrow(/does not run on Ethereum/);
     expect(asked).toEqual([]);
   });
 
@@ -420,7 +420,8 @@ describe("the draw's human step on Ethereum", () => {
 
   it("a draw record with no badges yet opens nothing", () => {
     const html = draw(WorldVerify, { rec: drawRecord({ badges: null, humanCheck: null }), account: ME, connect: () => {} });
-    expect(html).toContain("not open on Ethereum yet");
+    expect(html).toContain("Verification does not run on Ethereum");
+    expect(html).not.toMatch(/not open/i);
     expect(html).not.toContain("<button");
   });
 });
@@ -431,9 +432,9 @@ describe("the panel's reads, receipts and links follow the record's network", ()
   const src = stripComments(readOurs("components/world-verify.tsx"));
   const count = (re: RegExp) => (src.match(re) ?? []).length;
 
-  it("the draw's reader is Ethereum's own client and its link Etherscan; the pot's are Unichain Sepolia's", () => {
+  it("the draw's reader is Ethereum's own client and its link Etherscan; the pot's are its record's network's (second review of the switch: Base's on Base)", () => {
     expect(src).toMatch(/const reader = onDraw \? drawClient\(\) : lensClient\(\);/);
-    expect(src).toMatch(/const explorer = onDraw \? DRAW_NETWORK\.explorer : NETWORK\.explorer;/);
+    expect(src).toMatch(/const explorer = onDraw \? DRAW_NETWORK\.explorer : \(networkOfChain\(rec\.chainId\) \?\? NETWORK\)\.explorer;/);
     expect(src).toMatch(/const explorerName = onDraw \? "Etherscan" : "the explorer";/);
     expect(src).toMatch(/href=\{`\$\{explorer\}\/tx\/\$\{s\.tx\}`\}/);
     expect(src).not.toMatch(/NETWORK\.explorer\}\/tx/);
@@ -3249,12 +3250,19 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the hold line names what
     expect(html.match(/<li/g)?.length).toBe(1);
   });
 
-  it("words-tests (other.ts C): wallet A's badge claim on 1301, asked and never answered: named as a badge claim on the Unichain Sepolia test network, with a link to /human/", async () => {
+  it("words-tests (other.ts C): wallet A's badge claim on 1301, asked and never answered: named as a badge claim on the Unichain Sepolia test network; no page of the site finishes it (the test record names no pot: second review of the switch), so no link", async () => {
     const p = (await P()) as unknown as Held;
     const html = draw(p.HeldSends as never, { sends: [claim], live: () => false, drawPage: true } as never);
     expect(html).toContain("Badge claim from 0x0000…00e1 on the Unichain Sepolia test network");
-    expect(html).toMatch(/<a href="[^"]*\/human\/\?net=test">/);
-    expect(html).not.toMatch(/\/draw\//);
+    expect(html).toContain("the page that finishes it is not on this site now");
+    expect(html).not.toMatch(/<a /);
+  });
+
+  it("second review of the switch: a badge claim on Base links to Verified humans on Base (?net=base), whatever this load's network", async () => {
+    const p = (await P()) as unknown as Held;
+    const html = draw(p.HeldSends as never, { sends: [{ ...claim, id: "b", chainId: 8453 }], live: () => false, drawPage: true } as never);
+    expect(html).toContain("Badge claim from 0x0000…00e1 on Base");
+    expect(html).toMatch(/<a href="\/human\/\?net=base">the Verified humans page<\/a>/);
   });
 
   it("words-tests: 'Keep this tab open' only beside a send this tab holds live; a jar send is never linked to /draw/ where the draw page is not in the export; one line per send", async () => {
@@ -3272,18 +3280,20 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the hold line names what
   // TWENTY-SIXTH REVIEW: the page is chosen by the send's NETWORK: an Ethereum badge claim is finished inside the draw page (its panel runs
   // there with the draw record), never on /human/ (which reads the test network only)
   const ethClaim = { ...claim, id: "e", chainId: 1 } as const;
-  it("money-network / human-step / ledger / words-tests (26): an Ethereum badge claim links to /draw/ where that page is in the export, never to /human/; where it is not, no link", async () => {
+  it("money-network / human-step / ledger / words-tests (26): an Ethereum badge claim links to /draw/ where that page is in the export, never to /human/; where it is not, to Verified humans on Ethereum (second review of the switch: that page reads Ethereum's same badges there); an Ethereum jar send then has no link", async () => {
     const p = (await P()) as unknown as Held;
     const on = draw(p.HeldSends as never, { sends: [ethClaim], live: () => false, drawPage: true } as never);
     expect(on).toContain("Badge claim from 0x0000…00e1 on Ethereum");
     expect(on).toMatch(/<a href="[^"]*\/draw\/\?net=test">the Daily draw page<\/a>/);
     expect(on).not.toMatch(/\/human\//);
     const off = draw(p.HeldSends as never, { sends: [ethClaim], live: () => false, drawPage: false } as never);
-    expect(off).not.toMatch(/<a /);
-    expect(off).toContain("the page that finishes it is not on this site now");
+    expect(off).toMatch(/<a href="\/human\/\?net=ethereum">the Verified humans page<\/a>/);
+    const tipOff = draw(p.HeldSends as never, { sends: [tip], live: () => false, drawPage: false } as never);
+    expect(tipOff).not.toMatch(/<a /);
+    expect(tipOff).toContain("the page that finishes it is not on this site now");
   });
 
-  it("words-tests (26): on the draw page itself (here=draw) an Ethereum send says 'on this page' and links nowhere; a test-network claim still links to /human/", async () => {
+  it("words-tests (26): on the draw page itself (here=draw) an Ethereum send says 'on this page' and links nowhere; a test-network claim has no page (the test record names no pot); a Base claim on the test network's Verified humans links to Base's", async () => {
     const p = (await P()) as unknown as Held;
     const html = draw(p.HeldSends as never, { sends: [tip, ethClaim, claim], live: () => false, drawPage: true, here: "draw" } as never);
     const lines = html.split("<li").slice(1);
@@ -3292,10 +3302,12 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the hold line names what
     expect(lines[0]).not.toMatch(/<a /);
     expect(lines[1]).toContain("finish or unlock it with that wallet on this page.");
     expect(lines[1]).not.toMatch(/<a /);
-    expect(lines[2]).toMatch(/<a href="[^"]*\/human\/\?net=test">/);
-    const onHuman = draw(p.HeldSends as never, { sends: [claim], live: () => false, drawPage: true, here: "human" } as never);
-    expect(onHuman).toContain("on this page.");
-    expect(onHuman).not.toMatch(/<a /);
+    // the test network's claim: no page finishes it (the test record names no pot)
+    expect(lines[2]).toContain("the page that finishes it is not on this site now");
+    // on Verified humans of the test network (this load, built), a Base claim is not "on this page": it links to Base's
+    const onHuman = draw(p.HeldSends as never, { sends: [{ ...claim, id: "b", chainId: 8453 }], live: () => false, drawPage: true, here: "human" } as never);
+    expect(onHuman).not.toContain("on this page.");
+    expect(onHuman).toMatch(/<a href="\/human\/\?net=base">/);
   });
 
   it("words-tests (26): a send this tab holds live has NO link at all (following one drops the tab's hold, as a reload): only that this tab holds it", async () => {

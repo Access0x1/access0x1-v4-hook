@@ -148,8 +148,9 @@ describe("a read that fails says so and offers to read again", () => {
 
 const appPage = async (dir: string) => (await import(join(__dirname, "..", "app", dir, dir === "human" ? "page.pot.tsx" : "page.tsx"))).default as FunctionComponent;
 // twenty-fourth review: the draw page is a page only while the draw can run (app/draw/page.draw.tsx, below): not among the live pages
-// 2026-11-28: the Verified humans page is a page only while the record names a pot (app/human/page.pot.tsx): the live test kit names none
-const PAGE_DIRS = ["", "pool", "money", "curators", "sign", ...(mandate.pot === null ? [] : ["human"]), "share", "exit"];
+// 2026-11-28: the Verified humans page is a page only while a record names a pot (app/human/page.pot.tsx): since the switch (2026-12-01)
+// any network's record the switch offers, and Base, Unichain and Ethereum each name one, so it is among the live pages
+const PAGE_DIRS = ["", "pool", "money", "curators", "sign", "human", "share", "exit"];
 
 describe("no private page while the record has no privateSwap", () => {
   it("the live record has no privateSwap (the law applies to it)", () => {
@@ -157,10 +158,12 @@ describe("no private page while the record has no privateSwap", () => {
     expect(privateOpen(mandate)).toBe(false);
   });
 
-  it("twenty-second review: the private page's file is a page only while the record names a privateSwap (next.config's page extensions list 'open.tsx' only then), so `next build extend` builds no /private/ (proved on the real export by extend/export-check.mjs)", async () => {
-    const cfg = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] }; pageExtensionsFor: (privateSwap: string | null, drawRuns?: boolean) => string[] };
-    expect(cfg.default.pageExtensions).toEqual(cfg.pageExtensionsFor(mandate.privateSwap, false));
-    expect(cfg.default.pageExtensions).toEqual(["tsx", "ts", "jsx", "js"]);
+  it("twenty-second review: the private page's file is a page only while a record names a privateSwap (next.config's page extensions list 'open.tsx' only then; since the switch, 2026-12-01, any network's record: Ethereum's names one), so without one `next build extend` builds no /private/ (proved on the real export by extend/export-check.mjs)", async () => {
+    const cfg = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] }; pageExtensionsFor: (privateSwap: string | null, drawRuns?: boolean, pot?: string | null) => string[] };
+    const { recordFor } = await import("../deployment");
+    expect(cfg.default.pageExtensions).toEqual(cfg.pageExtensionsFor(recordFor("ethereum").privateSwap, false, recordFor("base").pot));
+    expect(cfg.default.pageExtensions).toEqual(["tsx", "ts", "jsx", "js", "open.tsx", "pot.tsx"]);
+    expect(cfg.pageExtensionsFor(null, false, null)).toEqual(["tsx", "ts", "jsx", "js"]);
     expect(cfg.pageExtensionsFor("0x00000000000000000000000000000000000d35c0")).toEqual(["tsx", "ts", "jsx", "js", "open.tsx"]);
     // the file is named so that only "open.tsx" makes it a page: page.tsx would be one under any list
     expect(existsSync(join(__dirname, "..", "app", "private", "page.tsx"))).toBe(false);
@@ -168,9 +171,19 @@ describe("no private page while the record has no privateSwap", () => {
     expect(/^page\.(?:tsx|ts|jsx|js)$/.test("page.open.tsx")).toBe(false);
   });
 
-  it("the private page's file, if it is ever built without a privateSwap, is still a 404 (notFound): a second fence, not the export's", async () => {
-    const Private = (await import("../app/private/page.open")).default as FunctionComponent;
-    expect(() => renderToStaticMarkup(createElement(Private))).toThrow(/NEXT_HTTP_ERROR_FALLBACK;404/);
+  it("the private page's file, if it is ever built while no network names a privateSwap, is still a 404 (notFound): a second fence, not the export's", async () => {
+    vi.resetModules();
+    vi.doMock("../components/site", async (orig) => ({ ...((await orig()) as object), privateNets: () => [] }));
+    try {
+      const Private = (await import("../app/private/page.open")).default as FunctionComponent;
+      expect(() => renderToStaticMarkup(createElement(Private))).toThrow(/NEXT_HTTP_ERROR_FALLBACK;404/);
+    } finally {
+      vi.doUnmock("../components/site");
+      vi.resetModules();
+    }
+    // with Ethereum's privateSwap (the live records) the route renders; built as the test network it says where it runs
+    const Live = (await import("../app/private/page.open")).default as FunctionComponent;
+    expect(renderToStaticMarkup(createElement(Live))).toContain("Pay privately runs on Ethereum");
   });
 
   it("the menu has no 'Pay privately' and no link to /private/", () => {
@@ -213,24 +226,19 @@ describe("with a privateSwap in the record the page and the link are back, exact
   });
 
   it("the private route renders the page, and the desk check still decides 'open'", async () => {
-    vi.resetModules();
-    vi.doMock("../deployment", async (orig) => {
-      const real = (await orig()) as typeof import("../deployment");
-      return { ...real, mandate: { ...real.mandate, privateSwap: withDesk.privateSwap } };
-    });
-    try {
-      const Private = (await import("../app/private/page.open")).default as FunctionComponent;
-      const html = renderToStaticMarkup(createElement(Private));
-      expect(html).toContain("<h1");
-      expect(html).toContain("Pay privately");
-      // before the desk answers it is not open: the check, not the record, says open
-      expect(html).toContain("Private swaps are not open yet.");
-      const site = (await import("../components/site")) as typeof import("../components/site");
-      expect(site.NAV.some((l) => l.label === "Pay privately")).toBe(true);
-    } finally {
-      vi.doUnmock("../deployment");
-      vi.resetModules();
-    }
+    const Private = (await import("../app/private/page.open")).default as FunctionComponent;
+    const html = renderToStaticMarkup(createElement(Private));
+    expect(html).toContain("<h1");
+    expect(html).toContain("Pay privately");
+    // a record with a desk: before the desk answers it is reading, never open: the check, not the record, says open
+    const { PrivatePage } = await import("../screens/private");
+    const desk = renderToStaticMarkup(createElement(PrivatePage, { rec: withDesk }));
+    expect(desk).toContain("Reading the private-swap contract on");
+    expect(desk).not.toContain(">Open<");
+    // the menu of Ethereum's load draws it; the test network's does not
+    const site = (await import("../components/site")) as typeof import("../components/site");
+    expect(site.NAV_BY_NET.ethereum.some((l) => l.label === "Pay privately")).toBe(true);
+    expect(site.NAV.some((l) => l.label === "Pay privately")).toBe(false);
   });
 });
 
@@ -509,7 +517,8 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the draw runs only once 
       delete process.env.MANDATE_DRAW_FILE;
       vi.resetModules();
       const live = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] } };
-      expect(live.default.pageExtensions).toEqual(["tsx", "ts", "jsx", "js"]);
+      // no draw; the private and Verified humans pages for the main networks that name them (second review of the switch)
+      expect(live.default.pageExtensions).toEqual(["tsx", "ts", "jsx", "js", "open.tsx", "pot.tsx"]);
     } finally {
       if (was === undefined) delete process.env.MANDATE_DRAW_FILE;
       else process.env.MANDATE_DRAW_FILE = was;

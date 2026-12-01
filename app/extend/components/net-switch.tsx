@@ -32,10 +32,22 @@ export function NetSwitchView({ net, loc }: { net: NetKey | null; loc: Loc | nul
   );
 }
 
-const noChange = () => () => {};
+/** The address is read again on an in-page jump (#part: hashchange) and on back and forward (popstate), so the switch's links keep it. */
+export function onAddressMove(cb: () => void, w: Pick<Window, "addEventListener" | "removeEventListener"> = window): () => void {
+  w.addEventListener("hashchange", cb);
+  w.addEventListener("popstate", cb);
+  return () => {
+    w.removeEventListener("hashchange", cb);
+    w.removeEventListener("popstate", cb);
+  };
+}
+
+/** The page's address as a string (a new value when it moves, which a Location object, always the same object, is not); null while built. */
+const addressNow = () => window.location.href;
 
 export function NetSwitch() {
   const net = useLoadNet();
-  const loc = useSyncExternalStore(noChange, () => window.location as Loc, () => null);
+  const href = useSyncExternalStore(onAddressMove, addressNow, () => null);
+  const loc = href === null ? null : new URL(href);
   return <NetSwitchView net={net} loc={loc} />;
 }

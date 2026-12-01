@@ -13,7 +13,7 @@ import { StepTracker, freeCoinLinks } from "../components/step-tracker";
 import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
-import { NET, NETWORK, isTestChain, mandate, type MandateRecord } from "../deployment";
+import { NET, NETWORK, isTestChain, mandate, networkOfChain, type MandateRecord } from "../deployment";
 import { withNet, type NetKey } from "../net";
 import { NetA, useLoadNet } from "../components/net-link";
 import { LIVE_ON, MAINNETS, PROOF, listed, n } from "../proof";
@@ -326,7 +326,7 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
         {rec.hook ? (
           <>
             Its hook&apos;s source is on the explorer:{" "}
-            <a href={`${NETWORK.explorer}/address/${rec.hook}#code`}>
+            <a href={`${(networkOfChain(rec.chainId) ?? NETWORK).explorer}/address/${rec.hook}#code`}>
               <code>{short(rec.hook)}</code>
             </a>
             .

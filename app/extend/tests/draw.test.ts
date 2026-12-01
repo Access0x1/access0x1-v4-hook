@@ -592,6 +592,9 @@ describe("what the page sends", () => {
     expect(decodeFunctionData({ abi: PARTR_ABI.TipJar, data: call.data }).functionName).toBe("enter");
     expect(assertDrawCall(REC, call, { draw: READY }).name).toBe("enter");
     expect(() => assertDrawCall(REC, call, {})).toThrow(/not open/);
+    // the page's own not-ready sentence states what is, in the present tense
+    expect(drawNotOpen("Ethereum")).toBe("The daily draw on Ethereum takes no entries at this block.");
+    expect(drawNotOpen("Ethereum")).not.toMatch(/not open yet|not yet|soon/i);
     expect(() => assertDrawCall(REC, call, { draw: NOT_READY })).toThrow(/not open/);
     expect(() => assertDrawCall(REC, { ...call, value: 1n }, { draw: READY })).toThrow(/carries no value/);
     expect(() => assertDrawCall(REC, { ...call, to: OTHER }, { draw: READY })).toThrow(/jar in the draw record/);

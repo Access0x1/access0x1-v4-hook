@@ -6,21 +6,34 @@ import { EXIT_HREF } from "../components/frame";
 import { ReadsBadge } from "../components/reads-badge";
 import { SiteMenu } from "../components/site-menu";
 import { FooterWords } from "../components/footer-words";
-import { NetA } from "../components/net-link";
-import { CONTENT_POLICY, NAV, at } from "../components/site";
+import { NetA, NetReady } from "../components/net-link";
+import { CONTENT_POLICY, NAV, NAV_BY_NET, at } from "../components/site";
+import { NETS, NET_WAIT_SCRIPT, NET_WAIT_WORDS } from "../net";
 
 export const metadata: Metadata = {
   title: { default: "Mandate", template: "%s · Mandate" },
   description: "Curated Uniswap v4 pools on the Mandate hook: the range, the fee, your shares, and the exit.",
 };
 
+const EXIT = { href: EXIT_HREF, label: "Withdraw my money", exit: true };
+const MENU_BY_NET = Object.fromEntries(NETS.map((k) => [k, [...NAV_BY_NET[k], EXIT]]));
+
 export default function MandateLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="ledger">
+    // the head script may set data-net-wait on <html> before React reads it (net.ts NET_WAIT_SCRIPT): an attribute React did not write
+    <html lang="en" data-theme="ledger" suppressHydrationWarning>
       <head>
         <meta httpEquiv="Content-Security-Policy" content={CONTENT_POLICY} />
+        {/* BEFORE ANYTHING IS SHOWN: an address naming a main network hides this page, built as the test network, until it has drawn
+            with that network (net-link.tsx NetReady); a test load is left as it is */}
+        {/* the script as a text child: React 19 writes a <script>'s text as it is (no raw-HTML door: extend/tests/gates.test.ts) */}
+        <script>{NET_WAIT_SCRIPT}</script>
       </head>
       <body>
+        <p className="net-wait-note" role="status">
+          {NET_WAIT_WORDS}
+        </p>
+        <NetReady />
         <a className="skip" href="#main">
           Skip to content
         </a>
@@ -30,7 +43,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
               <span className="brand-mark" aria-hidden="true" />
               Mandate
             </NetA>
-            <SiteMenu links={[...NAV, { href: EXIT_HREF, label: "Withdraw my money", exit: true }]} />
+            <SiteMenu links={[...NAV, EXIT]} byNet={MENU_BY_NET} />
           </div>
         </header>
         {/* a page that reads a pool draws this chip in its own header, with the network it reads (components/frame.tsx), and this one is

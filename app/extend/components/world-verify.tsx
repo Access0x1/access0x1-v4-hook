@@ -55,15 +55,16 @@ import { IDKitRequestWidget, proofOfHuman, type IDKitResult, type RpContext } fr
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
-import { DRAW_NETWORK, NETWORK, NETWORKS, draw as drawOfRecord, isTestChain, type DrawRecord, type MandateRecord } from "../deployment";
+import { DRAW_NETWORK, NETWORK, NETWORKS, draw as drawOfRecord, isTestChain, networkOfChain, type DrawRecord, type MandateRecord } from "../deployment";
 import { drawCanRun } from "../draw-runs.mjs";
 import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
 import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, answerText, isRefusal, isTxHash, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type StorageFault, type UnlockAnswer, type Voucher } from "../sends";
 import { problemOf } from "../use-account";
 import { sendClaim, sendDrawClaim, tracked, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
-import { NetA } from "./net-link";
-import { at } from "./site";
+import { NetA, useLoadNet } from "./net-link";
+import { at, humanNets } from "./site";
+import { withNet, type NetKey } from "../net";
 
 type Request = { ok: true; app_id: `app_${string}`; action: string; signal: string; rp_context: RpContext; chainId: number };
 
@@ -103,6 +104,8 @@ export function voucherFits(body: unknown, rec: { chainId: number; badges: Addre
 /** The test network's voucher answer: ok, no other network named, and a claim TO the record's badges (eleventh review: as the draw's
  *  voucherFits, a claim to anything else could never be sent, so it is refused at the answer). */
 const potFits = (body: unknown, rec: MandateRecord): body is Voucher => {
+  // a main network's answer (second review of the switch): for that network by its chain id, naming exactly its badges, as the draw's
+  if (!isTestChain(rec.chainId)) return voucherFits(body, rec);
   const b = body as { ok?: unknown; chainId?: unknown; step?: { to?: unknown } | null } | null;
   if (!b || b.ok !== true || !(b.chainId === undefined || b.chainId === rec.chainId) || rec.badges === null) return false;
   if (typeof b.step !== "object" || b.step === null) return false;
@@ -136,14 +139,18 @@ export async function startDrawVerify(account: string, rec: DrawRecord, f?: Fetc
   return { kind: "world", request: body };
 }
 
+/** The network a pot's bodies name (second review of the switch): none on the test network, its bodies as before; on Base, Unichain or
+ *  Ethereum the record's chain id, so the site answers for that network's badges and check, never the test network's. */
+export const potChain = (rec: Pick<MandateRecord, "chainId">): number | undefined => (isTestChain(rec.chainId) ? undefined : rec.chainId);
+
 /** The test network's first step, the same order with the same bodies as before (no chainId): the voucher with no proof, and on
  *  "bad-proof" only, the request World's widget needs. */
 export async function startPotVerify(account: string, rec: MandateRecord, f?: Fetcher): Promise<DrawStart> {
-  const first = await humanVoucher(account, undefined, f);
+  const first = await humanVoucher(account, undefined, f, potChain(rec));
   if (first.status === 200 && answered(first.body)) return potFits(first.body, rec) ? { kind: "voucher", voucher: first.body } : { kind: "problem", words: wrongAnswer(rec) };
   const reason = (first.body as { reason?: unknown } | null)?.reason;
   if (first.status !== 400 || reason !== "bad-proof") return { kind: "problem", words: verifyProblem(first.status, first.body) };
-  const r = await humanRequest(account, f);
+  const r = await humanRequest(account, f, potChain(rec));
   const body = r.body as Request | null;
   if (r.status !== 200 || !body?.ok) return { kind: "problem", words: verifyProblem(r.status, r.body) };
   if (body.chainId !== rec.chainId) return { kind: "problem", words: otherChain(body.chainId, `this page is on ${rec.chainName}`) };
@@ -160,7 +167,7 @@ export async function drawProofVoucher(account: string, proof: unknown, rec: Dra
 
 /** World's proof on the test network, sent as before ({wallet, proof}). */
 export async function potProofVoucher(account: string, proof: unknown, rec: MandateRecord, f?: Fetcher): Promise<Voucher> {
-  const r = await humanVoucher(account, proof, f);
+  const r = await humanVoucher(account, proof, f, potChain(rec));
   if (r.status !== 200 || !answered(r.body)) throw new SiteSaid(verifyProblem(r.status, r.body));
   if (!potFits(r.body, rec)) throw new SiteSaid(wrongAnswer(rec));
   return r.body;
@@ -238,9 +245,9 @@ export function claimEnd(got: { status: "success" | "reverted"; block: bigint })
 
 /** What each refusal from the site means to the person; anything else gets the plain fallback. */
 export const VERIFY_WORDS: Record<string, string> = {
-  off: "Verification is not open on this site yet.",
+  off: "Verification is off for this network on this site.",
   "bad-wallet": "Connect your wallet first.",
-  "signing-not-set": "Verification is not open on this site yet.",
+  "signing-not-set": "Verification is paused on this site: it cannot sign a badge.",
   taken:
     "This World ID is already counted for another wallet. One person, one badge: trying again with this wallet will not work. Only the wallet this World ID verified first can claim its badge, so connect that wallet.",
   "wrong-credential": "That proof is not a World ID Proof of Human.",
@@ -389,11 +396,15 @@ export const heldNetwork = (chainId: number): string => {
 const shortWallet = (a: string): string => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 /** The page that shows, checks and unlocks a held send (twenty-sixth review: BY ITS NETWORK, never by its kind alone): every Ethereum send,
  *  a jar send or a badge claim, is finished inside the draw page (its badge panel runs there with the draw record), and only where that
- *  page is in the export (`drawPage`); a badge claim on the record's test network on Verified humans (its panel reads that network only);
- *  anything else on no page of this site. */
+ *  page is in the export (`drawPage`); a badge claim on a network where Verified humans runs (Base, Unichain, Ethereum: a pot named) on
+ *  that page with that network named (?net=), an Ethereum claim there only where the draw page is not; anything else on no page of this
+ *  site. */
 export type HeldPage = "draw" | "human";
+/** The switch's network where Verified humans runs on this chain (its record names a pot: site.ts humanNets), or null (second review of
+ *  the switch: the page is in the export for those networks only, and a link to it names that network, never this load's). */
+export const humanNetOf = (chainId: number): NetKey | null => humanNets().find((k) => NETWORKS[k].chainId === chainId) ?? null;
 export const heldPage = (e: Pick<SendEntry, "kind" | "chainId">, drawPage: boolean): HeldPage | null =>
-  e.chainId === DRAW_NETWORK.chainId ? (drawPage ? "draw" : null) : e.kind === "claim" && e.chainId === NETWORK.chainId ? "human" : null;
+  e.chainId === DRAW_NETWORK.chainId && drawPage ? "draw" : e.kind === "claim" && humanNetOf(e.chainId) !== null ? "human" : null;
 const HELD_LINK: Record<HeldPage, { path: string; label: string }> = {
   draw: { path: "/draw/", label: "the Daily draw page" },
   human: { path: "/human/", label: "the Verified humans page" },
@@ -404,6 +415,8 @@ const HELD_LINK: Record<HeldPage, { path: string; label: string }> = {
  *  reload would): it says only that this tab holds it and to keep the tab open. `unread`: records of sends this page cannot read, which
  *  hold the storage remedy back too: with nothing else held, the one line says so, so the hold words never point at an empty list. */
 export function HeldSends({ sends, live, drawPage, here = null, unread = 0 }: { sends: SendEntry[]; live: (id: string) => boolean; drawPage: boolean; here?: HeldPage | null; unread?: number }) {
+  // "on this page" for Verified humans only when the send is on this load's network: that page reads its own network only
+  const loadNet = useLoadNet() ?? "test";
   if (sends.length === 0 && unread === 0) return null;
   return (
     <ul className="hint" data-held-sends="true">
@@ -411,16 +424,18 @@ export function HeldSends({ sends, live, drawPage, here = null, unread = 0 }: { 
         const head = `${heldWhat(e as SendEntry & { call?: { name?: string } })} from ${shortWallet(e.account)} on ${heldNetwork(e.chainId)}: `;
         if (live(e.id)) return <li key={e.id}>{`${head}this tab holds it. Keep this tab open until it ends.`}</li>;
         const page = heldPage(e, drawPage);
+        const humanNet = page === "human" ? humanNetOf(e.chainId) : null;
+        const onThisPage = page !== null && page === here && (page !== "human" || humanNet === loadNet);
         return (
           <li key={e.id}>
             {page === null ? (
               `${head}the page that finishes it is not on this site now; it stays held until it ends.`
-            ) : page === here ? (
+            ) : onThisPage ? (
               `${head}finish or unlock it with that wallet on this page.`
             ) : (
               <>
                 {`${head}finish or unlock it with that wallet on `}
-                <NetA href={at(HELD_LINK[page].path)}>{HELD_LINK[page].label}</NetA>
+                {humanNet !== null ? <a href={withNet(at(HELD_LINK.human.path), humanNet)}>{HELD_LINK.human.label}</a> : <NetA href={at(HELD_LINK[page].path)}>{HELD_LINK[page].label}</NetA>}
                 {"."}
               </>
             )}
@@ -1782,7 +1797,7 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
 /** The panel as drawn from its state. */
 export function PanelView({ rec, account, s, act, inPage = false, heldByPage = false }: { rec: MandateRecord | DrawRecord; account: string | null; s: PanelState; act: ReturnType<typeof panelActions>; inPage?: boolean; heldByPage?: boolean }) {
   const onDraw = isDrawRecord(rec);
-  const explorer = onDraw ? DRAW_NETWORK.explorer : NETWORK.explorer;
+  const explorer = onDraw ? DRAW_NETWORK.explorer : (networkOfChain(rec.chainId) ?? NETWORK).explorer;
   const explorerName = onDraw ? "Etherscan" : "the explorer";
   const counted = s.human?.value === true;
   const watching = s.step === "unseen" || s.step === "checking";
@@ -1836,7 +1851,7 @@ export function PanelView({ rec, account, s, act, inPage = false, heldByPage = f
     keptHere && !inPage && !afterAll.some((e) => e.id === s.id) && typeof act?.repairSaved === "function" && typeof act?.ledger?.unreadText === "function"
       ? (act.ledger.unreadText(`${SENDS_PREFIX}${s.id}`) ?? null)
       : null;
-  if (!verifyOpen(rec)) return <p data-world-verify="true">Verification is not open on {rec.chainName} yet: its record names no badges and human check.</p>;
+  if (!verifyOpen(rec)) return <p data-world-verify="true">Verification does not run on {rec.chainName}: its record names no badges and no human check.</p>;
   return (
     <div className="stack" data-world-verify="true">
       <p>
@@ -1848,7 +1863,7 @@ export function PanelView({ rec, account, s, act, inPage = false, heldByPage = f
         <>
           <dl className="facts">
             <dt>Verified human, by the check</dt>
-            <dd>{counted ? "yes: this wallet counts as a verified human" : "not yet"}</dd>
+            <dd>{counted ? "yes: this wallet counts as a verified human" : "no"}</dd>
           </dl>
           <Source r={s.human} />
         </>
