@@ -5065,7 +5065,7 @@
   "rule": "unused-return",
   "file": "src/helpers/StockStarter.sol",
   "code": "(r.sqrtRef,) = gate.price(r.key.currency0, r.key.currency1);",
-  "reason": "gate.price answers 0 when either price is missing, guarded or older than its coin's print limit (checked: NoPrice); its age is the gate's to judge"
+  "reason": "gate.price answers 0 when either price is missing or guarded, or older than its coin's print limit where one is set (checked: NoPrice); a coin with no print limit is still bounded by the gate's swap age and the hook's maxAge at open"
  },
  {
   "tool": "forge-lint",
@@ -5107,7 +5107,7 @@
   "rule": "unused-return",
   "file": "src/helpers/StockStarter.sol",
   "code": "(r.sqrtRef,) = gate.price(r.key.currency0, r.key.currency1);",
-  "reason": "gate.price answers 0 when either price is missing, guarded or older than its coin's print limit (checked: NoPrice); its age is the gate's to judge"
+  "reason": "gate.price answers 0 when either price is missing or guarded, or older than its coin's print limit where one is set (checked: NoPrice); a coin with no print limit is still bounded by the gate's swap age and the hook's maxAge at open"
  },
  {
   "tool": "slither",
@@ -5163,42 +5163,42 @@
   "rule": "missing-zero-check",
   "file": "src/helpers/RangeDesk.sol",
   "code": "address opener_,",
-  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+  "reason": "a zero opener leaves nobody able to open; a zero forwarder makes onReport refuse every report (msg.sender is never zero); a zero workflow owner, with a zero name, would match only a report whose metadata is all zeros, which no forwarder sends; each fails closed, and the deploy script reads all three back"
  },
  {
   "tool": "forge-lint",
   "rule": "missing-zero-check",
   "file": "src/helpers/RangeDesk.sol",
   "code": "address workflowOwner_,",
-  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+  "reason": "a zero opener leaves nobody able to open; a zero forwarder makes onReport refuse every report (msg.sender is never zero); a zero workflow owner, with a zero name, would match only a report whose metadata is all zeros, which no forwarder sends; each fails closed, and the deploy script reads all three back"
  },
  {
   "tool": "forge-lint",
   "rule": "missing-zero-check",
   "file": "src/helpers/RangeDesk.sol",
   "code": "address forwarder_,",
-  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+  "reason": "a zero opener leaves nobody able to open; a zero forwarder makes onReport refuse every report (msg.sender is never zero); a zero workflow owner, with a zero name, would match only a report whose metadata is all zeros, which no forwarder sends; each fails closed, and the deploy script reads all three back"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/helpers/RangeDesk.sol",
   "code": "emit Opened(id, width);",
-  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+  "reason": "the calls go only to the immutable Mandate hook (verified source); code the pool runs inside a steer (its coins, plug-ins) could call the desk, but its only open door, forward, either just emits (no shares) or calls the hook's guarded transfer, which is refused while the hook runs; the event after the call records what the hook did"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/helpers/RangeDesk.sol",
   "code": "emit Forwarded(id, payee, shares);",
-  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+  "reason": "the calls go only to the immutable Mandate hook (verified source); code the pool runs inside a steer (its coins, plug-ins) could call the desk, but its only open door, forward, either just emits (no shares) or calls the hook's guarded transfer, which is refused while the hook runs; the event after the call records what the hook did"
  },
  {
   "tool": "forge-lint",
   "rule": "unused-return",
   "file": "src/helpers/RateFeed.sol",
   "code": "(, r, startedAt, rAt, answeredInRound) = rate.getRoundData(roundId);",
-  "reason": "the round's other fields are skipped on purpose; the answer and its timestamps are read and checked"
+  "reason": "the round's other fields are skipped on purpose; the answer and its time are read, a non-positive answer or a zero time is no price, and the age is judged by the gate against its maxAge"
  },
  {
   "tool": "forge-lint",
@@ -5212,21 +5212,14 @@
   "rule": "unused-return",
   "file": "src/helpers/RateFeed.sol",
   "code": "(, int256 d,, uint256 dAt,) = dollar.latestRoundData();",
-  "reason": "the round's other fields are skipped on purpose; the answer and its timestamps are read and checked"
- },
- {
-  "tool": "forge-lint",
-  "rule": "unsafe-typecast",
-  "file": "src/helpers/RateFeed.sol",
-  "code": "answer = int256((uint256(r) * uint256(d)) / 10 ** rateDecimals);",
-  "reason": "both answers are positive (a non-positive answer returns 0 before this line) and are Chainlink feed values far below 2**127 each, so the product over 10**decimals stays far below 2**255; an overflow would revert, not wrap"
+  "reason": "the round's other fields are skipped on purpose; the answer and its time are read, a non-positive answer or a zero time is no price, and the age is judged by the gate against its maxAge"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/helpers/RangeDesk.sol",
   "code": "emit Chosen(id, width, by);",
-  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+  "reason": "the calls go only to the immutable Mandate hook (verified source); code the pool runs inside a steer (its coins, plug-ins) could call the desk, but its only open door, forward, either just emits (no shares) or calls the hook's guarded transfer, which is refused while the hook runs; the event after the call records what the hook did"
  },
  {
   "tool": "forge-lint",
@@ -5255,13 +5248,6 @@
   "file": "src/helpers/LenderPot.sol",
   "code": "toOwners += part;",
   "reason": "a sum starts at zero by the language's rule, on purpose"
- },
- {
-  "tool": "forge-lint",
-  "rule": "block-timestamp",
-  "file": "src/helpers/LenderPot.sol",
-  "code": "uint256 left = block.timestamp < streamEnd ? (streamEnd - block.timestamp) * rate / 1e18 : 0;",
-  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
  },
  {
   "tool": "forge-lint",
@@ -5317,49 +5303,49 @@
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockLend.sol",
   "code": "got = gate.swap(tokenIn, usdg, amountIn, minUsdg, address(this), deadline);",
-  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); the hook and gate are fixed at construction, so state written after a call cannot be re-entered through them"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "emit Fee(interest, shares);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "emit Lent(to, amount, shares);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "emit LentWith(to, tokenIn, amountIn, got);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "emit Withdrawn(msg.sender, amount, shares);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockLend.sol",
   "code": "? hook.join(key, shares, stockIn, maxBorrow, address(this), deadline)",
-  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); the hook and gate are fixed at construction, so state written after a call cannot be re-entered through them"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockLend.sol",
   "code": ": hook.join(key, shares, maxBorrow, stockIn, address(this), deadline);",
-  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); the hook and gate are fixed at construction, so state written after a call cannot be re-entered through them"
  },
  {
   "tool": "forge-lint",
@@ -5373,49 +5359,42 @@
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "emit Brought(id, msg.sender, key.toId(), stockPaid, borrowed, shares);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "emit Repaid(id, msg.sender, paid);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockLend.sol",
   "code": "(uint256 out0, uint256 out1) = hook.exit(p.key, p.shares, min0, min1, address(this), deadline);",
-  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); the hook and gate are fixed at construction, so state written after a call cannot be re-entered through them"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "emit Left(id, msg.sender, stockOut, usdgOut, debt);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockLend.sol",
   "code": "hook.transfer(msg.sender, shareId, taken);",
-  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); the hook and gate are fixed at construction, so state written after a call cannot be re-entered through them"
  },
  {
   "tool": "forge-lint",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockLend.sol",
   "code": "if (p.shares > taken) hook.transfer(p.holder, shareId, p.shares - taken);",
-  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
- },
- {
-  "tool": "forge-lint",
-  "rule": "reentrancy-events",
-  "file": "src/helpers/StockLend.sol",
-  "code": "emit Closed(id, msg.sender, debt, taken, p.shares - taken);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); the hook and gate are fixed at construction, so state written after a call cannot be re-entered through them"
  },
  {
   "tool": "forge-lint",
@@ -5465,13 +5444,6 @@
   "file": "src/helpers/StockStarter.sol",
   "code": "uint256 heldStock = _swap(tokenIn, stock, amountIn - toUsdg, deadline);",
   "reason": "balances are read before and after the gate's swap on purpose, to measure what arrived; the _busy guard stops re-entry"
- },
- {
-  "tool": "slither",
-  "rule": "divide-before-multiply",
-  "file": "src/helpers/LenderPot.sol",
-  "code": "rate = (toPot + left) * 1e18 / STREAM;",
-  "reason": "left is tokens (rate is 1e18-scaled, so dividing by 1e18 first is the unit change); the truncation loses under one wei per split and the pot keeps it, so the stream never promises more than potHeld"
  },
  {
   "tool": "slither",
@@ -5583,14 +5555,14 @@
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockLend.sol",
   "code": "(uint256 stockPaid, uint256 borrowed) = _join(key, stockIs0, stockToken, shares, stockIn, maxBorrow, deadline);",
-  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); the hook and gate are fixed at construction, so state written after a call cannot be re-entered through them"
  },
  {
   "tool": "slither",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockLend.sol",
   "code": "(uint256 out0, uint256 out1) = hook.exit(p.key, p.shares, min0, min1, address(this), deadline);",
-  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); the hook and gate are fixed at construction, so state written after a call cannot be re-entered through them"
  },
  {
   "tool": "slither",
@@ -5611,7 +5583,7 @@
   "rule": "unused-return",
   "file": "src/helpers/RateFeed.sol",
   "code": "(, r, startedAt, rAt, answeredInRound) = rate.getRoundData(roundId);",
-  "reason": "the round's other fields are skipped on purpose; the answer and its timestamps are read and checked"
+  "reason": "the round's other fields are skipped on purpose; the answer and its time are read, a non-positive answer or a zero time is no price, and the age is judged by the gate against its maxAge"
  },
  {
   "tool": "slither",
@@ -5632,7 +5604,7 @@
   "rule": "unused-return",
   "file": "src/helpers/RateFeed.sol",
   "code": "(, int256 d,, uint256 dAt,) = dollar.latestRoundData();",
-  "reason": "the round's other fields are skipped on purpose; the answer and its timestamps are read and checked"
+  "reason": "the round's other fields are skipped on purpose; the answer and its time are read, a non-positive answer or a zero time is no price, and the age is judged by the gate against its maxAge"
  },
  {
   "tool": "slither",
@@ -5660,21 +5632,21 @@
   "rule": "missing-zero-check",
   "file": "src/helpers/RangeDesk.sol",
   "code": "workflowOwner = workflowOwner_;",
-  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+  "reason": "a zero opener leaves nobody able to open; a zero forwarder makes onReport refuse every report (msg.sender is never zero); a zero workflow owner, with a zero name, would match only a report whose metadata is all zeros, which no forwarder sends; each fails closed, and the deploy script reads all three back"
  },
  {
   "tool": "slither",
   "rule": "missing-zero-check",
   "file": "src/helpers/RangeDesk.sol",
   "code": "forwarder = forwarder_;",
-  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+  "reason": "a zero opener leaves nobody able to open; a zero forwarder makes onReport refuse every report (msg.sender is never zero); a zero workflow owner, with a zero name, would match only a report whose metadata is all zeros, which no forwarder sends; each fails closed, and the deploy script reads all three back"
  },
  {
   "tool": "slither",
   "rule": "missing-zero-check",
   "file": "src/helpers/RangeDesk.sol",
   "code": "opener = opener_;",
-  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+  "reason": "a zero opener leaves nobody able to open; a zero forwarder makes onReport refuse every report (msg.sender is never zero); a zero workflow owner, with a zero name, would match only a report whose metadata is all zeros, which no forwarder sends; each fails closed, and the deploy script reads all three back"
  },
  {
   "tool": "slither",
@@ -5702,42 +5674,42 @@
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "(uint256 stockPaid, uint256 borrowed) = _join(key, stockIs0, stockToken, shares, stockIn, maxBorrow, deadline);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "slither",
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "(uint256 out0, uint256 out1) = hook.exit(p.key, p.shares, min0, min1, address(this), deadline);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "slither",
   "rule": "reentrancy-events",
   "file": "src/helpers/RangeDesk.sol",
   "code": "id = hook.openWith(key, settings, width, lists);",
-  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+  "reason": "the calls go only to the immutable Mandate hook (verified source); code the pool runs inside a steer (its coins, plug-ins) could call the desk, but its only open door, forward, either just emits (no shares) or calls the hook's guarded transfer, which is refused while the hook runs; the event after the call records what the hook did"
  },
  {
   "tool": "slither",
   "rule": "reentrancy-events",
   "file": "src/helpers/RangeDesk.sol",
   "code": "hook.steer(key, width, address(this), deadline, \"\");",
-  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+  "reason": "the calls go only to the immutable Mandate hook (verified source); code the pool runs inside a steer (its coins, plug-ins) could call the desk, but its only open door, forward, either just emits (no shares) or calls the hook's guarded transfer, which is refused while the hook runs; the event after the call records what the hook did"
  },
  {
   "tool": "slither",
   "rule": "reentrancy-events",
   "file": "src/helpers/StockLend.sol",
   "code": "hook.transfer(msg.sender, shareId, taken);",
-  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
  },
  {
   "tool": "slither",
   "rule": "reentrancy-events",
   "file": "src/helpers/RangeDesk.sol",
   "code": "if (shares != 0) hook.transfer(payee, shareId, shares);",
-  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+  "reason": "the calls go only to the immutable Mandate hook (verified source); code the pool runs inside a steer (its coins, plug-ins) could call the desk, but its only open door, forward, either just emits (no shares) or calls the hook's guarded transfer, which is refused while the hook runs; the event after the call records what the hook did"
  },
  {
   "tool": "slither",
@@ -5932,22 +5904,8 @@
   "tool": "aderyn",
   "rule": "literal-instead-of-constant",
   "file": "src/helpers/LenderPot.sol",
-  "code": "uint256 left = block.timestamp < streamEnd ? (streamEnd - block.timestamp) * rate / 1e18 : 0;",
-  "reason": "1e18 is the stream rate's fixed-point scale, used the same way at each site"
- },
- {
-  "tool": "aderyn",
-  "rule": "literal-instead-of-constant",
-  "file": "src/helpers/LenderPot.sol",
-  "code": "rate = (toPot + left) * 1e18 / STREAM;",
-  "reason": "1e18 is the stream rate's fixed-point scale, used the same way at each site"
- },
- {
-  "tool": "aderyn",
-  "rule": "literal-instead-of-constant",
-  "file": "src/helpers/LenderPot.sol",
   "code": "return perShare + (until - lastUpdate) * rate * 1e18 / totalStaked;",
-  "reason": "1e18 is the stream rate's fixed-point scale, used the same way at each site"
+  "reason": "1e18 is the fixed-point scale: rate carries it (coins per second times 1e18), and the second factor in the per-share sum makes the 1e36 scale that earned() divides away"
  },
  {
   "tool": "aderyn",
@@ -6032,5 +5990,82 @@
   "file": "src/helpers/StockLend.sol",
   "code": "if (p.shares > taken) hook.transfer(p.holder, shareId, p.shares - taken);",
   "reason": "hook.transfer is Mandate's own share transfer, which returns true or reverts, not an arbitrary ERC-20"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "uint256 q = (uint256(r) * uint256(d)) / 10 ** rateDecimals;",
+  "reason": "r and d are positive (checked just before), so uint256 of each is exact and an overflowing product reverts; int256(q) runs only after q is checked to fit, otherwise the answer is no price (test_anAnswerTooLargeForInt256_isNoPrice)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "if (q > uint256(type(int256).max)) return (0, 0); // too large to be a price: no price, never a wrapped answer",
+  "reason": "r and d are positive (checked just before), so uint256 of each is exact and an overflowing product reverts; int256(q) runs only after q is checked to fit, otherwise the answer is no price (test_anAnswerTooLargeForInt256_isNoPrice)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "answer = int256(q);",
+  "reason": "r and d are positive (checked just before), so uint256 of each is exact and an overflowing product reverts; int256(q) runs only after q is checked to fit, otherwise the answer is no price (test_anAnswerTooLargeForInt256_isNoPrice)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit WrittenOff(id, debt - paid);",
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "divide-before-multiply",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 lasts = (left * remaining + toPot * STREAM) / total;",
+  "reason": "left turns the 1e18-scaled rate into coins (under one coin lost, kept by the pot); lasts is a duration, the amount-weighted mean of what is left and STREAM, rounded down by under a second; the rate is then rounded down, so the stream never promises more than toPot + left (testFuzz_neverMoreThanNineTenthsAndAlwaysBacked)"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 remaining = block.timestamp < streamEnd ? streamEnd - block.timestamp : 0;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit Closed(id, msg.sender, paid, taken, p.shares - taken);",
+  "reason": "every function that moves USDG, stock or debt runs under the once guard (the inherited mLEND transfer and approve touch no accounting); outside calls go to USDG, the stock, the lender's chosen coin, the StockGate and the Mandate hook; events after a call record its outcome"
+ },
+ {
+  "tool": "slither",
+  "rule": "divide-before-multiply",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 left = remaining * rate / 1e18;",
+  "reason": "left turns the 1e18-scaled rate into coins (under one coin lost, kept by the pot); lasts is a duration, the amount-weighted mean of what is left and STREAM, rounded down by under a second; the rate is then rounded down, so the stream never promises more than toPot + left (testFuzz_neverMoreThanNineTenthsAndAlwaysBacked)"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (paid == debt) {",
+  "reason": "paid and debt are both computed here (paid is capped at debt); equal means the shares cover the debt plus the bonus, the ordinary close"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 left = remaining * rate / 1e18;",
+  "reason": "1e18 is the fixed-point scale: rate carries it (coins per second times 1e18), and the second factor in the per-share sum makes the 1e36 scale that earned() divides away"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "rate = total * 1e18 / lasts;",
+  "reason": "1e18 is the fixed-point scale: rate carries it (coins per second times 1e18), and the second factor in the per-share sum makes the 1e36 scale that earned() divides away"
  }
 ]
