@@ -110,4 +110,20 @@ contract RateFeedTest is Test {
         (, int256 answer,,,) = feed.latestRoundData();
         assertEq(uint256(answer), uint256(r) * d / 1e18);
     }
+
+    /// Past 36 decimals the scale could overflow: refused on either side; 36 itself is taken, and so is 0.
+    function test_constructor_refusesMoreThan36Decimals_eitherSide() public {
+        SetFeed d37 = new SetFeed(37);
+        SetFeed d36 = new SetFeed(36);
+        vm.expectRevert(RateFeed.BadFeed.selector);
+        new RateFeed(d37, dollar, "x");
+        vm.expectRevert(RateFeed.BadFeed.selector);
+        new RateFeed(rate, d37, "x");
+        RateFeed edge = new RateFeed(d36, d36, "edge");
+        assertEq(edge.rateDecimals(), 36);
+        assertEq(edge.decimals(), 36);
+        assertEq(address(edge.rate()), address(d36));
+        assertEq(address(edge.dollar()), address(d36));
+        assertEq(edge.description(), "edge");
+    }
 }

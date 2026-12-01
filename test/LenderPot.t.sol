@@ -19,6 +19,30 @@ contract Humans is IHuman {
     }
 }
 
+/// A vault whose transferFrom calls back into the pot first, as a hostile vault token would.
+contract ReenteringVault is MockERC20 {
+    address public target;
+    bytes public data;
+
+    constructor() MockERC20("Vault", "VLT", 18) {}
+
+    function arm(address target_, bytes calldata data_) external {
+        (target, data) = (target_, data_);
+    }
+
+    function transferFrom(address from, address to, uint256 amount) public override returns (bool) {
+        if (target != address(0)) {
+            (bool ok, bytes memory r) = target.call(data);
+            if (!ok) {
+                assembly ("memory-safe") {
+                    revert(add(r, 32), mload(r))
+                }
+            }
+        }
+        return super.transferFrom(from, to, amount);
+    }
+}
+
 /// @notice LenderPot from the outside: the fee a vault pays it is split 90/10 and the 10 reaches only verified stakers.
 contract LenderPotTest is Test {
     MockERC20 vault;
@@ -193,5 +217,116 @@ contract LenderPotTest is Test {
         }
         assertEq(pot.totalStaked(), 0);
         assertGe(vault.balanceOf(address(pot)), pot.potHeld());
+    }
+
+    function _list(uint256 n, uint16 each) internal pure returns (address[] memory o, uint16[] memory b) {
+        o = new address[](n);
+        b = new uint16[](n);
+        for (uint256 i; i < n; ++i) (o[i], b[i]) = (address(uint160(0x1000 + i)), each);
+    }
+
+    /// Every way a list can be wrong is refused, each on its own; the edges that are right are taken.
+    function test_constructor_refusesEachBadInput_andTakesTheEdges() public {
+        (address[] memory o, uint16[] memory b) = _list(2, 4500);
+        vm.expectRevert(LenderPot.BadOwners.selector);
+        new LenderPot(IERC20(address(0xBEEF)), humans, o, b); // a vault with no code
+        vm.expectRevert(LenderPot.BadOwners.selector);
+        new LenderPot(IERC20(address(vault)), IHuman(address(0xBEEF)), o, b); // a human check with no code
+        (address[] memory none, uint16[] memory noBps) = _list(0, 0);
+        vm.expectRevert(LenderPot.BadOwners.selector);
+        new LenderPot(IERC20(address(vault)), humans, none, noBps); // nobody
+        (address[] memory nine, uint16[] memory nineBps) = _list(9, 1000);
+        vm.expectRevert(LenderPot.BadOwners.selector);
+        new LenderPot(IERC20(address(vault)), humans, nine, nineBps); // past MAX_OWNERS, even adding up to 9000
+        uint16[] memory one = new uint16[](1);
+        one[0] = 9000;
+        vm.expectRevert(LenderPot.BadOwners.selector);
+        new LenderPot(IERC20(address(vault)), humans, o, one); // two owners, one weight
+        o[0] = address(0);
+        vm.expectRevert(LenderPot.BadOwners.selector);
+        new LenderPot(IERC20(address(vault)), humans, o, b); // a zero owner
+        o[0] = OWNER_A;
+        (b[0], b[1]) = (0, 9000);
+        vm.expectRevert(LenderPot.BadOwners.selector);
+        new LenderPot(IERC20(address(vault)), humans, o, b); // a zero weight
+        (b[0], b[1]) = (4500, 4499);
+        vm.expectRevert(LenderPot.BadOwners.selector);
+        new LenderPot(IERC20(address(vault)), humans, o, b); // short of nine tenths
+        (address[] memory eight, uint16[] memory eightBps) = _list(8, 1125);
+        LenderPot full = new LenderPot(IERC20(address(vault)), humans, eight, eightBps); // MAX_OWNERS exactly
+        (address[] memory got, uint16[] memory gotBps) = full.owners();
+        assertEq(got.length, 8);
+        assertEq(got[7], eight[7]);
+        assertEq(gotBps[7], 1125);
+        address[] memory single = new address[](1);
+        single[0] = OWNER_A;
+        new LenderPot(IERC20(address(vault)), humans, single, one); // one owner with all nine tenths
+    }
+
+    function test_owners_readsTheListAndWeights() public view {
+        (address[] memory o, uint16[] memory b) = pot.owners();
+        assertEq(o.length, 2);
+        assertEq(o[0], OWNER_A);
+        assertEq(o[1], OWNER_B);
+        assertEq(b[0], 4500);
+        assertEq(b[1], 4500);
+    }
+
+    /// unsplit is only the fee that arrived since the last split: never a stake, never the pot's held part.
+    function test_unsplit_isOnlyTheFreshFee() public {
+        vm.prank(alice);
+        pot.stake(200e18);
+        assertEq(pot.unsplit(), 0);
+        _fee(70e18);
+        assertEq(pot.unsplit(), 70e18);
+        assertEq(pot.split(), 70e18);
+        assertEq(pot.unsplit(), 0);
+        assertEq(pot.potHeld(), 7e18);
+    }
+
+    function test_nothingIn_andTooMuch_areRefused() public {
+        vm.startPrank(alice);
+        vm.expectRevert(LenderPot.NothingIn.selector);
+        pot.stake(0);
+        vm.expectRevert(LenderPot.NothingIn.selector);
+        pot.withdraw(0);
+        pot.stake(5e18);
+        vm.expectRevert(LenderPot.TooMuch.selector);
+        pot.withdraw(5e18 + 1);
+        vm.expectRevert(LenderPot.NothingIn.selector);
+        pot.claim(); // staked, but nothing paid yet
+        pot.withdraw(5e18); // exactly the stake is fine
+        vm.stopPrank();
+        assertEq(pot.stakeOf(alice), 0);
+    }
+
+    /// A vault that calls back into the pot mid-call finds it locked, for each locked function.
+    function test_reentry_isRefused() public {
+        ReenteringVault rv = new ReenteringVault();
+        (address[] memory o, uint16[] memory b) = _list(2, 4500);
+        LenderPot p2 = new LenderPot(IERC20(address(rv)), humans, o, b);
+        rv.mint(alice, 10e18);
+        vm.prank(alice);
+        rv.approve(address(p2), type(uint256).max);
+        rv.arm(address(p2), abi.encodeCall(LenderPot.split, ()));
+        vm.prank(alice);
+        vm.expectRevert(LenderPot.Busy.selector);
+        p2.stake(1e18);
+        rv.arm(address(p2), abi.encodeCall(LenderPot.claim, ()));
+        vm.prank(alice);
+        vm.expectRevert(LenderPot.Busy.selector);
+        p2.stake(1e18);
+        rv.arm(address(p2), abi.encodeCall(LenderPot.withdraw, (1)));
+        vm.prank(alice);
+        vm.expectRevert(LenderPot.Busy.selector);
+        p2.stake(1e18);
+        rv.arm(address(p2), abi.encodeCall(LenderPot.stake, (1)));
+        vm.prank(alice);
+        vm.expectRevert(LenderPot.Busy.selector);
+        p2.stake(1e18);
+        rv.arm(address(0), "");
+        vm.prank(alice);
+        p2.stake(1e18); // unarmed, the same call goes through
+        assertEq(p2.stakeOf(alice), 1e18);
     }
 }
