@@ -64,9 +64,19 @@ Every fact below is copied from the file named beside it; when that file changes
   - second, of `77a3c71`: 0 high, 3 medium, 4 low; fixed in S11, two not changed and said in `ASSUMPTIONS.md`.
   - third, of `1e5c1b3`: 0 high, 1 medium, 0 low; fixed in S13.
   - fourth, of `4e8da1f`: 0 high, 0 medium, 1 low; code not changed, the words corrected and a test added in S15.
+- Size tests on 2026-12-01 (`test/Mandate.sizes.t.sol`, `test/Mandate.sizes.edges.t.sol`, `test/fork/Mandate.sizes.fork.t.sol`, commit `f9719fa`):
+  joins, exits and swaps from 1 raw unit to 1e36 on pools from the least first deposit to the capacity; 20 tests without a fork, each fuzz
+  test at 10000 runs, 20 passed in 186.83 s. They found one fault in the deployed hook, graded medium in the NFTeria review (S-1), open and
+  stated below.
 
 ## The stated limits (from `ASSUMPTIONS.md`)
 
+- **A pool emptied to its locked shares (S-1, open in the deployed code).** Every exit scales the hold basket down and rounds down. When
+  every provider has left, only the 1,000 locked shares remain and the basket has 0 of the coin with few raw units per share (USDC in an
+  ETH/USDC pool); the first-deposit check does not run again. A provider who joins such a pool can then pay the curator a fee on a price
+  move alone: `test_FINDING_drainedToLockedShares_aPriceMoveAlonePaysTheCurator` measured 568137219555 fee shares (0.09% of supply) for a
+  100-tick move, against 0 on a pool never emptied. None of the five open pools has been emptied; in each, every share but the locked
+  1,000 is the deployer's first deposit. Before joining any pool, read `bookOf(poolId)`: `hold0` and `hold1` must both be above zero.
 - **When the range moves**, as `ASSUMPTIONS.md` states it: With the fee curve on, the fees a move takes out arrive in both coins, so the pool counts as two coins. A two-coin pool that floats is first reset to Chainlink's price by the hook's own swap, and that reset is refused with PoolPriceOff (`0x324591dc`) when the asking swap's limit is at or short of Chainlink's price, which every arbitrage swap's limit is: on arbitrage flow alone the range does not move (`docs/EARNINGS.md`: 137 of 137 and 231 of 231 due moves skipped). It moves on a block's first swap whose limit lies past Chainlink's price (367 moves, 0 skipped, with one such 1-unit swap a block) or by the curator's signed width.
 - The fourth read's L1: after Chainlink has moved D ticks since the range was last placed, a free push can make the bound on what
   stays idle grow by 1.0001^(D/2); it stays a bound and no principal moves.
