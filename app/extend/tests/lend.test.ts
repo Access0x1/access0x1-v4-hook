@@ -26,8 +26,8 @@ describe("the lend record", () => {
   it("is the record script/lend-record.py wrote: StockLend on Sepolia and Robinhood Chain testnet, the same kit addresses on both", () => {
     expect(recs.map((r) => r.chainId).sort((a, b) => a - b)).toEqual([46630, 11155111]);
     expect(lend.map((r) => r.chainId)).toEqual(recs.map((r) => r.chainId));
-    expect(sep.stockLend).toBe(getAddress("0xD809EBA317da30A5b015495274C3ADfBDA009ad0"));
-    expect(rht.stockLend).toBe(getAddress("0xF8916c57e4b6bcF57a01Ba0a29535700e5008Bfb"));
+    expect(sep.stockLend).toBe(getAddress("0x259A48542CFC0A2a33C517c728844c07b0D8f5Cd"));
+    expect(rht.stockLend).toBe(getAddress("0x8b181c9505ee6fC56f613F99dbc08E0c8585eDD3"));
     for (const r of recs) {
       expect(r.hook).toBe(getAddress("0x0e35514B94E46FBd75Db57606173f72B3E0628c8"));
       expect(r.gate).toBe(getAddress("0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE"));
