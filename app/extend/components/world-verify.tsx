@@ -55,13 +55,14 @@ import { IDKitRequestWidget, proofOfHuman, type IDKitResult, type RpContext } fr
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import { decodeFunctionData } from "viem";
 import { CREDENTIAL_ABI, verifyOpen } from "../calls";
-import { DRAW_NETWORK, NETWORK, draw as drawOfRecord, type DrawRecord, type MandateRecord } from "../deployment";
+import { DRAW_NETWORK, NETWORK, NETWORKS, draw as drawOfRecord, isTestChain, type DrawRecord, type MandateRecord } from "../deployment";
 import { drawCanRun } from "../draw-runs.mjs";
 import { checkHumanOf, drawClient, head, humanRequest, humanVoucher, lensClient, nonceUsedOf, receiptOf, type Fetcher, type Reader, type Reading } from "../lens";
 import { ASK_UNLOCK_MS, SENDS, SENDS_PREFIX, answerText, isRefusal, isTxHash, sendLedger, type ClaimEntry, type Ledger, type SendEnd, type SendEntry, type StorageFault, type UnlockAnswer, type Voucher } from "../sends";
 import { problemOf } from "../use-account";
 import { sendClaim, sendDrawClaim, tracked, walletOrError, type Eip1193 } from "../wallet";
 import { Source } from "./frame";
+import { NetA } from "./net-link";
 import { at } from "./site";
 
 type Request = { ok: true; app_id: `app_${string}`; action: string; signal: string; rp_context: RpContext; chainId: number };
@@ -77,6 +78,11 @@ export const TEST_WALLET_WORDS =
  *  real ETH, only the rule itself (the site keeps one ledger of people for every network). */
 export const TEST_WALLET_CLOSED_WORDS = "The wallet you verify here is the one wallet this World ID can use on every network this site verifies for: verify with the wallet you mean to keep.";
 export const testWalletWords = (d: Parameters<typeof drawCanRun>[0]): string => (drawCanRun(d) ? TEST_WALLET_WORDS : TEST_WALLET_CLOSED_WORDS);
+/** Whether a badge claim on this chain is asked only over a storage that holds the ledger: every chain but a named test chain (real money). */
+export const claimNeedsLedger = (chainId: number): boolean => !isTestChain(chainId);
+/** The panel's wallet words by the network of the record it is drawn for: the test network's words only on a named test chain
+ *  (deployment.ts isTestChain); on Ethereum, Base or Unichain, where the coins are real, the one-wallet rule. */
+export const walletWordsFor = (chainId: number, d: Parameters<typeof drawCanRun>[0] = drawOfRecord): string => (isTestChain(chainId) ? testWalletWords(d) : ONE_WALLET_WORDS);
 /** Added on the draw path to World's "rejected": World refuses a second proof for the same person, which is how a second wallet ends. */
 export const ONE_WALLET_REJECTED = "If this World ID already verified another wallet, only that wallet can enter: trying again with this wallet will not work, so connect that wallet.";
 
@@ -374,8 +380,12 @@ export const PENDING_HOLD_WORDS = "A send is still pending, held by its record i
 const HELD_WHAT: Partial<Record<string, string>> = { tip: "Tip", enter: "Enter", close: "Close", expire: "Expire", claimPrize: "Prize claim", approve: "Approval", donate: "Donation" };
 export const heldWhat = (e: Pick<SendEntry, "kind"> & { call?: { name?: string } }): string => (e.kind === "claim" ? "Badge claim" : (HELD_WHAT[e.call?.name ?? ""] ?? "Send"));
 /** The network a held send is on, as the person knows it: Ethereum, or the record's test network. */
-export const heldNetwork = (chainId: number): string =>
-  chainId === DRAW_NETWORK.chainId ? DRAW_NETWORK.chainName : chainId === NETWORK.chainId ? `the ${NETWORK.chainName} test network` : `network ${chainId}`;
+export const heldNetwork = (chainId: number): string => {
+  if (chainId === DRAW_NETWORK.chainId) return DRAW_NETWORK.chainName;
+  const name = Object.values(NETWORKS).find((n) => n.chainId === chainId)?.chainName;
+  // "test network" only for a named test chain (deployment.ts isTestChain): Base and Unichain are real money
+  return name ? (isTestChain(chainId) ? `the ${name} test network` : name) : `network ${chainId}`;
+};
 const shortWallet = (a: string): string => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 /** The page that shows, checks and unlocks a held send (twenty-sixth review: BY ITS NETWORK, never by its kind alone): every Ethereum send,
  *  a jar send or a badge claim, is finished inside the draw page (its badge panel runs there with the draw record), and only where that
@@ -410,7 +420,7 @@ export function HeldSends({ sends, live, drawPage, here = null, unread = 0 }: { 
             ) : (
               <>
                 {`${head}finish or unlock it with that wallet on `}
-                <a href={at(HELD_LINK[page].path)}>{HELD_LINK[page].label}</a>
+                <NetA href={at(HELD_LINK[page].path)}>{HELD_LINK[page].label}</NetA>
                 {"."}
               </>
             )}
@@ -1072,8 +1082,9 @@ export function panelActions(store: PanelStore, deps: PanelDeps) {
   const wait = deps.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const clock = deps.now ?? Date.now;
   const sends = deps.claims ?? sendLedger();
-  // real ETH: on Ethereum a claim is asked only over a storage that holds the ledger (eleventh review); the test network works in memory
-  const realEth = rec.chainId === DRAW_NETWORK.chainId;
+  // real ETH: on any network that is not a named test chain (Ethereum, Base, Unichain) a claim is asked only over a storage that holds the
+  // ledger (eleventh review); a test network works in memory
+  const realEth = claimNeedsLedger(rec.chainId);
   const durable = () => !realEth || sends.durable();
   /** the first record this page cannot read, and its text as shown */
   const unreadNow = (): { unread: string | null; unreadText: string | null } => {
@@ -1832,7 +1843,7 @@ export function PanelView({ rec, account, s, act, inPage = false, heldByPage = f
         One check, once: World ID shows that you are a real person. Your name, face and documents never reach this site; World answers yes or no,
         and the badge goes to your wallet. Your wallet sends the claim and pays its network fee.
       </p>
-      <p>{onDraw ? ONE_WALLET_WORDS : testWalletWords(drawOfRecord)}</p>
+      <p>{walletWordsFor(rec.chainId)}</p>
       {s.human && (
         <>
           <dl className="facts">

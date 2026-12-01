@@ -11,6 +11,7 @@ import { getAddress, isAddress, isHex, zeroAddress, type Address, type Hex } fro
 import { SampleTag } from "../../components/kit/sample-tag";
 import { buildSteer, builderCode, type Built } from "../calls";
 import { BuilderCodeNote, PageFrame, ReadState, Source, WalletLine } from "../components/frame";
+import { NetA } from "../components/net-link";
 import { mandate, type MandateRecord } from "../deployment";
 import { pipsToPercent } from "../fee";
 import { moveGap, widthAllowed } from "../math";
@@ -161,7 +162,7 @@ export function CuratorsPage({ rec = mandate }: { rec?: MandateRecord }) {
             <h2>A width the curator signed</h2>
             {view.sample && <SampleTag />}
             <p>
-              The curator signs a width on the <a href={at("/sign/")}>Sign page</a>; it is sent here.
+              The curator signs a width on the <NetA href={at("/sign/")}>Sign page</NetA>; it is sent here.
             </p>
             <details>
               <summary>What the hook checks</summary>

@@ -1,12 +1,17 @@
 "use client";
 
-// THE FOOTER'S FIRST SENTENCE, DRAWN IN THE BROWSER: footerWords (site.ts) says which money the buttons move, and that depends on this
-// load's network (deployment.ts NET, from ?net= or what this browser remembered). The pages are built once, as the test network, so the
-// layout (a server part) cannot know it: drawn here, a page opened with ?net=base says Base and real money, and the default says test coins.
+// THE FOOTER'S FIRST SENTENCE, DRAWN IN THE BROWSER: which money the buttons move (site.ts pageFooterWords). On the lend, borrow and draw
+// pages that is the page's own network, whatever was picked; on every other page it is the network this load picked (?net= or this tab's
+// memory, net-link.tsx useLoadNet). The pages are built once, as the test network, so the layout (a server part) cannot know either: the
+// path comes from Next.js (usePathname), the pick once the page runs.
 
-import { draw, mandate, stocks } from "../deployment";
-import { footerWords } from "./site";
+import { usePathname } from "next/navigation";
+import { draw, recordFor, stocks } from "../deployment";
+import { useLoadNet } from "./net-link";
+import { pageFooterWords } from "./site";
 
 export function FooterWords() {
-  return <>{footerWords(mandate, draw, stocks)}</>;
+  const path = usePathname();
+  const net = useLoadNet() ?? "test";
+  return <>{pageFooterWords(path, recordFor(net), draw, stocks)}</>;
 }

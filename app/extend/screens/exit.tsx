@@ -26,9 +26,10 @@ import { useJourney } from "../use-journey";
 const DEADLINE_SECONDS = 1200n;
 
 /** What the terminal command's zeros mean where the coins are real: a minimum of 0 lets the exit pay any amount, so on Base,
- *  Unichain or Ethereum the person is told to put their own minimums in before sending it. Nothing more is said on the test network. */
-export const zeroNote = (test: boolean, chainName: string): string =>
-  test ? "" : ` On ${chainName} the coins are real money: before you send this command, put the least you will accept of each coin in place of the two zeros.`;
+ *  Unichain or Ethereum the person is told to put their own minimums in before sending it. Said only while the command carries zeros
+ *  (`zeros`: no amounts were read yet); once the read filled real minimums there are no zeros to replace. Nothing on the test network. */
+export const zeroNote = (test: boolean, chainName: string, zeros: boolean): string =>
+  test || !zeros ? "" : ` On ${chainName} the coins are real money: before you send this command, put the least you will accept of each coin in place of the two zeros.`;
 const PARTS = [25, 50, 75, 100] as const;
 
 type Coin = { symbol: string; decimals: number };
@@ -330,7 +331,7 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
             <p>
               The same exit from a terminal, with your own keystore. It carries your shares, the two minimums shown above (in the coins&apos; smallest units) and the
               deadline once the amounts were read; until then they are 0. Minimums of 0 accept any amount: use them only when no page can read the pool for you.
-              {zeroNote(isTestChain(rec.chainId), rec.chainName)}
+              {zeroNote(isTestChain(rec.chainId), rec.chainName, preview === null)}
             </p>
             <pre>
               {castLine(

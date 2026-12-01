@@ -3244,7 +3244,7 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the hold line names what
     const p = (await P()) as unknown as Held;
     const html = draw(p.HeldSends as never, { sends: [tip], live: () => false, drawPage: true } as never);
     expect(html).toContain("Tip from 0x0000…00e3 on Ethereum");
-    expect(html).toMatch(/<a href="[^"]*\/draw\/">/);
+    expect(html).toMatch(/<a href="[^"]*\/draw\/\?net=test">/);
     expect(html).not.toMatch(/keep this tab open/i);
     expect(html.match(/<li/g)?.length).toBe(1);
   });
@@ -3253,7 +3253,7 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the hold line names what
     const p = (await P()) as unknown as Held;
     const html = draw(p.HeldSends as never, { sends: [claim], live: () => false, drawPage: true } as never);
     expect(html).toContain("Badge claim from 0x0000…00e1 on the Unichain Sepolia test network");
-    expect(html).toMatch(/<a href="[^"]*\/human\/">/);
+    expect(html).toMatch(/<a href="[^"]*\/human\/\?net=test">/);
     expect(html).not.toMatch(/\/draw\//);
   });
 
@@ -3276,7 +3276,7 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the hold line names what
     const p = (await P()) as unknown as Held;
     const on = draw(p.HeldSends as never, { sends: [ethClaim], live: () => false, drawPage: true } as never);
     expect(on).toContain("Badge claim from 0x0000…00e1 on Ethereum");
-    expect(on).toMatch(/<a href="[^"]*\/draw\/">the Daily draw page<\/a>/);
+    expect(on).toMatch(/<a href="[^"]*\/draw\/\?net=test">the Daily draw page<\/a>/);
     expect(on).not.toMatch(/\/human\//);
     const off = draw(p.HeldSends as never, { sends: [ethClaim], live: () => false, drawPage: false } as never);
     expect(off).not.toMatch(/<a /);
@@ -3292,7 +3292,7 @@ describe("the twenty-fifth review of G-D4 (2026-11-26): the hold line names what
     expect(lines[0]).not.toMatch(/<a /);
     expect(lines[1]).toContain("finish or unlock it with that wallet on this page.");
     expect(lines[1]).not.toMatch(/<a /);
-    expect(lines[2]).toMatch(/<a href="[^"]*\/human\/">/);
+    expect(lines[2]).toMatch(/<a href="[^"]*\/human\/\?net=test">/);
     const onHuman = draw(p.HeldSends as never, { sends: [claim], live: () => false, drawPage: true, here: "human" } as never);
     expect(onHuman).toContain("on this page.");
     expect(onHuman).not.toMatch(/<a /);

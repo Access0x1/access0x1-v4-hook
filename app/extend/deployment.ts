@@ -5,7 +5,7 @@
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import raw from "../deployment.json";
 
-import mains from "../networks.json";
+import mains from "./main-networks.json";
 import { currentNet, type NetKey } from "./net";
 
 export type Network = { chainId: number; chainName: string; rpcUrls: readonly string[]; explorer: string; nativeCurrency: { name: string; symbol: string; decimals: number } };
@@ -44,13 +44,14 @@ export const NETWORKS: Record<NetKey, Network> = {
 };
 /** The network switch's pick for this page load (extend/net.ts): "test" unless ?net= or this browser's memory names a main network. */
 export const NET: NetKey = currentNet();
-/** True on Base, Unichain and Ethereum: real money. */
-export const REAL_MONEY = NET !== "test";
 /** The network these pages use on this load. */
 export const NETWORK: Network = NETWORKS[NET];
-/** True for a record of the test network (Unichain Sepolia): only there do the pages say "test coins", "of no value" or link to a faucet.
- *  On Base, Unichain and Ethereum the same words would tell a person that real money is worth nothing. */
-export const isTestChain = (chainId: number): boolean => chainId === NETWORKS.test.chainId;
+/** The test networks, each named: Unichain Sepolia 1301 (the switch's "test"), Sepolia 11155111 and Robinhood Chain testnet 46630 (the lend
+ *  page), Base Sepolia 84532. */
+export const TEST_CHAINS: readonly number[] = [1301, 11155111, 46630, 84532];
+/** True only for a named test network: only there do the pages say "test coins", "of no value" or link to a faucet. Any other chain,
+ *  known or not, is real money (the safe side: a needless warning, never real money called a test coin). */
+export const isTestChain = (chainId: number): boolean => TEST_CHAINS.includes(chainId);
 
 export type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
 /** One pool of the record. `note` is shown with it wherever it can be picked (for a pool of demo coins, who holds them). */
@@ -183,7 +184,7 @@ export function parseRecord(value: unknown): MandateRecord {
   return rec;
 }
 
-/** The record of one network: the test kit from deployment.json, a main network's from networks.json (scripts/build-networks.mjs). */
+/** The record of one network: the test kit from deployment.json, a main network's from main-networks.json (extend/scripts/build-networks.mjs). */
 export const recordFor = (net: NetKey): MandateRecord => (net === "test" ? parseRecord(raw) : parseRecord({ mandate: (mains as Record<string, unknown>)[net] }));
 
 export const mandate = recordFor(NET);

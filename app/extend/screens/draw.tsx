@@ -1116,6 +1116,7 @@ export function DrawPage({ rec = draw, given }: { rec?: DrawRecord; given?: Draw
 
   return (
     <PageFrame
+      netSwitch={false}
       title="Daily draw"
       lead="On Ethereum: a verified human enters once a day, with no coin to put in. Tips make the prize. When a day is over anyone may close it, Chainlink VRF picks one of that day's entrants, and the winner takes the prize to their own wallet."
     >

@@ -13,10 +13,11 @@ import { Qr } from "../../components/kit/qr";
 import { QrActions } from "../../components/kit/qr-actions";
 import { ShareBar } from "../../components/kit/share";
 import { NotDeployed, PageFrame } from "../components/frame";
-import { SHARE_LINKS } from "../components/site";
+import { useLoadNet } from "../components/net-link";
+import { shareLinks, type ShareLink } from "../components/site";
 import { isTestChain, mandate, type MandateRecord } from "../deployment";
 
-type Choice = (typeof SHARE_LINKS)[number];
+type Choice = ShareLink;
 const shown = (link: string) => link.replace(/^https:\/\//, "");
 
 /** A link that opens a page with buttons says which money its pool holds: test coins on the test network, real money on Base, Unichain or
@@ -39,7 +40,9 @@ export function postOf(c: Choice, chainName: string, test: boolean = isTestChain
 
 export function SharePage({ rec = mandate }: { rec?: MandateRecord }) {
   const [key, setKey] = useState<Choice["key"]>("money");
-  const c = SHARE_LINKS.find((x) => x.key === key) ?? SHARE_LINKS[0];
+  // every link, its QR code and its picture name this load's network ("test" until the page runs: net-link.tsx)
+  const links = shareLinks(useLoadNet() ?? "test");
+  const c = links.find((x) => x.key === key) ?? links[0];
   const test = isTestChain(rec.chainId);
   const text = `${c.words}${testNote(c, rec.chainName, test)}`;
   return (
@@ -53,7 +56,7 @@ export function SharePage({ rec = mandate }: { rec?: MandateRecord }) {
         <ChoiceGroup
           legend="1. What should the link open?"
           name="share-what"
-          options={SHARE_LINKS.map((x) => ({ id: x.key, name: x.label, detail: x.words }))}
+          options={links.map((x) => ({ id: x.key, name: x.label, detail: x.words }))}
           value={key}
           onChange={(id) => setKey(id as Choice["key"])}
         />

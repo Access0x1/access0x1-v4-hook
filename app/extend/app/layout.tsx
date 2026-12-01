@@ -6,6 +6,7 @@ import { EXIT_HREF } from "../components/frame";
 import { ReadsBadge } from "../components/reads-badge";
 import { SiteMenu } from "../components/site-menu";
 import { FooterWords } from "../components/footer-words";
+import { NetA } from "../components/net-link";
 import { CONTENT_POLICY, NAV, at } from "../components/site";
 
 export const metadata: Metadata = {
@@ -25,10 +26,10 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
         </a>
         <header className="site-bar">
           <div className="site-bar-inner">
-            <a className="brand" href={at("/")}>
+            <NetA className="brand" href={at("/")}>
               <span className="brand-mark" aria-hidden="true" />
               Mandate
-            </a>
+            </NetA>
             <SiteMenu links={[...NAV, { href: EXIT_HREF, label: "Withdraw my money", exit: true }]} />
           </div>
         </header>

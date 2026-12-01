@@ -1,7 +1,7 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
-import { DRAW_NETWORK, NET, NETWORKS, STOCK_NETWORK, borrow, draw, isTestChain, lend, mandate, stocksReadable, type BorrowRecord, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
-import { withNet } from "../net";
+import { DRAW_NETWORK, NETWORKS, STOCK_NETWORK, borrow, draw, isTestChain, lend, mandate, stocksReadable, type BorrowRecord, type DrawRecord, type LendRecord, type MandateRecord, type StockRecord } from "../deployment";
+import { withNet, type NetKey } from "../net";
 import { BOOTSTRAP_RPC, TOR_BUNDLE_ORIGIN } from "../anon";
 import { drawCanRun as drawRuns } from "../draw-runs.mjs";
 import { LIVE_ON } from "../proof";
@@ -89,13 +89,16 @@ export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw, borrowRec:
 }
 export const NAV = navOf(mandate, draw, borrow);
 
-/** The three links a person can send: each opens one page, so a shop can print "put money in" and "take it out" apart. Each keeps this
- *  load's network (net.ts withNet): sent from Base, it opens on Base. */
-export const SHARE_LINKS = [
-  { key: "money", label: "Put money in", link: withNet(`${PUBLIC_URL}money/`, NET), words: "Put two coins into one Uniswap pool and take them out whenever you like." },
-  { key: "exit", label: "Withdraw my money", link: withNet(`${PUBLIC_URL}exit/`, NET), words: "Your money out of the Mandate pool, with your own wallet, any time." },
-  { key: "home", label: "What Mandate is", link: withNet(PUBLIC_URL, NET), words: `Mandate: a Uniswap v4 hook whose pools follow Chainlink's price, and you can take your money out any time.${LIVE_ON ? ` ${LIVE_ON}.` : ""}` },
-] as const;
+/** The three links a person can send: each opens one page, so a shop can print "put money in" and "take it out" apart. Each names the
+ *  network it was made on (net.ts withNet, ?net=test too): sent from Base, it opens on Base; sent from the test network, on test coins,
+ *  whatever the receiver's tab remembers. */
+export const shareLinks = (net: NetKey) =>
+  [
+    { key: "money", label: "Put money in", link: withNet(`${PUBLIC_URL}money/`, net), words: "Put two coins into one Uniswap pool and take them out whenever you like." },
+    { key: "exit", label: "Withdraw my money", link: withNet(`${PUBLIC_URL}exit/`, net), words: "Your money out of the Mandate pool, with your own wallet, any time." },
+    { key: "home", label: "What Mandate is", link: withNet(PUBLIC_URL, net), words: `Mandate: a Uniswap v4 hook whose pools follow Chainlink's price, and you can take your money out any time.${LIVE_ON ? ` ${LIVE_ON}.` : ""}` },
+  ] as const;
+export type ShareLink = ReturnType<typeof shareLinks>[number];
 
 
 /** Whether the draw record says the daily draw can run (twenty-fourth review: THE ONE RULE, extend/draw-runs.mjs, read here, by the human
@@ -111,8 +114,10 @@ export function drawCanRun(d: DrawRecord): boolean {
  *  deployed record never shows the sample), and which network each part runs on, never "testnet only" for the whole site: the daily draw
  *  on Ethereum with real ETH only while the draw record says it can run (twenty-third review: `drawCanRun`), Join with a Stock Token on
  *  Robinhood Chain with real Stock Tokens while its block can be read, every other part on the record's test network. */
+const numbersWords = (rec: MandateRecord): string =>
+  rec.deployed ? "Every number is read from the chain or worked out from what was read." : "Every number is read from the chain, worked out from what was read, or marked Sample.";
 export function footerWords(rec: MandateRecord, drawRec: DrawRecord, stockRec: StockRecord, borrowRec: BorrowRecord = borrow): string {
-  const numbers = rec.deployed ? "Every number is read from the chain or worked out from what was read." : "Every number is read from the chain, worked out from what was read, or marked Sample.";
+  const numbers = numbersWords(rec);
   const parts = [
     ...(drawCanRun(drawRec) ? [`the daily draw runs on ${drawRec.chainName} and sends real ETH`] : []),
     ...(stocksReadable(stockRec) ? [`Join with a Stock Token runs on ${stockRec.chainName} with real Stock Tokens`] : []),
@@ -124,4 +129,37 @@ export function footerWords(rec: MandateRecord, drawRec: DrawRecord, stockRec: S
     ? `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}; every other button uses ${pool}.`
     : `The buttons on these pages use ${pool}.`;
   return `${where} ${numbers}`;
+}
+
+/** The pages that do not follow the network switch, by their path (with or without the folder in front and the slash at the end): the lend
+ *  page runs on the test networks, the borrow page on Robinhood Chain, the daily draw on Ethereum, whatever the switch picked. */
+export type OwnNetPage = "lend" | "borrow" | "draw";
+export const ownNetPage = (path: string | null | undefined): OwnNetPage | null =>
+  ((path ?? "").replace(/\/+$/, "").match(/\/(lend|borrow|draw)$/)?.[1] as OwnNetPage | undefined) ?? null;
+
+/** The footer's first sentence for the page at `path`: on a page with its own network, that network and its money (never the switch's
+ *  pick: no "real money on Base" on the lend page, no "test pool" on the daily draw); on every other page, footerWords for `rec`, the
+ *  record of the network the switch picked. */
+export function pageFooterWords(
+  path: string | null | undefined,
+  rec: MandateRecord,
+  drawRec: DrawRecord,
+  stockRec: StockRecord,
+  borrowRec: BorrowRecord = borrow,
+  lendRecs: readonly LendRecord[] = lend,
+): string {
+  const numbers = numbersWords(rec);
+  switch (ownNetPage(path)) {
+    case "lend": {
+      const names = lendRecs.map((r) => r.chainName);
+      const where = names.length ? `the test networks ${names.join(" and ")}` : "test networks";
+      return `The buttons on this page use ${where}, with test coins of no value. ${numbers}`;
+    }
+    case "borrow":
+      return `The buttons on this page use ${STOCK_NETWORK.chainName}, where Morpho lends real USDG against real Stock Tokens. ${numbers}`;
+    case "draw":
+      return `The buttons on this page use ${drawRec.chainName} and send real ETH. ${numbers}`;
+    default:
+      return footerWords(rec, drawRec, stockRec, borrowRec);
+  }
 }

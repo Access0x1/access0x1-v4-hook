@@ -2,8 +2,10 @@
 
 // THE PAGES MENU: on a wide screen the links sit in the bar; on a phone they fold behind one button drawn as two lines (owner, 2026-11-20:
 // two lines, not three), which turns into a cross while open. The exit link is in it too, and every page also shows it under its title.
+// Each link names this load's network (net-link.tsx NetA), so the pick goes with a person from page to page.
 
 import { useState } from "react";
+import { NetA } from "./net-link";
 
 export type MenuLink = { href: string; label: string; exit?: boolean };
 
@@ -20,9 +22,9 @@ export function SiteMenu({ links }: { links: readonly MenuLink[] }) {
       </button>
       <nav id="site-nav" aria-label="Pages" data-open={open}>
         {links.map((l) => (
-          <a key={l.href} href={l.href} {...(l.exit ? { "data-exit-link": "true" } : {})} onClick={() => setOpen(false)}>
+          <NetA key={l.href} href={l.href} {...(l.exit ? { "data-exit-link": "true" } : {})} onClick={() => setOpen(false)}>
             {l.label}
-          </a>
+          </NetA>
         ))}
       </nav>
     </>

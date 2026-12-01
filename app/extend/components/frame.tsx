@@ -1,5 +1,6 @@
 // THE FRAME OF EVERY PAGE OF OURS: the one h1, a sentence under it, the exit link (always the first thing after the title: nothing hides
-// it), and, while nothing is deployed, the notice that says so. Plain parts, no hooks, so they render on the server and in the tests.
+// it), and, while nothing is deployed, the notice that says so. Plain parts, no hooks of their own, so they render on the server and in the
+// tests; the links and the network switch are small browser parts (net-link.tsx, net-switch.tsx) that name this load's network once it runs.
 
 import type { ReactNode } from "react";
 import { at } from "./site";
@@ -7,7 +8,9 @@ import { Banner } from "../../components/kit/banner";
 import { ReadsBadge } from "./reads-badge";
 import type { Reading } from "../lens";
 import { LIVE_ON } from "../proof";
-import { NETWORK, REAL_MONEY } from "../deployment";
+import { NET, NETWORKS } from "../deployment";
+import type { NetKey } from "../net";
+import { NetA } from "./net-link";
 import { NetSwitch } from "./net-switch";
 
 export const EXIT_HREF = at("/exit/");
@@ -15,9 +18,9 @@ export const EXIT_HREF = at("/exit/");
 export function ExitLink() {
   return (
     <p className="exit-link">
-      <a href={EXIT_HREF} data-exit-link="true">
+      <NetA href={EXIT_HREF} data-exit-link="true">
         Withdraw my money
-      </a>{" "}
+      </NetA>{" "}
       <span className="muted">(always open)</span>
     </p>
   );
@@ -43,7 +46,7 @@ export function PageFrame({
   hero?: boolean;
   reads?: { chain: string; now: boolean };
   actions?: ReactNode;
-  /** False on a page that runs on its own networks (lend: the test networks; borrow: Robinhood Chain): the switch would change nothing there. */
+  /** False on a page that runs on its own networks (lend: the test networks; borrow: Robinhood Chain; the daily draw: Ethereum): the switch would change nothing there. */
   netSwitch?: boolean;
   children: ReactNode;
 }) {
@@ -68,12 +71,12 @@ export function FirstActions({ primary }: { primary: { href: string; label: stri
   return (
     <div className="stack">
       <p className="first-actions">
-        <a className="btn" data-primary="true" href={primary.href}>
+        <NetA className="btn" data-primary="true" href={primary.href}>
           {primary.label}
-        </a>
-        <a className="btn" href={EXIT_HREF} data-exit-link="true">
+        </NetA>
+        <NetA className="btn" href={EXIT_HREF} data-exit-link="true">
           Withdraw my money
-        </a>
+        </NetA>
       </p>
       <NetLine leaving />
     </div>
@@ -85,9 +88,9 @@ export function FirstActions({ primary }: { primary: { href: string; label: stri
  *  that says so, that leaving is always open. */
 /** What the buttons here use, said once (the chip above names the network, NETWORK). */
 export const TEST_WORDS = "test coins only.";
-export function netWords(leaving: boolean): string {
+export function netWords(leaving: boolean, net: NetKey = NET): string {
   const live = LIVE_ON ? `${LIVE_ON}. ` : "";
-  const here = REAL_MONEY ? `real money on ${NETWORK.chainName}.` : TEST_WORDS;
+  const here = net === "test" ? TEST_WORDS : `real money on ${NETWORKS[net].chainName}.`;
   return `${live}Here: ${here}${leaving ? " Leaving is always open." : ""}`;
 }
 export function NetLine({ leaving = false }: { leaving?: boolean }) {

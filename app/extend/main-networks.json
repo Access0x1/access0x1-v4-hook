@@ -1,6 +1,6 @@
 {
  "base": {
-  "about": "Mandate on Base (8453), REAL MONEY. Written by app/scripts/build-networks.mjs from deployments/8453.mandate.json (commit 9588d1f); never typed. A page claims a live number only after its own read of the chain returned.",
+  "about": "Mandate on Base (8453), REAL MONEY. Written by app/extend/scripts/build-networks.mjs from deployments/8453.mandate.json (commit 9588d1f); never typed. A page claims a live number only after its own read of the chain returned.",
   "chainId": 8453,
   "chainName": "Base",
   "deployed": true,
@@ -33,7 +33,7 @@
   "privateSwap": null
  },
  "unichain": {
-  "about": "Mandate on Unichain (130), REAL MONEY. Written by app/scripts/build-networks.mjs from deployments/130.mandate.json (commit 56e6c60); never typed. A page claims a live number only after its own read of the chain returned.",
+  "about": "Mandate on Unichain (130), REAL MONEY. Written by app/extend/scripts/build-networks.mjs from deployments/130.mandate.json (commit 56e6c60); never typed. A page claims a live number only after its own read of the chain returned.",
   "chainId": 130,
   "chainName": "Unichain",
   "deployed": true,
@@ -66,7 +66,7 @@
   "privateSwap": null
  },
  "ethereum": {
-  "about": "Mandate on Ethereum (1), REAL MONEY. Written by app/scripts/build-networks.mjs from deployments/1.mandate.json (commit 56e6c60); never typed. A page claims a live number only after its own read of the chain returned.",
+  "about": "Mandate on Ethereum (1), REAL MONEY. Written by app/extend/scripts/build-networks.mjs from deployments/1.mandate.json (commit 56e6c60); never typed. A page claims a live number only after its own read of the chain returned.",
   "chainId": 1,
   "chainName": "Ethereum",
   "deployed": true,

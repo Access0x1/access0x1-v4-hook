@@ -13,7 +13,9 @@ import { StepTracker, freeCoinLinks } from "../components/step-tracker";
 import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
-import { NETWORK, isTestChain, mandate, type MandateRecord } from "../deployment";
+import { NET, NETWORK, isTestChain, mandate, type MandateRecord } from "../deployment";
+import { withNet, type NetKey } from "../net";
+import { NetA, useLoadNet } from "../components/net-link";
 import { LIVE_ON, MAINNETS, PROOF, listed, n } from "../proof";
 import { pipsToPercent } from "../fee";
 import type { Settings } from "../lens";
@@ -195,8 +197,9 @@ export function shareText(view: PoolView | null): string {
   return `${base} A swap in the ${h.pair} pool pays ${h.fee} right now.`;
 }
 
-/** The card people send: the live fee when there is a reading, and nothing invented when there is not. */
-export function offerOf(view: PoolView | null, chainName: string, test: boolean = isTestChain(NETWORK.chainId)) {
+/** The card people send: the live fee when there is a reading, and nothing invented when there is not. Its link names the network it was
+ *  made on (`net`, net.ts withNet): a card that says Real money on Base opens on Base, a test card on test coins. */
+export function offerOf(view: PoolView | null, chainName: string, test: boolean = isTestChain(NETWORK.chainId), net: NetKey = NET) {
   const h = view && !view.sample ? headline(view) : null;
   return {
     pair: view ? `${view.token0.value.symbol}/${view.token1.value.symbol}` : "",
@@ -205,7 +208,7 @@ export function offerOf(view: PoolView | null, chainName: string, test: boolean 
     test,
     // no view is a deployed pool still being read (a record with nothing deployed always has the sample's view): never tagged Sample
     sample: view?.sample ?? false,
-    link: PUBLIC_URL,
+    link: withNet(PUBLIC_URL, net),
     text: shareText(view),
   };
 }
@@ -227,7 +230,7 @@ export function HomeBody({ view, router = null }: { view: PoolView; router?: Add
           </StatGrid>
         </div>
         <p>
-          <a href={at("/pool/")}>See the pool in detail</a>
+          <NetA href={at("/pool/")}>See the pool in detail</NetA>
         </p>
         <p className="muted">
           {/* twenty-second review: "marked Sample" only where the sample is shown */}
@@ -275,7 +278,7 @@ function HowAndLimits() {
           <li>It does not hold the coins&apos; prices still. What you take out is worth what the two coins are worth then.</li>
           <li>It does not let a curator take your coins. A curator moves the range, never the coins, and only inside fixed limits.</li>
           <li>
-            It does not need you to trust this page. The contracts are public; the <a href={at("/curators/")}>curators page</a> shows each pool's curator, its fixed limits and its last move.
+            It does not need you to trust this page. The contracts are public; the <NetA href={at("/curators/")}>curators page</NetA> shows each pool's curator, its fixed limits and its last move.
           </li>
         </ul>
       </details>
@@ -369,6 +372,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
   const { account, connect } = useAccount(rec);
   const read = view && !view.sample ? view : null;
   const path = useJourney(rec.hook, account, read ? [read.key.currency0, read.key.currency1] : null, read ? read.poolId : null);
+  const net = useLoadNet() ?? "test";
   return (
     <PageFrame
       hero
@@ -378,7 +382,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
       reads={{ chain: rec.chainName, now: status === "reading" }}
       actions={<FirstActions primary={{ href: at("/money/"), label: "Put money in" }} />}
     >
-      <StepTracker reads={path} connect={connect} primaryDoes={[3]} coinLinks={read ? freeCoinLinks(read) : []} />
+      <StepTracker reads={path} connect={connect} primaryDoes={[3]} coinLinks={read ? freeCoinLinks(read, rec) : []} />
       <ReadState status={status} chainName={rec.chainName} problem={problem} retry={readsAgain ? refresh : undefined}>
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
@@ -390,7 +394,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
         <summary>
           <h2>Send it to someone</h2>
         </summary>
-        <OfferCard offer={offerOf(view, rec.chainName, isTestChain(rec.chainId))} />
+        <OfferCard offer={offerOf(view, rec.chainName, isTestChain(rec.chainId), net)} />
       </details>
       <details className="panel">
         <summary>

@@ -6,6 +6,7 @@ import { CopyField } from "../../components/kit/copy-field";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { ShareBar } from "../../components/kit/share";
 import { at } from "./site";
+import { NetA } from "./net-link";
 
 export type Offer = {
   /** "ETH/USDC", or "" before the pool is read (the title then names no pair). */
@@ -52,12 +53,12 @@ export function OfferCard({ offer }: { offer: Offer }) {
       <CopyField id="offer-link" label="Your link to send" value={link} copyLabel="Copy" done="Copied." />
       <ShareBar text={text} link={link} subject="Mandate" label="Send Mandate" copy={false} />
       <p className="offer-try">
-        <a className="btn" href={at("/money/")}>
+        <NetA className="btn" href={at("/money/")}>
           Try Mandate
-        </a>
+        </NetA>
       </p>
       <p className="muted">
-        <a href={at("/share/")}>Make a QR code, a printed card or an Instagram picture</a>, or a link that opens Put money in or Withdraw my money.
+        <NetA href={at("/share/")}>Make a QR code, a printed card or an Instagram picture</NetA>, or a link that opens Put money in or Withdraw my money.
       </p>
       <p className="muted offer-small">
         {test

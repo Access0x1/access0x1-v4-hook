@@ -1,8 +1,9 @@
 // THE NETWORK SWITCH: which network the Mandate pages use. "test" (Unichain Sepolia, free test coins) is the default; "base", "unichain" and
 // "ethereum" are the same hook with real money. The pick comes from the URL (?net=...) first, then what this TAB remembered, and any
-// other value is "test". It is remembered for the tab's session only (sessionStorage): the menu's links keep the network while a
-// person moves between pages, and a new visit starts on test coins unless its link names a network, so nobody lands on real money
-// because of a link opened days before. Storage that throws or is empty changes nothing but the default.
+// other value is "test". Every link the pages build names its network (withNet: ?net=test too, never a bare link), so a link opens on the
+// network it was made for whatever the tab remembers; the menu, the step cards and the in-page links carry this load's pick from page to
+// page. The tab's memory (sessionStorage, this tab's session only) is only the fallback for an address typed or kept without ?net=; a new
+// visit with no ?net= and nothing remembered starts on test coins. Storage that throws or is empty changes nothing but the default.
 
 export const NETS = ["test", "base", "unichain", "ethereum"] as const;
 export type NetKey = (typeof NETS)[number];
@@ -41,20 +42,21 @@ export function currentNet(): NetKey {
   return net;
 }
 
-/** A link that keeps a network: ?net= added for Base, Unichain or Ethereum, the link unchanged for the test network (the default), any
- *  query and #part kept. A link sent from a page on real money opens on real money. */
+/** A link that names a network: ?net= written for every pick, "test" too (a link made for the test network must never open on the real
+ *  money a tab remembers), replacing any net already in it; the rest of the query is kept as written and the #part whole. It is split at the
+ *  FIRST "#" and the FIRST "?", so a second "#" or "?" stays in its part. A link that is only a #part stays on this page, as it is. */
 export function withNet(link: string, net: NetKey): string {
-  if (net === "test") return link;
-  const [path, hash] = link.split("#", 2);
-  const [base, query] = path.split("?", 2);
-  const q = new URLSearchParams(query ?? "");
-  q.set("net", net);
-  return `${base}?${q.toString()}${hash !== undefined ? `#${hash}` : ""}`;
+  if (link.startsWith("#")) return link;
+  const h = link.indexOf("#");
+  const path = h < 0 ? link : link.slice(0, h);
+  const hash = h < 0 ? "" : link.slice(h);
+  const q = path.indexOf("?");
+  const base = q < 0 ? path : path.slice(0, q);
+  const kept = (q < 0 ? "" : path.slice(q + 1)).split("&").filter((p) => p !== "" && p.split("=")[0] !== "net");
+  return `${base}?${[...kept, `net=${net}`].join("&")}${hash}`;
 }
 
-/** The address of this page on another network: the same path, ?net= set, the rest of the query kept. */
+/** The address of this page on another network: the same path, ?net= set, the rest of the query and the #part kept. */
 export function hrefFor(net: NetKey, loc: { pathname: string; search: string; hash?: string }): string {
-  const q = new URLSearchParams(loc.search);
-  q.set("net", net);
-  return `${loc.pathname}?${q.toString()}${loc.hash ?? ""}`;
+  return withNet(`${loc.pathname}${loc.search}${loc.hash ?? ""}`, net);
 }

@@ -22,7 +22,7 @@ describe("the pool page with the sample", () => {
     expect(html.match(/<h1\b/g)?.length).toBe(1);
     const primaries = html.match(/<(a|button)\b[^>]*data-primary="true"[^>]*>/g) ?? [];
     expect(primaries).toHaveLength(1);
-    expect(primaries[0]).toContain('href="/money/"');
+    expect(primaries[0]).toContain('href="/money/?net=test"');
     expect(html).toContain('data-exit-link="true"');
     expect(html).not.toMatch(/block \d/);
   });

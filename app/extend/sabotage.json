@@ -7337,8 +7337,8 @@
   {
     "id": "PG15",
     "file": "extend/components/site.ts",
-    "from": "  const numbers = rec.deployed ?",
-    "to": "  const numbers = false ?",
+    "from": "const numbersWords = (rec: MandateRecord): string =>\n  rec.deployed ?",
+    "to": "const numbersWords = (rec: MandateRecord): string =>\n  false ?",
     "tests": [
       "extend/tests/deployed-words.test.ts",
       "extend/tests/export-check.test.ts"
@@ -7368,7 +7368,7 @@
   {
     "id": "PG18",
     "file": "extend/app/layout.tsx",
-    "from": "{footerWords(mandate, draw, stocks)}",
+    "from": "<FooterWords />",
     "to": "Testnet only: Unichain Sepolia. Every number is read from the chain, worked out from what was read, or marked Sample.",
     "tests": [
       "extend/tests/deployed-words.test.ts"
@@ -8148,8 +8148,8 @@
   {
     "id": "WV243",
     "file": "extend/components/world-verify.tsx",
-    "from": "{onDraw ? ONE_WALLET_WORDS : testWalletWords(drawOfRecord)}",
-    "to": "{onDraw ? ONE_WALLET_WORDS : TEST_WALLET_WORDS}",
+    "from": "(isTestChain(chainId) ? testWalletWords(d) : ONE_WALLET_WORDS)",
+    "to": "(isTestChain(chainId) ? TEST_WALLET_WORDS : ONE_WALLET_WORDS)",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/deployed-words.test.ts"
@@ -8244,8 +8244,8 @@
   {
     "id": "WV248",
     "file": "extend/components/world-verify.tsx",
-    "from": "chainId === NETWORK.chainId ? `the ${NETWORK.chainName} test network`",
-    "to": "chainId === NETWORK.chainId ? NETWORK.chainName",
+    "from": "isTestChain(chainId) ? `the ${name} test network` : name",
+    "to": "isTestChain(chainId) ? name : name",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -8890,8 +8890,8 @@
   {
     "id": "NS2",
     "file": "extend/net.ts",
-    "from": "  if (net === \"test\") return link;\n  const [path, hash]",
-    "to": "  return link;\n  const [path, hash]",
+    "from": "  return `${base}?${[...kept, `net=${net}`].join(\"&\")}${hash}`;",
+    "to": "  return link;",
     "tests": [
       "extend/tests/net-switch.test.ts"
     ],
@@ -8950,7 +8950,7 @@
   {
     "id": "NS8",
     "file": "extend/screens/exit.tsx",
-    "from": "  test ? \"\" : ` On ${chainName} the coins are real money",
+    "from": "  test || !zeros ? \"\" : ` On ${chainName} the coins are real money",
     "to": "  true ? \"\" : ` On ${chainName} the coins are real money",
     "tests": [
       "extend/tests/net-switch.test.ts"
@@ -8966,5 +8966,206 @@
       "extend/tests/net-switch.test.ts"
     ],
     "note": "a page on its own networks shows no network switch"
+  },
+  {
+    "id": "NS10",
+    "file": "extend/net.ts",
+    "from": "  if (link.startsWith(\"#\")) return link;\n  const h",
+    "to": "  if (link.startsWith(\"#\") || net === \"test\") return link;\n  const h",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a link made for the test network names it too (?net=test), so a tab that remembers real money opens it on test coins"
+  },
+  {
+    "id": "NS11",
+    "file": "extend/net.ts",
+    "from": "  const h = link.indexOf(\"#\");",
+    "to": "  const h = link.lastIndexOf(\"#\");",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a link is split at its first #, so nothing after a second # is lost"
+  },
+  {
+    "id": "NS12",
+    "file": "extend/net.ts",
+    "from": ".filter((p) => p !== \"\" && p.split(\"=\")[0] !== \"net\");",
+    "to": ".filter((p) => p !== \"\");",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a net already in a link is replaced, never left beside the new one"
+  },
+  {
+    "id": "NS13",
+    "file": "extend/components/net-link.tsx",
+    "from": "  return useSyncExternalStore(noChange, () => NET, () => null);",
+    "to": "  return useSyncExternalStore(noChange, () => NET, () => NET);",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the switch marks nothing before the page runs: never a wrong network marked"
+  },
+  {
+    "id": "NS14",
+    "file": "extend/components/net-switch.tsx",
+    "from": "<a href={loc ? hrefFor(k, loc) : `?net=${k}`}",
+    "to": "<a href={`?net=${k}`}",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the switch's links keep the rest of the query and the #part"
+  },
+  {
+    "id": "NS15",
+    "file": "extend/screens/home.tsx",
+    "from": "    link: withNet(PUBLIC_URL, net),",
+    "to": "    link: PUBLIC_URL,",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the offer card's link names the network the card describes"
+  },
+  {
+    "id": "NS16",
+    "file": "extend/screens/money.tsx",
+    "from": "export const joinedLink = (net: NetKey): string => withNet(PUBLIC_URL, net);",
+    "to": "export const joinedLink = (net: NetKey): string => PUBLIC_URL;",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "'Share that you joined' names the network the person joined on"
+  },
+  {
+    "id": "NS17",
+    "file": "extend/components/net-link.tsx",
+    "from": "  return withNet(href, useLoadNet() ?? \"test\");",
+    "to": "  return href;",
+    "tests": [
+      "extend/tests/net-switch.test.ts",
+      "extend/tests/home.test.ts"
+    ],
+    "note": "the menu, the exit link, the first actions and the in-page links name the network"
+  },
+  {
+    "id": "NS18",
+    "file": "extend/components/site.ts",
+    "from": ".match(/\\/(lend|borrow|draw)$/)",
+    "to": ".match(/\\/(nothing)$/)",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the footer of the lend, borrow and draw pages says the page's own network, never the switch's pick"
+  },
+  {
+    "id": "NS19",
+    "file": "extend/screens/exit.tsx",
+    "from": "  test || !zeros ? \"\" : ` On ${chainName}",
+    "to": "  test ? \"\" : ` On ${chainName}",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the note about zero minimums goes once the read filled real minimums"
+  },
+  {
+    "id": "NS20",
+    "file": "extend/deployment.ts",
+    "from": "export const TEST_CHAINS: readonly number[] = [1301, 11155111, 46630, 84532];",
+    "to": "export const TEST_CHAINS: readonly number[] = [1301];",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "every test chain is named: Sepolia, Robinhood Chain testnet and Base Sepolia are test networks"
+  },
+  {
+    "id": "NS21",
+    "file": "extend/deployment.ts",
+    "from": "export const isTestChain = (chainId: number): boolean => TEST_CHAINS.includes(chainId);",
+    "to": "export const isTestChain = (chainId: number): boolean => ![1, 8453, 130].includes(chainId);",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "an unknown chain is real money, never called a test coin"
+  },
+  {
+    "id": "NS22",
+    "file": "extend/components/world-verify.tsx",
+    "from": "  return name ? (isTestChain(chainId) ? `the ${name} test network` : name) : `network ${chainId}`;",
+    "to": "  return name ? `the ${name} test network` : `network ${chainId}`;",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a held World ID send on Base or Unichain is never on 'the Base test network'"
+  },
+  {
+    "id": "NS23",
+    "file": "extend/components/world-verify.tsx",
+    "from": "(isTestChain(chainId) ? testWalletWords(d) : ONE_WALLET_WORDS);",
+    "to": "testWalletWords(d);",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the World ID panel's wallet words follow the record's network"
+  },
+  {
+    "id": "NS24",
+    "file": "extend/components/world-verify.tsx",
+    "from": "export const claimNeedsLedger = (chainId: number): boolean => !isTestChain(chainId);",
+    "to": "export const claimNeedsLedger = (chainId: number): boolean => chainId === 1;",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a badge claim on any real-money network keeps its ledger, not only on Ethereum"
+  },
+  {
+    "id": "NS25",
+    "file": "extend/components/frame.tsx",
+    "from": "  const here = net === \"test\" ? TEST_WORDS : `real money on ${NETWORKS[net].chainName}.`;",
+    "to": "  const here = TEST_WORDS;",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the net line says real money on the picked main network"
+  },
+  {
+    "id": "NS26",
+    "file": "extend/screens/money.tsx",
+    "from": "    isTestChain(rec.chainId) ? \"Type a smaller amount, or get some for free",
+    "to": "    true ? \"Type a smaller amount, or get some for free",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the money page's short-balance line never offers free coins on a main network"
+  },
+  {
+    "id": "NS27",
+    "file": "extend/components/step-tracker.tsx",
+    "from": "coinWords(view.key.currency0, view.token0.value.symbol, chain).get",
+    "to": "coinWords(view.key.currency0, view.token0.value.symbol).get",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "step 2's free-coin links follow the record's own chain"
+  },
+  {
+    "id": "NS28",
+    "file": "extend/screens/draw.tsx",
+    "from": "      netSwitch={false}\n      title=\"Daily draw\"",
+    "to": "      title=\"Daily draw\"",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the daily draw page (real ETH on Ethereum) shows no switch"
+  },
+  {
+    "id": "NS29",
+    "file": "extend/lens.ts",
+    "from": "(net === \"test\" && env ? env : undefined)",
+    "to": "(env ? env : undefined)",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the fork address is read only when the pick is the test network"
   }
 ]

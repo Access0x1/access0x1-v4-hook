@@ -7,16 +7,18 @@
 
 import { coinWords, type CoinLink } from "../coins";
 import { EXIT_HREF } from "./frame";
+import { NetA } from "./net-link";
 import { at } from "./site";
 import { STEPS, currentStep, stepStates, type JourneyReads, type StepNo } from "../journey";
 import type { PoolView } from "../pool-view";
 
 const WORD = { done: "Done", current: "Now", next: null } as const;
 
-/** Where to get the pool's two coins for free (coins.ts: test coins of no value, each link opened and read): step 2's links. On Base,
- *  Unichain and Ethereum the coins are real money and there are none, so step 2 leads to the money page's notes on the two coins. */
-export function freeCoinLinks(view: Pick<PoolView, "key" | "token0" | "token1">): CoinLink[] {
-  return [...coinWords(view.key.currency0, view.token0.value.symbol).get, ...coinWords(view.key.currency1, view.token1.value.symbol).get];
+/** Where to get the pool's two coins for free (coins.ts: test coins of no value, each link opened and read): step 2's links, for the
+ *  network of the record the step is drawn for (`chain`). On Base, Unichain and Ethereum the coins are real money and there are none, so
+ *  step 2 leads to the money page's notes on the two coins. */
+export function freeCoinLinks(view: Pick<PoolView, "key" | "token0" | "token1">, chain: { chainId: number; chainName: string }): CoinLink[] {
+  return [...coinWords(view.key.currency0, view.token0.value.symbol, chain).get, ...coinWords(view.key.currency1, view.token1.value.symbol, chain).get];
 }
 
 export function StepTracker({ reads, connect, primaryDoes = [], coinLinks = [] }: { reads: JourneyReads; connect?: () => void; primaryDoes?: StepNo[]; coinLinks?: CoinLink[] }) {
@@ -54,9 +56,9 @@ export function StepTracker({ reads, connect, primaryDoes = [], coinLinks = [] }
                   {body}
                 </button>
               ) : href ? (
-                <a className="track-card" href={href}>
+                <NetA className="track-card" href={href}>
                   {body}
-                </a>
+                </NetA>
               ) : (
                 <span className="track-card">{body}</span>
               )}

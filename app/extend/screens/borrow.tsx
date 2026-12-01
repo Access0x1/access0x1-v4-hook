@@ -24,6 +24,7 @@ import {
   yearBps,
 } from "../borrow";
 import { PageFrame } from "../components/frame";
+import { NetA } from "../components/net-link";
 import { at, borrowOpen } from "../components/site";
 import { STOCK_ELIGIBILITY, STOCK_NETWORK, borrow, stocks, stocksReadable, type BorrowMarket, type BorrowRecord, type StockRecord } from "../deployment";
 import { borrowReadOf, rehearseBorrow, stockHead, stockReceiptOf, type BorrowRead } from "../lens";
@@ -209,9 +210,9 @@ function BorrowBody({ rec, stockRec }: { rec: BorrowRecord; stockRec: StockRecor
             Put the stock straight into a Mandate pool on Uniswap and earn your part of every swap&apos;s fee. You can take it out any time, with no
             price needed.
           </p>
-          <a className="btn" href={at("/money/#stock")}>
+          <NetA className="btn" href={at("/money/#stock")}>
             Put my stock into a Mandate pool
-          </a>
+          </NetA>
         </div>
       )}
 

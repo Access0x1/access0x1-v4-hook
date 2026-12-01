@@ -34,6 +34,8 @@ import { SAMPLE_SHARES } from "../sample";
 import { formatAbout, formatUnitsExact, parseUnitsExact, partOfPool, quoteJoin, type JoinQuote } from "../shares";
 import { busyLabel, problemOf, useAccount, useRunner, type Phase } from "../use-account";
 import { usePool } from "../use-pool";
+import { withNet, type NetKey } from "../net";
+import { NetA, useLoadNet } from "../components/net-link";
 import { LiveLine } from "../components/live-line";
 import { Switch } from "../../components/kit/switch";
 import { batchOutcome, batchRefused, batchSupport, injected, sendOurBatch, sendOurCall, walletOrError } from "../wallet";
@@ -184,6 +186,14 @@ const plain = (w: WalletState | null): Held | null =>
   w
     ? { bal0: w.bal0.value, bal1: w.bal1.value, allow0: w.allow0?.value ?? null, allow1: w.allow1?.value ?? null, allowR0: w.allowR0?.value ?? null, allowR1: w.allowR1?.value ?? null }
     : null;
+/** The line said when the wallet holds too little of a coin: free test coins only on a test network (the record's own, never this load's
+ *  guess); on Base, Unichain or Ethereum the coins are real money and nothing is free. */
+export const shortWords = (symbol: string | undefined, rec: { chainId: number }): string =>
+  `Your wallet holds too little ${symbol ?? ""} for this amount. ${
+    isTestChain(rec.chainId) ? "Type a smaller amount, or get some for free (see “Where to get the coins”)." : "Type a smaller amount, or add some to your wallet first."
+  }`;
+/** The link of "Share that you joined": the page's address on the network the person joined on (net.ts withNet). */
+export const joinedLink = (net: NetKey): string => withNet(PUBLIC_URL, net);
 const NO_METHOD = /-32601|method not found|not supported|does not exist|unknown method/i;
 
 function CoinNote({ currency, symbol, chain }: { currency: Address; symbol: string; chain: { chainId: number; chainName: string } }) {
@@ -208,6 +218,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   const { view, status, problem: readProblem, readAt, live: readsAgain, refresh } = usePool(rec, index);
   const { account, connect, problem: connectProblem } = useAccount(rec);
   const { problem, busy, run } = useRunner();
+  const net = useLoadNet() ?? "test";
   const [held, setHeld] = useState<Holding | null>(null);
   const [phase, setPhase] = useState<Phase>(null);
   const [side, setSide] = useState<0 | 1>(0);
@@ -483,7 +494,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
   return (
     <PageFrame title="Put money in" lead="Type one amount. Get shares." reads={{ chain: rec.chainName, now: status === "reading" }}>
       <NetLine />
-      <StepTracker reads={path} primaryDoes={[1, 3]} coinLinks={view && !view.sample ? freeCoinLinks(view) : []} />
+      <StepTracker reads={path} primaryDoes={[1, 3]} coinLinks={view && !view.sample ? freeCoinLinks(view, rec) : []} />
       <div className="panel stack act-panel">
         {view?.sample && <SampleTag />}
         {needsWallet && press}
@@ -544,7 +555,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
               <summary>Why there is a most, and what needs approving</summary>
               <p>
                 The pool takes only what your shares cost when the join lands; if that is more than these, nothing is taken and the join is refused. You can leave at
-                any time on the <a href={EXIT_HREF}>exit page</a>.
+                any time on the <NetA href={EXIT_HREF}>exit page</NetA>.
               </p>
               {eth0 && <p>Your wallet sends {fmt0(ok.max0)} with the join, and the ETH your shares do not cost comes back to you in the same transaction.</p>}
               {(!eth0 || ok.max1 > 0n) && (
@@ -579,10 +590,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         )}
         {(step === "short0" || step === "short1") && (
           <p className="hint" data-kind="error">
-            Your wallet holds too little {step === "short0" ? t0?.symbol : t1?.symbol} for this amount.{" "}
-            {isTestChain(rec.chainId)
-              ? "Type a smaller amount, or get some for free (see “Where to get the coins”)."
-              : "Type a smaller amount, or add some to your wallet first."}
+            {shortWords(step === "short0" ? t0?.symbol : t1?.symbol, rec)}
           </p>
         )}
 
@@ -626,14 +634,14 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
               </p>
             ))}
             <p>
-              To take money out, at any time: the <a href={EXIT_HREF}>exit page</a>.
+              To take money out, at any time: the <NetA href={EXIT_HREF}>exit page</NetA>.
             </p>
           </div>
         )}
         {joined && view && !view.sample && (
           <div className="stack">
             <h2>Tell someone</h2>
-            <ShareBar text={joinedText(view)} link={PUBLIC_URL} subject="Mandate" label="Share that you joined" />
+            <ShareBar text={joinedText(view)} link={joinedLink(net)} subject="Mandate" label="Share that you joined" />
           </div>
         )}
         {(problem || connectProblem) && (

@@ -20,7 +20,7 @@ describe("the front page", () => {
   it("has exactly one primary action, and it leads to putting money in", () => {
     const primaries = html.match(/<(a|button)[^>]*data-primary="true"[^>]*>/g) ?? [];
     expect(primaries.length).toBe(1);
-    expect(primaries[0]).toContain('href="/money/"');
+    expect(primaries[0]).toContain('href="/money/?net=test"');
   });
 
   it("says how it works in three steps and what it does not do", () => {
