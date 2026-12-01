@@ -15,6 +15,7 @@ import {
   widthFor,
   type ChooserConfig,
   type Deps,
+  type Target,
   type PoolKey,
   type Strategy,
 } from './chooser';
@@ -31,19 +32,23 @@ const AGG = '0x05c84a58FE042275b37db038bAAcD15F410c7bB0' as Address;
 const NOW = 1_800_000_000;
 const bounds = { widthMin: 600, widthMax: 6000, spacing: 10 };
 
-const cfg = (mode: ChooserConfig['mode'], desk: string = DESK): ChooserConfig => ({
-  mode,
-  schedule: '0 */10 * * * *',
+const target = (desk: string = DESK, name = 'base', chainId = 8453): Target => ({
+  name,
   rpcUrl: 'http://127.0.0.1:1',
-  chainId: 8453,
-  chainSelectorName: 'ethereum-mainnet-base-1',
+  chainId,
+  chainSelectorName: chainId === 1 ? 'ethereum-mainnet' : 'ethereum-mainnet-base-1',
   feed: '0x50015f8b17fb2C290Dde41fDc246ed0dcEE93a8b',
   hook: KEY.hooks,
   desk,
   key: KEY,
-  deadlineSeconds: 600,
   gasLimit: '600000',
+});
+const cfg = (mode: ChooserConfig['mode'], desk: string = DESK, targets: Target[] = [target(desk)]): ChooserConfig => ({
+  mode,
+  schedule: '0 */10 * * * *',
+  deadlineSeconds: 600,
   strategySecretId: 'RANGE_STRATEGY',
+  targets,
 });
 
 // Distinctive secret values, so a leak is findable as text.
@@ -69,17 +74,17 @@ const words = (vals: bigint[], total: number): Hex =>
     Array.from({ length: total }, (_, i) => vals[i] ?? 0n),
   );
 
-type Fixture = { lower: number; upper: number; movedBlock?: bigint; refTick?: number; updatedAt?: number; curator?: Address; answers: bigint[] };
+type Fixture = { chainId?: number; lower: number; upper: number; movedBlock?: bigint; refTick?: number; updatedAt?: number; curator?: Address; answers: bigint[] };
 /** A fake node: the pool's book and settings, the price source, the feed's aggregator and `answers` (newest first). Records
  *  every request. */
 const node = (o: Fixture) => {
   const seen: string[] = [];
-  const rpc: Deps['rpc'] = (_rt, body) => {
+  const rpc: Deps['rpc'] = (_rt, _t, body) => {
     seen.push(body);
     const calls = JSON.parse(body) as Array<{ id: number; method: string; params: [{ to: string; data: string }, string] }>;
     return JSON.stringify(
       calls.map((c) => {
-        if (c.method === 'eth_chainId') return { jsonrpc: '2.0', id: c.id, result: '0x2105' };
+        if (c.method === 'eth_chainId') return { jsonrpc: '2.0', id: c.id, result: `0x${(o.chainId ?? 8453).toString(16)}` };
         if (c.method === 'eth_blockNumber') return { jsonrpc: '2.0', id: c.id, result: `0x${HEAD.toString(16)}` };
         const sel = c.params[0].data.slice(0, 10);
         const curator = BigInt(o.curator ?? DESK);
@@ -116,7 +121,7 @@ const runtime = (config: ChooserConfig, strategy: Strategy | string | undefined,
   }) as never;
 
 const writes: Hex[] = [];
-const fakeReport: Deps['report'] = (_rt, payload) => ({
+const fakeReport: Deps['report'] = (_rt, _t, payload) => ({
   bytes: `0xfeed${payload.slice(2)}` as Hex,
   write: () => {
     writes.push(payload);
@@ -227,7 +232,7 @@ describe('the handler', () => {
     // cooling: moved 10 blocks ago, SECRET waits 4321
     const n = node({ lower: -202500, upper: -199500, movedBlock: HEAD - 10n, answers });
     const logs: string[] = [];
-    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), SECRET, logs), {});
+    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), SECRET, logs), {})[0]!;
     expect(out).toMatchObject({ verdict: 'hold', why: 'cooldown', current: 3000, written: false });
     expect(out.width).toBeUndefined();
     expect(out.payload).toBeUndefined();
@@ -252,11 +257,11 @@ describe('the handler', () => {
     writes.length = 0;
     const n = node({ lower: -202500, upper: -201900, answers }); // current 600
     const logs: string[] = [];
-    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), PLAIN, logs), {});
+    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), PLAIN, logs), {})[0]!;
     // 17 newest answers travel 16 x 360000000 on 300000000000 = 192 bps; x 3.1337 = 601.67 -> 610
     expect(out).toMatchObject({ verdict: 'hold', why: 'steady', current: 600 }); // 610 - 600 < 777
     const s = { ...PLAIN, multiplierBps: 200_000 };
-    const moved = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), s, logs), {});
+    const moved = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), s, logs), {})[0]!;
     expect(moved).toMatchObject({ verdict: 'move', why: 'width', width: 3840, written: true }); // 192 x 20 = 3840
     expect(moved.txHash).toMatch(/^0x1{64}$/);
     expect(writes.length).toBe(1);
@@ -277,7 +282,7 @@ describe('the handler', () => {
   test('move, re-centre: the same width, written when the price has drifted', () => {
     writes.length = 0;
     const n = node({ lower: -202500, upper: -201900, refTick: -201950, answers }); // centre -202200, 250 of 300 off
-    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), { ...PLAIN, recentreBps: 8_000 }, []), {});
+    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), { ...PLAIN, recentreBps: 8_000 }, []), {})[0]!;
     expect(out).toMatchObject({ verdict: 'move', why: 'recentre', width: 600, written: true });
     expect(writes).toEqual([reportPayload(KEY, 600, BigInt(NOW + 600))]);
   });
@@ -285,7 +290,7 @@ describe('the handler', () => {
   test("a stale price holds: the hook would refuse the move, so nothing is written", () => {
     writes.length = 0;
     const n = node({ lower: -202500, upper: -201900, updatedAt: NOW - 3601, answers });
-    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), { ...PLAIN, multiplierBps: 200_000 }, []), {});
+    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), { ...PLAIN, multiplierBps: 200_000 }, []), {})[0]!;
     expect(out).toMatchObject({ verdict: 'hold', why: 'noPrice', written: false });
     expect(writes.length).toBe(0);
   });
@@ -293,7 +298,7 @@ describe('the handler', () => {
   test('local-simulation builds the report and writes nothing', () => {
     writes.length = 0;
     const n = node({ lower: -202500, upper: -201900, answers });
-    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('local-simulation'), { ...PLAIN, multiplierBps: 200_000 }, []), {});
+    const out = makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('local-simulation'), { ...PLAIN, multiplierBps: 200_000 }, []), {})[0]!;
     expect(out.verdict).toBe('move');
     expect(out.written).toBe(false);
     expect(out.payload).toBe(reportPayload(KEY, 3840, BigInt(NOW + 600)));
@@ -306,6 +311,37 @@ describe('the handler', () => {
     const m = node({ lower: -202500, upper: -201900, answers, curator: '0x000000000000000000000000000000000000dEaD' });
     expect(() => makeOnCron({ rpc: m.rpc, report: fakeReport })(runtime(cfg('production'), SECRET, []), {})).toThrow('not curated by this desk');
     expect(() => makeOnCron({ rpc: n.rpc, report: fakeReport })(runtime(cfg('production'), undefined, []), {})).toThrow('vault secret missing');
+  });
+
+  test('two networks in one run: each desk gets its own pool\'s width; one failing does not stop the other', () => {
+    writes.length = 0;
+    const eth = node({ chainId: 1, lower: -202500, upper: -201900, answers });
+    const base = node({ lower: -202500, upper: -201900, answers });
+    const both = cfg('production', DESK, [target(DESK, 'ethereum', 1), target(DESK, 'base', 8453)]);
+    const rpc: Deps['rpc'] = (rt, t, body) => (t.chainId === 1 ? eth : base).rpc(rt, t, body);
+    const out = makeOnCron({ rpc, report: fakeReport })(runtime(both, { ...PLAIN, multiplierBps: 200_000 }, []), {});
+    expect(out.map((r) => [r.chain, r.verdict, r.width, r.written])).toEqual([
+      ['ethereum', 'move', 3840, true],
+      ['base', 'move', 3840, true],
+    ]);
+    expect(writes.length).toBe(2);
+    expect(eth.seen.length).toBe(3);
+    expect(base.seen.length).toBe(3);
+    // Ethereum's node answers for another chain: Base is still chosen and written, then the run fails naming Ethereum
+    writes.length = 0;
+    const wrong = node({ chainId: 10, lower: -202500, upper: -201900, answers });
+    const rpc2: Deps['rpc'] = (rt, t, body) => (t.chainId === 1 ? wrong : base).rpc(rt, t, body);
+    const logs: string[] = [];
+    expect(() => makeOnCron({ rpc: rpc2, report: fakeReport })(runtime(both, { ...PLAIN, multiplierBps: 200_000 }, logs), {})).toThrow(
+      'ethereum: rpc is on another chain',
+    );
+    expect(writes.length).toBe(1);
+    expect(logs.some((l) => l.startsWith('base: current width 600, chosen 3840'))).toBe(true);
+    // a desk that is not an address on any network stops the whole run before the secret is read
+    expect(() =>
+      makeOnCron({ rpc, report: fakeReport })(runtime(cfg('production', DESK, [target(DESK, 'ethereum', 1), target('REPLACE')]), undefined, []), {}),
+    ).toThrow('base: desk is not an address');
+    expect(() => makeOnCron({ rpc, report: fakeReport })(runtime(cfg('production', DESK, []), SECRET, []), {})).toThrow('no network');
   });
 
   test('control: the leak check does find a planted leak', () => {

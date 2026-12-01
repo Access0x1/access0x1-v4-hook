@@ -4,13 +4,15 @@ const FILE = new URL('./chooser.ts', import.meta.url).pathname;
 const good = await Bun.file(FILE).text();
 
 const mutations: Array<[string, string, string]> = [
+  ['one-network-stops-the-rest', 'failed.push(`${t.name}: ${e instanceof Error ? e.message : String(e)}`);', 'throw e;'],
+  ['a-failure-goes-unreported', 'if (failed.length) throw new Error(failed.join(\'; \'));', ''],
   ['no-cooldown', 'if (s.cooldownBlocks > 0 && r.movedBlock > 0n &&', 'if (false && s.cooldownBlocks > 0 && r.movedBlock > 0n &&'],
   ['cooldown-off-by-one', 'm.head - r.movedBlock < BigInt(s.cooldownBlocks)', 'm.head - r.movedBlock <= BigInt(s.cooldownBlocks)'],
   ['no-spike', 'if (s.spikeBps > 0) {', 'if (false) {'],
   ['not-sustained', '  if (long > current && short > current) return Math.min(long, short);', '  if (long !== current) return long;'],
   ['no-recentre', 'if (s.recentreBps < 10_000) {', 'if (false) {'],
   ['recentre-off-by-centre', 'const off2 = Math.abs(2 * m.refTick - (r.lower + r.upper));', 'const off2 = Math.abs(m.refTick - r.lower);'],
-  ['secret-in-log', 'runtime.log(`current width ${current}: hold (${p.why})`);', 'runtime.log(`current width ${current}: hold (${p.why}) ${JSON.stringify(s)}`);'],
+  ['secret-in-log', 'runtime.log(`${t.name}: current width ${current}: hold (${p.why})`);', 'runtime.log(`${t.name}: current width ${current}: hold (${p.why}) ${JSON.stringify(s)}`);'],
   ['requests-follow-secret', 'Array.from({ length: HISTORY - 1 }', 'Array.from({ length: s.rounds - 1 }'],
   ['stale-price-moves', 'if (updatedAt > nowS || nowS - updatedAt > maxAge) {', 'if (false) {'],
 ];

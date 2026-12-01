@@ -1,20 +1,42 @@
 {
   "mode": "local-simulation",
   "schedule": "0 */10 * * * *",
-  "rpcUrl": "https://mainnet.base.org",
-  "chainId": 8453,
-  "chainSelectorName": "ethereum-mainnet-base-1",
-  "feed": "0x50015f8b17fb2C290Dde41fDc246ed0dcEE93a8b",
-  "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
-  "desk": "REPLACE: none deployed; a simulation reads the live Base pool and writes nothing",
-  "key": {
-    "currency0": "0x0000000000000000000000000000000000000000",
-    "currency1": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-    "fee": 8388608,
-    "tickSpacing": 10,
-    "hooks": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8"
-  },
   "deadlineSeconds": 600,
-  "gasLimit": "600000",
-  "strategySecretId": "RANGE_STRATEGY"
+  "strategySecretId": "RANGE_STRATEGY",
+  "targets": [
+    {
+      "name": "ethereum",
+      "rpcUrl": "https://ethereum-rpc.publicnode.com",
+      "chainId": 1,
+      "chainSelectorName": "ethereum-mainnet",
+      "feed": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "desk": "none: a simulation reads the live pool (curated by the deployer) and writes nothing",
+      "key": {
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "fee": 8388608,
+        "tickSpacing": 10,
+        "hooks": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8"
+      },
+      "gasLimit": "600000"
+    },
+    {
+      "name": "base",
+      "rpcUrl": "https://mainnet.base.org",
+      "chainId": 8453,
+      "chainSelectorName": "ethereum-mainnet-base-1",
+      "feed": "0x50015f8b17fb2C290Dde41fDc246ed0dcEE93a8b",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "desk": "none: a simulation reads the live pool (curated by the deployer) and writes nothing",
+      "key": {
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "fee": 8388608,
+        "tickSpacing": 10,
+        "hooks": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8"
+      },
+      "gasLimit": "600000"
+    }
+  ]
 }

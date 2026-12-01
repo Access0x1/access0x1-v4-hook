@@ -1,7 +1,8 @@
 # Range chooser (Chainlink CRE, `handlerInTee`)
 
-State: **NOT DEPLOYED. Simulated read-only against live Base; no RangeDesk is deployed on any network.** `config.production.json`
-names the desk once it is; until then a production run fails closed ("desk is not an address").
+State: **NOT DEPLOYED. Simulated read-only against the live Ethereum and Base pools; no RangeDesk is deployed yet.**
+`config.production.json` names the desk at 0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F (the same address on both networks, by
+CREATE3) and its pool (spacing 20). Until that desk holds code, the run fails on the curator check and writes nothing.
 
 ## What it is for
 
@@ -44,31 +45,41 @@ real run.
 Public: the width it writes and when (on chain once written, so enough moves let someone estimate the settings), the cron, the
 chain reads, the source code and the binary.
 
+## One workflow, every network with a desk
+
+Each desk pins this workflow by its owner and name (`mandate-range-chooser`), and the private registry holds three workflows per
+organisation, so one workflow serves both networks: `targets` in the config, Ethereum first, then Base. One strategy for both. Each
+network is read and written on its own; one network failing does not stop the other, and the run then fails naming it. Unichain and
+Robinhood Chain have neither Arrakis nor a CRE write forwarder: no desk, and the hook re-centres there by itself.
+
 ## Run it
 
 ```bash
 cd cre/range-chooser && bun install && bun run typecheck && bun test chooser.test.ts && bun run sabotage
 ```
 
-2026-11-30: typecheck clean; `bun test` 19 pass, 0 fail (67 expect calls); `bun run sabotage` 9 red, 0 not caught (cooldown removed,
-cooldown off by one, spike guard removed, width not sustained, re-centre removed, re-centre measured from the wrong point, a secret
-in a log, requests that follow the secret, a stale price that still moves).
+2026-11-30: typecheck clean; `bun test` 20 pass, 0 fail (76 expect calls); `bun run sabotage` 11 red, 0 not caught (one network
+stopping the rest, a failure going unreported, cooldown removed, cooldown off by one, spike guard removed, width not sustained,
+re-centre removed, re-centre measured from the wrong point, a secret in a log, requests that follow the secret, a stale price that
+still moves).
 
-Simulation against live Base, read-only (CRE CLI v1.42.0, SDK 1.23.0), from `cre/`:
+Simulation against the live Ethereum and Base pools, read-only (CRE CLI v1.42.0, SDK 1.23.0), from `cre/`:
 
 ```bash
 MANDATE_RANGE_STRATEGY='{"rounds":24,"shortRounds":6,"multiplierBps":30000,"minChangeTicks":10,"cooldownBlocks":1800,"spikeBps":200,"recentreBps":5000}' \
   cre workflow simulate range-chooser -T local-simulation --non-interactive --trigger-index 0
 ```
 
-2026-11-30 20:07 UTC: exit 0; "current width 1200, chosen 600: move (width)"; the report was built and not written. The payload
-decodes to the live Base ETH/USDC pool's key, width 600 and a deadline 600 seconds on. Searched for in the whole simulator output:
-no setting as an ABI word; `30000` only inside the banner and runs of zeros in hex.
+2026-11-30 20:42 UTC: exit 0; "ethereum: current width 1200, chosen 790: move (width)" and "base: current width 1200, chosen 600:
+move (width)"; both reports built and not written. Searched for in the whole simulator output: no setting as an ABI word or a
+name; `30000` only inside the banner and runs of zeros in hex.
 
 ## What is not proven
 
 - Nothing is deployed: no RangeDesk, no workflow on a DON. The simulator is not an enclave.
-- The desk's own tests (`test/RangeDesk.t.sol`, 13 pass) and the Base fork test (`test/fork/Arrakis.fork.t.sol`, Arrakis's live
-  executor choosing a desk pool's width) cover the contract; this folder covers the workflow. The two have not run together on a DON.
-- A live pool keeps its curator: the Base pool open today (`0x3821…ebe9`) is curated by the deployer, not a desk. A desk pool is a
-  new pool, opened through the desk by its opener.
+- The desk's own tests (`test/RangeDesk.t.sol`, 16 pass) and the fork tests on Ethereum and Base (`test/fork/Arrakis.fork.t.sol`,
+  Arrakis's live executor choosing a desk pool's width) cover the contract; this folder covers the workflow. The two have not run
+  together on a DON.
+- A live pool keeps its curator: the pools open today on Ethereum (`0x3690…8fba`) and Base (`0x3821…ebe9`) are curated by the
+  deployer, not a desk. A desk pool is a new pool (spacing 20), opened through the desk by its opener.
+- Deploying the workflow needs the owner's `cre login` and a free slot in the private registry (full at 3 on 2026-11-30).

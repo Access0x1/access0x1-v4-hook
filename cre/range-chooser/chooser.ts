@@ -1,8 +1,11 @@
 // Mandate range chooser (Chainlink CRE, handlerInTee). NOT DEPLOYED: no RangeDesk is deployed on any network yet.
 //
 // A RangeDesk (src/helpers/RangeDesk.sol) is a Mandate pool's curator that takes a width from one CRE workflow, through the
-// chain's forwarder. This is that workflow. On a cron, inside a confidential enclave, it decides whether the pool's range
-// should change and writes abi.encode(PoolKey key, int24 width, uint256 deadline) as a DON-signed report to the desk.
+// chain's forwarder. This is that workflow, ONE workflow for every network that has a desk (each desk pins this workflow's
+// owner and name, and the private registry holds three workflows per organisation). On a cron, inside a confidential
+// enclave, it decides for each desk's pool in turn whether the range should change and writes
+// abi.encode(PoolKey key, int24 width, uint256 deadline) as a DON-signed report to that network's desk. One network failing
+// does not stop the others; the run then fails naming it.
 //
 // It follows the rules Arrakis publishes for its Flagship strategy (docs.arrakis.finance, saved in the toolkit's
 // knowledge/arrakis/docs/flagship.md) and the limits its contracts enforce on every rebalance (ArrakisStandardManager:
@@ -37,9 +40,9 @@ export const HISTORY = 24;
 
 export type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
 
-export type ChooserConfig = {
-  mode: 'local-simulation' | 'production';
-  schedule: string;
+/** One network's desk and the pool it curates. */
+export type Target = {
+  name: string; // the network, for logs and results
   rpcUrl: string; // public node the enclave asks (reads only)
   chainId: number;
   chainSelectorName: string; // where the desk is, for the write (production)
@@ -47,9 +50,15 @@ export type ChooserConfig = {
   hook: Address;
   desk: string; // the RangeDesk; "REPLACE..." until it is deployed (a production run then fails closed)
   key: PoolKey;
-  deadlineSeconds: number;
   gasLimit: string;
-  strategySecretId: string; // vault id: JSON Strategy (below)
+};
+
+export type ChooserConfig = {
+  mode: 'local-simulation' | 'production';
+  schedule: string;
+  deadlineSeconds: number;
+  strategySecretId: string; // vault id: JSON Strategy (below); one strategy for every network
+  targets: Target[];
 };
 
 export type Strategy = {
@@ -179,9 +188,9 @@ export const parseStrategy = (raw: string | undefined): Strategy => {
 
 export type Deps = {
   /** One JSON-RPC POST from inside the enclave; returns the response body. */
-  rpc: (runtime: TeeRuntime<ChooserConfig>, body: string) => string;
+  rpc: (runtime: TeeRuntime<ChooserConfig>, t: Target, body: string) => string;
   /** The DON-signed report over `payload` (it leaves the enclave: the width is public from here). */
-  report: (runtime: TeeRuntime<ChooserConfig>, payload: Hex) => { bytes: Hex; write: () => Hex };
+  report: (runtime: TeeRuntime<ChooserConfig>, t: Target, payload: Hex) => { bytes: Hex; write: () => Hex };
 };
 
 const b64 = (s: string): string => {
@@ -198,22 +207,21 @@ const b64 = (s: string): string => {
 };
 
 export const liveDeps: Deps = {
-  rpc: (runtime, body) =>
+  rpc: (runtime, t, body) =>
     new TextDecoder().decode(
       new HTTPClient()
-        .sendRequest(runtime, { url: runtime.config.rpcUrl, method: 'POST', headers: { 'content-type': 'application/json' }, body: b64(body) })
+        .sendRequest(runtime, { url: t.rpcUrl, method: 'POST', headers: { 'content-type': 'application/json' }, body: b64(body) })
         .result().body,
     ),
-  report: (runtime, payload) => {
+  report: (runtime, t, payload) => {
     const report = runtime.reportFromDon(prepareReportRequest(payload)).result();
     return {
       bytes: bytesToHex(report.rawReport()),
       write: () => {
-        const cfg = runtime.config;
-        const network = getNetwork({ chainFamily: 'evm', chainSelectorName: cfg.chainSelectorName });
-        if (!network) throw new Error(`unknown chain ${cfg.chainSelectorName}`);
+        const network = getNetwork({ chainFamily: 'evm', chainSelectorName: t.chainSelectorName });
+        if (!network) throw new Error(`unknown chain ${t.chainSelectorName}`);
         const res = new EVMClient(network.chainSelector.selector)
-          .writeReport(runtime.usingTheDons(), { receiver: cfg.desk, report, gasConfig: { gasLimit: cfg.gasLimit } })
+          .writeReport(runtime.usingTheDons(), { receiver: t.desk, report, gasConfig: { gasLimit: t.gasLimit } })
           .result();
         if (res.txStatus !== TxStatus.SUCCESS) throw new Error(res.errorMessage ?? `write status ${res.txStatus}`);
         if (!res.txHash) throw new Error('write succeeded without a transaction hash');
@@ -224,9 +232,9 @@ export const liveDeps: Deps = {
 };
 
 type Reply = { id: number; result?: unknown; error?: unknown };
-const ask = (deps: Deps, runtime: TeeRuntime<ChooserConfig>, calls: Array<{ method: string; params: unknown[] }>): Reply[] => {
+const ask = (deps: Deps, runtime: TeeRuntime<ChooserConfig>, t: Target, calls: Array<{ method: string; params: unknown[] }>): Reply[] => {
   const body = JSON.stringify(calls.map((c, id) => ({ jsonrpc: '2.0', id, ...c })));
-  const replies = (JSON.parse(deps.rpc(runtime, body)) as Reply[]).sort((a, b) => a.id - b.id);
+  const replies = (JSON.parse(deps.rpc(runtime, t, body)) as Reply[]).sort((a, b) => a.id - b.id);
   if (replies.length !== calls.length) throw new Error('rpc did not answer every call');
   return replies;
 };
@@ -234,35 +242,51 @@ const ethCall = (to: Address, data: Hex) => ({ method: 'eth_call', params: [{ to
 const word = (data: Hex, i: number): Hex => `0x${data.slice(2 + 64 * i, 2 + 64 * (i + 1))}`;
 const int24At = (data: Hex, i: number): number => Number(decodeAbiParameters([{ type: 'int24' }], word(data, i))[0]);
 
-export type Result = { verdict: Verdict; why: Why; current: number; width?: number; payload?: Hex; reportBytes?: Hex; txHash?: Hex; written: boolean };
+export type Result = { chain: string; verdict: Verdict; why: Why; current: number; width?: number; payload?: Hex; reportBytes?: Hex; txHash?: Hex; written: boolean };
 
 export const makeOnCron =
   (deps: Deps) =>
-  (runtime: TeeRuntime<ChooserConfig>, _trigger: unknown): Result => {
+  (runtime: TeeRuntime<ChooserConfig>, _trigger: unknown): Result[] => {
     const cfg = runtime.config;
     const production = cfg.mode === 'production';
-    if (production && !/^0x[0-9a-fA-F]{40}$/.test(cfg.desk)) throw new Error('desk is not an address');
+    if (!Array.isArray(cfg.targets) || cfg.targets.length === 0) throw new Error('no network to choose for');
+    // every desk is checked before the secret is read: a production run with any desk not an address does nothing
+    for (const t of cfg.targets) if (production && !/^0x[0-9a-fA-F]{40}$/.test(t.desk)) throw new Error(`${t.name}: desk is not an address`);
     // PRIVATE from here: the strategy stays in this scope.
     const s = parseStrategy(runtime.getSecrets([{ id: cfg.strategySecretId }]).result()[cfg.strategySecretId]?.value);
+    const results: Result[] = [];
+    const failed: string[] = [];
+    for (const t of cfg.targets) {
+      try {
+        results.push(chooseOne(deps, runtime, t, s, production));
+      } catch (e) {
+        failed.push(`${t.name}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if (failed.length) throw new Error(failed.join('; '));
+    return results;
+  };
 
+const chooseOne = (deps: Deps, runtime: TeeRuntime<ChooserConfig>, t: Target, s: Strategy, production: boolean): Result => {
+    const cfg = runtime.config;
     // 1. the chain, the feed's aggregator, the pool's book and bounds (all public; nothing of the strategy in them)
-    const id = poolIdOf(cfg.key);
-    const one = ask(deps, runtime, [
+    const id = poolIdOf(t.key);
+    const one = ask(deps, runtime, t, [
       { method: 'eth_chainId', params: [] },
       { method: 'eth_blockNumber', params: [] },
-      ethCall(cfg.feed, encodeFunctionData({ abi, functionName: 'aggregator' })),
-      ethCall(cfg.hook, encodeFunctionData({ abi, functionName: 'bookOf', args: [id] })),
-      ethCall(cfg.hook, encodeFunctionData({ abi, functionName: 'settingsOf', args: [id] })),
+      ethCall(t.feed, encodeFunctionData({ abi, functionName: 'aggregator' })),
+      ethCall(t.hook, encodeFunctionData({ abi, functionName: 'bookOf', args: [id] })),
+      ethCall(t.hook, encodeFunctionData({ abi, functionName: 'settingsOf', args: [id] })),
     ]);
     if (one.some((r) => r.error)) throw new Error('rpc refused a read');
-    if (Number(one[0]!.result) !== cfg.chainId) throw new Error('rpc is on another chain');
+    if (Number(one[0]!.result) !== t.chainId) throw new Error('rpc is on another chain');
     const head = BigInt(one[1]!.result as string);
     const agg = `0x${(one[2]!.result as Hex).slice(26)}` as Address;
     const book = one[3]!.result as Hex;
     const settings = one[4]!.result as Hex;
     const curator = `0x${word(settings, 0).slice(26)}`.toLowerCase();
-    if (production && curator !== cfg.desk.toLowerCase()) throw new Error('the pool is not curated by this desk');
-    const bounds: Bounds = { widthMin: int24At(settings, 5), widthMax: int24At(settings, 6), spacing: cfg.key.tickSpacing };
+    if (production && curator !== t.desk.toLowerCase()) throw new Error('the pool is not curated by this desk');
+    const bounds: Bounds = { widthMin: int24At(settings, 5), widthMax: int24At(settings, 6), spacing: t.key.tickSpacing };
     if (bounds.widthMin <= 0 || bounds.widthMax < bounds.widthMin) throw new Error('the pool is not open');
     const range: Range = { lower: int24At(book, 0), upper: int24At(book, 1), movedBlock: BigInt(word(book, 3)) };
     const current = range.upper - range.lower;
@@ -271,23 +295,23 @@ export const makeOnCron =
 
     // 2. the aggregator's newest round and the price the hook centres at, then the HISTORY - 1 rounds before it: the same
     //    requests for every strategy
-    const two = ask(deps, runtime, [
+    const two = ask(deps, runtime, t, [
       ethCall(agg, encodeFunctionData({ abi, functionName: 'latestRoundData' })),
-      ethCall(source, encodeFunctionData({ abi, functionName: 'price', args: [cfg.key.currency0, cfg.key.currency1] })),
+      ethCall(source, encodeFunctionData({ abi, functionName: 'price', args: [t.key.currency0, t.key.currency1] })),
     ]);
     if (two.some((r) => r.error)) throw new Error('rpc refused a read');
     const [sqrtRef, updatedAt] = decodeAbiParameters([{ type: 'uint160' }, { type: 'uint256' }], two[1]!.result as Hex);
     const nowS = BigInt(Math.floor(runtime.now().getTime() / 1000));
     if (updatedAt > nowS || nowS - updatedAt > maxAge) {
-      runtime.log(`current width ${current}: hold (no live price; the hook would refuse a move)`);
-      return { verdict: 'hold', why: 'noPrice', current, written: false };
+      runtime.log(`${t.name}: current width ${current}: hold (no live price; the hook would refuse a move)`);
+      return { chain: t.name, verdict: 'hold', why: 'noPrice', current, written: false };
     }
     const [latestId, latestAnswer] = decodeAbiParameters(
       [{ type: 'uint80' }, { type: 'int256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint80' }],
       two[0]!.result as Hex,
     );
     const ids = Array.from({ length: HISTORY - 1 }, (_, i) => latestId - BigInt(i + 1)).filter((r) => r > 0n);
-    const three = ask(deps, runtime, ids.map((r) => ethCall(agg, encodeFunctionData({ abi, functionName: 'getRoundData', args: [r] }))));
+    const three = ask(deps, runtime, t, ids.map((r) => ethCall(agg, encodeFunctionData({ abi, functionName: 'getRoundData', args: [r] }))));
     const answers: bigint[] = [latestAnswer];
     for (const r of three) {
       if (r.error || !r.result || r.result === '0x') break; // an older phase: stop at the first round the aggregator does not hold
@@ -297,20 +321,20 @@ export const makeOnCron =
     const p = plan({ answers, refTick: tickOf(sqrtRef), head }, range, s, bounds);
     // a hold logs nothing the strategy computed: no width it would have chosen
     if (p.verdict === 'hold') {
-      runtime.log(`current width ${current}: hold (${p.why})`);
-      return { verdict: 'hold', why: p.why, current, written: false };
+      runtime.log(`${t.name}: current width ${current}: hold (${p.why})`);
+      return { chain: t.name, verdict: 'hold', why: p.why, current, written: false };
     }
     const width = p.width;
-    runtime.log(`current width ${current}, chosen ${width}: move (${p.why})`);
+    runtime.log(`${t.name}: current width ${current}, chosen ${width}: move (${p.why})`);
     const verdict: Verdict = 'move';
     const why = p.why;
 
     // From here the width is public by design: the report carries it.
-    const payload = reportPayload(cfg.key, width, nowS + BigInt(cfg.deadlineSeconds));
-    const rep = deps.report(runtime, payload);
+    const payload = reportPayload(t.key, width, nowS + BigInt(cfg.deadlineSeconds));
+    const rep = deps.report(runtime, t, payload);
     if (!production) {
-      runtime.log('local-simulation: report built, not written (no RangeDesk is deployed)');
-      return { verdict, why, current, width, payload, reportBytes: rep.bytes, written: false };
+      runtime.log(`${t.name}: local-simulation: report built, not written`);
+      return { chain: t.name, verdict, why, current, width, payload, reportBytes: rep.bytes, written: false };
     }
-    return { verdict, why, current, width, payload, txHash: rep.write(), written: true };
-  };
+    return { chain: t.name, verdict, why, current, width, payload, txHash: rep.write(), written: true };
+};

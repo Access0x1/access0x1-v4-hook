@@ -95,9 +95,12 @@ No secret value and no part of the webhook address appears in any of them, as te
 ## Choosing a pool's range in private
 
 `RangeDesk` (`src/helpers/RangeDesk.sol`) is a Mandate pool's curator. It takes a width from Arrakis's live executor, or from the one
-CRE workflow fixed when the desk was deployed (its id and owner are checked in the forwarder's metadata). The desk approves only
-the width it is sending, in the same call (ERC-1271), and holds no coin. The hook still enforces the pool's bounds, Chainlink's price
-and one move per block.
+CRE workflow fixed when the desk was deployed: its owner and name are checked in the forwarder's metadata, so a new build of the same
+workflow still counts and no other workflow does. The desk approves only the width it is sending, in the same call (ERC-1271). It
+opens its own pools with their payout lists (the people on them are paid by the hook directly) and forwards what the curator fee
+leaves it to the Safe; it keeps no coin and no share. The hook still enforces the pool's bounds, Chainlink's price and one move per
+block. One workflow serves every network with a desk (Ethereum and Base; Unichain and Robinhood Chain have neither Arrakis nor a CRE
+write forwarder, and the hook re-centres there by itself).
 
 The workflow follows Arrakis Flagship's published rules: a cooldown, a guard against short spikes, a width that widens or narrows
 only when a long and a short window agree, and a re-centre once the price drifts past a threshold. Arrakis's own numbers and code
@@ -108,14 +111,19 @@ are private, and these are not them (`cre/range-chooser/README.md` maps each rul
 | A range move | the strategy's seven settings: never in a log, the result or a request (the requests are the same bytes whatever they are) | the width written and when; so enough moves let someone estimate the settings |
 
 **Proven, 2026-11-30 (nothing was sent):**
-- `test/RangeDesk.t.sol`: 13 pass. Includes the CRE simulator's own metadata, a borrowed approval refused, and the approval gone the
-  moment the steer returns.
-- `test/fork/Arrakis.fork.t.sol` on Base block 64482190: Arrakis's live executor chose 600 for a desk-curated Mandate pool. A width out
-  of bounds was refused. The provider left with everything, and the desk held 0.
-- `cre/range-chooser`: 19 tests pass and 9 sabotages are red. Its simulation, read-only against live Base, built the report for 600
-  with no setting anywhere in the simulator's output.
+- `test/RangeDesk.t.sol`: 16 pass, and `script/sabotage.sh` breaks the desk 10 ways, all red. Includes the CRE simulator's own
+  metadata, a new build of the workflow accepted and another name or owner refused, a borrowed approval refused, the approval gone
+  the moment the steer returns, and the curator's rest forwarded to the payee after real swaps.
+- `test/fork/Arrakis.fork.t.sol` on Ethereum block 26532052 and Base block 64494966: Arrakis's live executor chose 600 for a
+  desk-curated Mandate pool. A width out of bounds was refused. The provider left with everything, and the desk held 0.
+- `bash script/range-desk.sh ethereum rehearse` on an Ethereum fork at block 26532032: the desk at 0x914f…a40F from the deployer's
+  live nonce, its pool opened with the live pool's lists and seeded, the pot's terms set through the Safe, then Arrakis's executor
+  chose 600 and `forward` ran.
+- `cre/range-chooser`: 20 tests pass and 11 sabotages are red. Its simulation, read-only against the live Ethereum and Base pools,
+  built a report for each (790 and 600) with no setting anywhere in the simulator's output.
 
-**Not proven:** no RangeDesk is deployed. The live Base pool keeps the deployer as its curator, so a desk pool is a new pool.
+**Not proven:** no RangeDesk is deployed and the workflow is not on a DON. The live pools keep the deployer as their curator, so a
+desk pool is a new pool (spacing 20).
 
 ## What was proven, 2026-11-30 (on forks of Ethereum; nothing was sent)
 
