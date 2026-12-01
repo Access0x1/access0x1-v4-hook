@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# MUTATION SCORE OF THE LENDING HELPERS: every mutant gambit makes of StockLend, LenderPot and RateFeed is run against the
-# tests that guard it, and each must turn a test red. script/sabotage.sh holds the hand-picked mutations of the hook; this
-# one holds the machine-made mutations of the three helpers that went to the testnets and go to Robinhood Chain (E4).
+# MUTATION SCORE OF THE HELPERS: every mutant gambit makes of StockLend, LenderPot, RateFeed and MandateFill is run against
+# the tests that guard it, and each must turn a test red. script/sabotage.sh holds the hand-picked mutations of the hook; this
+# one holds the machine-made mutations of the helpers beside it: the three lending helpers (testnets, then Robinhood Chain,
+# E4) and MandateFill (UniswapX orders filled from Mandate pools, one per network).
 #
 #   bash script/mutate-lending.sh                 make the mutants (or reuse them while the source is the same) and run all
 #   bash script/mutate-lending.sh StockLend       only one file's mutants
@@ -22,13 +23,14 @@ self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$self_dir/.." && pwd)"
 cd "$repo"
 
-files=(StockLend LenderPot RateFeed)
+files=(StockLend LenderPot RateFeed MandateFill)
 [ -n "${1:-}" ] && files=("$1")
 tests_for() {
   case "$1" in
     StockLend) echo 'test/StockLend.t.sol' ;;
     LenderPot) echo 'test/{LenderPot,StockLend}.t.sol' ;; # StockLend.t.sol runs a pot over real lend shares
     RateFeed) echo 'test/RateFeed.t.sol' ;;
+    MandateFill) echo 'test/MandateFill.t.sol' ;;
     *) echo "STOP: no tests named for $1" >&2; exit 1 ;;
   esac
 }
@@ -80,16 +82,16 @@ rm -rf "$wt/script"
 for name in "${files[@]}"; do
   git diff --quiet HEAD -- "src/helpers/$name.sol" || { echo "STOP: src/helpers/$name.sol differs from HEAD" >&2; exit 1; }
 done
-cp test/StockLend.t.sol test/LenderPot.t.sol test/RateFeed.t.sol "$wt/test/"
+cp test/StockLend.t.sol test/LenderPot.t.sol test/RateFeed.t.sol test/MandateFill.t.sol "$wt/test/"
 cp -R test/utils test/mocks "$wt/test/"
 find "$wt/test" -name '*.sol' ! -path '*/utils/*' ! -path '*/mocks/*' \
-  ! -name StockLend.t.sol ! -name LenderPot.t.sol ! -name RateFeed.t.sol -delete
+  ! -name StockLend.t.sol ! -name LenderPot.t.sol ! -name RateFeed.t.sol ! -name MandateFill.t.sol -delete
 cd "$wt"
 # the mutants are judged by the tests, not by the optimizer: no optimizer builds faster, and the code size limit is off
 # for the same reason (the hook unoptimized is past EIP-170; forge coverage runs the same way)
 export FOUNDRY_OPTIMIZER=false FOUNDRY_FUZZ_RUNS=256 FOUNDRY_INVARIANT_RUNS=32 FORGE_SNAPSHOT_EMIT=false
 forge build >"$work/build.log" 2>&1 || { echo "STOP: the worktree does not build; see $work/build.log" >&2; exit 1; }
-forge test --match-path 'test/{StockLend,LenderPot,RateFeed}.t.sol' --disable-code-size-limit >"$work/clean.log" 2>&1 \
+forge test --match-path 'test/{StockLend,LenderPot,RateFeed,MandateFill}.t.sol' --code-size-limit 1000000 >"$work/clean.log" 2>&1 \
   || { echo "STOP: the tests fail on the unmutated source; see $work/clean.log" >&2; exit 1; }
 
 all=0; killed=0; listed=0; survived=0; stillborn=0
@@ -106,16 +108,18 @@ for name in "${files[@]}"; do
     cp "$work/$name/mutants/$i/src/helpers/$name.sol" "src/helpers/$name.sol"
     log="$work/$name/run-$i.log"
     set +e
-    # shellcheck disable=SC2086
-    eval "forge test --match-path $tests --disable-code-size-limit" >"$log" 2>&1
+    # the glob goes to forge as one word (forge matches it), never through the shell
+    forge test --match-path "$tests" --code-size-limit 1000000 >"$log" 2>&1
     code=$?
     set -e
     git checkout -q -- "src/helpers/$name.sol"
     if [ "$code" -ne 0 ] && grep -q '\[FAIL' "$log"; then
       killed=$((killed + 1))
-    elif [ "$code" -ne 0 ]; then
+    elif [ "$code" -ne 0 ] && grep -q 'Compiler run failed\|Error (' "$log"; then
       stillborn=$((stillborn + 1)); all=$((all - 1))
       echo "STILLBORN  $name #$i (does not compile; not counted) $log"
+    elif [ "$code" -ne 0 ]; then
+      echo "STOP: $name #$i failed without a failing test or a compile error; see $log" >&2; exit 1
     elif grep -q "^$name $key " "$equiv" 2>/dev/null; then
       listed=$((listed + 1))
       echo "EQUIVALENT $name #$i $key: $(grep "^$name $key " "$equiv" | cut -d' ' -f3-)"
