@@ -5,8 +5,8 @@ import "../look.css";
 import { EXIT_HREF } from "../components/frame";
 import { ReadsBadge } from "../components/reads-badge";
 import { SiteMenu } from "../components/site-menu";
-import { CONTENT_POLICY, NAV, at, footerWords } from "../components/site";
-import { draw, mandate, stocks } from "../deployment";
+import { FooterWords } from "../components/footer-words";
+import { CONTENT_POLICY, NAV, at } from "../components/site";
 
 export const metadata: Metadata = {
   title: { default: "Mandate", template: "%s · Mandate" },
@@ -42,7 +42,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
         </main>
         <footer>
           <p>
-            {footerWords(mandate, draw, stocks)} Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in the repository.
+            <FooterWords /> Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in the repository.
           </p>
         </footer>
       </body>

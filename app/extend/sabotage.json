@@ -8876,5 +8876,95 @@
       "extend/tests/deployed-words.test.ts"
     ],
     "note": "the Borrow page and its menu entry exist only while a market is listed"
+  },
+  {
+    "id": "NS1",
+    "file": "extend/components/site.ts",
+    "from": "  ...Object.values(NETWORKS).flatMap((n) => n.rpcUrls.map(origin)),",
+    "to": "  ...NETWORKS.test.rpcUrls.map(origin),",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the content policy names every network's reads, not only the network the pages are built as"
+  },
+  {
+    "id": "NS2",
+    "file": "extend/net.ts",
+    "from": "  if (net === \"test\") return link;\n  const [path, hash]",
+    "to": "  return link;\n  const [path, hash]",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a link sent from a page on real money keeps its network (?net=)"
+  },
+  {
+    "id": "NS3",
+    "file": "extend/coins.ts",
+    "from": "  if (!isTestChain(chain.chainId))\n",
+    "to": "  if (chain.chainId === -1)\n",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the coins on Base, Unichain and Ethereum are called real money, with no faucet"
+  },
+  {
+    "id": "NS4",
+    "file": "extend/components/offer-card.tsx",
+    "from": "{test ? \"Test pool\" : \"Real money\"} \u00b7 {chainName}",
+    "to": "{\"Test pool\"} \u00b7 {chainName}",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the offer card says Real money on a main network"
+  },
+  {
+    "id": "NS5",
+    "file": "extend/screens/share.tsx",
+    "from": "c.key === \"home\" ? \"\" : test ? ` Test coins only, on ${chainName}.` : ` Real money, on ${chainName}.`;",
+    "to": "c.key === \"home\" ? \"\" : ` Test coins only, on ${chainName}.`;",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a shared link and its picture say real money on a main network"
+  },
+  {
+    "id": "NS6",
+    "file": "extend/components/site.ts",
+    "from": "const pool = isTestChain(rec.chainId) ? `a test pool on ${rec.chainName}`",
+    "to": "const pool = true ? `a test pool on ${rec.chainName}`",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the footer names Mandate's pool with real money on a main network"
+  },
+  {
+    "id": "NS7",
+    "file": "extend/net.ts",
+    "from": "    window.sessionStorage.setItem(STORE, net);",
+    "to": "    window.localStorage.setItem(STORE, net);",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "the network pick is kept for the tab's session only"
+  },
+  {
+    "id": "NS8",
+    "file": "extend/screens/exit.tsx",
+    "from": "  test ? \"\" : ` On ${chainName} the coins are real money",
+    "to": "  true ? \"\" : ` On ${chainName} the coins are real money",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "on a main network the terminal exit says to replace the zero minimums"
+  },
+  {
+    "id": "NS9",
+    "file": "extend/components/frame.tsx",
+    "from": "        {netSwitch && <NetSwitch />}",
+    "to": "        <NetSwitch />",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a page on its own networks shows no network switch"
   }
 ]

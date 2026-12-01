@@ -26,7 +26,7 @@ import { StepTracker, freeCoinLinks } from "../components/step-tracker";
 import { FloorSalePanel } from "../components/floor-sale-panel";
 import { StockJoinPanel } from "../components/stock-join-panel";
 import { PUBLIC_URL } from "../components/site";
-import { mandate, stocks, stocksReadable, type MandateRecord, type PoolKey } from "../deployment";
+import { isTestChain, mandate, stocks, stocksReadable, type MandateRecord, type PoolKey } from "../deployment";
 import { allowanceOf, balanceOf, head, holdingOf, receiptOf, rehearseCalls, type Reading, type Rehearsal } from "../lens";
 import { joinBlocker, joinBlockerNow, joinInputs, priceAge, ticksAsPercent, type PoolView } from "../pool-view";
 import { feeCeiling, restorePlan, restoredInputs, type RestoreSwap } from "../restore";
@@ -186,8 +186,8 @@ const plain = (w: WalletState | null): Held | null =>
     : null;
 const NO_METHOD = /-32601|method not found|not supported|does not exist|unknown method/i;
 
-function CoinNote({ currency, symbol }: { currency: Address; symbol: string }) {
-  const c = coinWords(currency, symbol);
+function CoinNote({ currency, symbol, chain }: { currency: Address; symbol: string; chain: { chainId: number; chainName: string } }) {
+  const c = coinWords(currency, symbol, chain);
   return (
     <li>
       <strong>{c.name}</strong>: {c.what}{" "}
@@ -579,7 +579,10 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         )}
         {(step === "short0" || step === "short1") && (
           <p className="hint" data-kind="error">
-            Your wallet holds too little {step === "short0" ? t0?.symbol : t1?.symbol} for this amount. Type a smaller amount, or get some for free (see “Where to get the coins”).
+            Your wallet holds too little {step === "short0" ? t0?.symbol : t1?.symbol} for this amount.{" "}
+            {isTestChain(rec.chainId)
+              ? "Type a smaller amount, or get some for free (see “Where to get the coins”)."
+              : "Type a smaller amount, or add some to your wallet first."}
           </p>
         )}
 
@@ -641,10 +644,10 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
 
         {view && t0 && t1 && (
           <details id="coins">
-            <summary>Where to get the coins</summary>
+            <summary>{isTestChain(rec.chainId) ? "Where to get the coins" : "The two coins"}</summary>
             <ul>
-              <CoinNote currency={view.key.currency0} symbol={t0.symbol} />
-              <CoinNote currency={view.key.currency1} symbol={t1.symbol} />
+              <CoinNote currency={view.key.currency0} symbol={t0.symbol} chain={rec} />
+              <CoinNote currency={view.key.currency1} symbol={t1.symbol} chain={rec} />
             </ul>
           </details>
         )}

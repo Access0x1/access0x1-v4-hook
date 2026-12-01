@@ -13,7 +13,7 @@ import { StepTracker, freeCoinLinks } from "../components/step-tracker";
 import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
-import { NETWORK, mandate, type MandateRecord } from "../deployment";
+import { NETWORK, isTestChain, mandate, type MandateRecord } from "../deployment";
 import { LIVE_ON, MAINNETS, PROOF, listed, n } from "../proof";
 import { pipsToPercent } from "../fee";
 import type { Settings } from "../lens";
@@ -196,12 +196,13 @@ export function shareText(view: PoolView | null): string {
 }
 
 /** The card people send: the live fee when there is a reading, and nothing invented when there is not. */
-export function offerOf(view: PoolView | null, chainName: string) {
+export function offerOf(view: PoolView | null, chainName: string, test: boolean = isTestChain(NETWORK.chainId)) {
   const h = view && !view.sample ? headline(view) : null;
   return {
     pair: view ? `${view.token0.value.symbol}/${view.token1.value.symbol}` : "",
     fee: h ? h.fee : null,
     chainName,
+    test,
     // no view is a deployed pool still being read (a record with nothing deployed always has the sample's view): never tagged Sample
     sample: view?.sample ?? false,
     link: PUBLIC_URL,
@@ -317,7 +318,8 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
         </p>
       )}
       <p>
-        <strong>These pages:</strong> their buttons use a test pool on {rec.chainName}, with test coins of no value.{" "}
+        <strong>These pages:</strong>{" "}
+        {isTestChain(rec.chainId) ? `their buttons use a test pool on ${rec.chainName}, with test coins of no value.` : `their buttons use Mandate's pool on ${rec.chainName}, with real money.`}{" "}
         {rec.hook ? (
           <>
             Its hook&apos;s source is on the explorer:{" "}
@@ -388,7 +390,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
         <summary>
           <h2>Send it to someone</h2>
         </summary>
-        <OfferCard offer={offerOf(view, rec.chainName)} />
+        <OfferCard offer={offerOf(view, rec.chainName, isTestChain(rec.chainId))} />
       </details>
       <details className="panel">
         <summary>

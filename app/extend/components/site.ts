@@ -1,6 +1,7 @@
 // The content policy and the page list of our static pages (app/layout.tsx uses both; a layout file may only export what Next.js allows).
 
-import { DRAW_NETWORK, NETWORK, STOCK_NETWORK, borrow, draw, lend, mandate, stocksReadable, type BorrowRecord, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
+import { DRAW_NETWORK, NET, NETWORKS, STOCK_NETWORK, borrow, draw, isTestChain, lend, mandate, stocksReadable, type BorrowRecord, type DrawRecord, type MandateRecord, type StockRecord } from "../deployment";
+import { withNet } from "../net";
 import { BOOTSTRAP_RPC, TOR_BUNDLE_ORIGIN } from "../anon";
 import { drawCanRun as drawRuns } from "../draw-runs.mjs";
 import { LIVE_ON } from "../proof";
@@ -15,10 +16,12 @@ const origin = (url: string): string | null => {
   }
 };
 // Every network address the reads may use (lens.ts tries them in turn): a policy that allowed only the first would block the second.
+// Every network the switch can pick (extend/net.ts), not only this load's NETWORK: the policy is written once, while the pages are built
+// as "test", and the same HTML then serves ?net=base, ?net=unichain and ?net=ethereum, whose reads must not be refused.
 // Robinhood Chain's address too: the money page's Join with a Stock Token reads there (and a fork's, when MANDATE_STOCKS_RPC_URL names one).
 // And Ethereum's two public reads: the daily draw and its human step read there (and a fork's, when MANDATE_DRAW_RPC_URL names one).
 const rpcOrigins = [
-  ...NETWORK.rpcUrls.map(origin),
+  ...Object.values(NETWORKS).flatMap((n) => n.rpcUrls.map(origin)),
   origin(process.env.MANDATE_RPC_URL ?? ""),
   ...STOCK_NETWORK.rpcUrls.map(origin),
   origin(process.env.MANDATE_STOCKS_RPC_URL ?? ""),
@@ -86,11 +89,12 @@ export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw, borrowRec:
 }
 export const NAV = navOf(mandate, draw, borrow);
 
-/** The three links a person can send: each opens one page, so a shop can print "put money in" and "take it out" apart. */
+/** The three links a person can send: each opens one page, so a shop can print "put money in" and "take it out" apart. Each keeps this
+ *  load's network (net.ts withNet): sent from Base, it opens on Base. */
 export const SHARE_LINKS = [
-  { key: "money", label: "Put money in", link: `${PUBLIC_URL}money/`, words: "Put two coins into one Uniswap pool and take them out whenever you like." },
-  { key: "exit", label: "Withdraw my money", link: `${PUBLIC_URL}exit/`, words: "Your money out of the Mandate pool, with your own wallet, any time." },
-  { key: "home", label: "What Mandate is", link: PUBLIC_URL, words: `Mandate: a Uniswap v4 hook whose pools follow Chainlink's price, and you can take your money out any time.${LIVE_ON ? ` ${LIVE_ON}.` : ""}` },
+  { key: "money", label: "Put money in", link: withNet(`${PUBLIC_URL}money/`, NET), words: "Put two coins into one Uniswap pool and take them out whenever you like." },
+  { key: "exit", label: "Withdraw my money", link: withNet(`${PUBLIC_URL}exit/`, NET), words: "Your money out of the Mandate pool, with your own wallet, any time." },
+  { key: "home", label: "What Mandate is", link: withNet(PUBLIC_URL, NET), words: `Mandate: a Uniswap v4 hook whose pools follow Chainlink's price, and you can take your money out any time.${LIVE_ON ? ` ${LIVE_ON}.` : ""}` },
 ] as const;
 
 
@@ -114,8 +118,10 @@ export function footerWords(rec: MandateRecord, drawRec: DrawRecord, stockRec: S
     ...(stocksReadable(stockRec) ? [`Join with a Stock Token runs on ${stockRec.chainName} with real Stock Tokens`] : []),
     ...(borrowOpen(borrowRec) ? [`Borrow against a stock runs on ${STOCK_NETWORK.chainName}, where Morpho lends real USDG against real Stock Tokens`] : []),
   ];
+  // The record's own network says which money its buttons move: a test pool on the test network, real money on Base, Unichain or Ethereum.
+  const pool = isTestChain(rec.chainId) ? `a test pool on ${rec.chainName}` : `Mandate's pool on ${rec.chainName}, with real money`;
   const where = parts.length
-    ? `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}; every other button uses a test pool on ${rec.chainName}.`
-    : `The buttons on these pages use a test pool on ${rec.chainName}.`;
+    ? `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}; every other button uses ${pool}.`
+    : `The buttons on these pages use ${pool}.`;
   return `${where} ${numbers}`;
 }

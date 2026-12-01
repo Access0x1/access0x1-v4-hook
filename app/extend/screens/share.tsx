@@ -14,21 +14,23 @@ import { QrActions } from "../../components/kit/qr-actions";
 import { ShareBar } from "../../components/kit/share";
 import { NotDeployed, PageFrame } from "../components/frame";
 import { SHARE_LINKS } from "../components/site";
-import { mandate, type MandateRecord } from "../deployment";
+import { isTestChain, mandate, type MandateRecord } from "../deployment";
 
 type Choice = (typeof SHARE_LINKS)[number];
 const shown = (link: string) => link.replace(/^https:\/\//, "");
 
-/** The picture for Instagram, a status or a story: the same words as the link, the address printed on it, its QR code on it. */
-/** A link that opens a page with buttons says its pool is a test pool; the link to what Mandate is says where it is live instead. */
-export const testNote = (c: Choice, chainName: string): string => (c.key === "home" ? "" : ` Test coins only, on ${chainName}.`);
+/** A link that opens a page with buttons says which money its pool holds: test coins on the test network, real money on Base, Unichain or
+ *  Ethereum (the network switch); the link to what Mandate is says where it is live instead. */
+export const testNote = (c: Choice, chainName: string, test: boolean = isTestChain(mandate.chainId)): string =>
+  c.key === "home" ? "" : test ? ` Test coins only, on ${chainName}.` : ` Real money, on ${chainName}.`;
 
-export function postOf(c: Choice, chainName: string): GalleryPost {
+/** The picture for Instagram, a status or a story: the same words as the link, the address printed on it, its QR code on it. */
+export function postOf(c: Choice, chainName: string, test: boolean = isTestChain(mandate.chainId)): GalleryPost {
   return {
     kind: "book",
     title: `The picture for "${c.label}"`,
     headline: c.key === "exit" ? "Your money out, any time." : "Your coins, working where the swaps are.",
-    sub: `${c.words}${testNote(c, chainName)}`,
+    sub: `${c.words}${testNote(c, chainName, test)}`,
     cta: c.label,
     link: c.link,
     alt: `Mandate: ${c.label}. ${c.words}`,
@@ -38,7 +40,8 @@ export function postOf(c: Choice, chainName: string): GalleryPost {
 export function SharePage({ rec = mandate }: { rec?: MandateRecord }) {
   const [key, setKey] = useState<Choice["key"]>("money");
   const c = SHARE_LINKS.find((x) => x.key === key) ?? SHARE_LINKS[0];
-  const text = `${c.words}${testNote(c, rec.chainName)}`;
+  const test = isTestChain(rec.chainId);
+  const text = `${c.words}${testNote(c, rec.chainName, test)}`;
   return (
     <PageFrame
       title="Send Mandate to someone"
@@ -74,7 +77,7 @@ export function SharePage({ rec = mandate }: { rec?: MandateRecord }) {
 
       <div className="panel stack">
         <h2>4. Post a picture (Instagram, a status, a story)</h2>
-        <PostGallery id={`share-post-${c.key}`} posts={[postOf(c, rec.chainName)]} slug={`mandate-${c.key}`} linkText={shown(c.link)} name="Mandate" />
+        <PostGallery id={`share-post-${c.key}`} posts={[postOf(c, rec.chainName, test)]} slug={`mandate-${c.key}`} linkText={shown(c.link)} name="Mandate" />
       </div>
     </PageFrame>
   );

@@ -34,6 +34,7 @@ export function PageFrame({
   hero,
   reads,
   actions,
+  netSwitch = true,
   children,
 }: {
   title: string;
@@ -42,12 +43,14 @@ export function PageFrame({
   hero?: boolean;
   reads?: { chain: string; now: boolean };
   actions?: ReactNode;
+  /** False on a page that runs on its own networks (lend: the test networks; borrow: Robinhood Chain): the switch would change nothing there. */
+  netSwitch?: boolean;
   children: ReactNode;
 }) {
   return (
     <section className="stack">
       <header className={hero ? "hero" : undefined}>
-        <NetSwitch />
+        {netSwitch && <NetSwitch />}
         {reads && <ReadsBadge reads={reads} />}
         {kicker && <p className="kicker">{kicker}</p>}
         <h1>{title}</h1>

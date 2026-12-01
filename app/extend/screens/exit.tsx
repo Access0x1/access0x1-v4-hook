@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import { isAddress, type Hex } from "viem";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { buildExit, builderCode, type Built } from "../calls";
-import { NETWORK, fullKey, mandate, readable, type MandateRecord, type PoolKey } from "../deployment";
+import { NETWORK, fullKey, isTestChain, mandate, readable, type MandateRecord, type PoolKey } from "../deployment";
 import { head, holdingOf, previewExit, receiptOf, tokenOf, type Reading } from "../lens";
 import { poolIdOf } from "../math";
 import { SAMPLE_EXIT, SAMPLE_SHARES, SAMPLE_SUPPLY, SAMPLE_TOKENS } from "../sample";
@@ -24,6 +24,11 @@ import { StepTracker } from "../components/step-tracker";
 import { useJourney } from "../use-journey";
 
 const DEADLINE_SECONDS = 1200n;
+
+/** What the terminal command's zeros mean where the coins are real: a minimum of 0 lets the exit pay any amount, so on Base,
+ *  Unichain or Ethereum the person is told to put their own minimums in before sending it. Nothing more is said on the test network. */
+export const zeroNote = (test: boolean, chainName: string): string =>
+  test ? "" : ` On ${chainName} the coins are real money: before you send this command, put the least you will accept of each coin in place of the two zeros.`;
 const PARTS = [25, 50, 75, 100] as const;
 
 type Coin = { symbol: string; decimals: number };
@@ -325,6 +330,7 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
             <p>
               The same exit from a terminal, with your own keystore. It carries your shares, the two minimums shown above (in the coins&apos; smallest units) and the
               deadline once the amounts were read; until then they are 0. Minimums of 0 accept any amount: use them only when no page can read the pool for you.
+              {zeroNote(isTestChain(rec.chainId), rec.chainName)}
             </p>
             <pre>
               {castLine(

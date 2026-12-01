@@ -14,6 +14,9 @@ export type Offer = {
   fee: string | null;
   /** The chain the pool lives on ("Unichain Sepolia"). */
   chainName: string;
+  /** True on the test network (deployment.ts isTestChain): only then does the card say "test pool" and "test coins"; on Base, Unichain and
+   *  Ethereum it says real money. */
+  test: boolean;
   /** True when the numbers are the sample, not a reading. */
   sample: boolean;
   /** The link that goes out. */
@@ -23,12 +26,12 @@ export type Offer = {
 };
 
 export function OfferCard({ offer }: { offer: Offer }) {
-  const { pair, fee, chainName, sample, link, text } = offer;
+  const { pair, fee, chainName, test, sample, link, text } = offer;
   return (
     <section className="panel stack offer-card" aria-labelledby="offer-title">
       <p className="offer-top">
         <span className="chip" data-state="neutral">
-          Test pool · {chainName}
+          {test ? "Test pool" : "Real money"} · {chainName}
         </span>
         {sample && <SampleTag />}
       </p>
@@ -57,7 +60,9 @@ export function OfferCard({ offer }: { offer: Offer }) {
         <a href={at("/share/")}>Make a QR code, a printed card or an Instagram picture</a>, or a link that opens Put money in or Withdraw my money.
       </p>
       <p className="muted offer-small">
-        A test pool on {chainName}: test coins only, nothing here has a price outside it. What you take out is worth what the two coins are worth then.
+        {test
+          ? `A test pool on ${chainName}: test coins only, nothing here has a price outside it. What you take out is worth what the two coins are worth then.`
+          : `Real money on ${chainName}. What you take out is worth what the two coins are worth then.`}
       </p>
     </section>
   );

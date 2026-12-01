@@ -48,6 +48,9 @@ export const NET: NetKey = currentNet();
 export const REAL_MONEY = NET !== "test";
 /** The network these pages use on this load. */
 export const NETWORK: Network = NETWORKS[NET];
+/** True for a record of the test network (Unichain Sepolia): only there do the pages say "test coins", "of no value" or link to a faucet.
+ *  On Base, Unichain and Ethereum the same words would tell a person that real money is worth nothing. */
+export const isTestChain = (chainId: number): boolean => chainId === NETWORKS.test.chainId;
 
 export type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
 /** One pool of the record. `note` is shown with it wherever it can be picked (for a pool of demo coins, who holds them). */

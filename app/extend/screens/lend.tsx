@@ -38,6 +38,7 @@ const now = () => Date.now() / 1000;
 export function LendPage({ recs = records }: { recs?: LendRecord[] }) {
   return (
     <PageFrame
+      netSwitch={false}
       title="Lend and bring"
       lead="Lend dollars to the pot and earn what borrowers pay, or bring a token to its Mandate pool on Uniswap with dollars borrowed from the pot. Test networks only: their coins have no value."
     >

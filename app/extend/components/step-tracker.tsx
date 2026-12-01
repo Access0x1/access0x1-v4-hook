@@ -13,7 +13,8 @@ import type { PoolView } from "../pool-view";
 
 const WORD = { done: "Done", current: "Now", next: null } as const;
 
-/** Where to get the pool's two coins for free (coins.ts: test coins of no value, each link opened and read): step 2's links. */
+/** Where to get the pool's two coins for free (coins.ts: test coins of no value, each link opened and read): step 2's links. On Base,
+ *  Unichain and Ethereum the coins are real money and there are none, so step 2 leads to the money page's notes on the two coins. */
 export function freeCoinLinks(view: Pick<PoolView, "key" | "token0" | "token1">): CoinLink[] {
   return [...coinWords(view.key.currency0, view.token0.value.symbol).get, ...coinWords(view.key.currency1, view.token1.value.symbol).get];
 }
