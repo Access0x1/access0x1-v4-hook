@@ -2,7 +2,7 @@
 # StockLend and its LenderPot on ROBINHOOD CHAIN (4663): a holder brings a stock into its Mandate pool and borrows the dollar half
 # from lenders; a tenth of the interest goes to the LenderPot (nine tenths to the owners, one tenth to World ID humans who stake).
 #
-#   bash script/stock-lend.sh check       sends nothing: the StockLend fork proofs at the live head (bring, swap, a week, exit; a 45% fall
+#   bash script/stock-lend.sh check       sends nothing: the StockLend fork proofs at the live head (bring, swap, a week, exit; a 45% fall;
 #                                         and a close; lend any coin through the gate's route), the node's gas for both creations, and
 #                                         the verification payload recompiled to the build with a one-byte control
 #   bash script/stock-lend.sh rehearse    sends nothing: check, then the deploy itself on a local anvil fork at the head with the REAL
@@ -74,8 +74,8 @@ check() {
   [ -z "$(what_ships)" ] || stop "uncommitted changes in what gets deployed"
   ROBINHOOD_RPC="$READ_RPC" locked forge test --match-path test/fork/StockLend.fork.t.sol -vv 2>&1 | redact > .forge/stock-lend-check.out \
     || { tail -30 .forge/stock-lend-check.out; stop "the fork proofs failed"; }
-  [ "$(grep -c '\[PASS\]' .forge/stock-lend-check.out)" -ge 3 ] || stop "the fork proofs did not all run (is the fork node reachable?)"
-  echo "ok   fork of $ID at its head: $(grep -c '\[PASS\]' .forge/stock-lend-check.out) StockLend proofs pass (bring and exit, a fall and a close, lend any coin)"
+  [ "$(grep -c '\[PASS\]' .forge/stock-lend-check.out)" -ge 4 ] || stop "the fork proofs did not all run (is the fork node reachable?)"
+  echo "ok   fork of $ID at its head: $(grep -c '\[PASS\]' .forge/stock-lend-check.out) StockLend proofs pass (bring and exit, a fall and a close, an under-water close written off, lend any coin)"
   node_gas
   verify_payload
 }

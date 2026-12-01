@@ -21,7 +21,8 @@ import {FreshFeed} from "../../script/utils/FreshFeed.sol";
 ///         PoolManager, with the real TSLA and USDG: someone starts the TSLA pool with StockStarter, a lender lends USDG,
 ///         a holder brings 0.01 TSLA, Uniswap swaps run through the pool both ways, the holder exits with the stock back
 ///         and the pot whole with interest (gate L1); and after TSLA falls, a closer repays the pot exactly and the
-///         holder keeps the rest of the shares (gate L2). Runs only when ROBINHOOD_RPC is set:
+///         holder keeps the rest of the shares (gate L2); after a deeper fall, the closer pays the value less the bonus and the rest is
+///         written off (L3). Runs only when ROBINHOOD_RPC is set:
 ///   ROBINHOOD_RPC=https://rpc.mainnet.chain.robinhood.com forge test --match-path test/fork/StockLend.fork.t.sol -vv
 /// @dev The FORK ONLY puts FreshFeed at each feed's address (the feed's last real answer at the fork's clock), and moves
 ///      that answer for the fall. Coins come from the PoolManager's own balance on the fork.
@@ -188,6 +189,9 @@ contract StockLendForkTest is Test {
         emit log_named_uint("debt", debt);
         emit log_named_uint("value after the fall", value);
         assertGt(debt * 10_000, value * 8000, "not closable after a 45% fall");
+        // the regime this proof means: closable but not under water (the bonus fits inside the value), so the pot is repaid in
+        // full; the under-water close is L3
+        assertLt(debt * 10_500, value * 10_000, "under water after the fall: this is not the solvent close");
 
         uint256 cash0 = lend.cash();
         vm.prank(closer);
@@ -204,6 +208,40 @@ contract StockLendForkTest is Test {
         vm.prank(closer);
         (uint256 a0, uint256 a1) = hook.exit(key, taken, 0, 0, closer, block.timestamp + 1 hours);
         assertGt(a0 + a1, 0);
+    }
+
+    /// L3: TSLA falls 70%, the position is worth less than its debt plus the bonus: the closer pays the shares' value less the
+    ///     bonus, takes every share, the rest of the debt is written off (WrittenOff), and nothing is left owed by anyone.
+    function test_L3_underWater_theCloserPaysTheValue_andTheRestIsWrittenOff() public {
+        if (!onFork) return;
+        vm.prank(holder);
+        uint256 id = lend.bring(key, BRING, type(uint256).max, 1, block.timestamp + 1 hours);
+        StockLend.Position memory p = lend.positionOf(id);
+        address f = _feed(TSLA);
+        uint256 answer = uint256(vm.load(f, bytes32(uint256(0))));
+        vm.store(f, bytes32(uint256(0)), bytes32(answer * 30 / 100));
+        uint256 debt = lend.debtOf(id);
+        uint256 value = lend.valueOf(id);
+        emit log_named_uint("debt", debt);
+        emit log_named_uint("value after the fall", value);
+        assertGt(debt * 10_500, value * 10_000, "not under water after a 70% fall");
+
+        uint256 paid = value * 10_000 / 10_500;
+        uint256 cash0 = lend.cash();
+        uint256 c0 = IERC20(Currency.unwrap(USDG)).balanceOf(closer);
+        vm.expectEmit(true, false, false, true, address(lend));
+        emit StockLend.WrittenOff(id, debt - paid);
+        vm.prank(closer);
+        uint256 taken = lend.liquidate(id, type(uint256).max);
+        uint256 sid = uint256(PoolId.unwrap(key.toId()));
+        assertEq(c0 - IERC20(Currency.unwrap(USDG)).balanceOf(closer), paid, "the closer paid other than the value less the bonus");
+        assertEq(lend.cash(), cash0 + paid, "the pot did not take exactly what the closer paid");
+        assertEq(taken, p.shares, "the closer did not take every share");
+        assertEq(hook.balanceOf(closer, sid), p.shares);
+        assertEq(hook.balanceOf(holder, sid), 0);
+        assertEq(lend.totalScaledDebt(), 0, "a debt is still owed after the write-off");
+        emit log_named_uint("paid by the closer", paid);
+        emit log_named_uint("written off", debt - paid);
     }
 
     /// More than USDG: a lender lends with TSLA; it goes to USDG through the gate's live pinned Uniswap route, under
