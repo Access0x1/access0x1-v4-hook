@@ -130,7 +130,10 @@ minutes); its strategy is the vault secret `RANGE_STRATEGY`. The live pools open
 deployer as their curator.
 
 **Not proven yet:** a run in the enclave. Only `cre execution list mandate-range-chooser -T production-settings` showing one, and the
-width read back on chain, prove it.
+width read back on chain, prove it. Read on 2026-12-01, from RangeDesk's creation (Ethereum block 26532101, Base block 64501838) to Ethereum block 26535512 and
+Base block 64703854: the forwarder RangeDesk names (`forwarder()`) delivered 15 reports to it on Ethereum (blocks 26534380 to 26535373,
+09:30 to 12:50 UTC) and 66 on Base (blocks 64506194 to 64701186, 02:20 to 13:10 UTC), every one with `result` false, and RangeDesk
+logged no `Chosen` on either: no width has been set on chain yet.
 
 ## What was proven, 2026-11-30 (on forks of Ethereum; nothing was sent)
 

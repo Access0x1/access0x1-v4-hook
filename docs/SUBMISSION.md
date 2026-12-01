@@ -28,7 +28,7 @@ Every fact below is copied from the file named beside it; when that file changes
 
 - **Chains:** Ethereum (chain id 1), Base (8453), Unichain (130) and Robinhood Chain (4663), one address on all four.
 - **Hook address:** `0x0e35514B94E46FBd75Db57606173f72B3E0628c8`. Source: `deployments/<chain>.mandate.json` `hook`; every contract of each kit is in `docs/ON-CHAIN.md`.
-- **Source, on Etherscan:** https://etherscan.io/address/0x0e35514B94E46FBd75Db57606173f72B3E0628c8#code (also Basescan, Uniscan and Blockscout at the same address).
+- **Source, on Etherscan:** https://etherscan.io/address/0x0e35514B94E46FBd75Db57606173f72B3E0628c8#code (also Basescan and Uniscan at the same address, and Sourcify on all four networks; Robinhood Chain's Blockscout is pending).
 - **Source, on Sourcify:** https://repo.sourcify.dev/1/0x0e35514B94E46FBd75Db57606173f72B3E0628c8 (match on creation and runtime code; the same on chains 8453, 130 and 4663).
 - **Pools open, each with its first deposit:** ETH/USDC on Ethereum `0x3690a121f1b83b01bfc50ed3bd68507976439231938a78a0cd95b906dcbc8fba`,
   Base `0x382133c248f2906089a0034a88e702f5bdf46824d5aa27272e16b12ca022ebe9` and Unichain `0x72cb6863f2b965db1aac6f7e96a6449a5a68eb7e41d52353c8c4681e606d6926`.
@@ -59,7 +59,7 @@ Every fact below is copied from the file named beside it; when that file changes
   reached their line and were repaired the same day (no change under `src/`), so 707 of those 709 are caught; the 26 rows added since were each run red by name, so 733 of 735 are caught, and `docs/PROOF.md` names the two that are not.
 - Coverage of `src/`: lines 3,416 of 3,416, branches 840 of 841, functions 494 of 494 (2026-12-01, at `56c7274`, with the 1071 tests
   that need no fork); every line runs, and `docs/PROOF.md` names the one branch no test takes.
-- Four in-house cold reads on 2026-11-27, each by a reader who had not written the code:
+- Four in-house cold reads on 2026-11-27 (after an earlier one on 2026-11-17, whose seven findings, A1 to A7 in `FIXES.md`, were each fixed), each by a reader who had not written the code:
   - first, of `2d46345`: 2 high, 4 medium, 3 low; fixed in S2 to S8.
   - second, of `77a3c71`: 0 high, 3 medium, 4 low; fixed in S11, two not changed and said in `ASSUMPTIONS.md`.
   - third, of `1e5c1b3`: 0 high, 1 medium, 0 low; fixed in S13.
