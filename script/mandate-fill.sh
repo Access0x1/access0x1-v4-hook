@@ -16,7 +16,15 @@
 #                                                 the filler on the network's explorer AND on Sourcify in the same run; writes
 #                                                 "mandateFill" into deployments/<id>.mandate.json
 #   bash script/mandate-fill.sh <net> verify      sends no transaction: verifies the recorded filler again
+#   bash script/mandate-fill.sh <net> record      sends nothing: for a creation that LANDED while live stopped before writing
+#                                                 the record (code is at the address and reads back): writes it, then verifies
 #   bash script/mandate-fill.sh <net> read        sends nothing: reads the recorded filler back
+#
+# GAS_MULT (percent, default 200) is the gas limit forge sends: its own simulated gas times this. Before a node takes a send it holds
+# limit x max fee against the sender's balance, and forge's max fee is twice the base fee, so when Ethereum's base fee is high the
+# hold can pass the deployer's balance though the real cost is a quarter of it. Then rehearse and send with a smaller percent
+# (GAS_MULT=130 is forge's own default): rehearse refuses a limit under the node's own estimate plus a fifth, live refuses a percent
+# other than the rehearsed one, and live refuses a balance under the hold plus 27% (two full blocks of base-fee rise).
 #
 # Reads and forks go to Alchemy where it serves the network (~/Desktop/claude/fleet/scripts/alchemy-rpc.sh <id>; the keyed URL is
 # never printed). Ethereum sends go to Flashbots Protect, never the public mempool. One heavy job at a time on this Mac: every forge
@@ -27,12 +35,14 @@ cd "$(dirname "$self")/.."
 mkdir -p .forge
 
 stop() { echo "STOP: $*" >&2; exit 1; }
+usage() { awk 'NR>1 && /^set -euo pipefail/{exit} NR>1' "$self"; }
 lower() { tr '[:upper:]' '[:lower:]'; }
 LOCK=/tmp/claude-502/heavy.lock
 locked() { mkdir -p "$(dirname "$LOCK")"; lockf -k "$LOCK" "$@"; }
 ALCHEMY=~/Desktop/claude/fleet/scripts/alchemy-rpc.sh
 FLASHBOTS_RE='^https://rpc\.flashbots\.net(/fast)?/?(\?.*)?$'
 ACCOUNT="${ACCOUNT:-default}"
+GAS_MULT="${GAS_MULT:-200}"
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
 SCRIPT=script/MandateFillKit.s.sol:MandateFillKit
 CREATEX=0xba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed
@@ -51,7 +61,8 @@ net_of() {  # <name>: ID, PUBLIC_RPC, EXPLORER_URL, FORK_VAR, FORK_TEST for a ne
 }
 
 NET="${1:-}"; MODE="${2:-}"
-net_of "$NET" || { sed -n '2,24p' "$self"; exit 2; }
+net_of "$NET" || { usage; exit 2; }
+{ [[ "$GAS_MULT" =~ ^[0-9]+$ ]] && [ "$GAS_MULT" -ge 120 ] && [ "$GAS_MULT" -le 300 ]; } || stop "GAS_MULT is a percent from 120 to 300, not '$GAS_MULT'"
 RECORD=deployments/$ID.mandate.json
 REHEARSED=.forge/mandate-fill-rehearsed-$ID.json
 [ -f "$RECORD" ] || stop "no $RECORD"
@@ -102,6 +113,36 @@ node_gas() {  # <rpc>
   echo "ok   the node's estimate for the filler's creation through CreateX: $NODE_GAS gas"
 }
 
+# What the node holds against the balance before it takes the send: gas limit x max fee, as forge 1.8.3 sets them. The limit is
+# the one the rehearsal measured (forge's own simulated gas x GAS_MULT%), or the node's estimate x GAS_MULT% if that is larger. The
+# max fee is 2 x base fee + tip, the tip being the median of the last 10 blocks' 20th-percentile tips (blocks at least a tenth full),
+# at least 1 wei; the base fee is the larger of the latest block's and the next block's. Refuses a balance under that plus 27%: two
+# full blocks of base-fee rise between this read and forge's own, while SEND and the password are typed.
+hold_check() {  # <rpc>, after node_gas
+  local hist bal r_limit
+  hist="$(cast rpc eth_feeHistory 0xa latest '[20]' --rpc-url "$1" 2>&1)" || stop "could not read the fee history: $hist"
+  bal="$(cast balance "$DEPLOYER" --rpc-url "$1" 2>&1)" || stop "could not read the deployer's balance: $bal"
+  r_limit="$(python3 -c "import json;print(json.load(open('$REHEARSED')).get('gasLimit', 0))" 2>/dev/null || echo 0)"
+  python3 - "$NODE_GAS" "$GAS_MULT" "$bal" "$NET" "$r_limit" "$hist" <<'EOF' || exit 1
+import json, sys
+gas, mult, bal = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); net = sys.argv[4]; rehearsed = int(sys.argv[5])
+try:
+    h = json.loads(sys.argv[6])
+    bases = [int(x, 16) for x in h["baseFeePerGas"]]
+    tips = sorted(int(r[0], 16) for r, used in zip(h.get("reward") or [], h.get("gasUsedRatio") or []) if used >= 0.1 and int(r[0], 16) > 0)
+except (ValueError, KeyError, TypeError, IndexError) as e:
+    sys.exit(f"STOP: the node's fee history could not be read on {net}: {e}")
+base = max(bases[-2:]); tip = max(tips[len(tips) // 2] if tips else 1, 1)
+limit = max(rehearsed, gas * mult // 100); fee = 2 * base + tip; hold = limit * fee; need = hold * 127 // 100
+eth = lambda w: f"{w / 10**18:.18f}"
+print(f"     gas limit {limit} ({'the rehearsed limit' if limit == rehearsed else f'{mult}% of the node estimate {gas}'}), max fee {fee} wei (base fee {base}, tip {tip}): the node holds up to {eth(hold)} ETH; expected cost about {eth(gas * (base + tip))} ETH; the deployer holds {eth(bal)} ETH")
+if bal < need:
+    ceiling = (bal * 100 // 127 // limit - tip) // 2
+    sys.exit(f"STOP: the deployer's balance is under the hold plus 27% ({eth(need)} ETH) on {net}. It passes while the base fee is under {ceiling / 1e9:.3f} gwei (now {base / 1e9:.3f}): wait for a lower base fee, or add ETH")
+print("ok   the balance covers the hold with 27% to spare")
+EOF
+}
+
 check() {
   [ -z "$(what_ships)" ] || stop "uncommitted changes in what gets deployed"
   locked forge test --match-path test/MandateFill.t.sol > .forge/mandate-fill-tests.out 2>&1 || { tail -20 .forge/mandate-fill-tests.out; stop "the filler's tests failed"; }
@@ -133,20 +174,26 @@ rehearse() {
   export FOUNDRY_BROADCAST=broadcast/local FOUNDRY_CACHE_PATH=.forge/cache/local-mf
   out=.forge/mandate-fill-rehearse.out
   locked forge script "$SCRIPT" --sig 'fill()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow \
-    --gas-estimate-multiplier 200 -vv > "$out" 2>&1 || { tail -30 "$out"; stop "the creation failed on the fork"; }
+    --gas-estimate-multiplier "$GAS_MULT" -vv > "$out" 2>&1 || { tail -30 "$out"; stop "the creation failed on the fork"; }
+  local limit
+  [ "$(grep -c 'Estimated total gas used for script' "$out")" = 1 ] || stop "forge did not print the gas it would send exactly once"
+  limit="$(awk -F': ' '/Estimated total gas used for script/{print $2; exit}' "$out" | tr -d '[:space:]')"
+  [[ "$limit" =~ ^[0-9]+$ ]] || stop "forge's gas line is not a number: $limit"
+  [ $((limit * 5)) -ge $((NODE_GAS * 6)) ] || stop "at GAS_MULT=$GAS_MULT forge would send a limit of $limit gas, under the node's estimate ($NODE_GAS) plus a fifth: use a larger GAS_MULT"
+  echo "ok   at GAS_MULT=$GAS_MULT forge sends a limit of $limit gas; the node's estimate ($NODE_GAS) plus a fifth is $((NODE_GAS * 6 / 5))"
   [ "$(awk '$1=="FILL"{print $2}' "$out" | lower)" = "$(echo "$FILL" | lower)" ] || stop "the filler landed elsewhere on the fork"
   [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$((nonce + 1))" ] || stop "the creation did not take exactly one nonce"
   locked forge script "$SCRIPT" --sig 'checkFill(address)' "$FILL" --rpc-url "$local_rpc" >/dev/null 2>&1 || stop "the filler does not read back on the fork"
   echo "ok   on a fork of $NET at block $block: MandateFill at $FILL (nonce $nonce), hook, manager, reactors and WETH read back"
   commit="$(git rev-parse --short HEAD)"
-  python3 - "$REHEARSED" "$nonce" "$FILL" "$commit" "$block" "$NODE_GAS" <<'EOF'
+  python3 - "$REHEARSED" "$nonce" "$FILL" "$commit" "$block" "$NODE_GAS" "$GAS_MULT" "$limit" <<'EOF'
 import json, sys
-f, nonce, fill, commit, block, node = sys.argv[1:7]
-json.dump({"nonce": int(nonce), "mandateFill": fill, "commit": commit, "forkBlock": int(block), "nodeGas": int(node)},
-          open(f, "w"), indent=2)
+f, nonce, fill, commit, block, node, mult, limit = sys.argv[1:9]
+json.dump({"nonce": int(nonce), "mandateFill": fill, "commit": commit, "forkBlock": int(block), "nodeGas": int(node),
+           "gasMult": int(mult), "gasLimit": int(limit)}, open(f, "w"), indent=2)
 EOF
   rm -rf cache/MandateFillKit.s.sol/"$ID" 2>/dev/null || true
-  echo "ok   wrote $REHEARSED; live sends this exact creation and refuses if the nonce or the commit moved"
+  echo "ok   wrote $REHEARSED; live sends this exact creation and refuses if the nonce, the commit or GAS_MULT moved"
 }
 
 record_fill() {  # <address> <broadcast record>
@@ -165,8 +212,48 @@ verify_fill() {  # <broadcast record>
   local left=""
   python3 script/utils/explorer_verify.py sourcify "$1" "$ID" "${VERIFY_MINUTES:-30}" || left="$left sourcify"
   python3 script/utils/explorer_verify.py verify "$1" "$ID" "${VERIFY_MINUTES:-30}" || left="$left explorer"
-  [ -z "$left" ] || stop "not verified yet on:$left. The filler is live. Resume: bash script/mandate-fill.sh $NET verify"
+  [ -z "$left" ] || stop "not verified yet on:$left. The filler is LIVE and its record is written: commit $RECORD and $1. Nothing is to be sent again. Resume the verification: bash script/mandate-fill.sh $NET verify"
   echo "ok   the filler is verified on Sourcify and on $EXPLORER_URL"
+}
+
+BCAST=broadcast/MandateFillKit.s.sol/$ID/fill-latest.json
+# The last send's transaction hash and the seconds since it was written, from forge's own record (empty when there is none).
+sent_hash() { python3 -c "
+import json, os, time, sys
+p = '$BCAST'
+if not os.path.exists(p): sys.exit(0)
+d = json.load(open(p)); t = (d.get('transactions') or [{}])[0].get('hash')
+if t: print(t, int(time.time() - int(d.get('timestamp') or 0) / 1000))
+"; }
+has_receipt() { cast receipt "$1" status --rpc-url "$READ_RPC" >/dev/null 2>&1; }
+# What a stop after SEND tells the owner: which transaction, that it may still land, and what to run when it has.
+after_send() {  # <what went wrong>
+  local h; h="$(sent_hash | cut -d' ' -f1)"
+  echo "STOP: $1" >&2
+  if [ -n "$h" ]; then
+    echo "      The send is transaction $h. It may still land: do NOT run live again." >&2
+    echo "      Look: cast receipt $h --rpc-url $PUBLIC_RPC" >&2
+    [ "$ID" = 1 ] && echo "      On Ethereum also: https://protect.flashbots.net/tx/$h (Protect keeps a transaction for 25 blocks, about 5 minutes)" >&2
+    echo "      If it landed: bash script/mandate-fill.sh $NET record   (sends nothing: reads the filler back, writes the record, verifies)" >&2
+  else
+    echo "      No transaction was recorded as sent. Paste this output." >&2
+  fi
+  exit 1
+}
+
+record() {
+  [ -z "$REC_FILL" ] || stop "$RECORD already names a mandateFill ($REC_FILL): nothing to record. To verify it again: bash script/mandate-fill.sh $NET verify"
+  local h st
+  h="$(sent_hash | cut -d' ' -f1)"; [ -n "$h" ] || stop "no send is recorded in $BCAST"
+  st="$(cast receipt "$h" status --rpc-url "$READ_RPC" 2>/dev/null | awk '{print $1}')" || true
+  [ "$st" = 1 ] || stop "transaction $h has no successful receipt on $NET (status '${st:-none}'): nothing landed"
+  net_check "$READ_RPC"
+  [ -n "$(cast code "$FILL" --rpc-url "$READ_RPC" | sed 's/^0x$//')" ] || stop "no code at $FILL on $NET"
+  locked forge script "$SCRIPT" --sig 'checkFill(address)' "$FILL" --rpc-url "$READ_RPC" >/dev/null 2>&1 || stop "the filler does not read back from the public node"
+  echo "ok   MandateFill at $FILL on $NET (transaction $h), every immutable read back from the public node"
+  record_fill "$FILL" "$BCAST"
+  verify_fill "$BCAST"
+  echo "DONE MandateFill on $NET at $FILL. Commit $RECORD and $BCAST."
 }
 
 live() {
@@ -175,10 +262,13 @@ live() {
   [ -z "$REC_FILL" ] || stop "$RECORD already names a mandateFill ($REC_FILL)"
   [ -z "$(what_ships)" ] || stop "uncommitted changes in what gets deployed"
   [ -f "$REHEARSED" ] || stop "no rehearsal: run  bash script/mandate-fill.sh $NET rehearse  first"
-  local nonce r_nonce r_commit r_fill out bcast
+  local nonce r_nonce r_commit r_fill r_mult out
   r_nonce="$(python3 -c "import json;print(json.load(open('$REHEARSED'))['nonce'])")"
   r_commit="$(python3 -c "import json;print(json.load(open('$REHEARSED'))['commit'])")"
   r_fill="$(python3 -c "import json;print(json.load(open('$REHEARSED'))['mandateFill'])")"
+  # a rehearsal written before GAS_MULT existed ran at 200
+  r_mult="$(python3 -c "import json;print(json.load(open('$REHEARSED')).get('gasMult', 200))")"
+  [ "$GAS_MULT" = "$r_mult" ] || stop "GAS_MULT is $GAS_MULT; the rehearsal ran at $r_mult: send with GAS_MULT=$r_mult, or rehearse again"
   nonce="$(nonce_both "$READ_RPC")"
   [ "$nonce" = "$r_nonce" ] || stop "the deployer's nonce is $nonce; the rehearsal was at $r_nonce: rehearse again"
   git diff --quiet "$r_commit" HEAD -- src script/MandateFillKit.s.sol script/utils || stop "what gets deployed changed since the rehearsal at $r_commit: rehearse again"
@@ -186,20 +276,27 @@ live() {
   [ "$(echo "$FILL" | lower)" = "$(echo "$r_fill" | lower)" ] || stop "the filler's address moved since the rehearsal"
   [ -z "$(cast code "$FILL" --rpc-url "$READ_RPC" | sed 's/^0x$//')" ] || stop "code is already at $FILL"
   node_gas "$READ_RPC"
+  hold_check "$READ_RPC"
+  # an earlier send of this same creation: on Ethereum it went to Flashbots Protect, which no public node can see while it waits
+  local earlier; earlier="$(sent_hash)"
+  if [ -n "$earlier" ] && ! has_receipt "${earlier%% *}"; then
+    [ "${earlier##* }" -gt 900 ] || stop "an earlier send (${earlier%% *}, ${earlier##* } s ago) has no receipt yet and may still land: wait 15 minutes from that send, then run live again (it re-checks the nonce and the address)"
+    echo "note an earlier send (${earlier%% *}) never landed: it is ${earlier##* } s old and the deployer's nonce is still $nonce"
+  fi
   echo "plan one transaction from $DEPLOYER at nonce $nonce on $NET ($ID): CreateX CREATE3 of MandateFill at $FILL"
   [ -t 0 ] || stop "live needs a terminal"
   printf 'Type SEND to deploy MandateFill from %s on %s: ' "$DEPLOYER" "$NET"; read -r word; [ "$word" = SEND ] || stop "not sent"
   out=.forge/mandate-fill-live.out
   locked forge script "$SCRIPT" --sig 'fill()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow \
-    --chain "$ID" --gas-estimate-multiplier 200 -vv > "$out" 2>&1 || { tail -20 "$out"; stop "the deploy stopped: paste this output, do not run it again"; }
-  [ "$(awk '$1=="FILL"{print $2}' "$out" | lower)" = "$(echo "$FILL" | lower)" ] || stop "no filler line in the output: paste $out"
+    --chain "$ID" --gas-estimate-multiplier "$GAS_MULT" -vv > "$out" 2>&1 || { tail -20 "$out"; after_send "forge stopped during the send: paste this output"; }
+  [ "$(awk '$1=="FILL"{print $2}' "$out" | lower)" = "$(echo "$FILL" | lower)" ] || after_send "no filler line in forge's output ($out)"
   for _ in $(seq 1 60); do [ -n "$(cast code "$FILL" --rpc-url "$READ_RPC" 2>/dev/null | sed 's/^0x$//')" ] && break; sleep 3; done
-  locked forge script "$SCRIPT" --sig 'checkFill(address)' "$FILL" --rpc-url "$READ_RPC" >/dev/null 2>&1 || stop "the filler did not read back from the public node"
+  [ -n "$(cast code "$FILL" --rpc-url "$READ_RPC" 2>/dev/null | sed 's/^0x$//')" ] || after_send "no code at $FILL after 3 minutes"
+  locked forge script "$SCRIPT" --sig 'checkFill(address)' "$FILL" --rpc-url "$READ_RPC" >/dev/null 2>&1 || after_send "the filler did not read back from the public node"
   echo "ok   MandateFill at $FILL on $NET, every immutable read back from the public node"
-  bcast="broadcast/MandateFillKit.s.sol/$ID/fill-latest.json"
-  record_fill "$FILL" "$bcast"
-  verify_fill "$bcast"
-  echo "DONE MandateFill on $NET at $FILL. Commit $RECORD and $bcast."
+  record_fill "$FILL" "$BCAST"
+  verify_fill "$BCAST"
+  echo "DONE MandateFill on $NET at $FILL. Commit $RECORD and $BCAST."
 }
 
 read_back() {
@@ -212,7 +309,8 @@ case "$MODE" in
   check) check ;;
   rehearse) rehearse ;;
   live) live ;;
+  record) record ;;
   verify) [ -n "$REC_FILL" ] || stop "no mandateFill in $RECORD"; verify_fill "$(python3 -c "import json;print(json.load(open('$RECORD'))['mandateFill']['record'])")" ;;
   read) read_back ;;
-  *) sed -n '2,24p' "$self"; exit 2 ;;
+  *) usage; exit 2 ;;
 esac
