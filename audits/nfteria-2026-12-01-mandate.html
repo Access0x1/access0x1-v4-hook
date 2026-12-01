@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mandate Security Review — NFTeria</title>
+<meta name="description" content="NFTeria's security review of the Mandate Uniswap v4 hook at commit 56e6c60, as deployed at 0x0e35514B94E46FBd75Db57606173f72B3E0628c8 on Ethereum, Base, Unichain and Robinhood Chain.">
+<meta name="robots" content="index,follow">
+<style>
+:root{--bg:#fbfaf7;--ink:#16161a;--muted:#5b5b66;--line:#e3e1da;--card:#ffffff;--accent:#5b3fd6;--ok:#14794a;--warn:#9a5b00;--bad:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#111114;--ink:#ececf1;--muted:#a3a3ae;--line:#2c2c33;--card:#18181d;--accent:#a996ff;--ok:#5fd39a;--warn:#f0b35a;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:40px 16px 80px}
+h1{font-size:2rem;line-height:1.2;margin:0 0 6px}
+h2{font-size:1.3rem;margin:40px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:1.05rem;margin:24px 0 6px}
+p,li{color:var(--ink)}
+.muted{color:var(--muted)}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;word-break:break-all}
+a{color:var(--accent)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:16px 0}
+.disclose{border-left:4px solid var(--warn)}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.93rem}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600}
+.wrap{overflow-x:auto}
+.tag{display:inline-block;font-size:.75rem;font-weight:700;padding:1px 8px;border-radius:99px;border:1px solid currentColor}
+.h{color:var(--bad)}.m{color:var(--warn)}.l{color:var(--muted)}.f{color:var(--ok)}
+.kv td:first-child{color:var(--muted);width:34%}
+footer{margin-top:48px;font-size:.85rem;color:var(--muted)}
+@media print{body{background:#fff;color:#000}a{color:#000}.box{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<p class="muted">NFTeria · Security review · Report date 2026-12-01 (UTC)</p>
+<h1>Mandate: a Uniswap v4 hook</h1>
+<p>Review of the hook and its price source at commit <code>56e6c60</code>, the commit deployed at
+<code>0x0e35514B94E46FBd75Db57606173f72B3E0628c8</code> on Ethereum, Base, Unichain and Robinhood Chain.</p>
+
+<div class="box disclose">
+<strong>Independence.</strong> NFTeria and Access0x1, the developer of Mandate, have the same owner.
+This review is not independent of the developer, and it is not a third-party audit. It is an in-house review that
+applies the method of a third-party audit (scope at a fixed commit, cold manual reads, automated analysis, tests that
+reproduce each finding, a fix review) and publishes its evidence, so that anyone can check each claim against the
+verified source on the explorers. A review by a firm unrelated to the developer has not been done.
+</div>
+
+<h2>1. Summary</h2>
+<div class="wrap"><table class="kv">
+<tr><td>Code</td><td><code>src/Mandate.sol</code>, <code>src/libraries/*</code>, <code>src/interfaces/*</code>, <code>src/price/ChainlinkSource.sol</code> at <code>56e6c60</code></td></tr>
+<tr><td>Size</td><td>2,741 nSLOC in the 27 in-scope files (the whole <code>src/</code> tree at that commit is 5,635 nSLOC in 42 files)</td></tr>
+<tr><td>Compiler</td><td>solc 0.8.38, EVM cancun, optimizer 1,000,000 runs, no via-IR</td></tr>
+<tr><td>Hook permissions</td><td>address mask <code>0x28C8</code>: beforeInitialize, beforeAddLiquidity, beforeSwap, afterSwap, beforeSwapReturnDelta</td></tr>
+<tr><td>Reads</td><td>Five cold manual reads (2026-11-17 and four on 2026-11-27), each by a reviewer who had not written the code, each at one fixed commit</td></tr>
+<tr><td>Findings</td><td>2 high, 8 medium, 8 low in the four reads of 2026-11-27, plus 7 in the read of 2026-11-17</td></tr>
+<tr><td>Status</td><td>Every high and medium is fixed before the deployed commit. Three lows are stated limits, not changed (section 5). No finding is open in the deployed code.</td></tr>
+<tr><td>Upgradeability</td><td>None. No proxy, no <code>delegatecall</code>, no <code>selfdestruct</code> in scope</td></tr>
+</table></div>
+
+<h2>2. Scope</h2>
+<p>In scope: the hook contract, the six linked libraries deployed with it, every library compiled into it, its interfaces,
+and the Chainlink price source it reads. Addresses are the same on all four networks.</p>
+<div class="wrap"><table>
+<tr><th>Contract</th><th>Address</th><th>Source</th></tr>
+<tr><td>Mandate (the hook)</td><td><code>0x0e35514B94E46FBd75Db57606173f72B3E0628c8</code></td><td><a href="https://etherscan.io/address/0x0e35514B94E46FBd75Db57606173f72B3E0628c8#code">Etherscan</a> · <a href="https://basescan.org/address/0x0e35514B94E46FBd75Db57606173f72B3E0628c8#code">Basescan</a> · <a href="https://uniscan.xyz/address/0x0e35514B94E46FBd75Db57606173f72B3E0628c8#code">Uniscan</a></td></tr>
+<tr><td>ChainlinkSource</td><td><code>0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808</code></td><td><a href="https://etherscan.io/address/0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808#code">Etherscan</a></td></tr>
+<tr><td>Curation (library)</td><td><code>0x06b95B98BB6Fa359193B065478c5dF562EA0fE29</code></td><td><a href="https://etherscan.io/address/0x06b95B98BB6Fa359193B065478c5dF562EA0fE29#code">Etherscan</a></td></tr>
+<tr><td>Money (library)</td><td><code>0x5795e590366f58Dbed4883b39DDbCC80f481249E</code></td><td><a href="https://etherscan.io/address/0x5795e590366f58Dbed4883b39DDbCC80f481249E#code">Etherscan</a></td></tr>
+<tr><td>Opening (library)</td><td><code>0x60767f81C01396ec0acf751aBf061D7B1aE948C6</code></td><td><a href="https://etherscan.io/address/0x60767f81C01396ec0acf751aBf061D7B1aE948C6#code">Etherscan</a></td></tr>
+<tr><td>Orders (library)</td><td><code>0x841e240463238662534DA0C280873fF3610f9a33</code></td><td><a href="https://etherscan.io/address/0x841e240463238662534DA0C280873fF3610f9a33#code">Etherscan</a></td></tr>
+<tr><td>Swapping (library)</td><td><code>0x2FeA09f4963f862A7069A8fefA418fed931CD3B8</code></td><td><a href="https://etherscan.io/address/0x2FeA09f4963f862A7069A8fefA418fed931CD3B8#code">Etherscan</a></td></tr>
+<tr><td>Waits (library)</td><td><code>0x90dbc3A63630e85BF06f3613bdC7B34A501901f3</code></td><td><a href="https://etherscan.io/address/0x90dbc3A63630e85BF06f3613bdC7B34A501901f3#code">Etherscan</a></td></tr>
+</table></div>
+<p class="muted">Out of scope: the optional helper contracts beside the hook (stats, rebates, the tip jar, the range desk, stock and
+lending helpers), the web app, and the Uniswap v4 core and periphery contracts, which are taken as audited by their authors.
+Robinhood Chain's copies are verified on Sourcify; Blockscout verification there was still finishing on the report date.</p>
+
+<h2>3. Method</h2>
+<ul>
+<li><strong>Cold manual reads.</strong> Five reads. Each reviewer read the code cold at one commit and graded findings by severity. Each finding then got a test that failed on the commit the read was of, before any fix was written. Each fix was read again, and the next read started from the fixed commit.</li>
+<li><strong>Static analysis.</strong> forge lint (forge 1.8.3), Slither 0.11.5 and Aderyn 0.6.8, run on 2026-12-01. In scope they reported 290 items: 147 forge lint, 97 Slither, 46 Aderyn. Each has a written reason in the repository's reviewed list, and 0 were unreviewed. The largest groups are unused returns, events after external calls, block timestamps, and grid rounding (divide then multiply) that is intended.</li>
+<li><strong>Tests.</strong> 930 tests passed, 0 failed, 0 skipped (fuzz seed <code>0x2911</code>, 2026-11-29). Uniswap's own <code>V4Quoter</code> quotes every swap path to the unit of what the swap pays, including a 10,000-run fuzz.</li>
+<li><strong>Invariants.</strong> Eight invariants hold over random sequences of joins, exits, swaps, Chainlink moves, arbitrage, a stale feed, and share transfers (64 runs × 4,096 calls, 0 reverts). The eight: shares sum to supply; the hook holds exactly the unreleased fee; the idle book is covered; no exit fails; the marks stay ordered; every holder can leave at any price; at most one grid step of value is idle after a move; the hook holds no tokens but gifts.</li>
+<li><strong>Mutation testing.</strong> 709 mutations of <code>src/</code>, one rule broken at a time. 707 were caught by a failing test. The 2 not caught are named in section 5.</li>
+<li><strong>Coverage.</strong> Lines 2,847 of 2,848; branches 695 of 706; functions 424 of 424. The one unrun line is a refusal the hook's own dispatch cannot reach.</li>
+<li><strong>Fork tests.</strong> Run against Ethereum and Base mainnet state. Arrakis's v4 module accepts a Mandate pool, with the return-delta bit and all.</li>
+<li><strong>Permissions ↔ address.</strong> A test checks that the deployed address bits equal the declared permissions. That test was itself checked by sabotage: it fails when the address is mined for a different mask.</li>
+<li><strong>Not done.</strong> Formal verification (Halmos) has not been run on this commit.</li>
+</ul>
+
+<h2>4. Findings</h2>
+<h3>4.1 First read of 2026-11-27 (the build before the fix round)</h3>
+<div class="wrap"><table>
+<tr><th>#</th><th>Severity</th><th>Finding</th><th>Status</th></tr>
+<tr><td>1</td><td><span class="tag h">High</span></td><td>A signed range move could be sandwiched. The range was re-placed at the pool's own price, which could be pushed up to 120 ticks from Chainlink's, and then traded back at the providers' cost.</td><td><span class="tag f">Fixed</span> A move needs the pool's price within the move gap of Chainlink's (base fee in pips / 50: 10 ticks at 500 pips). A floating pool is first reset to Chainlink's price by the hook's own swap. The curator signs a width only, never ticks.</td></tr>
+<tr><td>2</td><td><span class="tag h">High</span></td><td>Availability: a pool holding one token could never be given a range again.</td><td><span class="tag f">Fixed</span> The range is placed by what the pool holds, one-sided when one coin is gone. An invariant bounds what stays idle.</td></tr>
+<tr><td>3</td><td><span class="tag m">Medium</span></td><td>A dust first deposit could fix the hold basket without one token, so the curator fee paid on price direction.</td><td><span class="tag f">Fixed</span> A first deposit needs at least 1,000 raw units of each coin and the pool's price within the move gap.</td></tr>
+<tr><td>4</td><td><span class="tag m">Medium</span></td><td>A waiting order filled the swapper at Chainlink's price even when that was worse than the pool or past the swap's own price limit.</td><td><span class="tag f">Fixed</span> A fill must be no worse than the pool and within the swap's limit.</td></tr>
+<tr><td>5</td><td><span class="tag m">Medium</span></td><td>A dust swap could take healthy waiting orders out of the line.</td><td><span class="tag f">Fixed</span></td></tr>
+<tr><td>6</td><td><span class="tag m">Medium</span></td><td>One Chainlink jump wider than half the range between two swaps could leave a funded pool idle.</td><td><span class="tag f">Fixed</span> Placement by holdings, and the move rule.</td></tr>
+<tr><td>7</td><td><span class="tag l">Low</span></td><td>The fee's move term had no time decay. A quiet pool's first swap paid for the whole drift.</td><td><span class="tag f">Fixed</span> The move term is owed for 5 blocks.</td></tr>
+<tr><td>8</td><td><span class="tag l">Low</span></td><td>One maximum age covered both price feeds.</td><td><span class="tag f">Fixed</span> Each feed has its own age limit, set once when the coin is added and never loosened.</td></tr>
+<tr><td>9</td><td><span class="tag l">Low</span></td><td>Anyone could open a deployment kit's pool first on a network not yet sent to.</td><td><span class="tag f">Fixed</span> Every kit opens a pool and makes its first deposit in the same run.</td></tr>
+</table></div>
+
+<h3>4.2 Second, third and fourth reads of 2026-11-27</h3>
+<div class="wrap"><table>
+<tr><th>Read</th><th>Of commit</th><th>High</th><th>Medium</th><th>Low</th><th>Status</th></tr>
+<tr><td>second</td><td><code>77a3c71</code></td><td>0</td><td>3</td><td>4</td><td>Medium, fixed: R2-1, a dust swap in the block where Chainlink moves took the whole move term (the term now stays owed for 5 blocks from when the move last grew); R2-2, a stranger's dust could freeze the range (a pool counts as one coin when the other is worth under one grid step); R2-3, a stranger's dust position could turn off the first deposit's alignment (the price check now runs after the alignment swap). Low, fixed: R2-4, a base fee under 50 pips gave a move gap of 0 (OPEN refuses it); R2-5, an alignment could orphan a range holding liquidity. Low, stated: R2-6, R2-7 (section 5).</td></tr>
+<tr><td>third</td><td><code>1e5c1b3</code></td><td>0</td><td>1</td><td>0</td><td>Fixed. The one-coin measure is taken at Chainlink's price, not the pool's, so a pushed pool price cannot freeze moves.</td></tr>
+<tr><td>fourth</td><td><code>4e8da1f</code></td><td>0</td><td>0</td><td>1</td><td>L1 stated, not changed (section 5). A test was added proving each caller passes Chainlink's price.</td></tr>
+</table></div>
+
+<h3>4.3 Read of 2026-11-17</h3>
+<p>Seven findings (A1 to A7). Two examples: a limit order that one swap entered and the next swap crossed was never filled (A1); a limit-order bucket's swap fees went to whoever changed it first (A2). Severity was not graded in that read. All seven are fixed, and each is held by a test that failed on the code that read was of.</p>
+
+<h2>5. Stated limits (acknowledged, not changed)</h2>
+<ul>
+<li><strong>R2-6 (low).</strong> A signed width cannot be revoked before its deadline; the nonce moves only on a successful steer. A curator limits this with short deadlines. A width only sets the range's size within the pool's bounds; it moves no funds.</li>
+<li><strong>R2-7 (low).</strong> A quote taken in the block of the pool's last swap can differ from the next block's execution, which may move the range and pay a different fee. Swappers protect themselves with their own price limit, as on any v4 pool.</li>
+<li><strong>L1 (low).</strong> After Chainlink has moved D ticks since the range was last placed, a free push can grow the bound on what stays idle by 1.0001^(D/2). It stays a bound, and no principal moves.</li>
+<li><strong>Waiting orders.</strong> Many dust orders parked ahead of a real one can delay its fills, never its withdrawal. A swap walks at most 4 waits. A wait above 2^127 − 1 raw units cannot be taken back; no real token reaches that size.</li>
+<li><strong>Mutation testing.</strong> Two of 709 mutations survive, <code>edge-rule-tick-edge-unchecked</code> and <code>first-a-swap-that-moved-coin-is-kept</code>; both are named in the project's proof document.</li>
+<li><strong>Oracle trust.</strong> Prices are Chainlink's only. A coin is added by the price source's owner after a public wait. The list is add-only, so a feed cannot be swapped out. A stale feed stops joins and waiting-order fills. Swaps and exits go on.</li>
+</ul>
+
+<h2>6. Uniswap routing criteria, checked against the code</h2>
+<div class="wrap"><table>
+<tr><th>Criterion</th><th>Result</th><th>Evidence at <code>56e6c60</code></th></tr>
+<tr><td>Deployed on a supported mainnet</td><td><span class="tag f">Met</span></td><td>Ethereum, Base and Unichain, at one address. Robinhood Chain too.</td></tr>
+<tr><td>Source verified</td><td><span class="tag f">Met</span></td><td>Etherscan, Basescan and Uniscan show the full source; Sourcify shows 12 of 12 contracts on Ethereum and Base, and 11 of 11 on Unichain.</td></tr>
+<tr><td>Does not modify or bypass the protocol fee</td><td><span class="tag f">Met</span></td><td>The hook never sets the protocol fee. It sets only the LP fee, through v4's override, capped at 1% (<code>FeeCurve.MAX_SWAP_FEE</code> = 10,000 pips). Waiting-order matching is the one path that trades outside the pool. It reads the pool's protocol fee from slot0 and matches nothing while that fee is on for the swap's direction. The whole swap then trades in the pool and pays the fee (<code>Waits.matchSwap</code>).</td></tr>
+<tr><td>Not upgradeable</td><td><span class="tag f">Met</span></td><td>No proxy, no <code>delegatecall</code>, no <code>selfdestruct</code>. Libraries are linked at fixed addresses. Pool settings are fixed when the pool opens.</td></tr>
+<tr><td>Not extractive</td><td><span class="tag f">Met</span></td><td>All three extractive faults (findings 1, 3 and 4) are fixed. The curator signs a width only and is paid only on gains above a high-water mark. That fee is capped at 20% (<code>FeeBook.MAX_FEE_BPS</code> = 2,000) and clawed back on a fall.</td></tr>
+<tr><td>No custom swap calldata</td><td><span class="tag f">Met</span></td><td>No callback requires hook data. A swap with empty hook data is complete. Non-empty hook data only asks <code>afterSwap</code> to write a receipt event. The hooklist bot classified the hook <code>requiresCustomSwapData: false</code>.</td></tr>
+<tr><td>Swap access</td><td><span class="tag f">Open</span></td><td>No allowlist on swapping (<code>swapAccess: none</code>). Only the first swap of a block can move the range.</td></tr>
+</table></div>
+
+<h2>7. Who controls what</h2>
+<div class="wrap"><table>
+<tr><th>Role</th><th>Can</th><th>Cannot</th></tr>
+<tr><td>Curator of a pool</td><td>Sign a new range width within the pool's bounds (EIP-712 or ERC-1271)</td><td>Choose ticks, move funds, change fees or settings, or block exits</td></tr>
+<tr><td>Price source owner</td><td>Add a coin and its Chainlink feed after a public wait</td><td>Remove a feed, replace one, or loosen an age limit</td></tr>
+<tr><td>Liquidity provider</td><td>Join; exit at any time, at any price</td><td>—</td></tr>
+<tr><td>Swapper</td><td>Swap with plain calldata; optionally park a waiting order or place a limit order</td><td>—</td></tr>
+</table></div>
+
+<h2>8. Reproducing this review</h2>
+<p>The deployed source can be read on the explorers linked in section 2. On request, the test suite, the reviewed analyser
+list, the mutation script and the dated record of every fix can be read by reviewers in the developer's private repository.
+The commit hashes named in this report identify each step.</p>
+
+<footer>
+<p>Prepared by NFTeria. Report for commit <code>56e6c60</code>; it says nothing about any other build. A finding not listed here
+was not found by this review; that does not mean none exists. Mandate is proprietary software of Access0x1.</p>
+</footer>
+</main>
+</body>
+</html>
