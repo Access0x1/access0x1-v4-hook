@@ -62,12 +62,14 @@ contract RateFeed is IChainlinkFeed {
         return (roundId, answer, startedAt, updatedAt, answeredInRound);
     }
 
-    /// @dev rate x dollar, scaled from the rate's decimals away; 0 when either answer is not positive (the gate reads 0 as no
-    ///      price). The time is the older of the two; 0 when either is 0.
+    /// @dev rate x dollar, scaled from the rate's decimals away; 0 when either answer is not positive or the product does not
+    ///      fit an int256 (the gate reads 0 as no price). The time is the older of the two; 0 when either is 0.
     function _times(int256 r, uint256 rAt) private view returns (int256 answer, uint256 at) {
         (, int256 d,, uint256 dAt,) = dollar.latestRoundData();
         if (r <= 0 || d <= 0 || rAt == 0 || dAt == 0) return (0, 0);
-        answer = int256((uint256(r) * uint256(d)) / 10 ** rateDecimals);
+        uint256 q = (uint256(r) * uint256(d)) / 10 ** rateDecimals;
+        if (q > uint256(type(int256).max)) return (0, 0); // too large to be a price: no price, never a wrapped answer
+        answer = int256(q);
         at = rAt < dAt ? rAt : dAt;
     }
 }

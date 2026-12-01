@@ -79,6 +79,22 @@ contract RateFeedTest is Test {
         assertEq(at, 0);
     }
 
+    /// @notice A product too large for int256 is no price, never a wrapped negative or a wrong positive answer.
+    function test_anAnswerTooLargeForInt256_isNoPrice() public {
+        SetFeed r0 = new SetFeed(0);
+        SetFeed d0 = new SetFeed(0);
+        r0.set(1, int256(2 ** 127), 999_000);
+        d0.set(1, int256(2 ** 128), 999_000); // 2**255: one past int256's top
+        RateFeed big = new RateFeed(r0, d0, "too big");
+        (, int256 answer,, uint256 at,) = big.latestRoundData();
+        assertEq(answer, 0);
+        assertEq(at, 0);
+        d0.set(2, int256(2 ** 128 - 1), 999_100); // just under the top: the answer stands
+        (, answer,, at,) = big.latestRoundData();
+        assertEq(uint256(answer), uint256(2 ** 127) * (2 ** 128 - 1));
+        assertEq(at, 999_000);
+    }
+
     function test_constructor_refusesAFeedWithoutCode() public {
         vm.expectRevert(RateFeed.BadFeed.selector);
         new RateFeed(IChainlinkFeed(address(0xBEEF)), dollar, "x");
