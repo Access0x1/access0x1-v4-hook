@@ -2,15 +2,15 @@
 // extend/tests/proof.test.ts fails when the two differ, so the page cannot keep a count the repository has moved past. The networks are the
 // ones script/mainnet.sh and script/robinhood.sh deploy to; the page names no address on them until a live deploy was read back (the record).
 
-/** What `forge test` (2026-11-29, with that day's two tests), the coverage script (2026-11-27, at `ce7dd66`) and `ANCHORS_ONLY=1` sabotage printed at the hook commit named here (docs/PROOF.md). */
+/** What `forge test`, the coverage script and `ANCHORS_ONLY=1` sabotage printed on 2026-12-01 at the hook commit named here (docs/PROOF.md). */
 export const PROOF = {
-  commit: "afacc09",
-  tests: 930,
-  lines: { hit: 2847, of: 2848 },
-  branches: { hit: 695, of: 706 },
-  functions: { hit: 424, of: 424 },
+  commit: "56c7274",
+  tests: 1129,
+  lines: { hit: 3416, of: 3416 },
+  branches: { hit: 840, of: 841 },
+  functions: { hit: 494, of: 494 },
   /** `ANCHORS_ONLY=1 bash script/sabotage.sh`: the mutations of src/ the script holds, every one applies (docs/PROOF.md says which runs hold each). */
-  mutations: 709,
+  mutations: 735,
   forks: [
     { what: "Robinhood Chain: stocks and Chainlink's stock feeds", passed: 15, of: 15, block: 119_593_279, on: "2026-11-20" },
     { what: "Arrakis managing a position beside the hook, on Ethereum and Base", passed: 2, of: 2, block: null, on: "2026-11-29" },

@@ -35,7 +35,7 @@ Every fact below is copied from the file named beside it; when that file changes
   Robinhood Chain's NVDA/USDG and TSLA/USDG pools follow while the stock feeds print (each printed within the last 12 hours; they print outside market hours too).
 - **PrivateSwap (Ethereum):** `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433`, live since 2026-11-30 (nonce 114, verified on Etherscan and
   Sourcify). Source: `deployments/1.mandate.json` `privateSwap`; what it keeps private is in `docs/CONFIDENTIAL.md`.
-- **Repository:** github.com/Access0x1/access0x1-v4-hook, private and proprietary (`LICENSE`); judges have read access.
+- **Repository:** github.com/Access0x1/access0x1-v4-hook, private and proprietary (`LICENSE`); the judges get read access by GitHub invitation.
 - **Start and end commit:** start `311d999` (tag `HK-UHI11-1185`, 2026-11-15, `README.md`). The end commit is the commit of the git tag
   `uhi11-submission`. That tag is made at submission, so it does not exist before then; after that, `git rev-parse 'uhi11-submission^{commit}'` prints it.
 
@@ -53,12 +53,12 @@ Every fact below is copied from the file named beside it; when that file changes
 
 ## The proof (from `docs/PROOF.md`)
 
-- `forge test`: 930 tests passed, 0 failed, 0 skipped, in 97 suites (2026-11-29, at `afacc09` with that slice's two tests).
-- Mutations: `ANCHORS_ONLY=1 bash script/sabotage.sh` printed `sabotage: 709 red, 0 not caught or not applied`: all 709 rows apply.
+- `forge test`: 1129 tests passed, 0 failed, 0 skipped, in 118 suites (2026-12-01, at `56c7274`).
+- Mutations: `ANCHORS_ONLY=1 bash script/sabotage.sh` printed `sabotage: 735 red, 0 not caught or not applied`: all 735 rows apply (2026-12-01, at `56c7274`).
   The whole run in one go on 2026-11-29 printed `sabotage: 705 red, 4 not caught or not applied`; two of the four were tests that no longer
-  reached their line and were repaired the same day (no change under `src/`), so 707 of 709 are caught and `docs/PROOF.md` names the two that are not.
-- Coverage of `src/`: lines 2,847 of 2,848, branches 695 of 706, functions 424 of 424 (at `ce7dd66`, with the 922 tests of
-  2026-11-27; not run again after the later tests).
+  reached their line and were repaired the same day (no change under `src/`), so 707 of those 709 are caught; the 26 rows added since were each run red by name, so 733 of 735 are caught, and `docs/PROOF.md` names the two that are not.
+- Coverage of `src/`: lines 3,416 of 3,416, branches 840 of 841, functions 494 of 494 (2026-12-01, at `56c7274`, with the 1071 tests
+  that need no fork); every line runs, and `docs/PROOF.md` names the one branch no test takes.
 - Four in-house cold reads on 2026-11-27, each by a reader who had not written the code:
   - first, of `2d46345`: 2 high, 4 medium, 3 low; fixed in S2 to S8.
   - second, of `77a3c71`: 0 high, 3 medium, 4 low; fixed in S11, two not changed and said in `ASSUMPTIONS.md`.

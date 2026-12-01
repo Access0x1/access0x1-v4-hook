@@ -4,7 +4,7 @@ Every number here was printed by the command next to it on 2026-11-27 at hook co
 
 ## Tests
 
-On 2026-11-29, at `afacc09` with this slice's two tests (`test/MandateStats.t.sol` gained the mirror case that leaves token0 idle, and `test/Mandate.audit.t.sol` gained the stated limit of a wait above 2^127 - 1 units), `FOUNDRY_FUZZ_SEED=0x2911 forge test` printed `Ran 97 test suites in 246.04s (1757.29s CPU time): 930 tests passed, 0 failed, 0 skipped (930 total tests)`. The day before, at `ce7dd66` with that slice's tests, the suite held 928 and printed 928 passed (`forge test --fuzz-seed 0x31055ea5fe82595e6102962d78967bf5a7c3ecdb55655dd00ac2f5e13d819a35`, 287.85 s).
+On 2026-12-01, at `56c7274`, `FOUNDRY_FUZZ_SEED=0x1201 forge test` printed `Ran 118 test suites in 363.98s (2616.39s CPU time): 1129 tests passed, 0 failed, 0 skipped (1129 total tests)`, with the tests added since 2026-11-29 (among them RangeDesk's, MandateFill's, StockStarter's, the lending helpers' and that day's tests for the last branches of `src/`: an unknown action at each of the hook's three callbacks, an empty position priced without a read, a coin calling back mid-call into the stock gate and the rebate pot, the rebate pot and a dynamic-fee key, and the rule for a pool that does not float, at a fresh and at a stale price). On 2026-11-29, at `afacc09` with that slice's two tests (`test/MandateStats.t.sol` gained the mirror case that leaves token0 idle, and `test/Mandate.audit.t.sol` gained the stated limit of a wait above 2^127 - 1 units), `FOUNDRY_FUZZ_SEED=0x2911 forge test` printed `Ran 97 test suites in 246.04s (1757.29s CPU time): 930 tests passed, 0 failed, 0 skipped (930 total tests)`. The day before, at `ce7dd66` with that slice's tests, the suite held 928 and printed 928 passed (`forge test --fuzz-seed 0x31055ea5fe82595e6102962d78967bf5a7c3ecdb55655dd00ac2f5e13d819a35`, 287.85 s).
 
 On 2026-11-27, at `ce7dd66` itself, the suite was run with two fuzz seeds: `--fuzz-seed 0x31055ea5…9a35` printed `Ran 96 test suites in 266.83s (2008.66s CPU time): 922 tests passed, 0 failed, 0 skipped` and `--fuzz-seed 0x9b2e6c41d07a35f88e1c5ab3d64f02e7c19a8b5d3e7f60124c8d9ab0e5f3172d` printed `Ran 96 test suites in 279.69s (1906.82s CPU time): 922 tests passed, 0 failed, 0 skipped`.
 
@@ -16,9 +16,9 @@ After each run, `git status --short snapshots` printed nothing: the gas snapshot
 - `test/Mandate.stranger.t.sol` calls every state-changing external function of the hook and of its helpers as an account with no role, no signature and no allowance; each one reverts or changes nothing that belongs to anyone else (17 tests).
 - `test/Mandate.quoter.t.sol` (gate G-F4) checks that Uniswap's own `V4Quoter` quotes every swap path to the unit of what the swap then pays: plain, exact output, a swap that moves the range, a match with waiting swaps, a changing fee, a limit order fill, a swap larger than the range (refused as for any v4 pool), and a fuzz test over all of them. At `ce7dd66` all 8 passed, the fuzz test with 10,000 runs.
 - `test/Mandate.invariant.t.sol` runs random sequences of joins, exits, swaps, rounds of trading, settling up, Chainlink moves, arbitrage into the next block, a silent (stale) feed, share transfers and gifts, and checks after each call eight invariants: the holders' shares add up to the supply, the hook holds exactly the unreleased fee, the idle book is covered by the hook's claims, the hook holds no tokens but gifts, no exit of the sequence failed, the marks stay ordered, every holder can leave at any price, and after every move at most one grid step's worth is idle. At `ce7dd66` it printed `MandateInvariantTest invariants (runs: 64, calls: 4096, reverts: 0)` and all 8 passed.
-- The seven fork suites in `test/fork/` talk to a chain only when their variables are set: Arrakis, Draw and FloorToDollars need `ETHEREUM_RPC` and `BASE_RPC`; HumanCheck needs `WORLD_RPC` and `BASE_RPC`; RobinhoodChain needs `ROBINHOOD_RPC`; UnichainSepolia and PrivateSwap need `UNICHAIN_SEPOLIA_RPC`. Without them each of their tests returns at once and counts as passed, which is what the runs above did. Run with the variables set: the Robinhood Chain suite passed 15 of 15 at block 119,593,279 on 2026-11-20 (see [`ROBINHOOD.md`](ROBINHOOD.md)), not run against this build. On 2026-11-29 at hook commit `69491d2` (`src/` the same as at this build), `ETHEREUM_RPC=https://ethereum-rpc.publicnode.com BASE_RPC=https://mainnet.base.org forge test --match-path test/fork/<suite> -vv` printed, for the Arrakis suite, `2 tests passed, 0 failed, 0 skipped (2 total tests)`, forked at Ethereum block 26521487 and Base block 63859212 (it first passed 2 of 2 on 2026-11-21 at `e82dc68`, Ethereum block 26,466,916, Base block 60,575,660); and for the FloorToDollars suite (NFTX) `2 tests passed, 0 failed, 0 skipped (2 total tests)`, forked at Ethereum block 26521487 and Base block 63859236. What each proves is in the README, "Proven on forks of the live networks".
+- The fourteen fork suites in `test/fork/` talk to a chain only when their variables are set: Arrakis (5 tests in the run of 2026-12-01), Draw (2) and FloorToDollars (2) need `ETHEREUM_RPC` and `BASE_RPC`; HumanCheck (2) needs `WORLD_RPC` and `BASE_RPC`; MandateFill (4) needs `ETHEREUM_RPC` and MandateFillV3 (3) `BASE_RPC`; LenderPot (3), RobinhoodChain (15), RobinhoodStocks (4), StockLend (4), StockStarter (9) and Syrup (2) need `ROBINHOOD_RPC`; UnichainSepolia (2) and PrivateSwap (1) need `UNICHAIN_SEPOLIA_RPC`. Without them each of their tests returns at once and counts as passed, which is what the runs above did. Run with the variables set: the Robinhood Chain suite passed 15 of 15 at block 119,593,279 on 2026-11-20 (see [`ROBINHOOD.md`](ROBINHOOD.md)), not run against this build. On 2026-11-29 at hook commit `69491d2` (`src/` the same as at this build), `ETHEREUM_RPC=https://ethereum-rpc.publicnode.com BASE_RPC=https://mainnet.base.org forge test --match-path test/fork/<suite> -vv` printed, for the Arrakis suite (then 2 tests; RangeDesk's 3 came on 2026-11-30), `2 tests passed, 0 failed, 0 skipped (2 total tests)`, forked at Ethereum block 26521487 and Base block 63859212 (it first passed 2 of 2 on 2026-11-21 at `e82dc68`, Ethereum block 26,466,916, Base block 60,575,660); and for the FloorToDollars suite (NFTX) `2 tests passed, 0 failed, 0 skipped (2 total tests)`, forked at Ethereum block 26521487 and Base block 63859236. What each proves is in the README, "Proven on forks of the live networks".
 
-The tests per file, from the run of 2026-11-28:
+The tests per file, from the run of 2026-12-01 (`python3 script/test-table.py` over its log):
 
 | File | Tests |
 |---|---|
@@ -35,14 +35,19 @@ The tests per file, from the run of 2026-11-28:
 | `test/FeeCurve.t.sol` | 3 |
 | `test/FeeSplit.t.sol` | 7 |
 | `test/FloatBook.outOfRange.t.sol` | 4 |
+| `test/FloatBook.zero.t.sol` | 3 |
 | `test/FloorToDollars.t.sol` | 21 |
 | `test/HumanCheck.t.sol` | 9 |
 | `test/HumanRebate.edges.t.sol` | 8 |
+| `test/HumanRebate.lowestFee.t.sol` | 2 |
+| `test/HumanRebate.reenter.t.sol` | 5 |
 | `test/HumanRebate.t.sol` | 21 (in 2 suites) |
 | `test/KitPool.t.sol` | 8 |
 | `test/Ledger.t.sol` | 14 |
+| `test/LenderPot.t.sol` | 15 |
 | `test/Mandate.address.t.sol` | 6 |
 | `test/Mandate.audit.t.sol` | 9 |
+| `test/Mandate.callback.t.sol` | 5 |
 | `test/Mandate.donate.t.sol` | 4 |
 | `test/Mandate.edges.t.sol` | 7 |
 | `test/Mandate.exit.t.sol` | 24 |
@@ -70,6 +75,7 @@ The tests per file, from the run of 2026-11-28:
 | `test/Mandate.review3.t.sol` | 15 (in 3 suites) |
 | `test/Mandate.review4.t.sol` | 2 |
 | `test/Mandate.review5.t.sol` | 5 |
+| `test/Mandate.ruleOutsideLp.t.sol` | 2 |
 | `test/Mandate.settle.t.sol` | 17 |
 | `test/Mandate.share.t.sol` | 8 |
 | `test/Mandate.signed.t.sol` | 3 |
@@ -79,7 +85,9 @@ The tests per file, from the run of 2026-11-28:
 | `test/Mandate.stranger.t.sol` | 17 |
 | `test/Mandate.transfer.t.sol` | 6 |
 | `test/Mandate.waits.t.sol` | 19 |
+| `test/MandateFill.t.sol` | 23 |
 | `test/MandateStats.t.sol` | 7 |
+| `test/MirrorFeed.t.sol` | 8 |
 | `test/PoolMath.t.sol` | 12 |
 | `test/PotLists.t.sol` | 9 (in 2 suites) |
 | `test/Price.t.sol` | 10 |
@@ -89,43 +97,56 @@ The tests per file, from the run of 2026-11-28:
 | `test/PrivateSwap.edges.t.sol` | 14 (in 2 suites) |
 | `test/PrivateSwap.t.sol` | 24 (in 2 suites) |
 | `test/Range.key.t.sol` | 2 |
+| `test/RangeDesk.t.sol` | 16 |
+| `test/RateFeed.t.sol` | 8 |
 | `test/Stock.paused.t.sol` | 4 |
 | `test/StockDoor.one.t.sol` | 13 |
 | `test/StockDoor.t.sol` | 3 |
 | `test/StockGate.enter.t.sol` | 41 |
 | `test/StockGate.price.t.sol` | 36 |
+| `test/StockGate.reenter.t.sol` | 5 |
+| `test/StockLend.t.sol` | 42 |
 | `test/StockLens.t.sol` | 10 |
 | `test/StockShelf.t.sol` | 9 |
+| `test/StockStarter.t.sol` | 23 |
 | `test/TestBadges.t.sol` | 5 |
 | `test/TipJar.edges.t.sol` | 10 |
 | `test/TipJar.t.sol` | 24 (in 2 suites) |
-| `test/fork/Arrakis.fork.t.sol` | 2 |
+| `test/fork/Arrakis.fork.t.sol` | 5 |
 | `test/fork/Draw.fork.t.sol` | 2 |
 | `test/fork/FloorToDollars.fork.t.sol` | 2 |
 | `test/fork/HumanCheck.fork.t.sol` | 2 |
+| `test/fork/LenderPot.fork.t.sol` | 3 |
+| `test/fork/MandateFill.fork.t.sol` | 4 |
+| `test/fork/MandateFillV3.fork.t.sol` | 3 |
 | `test/fork/PrivateSwap.fork.t.sol` | 1 |
 | `test/fork/RobinhoodChain.fork.t.sol` | 15 |
+| `test/fork/RobinhoodStocks.fork.t.sol` | 4 |
+| `test/fork/StockLend.fork.t.sol` | 4 |
+| `test/fork/StockStarter.fork.t.sol` | 9 |
+| `test/fork/Syrup.fork.t.sol` | 2 |
 | `test/fork/UnichainSepolia.fork.t.sol` | 2 |
 | `test/measure/Earnings.t.sol` | 7 |
-| **85 files, 97 suites** | **930** |
+| `test/script/OneAddress.t.sol` | 10 |
+| **106 files, 118 suites** | **1129** |
 
 ## Coverage
 
-`FORGE_SNAPSHOT_EMIT=false bash script/coverage.sh` runs `forge coverage --report lcov` over every test but the fork suites and sums the files under `src/`. At `ce7dd66`, with the 922 tests of 2026-11-27, it printed `coverage of src/: lines 2,847 of 2,848, branches 695 of 706, functions 424 of 424`. The one line no test runs is `src/libraries/Orders.sol:76` (`else revert IMandate.BadAction();`), a refusal the hook's own dispatch cannot reach. The 11 branches no test took, from `.forge/lcov.info`: early returns in `FloatBook.sol` (line 100, `shares == 0`; line 291, `amountIn == 0`), `HumanRebate.sol` (line 183, a dynamic-fee key) and `StockDoor.sol` (line 132, `shares == type(uint256).max`); the re-entry refusals in `HumanRebate.sol` (line 115, `Locked`) and `StockGate.sol` (line 189, `Busy`); the action refusals no dispatch reaches in `Money.sol` (line 221), `Orders.sol` (line 75, the branch into line 76) and `Waits.sol` (line 91); and two branches of the rule for a pool of both coins, both added in the fix round, in `Curation.sol` (line 268, the pool's tick has left the range but the range is next to the tick's grid step: not due; line 269, a due pool that does not float). Those two had no test since the rule tests were rewritten for D11a; `test/Mandate.review5.t.sol` (S9, after this coverage run) now drives a pool that holds both coins through both, and coverage was not run again after it. Afterwards `git status --short snapshots` printed nothing.
+`FORGE_SNAPSHOT_EMIT=false bash script/coverage.sh` runs `forge coverage --report lcov` over every test but the fork suites and sums the files under `src/`. At `56c7274`, on 2026-12-01, it ran the 1071 tests that need no fork (`Ran 104 test suites in 1192.57s (8675.64s CPU time): 1071 tests passed, 0 failed, 0 skipped`, in `.forge/coverage.log`) and printed `coverage of src/: lines 3,416 of 3,416, branches 840 of 841, functions 494 of 494`. Every line under `src/` runs. The one branch no test takes, from `.forge/lcov.info`, is the early return of `_sharesFor` in `StockDoor.sol` (under `src/helpers/`), line 132, `if (shares == type(uint256).max) return 0;`: it is taken only when both of the pool's totals are 0 (`m.total0` and `m.total1`), a pool that holds nothing of either coin when the stock door prices a holding in shares. On 2026-11-27, at `ce7dd66`, with the 922 tests of that day, it printed `coverage of src/: lines 2,847 of 2,848, branches 695 of 706, functions 424 of 424`; the line then unrun (the `else revert IMandate.BadAction();` of `Orders.sol`, line 76, a refusal the hook's own dispatch cannot reach) and ten of the eleven branches then untaken are run by tests added since (among them `test/Mandate.review5.t.sol` and `test/Mandate.ruleOutsideLp.t.sol` for the two branches of the rule for a pool of both coins, and the tests of 2026-12-01 for an unknown action at each callback, an empty position priced without a read, and a coin calling back mid-swap into the stock gate and the rebate pot); the eleventh is the one above. Afterwards `git status --short snapshots` printed nothing.
 
 ## Sabotage
 
 `script/sabotage.sh` breaks one rule at a time in `src/` and requires a failing test; a mutation that only breaks the compile does not count. It runs each mutation with 256 fuzz runs and 32 invariant runs, and puts `src/` back after each.
 
-- `ANCHORS_ONLY=1 bash script/sabotage.sh` (every row applied to `src/`, no test run) printed `sabotage: 709 red, 0 not caught or not applied` on 2026-11-29 at `afacc09` with this slice's tests (and the same on 2026-11-28 at `ce7dd66`).
+- `ANCHORS_ONLY=1 bash script/sabotage.sh` (every row applied to `src/`, no test run) printed `sabotage: 735 red, 0 not caught or not applied` on 2026-12-01 at `56c7274`, in a separate work tree of that commit so the checkout's `src/` was never touched (afterwards `git status --short src` printed nothing in either); before that, `sabotage: 709 red, 0 not caught or not applied` on 2026-11-29 at `afacc09` (and the same on 2026-11-28 at `ce7dd66`).
 - The rows of the fix round were run by name on 2026-11-28, one `bash script/sabotage.sh <prefix>` per prefix (the filter is a substring of the name): `rule-` 9 red and 2 not caught, `place-` 5 red, `gap-` 7 red, `move-` 15 red, `steer-` 6 red, `first-` 16 red and 1 not caught, `r2` 18 red, `r3` 7 red, `r4` 5 red. Before that, the three rows of the two-coin rule that a first whole run found not caught (`rule-moves-a-range-that-is-still-inside`, `rule-next-to-the-price-above-is-due`, `rule-looks-at-the-pools-price-while-it-floats`) were each run red by name against the new `test/Mandate.review5.t.sol`, which they now name. Of the three not caught in the prefix runs: `edge-rule-moves-a-signed-range-again` was then run red by name after `test/Mandate.edges.t.sol` was made to reach the due case (Chainlink falling below a one-coin pool's price in the block of a signed move); `edge-rule-tick-edge-unchecked` deletes `Compass.place`'s check that the candidates fit the ticks v4 allows, and is not caught because v4 refuses the same placement (`modifyLiquidity` with a tick out of bounds) inside the rule's try, so the move is skipped either way; `first-a-swap-that-moved-coin-is-kept` is known not caught (`FIXES.md`).
-- The whole run in one go, on 2026-11-29 at `afacc09` (`bash script/sabotage.sh`, 1 hour 19 minutes, 256 fuzz runs and 32 invariant runs per row), printed `sabotage: 705 red, 4 not caught or not applied`. The four: `edge-rule-tick-edge-unchecked` and `first-a-swap-that-moved-coin-is-kept`, the two named above as not caught; and two that the fix round had left without a test that reaches them, `stats-idle-left-out` (the stats helper's token0 idle: since the hook places the range by what the pool holds, the one scenario left only token1 idle) and `audit-a5-got-unbounded` (the bound on a wait's `got`: since fix round D4 a wait fills only when that is no worse for the swapper than the pool, the scenario's first swap matched nothing and `got` stopped at 2^127 - 1). Both tests were repaired the same day, with no change under `src/`: the stats suite holds a case for each coin's idle, and the A5 test first trades the pool to Chainlink's price and asserts that `got` reaches `type(uint128).max - 1` before its last swap. Each row was then run by name: `sabotage: 1 red, 0 not caught or not applied`, twice. So of the 709 rows, 707 are caught and the 2 named above are not. Before the fix round the figure was `sabotage: 633 red, 0 not caught or not applied` (`ANCHORS_ONLY=1`, 2026-11-27, `142c7cf`), every row run red at some time though not in one run.
+- The whole run in one go, on 2026-11-29 at `afacc09` (`bash script/sabotage.sh`, 1 hour 19 minutes, 256 fuzz runs and 32 invariant runs per row), printed `sabotage: 705 red, 4 not caught or not applied`. The four: `edge-rule-tick-edge-unchecked` and `first-a-swap-that-moved-coin-is-kept`, the two named above as not caught; and two that the fix round had left without a test that reaches them, `stats-idle-left-out` (the stats helper's token0 idle: since the hook places the range by what the pool holds, the one scenario left only token1 idle) and `audit-a5-got-unbounded` (the bound on a wait's `got`: since fix round D4 a wait fills only when that is no worse for the swapper than the pool, the scenario's first swap matched nothing and `got` stopped at 2^127 - 1). Both tests were repaired the same day, with no change under `src/`: the stats suite holds a case for each coin's idle, and the A5 test first trades the pool to Chainlink's price and asserts that `got` reaches `type(uint128).max - 1` before its last swap. Each row was then run by name: `sabotage: 1 red, 0 not caught or not applied`, twice. So of the 709 rows, 707 are caught and the 2 named above are not. The 26 rows added since were each run red by name: the 10 `rd-` rows of RangeDesk on 2026-11-30, and the 16 `cov-` rows of the last branches of `src/` on 2026-12-01 (`sabotage: 7 red, 0 not caught` for the first seven, then those seven again and the other nine red on the tests as committed in `56c7274`). So of the 735 rows, 733 are caught, and the 2 named above are not. Before the fix round the figure was `sabotage: 633 red, 0 not caught or not applied` (`ANCHORS_ONLY=1`, 2026-11-27, `142c7cf`), every row run red at some time though not in one run.
 
 `bash script/sabotage.sh <prefix>` runs only the mutations whose names start with the prefix.
 
 ## Static analysis
 
-`bash script/analyze.sh` runs `forge lint`, slither and aderyn and compares every finding with `analysis/accepted.json`, where each accepted finding carries the reason it is not a defect. A new finding or an accepted one that no longer appears stops it. On 2026-11-28 at `ce7dd66`, after this slice reviewed the fix round's findings, it printed `analysis: 720 findings from aderyn, forge-lint, slither; 720 reviewed with a reason, 0 new, 0 stale`. Before that review it printed `673 reviewed with a reason, 47 new, 17 stale`: the 17 were entries for lines the round removed (the earlier `steer(key, lower, upper, …)`, `uint48` blocks, the earlier `recentre` call) and are gone from `analysis/accepted.json`; the 47 were the same kinds on the new lines (13 forge-lint unsafe-typecast, 10 slither unused-return, 8 reentrancy-events, 5 boolean-cst, 2 incorrect-equality, 3 literal rules, and one each of timestamp, block-timestamp, cyclomatic-complexity, unused-return, uninitialized-local and unchecked-return), each now accepted with its reason; none was a fault.
+`bash script/analyze.sh` runs `forge lint`, slither and aderyn and compares every finding with `analysis/accepted.json`, where each accepted finding carries the reason it is not a defect. A new finding or an accepted one that no longer appears stops it. On 2026-12-01 at `56c7274` it printed `analysis: 895 findings from aderyn, forge-lint, slither; 895 reviewed with a reason, 0 new, 0 stale`. On 2026-11-28 at `ce7dd66`, after this slice reviewed the fix round's findings, it printed `analysis: 720 findings from aderyn, forge-lint, slither; 720 reviewed with a reason, 0 new, 0 stale`. Before that review it printed `673 reviewed with a reason, 47 new, 17 stale`: the 17 were entries for lines the round removed (the earlier `steer(key, lower, upper, …)`, `uint48` blocks, the earlier `recentre` call) and are gone from `analysis/accepted.json`; the 47 were the same kinds on the new lines (13 forge-lint unsafe-typecast, 10 slither unused-return, 8 reentrancy-events, 5 boolean-cst, 2 incorrect-equality, 3 literal rules, and one each of timestamp, block-timestamp, cyclomatic-complexity, unused-return, uninitialized-local and unchecked-return), each now accepted with its reason; none was a fault.
 
 ## Sizes
 
