@@ -1,21 +1,32 @@
 # Range chooser (Chainlink CRE, `handlerInTee`)
 
-State: **DEPLOYED 2026-12-01 02:13:52 UTC** to Chainlink CRE's private registry, DON family zone-a, status Active at deploy, a cron every
-10 minutes. Workflow `mandate-range-chooser`, ID `00839367587577bf344080d372ee8b1cf1080005fe847fdad89b5fac9056211e`, owner
-`0x8b01…5682`; binary hash `2b2797ac59e82bc1a6b46eae0cd0f320a15328aa87cc4c0cd3c8ccebc627d63d`, config hash
-`f55f2cdf8cd149459df3f7c677b5972c4b644ad082090f198585e4178d9f543a`. At deploy, `cre workflow hash range-chooser -T production-settings`
-on this folder gave the same three hashes; the source here now holds the fix and hashes differently (below). The strategy is the vault secret `RANGE_STRATEGY`; its value
-is kept in AWS Parameter Store at `/mandate/prod/range_strategy` (SecureString), not in any file. The desks it writes to are live:
-RangeDesk 0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F on Ethereum and on Base (verified on Sourcify and Etherscan/Basescan), with the
-desk pools `0x8407…4f34` (Ethereum) and `0x1eff…46d0` (Base), spacing 20, both opened 2026-11-30.
+State: **ACTIVE since 2026-12-01 20:17:10 UTC** on Chainlink CRE's private registry, DON family zone-a, a cron every 10 minutes
+(`cre workflow activate` printed "Status: Active"). Workflow `mandate-range-chooser`, ID
+`0099d00567fef1043c63241a0bf9c529589e1634df9a4e0dcc5ec48eddf45d4c`, owner `0x8b01…5682`; binary hash
+`5e544b7cd0b40935a8d9785eca3d67fbdf88669c61c45d3af132a66c7b2a2b64`, config hash
+`f3b8a34406a54163a59c07c7d8fcb879b578aeb875c18dce2068ba88a786699a` (all three printed by `cre workflow deploy range-chooser -T
+production-settings` at 20:16 UTC, from hook commit `bb7c3b7`; `cre workflow hash range-chooser -T production-settings` in this
+checkout prints the same). The binary hash depends on the folder the build runs in: the same source built in another folder hashed
+`94ee1c5a…0862`. The strategy is the vault secret `RANGE_STRATEGY`; its value is kept in AWS Parameter Store at
+`/mandate/prod/range_strategy` (SecureString), not in any file. The desks it writes to are live: RangeDesk
+0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F on Ethereum and on Base (verified on Sourcify and Etherscan/Basescan), with the desk
+pools `0x8407…4f34` (Ethereum) and `0x1eff…46d0` (Base), spacing 20, both opened 2026-11-30.
 
-**2026-12-01: PAUSED.** The lead session paused the workflow with `cre workflow pause range-chooser -T production-settings`,
-from the owner's signed-in CLI, after 36 failure notices from Chainlink's platform between 09:32 and 17:22 UTC.
+Read from the platform after the switch-on:
 
-- That command returned at about 17:46 UTC. This time is the lead session's own clock, not a field the platform gives.
-- A later `cre workflow get range-chooser -T production-settings` read Status PAUSED and "last executed 17:42:34 UTC".
-- The deployed binary's hash was not read again after deployment. `2b2797ac…d63d` above is the hash recorded at deploy.
-- The build with the holds (below, "writes the hook would refuse") is not deployed.
+- The first run of this build, execution `4e7a5935a214084d9eea3a6056b7f4fbab045466d94e6f8a1ca2208c013ec136`: 20:20:02 to 20:20:15 UTC,
+  status SUCCESS, 13 seconds (`cre execution status`).
+- Its log (`cre execution logs`), the same two lines from each node: "ethereum: current width 1200: hold (poolPriceOff: 100 ticks
+  from Chainlink's, the hook allows 10)" and "base: current width 1200: hold (poolPriceOff: 132 ticks from Chainlink's, the hook
+  allows 10)". Nothing was written. The desk pools are untraded, so each run holds until a pool's price is back within 10 ticks of
+  Chainlink's.
+
+The first build (ID `00839367587577bf344080d372ee8b1cf1080005fe847fdad89b5fac9056211e`, binary `2b2797ac…d63d`, deployed
+2026-12-01 02:13:52 UTC) had none of the holds. 36 of its runs failed between 09:32 and 17:22 UTC (finish times, `cre execution list
+mandate-range-chooser`; the failure notices themselves were not read). The lead session paused it with `cre workflow pause
+range-chooser -T production-settings` from the owner's signed-in CLI; that command returned at about 17:46 UTC by the lead's own
+clock, and a later `cre workflow get` read Status PAUSED and "last executed 17:42:34 UTC". This build replaced it (the deploy
+printed "This will update the existing workflow").
 
 ## What it is for
 
@@ -169,9 +180,12 @@ Chainlink's, the hook allows 10)"; nothing built, nothing written. (The log now 
 What happened: the workflow ran in the enclave every 10 minutes from its deploy and wrote its chosen width to both desks. The
 desk pools are new and nobody trades them, so each pool's own price stayed where it opened while Chainlink's moved: on 2026-12-01
 the Base desk pool sat about 160 ticks from Chainlink's price and Ethereum's about 107, and the hook allows 10 (both pools' base
-fee is 500 pips; 500 / 50 = 10). The hook refused every write with `PoolPriceOff`. There were 36 failure notices from
-Chainlink's platform between 09:32 and 17:22 UTC, and their product manager wrote to us. The lead session then paused the
-workflow from the owner's signed-in CLI (the PAUSED note at the top).
+fee is 500 pips; 500 / 50 = 10), so the hook's rule refuses a width there (`PoolPriceOff`). 36 runs failed between 09:32 and
+17:22 UTC, and Chainlink's product manager wrote to us. One of them read on the platform (`cre execution status` and `events
+e93ad57e4e08195b95663ab404ba6f8223f2028bfa734217ae662da713d7ef68`, started 09:30:02 UTC): the Ethereum write got no quorum of
+responses in two minutes ("context deadline exceeded"), the Base write's transaction is marked success, and the run then ended at
+its own time limit after 2.6 minutes. The lead session then paused the workflow from the owner's signed-in CLI (the note at the
+top).
 
 What changed: before the rule runs, the workflow reads the pool's slot0 and liquidity from the PoolManager and the pool's
 `feeBase` from the hook, turns the hook's own Chainlink price into a tick exactly as the hook does, and holds with "pool price
@@ -184,10 +198,9 @@ read again since), no report built: "ethereum: current width 1200: hold (pool pr
 ticks from Chainlink's, the hook allows 10)", "base: current width 1200: hold (pool price off: 120 ticks from Chainlink's, the
 hook allows 10)".
 
-Built from this source, not deployed (`cre workflow hash range-chooser -T production-settings`, run from `cre/`, fix round 3,
-2026-12-01): binary hash `a8aa29a382ea9380d3837798b49f74f9f86037886bb7b808cad6802185bc1b7c`, config hash
-`f55f2cdf8cd149459df3f7c677b5972c4b644ad082090f198585e4178d9f543a` (unchanged), workflow hash
-`006c743e3883928c16a0020edc902300ead0db2e4ea2599553ad03b3fdf2e506`.
+This is the build that runs now: its hashes, its switch-on time and its first run are at the top of this file. After the read-error
+holds were added, the write check ("A write counts as written only when the desk took it", above) and the hold for a throttled
+history read followed the same day, and Base's node changed to `https://base-rpc.publicnode.com`.
 
 Still not proven:
 - That a write passing these holds lands. The hook can still refuse what the workflow does not read before writing: on a pool
