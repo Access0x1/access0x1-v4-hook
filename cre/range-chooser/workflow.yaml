@@ -1,7 +1,7 @@
 # Mandate range chooser (handlerInTee, cron): the width strategy is a vault secret; for each network in the config (Ethereum,
 # Base) the workflow writes a DON-signed abi.encode(PoolKey, int24 width, uint256 deadline) to that network's RangeDesk, the
-# pool's curator. Each desk pins this workflow's owner and the name below. STATUS: NOT DEPLOYED, and no RangeDesk holds code yet
-# (a run fails on the curator check until it does).
+# pool's curator. Each desk pins this workflow's owner and the name below. STATUS: DEPLOYED 2026-12-01 (production-settings,
+# private registry, ID 0083…211e); the desks are live on Ethereum and Base (README.md).
 local-simulation:
   user-workflow:
     workflow-name: "mandate-range-chooser-local-simulation"

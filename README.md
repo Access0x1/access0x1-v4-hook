@@ -36,7 +36,7 @@ Two reasons, each one a rule in the code, not a promise:
 | Private reads (anon RPC) | Which pool or wallet a visitor looks at: reads go over Tor, and fail closed | Live on access0x1.com/hook through the EF demo gateway. Our own gateways and a cached server for public reads are planned, NOT built. |
 | Sealed swaps (Chainlink CRE Confidential) | A swap's pool, direction, amount, limit and recipient until it runs; only its hash is on chain (`seal`) | `PrivateSwap` live on Ethereum (`0xbfCf…D433`, verified); its workflow is built and simulated, not deployed (`docs/CONFIDENTIAL.md`) |
 | Private sends (Flashbots Protect) | The transaction itself, from the public mempool until it is in a block | Every Ethereum send of ours goes this way |
-| Private range choice (Chainlink CRE Confidential) | The strategy that picks a pool's range width; the width itself is public once written | `RangeDesk` (a curator contract) and its one workflow for Ethereum and Base, proven on forks of both and in simulation; neither deployed yet, the Ethereum desk's send is prepared (`cre/range-chooser/README.md`) |
+| Private range choice (Chainlink CRE Confidential) | The strategy that picks a pool's range width; the width itself is public once written | `RangeDesk` 0x914f…a40F live on Ethereum and Base with a desk pool on each; its workflow `mandate-range-chooser` deployed on CRE's private registry 2026-12-01 (`cre/range-chooser/README.md`) |
 
 These are not a shielded pool. Once a swap runs, its amounts are public on chain like any Uniswap swap, and the pages never say otherwise.
 
@@ -186,7 +186,7 @@ Mandate's set is ten: **Arrakis, Morpho, NFTX, ENS, Chainlink, World ID, Paxos, 
 | World ID | Live on Ethereum (above) | One badge per person; the pot's rebate only for a verified human |
 | Paxos | Live on Robinhood Chain: Paxos's USDG is the gate's dollar | Every Stock Token routes to USDG; USDG is the dollar half of each stock pool and what StockLend's lenders hold. Its Chainlink USDG / USD feed prices it. On the testnets the coins are Paxos's own USDG (`docs/TESTNET-E2E.md`) |
 | Morpho | Live on the pages (above) | Borrow USDG against a Stock Token held beside a Mandate pool |
-| Arrakis | Proven on forks (below) | A managed vault places liquidity beside the hook's range, and Arrakis's live executor can choose the width of a pool curated by a `RangeDesk` |
+| Arrakis | Live on Ethereum and Base: `RangeDesk` 0x914f…a40F curates a desk pool on each, and Arrakis's live executor may choose its width (proven on forks, below) | A managed vault places liquidity beside the hook's range, and Arrakis's live executor can choose the width of a pool curated by a `RangeDesk` |
 | NFTX | Proven on forks (below) | A floor token sold for dollars through a Mandate pool |
 | ENS | Being connected | A name that resolves to the hook's one address on all four networks |
 | ClickReserv | Being connected | Bookings paid in any coin swap through a Mandate pool before the business is paid |

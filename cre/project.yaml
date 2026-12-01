@@ -14,4 +14,4 @@ production-settings:
       url: https://ethereum-rpc.publicnode.com
     # range-chooser writes its report to a RangeDesk on Base
     - chain-name: ethereum-mainnet-base-1
-      url: https://mainnet.base.org
+      url: https://base-rpc.publicnode.com

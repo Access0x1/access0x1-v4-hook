@@ -1,4 +1,4 @@
-// Mandate range chooser (Chainlink CRE, handlerInTee). NOT DEPLOYED: no RangeDesk is deployed on any network yet.
+// Mandate range chooser (Chainlink CRE, handlerInTee). DEPLOYED 2026-12-01 (README.md); desks live on Ethereum and Base.
 //
 // A RangeDesk (src/helpers/RangeDesk.sol) is a Mandate pool's curator that takes a width from one CRE workflow, through the
 // chain's forwarder. This is that workflow, ONE workflow for every network that has a desk (each desk pins this workflow's

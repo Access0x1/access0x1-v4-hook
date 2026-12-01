@@ -1,8 +1,13 @@
 # Range chooser (Chainlink CRE, `handlerInTee`)
 
-State: **NOT DEPLOYED. Simulated read-only against the live Ethereum and Base pools; no RangeDesk is deployed yet.**
-`config.production.json` names the desk at 0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F (the same address on both networks, by
-CREATE3) and its pool (spacing 20). Until that desk holds code, the run fails on the curator check and writes nothing.
+State: **DEPLOYED 2026-12-01 02:13:52 UTC** to Chainlink CRE's private registry, DON family zone-a, status Active, a cron every
+10 minutes. Workflow `mandate-range-chooser`, ID `00839367587577bf344080d372ee8b1cf1080005fe847fdad89b5fac9056211e`, owner
+`0x8b01…5682`; binary hash `2b2797ac59e82bc1a6b46eae0cd0f320a15328aa87cc4c0cd3c8ccebc627d63d`, config hash
+`f55f2cdf8cd149459df3f7c677b5972c4b644ad082090f198585e4178d9f543a`. `cre workflow hash range-chooser -T production-settings` on this
+folder gives the same three hashes (comments do not change the binary). The strategy is the vault secret `RANGE_STRATEGY`; its value
+is kept in AWS Parameter Store at `/mandate/prod/range_strategy` (SecureString), not in any file. The desks it writes to are live:
+RangeDesk 0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F on Ethereum and on Base (verified on Sourcify and Etherscan/Basescan), with the
+desk pools `0x8407…4f34` (Ethereum) and `0x1eff…46d0` (Base), spacing 20, both opened 2026-11-30.
 
 ## What it is for
 
@@ -63,7 +68,8 @@ stopping the rest, a failure going unreported, cooldown removed, cooldown off by
 re-centre removed, re-centre measured from the wrong point, a secret in a log, requests that follow the secret, a stale price that
 still moves).
 
-Simulation against the live Ethereum and Base pools, read-only (CRE CLI v1.42.0, SDK 1.23.0), from `cre/`:
+Simulation against the live Ethereum and Base pools, read-only (CRE CLI v1.42.0, SDK 1.23.0), from `cre/`. The settings below are
+a test example only; the production strategy is different and is written nowhere in this repository:
 
 ```bash
 MANDATE_RANGE_STRATEGY='{"rounds":24,"shortRounds":6,"multiplierBps":30000,"minChangeTicks":10,"cooldownBlocks":1800,"spikeBps":200,"recentreBps":5000}' \
@@ -76,10 +82,11 @@ name; `30000` only inside the banner and runs of zeros in hex.
 
 ## What is not proven
 
-- Nothing is deployed: no RangeDesk, no workflow on a DON. The simulator is not an enclave.
+- A real run's own record (`cre execution list mandate-range-chooser -T production-settings`) is the proof that it ran in the
+  enclave; until it shows one, nothing here says it did. The width each desk pool holds is read on chain with `bookOf`.
 - The desk's own tests (`test/RangeDesk.t.sol`, 16 pass) and the fork tests on Ethereum and Base (`test/fork/Arrakis.fork.t.sol`,
-  Arrakis's live executor choosing a desk pool's width) cover the contract; this folder covers the workflow. The two have not run
-  together on a DON.
+  Arrakis's live executor choosing a desk pool's width) cover the contract; this folder covers the workflow.
 - A live pool keeps its curator: the pools open today on Ethereum (`0x3690…8fba`) and Base (`0x3821…ebe9`) are curated by the
   deployer, not a desk. A desk pool is a new pool (spacing 20), opened through the desk by its opener.
-- Deploying the workflow needs the owner's `cre login` and a free slot in the private registry (full at 3 on 2026-11-30).
+- `cre workflow list` lags the registry: on 2026-12-01 it still listed the two staging workflows deleted on 2026-11-30 and not this
+  one, while `cre workflow get range-chooser -T production-settings` showed it Active.

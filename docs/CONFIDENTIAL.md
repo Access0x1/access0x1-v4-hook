@@ -7,7 +7,7 @@ It covers three Chainlink CRE Confidential Workflows (`handlerInTee`):
 - `a0x1-confidential-notify` lives in the Access0x1 repository, `cre/confidential-notify/`.
 - `mandate-sealed-swap-runner` lives in this repository, `cre/sealed-swap-runner/`.
 - `mandate-range-chooser` lives in this repository, `cre/range-chooser/`. It chooses a pool's range width with a private strategy
-  (on Base first, beside the live pool; section "Choosing a pool's range in private").
+  for the desk pools on Ethereum and Base (section "Choosing a pool's range in private").
 
 **State on 2026-11-30:**
 - `PrivateSwap` is live on Ethereum at `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433` (nonce 114, verified on Etherscan and Sourcify;
@@ -122,8 +122,15 @@ are private, and these are not them (`cre/range-chooser/README.md` maps each rul
 - `cre/range-chooser`: 20 tests pass and 11 sabotages are red. Its simulation, read-only against the live Ethereum and Base pools,
   built a report for each (790 and 600) with no setting anywhere in the simulator's output.
 
-**Not proven:** no RangeDesk is deployed and the workflow is not on a DON. The live pools keep the deployer as their curator, so a
-desk pool is a new pool (spacing 20).
+**Live, 2026-11-30 and 2026-12-01:** RangeDesk 0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F on Ethereum (tx 0x6094b743…759e, block
+26532092) and on Base (tx 0x212fd65b…678f, block 64501252), verified on Sourcify and Etherscan/Basescan; its pools `0x8407…4f34`
+(Ethereum, blocks 26532101-26532104) and `0x1eff…46d0` (Base, blocks 64501838-64501870), spacing 20, every receipt status 1. The
+workflow `mandate-range-chooser` is on CRE's private registry since 2026-12-01 02:13:52 UTC (ID `0083…211e`, zone-a, Active, every 10
+minutes); its strategy is the vault secret `RANGE_STRATEGY`. The live pools opened earlier (`0x3690…8fba`, `0x3821…ebe9`) keep the
+deployer as their curator.
+
+**Not proven yet:** a run in the enclave. Only `cre execution list mandate-range-chooser -T production-settings` showing one, and the
+width read back on chain, prove it.
 
 ## What was proven, 2026-11-30 (on forks of Ethereum; nothing was sent)
 
