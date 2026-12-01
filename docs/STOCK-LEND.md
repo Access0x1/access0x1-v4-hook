@@ -1,6 +1,6 @@
 # Bring a stock, keep it, earn Uniswap fees: StockLend
 
-`src/helpers/StockLend.sol` · tests `test/StockLend.t.sol` (18, one fuzz at 10000 runs, six checks sabotaged) · fork proof `test/fork/StockLend.fork.t.sol` (3, Robinhood Chain at the live head, real TSLA and USDG).
+`src/helpers/StockLend.sol` · tests `test/StockLend.t.sol` (42, one fuzz at 10000 runs, six checks sabotaged) · fork proof `test/fork/StockLend.fork.t.sol` (4, Robinhood Chain at the live head, real TSLA and USDG).
 
 ## What it does
 
@@ -66,7 +66,7 @@ is what the USDG then earns as the dollar half of Mandate stock pools:
 
 So lending through Mandate pays more than holding syrupUSDG only once more than about half the pot is lent: that is, when enough
 stock holders bring their stock. A verified human (World ID) who stakes lend shares in the LenderPot also receives a share of the
-pot's tenth on top. These figures are the contract's formula (`rateBps`), not a measurement of a live pot: none is deployed yet.
+pot's tenth on top. These figures are the contract's formula (`rateBps`), not a measurement of a pot on a main network: StockLend is live on Sepolia and Robinhood Chain testnet and on no main network.
 Swap fees from the pools go to the holders who brought the stock, not to lenders.
 
 ## The numbers it is built with (fixed at deployment, no owner)
@@ -87,7 +87,7 @@ prices stocks from Chainlink's market-hours feeds ("RHTSLA / USD", 12-hour print
 weekends a new position cannot open and a falling one cannot be closed until Chainlink prints again; exit still works.
 Chainlink also publishes 24/7 feeds for these stocks ("Robinhood TSLA (24/7)", `0x39eD…BC37`, measured 11-30 printing within
 seconds of the market feed). Moving the gate's stocks to those feeds is a queued feed replacement the Safe signs; it would
-let the pools and StockLend run at night and on weekends. It is listed below as a gate, not done.
+let the pools and StockLend run at night and on weekends. It is listed below as gate T1.
 
 ## What it does not do (stated, not hidden)
 
@@ -104,7 +104,7 @@ let the pools and StockLend run at night and on weekends. It is listed below as 
   range and idle coins, not a curator fee accrued but not yet settled (it settles at the next join or exit), so a value can
   read high by at most that unsettled fee.
 
-## Gates before it goes live on Robinhood Chain
+## Gates for the main network, Robinhood Chain
 
 | Gate | Pass condition | If it fails |
 |---|---|---|
@@ -113,5 +113,5 @@ let the pools and StockLend run at night and on weekends. It is listed below as 
 | L2b any coin | **PASSED 11-30**: 0.01 TSLA lent through the gate's live route; 4.091488 USDG arrived in the pot. | — |
 | S1 syrupUSDG listed | **PASSED 11-30 on a fork** (`test/fork/Syrup.fork.t.sol`): `RateFeed` (`src/helpers/RateFeed.sol`, Chainlink's rate times the gate's USDG / USD feed, the older time) listed on the live gate by the Safe with its route through Arrakis's syrupUSDG/USDG v4 pool (fee 800, spacing 5, no hook); 1000 syrupUSDG lent with `lendWith` arrived as 1019.025735 USDG against Chainlink's 1020.99741. Live: RateFeed is the deploy's third creation, then the Safe's two calls. | syrupUSDG holders swap at /buy first. |
 | T1 24/7 | Chainlink has 24/7 feeds for four stocks only (TSLA, NVDA, GOOGL, SNDK; 24-hour heartbeat, 0.5% move). Measured on chain for TSLA over the 11-28 weekend: the market feed printed nothing from Fri 18:46 to Mon 01:40 UTC; the 24/7 feed printed Sat 18:41, Sun 06:10, 11:15, 13:42, 15:14, Mon 00:57. The gate caps a stock's print limit at 12 hours, so with the 24/7 feeds those four have a price for most of the weekend (not Saturday daytime). The Safe queues `replaceCoin` for the four; after one day anyone calls `applyCoin`. | Market hours only, as now. |
-| L3 deploy | **Rehearsed 11-30** on a fork of 4663 at block 126733892: StockLend `0x06dC…B788` (nonce 49), LenderPot `0x2d6B…2c56`, RateFeed `0xB276…963c` (syrupUSDG at 1.02099741), gas used 6568643, every verification payload matching the build. Testnet first (`docs/TESTNET-E2E.md`, gates E1-E3), then `bash script/stock-lend.sh check / rehearse / live / verify / read`: StockLend, LenderPot and RateFeed, verified on Sourcify and Blockscout in the same run. | Nothing goes live unverified. |
-| L4 page | access0x1.com "Bring a stock" page on the live contract: bring, exit, lend, withdraw. | The page stays off until L3. |
+| L3 deploy | **Proven 11-30** on a fork of 4663 at block 126733892 (gas used 6568643, every verification payload matching the build); that run pinned StockLend to deployer nonce 49 and the deployer's nonce is now 51 (StockStarter took 50), so the main-network addresses are the ones `check` prints at the send. Testnets are live (`docs/TESTNET-E2E.md`, gates E1-E2f); for the main network the commands are `bash script/stock-lend.sh check / rehearse / live / verify / read`: StockLend, LenderPot and RateFeed, verified on Sourcify and Blockscout in the same run. | Nothing goes live unverified. |
+| L4 page | access0x1.com/hook/lend/ ("Lend and bring"): bring, exit, lend, withdraw, live on the two test networks; the main-network record is written from the chain after L3. | The page reads no main-network contract until L3. |

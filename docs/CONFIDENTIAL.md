@@ -9,10 +9,10 @@ It covers three Chainlink CRE Confidential Workflows (`handlerInTee`):
 - `mandate-range-chooser` lives in this repository, `cre/range-chooser/`. It chooses a pool's range width with a private strategy
   for the desk pools on Ethereum and Base (section "Choosing a pool's range in private").
 
-**State on 2026-11-30:**
+**State on 2026-12-01:**
 - `PrivateSwap` is live on Ethereum at `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433` (nonce 114, verified on Etherscan and Sourcify;
-  `deployments/1.mandate.json` `privateSwap`).
-- Both workflows are built, tested, and simulated against a fork of Ethereum. Neither is deployed.
+  `deployments/1.mandate.json` `privateSwap`). It emitted no log between blocks 26528000 and 26537397 (read 2026-12-01).
+- Both workflows are built, tested, and simulated against a fork of Ethereum. The third, `mandate-range-chooser`, was deployed on 2026-12-01 and paused at about 17:46 UTC.
 - `Access0x1Receiver` (Access0x1 repository) is live on Ethereum at `0x85862a1845deea19b7538267a1995623dbd8f7c7` (nonce 115, block
   26528482, verified; Access0x1 commit `4930f31`).
 - No run of ours has been read back as attested.
@@ -124,16 +124,16 @@ are private, and these are not them (`cre/range-chooser/README.md` maps each rul
 
 **Live, 2026-11-30 and 2026-12-01:** RangeDesk 0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F on Ethereum (tx 0x6094b743…759e, block
 26532092) and on Base (tx 0x212fd65b…678f, block 64501252), verified on Sourcify and Etherscan/Basescan; its pools `0x8407…4f34`
-(Ethereum, blocks 26532101-26532104) and `0x1eff…46d0` (Base, blocks 64501838-64501870), spacing 20, every receipt status 1. The
-workflow `mandate-range-chooser` is on CRE's private registry since 2026-12-01 02:13:52 UTC (ID `0083…211e`, zone-a, Active, every 10
+(Ethereum, blocks 26532101-26532104) and `0x1eff…46d0` (Base, blocks 64501838-64501870), spacing 20, every receipt status 1. No Arrakis vault uses it on a main network, and no width has been chosen through it so far. The
+workflow `mandate-range-chooser` is on CRE's private registry since 2026-12-01 02:13:52 UTC (ID `0083…211e`, zone-a, paused at about 17:46 UTC on 2026-12-01, every 10
 minutes); its strategy is the vault secret `RANGE_STRATEGY`. The live pools opened earlier (`0x3690…8fba`, `0x3821…ebe9`) keep the
 deployer as their curator.
 
-**Not proven yet:** a run in the enclave. Only `cre execution list mandate-range-chooser -T production-settings` showing one, and the
+**Runs:** `mandate-range-chooser` ran 36 times between 09:32 and 17:22 UTC on 2026-12-01 and every run failed, because the hook refuses a width while the pool sits further from Chainlink's price than its limit; it was paused at about 17:46 UTC. The fix (hold and write nothing when the hook would refuse) is built and under review. A run is proven only by `cre execution list mandate-range-chooser -T production-settings` showing it, and the
 width read back on chain, prove it. Read on 2026-12-01, from RangeDesk's creation (Ethereum block 26532101, Base block 64501838) to Ethereum block 26535512 and
 Base block 64703854: the forwarder RangeDesk names (`forwarder()`) delivered 15 reports to it on Ethereum (blocks 26534380 to 26535373,
 09:30 to 12:50 UTC) and 66 on Base (blocks 64506194 to 64701186, 02:20 to 13:10 UTC), every one with `result` false, and RangeDesk
-logged no `Chosen` on either: no width has been set on chain yet.
+logged no `Chosen` on either: RangeDesk had set no width on chain at those blocks.
 
 ## What was proven, 2026-11-30 (on forks of Ethereum; nothing was sent)
 
@@ -158,8 +158,8 @@ logged no `Chosen` on either: no width has been set on chain yet.
 - The CRE simulation on its `PaymentReceived` log delivered one signed POST. Its HMAC matched one computed outside the workflow.
 - The simulator's whole output holds the webhook address, its path and the key 0 times.
 
-## Not proven
+## What the proof does not show
 
-- No workflow has run on a DON. The simulator says "The simulator is not a real TEE".
+- One workflow has run on a DON: `mandate-range-chooser` ran 36 times on 2026-12-01, every run failed (see Runs above). The simulator says "The simulator is not a real TEE".
 - No execution has been read back as attested. Say "ran as a handlerInTee workflow", never "attested", until `cre execution` shows it.
 - The order and the webhook are still one vault value per order and per merchant. That does not scale past the vault's 100 secrets. The scalable path is in the toolkit's `knowledge/chainlink/access0x1-confidential-design.md`: sealed blobs on chain and one vault key.

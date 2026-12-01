@@ -23,12 +23,14 @@ transaction hash and each contract's constructor arguments. Every receipt below 
 | StockLens | `0xC8e6E7B3192637Ce7b581deBF954B4b3426Dd2CF` | Robinhood Chain |
 | StockShelf | `0x87Be1d7CF448D70046c2d345a42710bbF42DfD9c` | Robinhood Chain |
 | AgentFloat | `0x44f545B4973222d04D8965063C34cbC9B4cf8c5e` | Robinhood Chain |
+| StockStarter (one coin starts a stock's pool in one transaction; created 2026-12-01, transaction `0x4fa96736ea6aaa1c47d378aee5c956641ff20f09fcbbc5ce1f27967a7f6f97d7`, block 127550087, 12900 bytes; verified on Sourcify) | `0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E` | Robinhood Chain |
 | FloatBook (linked library of AgentFloat, `src/helpers/FloatBook.sol`) | `0x220d6D48fabB1c9F699b2533A7ca61d2D4f9A713` | Robinhood Chain |
 | MandateStats (the stats helper) | `0x7B0E70356a7653451dF96a948F3eF0E2CA940317` | all four |
 | HumanRebate (the pot) | `0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9` | all four |
-| TipJar (donate; the draw once its VRF subscription is named) | `0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB` | all four |
+| TipJar (donate; its draw needs a VRF subscription and a human check, both unset on all four networks on 2026-12-01) | `0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB` | all four |
 | PrivateSwap (verified people only; a swap stays hidden until it runs, `docs/CONFIDENTIAL.md`; nonce 114, 2026-11-30, verified on Etherscan and Sourcify) | `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433` | Ethereum |
 | FloorToDollars (sells NFTX's flETH into the hook's pools) | `0xe15Aa833eDB31b0bc45547E272388De5aFb3920e` | Ethereum, Base |
+| RangeDesk (the strategy that picks the range width of its desk pool: Ethereum `0x8407db57a4bef7a531817cb889b6864b62f39afd044d08201892b90329514f34`, Base `0x1eff438836dc63103c130a7b02feba31baaf6b35c84a9f8b803120fff0a446d0`; 7678 bytes on each) | `0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F` | Ethereum, Base |
 | CredentialSbt (World ID's badges) | `0x74Ee632b405B06b6b57832ecd4B800E2da5a6343` | all four |
 | HumanCheck (reads the badges; named on the pot once, by the Safe's `setHuman`) | `0xd18C5FeDC0F13AA912f57a1194e62D68987E5f7F` | all four |
 | Curation (linked library, `src/libraries/Curation.sol`) | `0x06b95B98BB6Fa359193B065478c5dF562EA0fE29` | all four |
@@ -48,7 +50,7 @@ grant of the issuer role to `0x39a5774e0d3f4c9c0b941bb0c1bdb0e11adafd4a`, the ch
 payout list and pays a wallet that holds the badge a tenth of the pool's lowest fee on its swaps through the pot, at most the
 day's cap per coin; it pays the swapper, not the pool's providers.
 
-**Not set up yet.** The daily draw: no tip jar names a VRF subscription, so the draw cannot run; donating works.
+**The daily draw.** Each tip jar's `subId()` and `human()` read zero on Ethereum, Base, Unichain and Robinhood Chain (read 2026-12-01), so the draw does not run; donating works.
 
 ### The UniswapX filler, MandateFill (since 2026-12-01)
 
@@ -62,10 +64,9 @@ and that network's UniswapX reactors (the addresses in Uniswap/UniswapX's README
 | Ethereum | `0x9a0da4ca2585062b8d68de89cb090e0feeeeef7024b7d5aeca70a12ea9328898` | 26536616 | 121 | 2170588 | V2 Dutch, V3 Dutch, Exclusive Dutch | Sourcify, Etherscan |
 | Base | `0xf7fdd347aa4e1181fe91c6850fa83ef11848d0f46c82428e3352d924cc22524a` | 64766076 | 158 | 2166556 | V3 Dutch, Priority | Sourcify, Basescan |
 | Unichain | `0x4061cdbb262f9f17f67ca641b0025f9844973efcfd572189f55c306e83f3496f` | 65395342 | 70 | 2162952 | V3 Dutch | Sourcify, Uniscan |
-| Robinhood Chain | `0x5aaf50a3e342f0773db2b5f11d085eeb21eeb53b1f023cd2f15b0edfe817c589` | 127491162 | 49 | 2163168 | V3 Dutch | Sourcify (Blockscout answered its challenge page; left to a later run) |
+| Robinhood Chain | `0x5aaf50a3e342f0773db2b5f11d085eeb21eeb53b1f023cd2f15b0edfe817c589` | 127491162 | 49 | 2163168 | V3 Dutch | Sourcify (Blockscout answered its challenge page and was left) |
 
-What is not there yet: no job calls the filler (the fleet's `scripts/mandate-filler` has no key), and each pool holds only its first
-deposit, so no UniswapX order has been filled on chain. On a fork of Ethereum and of Base, real signed orders were filled or refused
+No job calls the filler today (the fleet's `scripts/mandate-filler` has no key), and each pool holds only its first deposit, so no UniswapX order has been filled on chain. On a fork of Ethereum and of Base, real signed orders were filled or refused
 through the live reactors and the live pools (`test/fork/MandateFill.fork.t.sol`, `test/fork/MandateFillV3.fork.t.sol`); no fork test
 fills an order on Unichain or Robinhood Chain themselves, which run the V3 Dutch reactor code that Base's test proves.
 
@@ -100,9 +101,8 @@ No floor helper here: the record's `floor` reads `0x0000000000000000000000000000
 
 Kit: 18 transactions at nonces 26 to 43 (blocks 125944594 to 125944916, 30438485 gas); the libraries were already at their
 addresses. World ID: nonces 44 to 47 (blocks 125961533 to 125961592). The gate lists NVDA, TSLA, USDG, native ETH and WETH, each on its
-Chainlink feed; enter and swap refuse 2% under Chainlink's price. **The stock pools are not open yet:** the NVDA/USDG and TSLA/USDG pools
-and their first deposits go out in one run while the stock feeds print (each printed within the last 12 hours; they print outside market hours too), once the deployer holds USDG, NVDA and TSLA.
-Stock Tokens are not offered in the US and some other countries. Verified: Sourcify 16 of 16 for the kit and 2 of 2 for World ID's contracts. Blockscout, the explorer the hooklist reads on this network, answered every request on 2026-11-29 with its challenge page (HTTP 403), so none is submitted there yet; `bash script/robinhood.sh explorer` and `bash script/robinhood.sh verify human` send nothing and submit what is left when it answers.
+Chainlink feed, and since the Safe's batch of 2026-11-30 (transaction `0x3161...a731`, block 126506105, 34 CoinAdded and 53 RouteAdded) all 36 stock tokens, 27 of them with a pinned route to USDG; enter and swap refuse 2% under Chainlink's price. **No Mandate pool is open on Robinhood Chain.** StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool when a holder sends one coin in one transaction; each pool then holds its first deposit.
+Stock Tokens are not offered in the US and some other countries. Verified: Sourcify 16 of 16 for the kit and 2 of 2 for World ID's contracts. Blockscout, the explorer the hooklist reads on this network, answered every request on 2026-11-29 with its challenge page (HTTP 403) and was left; the verification is on Sourcify.
 
 ## Replaced kits (still on chain, nothing points at them)
 

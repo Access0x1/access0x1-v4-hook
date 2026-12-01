@@ -25,8 +25,8 @@ Read from the code in `src/Mandate.sol` and `src/libraries/`. The front page is 
 | SWITCH (`switchPool`) | Built, between two pools of the same pair on this hook. The caller names the shares to burn and the shares wanted; the exit must cover the join; the rest comes back. |
 | TRANSFER | Built: `transfer`, `transferFrom`, `approve`, `setOperator`. |
 | Refused at OPEN | A changing-fee pool without a valid curve, or a fixed-fee pool with one (`BadCurve`). A share above 30%, a share without a list or a list without a share (`BadSplit`). A curator not on the named registry (`NotListed`). A plug-in address with no code (`BadPlugin`). Bad receipt settings (`BadReceipts`). |
-| Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin (roundId, answer, updatedAt and decimals read), each feed with its own age limit fixed when its coin is added (`addCoin(coin, aggregator, ageLimit)`: the feed's heartbeat and a margin; a feed older than its limit, or stamped after the block, is no price), and the pool's maxAge as the outer limit; add-only with a public wait, optional sequencer check. Tested against mock aggregators, and on a fork of Unichain Sepolia (chain 1301) against the REAL ETH/USD and USDC/USD feeds and the real PoolManager: `test/fork/UnichainSepolia.fork.t.sol` (runs only when `UNICHAIN_SEPOLIA_RPC` is set; on 2026-11-16 it read ETH at 1,820.4978 dollars and matched the feeds within a millionth; a one-token change to the price formula turns it red). Most hook tests still use a settable stand-in behind the same interface. |
-| Price for a chain with no feed | Built as contracts, tested with stand-ins for the forwarder and the CCIP router: `PriceRelay` (feed-shaped, immutable; written only by one CRE workflow through the forwarder, by the CCIP mirror, or by anyone re-reading a feed on the same chain) and `PriceMirrorSender` / `PriceMirrorReceiver` (the CCIP fallback). They import Chainlink's own CCIP library and interfaces and CRE `IReceiver` (chainlink-ccip f560834, chainlink-evm e640e1c, pinned in `install-deps.sh`), and the report metadata layout was read in Chainlink's `KeystoneForwarder`. NOT done: no forwarder, router, selector or feed address is in the code (all constructor arguments); the CRE workflow in `cre/price-relay/` is source only, never simulated or deployed; nothing was run against a real forwarder or router. |
+| Price source | Built: `ChainlinkSource`, one Chainlink USD feed per coin (roundId, answer, updatedAt and decimals read), each feed with its own age limit fixed when its coin is added (`addCoin(coin, aggregator, ageLimit)`: the feed's heartbeat and a margin; a feed older than its limit, or stamped after the block, is no price), and the pool's maxAge as the outer limit; add-only with a public wait, optional sequencer check. Tested against mock aggregators, and on a fork of Unichain Sepolia (chain 1301) against the REAL ETH/USD and USDC/USD feeds and the real PoolManager: `test/fork/UnichainSepolia.fork.t.sol` (runs only when `UNICHAIN_SEPOLIA_RPC` is set; on 2026-11-16 it read ETH at 1820.4978 dollars and matched the feeds within a millionth; a one-token change to the price formula turns it red). Most hook tests still use a settable stand-in behind the same interface. |
+| Price for a chain with no feed | Built as contracts, tested with stand-ins for the forwarder and the CCIP router: `PriceRelay` (feed-shaped, immutable; written only by one CRE workflow through the forwarder, by the CCIP mirror, or by anyone re-reading a feed on the same chain) and `PriceMirrorSender` / `PriceMirrorReceiver` (the CCIP fallback). They import Chainlink's own CCIP library and interfaces and CRE `IReceiver` (chainlink-ccip f560834, chainlink-evm e640e1c, pinned in `install-deps.sh`), and the report metadata layout was read in Chainlink's `KeystoneForwarder`. No forwarder, router, selector or feed address is in the code (all constructor arguments); the CRE workflow in `cre/price-relay/` is source in this repository, and no PriceRelay, PriceMirrorSender or PriceMirrorReceiver is named in any record under `deployments/`. |
 
 ### When a due move happens
 
@@ -105,7 +105,7 @@ flowchart TD
 
 ## Where the price comes from
 
-The dashed box is source only, not deployed. Only Chainlink writes a price. A price that stops arriving goes stale, and a stale price stops JOIN, STEER and SETTLE UP while swaps and exits carry on.
+The dashed box is the CRE workflow in `cre/price-relay/`; no PriceRelay contract is named in any record under `deployments/`. Only Chainlink writes a price. A price that stops arriving goes stale, and a stale price stops JOIN, STEER and SETTLE UP while swaps and exits carry on.
 
 ```mermaid
 flowchart LR
@@ -125,11 +125,11 @@ flowchart LR
         MR -- "write" --> R
         R --> CS --> P
     end
-    W["CRE workflow, cron:<br/>heartbeat or deviation<br/><i>source only, not deployed</i>"] -- "report through the forwarder" --> R
+    W["CRE workflow, cron:<br/>heartbeat or deviation<br/><i>cre/price-relay/, no PriceRelay in the records</i>"] -- "report through the forwarder" --> R
     F -. "read" .-> W
     S -- "CCIP, data only" --> MR
-    classDef todo stroke-dasharray: 6 4,color:#777
-    class W todo
+    classDef dashed stroke-dasharray: 6 4,color:#777
+    class W dashed
 ```
 
 ## One swap, step by step
