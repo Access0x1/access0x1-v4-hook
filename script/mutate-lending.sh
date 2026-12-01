@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# MUTATION SCORE OF THE HELPERS: every mutant gambit makes of StockLend, LenderPot, RateFeed and MandateFill is run against
-# the tests that guard it, and each must turn a test red. script/sabotage.sh holds the hand-picked mutations of the hook; this
-# one holds the machine-made mutations of the helpers beside it: the three lending helpers (testnets, then Robinhood Chain,
-# E4) and MandateFill (UniswapX orders filled from Mandate pools, one per network).
+# MUTATION SCORE OF THE HELPERS: every mutant gambit makes of StockLend, LenderPot, RateFeed, MandateFill and StockStarter is
+# run against the tests that guard it, and each must turn a test red. script/sabotage.sh holds the hand-picked mutations of the
+# hook; this one holds the machine-made mutations of the helpers beside it: the three lending helpers (testnets, then Robinhood
+# Chain, E4), MandateFill (UniswapX orders filled from Mandate pools, one per network) and StockStarter (a stock's pool opened
+# and first deposited from one coin).
 #
 #   bash script/mutate-lending.sh                 make the mutants (or reuse them while the source is the same) and run all
 #   bash script/mutate-lending.sh StockLend       only one file's mutants
@@ -23,7 +24,7 @@ self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$self_dir/.." && pwd)"
 cd "$repo"
 
-files=(StockLend LenderPot RateFeed MandateFill)
+files=(StockLend LenderPot RateFeed MandateFill StockStarter)
 [ -n "${1:-}" ] && files=("$1")
 tests_for() {
   case "$1" in
@@ -31,6 +32,7 @@ tests_for() {
     LenderPot) echo 'test/{LenderPot,StockLend}.t.sol' ;; # StockLend.t.sol runs a pot over real lend shares
     RateFeed) echo 'test/RateFeed.t.sol' ;;
     MandateFill) echo 'test/MandateFill.t.sol' ;;
+    StockStarter) echo 'test/StockStarter.t.sol' ;;
     *) echo "STOP: no tests named for $1" >&2; exit 1 ;;
   esac
 }
@@ -82,16 +84,16 @@ rm -rf "$wt/script"
 for name in "${files[@]}"; do
   git diff --quiet HEAD -- "src/helpers/$name.sol" || { echo "STOP: src/helpers/$name.sol differs from HEAD" >&2; exit 1; }
 done
-cp test/StockLend.t.sol test/LenderPot.t.sol test/RateFeed.t.sol test/MandateFill.t.sol "$wt/test/"
+cp test/StockLend.t.sol test/LenderPot.t.sol test/RateFeed.t.sol test/MandateFill.t.sol test/StockStarter.t.sol "$wt/test/"
 cp -R test/utils test/mocks "$wt/test/"
 find "$wt/test" -name '*.sol' ! -path '*/utils/*' ! -path '*/mocks/*' \
-  ! -name StockLend.t.sol ! -name LenderPot.t.sol ! -name RateFeed.t.sol ! -name MandateFill.t.sol -delete
+  ! -name StockLend.t.sol ! -name LenderPot.t.sol ! -name RateFeed.t.sol ! -name MandateFill.t.sol ! -name StockStarter.t.sol -delete
 cd "$wt"
 # the mutants are judged by the tests, not by the optimizer: no optimizer builds faster, and the code size limit is off
 # for the same reason (the hook unoptimized is past EIP-170; forge coverage runs the same way)
 export FOUNDRY_OPTIMIZER=false FOUNDRY_FUZZ_RUNS=256 FOUNDRY_INVARIANT_RUNS=32 FORGE_SNAPSHOT_EMIT=false
 forge build >"$work/build.log" 2>&1 || { echo "STOP: the worktree does not build; see $work/build.log" >&2; exit 1; }
-forge test --match-path 'test/{StockLend,LenderPot,RateFeed,MandateFill}.t.sol' --code-size-limit 1000000 >"$work/clean.log" 2>&1 \
+forge test --match-path 'test/{StockLend,LenderPot,RateFeed,MandateFill,StockStarter}.t.sol' --code-size-limit 1000000 >"$work/clean.log" 2>&1 \
   || { echo "STOP: the tests fail on the unmutated source; see $work/clean.log" >&2; exit 1; }
 
 all=0; killed=0; listed=0; survived=0; stillborn=0
