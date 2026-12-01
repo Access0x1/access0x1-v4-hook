@@ -150,6 +150,21 @@ bash script/sabotage.sh       # breaks one rule at a time in src/ and requires a
 bash script/analyze.sh        # forge lint, slither, aderyn, sizes, the agent file, the chain record
 ```
 
+**Deploy it.** None of these scripts holds a key or broadcasts by itself; a live send asks for the owner's keystore and a typed word.
+
+```sh
+RPC_URL=<rpc> POOL_MANAGER=0x... SOURCE_OWNER=0x... SOURCE_WAIT=600 bash script/deploy.sh rehearse
+bash script/deploy.sh handoff <keystore>     # prints the one command that deploys and verifies in the same run
+bash script/mainnet.sh <chain> check         # the kit as sent on Ethereum, Base and Unichain, on a fork of the live chain
+bash script/mainnet.sh <chain> check pool    # the pool and its first deposit, a swap each way, on the same fork
+bash script/robinhood.sh check               # Robinhood Chain's kit with the stock gate, on a fork
+```
+
+`script/Deploy.s.sol` is the plain deployment: a Chainlink price source, then the hook at a mined address whose low bits are
+`0x28C8`. `script/MainnetKit.s.sol` (through `script/mainnet.sh`) and `script/RobinhoodChain.s.sol` (through `script/robinhood.sh`)
+are what put the hook at one address on the four main networks, through CreateX's CREATE3; their `live` stages send, check every
+receipt, write `deployments/<chain id>.mandate.json` and verify every contract in the same run.
+
 On 2026-11-29, at commit `afacc09`, `forge test` printed `930 tests passed, 0 failed, 0 skipped` across 97 suites, with this slice's two tests (928 on 2026-11-28 at `ce7dd66` with that slice's tests), and `script/coverage.sh` counted lines 2,847 of 2,848, branches 695 of 706 and functions 424 of 424 of `src/` at `ce7dd66` (`docs/PROOF.md` names the one line and the branches no test took). `script/analyze.sh` printed `analysis: 720 findings from aderyn, forge-lint, slither; 720 reviewed with a reason, 0 new, 0 stale`. All 709 sabotage mutations apply (`ANCHORS_ONLY=1`); the whole run in one go on 2026-11-29 printed `sabotage: 705 red, 4 not caught or not applied`: one equivalent row, one known survivor, and two rows whose tests no longer reached their line, repaired the same day with no change under `src/` and each then run red by name (`docs/PROOF.md` names all four). Four in-house cold reads of 2026-11-27 found 2 high, 8 medium and 8 low in all, the last none above low; `docs/PROOF.md` says where each was answered. The full record, with the per-suite counts, the sizes and the gas of every path, is in [`docs/PROOF.md`](docs/PROOF.md).
 
 What a provider earns per dollar is measured, not asserted: [`docs/EARNINGS.md`](docs/EARNINGS.md) replays 500 real Chainlink ETH / USD rounds (nine days to 2026-11-27) through a Mandate pool and three plain v4 positions that start with the same dollars. Run again at this build: with the fee curve on, Mandate's range never moved in the two main runs, because the fees a move takes out make the pool count as two coins, and the reset of a floating two-coin pool is refused when the asking swap's limit is at or short of Chainlink's price, which every arbitrage swap's is (137 of 137 and 231 of 231 skipped, all `PoolPriceOff`); with a 1-unit swap past Chainlink's price opening each stream block the range moved 367 times, 0 skipped; with the fee fixed at the plain fee, Mandate ended below every plain position and was in range 131 of 499 steps. So no earnings advantage is claimed for this build. The measure's provider-fee row had counted the events of undone moves; it is fixed, and the page says what was printed.

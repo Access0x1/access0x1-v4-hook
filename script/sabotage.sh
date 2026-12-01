@@ -1616,5 +1616,21 @@ mutate rd-no-payee-allowed src/helpers/RangeDesk.sol \
   "if (payee_ == address(0) || payee_ == address(this)) revert NoPayee();" "" "$RD"
 mutate rd-approval-outlives-its-call src/helpers/RangeDesk.sol \
   "        pending = bytes32(0);" "" "$RD"
+
+# ---- The last branches (2026-12-01): unknown actions, empty positions, calls back mid-call -------
+mutate cov-money-takes-an-unknown-action src/libraries/Money.sol \
+  "if (action != JOIN && action != EXIT) revert IMandate.BadAction();" "" "test/Mandate.callback.t.sol"
+mutate cov-waits-takes-an-unknown-action src/libraries/Waits.sol \
+  "if (action != TAKE_BACK) revert IMandate.BadAction();" "" "test/Mandate.callback.t.sol"
+mutate cov-orders-takes-an-unknown-action src/libraries/Orders.sol \
+  "else revert IMandate.BadAction();" "" "test/Mandate.callback.t.sol"
+mutate cov-floatbook-prices-zero-shares src/helpers/FloatBook.sol \
+  "if (shares == 0) return (0, 0);" "" "test/FloatBook.zero.t.sol"
+mutate cov-floatbook-prices-zero-coins src/helpers/FloatBook.sol \
+  "if (amountIn == 0) return 0;" "" "test/FloatBook.zero.t.sol"
+mutate cov-gate-lets-a-coin-back-in src/helpers/StockGate.sol \
+  "if (_entered) revert Busy();" "" "test/StockGate.reenter.t.sol"
+mutate cov-rebate-lets-a-coin-back-in src/helpers/HumanRebate.sol \
+  "if (_entered) revert Locked();" "" "test/HumanRebate.reenter.t.sol"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
