@@ -1650,5 +1650,16 @@ mutate cov-gate-enter-with-permit-unguarded src/helpers/StockGate.sol \
   ") external once returns (uint256 shares) {" ") external returns (uint256 shares) {" "test/StockGate.reenter.t.sol"
 mutate cov-gate-swap-unguarded src/helpers/StockGate.sol \
   $'        payable\n        once\n        returns (uint256 amountOut)' $'        payable\n        returns (uint256 amountOut)' "test/StockGate.reenter.t.sol"
+# ---- Sizes: whales and little fish, thin and heavy pools (test/Mandate.sizes*.t.sol) ----------
+mutate size-join-rounds-down src/libraries/PoolMath.sol \
+  "return FullMath.mulDivRoundingUp(amount, shares, supply);" "return FullMath.mulDiv(amount, shares, supply);" "test/Mandate.sizes*.t.sol"
+mutate size-fee-above-the-cap src/libraries/FeeCurve.sol \
+  "return fee > cap ? cap : uint24(fee);" "return uint24(fee);" "test/Mandate.sizes*.t.sol"
+mutate size-join-prices-before-collecting src/libraries/Money.sol \
+  $'        Range.collect(manager, c.key, id, book);\n        // settle the curator\'s fee first' $'        // settle the curator\'s fee first' "test/Mandate.sizes*.t.sol"
+mutate size-exit-waits-for-a-price src/libraries/Money.sol \
+  $'        uint256 before = 0;\n        if (live) {' $'        uint256 before = 0;\n        if (!live) revert IMandate.NoPrice();\n        if (live) {' "test/Mandate.sizes*.t.sol"
+mutate size-capacity-unchecked src/libraries/Money.sol \
+  "if (s.totalSupply[shareId] > set.capacity) revert IMandate.OverCapacity();" "" "test/Mandate.sizes*.t.sol"
 echo "sabotage: $red red, $bad not caught or not applied"
 [ "$bad" -eq 0 ]
