@@ -16,6 +16,7 @@ transaction hash and each contract's constructor arguments. Every receipt below 
 | Contract | Address | On |
 |---|---|---|
 | Mandate (the hook, address bits `0x28C8`) | `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` | all four |
+| MandateFill (the UniswapX filler: fills orders of $500 and up out of Mandate's pools; no owner, holds nothing between fills) | `0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80` | all four |
 | ChainlinkSource (the price source; waits 3600 s before it counts a coin) | `0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808` | Ethereum, Base, Unichain |
 | StockGate (the price source and the way in on Robinhood Chain; owned by the Safe) | `0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE` | Robinhood Chain |
 | StockDoor (one transaction in) | `0x0afBFcDE7F151b714b10e61b84cD9eB43490E83c` | Robinhood Chain |
@@ -48,6 +49,25 @@ payout list and pays a wallet that holds the badge a tenth of the pool's lowest 
 day's cap per coin; it pays the swapper, not the pool's providers.
 
 **Not set up yet.** The daily draw: no tip jar names a VRF subscription, so the draw cannot run; donating works.
+
+### The UniswapX filler, MandateFill (since 2026-12-01)
+
+One creation through CreateX's CREATE3 on each network (`script/mandate-fill.sh`), so the filler is `0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80`
+on all four, 9386 bytes of code, built at commit `cea733f` (the same `src/` as the rehearsals). Each receipt was read by hash on 2026-12-01
+and is status 1, and each immutable was read back from a public node: the hook, the hook's pool manager, that network's wrapped ether
+and that network's UniswapX reactors (the addresses in Uniswap/UniswapX's README), and no other address counts as a reactor.
+
+| Network | Transaction | Block | Nonce | Gas used | Reactors | Verified |
+|---|---|---|---|---|---|---|
+| Ethereum | `0x9a0da4ca2585062b8d68de89cb090e0feeeeef7024b7d5aeca70a12ea9328898` | 26536616 | 121 | 2170588 | V2 Dutch, V3 Dutch, Exclusive Dutch | Sourcify, Etherscan |
+| Base | `0xf7fdd347aa4e1181fe91c6850fa83ef11848d0f46c82428e3352d924cc22524a` | 64766076 | 158 | 2166556 | V3 Dutch, Priority | Sourcify, Basescan |
+| Unichain | `0x4061cdbb262f9f17f67ca641b0025f9844973efcfd572189f55c306e83f3496f` | 65395342 | 70 | 2162952 | V3 Dutch | Sourcify, Uniscan |
+| Robinhood Chain | `0x5aaf50a3e342f0773db2b5f11d085eeb21eeb53b1f023cd2f15b0edfe817c589` | 127491162 | 49 | 2163168 | V3 Dutch | Sourcify (Blockscout answered its challenge page; left to a later run) |
+
+What is not there yet: no job calls the filler (the fleet's `scripts/mandate-filler` has no key), and each pool holds only its first
+deposit, so no UniswapX order has been filled on chain. On a fork of Ethereum and of Base, real signed orders were filled or refused
+through the live reactors and the live pools (`test/fork/MandateFill.fork.t.sol`, `test/fork/MandateFillV3.fork.t.sol`); no fork test
+fills an order on Unichain or Robinhood Chain themselves, which run the V3 Dutch reactor code that Base's test proves.
 
 ### Ethereum (chain 1)
 

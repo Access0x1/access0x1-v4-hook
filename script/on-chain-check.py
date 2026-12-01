@@ -29,6 +29,8 @@ def wanted(record: dict) -> list[tuple[str, str]]:
         return out
     out = [(key, record[key]) for key in MAIN_KEYS if record.get(key)]
     out += [(f"library {lib.split(':')[1]}", lib.split(":")[2]) for lib in record.get("libraries", [])]
+    # a contract sent after the kit, recorded with its own send (script/mandate-fill.sh writes "mandateFill")
+    out += [(key, record[key]["address"]) for key in ("mandateFill",) if record.get(key)]
     return out
 
 
