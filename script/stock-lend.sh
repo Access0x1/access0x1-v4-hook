@@ -2,8 +2,8 @@
 # StockLend and its LenderPot on ROBINHOOD CHAIN (4663): a holder brings a stock into its Mandate pool and borrows the dollar half
 # from lenders; a tenth of the interest goes to the LenderPot (nine tenths to the owners, one tenth to World ID humans who stake).
 #
-#   bash script/stock-lend.sh check       sends nothing: the StockLend fork proofs at the live head (bring, swap, a week, exit; a 45% fall;
-#                                         and a close; lend any coin through the gate's route), the node's gas for both creations, and
+#   bash script/stock-lend.sh check       sends nothing: the StockLend fork proofs at the live head (bring, swap, a week, exit; a 45% fall
+#                                         and a close; a 70% fall and an under-water close written off; lend any coin through the gate's route), the node's gas for both creations, and
 #                                         the verification payload recompiled to the build with a one-byte control
 #   bash script/stock-lend.sh rehearse    sends nothing: check, then the deploy itself on a local anvil fork at the head with the REAL
 #                                         arguments, from the deployer at its live nonce; read back; writes .forge/stock-lend-rehearsed.json
