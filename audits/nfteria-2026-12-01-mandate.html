@@ -56,7 +56,7 @@ verified source on the explorers. A review by a firm unrelated to the developer 
 <tr><td>Reads</td><td>Five cold manual reads (2026-11-17 and four on 2026-11-27), each by a reviewer who had not written the code, each at one fixed commit</td></tr>
 <tr><td>Findings</td><td>2 high, 8 medium, 8 low in the four reads of 2026-11-27, plus 7 in the read of 2026-11-17</td></tr>
 <tr><td>Status</td><td>Every high and medium is fixed before the deployed commit. Three lows are stated limits, not changed (section 5). No finding is open in the deployed code.</td></tr>
-<tr><td>Upgradeability</td><td>None. No proxy, no <code>delegatecall</code>, no <code>selfdestruct</code> in scope</td></tr>
+<tr><td>Upgradeability</td><td>None. No proxy, no <code>delegatecall</code>, no <code>selfdestruct</code> in scope. The hook has no owner and no pause</td></tr>
 </table></div>
 
 <h2>2. Scope</h2>
@@ -143,6 +143,7 @@ Robinhood Chain's copies are verified on Sourcify; Blockscout verification there
 <tr><th>Role</th><th>Can</th><th>Cannot</th></tr>
 <tr><td>Curator of a pool</td><td>Sign a new range width within the pool's bounds (EIP-712 or ERC-1271)</td><td>Choose ticks, move funds, change fees or settings, or block exits</td></tr>
 <tr><td>Price source owner</td><td>Add a coin and its Chainlink feed after a public wait</td><td>Remove a feed, replace one, or loosen an age limit</td></tr>
+<tr><td>Registry owner (optional, chosen when a pool opens)</td><td>Delist the pool's curator, which makes that pool close-only: joins stop; exits and swaps go on</td><td>Move funds, change settings, or block exits. The ETH/USDC pools on Ethereum, Base and Unichain name no registry and no gate (read from <code>settingsOf</code> on each chain, 2026-12-01)</td></tr>
 <tr><td>Liquidity provider</td><td>Join; exit at any time, at any price</td><td>—</td></tr>
 <tr><td>Swapper</td><td>Swap with plain calldata; optionally park a waiting order or place a limit order</td><td>—</td></tr>
 </table></div>
