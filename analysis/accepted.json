@@ -5043,13 +5043,6 @@
   "tool": "forge-lint",
   "rule": "reentrancy-no-eth",
   "file": "src/helpers/StockStarter.sol",
-  "code": "uint256 got = gate.swap(stock, usdg, part, 0, address(this), deadline);",
-  "reason": "the only state written after an outside call is the transient lock's release; while it is held `start` refuses (Busy), the gate and the hook hold their own locks, and only coins the gate lists (the issuer's beacon tokens and USDG) get past gate.price"
- },
- {
-  "tool": "forge-lint",
-  "rule": "reentrancy-no-eth",
-  "file": "src/helpers/StockStarter.sol",
   "code": "id = hook.openWith(r.key, settings(), WIDTH, Store.Lists(new address[](0), new uint16[](0), _shareTo, _shareBps));",
   "reason": "the only state written after an outside call is the transient lock's release; while it is held `start` refuses (Busy), the gate and the hook hold their own locks, and only coins the gate lists (the issuer's beacon tokens and USDG) get past gate.price"
  },
@@ -5069,24 +5062,10 @@
  },
  {
   "tool": "forge-lint",
-  "rule": "reentrancy-events",
-  "file": "src/helpers/StockStarter.sol",
-  "code": "emit Started(id, to, stock, amountIn, shares);",
-  "reason": "the event is emitted after the outside calls on purpose, from the values they returned; the transient lock refuses a call back into start"
- },
- {
-  "tool": "forge-lint",
   "rule": "unused-return",
   "file": "src/helpers/StockStarter.sol",
   "code": "(r.sqrtRef,) = gate.price(r.key.currency0, r.key.currency1);",
   "reason": "gate.price answers 0 when either price is missing, guarded or older than its coin's print limit (checked: NoPrice); its age is the gate's to judge"
- },
- {
-  "tool": "forge-lint",
-  "rule": "incorrect-strict-equality",
-  "file": "src/helpers/StockStarter.sol",
-  "code": "if (s.balanceOf(address(this)) - (r.stockIs0 ? r.before0 : r.before1) != amountIn) revert ShortArrival();",
-  "reason": "deliberate exact accounting: a token that delivers less than sent is refused, and nothing of a call may stay here; coins sent here before are counted out (r.before0 / r.before1), so a gift can neither pay for nor stop a call"
  },
  {
   "tool": "forge-lint",
@@ -5106,13 +5085,6 @@
   "tool": "slither",
   "rule": "reentrancy-balance",
   "file": "src/helpers/StockStarter.sol",
-  "code": "uint256 got = gate.swap(stock, usdg, part, 0, address(this), deadline);",
-  "reason": "the balances are read before the outside calls on purpose: the coins held before the call are counted out at the end (any difference reverts ShortArrival), and the transient lock refuses a call back into start"
- },
- {
-  "tool": "slither",
-  "rule": "reentrancy-balance",
-  "file": "src/helpers/StockStarter.sol",
   "code": "id = hook.openWith(r.key, settings(), WIDTH, Store.Lists(new address[](0), new uint16[](0), _shareTo, _shareBps));",
   "reason": "the balances are read before the outside calls on purpose: the coins held before the call are counted out at the end (any difference reverts ShortArrival), and the transient lock refuses a call back into start"
  },
@@ -5122,13 +5094,6 @@
   "file": "src/helpers/StockStarter.sol",
   "code": "shares = _deposit(r, t0, t1, to, deadline);",
   "reason": "the balances are read before the outside calls on purpose: the coins held before the call are counted out at the end (any difference reverts ShortArrival), and the transient lock refuses a call back into start"
- },
- {
-  "tool": "slither",
-  "rule": "reentrancy-no-eth",
-  "file": "src/helpers/StockStarter.sol",
-  "code": "uint256 got = gate.swap(stock, usdg, part, 0, address(this), deadline);",
-  "reason": "the only state written after an outside call is the transient lock's release; while it is held `start` refuses (Busy), the gate and the hook hold their own locks, and only coins the gate lists (the issuer's beacon tokens and USDG) get past gate.price"
  },
  {
   "tool": "slither",
@@ -5143,13 +5108,6 @@
   "file": "src/helpers/StockStarter.sol",
   "code": "(r.sqrtRef,) = gate.price(r.key.currency0, r.key.currency1);",
   "reason": "gate.price answers 0 when either price is missing, guarded or older than its coin's print limit (checked: NoPrice); its age is the gate's to judge"
- },
- {
-  "tool": "slither",
-  "rule": "reentrancy-events",
-  "file": "src/helpers/StockStarter.sol",
-  "code": "uint256 got = gate.swap(stock, usdg, part, 0, address(this), deadline);",
-  "reason": "the event is emitted after the outside calls on purpose, from the values they returned; the transient lock refuses a call back into start"
  },
  {
   "tool": "slither",
@@ -5199,5 +5157,880 @@
   "file": "src/helpers/StockStarter.sol",
   "code": "uint16[] private _shareBps;",
   "reason": "a dynamic array cannot be immutable; it is written once in the constructor and has no setter"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-zero-check",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "address opener_,",
+  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-zero-check",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "address workflowOwner_,",
+  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-zero-check",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "address forwarder_,",
+  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "emit Opened(id, width);",
+  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "emit Forwarded(id, payee, shares);",
+  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "(, r, startedAt, rAt, answeredInRound) = rate.getRoundData(roundId);",
+  "reason": "the round's other fields are skipped on purpose; the answer and its timestamps are read and checked"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "if (shares != 0) hook.transfer(payee, shareId, shares);",
+  "reason": "Mandate.transfer returns true or reverts; it never returns false"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "(, int256 d,, uint256 dAt,) = dollar.latestRoundData();",
+  "reason": "the round's other fields are skipped on purpose; the answer and its timestamps are read and checked"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unsafe-typecast",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "answer = int256((uint256(r) * uint256(d)) / 10 ** rateDecimals);",
+  "reason": "both answers are positive (a non-positive answer returns 0 before this line) and are Chainlink feed values far below 2**127 each, so the product over 10**decimals stays far below 2**255; an overflow would revert, not wrap"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "emit Chosen(id, width, by);",
+  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "sum += ownerBps_[i];",
+  "reason": "a sum starts at zero by the language's rule, on purpose"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (owners_[i] == address(0) || ownerBps_[i] == 0) revert BadOwners();",
+  "reason": "constructor validation of at most MAX_OWNERS owners: one bad owner should refuse the whole deploy"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (owners_[j] == owners_[i]) revert BadOwners();",
+  "reason": "constructor validation of at most MAX_OWNERS owners: one bad owner should refuse the whole deploy"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "toOwners += part;",
+  "reason": "a sum starts at zero by the language's rule, on purpose"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 left = block.timestamp < streamEnd ? (streamEnd - block.timestamp) * rate / 1e18 : 0;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "uint256 got = gate.swap(tokenIn, tokenOut, amount, 0, address(this), deadline);",
+  "reason": "the _busy guard covers every entry point, and the gate is the StockGate fixed at construction"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 until = block.timestamp < streamEnd ? block.timestamp : streamEnd;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (until <= lastUpdate) return perShare;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "emit Started(id, to, stock, tokenIn, amountIn, shares);",
+  "reason": "calls go to the trusted StockGate and the Mandate hook under the _busy guard; the event records the outcome after them"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "missing-zero-check",
+  "file": "src/helpers/StockLend.sol",
+  "code": "address feeTo_",
+  "reason": "the constructor refuses a zero feeTo whenever feeBps is not zero; with feeBps zero, feeTo is never used"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "if (inT.balanceOf(address(this)) - beforeIn != amountIn) revert ShortArrival();",
+  "reason": "exact arrival on purpose: a fee-on-transfer or rebasing coin, or a leftover from a route, is refused instead of starting a pool on a wrong amount"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "incorrect-strict-equality",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "if (!(tokenIn == stock) && !(tokenIn == usdg) && inT.balanceOf(address(this)) != beforeIn) revert ShortArrival();",
+  "reason": "exact arrival on purpose: a fee-on-transfer or rebasing coin, or a leftover from a route, is refused instead of starting a pool on a wrong amount"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockLend.sol",
+  "code": "got = gate.swap(tokenIn, usdg, amountIn, minUsdg, address(this), deadline);",
+  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit Fee(interest, shares);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit Lent(to, amount, shares);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit LentWith(to, tokenIn, amountIn, got);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit Withdrawn(msg.sender, amount, shares);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockLend.sol",
+  "code": "? hook.join(key, shares, stockIn, maxBorrow, address(this), deadline)",
+  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockLend.sol",
+  "code": ": hook.join(key, shares, maxBorrow, stockIn, address(this), deadline);",
+  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (block.timestamp > deadline) revert Expired();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit Brought(id, msg.sender, key.toId(), stockPaid, borrowed, shares);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit Repaid(id, msg.sender, paid);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockLend.sol",
+  "code": "(uint256 out0, uint256 out1) = hook.exit(p.key, p.shares, min0, min1, address(this), deadline);",
+  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit Left(id, msg.sender, stockOut, usdgOut, debt);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockLend.sol",
+  "code": "hook.transfer(msg.sender, shareId, taken);",
+  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (p.shares > taken) hook.transfer(p.holder, shareId, p.shares - taken);",
+  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "emit Closed(id, msg.sender, debt, taken, p.shares - taken);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLend.sol",
+  "code": "hook.transfer(msg.sender, shareId, taken);",
+  "reason": "Mandate.transfer returns true or reverts; slot0's other fields and isAddressZero's use in a condition are deliberate"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (p.shares > taken) hook.transfer(p.holder, shareId, p.shares - taken);",
+  "reason": "Mandate.transfer returns true or reverts; slot0's other fields and isAddressZero's use in a condition are deliberate"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (sqrtP == 0 || block.timestamp - oldest > maxAge) revert NoPrice();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "forge-lint",
+  "rule": "block-timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (dt == 0 || totalScaledDebt == 0) return index;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-balance",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "uint256 heldUsdg = _swap(tokenIn, usdg, toUsdg, deadline);",
+  "reason": "balances are read before and after the gate's swap on purpose, to measure what arrived; the _busy guard stops re-entry"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-balance",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "_fill(r, stock, tokenIn, amountIn, deadline);",
+  "reason": "balances are read before and after the gate's swap on purpose, to measure what arrived; the _busy guard stops re-entry"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-balance",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "uint256 heldStock = _swap(tokenIn, stock, amountIn - toUsdg, deadline);",
+  "reason": "balances are read before and after the gate's swap on purpose, to measure what arrived; the _busy guard stops re-entry"
+ },
+ {
+  "tool": "slither",
+  "rule": "divide-before-multiply",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "rate = (toPot + left) * 1e18 / STREAM;",
+  "reason": "left is tokens (rate is 1e18-scaled, so dividing by 1e18 first is the unit change); the truncation loses under one wei per split and the pot keeps it, so the stream never promises more than potHeld"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (shares == 0) return;",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (fresh == 0) revert NothingIn();",
+  "reason": "fresh is the vault balance less what is staked and owed; an outside transfer can only make it larger, which is then split like any fee, and zero only means there is nothing to split"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "uint256 scaledOff = paid == debt ? p.scaledDebt : FullMath.mulDiv(paid, WAD, index);",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (paid == 0) revert NothingIn();",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (next == before) return;",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (fee == 0 || assets <= fee) return;",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (totalStaked == 0) {",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "if (tokenIn == tokenOut || amount == 0) return amount;",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (totalStaked == 0) return perShare;",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (all == 0) return baseRateBps;",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (dt == 0 || totalScaledDebt == 0) return index;",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (amount == 0) revert NothingIn();",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (shares == 0) revert NothingIn();",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "incorrect-equality",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (amount == 0) revert NothingIn();",
+  "reason": "an exact zero or exact-match test on an amount or index the contract computes itself, not on a balance an outsider can move"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "_fill(r, stock, tokenIn, amountIn, deadline);",
+  "reason": "the _busy guard covers every entry point, and the gate is the StockGate fixed at construction"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockLend.sol",
+  "code": "(uint256 stockPaid, uint256 borrowed) = _join(key, stockIs0, stockToken, shares, stockIn, maxBorrow, deadline);",
+  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-no-eth",
+  "file": "src/helpers/StockLend.sol",
+  "code": "(uint256 out0, uint256 out1) = hook.exit(p.key, p.shares, min0, min1, address(this), deadline);",
+  "reason": "every entry point runs under the once guard; the hook and gate are fixed at construction; state written after the call (debt, position) cannot be re-entered"
+ },
+ {
+  "tool": "slither",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 sum;",
+  "reason": "a sum starts at zero by the language's rule, on purpose"
+ },
+ {
+  "tool": "slither",
+  "rule": "uninitialized-local",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 toOwners;",
+  "reason": "a sum starts at zero by the language's rule, on purpose"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "(, r, startedAt, rAt, answeredInRound) = rate.getRoundData(roundId);",
+  "reason": "the round's other fields are skipped on purpose; the answer and its timestamps are read and checked"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if ((stockIs0 ? key.currency0 : key.currency1).isAddressZero()) revert NotUsdgPool();",
+  "reason": "Mandate.transfer returns true or reverts; slot0's other fields and isAddressZero's use in a condition are deliberate"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (p.shares > taken) hook.transfer(p.holder, shareId, p.shares - taken);",
+  "reason": "Mandate.transfer returns true or reverts; slot0's other fields and isAddressZero's use in a condition are deliberate"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "(, int256 d,, uint256 dAt,) = dollar.latestRoundData();",
+  "reason": "the round's other fields are skipped on purpose; the answer and its timestamps are read and checked"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "if (shares != 0) hook.transfer(payee, shareId, shares);",
+  "reason": "Mandate.transfer returns true or reverts; it never returns false"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLend.sol",
+  "code": "hook.transfer(msg.sender, shareId, taken);",
+  "reason": "Mandate.transfer returns true or reverts; slot0's other fields and isAddressZero's use in a condition are deliberate"
+ },
+ {
+  "tool": "slither",
+  "rule": "unused-return",
+  "file": "src/helpers/StockLend.sol",
+  "code": "(uint160 sqrtP,,,) = manager.getSlot0(pid);",
+  "reason": "Mandate.transfer returns true or reverts; slot0's other fields and isAddressZero's use in a condition are deliberate"
+ },
+ {
+  "tool": "slither",
+  "rule": "missing-zero-check",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "workflowOwner = workflowOwner_;",
+  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+ },
+ {
+  "tool": "slither",
+  "rule": "missing-zero-check",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "forwarder = forwarder_;",
+  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+ },
+ {
+  "tool": "slither",
+  "rule": "missing-zero-check",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "opener = opener_;",
+  "reason": "a zero opener leaves nobody able to open, a zero forwarder makes onReport refuse every report, a zero workflow owner matches no real workflow's report: each fails closed, and the deploy script reads all three back"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-benign",
+  "file": "src/helpers/StockLend.sol",
+  "code": "(uint256 stockPaid, uint256 borrowed) = _join(key, stockIs0, stockToken, shares, stockIn, maxBorrow, deadline);",
+  "reason": "the once guard covers bring; the join is through the Mandate hook fixed at construction"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-benign",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "hook.steer(key, width, address(this), deadline, \"\");",
+  "reason": "pending is set to the intent digest before hook.steer and cleared after it on purpose: the hook calls back isValidSignature on the desk inside steer, which must see that one digest"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockStarter.sol",
+  "code": "_fill(r, stock, tokenIn, amountIn, deadline);",
+  "reason": "calls go to the trusted StockGate and the Mandate hook under the _busy guard; the event records the outcome after them"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "(uint256 stockPaid, uint256 borrowed) = _join(key, stockIs0, stockToken, shares, stockIn, maxBorrow, deadline);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "(uint256 out0, uint256 out1) = hook.exit(p.key, p.shares, min0, min1, address(this), deadline);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "id = hook.openWith(key, settings, width, lists);",
+  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "hook.steer(key, width, address(this), deadline, \"\");",
+  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/StockLend.sol",
+  "code": "hook.transfer(msg.sender, shareId, taken);",
+  "reason": "every entry point runs under the once guard and calls only the StockGate and the Mandate hook fixed at construction; events after the call record its outcome"
+ },
+ {
+  "tool": "slither",
+  "rule": "reentrancy-events",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "if (shares != 0) hook.transfer(payee, shareId, shares);",
+  "reason": "the calls go only to the immutable Mandate hook (verified source), whose only call back into the desk is the view isValidSignature; the event after the call records what the hook did"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (until <= lastUpdate) return perShare;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (debt * BPS <= value * liqBps) revert NotLiquidatable();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (fresh == 0) revert NothingIn();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (lastUpdate < streamEnd) streamEnd = block.timestamp + (streamEnd - lastUpdate);",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (amount == 0) revert NothingIn();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (scaledOff > p.scaledDebt) scaledOff = p.scaledDebt;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (shares == 0) revert NothingIn();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (amount == 0) revert NothingIn();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (usdgOut >= debt) {",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (block.timestamp > deadline) revert Expired();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (paid == 0) revert NothingIn();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (all == 0) return baseRateBps;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (dt == 0 || totalScaledDebt == 0) return index;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (next == before) return;",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "timestamp",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (sqrtP == 0 || block.timestamp - oldest > maxAge) revert NoPrice();",
+  "reason": "the analyser marks any comparison that touches block.timestamp directly or through accrued interest or the pot's stream (a deadline, a price's age, the time since the last accrual, or an amount derived from them); a block producer's few seconds of skew moves interest or the stream by a negligible amount and decides nothing that matters"
+ },
+ {
+  "tool": "slither",
+  "rule": "missing-inheritance",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "contract LenderPot {",
+  "reason": "LenderPot has no interface of its own to inherit; the analyser guesses from matching function names"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "contract-locks-ether",
+  "file": "src/helpers/StockLend.sol",
+  "code": "contract StockLend is ERC20 {",
+  "reason": "no receive(): ETH enters only in lendWith with tokenIn = address 0, msg.value must equal amountIn, and all of it goes straight to gate.swap; every other path refuses value"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "if (!human.isHuman(msg.sender)) revert NotHuman();",
+  "reason": "stake runs under the lock; isHuman is a view on the registry fixed at construction, and the vault balance is read before and after the pull on purpose to count what arrived"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 before = vault.balanceOf(address(this));",
+  "reason": "stake runs under the lock; isHuman is a view on the registry fixed at construction, and the vault balance is read before and after the pull on purpose to count what arrived"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 got = vault.balanceOf(address(this)) - before;",
+  "reason": "stake runs under the lock; isHuman is a view on the registry fixed at construction, and the vault balance is read before and after the pull on purpose to count what arrived"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "uint8 rd = rate_.decimals();",
+  "reason": "decimals() is read from the two Chainlink feeds in the constructor only; nothing to re-enter"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "uint8 dd = dollar_.decimals();",
+  "reason": "decimals() is read from the two Chainlink feeds in the constructor only; nothing to re-enter"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/StockLend.sol",
+  "code": "hook = gate_.hook();",
+  "reason": "the gate's hook() and manager() are read once in the constructor; the hook's exit runs under the once guard"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/StockLend.sol",
+  "code": "manager = gate_.manager();",
+  "reason": "the gate's hook() and manager() are read once in the constructor; the hook's exit runs under the once guard"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "reentrancy-state-change",
+  "file": "src/helpers/StockLend.sol",
+  "code": "(uint256 out0, uint256 out1) = hook.exit(p.key, p.shares, min0, min1, address(this), deadline);",
+  "reason": "the gate's hook() and manager() are read once in the constructor; the hook's exit runs under the once guard"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint16 public constant BPS = 10_000;",
+  "reason": "BPS = 10_000 basis points"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "large-numeric-literal",
+  "file": "src/helpers/StockLend.sol",
+  "code": "uint256 public constant BPS = 10_000;",
+  "reason": "BPS = 10_000 basis points"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint256 left = block.timestamp < streamEnd ? (streamEnd - block.timestamp) * rate / 1e18 : 0;",
+  "reason": "1e18 is the stream rate's fixed-point scale, used the same way at each site"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "rate = (toPot + left) * 1e18 / STREAM;",
+  "reason": "1e18 is the stream rate's fixed-point scale, used the same way at each site"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "return perShare + (until - lastUpdate) * rate * 1e18 / totalStaked;",
+  "reason": "1e18 is the stream rate's fixed-point scale, used the same way at each site"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "if (bytes10(metadata[32:42]) != workflowName || address(bytes20(metadata[42:62])) != workflowOwner) {",
+  "reason": "the KeystoneForwarder metadata layout: workflow id 32 bytes, then name bytes 32..42, then owner bytes 42..62; the offsets are the layout itself"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "literal-instead-of-constant",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "if (rd > 36 || dd > 36) revert BadFeed();",
+  "reason": "36 bounds the feeds' decimals so 10**decimals cannot overflow; one use, stated beside it"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "missing-inheritance",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "contract LenderPot {",
+  "reason": "LenderPot has no interface of its own to inherit; the analyser guesses from matching function names"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "require-revert-in-loop",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "for (uint256 i; i < n; ++i) {",
+  "reason": "constructor validation of at most MAX_OWNERS owners: one bad owner should refuse the whole deploy"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "state-variable-could-be-immutable",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "address[] private _owners;",
+  "reason": "dynamic arrays cannot be immutable in Solidity; both are written once in the constructor"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "state-variable-could-be-immutable",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "uint16[] private _ownerBps;",
+  "reason": "dynamic arrays cannot be immutable in Solidity; both are written once in the constructor"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "state-variable-could-be-immutable",
+  "file": "src/helpers/RateFeed.sol",
+  "code": "string public description;",
+  "reason": "description is a string, and Solidity cannot make a string immutable; it is set once in the constructor"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unchecked-return",
+  "file": "src/helpers/StockLend.sol",
+  "code": "hook.transfer(msg.sender, shareId, taken);",
+  "reason": "Mandate.transfer returns true or reverts; it never returns false"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "uninitialized-local-variable",
+  "file": "src/helpers/LenderPot.sol",
+  "code": "for (uint256 j; j < i; ++j) {",
+  "reason": "a loop counter and a sum start at zero by the language's rule, on purpose"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-erc20-operation",
+  "file": "src/helpers/RangeDesk.sol",
+  "code": "if (shares != 0) hook.transfer(payee, shareId, shares);",
+  "reason": "hook.transfer is Mandate's own share transfer (ERC-6909 style), which returns true or reverts, not an arbitrary ERC-20"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-erc20-operation",
+  "file": "src/helpers/StockLend.sol",
+  "code": "hook.transfer(msg.sender, shareId, taken);",
+  "reason": "hook.transfer is Mandate's own share transfer, which returns true or reverts, not an arbitrary ERC-20"
+ },
+ {
+  "tool": "aderyn",
+  "rule": "unsafe-erc20-operation",
+  "file": "src/helpers/StockLend.sol",
+  "code": "if (p.shares > taken) hook.transfer(p.holder, shareId, p.shares - taken);",
+  "reason": "hook.transfer is Mandate's own share transfer, which returns true or reverts, not an arbitrary ERC-20"
  }
 ]
