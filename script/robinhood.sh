@@ -157,6 +157,9 @@ REHEARSAL_SEED_USDG=100000000
 stop() { echo "STOP: $*" >&2; exit 1; }
 lower() { tr '[:upper:]' '[:lower:]'; }
 same() { [ "$(echo "$1" | lower)" = "$(echo "$2" | lower)" ]; }
+# 0 when every src file of commit $1 is unchanged in this tree. Files added to src since are other contracts (the lending
+# helpers, the UniswapX filler), which that kit never deployed: they do not make the live kit a different build
+kit_src_unchanged() { git cat-file -e "$1^{commit}" 2>/dev/null && git diff --quiet --diff-filter=MDRTUXB "$1" -- src; }
 add() { python3 -c "import sys;print(sum(int(x) for x in sys.argv[1:]))" "$@"; }  # token amounts pass bash's 64 bits
 
 # forge builds the files on disk, not the commit: a send from a half-edited tree deploys code no commit holds
@@ -653,7 +656,7 @@ human_live_kit() {
   [ -f "$STATE" ] || return 1
   same "$(state_get hook)" "$ONE_HOOK" || return 1
   kc="$(hjget "$STATE" commit)"
-  [ -z "$kc" ] || { git cat-file -e "$kc^{commit}" 2>/dev/null && git diff --quiet "$kc" -- src; } || return 1
+  [ -z "$kc" ] || { kit_src_unchanged "$kc"; } || return 1
   SAFE="$(state_get safe)"; HOOK="$(state_get hook)"; POT="$(state_get pot)"
   [[ "$POT" =~ ^0x[0-9a-fA-F]{40}$ ]] && ! same "$POT" "$ZERO" || stop "no pot in $STATE"
 }

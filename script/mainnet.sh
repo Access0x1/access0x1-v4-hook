@@ -171,6 +171,9 @@ ONE_HOOK="$(grep -oE 'address internal constant HOOK = 0x[0-9a-fA-F]{40}' script
 stop() { echo "STOP: $*" >&2; exit 1; }
 lower() { tr '[:upper:]' '[:lower:]'; }
 same() { [ "$(echo "$1" | lower)" = "$(echo "$2" | lower)" ]; }
+# 0 when every src file of commit $1 is unchanged in this tree. Files added to src since are other contracts (the lending
+# helpers, the UniswapX filler), which that kit never deployed: they do not make the live kit a different build
+kit_src_unchanged() { git cat-file -e "$1^{commit}" 2>/dev/null && git diff --quiet --diff-filter=MDRTUXB "$1" -- src; }
 add() { python3 -c "import sys;print(sum(int(x) for x in sys.argv[1:]))" "$@"; }  # token amounts pass bash's 64 bits
 jget() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$1" "$2"; }
 
@@ -1361,7 +1364,7 @@ human_live_kit() {
   local kc
   [ -f "$STATE" ] || return 1
   kc="$(jget "$STATE" commit)"
-  git cat-file -e "$kc^{commit}" 2>/dev/null && git diff --quiet "$kc" -- src && same "$(jget "$STATE" hook)" "$ONE_HOOK" || return 1
+  kit_src_unchanged "$kc" && same "$(jget "$STATE" hook)" "$ONE_HOOK" || return 1
   SAFE="$(jget "$STATE" safe)"; HOOK="$(jget "$STATE" hook)"; POT="$(jget "$STATE" pot)"
   [[ "$POT" =~ ^0x[0-9a-fA-F]{40}$ ]] && ! same "$POT" "$ZERO" || stop "no pot in $STATE"
 }
@@ -1669,7 +1672,7 @@ case "${1:-}" in
         live_kit=0
         if [ -f "$STATE" ]; then
           kc="$(jget "$STATE" commit)"
-          git cat-file -e "$kc^{commit}" 2>/dev/null && git diff --quiet "$kc" -- src && same "$(jget "$STATE" hook)" "$ONE_HOOK" && live_kit=1
+          kit_src_unchanged "$kc" && same "$(jget "$STATE" hook)" "$ONE_HOOK" && live_kit=1
           [ "$live_kit" = 1 ] || echo "note the live kit in $STATE (hook $(jget "$STATE" hook), built from $kc) is not this tree's kit at the one address $ONE_HOOK: stage 1 runs on the fork first"
         fi
         if [ "$live_kit" = 1 ]; then
