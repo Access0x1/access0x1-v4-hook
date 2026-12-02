@@ -108,7 +108,7 @@ is refused at open, `FixedFeeOnly`). Written after reading the eight hooks Unisw
 | Deployer | blank |
 | Audit URL | `https://nfteria.click/audits/nfteria-2026-12-02-access0x1-hook.pdf` (in-house, the same owner; its first part is the review of this build) |
 
-Submitted 2026-12-02 as Uniswap/hooklist#12168 through the form (label `submission`).
+Submitted 2026-12-02 as Uniswap/hooklist#12170 through the form (label `submission`); the generated entry is pull request #12171: `dynamicFee` false, the description below as submitted, deployer `0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73`, the audit link above. (A first submission, #12168 with pull request #12169, was withdrawn the same day: its generated entry carried the fee flag as true, no deployer and the earlier audit link.) The description as submitted, 439 characters, each claim named by its function: "Holds one liquidity range per pool and, on the first swap of a block, re-centres it on a Chainlink reference price; providers join and exit through the hook and hold its shares. Fixed-fee pools only: open() and openWith() revert FixedFeeOnly() on a dynamic-fee key and Opening._check reverts BadCurve() when a static-fee key carries a fee cap, so Swapping returns no fee override (feeCap is always 0). park() reverts NoParkingInThisHook()."
 
 What the review should find: `dynamicFee` false (`FixedFeeOnly` at open; `Swapping.beforeSwap` returns override 0 for a fixed-fee
 pool), `upgradeable` false, `requiresCustomSwapData` false, `vanillaSwap` false (beforeSwap may move the hook's own range), `swapAccess`
