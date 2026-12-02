@@ -16,6 +16,7 @@ transaction hash and each contract's constructor arguments. Every receipt below 
 | Contract | Address | On |
 |---|---|---|
 | Mandate (the hook, address bits `0x28C8`) | `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` | all four |
+| Hook (`src/Hook.sol`: the same hook without the swap returns-delta bit, address bits `0x28C0`; parking and dynamic-fee pools refused; linked to the same six libraries) | `0x26d74318430E761643E81B6434b9dC89b9a868c0` | Ethereum since 2026-12-02 (transaction `0x57ef4c645e7727c0bfc25a957884b02ec43973d91da9b0156da79ff2db04a97a`, block 26539428); Sepolia (test) |
 | MandateFill (the UniswapX filler: fills orders of $500 and up out of the hook's pools; no owner, holds nothing between fills) | `0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80` | all four |
 | ChainlinkSource (the price source; waits 3600 s before it counts a coin) | `0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808` | Ethereum, Base, Unichain |
 | StockGate (the price source and the way in on Robinhood Chain; owned by the Safe) | `0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE` | Robinhood Chain |

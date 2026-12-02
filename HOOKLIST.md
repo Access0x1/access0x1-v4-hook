@@ -90,3 +90,25 @@ Uniswap's `v4-security-foundations` guide (uniswap-hooks 1.6.1) has a 13-point c
 The first hooklist issue, [Uniswap/hooklist#12149](https://github.com/Uniswap/hooklist/issues/12149), "hook: Mandate", was opened 2026-11-26; read 2026-11-30 (`gh issue view 12149 --repo Uniswap/hooklist`), it is open with no label. That issue names the first Ethereum deployment's hook (`0x77A3…28c8`, 2026-11-24), **since replaced**: it is the build the first in-house cold read of 2026-11-27 faulted (2 high, 4 medium, 3 low; [`docs/PROOF.md`](docs/PROOF.md)), and its pool is empty, not seeded and not submitted for routing ([`docs/ON-CHAIN.md`](docs/ON-CHAIN.md), "Ethereum, replaced"). That hook is replaced by the one at `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` (since 2026-11-29): Uniswap/hooklist#12160 (Ethereum), #12161 (Base) and #12162 (Unichain) carry it, with the bot's pull requests #12164, #12163 and #12165 open and a maintainer's review required (gh, 2026-12-01 19:10 UTC). The routing form was sent to Uniswap on 2026-12-01 at 11:41 UTC; Uniswap answered the same day asking for the hook address and network, verified source and a pool with liquidity; our reply is written. On Robinhood Chain the hook is the one address `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` since 2026-11-29 (read from `deployments/4663.mandate.json`); the `0x5B9B…e8c8` hook of 2026-11-28 is replaced. The hooklist reads Blockscout there, which answers scripts with a challenge page (HTTP 403) that is not worked around; Sourcify matches the kit's contracts (`docs/ON-CHAIN.md`). No hooklist issue is filed for Robinhood Chain: a hook not verified on that explorer would be labelled `unverified` and not analysed. No pool of the hook is open there; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`) opens a stock's pool with one coin. Both filings are made by the deployer, after a deployment on a main network whose source is verified. Every statement below is about the code at this commit.
 
 Since 2026-11-29 the hook is the one address above on all four networks; both earlier hooks named in this paragraph are replaced (`docs/ON-CHAIN.md`, "Replaced kits").
+
+## The second entry: Hook (`src/Hook.sol`), live on Ethereum since 2026-12-02
+
+Address `0x26d74318430E761643E81B6434b9dC89b9a868c0` (bits `0x28C0`: beforeInitialize, beforeAddLiquidity, beforeSwap, afterSwap; no
+returns-delta bit). Contract name on Etherscan: `Hook`, verified there and on Sourcify. It is the hook above without what Uniswap's
+routing asks a form for: it returns no swap delta (parking is refused, `NoParkingInThisHook`) and no fee override (a dynamic-fee pool
+is refused at open, `FixedFeeOnly`). Written after reading the eight hooks Uniswap's allowlist operator merged between 2026-11-25 and
+2026-11-30: none of them uses a dynamic fee.
+
+| Field | Value |
+|---|---|
+| Chain | `ethereum` |
+| Hook address | `0x26d74318430E761643E81B6434b9dC89b9a868c0` |
+| Name | Access0x1 Hook |
+| Description | Liquidity-management hook for fixed-fee pools priced by Chainlink. A pool opens only through the hook, at Chainlink's price, and the hook holds the pool's one range: on the first swap of a block it moves the range back to Chainlink's price when the price has left it. The swap itself runs through the pool's own liquidity; the hook returns no delta and no fee override, and hookData is not needed. Liquidity enters and leaves through the hook's join and exit (a direct add reverts) and the hook never blocks an exit. Immutable, no owner; its price source's owner can only add a feed. |
+| Deployer | blank |
+| Audit URL | blank |
+
+What the review should find: `dynamicFee` false (`FixedFeeOnly` at open; `Swapping.beforeSwap` returns override 0 for a fixed-fee
+pool), `upgradeable` false, `requiresCustomSwapData` false, `vanillaSwap` false (beforeSwap may move the hook's own range), `swapAccess`
+none.
+
