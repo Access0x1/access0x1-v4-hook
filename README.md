@@ -9,6 +9,20 @@ follows the price, collect every swap's fee, and leave any time with nothing but
 
 - **Live** on Ethereum, Base, Unichain and Robinhood Chain at one address, `0x0e35514B94E46FBd75Db57606173f72B3E0628c8`
   (`deployments/*.mandate.json`). ETH/USDC pools are open on Ethereum, Base and Unichain. On Robinhood Chain no pool of the hook is open; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool for any holder with one coin in one transaction.
+- **Two builds of one source, two address masks.** `Hook` (`src/Hook.sol`, live on Ethereum at
+  `0x26d74318430E761643E81B6434b9dC89b9a868c0`) is the build with nothing Uniswap's routing asks a form for; `Mandate`
+  (`src/Mandate.sol`, the address above) adds two things on top of it.
+
+  | | `Hook`, bits `0x28C0` | `Mandate`, bits `0x28C8` |
+  |---|---|---|
+  | Callbacks | beforeInitialize, beforeAddLiquidity, beforeSwap, afterSwap | the same four |
+  | Swap returns-delta bit | none: it never returns a swap delta | `beforeSwapReturnDelta`, non-zero only when parked tokens fill a swap |
+  | Fee | the pool key's fixed fee; a dynamic-fee pool is refused at `open` (`FixedFeeOnly`) | fixed, or a changing fee by the pool's own curve |
+  | Parking a token (WAIT) | refused (`NoParkingInThisHook`) | yes |
+  | hookData | not needed | not needed |
+  | Everything else (open at Chainlink's price, one range that follows it, shares, limit orders, the curator's limits, the exit) | the same code, the same six libraries | the same |
+  | Live | Ethereum since 2026-12-02; Sepolia (test). No pool open on it yet | Ethereum, Base, Unichain, Robinhood Chain; pools on three |
+
 - **Try it:** [access0x1.com/hook](https://access0x1.com/hook) (its buttons use the test pool on Unichain Sepolia, test coins).
 - **Adding liquidity:** Liquidity enters through the hook's `join` and leaves with `exit` on the hook; a provider who joins holds the hook's shares, not a v4 position token. A gated or close-only pool refuses an add from outside the hook (`OutsideLiquidity()`); the five open ETH/USDC pools (two on Ethereum and two on Base, one of each pair curated by RangeDesk with tick spacing 20, and one on Unichain) have no gate and no registry (`settingsOf`, read 2026-12-01), so the hook does not refuse an outside add there. The LP fee is dynamic, capped at 1%, and is credited at the next join, exit, range move or public `settle`.
 
@@ -122,7 +136,7 @@ once for ever). What it sends is `script/HumanStage.sol`, the stage the earlier 
 
 ## The address bits
 
-The low 14 bits of the hook's address are `0x28C8`. `test/Mandate.address.t.sol` checks them, and the constructor refuses any other address.
+The low 14 bits of `Mandate`'s address are `0x28C8`. `test/Mandate.address.t.sol` checks them, and the constructor refuses any other address. `Hook`'s are `0x28C0`: the table below without its last row, `beforeSwapReturnDelta` (`test/Hook.t.sol` checks them, and that its constructor refuses `Mandate`'s bits).
 
 | Bit | Flag | What the hook does with it |
 |---|---|---|

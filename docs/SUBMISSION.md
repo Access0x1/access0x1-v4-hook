@@ -14,7 +14,8 @@ Every fact below is copied from the file named beside it; when that file changes
   the pool opens; the hook places the range by what the pool holds; providers join and hold shares of that one range; Chainlink is
   the only price the hook trusts; the hook has no owner, no pause and no upgrade, and an exit needs nothing but the shares. Source:
   `README.md`.
-- **Its flags (the low 14 bits of its address, `0x28C8`):** five flags, four callbacks and one return-delta bit. Source:
+- **The second build, `Hook` (`src/Hook.sol`, `0x26d74318430E761643E81B6434b9dC89b9a868c0` on Ethereum since 2026-12-02), has the mask `0x28C0`:** the four callbacks below and no return-delta bit. It returns no swap delta (parking is refused) and no fee override (a dynamic-fee pool is refused at open). Source: `src/Hook.sol`, `test/Hook.t.sol`.
+- **`Mandate`'s flags (the low 14 bits of its address, `0x28C8`):** five flags, four callbacks and one return-delta bit. Source:
   `src/Mandate.sol` `getHookPermissions()` and the callbacks below it; `test/Mandate.address.t.sol` checks the bits.
   - `beforeInitialize` (`1 << 13`): refuses every caller, so a pool starts only through `open`, at Chainlink's price.
   - `beforeAddLiquidity` (`1 << 11`): refuses outside liquidity in a gated or close-only pool, and accepts it otherwise.
