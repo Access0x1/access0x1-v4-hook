@@ -104,7 +104,7 @@ is refused at open, `FixedFeeOnly`). Written after reading the eight hooks Unisw
 | Chain | `ethereum` |
 | Hook address | `0x26d74318430E761643E81B6434b9dC89b9a868c0` |
 | Name | Access0x1 Hook |
-| Description | Liquidity-management hook for fixed-fee pools priced by Chainlink. A pool opens only through the hook, at Chainlink's price, and the hook holds the pool's one range: on the first swap of a block it moves the range back to Chainlink's price when the price has left it. The swap itself runs through the pool's own liquidity; the hook returns no delta and no fee override, and hookData is not needed. Liquidity enters and leaves through the hook's join and exit (a direct add reverts) and the hook never blocks an exit. Immutable, no owner; its price source's owner can only add a feed. |
+| Description | Liquidity-management hook for fixed-fee pools priced by Chainlink. A pool opens only through the hook, at Chainlink's price, and the hook holds the pool's one range: on the first swap of a block it moves the range back to Chainlink's price when the price has left it. The swap itself runs through the pool's own liquidity; the hook returns no delta and no fee override, and hookData is not needed. Providers join and exit through the hook and hold its shares (a gated or close-only pool refuses liquidity added any other way), and the hook never blocks an exit. Immutable, no owner; its price source's owner can only add a feed. |
 | Deployer | blank |
 | Audit URL | blank |
 
