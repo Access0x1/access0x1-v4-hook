@@ -40,6 +40,7 @@ case "$NET" in
   unichain)         ID=130;  PUBLIC_RPC=https://mainnet.unichain.org;;
   unichain-sepolia) ID=1301; PUBLIC_RPC=https://sepolia.unichain.org;;
   sepolia)          ID=11155111; PUBLIC_RPC=https://ethereum-sepolia-rpc.publicnode.com;;
+  robinhood)        ID=4663; PUBLIC_RPC=https://rpc.mainnet.chain.robinhood.com;;
   *) awk 'NR>1 && /^set -euo pipefail/{exit} NR>1' "$self"; exit 2;;
 esac
 RECORD=deployments/$ID.mandate.json; [ "$ID" != 11155111 ] || RECORD=deployments/$ID.testnet.json; REHEARSED=.forge/access0x1-hook-rehearsed-$ID.json
@@ -147,7 +148,7 @@ case "$MODE" in
   verify)
     build; read_back "$READ_RPC"
     set +e; . ~/.config/estate/etherscan.env 2>/dev/null; set -e
-    ETHERSCAN_API_KEY="${ETHERSCAN_API_KEY:-}" locked forge verify-contract "$HOOK" "$NAME" --constructor-args "$ARGS" "${LIBS[@]}" --chain "$ID" --watch 2>&1 | redact | tail -4 || echo "note the explorer verification did not finish: run verify again"
+    [ "$ID" = 4663 ] || ETHERSCAN_API_KEY="${ETHERSCAN_API_KEY:-}" locked forge verify-contract "$HOOK" "$NAME" --constructor-args "$ARGS" "${LIBS[@]}" --chain "$ID" --watch 2>&1 | redact | tail -4 || echo "note the explorer verification did not finish: run verify again"
     locked forge verify-contract "$HOOK" "$NAME" --constructor-args "$ARGS" "${LIBS[@]}" --chain "$ID" --verifier sourcify --watch 2>&1 | redact | tail -3 || echo "note Sourcify did not finish: run verify again";;
   read) MANAGER="$(cast call "$LIVE" 'poolManager()(address)' --rpc-url "$READ_RPC")"; SOURCES="$(cast call "$LIVE" 'sources()(address)' --rpc-url "$READ_RPC")"; read_back "$READ_RPC";;
   *) awk 'NR>1 && /^set -euo pipefail/{exit} NR>1' "$self"; exit 2;;
