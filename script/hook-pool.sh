@@ -28,8 +28,12 @@ SCRIPT=script/HookPool.s.sol:HookPool
 SENDS=6
 
 NET="${1:-}"; MODE="${2:-}"
-[ "$NET" = ethereum ] || { awk 'NR>1 && /^set -euo pipefail/{exit} NR>1' "$self"; exit 2; }
-ID=1; PUBLIC_RPC=https://ethereum-rpc.publicnode.com
+case "$NET" in
+  ethereum) ID=1;    PUBLIC_RPC=https://ethereum-rpc.publicnode.com;;
+  base)     ID=8453; PUBLIC_RPC=https://mainnet.base.org;;
+  unichain) ID=130;  PUBLIC_RPC=https://mainnet.unichain.org;;
+  *) awk 'NR>1 && /^set -euo pipefail/{exit} NR>1' "$self"; exit 2;;
+esac
 RECORD=deployments/$ID.mandate.json; REHEARSED=.forge/hook-pool-rehearsed-$ID.json
 jrec() { python3 -c "import json,sys;d=json.load(open('$RECORD'));[d:=d[k] for k in sys.argv[1].split('.')];print(d)" "$1"; }
 export HOOK; HOOK="$(jrec access0x1Hook.address)"
@@ -80,7 +84,7 @@ finish() {  # <pot> <pool id>: the read-back, the record and the pot's verificat
 import json, sys
 f, pot, pid, commit, fee, run = sys.argv[1:7]
 d = json.load(open(f))
-d["access0x1Hook"]["pool"] = {"poolId": pid, "currency0": "0x0000000000000000000000000000000000000000", "currency1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+d["access0x1Hook"]["pool"] = {"poolId": pid, "currency0": "0x0000000000000000000000000000000000000000", "currency1": d["pool"]["currency1"],
   "fee": 500, "tickSpacing": 10, "managerFeeBps": int(fee), "pot": pot, "commit": commit, "transactions": [t["hash"] for t in json.load(open(run))["transactions"]]}
 json.dump(d, open(f, "w"), indent=2); open(f, "a").write("\n")
 PY
@@ -112,7 +116,7 @@ case "$MODE" in
     grep -E "SWAP_OUT_USDC|SWAP_BACK_WEI|EXIT0|EXIT1|POT_OWED0|POT_OWED1" "$pout" | sed 's/^ */     /'
     python3 -c "import json,sys;json.dump({'nonce':int(sys.argv[1]),'commit':sys.argv[2],'seed1':sys.argv[3],'managerFeeBps':sys.argv[4],'pot':sys.argv[5],'poolId':sys.argv[6],'max0':sys.argv[7],'weiSpentOnFork':sys.argv[8]},open(sys.argv[9],'w'),indent=2)" \
       "$nonce" "$(git rev-parse --short HEAD)" "$SEED1" "$MANAGER_FEE_BPS" "$pot" "$id" "$(val "$out" MAX0)" "$spent" "$REHEARSED"
-    echo "ok   rehearsed on a fork of Ethereum from the deployer's real balances: nonce $nonce, $SENDS sends, pot $pot, pool $id,"
+    echo "ok   rehearsed on a fork of $NET from the deployer's real balances: nonce $nonce, $SENDS sends, pot $pot, pool $id,"
     echo "     first deposit at most $(val "$out" MAX0) wei and $SEED1 raw USDC, $spent wei left the deployer in all (deposit and gas at the fork's price); wrote $REHEARSED";;
   live)
     need_seed; clean; [ -f "$REHEARSED" ] || stop "rehearse first"
@@ -120,9 +124,9 @@ case "$MODE" in
     python3 -c "import json,sys;d=json.load(open(sys.argv[1]));assert (d['commit'],d['nonce'],d['seed1'],d['managerFeeBps'])==(sys.argv[2],int(sys.argv[3]),sys.argv[4],sys.argv[5]),'the rehearsal was for commit %s, nonce %s, SEED1 %s, manager fee %s: rehearse again'%(d['commit'],d['nonce'],d['seed1'],d['managerFeeBps'])" \
       "$REHEARSED" "$(git rev-parse --short HEAD)" "$nonce" "$SEED1" "$MANAGER_FEE_BPS" || exit 1
     pot="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[\"pot\"])" "$REHEARSED")"
-    [[ "$RPC" =~ ^https://rpc\.flashbots\.net ]] || stop "Ethereum sends go through Flashbots Protect: RPC_URL=https://rpc.flashbots.net/fast"
+    [ "$ID" != 1 ] || [[ "$RPC" =~ ^https://rpc\.flashbots\.net ]] || stop "Ethereum sends go through Flashbots Protect: RPC_URL=https://rpc.flashbots.net/fast"
     [ -t 0 ] || stop "live needs a terminal"
-    echo "This SENDS $SENDS transactions on Ethereum from $DEPLOYER from nonce $nonce: the pot's creation (at $pot), OPEN of the ETH / USDC pool"
+    echo "This SENDS $SENDS transactions on $NET (chain $ID) from $DEPLOYER from nonce $nonce: the pot's creation (at $pot), OPEN of the ETH / USDC pool"
     echo "at a fixed 0.05% on $HOOK (manager's fee $MANAGER_FEE_BPS bps), the USDC approval, the first deposit (at most $SEED1 raw USDC and its"
     echo "worth of ETH), and the Safe's two calls on the pot."
     read -r -p "Type SEND to send them: " word; [ "$word" = SEND ] || stop "not sent"

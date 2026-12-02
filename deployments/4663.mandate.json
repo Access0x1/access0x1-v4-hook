@@ -280,5 +280,22 @@
     "address": "0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80",
     "record": "broadcast/MandateFillKit.s.sol/4663/fill-latest.json"
   },
-  "starter": "0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E"
+  "starter": "0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E",
+  "access0x1Hook": {
+    "contract": "src/Hook.sol:Hook",
+    "address": "0x26d74318430E761643E81B6434b9dC89b9a868c0",
+    "transaction": "0xa2467ee95db87ad3a8369ddcb663ce4815a96dc109e2208f7df930645785220d",
+    "commit": "303a0a9",
+    "bits": "0x28C0",
+    "poolManager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+    "sources": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",
+    "libraries": [
+      "src/libraries/Curation.sol:Curation:0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+      "src/libraries/Money.sol:Money:0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+      "src/libraries/Opening.sol:Opening:0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+      "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
+      "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+      "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
+    ]
+  }
 }
