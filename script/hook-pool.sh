@@ -24,7 +24,8 @@ locked() { mkdir -p "$(dirname "$LOCK")"; lockf -k "$LOCK" "$@"; }
 ALCHEMY=~/Desktop/claude/fleet/scripts/alchemy-rpc.sh
 ACCOUNT="${ACCOUNT:-default}"
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
-SCRIPT=script/HookPool.s.sol:HookPool
+SCRIPT=script/HookPool.s.sol:HookPool; SIG_POOL='hookPool()'; SIG_PROVE='hookProve()'; RUNFILE=HookPool.s.sol; RUNNAME=hookPool
+USDG=0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168
 SENDS=6
 
 NET="${1:-}"; MODE="${2:-}"
@@ -32,9 +33,11 @@ case "$NET" in
   ethereum) ID=1;    PUBLIC_RPC=https://ethereum-rpc.publicnode.com;;
   base)     ID=8453; PUBLIC_RPC=https://mainnet.base.org;;
   unichain) ID=130;  PUBLIC_RPC=https://mainnet.unichain.org;;
+  robinhood) ID=4663; PUBLIC_RPC=https://rpc.mainnet.chain.robinhood.com;;
   *) awk 'NR>1 && /^set -euo pipefail/{exit} NR>1' "$self"; exit 2;;
 esac
 RECORD=deployments/$ID.mandate.json; REHEARSED=.forge/hook-pool-rehearsed-$ID.json
+[ "$ID" != 4663 ] || { SCRIPT=script/HookPoolUsdg.s.sol:HookPoolUsdg; SIG_POOL='usdgPool()'; SIG_PROVE='usdgProve()'; RUNFILE=HookPoolUsdg.s.sol; RUNNAME=usdgPool; }
 jrec() { python3 -c "import json,sys;d=json.load(open('$RECORD'));[d:=d[k] for k in sys.argv[1].split('.')];print(d)" "$1"; }
 export HOOK; HOOK="$(jrec access0x1Hook.address)"
 export HUMAN_CHECK; HUMAN_CHECK="$(jrec human.humanCheck)"
@@ -80,11 +83,11 @@ read_back() {  # <rpc> <pot> <pool id>
 finish() {  # <pot> <pool id>: the read-back, the record and the pot's verification; sends nothing
   local pot="$1" id="$2" args
   read_back "$READ_RPC" "$pot" "$id"
-  python3 - "$RECORD" "$pot" "$id" "$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['commit'])" "$REHEARSED")" "$MANAGER_FEE_BPS" broadcast/HookPool.s.sol/$ID/hookPool-latest.json <<'PY'
+  python3 - "$RECORD" "$pot" "$id" "$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['commit'])" "$REHEARSED")" "$MANAGER_FEE_BPS" broadcast/$RUNFILE/$ID/$RUNNAME-latest.json <<'PY'
 import json, sys
 f, pot, pid, commit, fee, run = sys.argv[1:7]
 d = json.load(open(f))
-d["access0x1Hook"]["pool"] = {"poolId": pid, "currency0": "0x0000000000000000000000000000000000000000", "currency1": d["pool"]["currency1"],
+d["access0x1Hook"]["pool"] = {"poolId": pid, "currency0": "0x0000000000000000000000000000000000000000", "currency1": (d.get("pool") or {}).get("currency1") or "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
   "fee": 500, "tickSpacing": 10, "managerFeeBps": int(fee), "pot": pot, "commit": commit, "transactions": [t["hash"] for t in json.load(open(run))["transactions"]]}
 json.dump(d, open(f, "w"), indent=2); open(f, "a").write("\n")
 PY
@@ -102,8 +105,16 @@ case "$MODE" in
     port=8568; anvil --fork-url "$READ_RPC" --port "$port" --auto-impersonate --silent & apid=$!; trap 'kill $apid 2>/dev/null || true' EXIT
     local_rpc="http://127.0.0.1:$port"; for _ in $(seq 1 60); do cast chain-id --rpc-url "$local_rpc" >/dev/null 2>&1 && break; sleep 0.5; done
     [ "$(cast chain-id --rpc-url "$local_rpc")" = "$ID" ] || stop "the fork is not chain $ID"
+    STANDIN=0
+    if [ "$ID" = 4663 ] && [ "$(cast call "$USDG" 'balanceOf(address)(uint256)' "$DEPLOYER" --rpc-url "$local_rpc" | awk '{print $1}')" -lt "$SEED1" ]; then
+      [ "${STANDIN_USDG:-0}" = 1 ] || stop "the deployer holds less than $SEED1 raw USDG on Robinhood Chain: put USDG in the wallet, or rehearse with STANDIN_USDG=1 (a fork-only stand-in; live then refuses)"
+      pm="$(cast call "$HOOK" 'poolManager()(address)' --rpc-url "$local_rpc")"
+      cast rpc anvil_setBalance "$pm" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
+      cast send "$USDG" 'transfer(address,uint256)' "$DEPLOYER" "$SEED1" --from "$pm" --unlocked --rpc-url "$local_rpc" >/dev/null || stop "the stand-in USDG could not be given on the fork"
+      STANDIN=1; echo "note STAND-IN: the fork gave the deployer $SEED1 raw USDG it does not hold on the chain; this rehearsal does not unlock live"
+    fi
     out=.forge/hook-pool-rehearse.out
-    locked forge script "$SCRIPT" --sig 'hookPool()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv > "$out" 2>&1 \
+    locked forge script "$SCRIPT" --sig "$SIG_POOL" --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv > "$out" 2>&1 \
       || { tail -30 "$out" | redact; stop "the pool run failed on the fork (above), from the deployer's real balances"; }
     [ "$(cast nonce "$DEPLOYER" --rpc-url "$local_rpc")" = "$((nonce + SENDS))" ] || stop "the run did not take exactly $SENDS nonces"
     [ "$(val "$out" POT | tr '[:upper:]' '[:lower:]')" = "$(echo "$pot" | tr '[:upper:]' '[:lower:]')" ] || stop "the pot did not land at $pot"
@@ -111,17 +122,17 @@ case "$MODE" in
     spent="$(python3 -c "print($(cast balance "$DEPLOYER" --rpc-url "$READ_RPC") - $(cast balance "$DEPLOYER" --rpc-url "$local_rpc"))")"
     cast rpc anvil_setBalance "$DEPLOYER" 0x8AC7230489E80000 --rpc-url "$local_rpc" >/dev/null
     pout=.forge/hook-pool-prove.out
-    POT="$pot" SWAP_WEI="$(( $(val "$out" MAX0) / 20 ))" locked forge script "$SCRIPT" --sig 'hookProve()' --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv > "$pout" 2>&1 \
+    POT="$pot" SWAP_WEI="$(( $(val "$out" MAX0) / 20 ))" locked forge script "$SCRIPT" --sig "$SIG_PROVE" --rpc-url "$local_rpc" --sender "$DEPLOYER" --unlocked --broadcast --slow -vv > "$pout" 2>&1 \
       || { tail -30 "$pout" | redact; stop "the swap-and-exit proof failed on the fork (above)"; }
-    grep -E "SWAP_OUT_USDC|SWAP_BACK_WEI|EXIT0|EXIT1|POT_OWED0|POT_OWED1" "$pout" | sed 's/^ */     /'
-    python3 -c "import json,sys;json.dump({'nonce':int(sys.argv[1]),'commit':sys.argv[2],'seed1':sys.argv[3],'managerFeeBps':sys.argv[4],'pot':sys.argv[5],'poolId':sys.argv[6],'max0':sys.argv[7],'weiSpentOnFork':sys.argv[8]},open(sys.argv[9],'w'),indent=2)" \
-      "$nonce" "$(git rev-parse --short HEAD)" "$SEED1" "$MANAGER_FEE_BPS" "$pot" "$id" "$(val "$out" MAX0)" "$spent" "$REHEARSED"
+    grep -E "SWAP_OUT_USDC|SWAP_OUT_USDG|SWAP_BACK_WEI|EXIT0|EXIT1|POT_OWED0|POT_OWED1" "$pout" | sed 's/^ */     /'
+    python3 -c "import json,sys;json.dump({'nonce':int(sys.argv[1]),'commit':sys.argv[2],'seed1':sys.argv[3],'managerFeeBps':sys.argv[4],'pot':sys.argv[5],'poolId':sys.argv[6],'max0':sys.argv[7],'weiSpentOnFork':sys.argv[8],'standin':sys.argv[10]},open(sys.argv[9],'w'),indent=2)" \
+      "$nonce" "$(git rev-parse --short HEAD)" "$SEED1" "$MANAGER_FEE_BPS" "$pot" "$id" "$(val "$out" MAX0)" "$spent" "$REHEARSED" "$STANDIN"
     echo "ok   rehearsed on a fork of $NET from the deployer's real balances: nonce $nonce, $SENDS sends, pot $pot, pool $id,"
     echo "     first deposit at most $(val "$out" MAX0) wei and $SEED1 raw USDC, $spent wei left the deployer in all (deposit and gas at the fork's price); wrote $REHEARSED";;
   live)
     need_seed; clean; [ -f "$REHEARSED" ] || stop "rehearse first"
     eval "$(split_env)"; nonce="$(nonce_both "$READ_RPC")"
-    python3 -c "import json,sys;d=json.load(open(sys.argv[1]));assert (d['commit'],d['nonce'],d['seed1'],d['managerFeeBps'])==(sys.argv[2],int(sys.argv[3]),sys.argv[4],sys.argv[5]),'the rehearsal was for commit %s, nonce %s, SEED1 %s, manager fee %s: rehearse again'%(d['commit'],d['nonce'],d['seed1'],d['managerFeeBps'])" \
+    python3 -c "import json,sys;d=json.load(open(sys.argv[1]));assert d.get('standin','0')=='0','the rehearsal used stand-in coins: rehearse again from the real balance'; assert (d['commit'],d['nonce'],d['seed1'],d['managerFeeBps'])==(sys.argv[2],int(sys.argv[3]),sys.argv[4],sys.argv[5]),'the rehearsal was for commit %s, nonce %s, SEED1 %s, manager fee %s: rehearse again'%(d['commit'],d['nonce'],d['seed1'],d['managerFeeBps'])" \
       "$REHEARSED" "$(git rev-parse --short HEAD)" "$nonce" "$SEED1" "$MANAGER_FEE_BPS" || exit 1
     pot="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[\"pot\"])" "$REHEARSED")"
     [ "$ID" != 1 ] || [[ "$RPC" =~ ^https://rpc\.flashbots\.net ]] || stop "Ethereum sends go through Flashbots Protect: RPC_URL=https://rpc.flashbots.net/fast"
@@ -131,7 +142,7 @@ case "$MODE" in
     echo "worth of ETH), and the Safe's two calls on the pot."
     read -r -p "Type SEND to send them: " word; [ "$word" = SEND ] || stop "not sent"
     out=.forge/hook-pool-live.out
-    forge script "$SCRIPT" --sig 'hookPool()' --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow --chain "$ID" -vv 2>&1 | tee "$out" \
+    forge script "$SCRIPT" --sig "$SIG_POOL" --rpc-url "$RPC" --account "$ACCOUNT" --sender "$DEPLOYER" --broadcast --slow --chain "$ID" -vv 2>&1 | tee "$out" \
       || stop "the run stopped: paste the output, do not run it again"
     id="$(pool_id "$out")"; [ -n "$id" ] || stop "no pool id in the output: paste it, do not run it again"
     for _ in $(seq 1 90); do [ "$(cast nonce "$DEPLOYER" --rpc-url "$READ_RPC")" -ge "$((nonce + SENDS))" ] && break; sleep 2; done

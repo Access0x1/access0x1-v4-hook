@@ -233,6 +233,24 @@
       "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
       "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
       "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
-    ]
+    ],
+    "pool": {
+      "poolId": "0x2b8d35cd68f9d7c3f17744678907b8207c947134c48ba4b04fb1b0571512dec0",
+      "currency0": "0x0000000000000000000000000000000000000000",
+      "currency1": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "fee": 500,
+      "tickSpacing": 10,
+      "managerFeeBps": 1000,
+      "pot": "0x7029530fD20c68afc49254A2c3225389eeb2859D",
+      "commit": "6439ab8",
+      "transactions": [
+        "0x282aeeb7d848132a1a17fa99cc44b7488d8028056bd078b08637159787b08ab3",
+        "0x4be713d4d005a83d3c6aff706bb7a5dc9d69ab95a309ff7b5ecefee302760864",
+        "0xe528068e1a18cfa5a440b80f785beead9f2df8a6a5a5c8700267287c62e0934d",
+        "0xe30edfe17ae48161a23267bae287c5750f0c97a25d13cd47415dbd09b0c28de0",
+        "0x1d5ea9a9fac993c2fbc742ca5f5579e8ff77d41cbe9583c8fdf1b6d63cca0105",
+        "0x3aefeb2433efec040dd461ae3f23dd5932d589b9bb0bd5bb9f0351256beaa42e"
+      ]
+    }
   }
 }
