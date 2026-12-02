@@ -12,6 +12,7 @@
 #   bash script/access0x1-hook.sh <net> live       SENDS one transaction from the keystore account ACCOUNT (default "default");
 #                                                  refuses unless the rehearsal matches this commit and the nonce; reads back,
 #                                                  writes "access0x1Hook" into the record, then verifies
+#   bash script/access0x1-hook.sh <net> record     sends nothing: for a creation that landed while live stopped before the record
 #   bash script/access0x1-hook.sh <net> verify     sends no transaction: verifies on the explorer and on Sourcify
 #   bash script/access0x1-hook.sh <net> read       sends nothing: reads the hook back
 #
@@ -93,6 +94,23 @@ estimate() {  # <rpc>
   echo "ok   the node: the creation lands at $HOOK for $NODE_GAS gas; the send carries a limit of $LIMIT"
 }
 
+# A read node can be a block behind the node that took the send (Sepolia, 2026-12-02: the read-back found no code one second after
+# a creation that had landed). Wait until the read node has reached the receipt's block before reading anything back.
+wait_for_block() {  # <rpc> <block>
+  local b; for _ in $(seq 1 90); do b="$(cast block-number --rpc-url "$1" 2>/dev/null || echo 0)"; [ "$b" -ge "$2" ] && return 0; sleep 2; done
+  stop "the read node has not reached block $2 after 3 minutes: the send is in .forge/access0x1-hook-live-$ID.json; run '$NET record', do not send again"
+}
+
+write_record() {  # <tx hash>
+  python3 - "$RECORD" "$HOOK" "$1" "$(git rev-parse --short HEAD)" "$MANAGER" "$SOURCES" "$LIB_LINES" <<'PY'
+import json, sys
+f, hook, tx, commit, manager, sources, libs = sys.argv[1:8]
+d = json.load(open(f)); d["access0x1Hook"] = {"contract": "src/Hook.sol:Hook", "address": hook, "transaction": tx, "commit": commit, "bits": "0x28C0", "poolManager": manager, "sources": sources, "libraries": libs.split("\n")}
+json.dump(d, open(f, "w"), indent=2); open(f, "a").write("\n")
+PY
+  echo "ok   LIVE on $NET: the hook at $HOOK, transaction $1; recorded in $RECORD (commit it)"
+}
+
 nonce_both() { local l p; l="$(cast nonce "$DEPLOYER" --rpc-url "$1" --block latest)"; p="$(cast nonce "$DEPLOYER" --rpc-url "$1" --block pending)"
   [ "$l" = "$p" ] || stop "the deployer's nonce: latest $l, pending $p (a send is waiting)"; echo "$l"; }
 
@@ -118,15 +136,13 @@ case "$MODE" in
     echo "This SENDS one transaction on $NET (chain $ID) from $DEPLOYER at nonce $nonce: the creation of Access0x1Hook at $HOOK, gas limit $LIMIT."
     read -r -p "Type SEND to send it: " word; [ "$word" = SEND ] || stop "not sent"
     cast send "$CREATEX" "$DATA" --account "$ACCOUNT" --nonce "$nonce" --gas-limit "$LIMIT" --rpc-url "$RPC" --json > .forge/access0x1-hook-live-$ID.json || stop "the send failed: paste the output, do not run live again"
-    tx="$(python3 -c "import json;d=json.load(open('.forge/access0x1-hook-live-$ID.json'));assert d['status'] in ('0x1',1,'1'),'status '+str(d['status']);print(d['transactionHash'])")"
-    read_back "$READ_RPC"
-    python3 - "$RECORD" "$HOOK" "$tx" "$(git rev-parse --short HEAD)" "$MANAGER" "$SOURCES" "$LIB_LINES" <<'PY'
-import json, sys
-f, hook, tx, commit, manager, sources, libs = sys.argv[1:8]
-d = json.load(open(f)); d["access0x1Hook"] = {"contract": "src/Hook.sol:Hook", "address": hook, "transaction": tx, "commit": commit, "bits": "0x28C0", "poolManager": manager, "sources": sources, "libraries": libs.split("\n")}
-json.dump(d, open(f, "w"), indent=2); open(f, "a").write("\n")
-PY
-    echo "ok   LIVE on $NET: Access0x1Hook at $HOOK, transaction $tx; recorded in $RECORD (commit it)"
+    read -r tx block < <(python3 -c "import json;d=json.load(open('.forge/access0x1-hook-live-$ID.json'));assert d['status'] in ('0x1',1,'1'),'status '+str(d['status']);print(d['transactionHash'],int(d['blockNumber'],16))")
+    wait_for_block "$READ_RPC" "$block"; read_back "$READ_RPC"; write_record "$tx"
+    exec bash "$self" "$NET" verify;;
+  record)  # for a creation that LANDED while live stopped before writing the record: sends nothing
+    read -r tx block < <(python3 -c "import json;d=json.load(open('.forge/access0x1-hook-live-$ID.json'));assert d['status'] in ('0x1',1,'1'),'status '+str(d['status']);print(d['transactionHash'],int(d['blockNumber'],16))")
+    MANAGER="$(cast call "$LIVE" 'poolManager()(address)' --rpc-url "$READ_RPC")"; SOURCES="$(cast call "$LIVE" 'sources()(address)' --rpc-url "$READ_RPC")"
+    wait_for_block "$READ_RPC" "$block"; read_back "$READ_RPC"; write_record "$tx"
     exec bash "$self" "$NET" verify;;
   verify)
     build; read_back "$READ_RPC"
