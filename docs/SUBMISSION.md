@@ -36,7 +36,7 @@ Every fact below is copied from the file named beside it; when that file changes
   On Robinhood Chain no pool of the hook is open; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool for any holder with one coin in one transaction.
 - **PrivateSwap (Ethereum):** `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433`, live since 2026-11-30 (nonce 114, verified on Etherscan and
   Sourcify). Source: `deployments/1.mandate.json` `privateSwap`; what it keeps private is in `docs/CONFIDENTIAL.md`.
-- **Repository:** github.com/Access0x1/access0x1-v4-hook, private and proprietary (`LICENSE`); the judges get read access by GitHub invitation.
+- **Repository:** github.com/Access0x1/access0x1-v4-hook, public since 2026-12-02 and proprietary (`LICENSE`): anyone can read it, no licence to use it is given (`src/Hook.sol` alone is MIT).
 - **Start and end commit:** start `311d999` (tag `HK-UHI11-1185`, 2026-11-15, `README.md`). The end commit is the commit of the git tag
   `uhi11-submission`. That tag is made at submission, so it does not exist before then; after that, `git rev-parse 'uhi11-submission^{commit}'` prints it.
 

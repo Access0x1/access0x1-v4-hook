@@ -2,7 +2,9 @@
 
 ![Access0x1 Hook: a range that follows Chainlink's price inside fixed bounds](docs/hero.svg)
 
-The hook's contract is named `Mandate`: that is the name the explorers show, and the name a wallet shows when you sign. Its code is `src/Mandate.sol`; its helpers `MandateFill` and `MandateStats` carry the same name. The contract is immutable, so those names stay.
+**The Hookathon entry (project HK-UHI11-1185) is the build named `Hook`**: `src/Hook.sol`, live on Ethereum at `0x26d74318430E761643E81B6434b9dC89b9a868c0` (address bits `0x28C0`), with an ETH/USDC pool at a fixed 0.05% fee (pool id `0xffd4624d5e316b711b8ebd07c353b6959b4cb1c521633c0c7fa7e7e7b7c3e288`, `deployments/1.mandate.json`, `access0x1Hook`). It was submitted to Uniswap's routing allowlist and to the Hooklist on 2026-12-02. It is the second build of this repository's one source; the first, fuller build is the contract named `Mandate` (`src/Mandate.sol`), and most of this page describes that one: where the two differ, the table below says how.
+
+The first build's contract is named `Mandate`: that is the name the explorers show for it, and the name a wallet shows when you sign a request for either build (the signing name is in the libraries both share). Its helpers `MandateFill` and `MandateStats` carry the same name. The contracts are immutable, so those names stay.
 
 **One Uniswap v4 hook, priced by Chainlink.** Swappers pay a fee that follows the market. Providers hold shares of one range that
 follows the price, collect every swap's fee, and leave any time with nothing but their shares.
@@ -263,7 +265,7 @@ Without `ETHEREUM_RPC` and `BASE_RPC` set, each of these tests returns at once a
 
 ## Licence
 
-Proprietary, `LICENSE`: copyright 2026 Access0x1, all rights reserved. Every source file of the hook, its scripts and its tests says `SPDX-License-Identifier: UNLICENSED`. The code deployed on Unichain Sepolia before 2026-11-23 was verified with its earlier MIT header; contracts on chain cannot change, and the header is a comment, so the code is byte for byte the same (`script/utils/build_hashes.py` before and after).
+Proprietary, `LICENSE`: copyright 2026 Access0x1, all rights reserved. This repository is public so that it can be read and judged; reading it gives no licence to use it. Every source file of the hook, its scripts and its tests says `SPDX-License-Identifier: UNLICENSED`, with one exception: `src/Hook.sol`, the 85 lines that make the second build, is MIT, as Uniswap's periphery is. The code deployed on Unichain Sepolia before 2026-11-23 was verified with its earlier MIT header; contracts on chain cannot change, and the header is a comment, so the code is byte for byte the same (`script/utils/build_hashes.py` before and after).
 
 - **What the hook compiles from outside:** every `@uniswap/v4-core` and `@uniswap/v4-periphery` file the hook imports is MIT, with one exception: `v4-core/src/libraries/Position.sol` is BUSL-1.1. The hook does not import it. `Range.sol` writes the PoolManager's position key itself, and `test/Range.key.t.sol` proves the two are equal over random inputs. That test is the only place the file is read, and tests are not deployed. The Chainlink CCIP and CRE interfaces and OpenZeppelin's contracts are MIT.
 - **The front end** in `app/` keeps its own licence: MIT, copyright GitHat Inc. (`app/LICENSE`), byte for byte as published.
