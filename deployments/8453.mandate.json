@@ -252,5 +252,65 @@
         "0x3aefeb2433efec040dd461ae3f23dd5932d589b9bb0bd5bb9f0351256beaa42e"
       ]
     }
+  },
+  "coins": {
+    "transaction": "0x10b6649a72587d47ab01c491c617d8a91f4c9190f9867cf59b4d93e27bc3c5bd",
+    "block": 65130680,
+    "gasUsed": 403170,
+    "deployerNonce": 167,
+    "safeNonce": 10,
+    "countsFrom": 1796220111,
+    "commit": "602e23b",
+    "file": "deployments/8453.coins.json",
+    "list": [
+      {
+        "symbol": "WETH",
+        "token": "0x4200000000000000000000000000000000000006",
+        "feed": "0x50015f8b17fb2C290Dde41fDc246ed0dcEE93a8b",
+        "description": "ETH / USD",
+        "heartbeat": 1200,
+        "ageLimit": 1320
+      },
+      {
+        "symbol": "cbBTC",
+        "token": "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf",
+        "feed": "0x07DA0E54543a844a80ABE69c8A12F22B3aA59f9D",
+        "description": "cbBTC / USD",
+        "heartbeat": 1200,
+        "ageLimit": 1320
+      },
+      {
+        "symbol": "USDT",
+        "token": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+        "feed": "0xf19d560eB8d2ADf07BD6D13ed03e1D11215721F9",
+        "description": "USDT / USD",
+        "heartbeat": 86400,
+        "ageLimit": 95040
+      },
+      {
+        "symbol": "DAI",
+        "token": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+        "feed": "0x591e79239a7d679378eC8c847e5038150364C78F",
+        "description": "DAI / USD",
+        "heartbeat": 86400,
+        "ageLimit": 95040
+      },
+      {
+        "symbol": "AAVE",
+        "token": "0x63706e401c06ac8513145b7687A14804d17f814b",
+        "feed": "0x3d6774EF702A10b20FCa8Ed40FC022f7E4938e07",
+        "description": "AAVE / USD",
+        "heartbeat": 86400,
+        "ageLimit": 95040
+      },
+      {
+        "symbol": "EURC",
+        "token": "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42",
+        "feed": "0xDAe398520e2B67cd3f27aeF9Cf14D93D927f8250",
+        "description": "EURC / USD",
+        "heartbeat": 86400,
+        "ageLimit": 95040
+      }
+    ]
   }
 }
