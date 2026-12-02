@@ -209,6 +209,7 @@ contract Mandate is BaseHook, IMandate {
     function park(PoolKey calldata key, bool zeroForOne, uint128 amountIn, uint160 limit, uint40 expiry)
         external
         payable
+        virtual
         guarded
         refunds
         returns (uint256 number)
@@ -313,7 +314,7 @@ contract Mandate is BaseHook, IMandate {
     }
 
     /// @notice The callbacks this hook implements. The constructor refuses an address whose bits differ.
-    function getHookPermissions() public pure override returns (Hooks.Permissions memory) {
+    function getHookPermissions() public pure virtual override returns (Hooks.Permissions memory) {
         return Hooks.Permissions({
             beforeInitialize: true,
             afterInitialize: false,
