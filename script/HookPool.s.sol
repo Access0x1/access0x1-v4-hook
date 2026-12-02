@@ -11,6 +11,8 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {Store} from "../src/libraries/Store.sol";
 import {ChainlinkSource} from "../src/price/ChainlinkSource.sol";
@@ -160,5 +162,82 @@ contract HookPool is MainnetKit {
         console2.log("EXIT1", out1);
         console2.log("POT_OWED0", owed0);
         console2.log("POT_OWED1", owed1);
+    }
+
+    // ---------------------------------------------------------------- moving the first deposits (owner, 2026-12-02)
+
+    uint256 internal constant MOST_EXIT_BPS = 9500; // finding S-1: a pool of the full hook is never emptied to its locked shares
+
+    /// The full hook's pool on this chain (the kit's own key) and the sender's shares to take out: EXIT_BPS of them, never all.
+    function _exitPlan() internal view returns (Mandate m, PoolKey memory k, uint256 shares) {
+        Net memory n = net();
+        _checkChain(n);
+        m = Mandate(vm.envAddress("MANDATE"));
+        require(address(m.poolManager()) == address(n.manager), "MANDATE is not this chain's hook");
+        k = key(address(m));
+        require(PoolId.unwrap(k.toId()) == vm.envBytes32("MANDATE_POOL"), "the kit's key is not the recorded pool");
+        uint256 bps = vm.envUint("EXIT_BPS");
+        require(bps != 0 && bps <= MOST_EXIT_BPS, "EXIT_BPS: 1 to 9,500 (S-1: the sender's deposit never leaves completely)");
+        shares = m.balanceOf(msg.sender, uint256(PoolId.unwrap(k.toId()))) * bps / 10_000;
+        require(shares != 0, "the sender holds no shares");
+    }
+
+    /// After a partial exit both sides of the hold basket are still well above zero (S-1): at least 4% of what they were.
+    function _checkLeft(Mandate m, PoolId id, Store.Book memory before) internal view {
+        Store.Book memory b = m.bookOf(id);
+        require(b.hold0 * 25 >= before.hold0 && b.hold1 * 25 >= before.hold1 && b.hold0 != 0 && b.hold1 != 0, "S-1: the hold basket");
+        console2.log("LEFT_HOLD0", b.hold0);
+        console2.log("LEFT_HOLD1", b.hold1);
+    }
+
+    /// One transaction: EXIT of EXIT_BPS of the sender's shares from the full hook's pool, paid to the sender, at least MIN0 and MIN1.
+    function mandateExit() external {
+        (Mandate m, PoolKey memory k, uint256 shares) = _exitPlan();
+        Store.Book memory before = m.bookOf(k.toId());
+        vm.startBroadcast();
+        (uint256 out0, uint256 out1) =
+            m.exit(k, shares, vm.envUint("MIN0"), vm.envUint("MIN1"), msg.sender, block.timestamp + 1 hours);
+        vm.stopBroadcast();
+        _checkLeft(m, k.toId(), before);
+        console2.log("EXIT_SHARES", shares);
+        console2.log("OUT0", out0);
+        console2.log("OUT1", out1);
+    }
+
+    /// Ethereum, three transactions: the same EXIT, then what it paid goes into Hook's pool (the coin1 approval and JOIN: 99% of the
+    /// liquidity the two amounts buy at the pool's price over its range; the hook sends back what the range does not use).
+    function move() external {
+        (Mandate m, PoolKey memory k, uint256 shares) = _exitPlan();
+        Store.Book memory before = m.bookOf(k.toId());
+        Mandate hook = _hook();
+        PoolKey memory hk = hookKey(address(hook));
+        uint256 hid = uint256(PoolId.unwrap(hk.toId()));
+        uint256 held = hook.balanceOf(msg.sender, hid);
+        require(hook.totalSupply(hid) != 0, "Hook's pool holds no first deposit");
+        vm.startBroadcast();
+        (uint256 out0, uint256 out1) =
+            m.exit(k, shares, vm.envUint("MIN0"), vm.envUint("MIN1"), msg.sender, block.timestamp + 1 hours);
+        uint256 add = _sharesFor(hook, hk, out0, out1);
+        IERC20(Currency.unwrap(hk.currency1)).approve(address(hook), out1);
+        (uint256 paid0, uint256 paid1) = hook.join{value: out0}(hk, add, out0, out1, msg.sender, block.timestamp + 1 hours);
+        vm.stopBroadcast();
+        _checkLeft(m, k.toId(), before);
+        require(hook.balanceOf(msg.sender, hid) == held + add, "the sender's new shares");
+        console2.log("EXIT_SHARES", shares);
+        console2.log("OUT0", out0);
+        console2.log("OUT1", out1);
+        console2.log("JOINED_SHARES", add);
+        console2.log("PAID0", paid0);
+        console2.log("PAID1", paid1);
+    }
+
+    function _sharesFor(Mandate hook, PoolKey memory hk, uint256 max0, uint256 max1) internal view returns (uint256) {
+        Store.Book memory b = hook.bookOf(hk.toId());
+        (uint160 sqrtP,,,) = StateLibrary.getSlot0(hook.poolManager(), hk.toId());
+        return uint256(
+            LiquidityAmounts.getLiquidityForAmounts(
+                sqrtP, TickMath.getSqrtPriceAtTick(b.lower), TickMath.getSqrtPriceAtTick(b.upper), max0, max1
+            )
+        ) * 99 / 100;
     }
 }
