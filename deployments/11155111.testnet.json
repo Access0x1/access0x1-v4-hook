@@ -22,5 +22,22 @@
   "feed_dai": "0x14866185B1962B63C3Ea9E03Bc1da838bab34C19",
   "feed_eth": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
   "replaced_stocklend": "0xD809EBA317da30A5b015495274C3ADfBDA009ad0",
-  "replaced_lenderpot": "0x73213a4D966f6B8B12290ecaE5E019fAaFE740E5"
+  "replaced_lenderpot": "0x73213a4D966f6B8B12290ecaE5E019fAaFE740E5",
+  "access0x1Hook": {
+    "contract": "src/Hook.sol:Hook",
+    "address": "0x26d74318430E761643E81B6434b9dC89b9a868c0",
+    "transaction": "0xf0aaa36ac5e88855791536da244026c5ece4f175550046e67f5fac8efb34d06a",
+    "commit": "c2175a8",
+    "bits": "0x28C0",
+    "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
+    "sources": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",
+    "libraries": [
+      "src/libraries/Curation.sol:Curation:0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+      "src/libraries/Money.sol:Money:0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+      "src/libraries/Opening.sol:Opening:0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+      "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
+      "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+      "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
+    ]
+  }
 }
