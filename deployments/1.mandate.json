@@ -218,5 +218,22 @@
   "mandateFill": {
     "address": "0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80",
     "record": "broadcast/MandateFillKit.s.sol/1/fill-latest.json"
+  },
+  "access0x1Hook": {
+    "contract": "src/Hook.sol:Hook",
+    "address": "0x26d74318430E761643E81B6434b9dC89b9a868c0",
+    "transaction": "0x57ef4c645e7727c0bfc25a957884b02ec43973d91da9b0156da79ff2db04a97a",
+    "commit": "7c1726c",
+    "bits": "0x28C0",
+    "poolManager": "0x000000000004444c5dc75cB358380D2e3dE08A90",
+    "sources": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+    "libraries": [
+      "src/libraries/Curation.sol:Curation:0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+      "src/libraries/Money.sol:Money:0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+      "src/libraries/Opening.sol:Opening:0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+      "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
+      "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+      "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
+    ]
   }
 }
