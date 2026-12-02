@@ -75,8 +75,12 @@ read_back() {  # <rpc>
   p="$(cast call "$HOOK" 'getHookPermissions()((bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool))' --rpc-url "$1")"
   [ "$p" = "(true, false, true, false, false, false, true, true, false, false, false, false, false, false)" ] || stop "the hook's permissions are not 0x28C0's: $p"
   # park is refused by the hook itself; a join on a pool that does not exist reaches the live Money library and comes back with its own error
-  cast call "$HOOK" 'park((address,address,uint24,int24,address),bool,uint128,uint160,uint40)' "(0x0000000000000000000000000000000000000000,$SOURCES,500,10,$HOOK)" true 1 0 0 --rpc-url "$1" 2>&1 | grep -q "$(cast sig 'NoParkingInThisHook()')" || stop "park is not refused with NoParkingInThisHook"
-  cast call "$HOOK" 'join((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)' "(0x0000000000000000000000000000000000000000,$SOURCES,500,10,$HOOK)" 1 1 1 "$DEPLOYER" 99999999999 --from "$DEPLOYER" --rpc-url "$1" 2>&1 | grep -q "$(cast sig 'UnknownPool()')" || stop "a join on an unknown pool did not come back with UnknownPool from the Money library"
+  # a refused call makes cast exit non-zero, so its words are taken first and searched after (pipefail would hide a match)
+  local key="(0x0000000000000000000000000000000000000000,$SOURCES,500,10,$HOOK)" said
+  said="$(cast call "$HOOK" 'park((address,address,uint24,int24,address),bool,uint128,uint160,uint40)' "$key" true 1 0 0 --rpc-url "$1" 2>&1 || true)"
+  case "$said" in *"$(cast sig 'NoParkingInThisHook()')"*|*NoParkingInThisHook*) ;; *) stop "park is not refused with NoParkingInThisHook: ${said:0:160}";; esac
+  said="$(cast call "$HOOK" 'join((address,address,uint24,int24,address),uint256,uint256,uint256,address,uint256)' "$key" 1 1 1 "$DEPLOYER" 99999999999 --from "$DEPLOYER" --rpc-url "$1" 2>&1 || true)"
+  case "$said" in *"$(cast sig 'UnknownPool()')"*|*UnknownPool*) ;; *) stop "a join on an unknown pool did not come back with UnknownPool from the Money library: ${said:0:160}";; esac
   echo "ok   $HOOK reads back: $(( (${#code} - 2) / 2 )) bytes, PoolManager, sources, permissions 0x28C0, park refused, the Money library answers"
 }
 
