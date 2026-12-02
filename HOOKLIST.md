@@ -106,7 +106,9 @@ is refused at open, `FixedFeeOnly`). Written after reading the eight hooks Unisw
 | Name | Access0x1 Hook |
 | Description | Liquidity-management hook for fixed-fee pools priced by Chainlink. A pool opens only through the hook, at Chainlink's price, and the hook holds the pool's one range: on the first swap of a block it moves the range back to Chainlink's price when the price has left it. The swap itself runs through the pool's own liquidity; the hook returns no delta and no fee override, and hookData is not needed. Providers join and exit through the hook and hold its shares (a gated or close-only pool refuses liquidity added any other way), and the hook never blocks an exit. Immutable, no owner; its price source's owner can only add a feed. |
 | Deployer | blank |
-| Audit URL | blank |
+| Audit URL | `https://nfteria.click/audits/nfteria-2026-12-02-access0x1-hook.pdf` (in-house, the same owner; its first part is the review of this build) |
+
+Submitted 2026-12-02 as Uniswap/hooklist#12168 through the form (label `submission`).
 
 What the review should find: `dynamicFee` false (`FixedFeeOnly` at open; `Swapping.beforeSwap` returns override 0 for a fixed-fee
 pool), `upgradeable` false, `requiresCustomSwapData` false, `vanillaSwap` false (beforeSwap may move the hook's own range), `swapAccess`
