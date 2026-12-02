@@ -43,6 +43,27 @@ contract ReenteringVault is MockERC20 {
     }
 }
 
+/// Makes several of the pot's locked calls inside ONE call, as a contract or a wallet's batch would.
+contract PotBatcher {
+    function splitStakeWithdraw(LenderPot pot, IERC20 vault, uint256 amount) external returns (uint256 fresh) {
+        vault.approve(address(pot), amount);
+        fresh = pot.split();
+        pot.stake(amount);
+        pot.withdraw(amount);
+    }
+
+    function stake(LenderPot pot, IERC20 vault, uint256 amount) external {
+        vault.approve(address(pot), amount);
+        pot.stake(amount);
+    }
+
+    function claimThenWithdrawTwice(LenderPot pot, uint256 amount) external returns (uint256 claimed) {
+        claimed = pot.claim();
+        pot.withdraw(amount / 2);
+        pot.withdraw(amount - amount / 2);
+    }
+}
+
 /// @notice LenderPot from the outside: the fee a vault pays it is split 90/10 and the 10 reaches only verified stakers.
 contract LenderPotTest is Test {
     MockERC20 vault;
@@ -183,9 +204,14 @@ contract LenderPotTest is Test {
 
     /// @notice Whatever the fees, stakes and times: owners never get more than nine tenths, everything paid out is
     ///         backed, and every staker can always take its stake back.
-    function testFuzz_neverMoreThanNineTenthsAndAlwaysBacked(uint96 f1, uint96 f2, uint64 sa, uint64 sb, uint32 t1, uint32 t2)
-        public
-    {
+    function testFuzz_neverMoreThanNineTenthsAndAlwaysBacked(
+        uint96 f1,
+        uint96 f2,
+        uint64 sa,
+        uint64 sb,
+        uint32 t1,
+        uint32 t2
+    ) public {
         uint256 fee1 = bound(f1, 1, 1e24);
         uint256 fee2 = bound(f2, 1, 1e24);
         uint256 stA = bound(sa, 1, 1000e18);
@@ -222,7 +248,9 @@ contract LenderPotTest is Test {
     function _list(uint256 n, uint16 each) internal pure returns (address[] memory o, uint16[] memory b) {
         o = new address[](n);
         b = new uint16[](n);
-        for (uint256 i; i < n; ++i) (o[i], b[i]) = (address(uint160(0x1000 + i)), each);
+        for (uint256 i; i < n; ++i) {
+            (o[i], b[i]) = (address(uint160(0x1000 + i)), each);
+        }
     }
 
     /// Every way a list can be wrong is refused, each on its own; the edges that are right are taken.
@@ -328,5 +356,154 @@ contract LenderPotTest is Test {
         vm.prank(alice);
         p2.stake(1e18); // unarmed, the same call goes through
         assertEq(p2.stakeOf(alice), 1e18);
+    }
+
+    // ── found untested by the mutation run of 2026-12-01 (script/mutate-lending.sh LenderPot): each test below fails on at
+    //    least one mutant that every earlier test let through ──
+
+    /// @notice The lock is let go when a call ends: a contract may make one locked call after another in the same
+    ///         transaction. The lock lives in transient storage, so only calls inside ONE transaction can meet a lock
+    ///         that was never let go.
+    function test_lockedCallsOneAfterAnotherInOneTransaction_allGoThrough() public {
+        PotBatcher batch = new PotBatcher();
+        humans.set(address(batch), true);
+        vault.mint(address(batch), 8e18);
+        _fee(100e18);
+        uint256 fresh = batch.splitStakeWithdraw(pot, IERC20(address(vault)), 8e18); // split, then stake, then withdraw
+        assertEq(fresh, 100e18);
+        assertEq(pot.stakeOf(address(batch)), 0);
+        assertEq(vault.balanceOf(address(batch)), 8e18);
+        batch.stake(pot, IERC20(address(vault)), 8e18);
+        skip(1 days);
+        uint256 claimed = batch.claimThenWithdrawTwice(pot, 8e18); // claim, then withdraw, then withdraw
+        assertGt(claimed, 0);
+        assertEq(pot.stakeOf(address(batch)), 0);
+        assertEq(vault.balanceOf(address(batch)), 8e18 + claimed);
+    }
+
+    /// @notice A second fee while a stream runs: what is left and the new tenth pay out together, over a time weighted
+    ///         between "what was left of the week" and "a fresh week", to the second.
+    function test_aSecondFeeMidStream_blendsTheTwoStreamsExactly() public {
+        vm.warp(1_800_000_000);
+        vm.prank(alice);
+        pot.stake(100e18);
+        _fee(1000e18);
+        pot.split(); // 100e18 to the pot over a week
+        uint256 week = pot.STREAM();
+        assertEq(pot.streamEnd(), block.timestamp + week);
+        assertEq(pot.rate(), 100e18 * 1e18 / week);
+        skip(2 days);
+        uint256 remaining = pot.streamEnd() - block.timestamp;
+        assertEq(remaining, 5 days);
+        uint256 left = remaining * pot.rate() / 1e18;
+        _fee(500e18);
+        pot.split(); // 50e18 more to the pot
+        uint256 total = 50e18 + left;
+        uint256 lasts = (left * remaining + 50e18 * week) / total;
+        assertEq(pot.streamEnd(), block.timestamp + lasts);
+        assertEq(pot.rate(), total * 1e18 / lasts);
+        assertGt(lasts, remaining); // longer than what was left alone
+        assertLt(lasts, week); // shorter than a fresh week
+        assertEq(pot.potHeld(), 150e18);
+    }
+
+    /// @notice Adding to a stake or taking some out settles what was earned first: it neither rewrites the past nor
+    ///         loses it. Two stakers, so a wrong share shows.
+    function test_changingAStakeKeepsWhatWasEarned() public {
+        vm.prank(alice);
+        pot.stake(100e18);
+        vm.prank(bob);
+        pot.stake(100e18);
+        _fee(1000e18);
+        pot.split();
+        skip(1 days);
+        uint256 a = pot.earned(alice);
+        uint256 b = pot.earned(bob);
+        assertGt(a, 0);
+        assertEq(a, b);
+        vm.prank(alice);
+        pot.stake(300e18); // alice now holds four fifths
+        assertEq(pot.earned(alice), a, "a top-up does not rewrite the past");
+        vm.prank(bob);
+        pot.withdraw(50e18); // bob takes half out
+        assertEq(pot.earned(bob), b, "a withdrawal does not lose what was earned");
+        skip(1 days);
+        // from here alice holds 400 of 450 and bob 50 of 450
+        uint256 day = 1 days * pot.rate() / 1e18;
+        assertApproxEqAbs(pot.earned(alice) - a, day * 400 / 450, 1e6);
+        assertApproxEqAbs(pot.earned(bob) - b, day * 50 / 450, 1e6);
+    }
+
+    /// @notice A claim reaches the staker's wallet, comes out of the pot, and is paid once.
+    function test_aClaimPaysTheStakerExactlyOnce() public {
+        vm.prank(alice);
+        pot.stake(100e18);
+        _fee(1000e18);
+        pot.split();
+        skip(3 days);
+        uint256 owed = pot.earned(alice);
+        assertGt(owed, 0);
+        uint256 wallet = vault.balanceOf(alice);
+        uint256 inPot = vault.balanceOf(address(pot));
+        uint256 heldBefore = pot.potHeld();
+        vm.prank(alice);
+        uint256 paid = pot.claim();
+        assertEq(paid, owed);
+        assertEq(vault.balanceOf(alice), wallet + paid, "the claim reached the staker's wallet");
+        assertEq(vault.balanceOf(address(pot)), inPot - paid);
+        assertEq(pot.potHeld(), heldBefore - paid);
+        assertEq(pot.earned(alice), 0);
+        assertEq(pot.earned_(alice), 0);
+        vm.prank(alice);
+        vm.expectRevert(LenderPot.NothingIn.selector);
+        pot.claim(); // the same second: nothing more to pay
+    }
+
+    /// @notice While nobody is staked the stream waits, to the second, and reading what an account earned answers 0 (it
+    ///         does not divide by the nothing that is staked). The first staker meets the whole week; a pot left empty
+    ///         mid-stream keeps exactly what was left for whoever comes next.
+    function test_theStreamWaitsToTheSecondWhileNobodyIsStaked() public {
+        vm.warp(1_800_000_000);
+        _fee(1000e18);
+        pot.split();
+        uint256 week = pot.STREAM();
+        assertEq(pot.streamEnd(), block.timestamp + week);
+        skip(3 days);
+        assertEq(pot.totalStaked(), 0);
+        assertEq(pot.earned(alice), 0); // a stream is running and nobody is staked
+        vm.prank(alice);
+        pot.stake(100e18);
+        assertEq(pot.streamEnd(), block.timestamp + week, "the whole week is still ahead of the first staker");
+        assertEq(pot.lastUpdate(), block.timestamp);
+        skip(2 days);
+        vm.prank(alice);
+        pot.withdraw(100e18); // everyone leaves with five days of the stream left
+        assertEq(pot.streamEnd(), block.timestamp + 5 days);
+        skip(4 days);
+        vm.prank(bob);
+        pot.stake(100e18);
+        assertEq(pot.streamEnd(), block.timestamp + 5 days, "the five days waited for the next staker");
+        skip(5 days);
+        vm.prank(alice);
+        uint256 a = pot.claim();
+        vm.prank(bob);
+        uint256 b = pot.claim();
+        assertApproxEqAbs(a, uint256(100e18) * 2 / 7, 1e12);
+        assertApproxEqAbs(b, uint256(100e18) * 5 / 7, 1e12);
+        assertLe(a + b, 100e18);
+    }
+
+    /// @notice A split settles nobody: it keeps no book for the zero address.
+    function test_aSplitKeepsNoBookForTheZeroAddress() public {
+        vm.prank(alice);
+        pot.stake(100e18);
+        _fee(1000e18);
+        pot.split();
+        skip(2 days);
+        _fee(1000e18);
+        pot.split();
+        assertGt(pot.perShare(), 0);
+        assertEq(pot.perSharePaid(address(0)), 0);
+        assertEq(pot.earned_(address(0)), 0);
     }
 }
