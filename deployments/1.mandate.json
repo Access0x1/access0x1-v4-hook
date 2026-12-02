@@ -253,5 +253,97 @@
         "0x1ed7abf3cfd8e3d63d3e39ba15e374aa76d4e04dc192c5b853a000fb17b47ba9"
       ]
     }
+  },
+  "coins": {
+    "transaction": "0x804e0c021654b4825c3073b873fabcf7df1b93668cd885542d0a46f99a671a0c",
+    "block": 26542563,
+    "gasUsed": 638065,
+    "deployerNonce": 132,
+    "safeNonce": 15,
+    "countsFrom": 1796219639,
+    "commit": "ea04b77",
+    "file": "deployments/1.coins.json",
+    "list": [
+      {
+        "symbol": "WETH",
+        "token": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+        "feed": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
+        "description": "ETH / USD",
+        "heartbeat": 3600,
+        "ageLimit": 3960
+      },
+      {
+        "symbol": "cbBTC",
+        "token": "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf",
+        "feed": "0x2665701293fCbEB223D11A08D826563EDcCE423A",
+        "description": "cbBTC / USD",
+        "heartbeat": 86400,
+        "ageLimit": 95040
+      },
+      {
+        "symbol": "USDT",
+        "token": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+        "feed": "0x3E7d1eAB13ad0104d2750B8863b489D65364e32D",
+        "description": "USDT / USD",
+        "heartbeat": 86400,
+        "ageLimit": 95040
+      },
+      {
+        "symbol": "DAI",
+        "token": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+        "feed": "0xAed0c38402a5d19df6E4c03F4E2DceD6e29c1ee9",
+        "description": "DAI / USD",
+        "heartbeat": 3600,
+        "ageLimit": 3960
+      },
+      {
+        "symbol": "USDS",
+        "token": "0xdC035D45d973E3EC169d2276DDab16f1e407384F",
+        "feed": "0xfF30586cD0F29eD462364C7e81375FC0C71219b1",
+        "description": "USDS / USD",
+        "heartbeat": 82800,
+        "ageLimit": 91080
+      },
+      {
+        "symbol": "LINK",
+        "token": "0x514910771AF9Ca656af840dff83E8264EcF986CA",
+        "feed": "0x2c1d072e956AFFC0D435Cb7AC38EF18d24d9127c",
+        "description": "LINK / USD",
+        "heartbeat": 3600,
+        "ageLimit": 3960
+      },
+      {
+        "symbol": "UNI",
+        "token": "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984",
+        "feed": "0x553303d460EE0afB37EdFf9bE42922D8FF63220e",
+        "description": "UNI / USD",
+        "heartbeat": 3600,
+        "ageLimit": 3960
+      },
+      {
+        "symbol": "AAVE",
+        "token": "0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9",
+        "feed": "0x547a514d5e3769680Ce22B2361c10Ea13619e8a9",
+        "description": "AAVE / USD",
+        "heartbeat": 3600,
+        "ageLimit": 3960
+      },
+      {
+        "symbol": "EURC",
+        "token": "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c",
+        "feed": "0x04F84020Fdf10d9ee64D1dcC2986EDF2F556DA11",
+        "description": "EURC / USD",
+        "heartbeat": 86400,
+        "ageLimit": 95040
+      },
+      {
+        "symbol": "USDG",
+        "token": "0xe343167631d89B6Ffc58B88d6b7fB0228795491D",
+        "feed": "0x14f0737d6b705259e521EA6E9E3506AC78dBd311",
+        "description": "USDG / USD",
+        "heartbeat": 86400,
+        "ageLimit": 95040
+      }
+    ]
   }
 }
