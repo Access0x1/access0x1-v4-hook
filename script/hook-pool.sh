@@ -8,6 +8,7 @@
 #   SEED1=<the same> RPC_URL=https://rpc.flashbots.net/fast bash script/hook-pool.sh ethereum live
 #                                                                 SENDS the six transactions from the keystore account, records
 #                                                                 the pool, verifies the pot on Etherscan and Sourcify
+#   bash script/hook-pool.sh ethereum record                      after a live run that landed but stopped before its record: sends nothing
 #   bash script/hook-pool.sh ethereum read                        reads the recorded pool back from the chain; sends nothing
 #
 # SEED1 is the most the first deposit may take of USDC, in raw units (6 decimals); its worth of ETH follows at Chainlink's price.
@@ -35,7 +36,7 @@ export HOOK; HOOK="$(jrec access0x1Hook.address)"
 export HUMAN_CHECK; HUMAN_CHECK="$(jrec human.humanCheck)"
 export MANAGER_FEE_BPS="${MANAGER_FEE_BPS:-1000}"
 READ_RPC="${READ_RPC_URL:-$( { bash "$ALCHEMY" "$ID" 2>/dev/null || true; } | grep . || echo "$PUBLIC_RPC")}"
-[ "$MODE" = live ] || [ "$MODE" = read ] && READ_RPC="${READ_RPC_URL:-$PUBLIC_RPC}"
+[ "$MODE" = live ] || [ "$MODE" = read ] || [ "$MODE" = record ] && READ_RPC="${READ_RPC_URL:-$PUBLIC_RPC}"
 RPC="${RPC_URL:-$PUBLIC_RPC}"
 redact() { sed "s#${READ_RPC}#<node>#g"; }
 [ "$(cast chain-id --rpc-url "$READ_RPC")" = "$ID" ] || stop "the read node is not chain $ID"
@@ -70,6 +71,24 @@ read_back() {  # <rpc> <pot> <pool id>
   bal="$(cast call "$HOOK" 'balanceOf(address,uint256)(uint256)' "$DEPLOYER" "$3" --rpc-url "$1" | awk '{print $1}')"
   [ "$bal" -gt 0 ] || stop "the deployer holds no shares of the pool"
   echo "ok   pool $3 on $HOOK reads back: the share list names the pot $2, the pot names this hook and the human check, the deployer holds $bal shares"
+}
+
+finish() {  # <pot> <pool id>: the read-back, the record and the pot's verification; sends nothing
+  local pot="$1" id="$2" args
+  read_back "$READ_RPC" "$pot" "$id"
+  python3 - "$RECORD" "$pot" "$id" "$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['commit'])" "$REHEARSED")" "$MANAGER_FEE_BPS" broadcast/HookPool.s.sol/$ID/hookPool-latest.json <<'PY'
+import json, sys
+f, pot, pid, commit, fee, run = sys.argv[1:7]
+d = json.load(open(f))
+d["access0x1Hook"]["pool"] = {"poolId": pid, "currency0": "0x0000000000000000000000000000000000000000", "currency1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  "fee": 500, "tickSpacing": 10, "managerFeeBps": int(fee), "pot": pot, "commit": commit, "transactions": [t["hash"] for t in json.load(open(run))["transactions"]]}
+json.dump(d, open(f, "w"), indent=2); open(f, "a").write("\n")
+PY
+  echo "ok   LIVE: pool $id; recorded in $RECORD (commit it)"
+  args="$(cast abi-encode 'f(address,address)' "$HOOK" "$(cast call "$pot" 'safe()(address)' --rpc-url "$READ_RPC")")"
+  set +e; . ~/.config/estate/etherscan.env 2>/dev/null; set -e
+  ETHERSCAN_API_KEY="${ETHERSCAN_API_KEY:-}" locked forge verify-contract "$pot" src/helpers/HumanRebate.sol:HumanRebate --constructor-args "$args" --chain "$ID" --watch 2>&1 | tail -4 || echo "note Etherscan did not finish: run it again"
+  locked forge verify-contract "$pot" src/helpers/HumanRebate.sol:HumanRebate --constructor-args "$args" --chain "$ID" --verifier sourcify --watch 2>&1 | tail -3 || echo "note Sourcify did not finish"
 }
 
 case "$MODE" in
@@ -112,20 +131,10 @@ case "$MODE" in
       || stop "the run stopped: paste the output, do not run it again"
     id="$(pool_id "$out")"; [ -n "$id" ] || stop "no pool id in the output: paste it, do not run it again"
     for _ in $(seq 1 90); do [ "$(cast nonce "$DEPLOYER" --rpc-url "$READ_RPC")" -ge "$((nonce + SENDS))" ] && break; sleep 2; done
-    read_back "$READ_RPC" "$pot" "$id"
-    python3 - "$RECORD" "$pot" "$id" "$(git rev-parse --short HEAD)" "$MANAGER_FEE_BPS" broadcast/HookPool.s.sol/$ID/run-latest.json <<'PY'
-import json, sys
-f, pot, pid, commit, fee, run = sys.argv[1:7]
-d = json.load(open(f))
-d["access0x1Hook"]["pool"] = {"poolId": pid, "currency0": "0x0000000000000000000000000000000000000000", "currency1": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-    "fee": 500, "tickSpacing": 10, "managerFeeBps": int(fee), "pot": pot, "commit": commit, "transactions": [t["hash"] for t in json.load(open(run))["transactions"]]}
-json.dump(d, open(f, "w"), indent=2); open(f, "a").write("\n")
-PY
-    echo "ok   LIVE: pool $id; recorded in $RECORD (commit it)"
-    args="$(cast abi-encode 'f(address,address)' "$HOOK" "$(cast call "$pot" 'safe()(address)' --rpc-url "$READ_RPC")")"
-    set +e; . ~/.config/estate/etherscan.env 2>/dev/null; set -e
-    ETHERSCAN_API_KEY="${ETHERSCAN_API_KEY:-}" locked forge verify-contract "$pot" src/helpers/HumanRebate.sol:HumanRebate --constructor-args "$args" --chain "$ID" --watch 2>&1 | tail -4 || echo "note Etherscan did not finish: run it again"
-    locked forge verify-contract "$pot" src/helpers/HumanRebate.sol:HumanRebate --constructor-args "$args" --chain "$ID" --verifier sourcify --watch 2>&1 | tail -3 || echo "note Sourcify did not finish";;
+    finish "$pot" "$id";;
+  record)  # for a run that LANDED while live stopped before writing the record: sends nothing
+    [ -f "$REHEARSED" ] || stop "no rehearsal file"
+    finish "$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['pot'])" "$REHEARSED")" "$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['poolId'])" "$REHEARSED")";;
   read)
     read_back "$READ_RPC" "$(jrec access0x1Hook.pool.pot)" "$(jrec access0x1Hook.pool.poolId)";;
   *) awk 'NR>1 && /^set -euo pipefail/{exit} NR>1' "$self"; exit 2;;
