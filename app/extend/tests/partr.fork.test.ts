@@ -1,8 +1,9 @@
-// THE PAGES' OWN READS ON THE MAINNET KIT'S FORK (plan 13 M4). script/mainnet.sh <chain> check pool builds the whole kit on an anvil fork
-// (stage 1, the pool with every switch on, a swap each way, the pot's COLLECT), writes the addresses it made to a facts file, and runs
-// this file against that fork. Every test here holds the pages' own functions (the record check, the reads, the sentences, the calls they
-// build and check) to the kit's contracts at the same block. "Render" means exactly that: the numbers and words a page would show are the
-// contracts' own answers, and the call a page would send pays what the page said it would.
+// THE PAGES' OWN READS ON THE MAINNET KIT'S FORK (plan 13 M4). script/mainnet.sh <chain> check pool opens a pool on an anvil fork (on
+// the live kit where this tree's kit is on chain, on a kit the fork builds first where it is not: the pool with every switch on, a swap
+// each way, the pot's COLLECT), writes the kit's addresses to a facts file, and runs this file against that fork. Every test here holds
+// the pages' own functions (the record check, the reads, the sentences, the calls they build and check) to the kit's contracts at the
+// same block. "Render" means exactly that: the numbers and words a page would show are the contracts' own answers, and the call a page
+// would send pays what the page said it would.
 //
 // M4a: the record check, live on the real kit and broken twice; HUMAN: the terms the page shows are the pot's, and the page's read of the
 // swap (previewPotSwap) equals what the page's own swap call then pays, out and rebate, exactly.
@@ -10,8 +11,14 @@
 // page shows held to what the jar then pays.
 //
 // Skipped unless MANDATE_RPC_URL (the fork) and MANDATE_FORK_FACTS (the facts file) are both set. Nothing here signs: every account is
-// impersonated by anvil on the fork only. The Safe is impersonated ONCE, on the fork only, to name a human check that says yes to everyone
-// (a stand-in, never a real check), so a rebate is paid; the fork is put back after each test.
+// impersonated by anvil on the fork only. So that a rebate is paid and an entry is taken, the human check is made to say yes to everyone,
+// on the fork only (a stand-in, never a real check). Two starts are met, and both are run:
+//   - a kit that names no check yet (a fork that built the kit itself): the Safe is impersonated to name the stand-in, as the owner's
+//     World action later names the real one;
+//   - the live kit, which already names its check (setHuman works once, so the Safe cannot name another): the record the pages carry
+//     names that check, and the stand-in's code is put at the check's own address.
+// The jar's subscription the same way: made on the fork where the jar names none, the live one used where the Safe has named it.
+// The fork is put back after each test.
 
 import { readFileSync } from "node:fs";
 import {
@@ -28,6 +35,7 @@ import {
   parseAbiItem,
   parseUnits,
   toHex,
+  type Abi,
   type Address,
   type Hex,
 } from "viem";
@@ -68,6 +76,8 @@ const ZERO: Address = "0x0000000000000000000000000000000000000000";
 /** Runtime code that answers every call with the 32-byte word 1: isHuman says yes to everyone. A stand-in, on the fork only: the real check
  *  needs World's own answer, which a fork cannot make. */
 const YES_TO_EVERYONE: Hex = "0x600160005260206000f3";
+/** The one question a human check answers (src/interfaces/IHuman.sol). */
+const IS_HUMAN_ABI = parseAbi(["function isHuman(address account) view returns (bool)"]);
 /** Test actors: plain addresses nobody uses, each checked below to hold no code on the forked chain before it is used. */
 const STAND_IN: Address = getAddress("0x00000000000000000000000000000000000a11ce");
 const SWAPPER: Address = getAddress("0x00000000000000000000000000000000000b0b03");
@@ -122,7 +132,11 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
   // the kit's pool, as the PoolManager recorded it when the kit opened it on the fork: nothing of the key is typed here
   let key: PoolKey;
   let poolId: Hex;
+  /** The human check the kit's pot names as the fork starts: null on a kit the fork built itself, the live check on the live kit. */
+  let kitCheck: Address | null = null;
   beforeAll(async () => {
+    const named = getAddress((await pub.readContract({ address: getAddress(facts.pot), abi: PARTR_ABI.HumanRebate, functionName: "human" })) as Address);
+    kitCheck = named === ZERO ? null : named;
     const logs = await pub.getLogs({ address: getAddress(facts.poolManager), event: INITIALIZE, fromBlock: BigInt(facts.fromBlock), toBlock: "latest" });
     const ours = logs.filter((l) => getAddress(l.args.hooks as Address) === getAddress(facts.hook));
     expect(ours.length, "the kit opened exactly one pool of its hook on the fork").toBe(1);
@@ -135,7 +149,8 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
   });
 
   /** The record a page would carry for this network, built here because the app's parser takes the live test network's record only (M5
-   *  adds one record per network). Every address is the kit's own, from the facts file. */
+   *  adds one record per network). Every address is the kit's own, from the facts file; the human check, unless a test names one, is
+   *  the one the kit's pot names as the fork starts (none on a kit the fork built itself). */
   const recordOf = (o: { draw: boolean; pot?: Address; humanCheck?: Address | null }): MandateRecord => ({
     chainId: facts.chainId,
     chainName: facts.chainName,
@@ -147,7 +162,7 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
     swapRouter: null,
     mask: "0x28C8",
     pools: [{ id: poolId, label: "The kit's pool", note: null, key: { currency0: key.currency0, currency1: key.currency1, fee: key.fee, tickSpacing: key.tickSpacing } }],
-    humanCheck: o.humanCheck ?? null,
+    humanCheck: o.humanCheck === undefined ? kitCheck : o.humanCheck,
     badges: null,
     badgesTest: false,
     pot: getAddress(o.pot ?? facts.pot),
@@ -221,15 +236,32 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
   /** FORK ONLY: the yes-to-everyone stand-in, put at an address that held no code (checked above). */
   const putStandIn = () => test.setCode({ address: STAND_IN, bytecode: YES_TO_EVERYONE });
 
-  /** FORK ONLY, said aloud: the Safe (impersonated) names the yes-to-everyone stand-in as the pot's human check. */
-  async function safeNamesStandIn() {
-    const pot = getAddress(facts.pot);
-    const before = (await pub.readContract({ address: pot, abi: PARTR_ABI.HumanRebate, functionName: "human" })) as Address;
-    expect(before, "the kit names no human check before the owner's World action").toBe(ZERO);
-    await putStandIn();
-    await asSafe(pot, encodeFunctionData({ abi: PARTR_ABI.HumanRebate, functionName: "setHuman", args: [STAND_IN] }), "setHuman on the pot");
-    const after = (await pub.readContract({ address: pot, abi: PARTR_ABI.HumanRebate, functionName: "human" })) as Address;
-    expect(getAddress(after)).toBe(STAND_IN);
+  /** FORK ONLY, said aloud: makes the human check of the pot or of the jar say yes to everyone, and returns the address that check is
+   *  at (what the pages' record then names). A kit that names no check yet: the Safe (impersonated) names the stand-in, as the owner's
+   *  World action later names the real one. The live kit, which already names its check (setHuman works once, so the Safe cannot name
+   *  another): the stand-in's code is put at that check's own address, and the contract goes on naming the address it named. */
+  async function everyoneIsHuman(at: Address, abi: Abi, what: string): Promise<Address> {
+    const named = async () => getAddress((await pub.readContract({ address: at, abi, functionName: "human" })) as Address);
+    let before = await named();
+    if (before === ZERO && kitCheck) {
+      // the kit's check is named on the pot and not yet here (Ethereum's jar, 2026-12-01). The record holds ONE human check, so the
+      // Safe names the same one here, as it would live; the stand-in's code then goes to that address below
+      await asSafe(at, encodeFunctionData({ abi, functionName: "setHuman", args: [kitCheck] }), `setHuman on ${what}`);
+      before = await named();
+      expect(before, `${what} names the kit's check`).toBe(kitCheck);
+    }
+    if (before === ZERO) {
+      await putStandIn();
+      await asSafe(at, encodeFunctionData({ abi, functionName: "setHuman", args: [STAND_IN] }), `setHuman on ${what}`);
+      expect(await named(), `${what} names the stand-in`).toBe(STAND_IN);
+      return STAND_IN;
+    }
+    expect(await pub.getCode({ address: before }), `the check ${what} names holds code`).toBeDefined();
+    expect(await pub.readContract({ address: before, abi: IS_HUMAN_ABI, functionName: "isHuman", args: [SWAPPER] }), "the live check does not know a test wallet").toBe(false);
+    await test.setCode({ address: before, bytecode: YES_TO_EVERYONE });
+    expect(await pub.readContract({ address: before, abi: IS_HUMAN_ABI, functionName: "isHuman", args: [SWAPPER] }), "the stand-in's code answers at the check's address").toBe(true);
+    expect(await named(), `${what} still names the check it named`).toBe(before);
+    return before;
   }
 
   describe("M4a: the record check", () => {
@@ -238,7 +270,8 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
       expect(s.problem, "the chain was read").toBeNull();
       expect(wrongRows(s), s.check.says).toEqual([]);
       expect(s.check.live).toBe(true);
-      expect(s.check.named).toEqual(facts.floor && facts.floor !== ZERO ? ["pot", "tipJar", "floorToDollars"] : ["pot", "tipJar"]);
+      // a live kit's record names its human check; a kit the fork built names none yet
+      expect(s.check.named).toEqual([...(kitCheck ? ["humanCheck"] : []), "pot", "tipJar", ...(facts.floor && facts.floor !== ZERO ? ["floorToDollars"] : [])]);
       // the views the check compared are the kit's own
       expect(getAddress(s.read?.pot?.hook as Address)).toBe(getAddress(facts.hook));
       expect(getAddress(s.read?.pot?.safe as Address)).toBe(getAddress(facts.safe));
@@ -287,9 +320,13 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
       expect(parseUnits(words.back.replace(/%$/, ""), 8)).toBe(BigInt(t.lowestFee) * BigInt(t.rateBps));
     });
 
-    it("before the Safe names a human check, nobody is paid back: the page's read says 0 and so does the pot", async () => {
+    it("a wallet no human check has verified is paid nothing back, whether the kit names its check yet or not: the page's read says 0", async () => {
       await onCopy(async () => {
         await test.setBalance({ address: SWAPPER, value: 10n ** 18n });
+        // a kit the fork built itself names no check yet; the live kit names its own, and that check does not know this wallet
+        if (kitCheck !== null) {
+          expect(await pub.readContract({ address: kitCheck, abi: IS_HUMAN_ABI, functionName: "isHuman", args: [SWAPPER] }), "the kit's check on a test wallet").toBe(false);
+        }
         const block = await headBlock();
         const now = (await pub.getBlock({ blockNumber: block })).timestamp;
         const amountIn = 10n ** 14n;
@@ -301,8 +338,8 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
 
     it("the page's read of the swap equals what the page's own swap call then pays, out and rebate, exactly (the rebate's differential test)", async () => {
       await onCopy(async () => {
-        await safeNamesStandIn();
-        const rec = recordOf({ draw: await drawOnChain(), humanCheck: STAND_IN });
+        const checkAt = await everyoneIsHuman(getAddress(facts.pot), PARTR_ABI.HumanRebate, "the pot");
+        const rec = recordOf({ draw: await drawOnChain(), humanCheck: checkAt });
         const s = await check(rec);
         expect(wrongRows(s), s.check.says).toEqual([]);
         expect(potSentence(s, rec).live).toBe(true);
@@ -408,19 +445,22 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
         expect(ANSWER_WAIT_SECONDS, "the page's answer wait").toBe(await readJar<bigint>("ANSWER_WAIT"));
         for (const who of [...ENTRANTS, TIPPER, SUBSCRIBER]) await test.setBalance({ address: who, value: 10n ** 18n });
 
-        // 1. as the kit leaves the jar: no human check named, no subscription. The page refuses ENTER, and so does the chain.
+        // 1. before these wallets are verified humans (a kit the fork built names no check yet; the live check does not know them):
+        //    the page refuses ENTER, and so does the chain. The subscription is the Safe's to name: none on a kit the fork built, the
+        //    live one where the Safe has named it.
         const plain = recordOf({ draw: true });
         let block = await headBlock();
         let v = await drawAt(ENTRANTS[0], block);
-        expect(v.subId, "the kit leaves the subscription to the Safe").toBe(0n);
-        expect(v.human, "no human check named: nobody is a verified human yet").toBe(false);
+        const subAtStart = v.subId;
+        expect(v.human, "this wallet is not a verified human yet").toBe(false);
+        // this test reads whole numbers off the jar, so the day must start with nothing open and no entry of ours
+        expect([v.entered, v.open], "the jar as the fork starts: no entry of ours, no tip waiting for a draw").toEqual([false, [0n, 0n]]);
         expect(enterBlocker({ busy: false, account: ENTRANTS[0], human: v.human, entered: v.entered })?.startsWith("Only a verified human")).toBe(true);
         await expect(pub.call({ account: ENTRANTS[0], to: jar, data: buildEnter(plain, null).data })).rejects.toThrow();
 
-        // 2. FORK ONLY: the Safe names the yes-to-everyone stand-in as the jar's human check
-        await putStandIn();
-        await asSafe(jar, encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "setHuman", args: [STAND_IN] }), "setHuman on the jar");
-        const rec = recordOf({ draw: true, humanCheck: STAND_IN });
+        // 2. FORK ONLY: the jar's human check says yes to everyone (the stand-in: named by the Safe, or put at the live check's address)
+        const checkAt = await everyoneIsHuman(jar, PARTR_ABI.TipJar, "the jar");
+        const rec = recordOf({ draw: true, humanCheck: checkAt });
         const s = await check(rec);
         expect(wrongRows(s), s.check.says).toEqual([]);
         expect(jarSentence(s, rec).live).toBe(true);
@@ -475,7 +515,8 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
         expect((await balanceOf(ZERO, jar, block, reader)).value - jarEth0).toBe(SMALL);
         expect((await balanceOf(usd, jar, block, reader)).value - jarUsd0).toBe(got);
 
-        // 5. CLOSE: not while the day runs, and not without a subscription. canClose says no exactly when the jar would refuse.
+        // 5. CLOSE: not while the day runs, and, where the jar names no subscription yet, not until it does. canClose says no exactly
+        //    when the jar would refuse.
         const close = buildClose(rec, null);
         expect(canClose(v), "the day is not over").toBe(false);
         await expect(pub.call({ account: TIPPER, to: jar, data: close.data })).rejects.toThrow();
@@ -483,28 +524,33 @@ describe.skipIf(!ON)("the pages' own reads on the mainnet kit, on a fork (plan 1
         await test.mine({ blocks: 1 });
         block = await headBlock();
         v = await drawAt(TIPPER, block);
-        expect([v.today, v.next.any, v.next.day, v.subId]).toEqual([day + 1n, true, day, 0n]);
-        expect(canClose(v), "the day is over, but no subscription").toBe(false);
-        await expect(pub.call({ account: TIPPER, to: jar, data: close.data })).rejects.toThrow();
-
-        // FORK ONLY: a subscription made the way the Safe will make it: created by an account, the jar its consumer, named by the Safe
+        expect([v.today, v.next.any, v.next.day, v.subId]).toEqual([day + 1n, true, day, subAtStart]);
         const vrf = getAddress(await readJar<Address>("coordinator"));
-        const made = await sendAs(SUBSCRIBER, vrf, encodeFunctionData({ abi: VRF_ABI, functionName: "createSubscription" }));
-        const createdLog = made.receipt.logs
-          .filter((l) => getAddress(l.address) === vrf)
-          .map((l) => {
-            try {
-              return decodeEventLog({ abi: VRF_ABI, data: l.data, topics: l.topics });
-            } catch {
-              return null;
-            }
-          })
-          .find((e) => e?.eventName === "SubscriptionCreated");
-        const subId = (createdLog?.args as { subId: bigint }).subId;
-        expect((await sendAs(SUBSCRIBER, vrf, encodeFunctionData({ abi: VRF_ABI, functionName: "addConsumer", args: [subId, jar] }))).receipt.status).toBe("success");
-        await asSafe(jar, encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "setSubscription", args: [subId, true] }), "setSubscription on the jar");
-        block = await headBlock();
-        v = await drawAt(TIPPER, block);
+        let subId = subAtStart;
+        if (subAtStart === 0n) {
+          // a kit the fork built: the Safe has named no subscription yet, so CLOSE is refused by the page and by the chain
+          expect(canClose(v), "the day is over, but no subscription").toBe(false);
+          await expect(pub.call({ account: TIPPER, to: jar, data: close.data })).rejects.toThrow();
+
+          // FORK ONLY: a subscription made the way the Safe makes it: created by an account, the jar its consumer, named by the Safe
+          const made = await sendAs(SUBSCRIBER, vrf, encodeFunctionData({ abi: VRF_ABI, functionName: "createSubscription" }));
+          const createdLog = made.receipt.logs
+            .filter((l) => getAddress(l.address) === vrf)
+            .map((l) => {
+              try {
+                return decodeEventLog({ abi: VRF_ABI, data: l.data, topics: l.topics });
+              } catch {
+                return null;
+              }
+            })
+            .find((e) => e?.eventName === "SubscriptionCreated");
+          subId = (createdLog?.args as { subId: bigint }).subId;
+          expect((await sendAs(SUBSCRIBER, vrf, encodeFunctionData({ abi: VRF_ABI, functionName: "addConsumer", args: [subId, jar] }))).receipt.status).toBe("success");
+          await asSafe(jar, encodeFunctionData({ abi: PARTR_ABI.TipJar, functionName: "setSubscription", args: [subId, true] }), "setSubscription on the jar");
+          block = await headBlock();
+          v = await drawAt(TIPPER, block);
+        }
+        // the live kit: the subscription the Safe named is the one the jar asks through
         expect(v.subId).toBe(subId);
         expect(canClose(v), "the day is over and there is a subscription").toBe(true);
 
