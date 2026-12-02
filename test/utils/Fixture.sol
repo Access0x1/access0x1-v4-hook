@@ -17,7 +17,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {V4PoolManagerDeployer} from "hookmate/artifacts/V4PoolManager.sol";
 import {Mandate} from "../../src/Mandate.sol";
-import {Access0x1Hook} from "../../src/Access0x1Hook.sol";
+import {Hook} from "../../src/Hook.sol";
 import {Store} from "../../src/libraries/Store.sol";
 import {SettablePrice, ApprovedSources} from "../mocks/PriceSources.sol";
 
@@ -67,16 +67,16 @@ abstract contract Fixture is Test {
     }
 
     /// The hook under test, at an address whose bits are its permissions. A suite for the other build of the hook
-    /// (Access0x1Hook) is chosen by ROUTED_HOOK, or by overriding this (test/Access0x1Hook.t.sol).
+    /// (Hook) is chosen by ROUTED_HOOK, or by overriding this (test/Hook.t.sol).
     function _newHook() internal virtual returns (Mandate) {
-        // ROUTED_HOOK=1 runs every suite built on this fixture on the other build of the hook (Access0x1Hook, bits 0x28C0):
+        // ROUTED_HOOK=1 runs every suite built on this fixture on the other build of the hook (Hook, bits 0x28C0):
         //   ROUTED_HOOK=1 forge test --no-match-path 'test/fork/*'
-        // The suites that park a token or assert Mandate's own bits are the ones that must then fail (test/Access0x1Hook.t.sol).
+        // The suites that park a token or assert Mandate's own bits are the ones that must then fail (test/Hook.t.sol).
         if (vm.envOr("ROUTED_HOOK", false)) {
             (, bytes32 routedSalt) = HookMiner.find(
-                address(this), MASK ^ 0x8, type(Access0x1Hook).creationCode, abi.encode(manager, sources)
+                address(this), MASK ^ 0x8, type(Hook).creationCode, abi.encode(manager, sources)
             );
-            return Mandate(address(new Access0x1Hook{salt: routedSalt}(manager, sources)));
+            return Mandate(address(new Hook{salt: routedSalt}(manager, sources)));
         }
         (, bytes32 salt) =
             HookMiner.find(address(this), MASK, type(Mandate).creationCode, abi.encode(manager, sources));

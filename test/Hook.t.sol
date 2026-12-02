@@ -10,7 +10,7 @@ import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {Fixture} from "./utils/Fixture.sol";
 import {Mandate} from "../src/Mandate.sol";
-import {Access0x1Hook} from "../src/Access0x1Hook.sol";
+import {Hook} from "../src/Hook.sol";
 import {ISources} from "../src/interfaces/IReferencePrice.sol";
 
 /// The fixture with the routed build of the hook in Mandate's place: bits 0x28C0, no swap returns-delta.
@@ -19,9 +19,9 @@ abstract contract OnTheRoutedHook is Fixture {
 
     function _newHook() internal virtual override returns (Mandate) {
         (, bytes32 salt) = HookMiner.find(
-            address(this), ROUTED_MASK, type(Access0x1Hook).creationCode, abi.encode(manager, sources)
+            address(this), ROUTED_MASK, type(Hook).creationCode, abi.encode(manager, sources)
         );
-        return Mandate(address(new Access0x1Hook{salt: salt}(manager, sources)));
+        return Mandate(address(new Hook{salt: salt}(manager, sources)));
     }
 }
 
@@ -36,7 +36,7 @@ contract ParksAtRoutedBits is Mandate {
 }
 
 /// What is this hook's own: its bits, the refusal of park, and why that refusal is needed.
-contract Access0x1HookTest is OnTheRoutedHook {
+contract HookTest is OnTheRoutedHook {
     using PoolIdLibrary for PoolKey;
 
     address swapper = makeAddr("swapper");
@@ -68,9 +68,9 @@ contract Access0x1HookTest is OnTheRoutedHook {
     /// bits, a callback this hook has (afterSwap) missing, a returns-delta bit it has not (afterSwap's) present.
     function _refusedAt(uint160 wrong) internal {
         (, bytes32 salt) =
-            HookMiner.find(address(this), wrong, type(Access0x1Hook).creationCode, abi.encode(manager, sources));
+            HookMiner.find(address(this), wrong, type(Hook).creationCode, abi.encode(manager, sources));
         vm.expectRevert();
-        new Access0x1Hook{salt: salt}(manager, sources);
+        new Hook{salt: salt}(manager, sources);
     }
 
     function test_theConstructorRefusesMandatesOwnBits() public {
@@ -87,13 +87,22 @@ contract Access0x1HookTest is OnTheRoutedHook {
 
     function test_parkIsRefused_withOrWithoutValue() public {
         vm.prank(bob);
-        vm.expectRevert(Access0x1Hook.NoParkingInThisHook.selector);
+        vm.expectRevert(Hook.NoParkingInThisHook.selector);
         hook.park(key, false, 1e15, 0, 0);
         vm.deal(bob, 1 ether);
         vm.prank(bob);
-        vm.expectRevert(Access0x1Hook.NoParkingInThisHook.selector);
+        vm.expectRevert(Hook.NoParkingInThisHook.selector);
         hook.park{value: 1}(key, true, 1e15, 0, 0);
         assertEq(bob.balance, 1 ether);
+    }
+
+    /// A pool whose key carries v4's dynamic-fee flag is refused at open, with or without lists: this hook never
+    /// returns a fee override.
+    function test_aDynamicFeePoolIsRefusedAtOpen() public {
+        PoolKey memory k = _keyWith(0x800000, SPACING);
+        vm.prank(curator);
+        vm.expectRevert(Hook.FixedFeeOnly.selector);
+        hook.open(k, _settings(), 1200);
     }
 
     /// With nothing parked the pool fills every swap whole: what the swapper pays and gets is the pool's own delta.

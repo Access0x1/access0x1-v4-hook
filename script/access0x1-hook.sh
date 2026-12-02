@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Access0x1Hook (src/Access0x1Hook.sol), BARE: one transaction per network. The hook is created through CreateX's CREATE3 at one
+# The Access0x1 Hook (src/Hook.sol, contract Hook), BARE: one transaction per network. The hook is created through CreateX's CREATE3 at one
 # address on every network, 0x26d74318430E761643E81B6434b9dC89b9a868c0 (bits 0x28C0; try 5599 of the label "Access0x1Hook", mined
 # by script/utils/mine_one_address.py, whose control finds the live hook's own address). It is linked to the six libraries that
-# are ALREADY live on the network (deployments/<id>.mandate.json; their source is unchanged since that kit, checked here) and gets
+# are ALREADY live on the network (read from the live hook's own code and proven to be this build's, script/utils/live_libraries.py) and gets
 # the live hook's PoolManager and price sources, read from the chain. Nothing else is deployed.
 #
 #   bash script/access0x1-hook.sh <net> rehearse   sends nothing: builds the hook linked to the live libraries, asks the node for
@@ -15,7 +15,7 @@
 #   bash script/access0x1-hook.sh <net> verify     sends no transaction: verifies on the explorer and on Sourcify
 #   bash script/access0x1-hook.sh <net> read       sends nothing: reads the hook back
 #
-# <net>: unichain-sepolia (the one test network), ethereum, base, unichain. If live stops part way, do not run it again: paste the output.
+# <net>: sepolia (Ethereum's test network: the one test before mainnet), unichain-sepolia, ethereum, base, unichain. If live stops part way, do not run it again: paste the output.
 set -euo pipefail
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 cd "$(dirname "$self")/.."
@@ -30,7 +30,7 @@ DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
 CREATEX=0xba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed
 SALT=0xa121e1ef31bbf0826aa67dc01e7977e80af58d73005bd9dd40cbf4a3ef02886e
 HOOK=0x26d74318430E761643E81B6434b9dC89b9a868c0
-NAME=src/Access0x1Hook.sol:Access0x1Hook
+NAME=src/Hook.sol:Hook
 
 NET="${1:-}"; MODE="${2:-}"
 case "$NET" in
@@ -38,9 +38,10 @@ case "$NET" in
   base)             ID=8453; PUBLIC_RPC=https://mainnet.base.org;;
   unichain)         ID=130;  PUBLIC_RPC=https://mainnet.unichain.org;;
   unichain-sepolia) ID=1301; PUBLIC_RPC=https://sepolia.unichain.org;;
+  sepolia)          ID=11155111; PUBLIC_RPC=https://ethereum-sepolia-rpc.publicnode.com;;
   *) awk 'NR>1 && /^set -euo pipefail/{exit} NR>1' "$self"; exit 2;;
 esac
-RECORD=deployments/$ID.mandate.json; REHEARSED=.forge/access0x1-hook-rehearsed-$ID.json
+RECORD=deployments/$ID.mandate.json; [ "$ID" != 11155111 ] || RECORD=deployments/$ID.testnet.json; REHEARSED=.forge/access0x1-hook-rehearsed-$ID.json
 [ -f "$RECORD" ] || stop "no $RECORD"
 READ_RPC="${READ_RPC_URL:-$( { bash "$ALCHEMY" "$ID" 2>/dev/null || true; } | grep . || echo "$PUBLIC_RPC")}"
 [ "$MODE" = live ] || [ "$MODE" = read ] || [ "$MODE" = verify ] && READ_RPC="${READ_RPC_URL:-$PUBLIC_RPC}"
@@ -50,24 +51,20 @@ redact() { sed "s#${READ_RPC}#<node>#g"; }
 export FOUNDRY_OUT=.forge/out-hook-$ID FOUNDRY_CACHE_PATH=.forge/cache-hook-$ID
 
 LIVE="$(python3 -c "import json;print(json.load(open('$RECORD'))['hook'])")"
-KIT_COMMIT="$(python3 -c "import json;print(json.load(open('$RECORD'))['commit'])")"
-LIBS=(); while IFS= read -r l; do LIBS+=(--libraries "$l"); done < <(python3 -c "import json;print('\n'.join(json.load(open('$RECORD'))['libraries']))")
-[ "${#LIBS[@]}" -ge 12 ] || stop "$RECORD names fewer than six libraries"
+# The live hook's six libraries, read from the chain and proven to be this build's (script/utils/live_libraries.py)
+LIB_LINES="$(python3 script/utils/live_libraries.py "$READ_RPC" "$LIVE")" || exit 1
+LIBS=(); while IFS= read -r l; do LIBS+=(--libraries "$l"); done <<< "$LIB_LINES"
+[ "${#LIBS[@]}" = 12 ] || stop "the live hook does not name six libraries"
 
 build() {
-  [ -z "$(git status --porcelain -- src script/access0x1-hook.sh)" ] || stop "uncommitted changes in what gets deployed"
-  git diff --quiet --diff-filter=MDRTUXB "$KIT_COMMIT" -- src/libraries src/interfaces || stop "the libraries' source changed since the live kit ($KIT_COMMIT): the live libraries are not this build's"
-  local l a
-  for l in $(python3 -c "import json;print(' '.join(json.load(open('$RECORD'))['libraries']))"); do
-    a="${l##*:}"; [ -n "$(cast code "$a" --rpc-url "$READ_RPC" | sed 's/^0x$//')" ] || stop "no code at the library $l on $NET"
-  done
-  locked forge build src/Access0x1Hook.sol "${LIBS[@]}" > .forge/access0x1-hook-build.out 2>&1 || { tail -20 .forge/access0x1-hook-build.out; stop "the build failed"; }
-  CODE="$(python3 -c "import json;print(json.load(open('$FOUNDRY_OUT/Access0x1Hook.sol/Access0x1Hook.json'))['bytecode']['object'])")"
+  [ -z "$(git status --porcelain -- src script/access0x1-hook.sh script/utils/live_libraries.py)" ] || stop "uncommitted changes in what gets deployed"
+  locked forge build src/Hook.sol "${LIBS[@]}" > .forge/access0x1-hook-build.out 2>&1 || { tail -20 .forge/access0x1-hook-build.out; stop "the build failed"; }
+  CODE="$(python3 -c "import json;print(json.load(open('$FOUNDRY_OUT/Hook.sol/Hook.json'))['bytecode']['object'])")"
   case "$CODE" in *__\$*) stop "the creation code still has an unlinked library";; esac
   MANAGER="$(cast call "$LIVE" 'poolManager()(address)' --rpc-url "$READ_RPC")"; SOURCES="$(cast call "$LIVE" 'sources()(address)' --rpc-url "$READ_RPC")"
   ARGS="$(cast abi-encode 'f(address,address)' "$MANAGER" "$SOURCES")"
   DATA="$(cast calldata 'deployCreate3(bytes32,bytes)' "$SALT" "${CODE}${ARGS#0x}")"
-  echo "ok   built at $(git rev-parse --short HEAD), linked to the six live libraries of $NET (kit $KIT_COMMIT); PoolManager $MANAGER, sources $SOURCES (the live hook's own)"
+  echo "ok   built at $(git rev-parse --short HEAD), linked to the six live libraries of $NET (each proven on chain to be this build's); PoolManager $MANAGER, sources $SOURCES (the live hook's own)"
 }
 
 read_back() {  # <rpc>
@@ -119,10 +116,10 @@ case "$MODE" in
     cast send "$CREATEX" "$DATA" --account "$ACCOUNT" --nonce "$nonce" --gas-limit "$LIMIT" --rpc-url "$RPC" --json > .forge/access0x1-hook-live-$ID.json || stop "the send failed: paste the output, do not run live again"
     tx="$(python3 -c "import json;d=json.load(open('.forge/access0x1-hook-live-$ID.json'));assert d['status'] in ('0x1',1,'1'),'status '+str(d['status']);print(d['transactionHash'])")"
     read_back "$READ_RPC"
-    python3 - "$RECORD" "$HOOK" "$tx" "$(git rev-parse --short HEAD)" "$MANAGER" "$SOURCES" <<'PY'
+    python3 - "$RECORD" "$HOOK" "$tx" "$(git rev-parse --short HEAD)" "$MANAGER" "$SOURCES" "$LIB_LINES" <<'PY'
 import json, sys
-f, hook, tx, commit, manager, sources = sys.argv[1:7]
-d = json.load(open(f)); d["access0x1Hook"] = {"address": hook, "transaction": tx, "commit": commit, "bits": "0x28C0", "poolManager": manager, "sources": sources, "libraries": d["libraries"]}
+f, hook, tx, commit, manager, sources, libs = sys.argv[1:8]
+d = json.load(open(f)); d["access0x1Hook"] = {"contract": "src/Hook.sol:Hook", "address": hook, "transaction": tx, "commit": commit, "bits": "0x28C0", "poolManager": manager, "sources": sources, "libraries": libs.split("\n")}
 json.dump(d, open(f, "w"), indent=2); open(f, "a").write("\n")
 PY
     echo "ok   LIVE on $NET: Access0x1Hook at $HOOK, transaction $tx; recorded in $RECORD (commit it)"

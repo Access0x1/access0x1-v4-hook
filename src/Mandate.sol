@@ -72,6 +72,7 @@ contract Mandate is BaseHook, IMandate {
     /// @param width the width of the first range, in ticks
     function open(PoolKey calldata key, Store.Settings calldata settings, int24 width)
         external
+        virtual
         guarded
         returns (PoolId)
     {
@@ -81,6 +82,7 @@ contract Mandate is BaseHook, IMandate {
     /// @notice OPEN with lists: a curator-fee split and/or a swap-fee share. The lists never change.
     function openWith(PoolKey calldata key, Store.Settings calldata settings, int24 width, Store.Lists calldata lists)
         external
+        virtual
         guarded
         returns (PoolId)
     {
