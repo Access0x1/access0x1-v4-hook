@@ -25,26 +25,26 @@ The factory lists 17 private vaults. Two of them hold coins:
 
 The two vault owners, `0xcc7a…e6f9` and `0xeE4b…6a67`, are wallets with an EIP-7702 delegation: each has 23 bytes of code and no Safe owners. Arrakis has opened both stock pools, but nobody has put money in either.
 
-On 2026-11-30 Arrakis had no stock liquidity on Robinhood Chain that Mandate could use: the machinery was in place and the vaults held no money.
+On 2026-11-30 Arrakis had no stock liquidity on Robinhood Chain that the hook could use: the machinery was in place and the vaults held no money.
 
-## Can an Arrakis vault run liquidity on a Mandate pool?
+## Can an Arrakis vault run liquidity on a pool of the hook?
 
 Yes. Two checks show it:
 
-1. **Arrakis accepts Mandate's hook.** The module's `setPool` and `initialize` refuse only a hook that has before-remove, after-remove or after-add permissions (`UniswapV4V2._checkPermissions`). Mandate's flags are `0x28c8`: before-initialize, before-add, before-swap, after-swap and before-swap-returns-delta. None of the three refused ones is set.
-2. **Mandate accepts Arrakis.** `Opening.outside` lets anyone add liquidity to a pool that has no access gate and whose registry still lists its curator. The Robinhood stock pools in `script/RobinhoodChain.s.sol` set no access gate.
+1. **Arrakis accepts the hook.** The module's `setPool` and `initialize` refuse only a hook that has before-remove, after-remove or after-add permissions (`UniswapV4V2._checkPermissions`). The hook's flags are `0x28c8`: before-initialize, before-add, before-swap, after-swap and before-swap-returns-delta. None of the three refused ones is set.
+2. **The hook accepts Arrakis.** `Opening.outside` lets anyone add liquidity to a pool that has no access gate and whose registry still lists its curator. The Robinhood stock pools in `script/RobinhoodChain.s.sol` set no access gate.
 
-Arrakis's vault would then hold its own range beside the hook's range. Mandate's re-centring moves only the hook's own position.
+Arrakis's vault would then hold its own range beside the hook's range. The hook's re-centring moves only the hook's own position.
 
-The Base fork test ("Proven on forks of the live networks" in the README) already ran a private Arrakis vault against Mandate's hook. That test ran on a fork of Base. No Arrakis vault uses Mandate's hook on a main network.
+The Base fork test ("Proven on forks of the live networks" in the README) already ran a private Arrakis vault against the hook. That test ran on a fork of Base. No Arrakis vault uses the hook on a main network.
 
-## How Mandate's stock pools get liquidity on mainnet without our own stock
+## How the hook's stock pools get liquidity on mainnet without our own stock
 
-1. A holder of a stock, USDG or another listed coin such as WETH opens the stock's Mandate pool with that one coin through StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01), in one transaction; native ETH is refused. No Mandate pool is open on Robinhood Chain today, and opening one needs no stock of ours.
-2. A private Arrakis vault for a pair is created through the factory, with Mandate's pool as the module's pool key and Arrakis as manager. Arrakis's Safe controls which module beacons a vault may use, so Arrakis takes part in this step.
+1. A holder of a stock, USDG or another listed coin such as WETH opens the stock's pool on the hook with that one coin through StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01), in one transaction; native ETH is refused. No pool of the hook is open on Robinhood Chain today, and opening one needs no stock of ours.
+2. A private Arrakis vault for a pair is created through the factory, with the hook's pool as the module's pool key and Arrakis as manager. Arrakis's Safe controls which module beacons a vault may use, so Arrakis takes part in this step.
 3. The depositor is whoever holds the stock: Arrakis's partners, a market maker, or the owners of the two empty stock vaults above. Their coins earn the pool's fees through Arrakis's management. None of it is our money.
 
-Steps 2 and 3 depend on Arrakis. No Arrakis vault holds liquidity in a Mandate pool on a main network on 2026-12-01; a vault counts once a depositor's coins are in it and the pool's liquidity reads above zero.
+Steps 2 and 3 depend on Arrakis. No Arrakis vault holds liquidity in a pool of the hook on a main network on 2026-12-01; a vault counts once a depositor's coins are in it and the pool's liquidity reads above zero.
 
 ## Reproduce
 

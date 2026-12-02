@@ -61,7 +61,7 @@ describe("the front page, about Uniswap", () => {
     const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "";
     expect(h1).toContain("Uniswap");
     expect(html.indexOf("Uniswap v4")).toBeLessThan(html.indexOf("<h1"));
-    expect(html).toContain("What Mandate adds to a Uniswap v4 pool");
+    expect(html).toContain("What it adds to a Uniswap v4 pool");
   });
 
   it("names every callback the address grants, and no callback it does not", () => {

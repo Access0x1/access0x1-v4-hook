@@ -203,7 +203,7 @@ export function FloorSalePanel({ rec }: { rec: MandateRecord }) {
         <>
           <p>
             NFTX trades each collection&apos;s floor token against flETH in its own Uniswap v4 pool. This sells exactly the amount you type there, unwraps
-            the flETH to ETH and sells that ETH for dollars in a Mandate pool, in one transaction, so the sale pays this pool&apos;s providers like any swap.
+            the flETH to ETH and sells that ETH for dollars in a pool of the hook, in one transaction, so the sale pays this pool&apos;s providers like any swap.
             The number below is the floor sale&apos;s own quote at one block; the sale is sent with that less half a percent as its minimum.
           </p>
           <WalletLine account={account} chainName={rec.chainName} live={on} connect={connect} />

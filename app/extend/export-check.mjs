@@ -125,7 +125,7 @@ if (!drawRuns) {
 }
 rules.push({ says: 'no "not on <network> yet" (a page says what runs now)', bad: /\bnot on [^.:<"]{1,40} yet\b/i });
 rules.push({ says: 'no "nothing to press here yet"', bad: /nothing to press here yet/i });
-rules.push({ says: 'no "Opens when Mandate is live"', bad: /opens when mandate is live/i });
+rules.push({ says: 'no "Opens when the hook is live"', bad: /opens when (mandate|the hook|access0x1 hook) is live/i });
 rules.push({ says: 'no "Nothing is live on them yet"', bad: /nothing is live on them yet/i });
 if (!jarNamed(record.tipJar) && !drawRuns) rules.push({ says: 'no "tip jar" (the record names no tipJar and the draw cannot run)', bad: /\btip jar\b/i });
 if (!named(record.floorToDollars)) rules.push({ says: 'no "Sell a floor token" (the record names no floorToDollars)', bad: /sell a floor token/i });

@@ -242,7 +242,7 @@
       "target": "stockLend",
       "page": "lend",
       "needsPrice": true,
-      "words": "BRING: move up to the amount shown of your token into its Mandate pool with USDG borrowed from the pot, at most the amount shown and at most the share of the position's value the pot allows at Chainlink's price; the position is yours, and what the pool does not take comes back to you. Interest runs until you repay or exit."
+      "words": "BRING: move up to the amount shown of your token into its pool on the hook with USDG borrowed from the pot, at most the amount shown and at most the share of the position's value the pot allows at Chainlink's price; the position is yours, and what the pool does not take comes back to you. Interest runs until you repay or exit."
     },
     {
       "name": "repayLoan",

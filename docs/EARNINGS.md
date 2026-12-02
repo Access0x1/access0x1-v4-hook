@@ -1,4 +1,4 @@
-# What a provider earns per dollar: Mandate against plain positions
+# What a provider earns per dollar: the hook against plain positions
 
 Uniswap's advice on the 2026-11-13 call was to measure what a provider earns per dollar against a passive position, and not to
 assert it. This page is that measurement: one real price path replayed through four pools that start with the same dollars, seven
@@ -6,17 +6,17 @@ times, each run changing one thing.
 
 ## The answer first
 
-**At this build (hook commit `ce7dd66`, after the fix round of 2026-11-27) this page claims no earnings order between Mandate and
-the plain positions that comes from the range's management: on arbitrage flow alone, with the fee curve on, Mandate's range never
+**At this build (hook commit `ce7dd66`, after the fix round of 2026-11-27) this page claims no earnings order between the hook and
+the plain positions that comes from the range's management: on arbitrage flow alone, with the fee curve on, the hook's range never
 moved.** What was printed (`forge test --match-path "test/measure/*" -vv`):
 
-| Run | Mandate | plain, never moved, same width | plain, full range | plain, re-centred by the earlier rule | Mandate's moves (skipped) | Mandate in range |
+| Run | The hook | plain, never moved, same width | plain, full range | plain, re-centred by the earlier rule | The hook's moves (skipped) | The hook in range |
 |---|---|---|---|---|---|---|
 | arbitrage stops where the fee eats the gain | 1023581.452166 | 975965.930395 | 978969.123382 | 979738.431019 | 0 (137) | 273 of 499 steps |
 | arbitrage trades to Chainlink's price | 1080904.556269 | 976470.470902 | 979000.000692 | 979824.443099 | 0 (231) | 264 of 499 |
 | arbitrage to Chainlink's price; a 1-unit swap past Chainlink's price opens block two | 1026278.133839 | 976470.470902 | 979000.000692 | 979824.443099 | 367 (0) | 131 of 499 |
-| CONTROL: Mandate's fee fixed at 500; arbitrage stops at the fee | 974294.405788 | 975965.930395 | 978969.123382 | 979738.431019 | 271 (0) | 131 of 499 |
-| CONTROL: Mandate's fee fixed at 500; arbitrage to Chainlink | 974481.132971 | 976470.470902 | 979000.000692 | 979824.443099 | 238 (0) | 131 of 499 |
+| CONTROL: the hook's fee fixed at 500; arbitrage stops at the fee | 974294.405788 | 975965.930395 | 978969.123382 | 979738.431019 | 271 (0) | 131 of 499 |
+| CONTROL: the hook's fee fixed at 500; arbitrage to Chainlink | 974481.132971 | 976470.470902 | 979000.000692 | 979824.443099 | 238 (0) | 131 of 499 |
 | an outside pool at 500 takes any dearer stream trade | 977321.311958 | 975965.930395 | 978969.123382 | 979738.431019 | 219 (0) | 132 of 499 |
 | Chainlink one round behind the market | 1021795.723950 | 975965.930395 | 978969.123382 | 978799.092288 | 25 (7) | 450 of 499 |
 
@@ -30,21 +30,21 @@ End values are USDC, fees included; every pool started with 991370.251446 USDC o
   with no liquidity at its price. So on arbitrage flow alone the range does not move: 137 of 137 and 231 of 231 due moves were
   skipped, every one with `PoolPriceOff` (`Mandate moves skipped with PoolPriceOff` in the output). The range sat where it was, in
   range 273 and 264 of 499 steps, while arbitrage paid near the 1% cap (8892.317245 and 9797.931100 pips, USDC-volume-weighted).
-  Mandate's higher end value in those two runs comes from those fees on a range that did not follow the price; it is not a result of
+  The hook's higher end value in those two runs comes from those fees on a range that did not follow the price; it is not a result of
   the range's management, and this page does not claim it as one.
 - **The range moves on a block's first swap whose limit lies past Chainlink's price, or by the curator's signed width.** The run
   `test_earnings_arbitrageToChainlink_withANudgeEachBlock` is the second run with one swap more: block two opens with a 1-unit swap on
-  Mandate's pool whose limit lies one tick past Chainlink's price (as `script/nudge.sh` sends). The range moved 367 times with 0
+  The hook's pool whose limit lies one tick past Chainlink's price (as `script/nudge.sh` sends). The range moved 367 times with 0
   skipped, and was in range 131 of 499 steps (264 without the nudge): the fixed build places the range next to the price on the side
-  of the coin the pool holds. Mandate ended at 1026278.133839, above the three plain positions (976470.470902, 979000.000692,
+  of the coin the pool holds. The hook ended at 1026278.133839, above the three plain positions (976470.470902, 979000.000692,
   979824.443099), with fees on all its swaps at 9511.485497 pips USDC-volume-weighted against their 500. In this run the stream takes
-  every leg it is offered whatever the fee; it is offered 528 legs in Mandate's pool against 1056 in the never-moved one, since a
+  every leg it is offered whatever the fee; it is offered 528 legs in the hook's pool against 1056 in the never-moved one, since a
   floating pool gets none. The run does not show that the range's management earns more: where demand answers the fee (the outside
-  pool run) Mandate ends at 977321.311958, below the full-range (978969.123382) and re-centred (979738.431019) positions.
-- **With the fee fixed at the plain fee (the two controls), the range moved 271 and 238 times and Mandate ended below every plain
+  pool run) the hook ends at 977321.311958, below the full-range (978969.123382) and re-centred (979738.431019) positions.
+- **With the fee fixed at the plain fee (the two controls), the range moved 271 and 238 times and the hook ended below every plain
   position**, in range 131 of 499 steps. With fees at 500 pips the pool holds one coin at each move and is never reset, so the move
   happens on the arbitrage swap itself.
-- **The measure's fee row was wrong and is fixed.** The first run at this build printed Mandate "provider fees" of 5832231.560591
+- **The measure's fee row was wrong and is fixed.** The first run at this build printed the hook "provider fees" of 5832231.560591
   against 73951.152017 charged. The test reads the hook's events with `vm.getRecordedLogs`, which keeps the events of a call that
   later reverted: each skipped move had taken the range out first, so its `FeesCollected` and `ShareCredited` were counted although
   the move was undone, and the same unpaid fees came back at every skip. `test/measure/Earnings.t.sol` now holds those events until
@@ -69,27 +69,27 @@ Four pools, each on its own pair of the same two test coins, each starting with 
 
 | Pool | What it is |
 |---|---|
-| Mandate | The live Ethereum ETH/USDC pool's settings, taken from the deploy script that opened it (`MainnetKit.poolSettings`, width `WIDTH` 1200 ticks, spacing 10, fee 0.05% base, + 0.001% per tick of gap, + 0.002% per tick Chainlink moved, cap 1%, curator 20% of the gain above the high-water mark vesting over a day), with the swap-fee share at 1,000 bps. One provider holds every share but the 1,000 locked ones. |
-| plain, never moved, same width | A v4 pool with no hook, fee 0.05%, spacing 10, one position on the 1,200 ticks Mandate opened with and the same liquidity, never moved: a never-moved position of the same width, not a passive position in general. |
+| The hook | The live Ethereum ETH/USDC pool's settings, taken from the deploy script that opened it (`MainnetKit.poolSettings`, width `WIDTH` 1200 ticks, spacing 10, fee 0.05% base, + 0.001% per tick of gap, + 0.002% per tick Chainlink moved, cap 1%, curator 20% of the gain above the high-water mark vesting over a day), with the swap-fee share at 1,000 bps. One provider holds every share but the 1,000 locked ones. |
+| plain, never moved, same width | A v4 pool with no hook, fee 0.05%, spacing 10, one position on the 1,200 ticks the hook opened with and the same liquidity, never moved: a never-moved position of the same width, not a passive position in general. |
 | plain, full range | The same plain pool with one full-range position for the same dollars. |
-| plain, re-centred by the earlier rule | The same plain pool, a position on Mandate's opening ticks that the test moves with the rule Mandate had before the fix round: on the first swap of a block, when the range is no longer inside the bounds around Chainlink's tick (`Compass.inside`), not when the pool's price is more than `offsetMax` (120 ticks) from Chainlink's (Mandate refuses that move with PoolPriceOff, so the test skips it too), centred on Chainlink's tick with the same width, its fees put back with it, what does not fit at the pool's price left beside it. No curator fee and no swap-fee share. |
+| plain, re-centred by the earlier rule | The same plain pool, a position on the hook's opening ticks that the test moves with the rule the hook had before the fix round: on the first swap of a block, when the range is no longer inside the bounds around Chainlink's tick (`Compass.inside`), not when the pool's price is more than `offsetMax` (120 ticks) from Chainlink's (the hook refuses that move with PoolPriceOff, so the test skips it too), centred on Chainlink's tick with the same width, its fees put back with it, what does not fit at the pool's price left beside it. No curator fee and no swap-fee share. |
 
 Each of the 499 steps is two blocks. In the first, Chainlink's answer becomes the round's and an arbitrageur trades each pool. In
 the second, a fixed stream crosses each pool: twice, sell 5,000 USDC worth of ETH, then sell back the USDC it gave. At the end every
-provider leaves (Mandate's `exit`; the plain positions collect their fees, then remove their liquidity) and everything is valued in
+provider leaves (the hook's `exit`; the plain positions collect their fees, then remove their liquidity) and everything is valued in
 USDC at the last round's price.
 
 The seven runs:
 
 | Run | What changes |
 |---|---|
-| `test_earnings_arbitrageStopsAtTheFee` | The arbitrageur stops where the fee eats the gain: Chainlink's price times (1 - fee) or over (1 - fee), with Mandate's fee read from its own curve before each swap. |
+| `test_earnings_arbitrageStopsAtTheFee` | The arbitrageur stops where the fee eats the gain: Chainlink's price times (1 - fee) or over (1 - fee), with the hook's fee read from its own curve before each swap. |
 | `test_earnings_arbitrageToChainlink` | The arbitrageur trades every pool all the way to Chainlink's price whatever the fee (as `test/utils/Fixture.sol` `_arbitrage`). |
-| `test_earnings_feeFixedAtBase_arbitrageStopsAtTheFee` | Control: as the first run, with Mandate's gapSlope and moveSlope set to 0, so Mandate charges 500 pips on every swap like the plain pools. |
+| `test_earnings_feeFixedAtBase_arbitrageStopsAtTheFee` | Control: as the first run, with the hook's gapSlope and moveSlope set to 0, so the hook charges 500 pips on every swap like the plain pools. |
 | `test_earnings_feeFixedAtBase_arbitrageToChainlink` | Control: as the second run, with the fee fixed the same way. |
 | `test_earnings_streamGoesWhereTheFeeIsLower` | Demand that answers the fee: as the first run, but a stream trade that a pool would charge more than 500 pips goes to an outside pool instead. The outside pool is not a pool in the test: it answers at the market price less 0.05%, with no depth limit. |
 | `test_earnings_chainlinkOneRoundBehindTheMarket` | The market is one round ahead of Chainlink: the arbitrageur trades to round i while the hook (and the re-centred plain position's rule) reads round i - 1. As the first run otherwise. |
-| `test_earnings_arbitrageToChainlink_withANudgeEachBlock` | As the second run, with one swap more: block two opens with a 1-unit swap on Mandate's pool (not the plain pools) whose price limit lies one tick past Chainlink's price in its own direction, before the stream. |
+| `test_earnings_arbitrageToChainlink_withANudgeEachBlock` | As the second run, with one swap more: block two opens with a 1-unit swap on the hook's pool (not the plain pools) whose price limit lies one tick past Chainlink's price in its own direction, before the stream. |
 
 ## The command
 
@@ -337,7 +337,7 @@ Ran 1 test suite in 5.58s (5.56s CPU time): 7 tests passed, 0 failed, 0 skipped 
 
 ## What the numbers say, on this path
 
-See "The answer first". In the order printed, Mandate's range moved 0, 0, 367, 25, 271, 238 and 219 times (skipped 137, 231, 0, 7,
+See "The answer first". In the order printed, the hook's range moved 0, 0, 367, 25, 271, 238 and 219 times (skipped 137, 231, 0, 7,
 0, 0 and 0, every skip `PoolPriceOff`) and was in range 273, 264, 131, 450, 131, 131 and 132 of 499 steps; the plain pools' rows are
 the same as on the build before the round, since no plain pool reads the hook. No run shows the range's management earning more than
 a plain position.
@@ -351,15 +351,15 @@ into the test, and two runs that change the test's two strongest assumptions one
 It is NOT live trading, and its assumptions decide a lot:
 
 - **Demand does not answer the fee, except in the fifth run.** In six runs every pool takes the whole stream whatever it charges,
-  so a dearer pool loses no flow. The fifth run sends any stream trade Mandate would charge more than 500 pips to an outside pool
+  so a dearer pool loses no flow. The fifth run sends any stream trade the hook would charge more than 500 pips to an outside pool
   with no depth limit; real routers compare quotes after price impact and gas, which the test does not model.
 - **The market's price is Chainlink's answer, except in the sixth run.** In six runs the arbitrageur trades to the answer the hook
   reads (in three of them only as far as the fee lets it). The sixth run puts Chainlink one round behind; a
   noisier or later feed was not run.
-- **Compounding differs by design.** Mandate's range and the re-centred plain position put their fees back into the range at each
+- **Compounding differs by design.** the hook's range and the re-centred plain position put their fees back into the range at each
   move; the never-moved and full-range positions hold their fees outside the range until the end.
 - **One path.** 499 steps in which ETH started near its high, fell about 14%, recovered and ended lower. Another path, longer,
-  calmer or rising, can give another order. It says nothing about how much flow a live Mandate pool will attract.
+  calmer or rising, can give another order. It says nothing about how much flow a live the hook pool will attract.
 - There is no gas market, no MEV and no other provider in any pool.
 
 ## What the test checks, and how it was tried
@@ -368,7 +368,7 @@ The test asserts, on every run:
 
 - every swap's fee, read from the PoolManager's `Swap` event, equals the fee the test predicted from the outside before the swap
   (`settingsOf`, `bookOf`, the oracle, `FeeCurve.gap` and `FeeCurve.lpFee`), and every swap's sender is the router;
-- every swap in a plain pool, and every Mandate swap in the control runs, charged exactly 500 pips;
+- every swap in a plain pool, and every swap through the hook in the control runs, charged exactly 500 pips;
 - the never-moved same-width and full-range positions end on the ticks they opened with, with the liquidity they opened with, read
   from the PoolManager, and were never moved;
 - in the run to Chainlink, every arbitrage reaches the market price exactly;
@@ -381,28 +381,28 @@ then restored):
 |---|---|
 | S1: take 1 liquidity out of the never-moved same-width position at step 250 | 6 of 6 runs fail: "a never-moved position's liquidity changed: 395532373188578973 != 395532373188578974" |
 | S2: the outside fee prediction forgets the gap term | 4 runs fail ("the fee charged is not the fee read before the swap": 660 != 500, 510 != 500, 900 != 500, 660 != 500); the 2 control runs pass, as they should, since their gap slope is 0 |
-| S3: the control keeps Mandate's move term | the 2 control runs fail: "a pool meant to charge the plain fee charged another: 1520 != 500" |
+| S3: the control keeps the hook's move term | the 2 control runs fail: "a pool meant to charge the plain fee charged another: 1520 != 500" |
 
 ## Every modelling choice, one line each
 
 - The price path is 500 consecutive Chainlink ETH / USD rounds read once on 2026-11-27 with `getRoundData` through the feed's proxy `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`, by `eth_call` at Ethereum block 26504402 through `https://ethereum-rpc.publicnode.com` (public, no key); the file records each round id, answer, startedAt and updatedAt.
 - USDC is taken at exactly 1 USD: the test's price source answers ETH / USD alone (the live source divides by Chainlink's USDC / USD feed).
 - The coins are test tokens with 18 and 6 decimals, ETH as currency0 as in the Ethereum kit's pool, which uses native ETH.
-- Mandate's settings are `MainnetKit.poolSettings` and its `WIDTH`, `SPACING` and `FEE_BASE`, read from `script/MainnetKit.s.sol` through a contract that inherits it. Their values are unchanged from commit `2d46345` (2026-11-24) to `ce7dd66` (`git diff 2d46345 HEAD -- script/MainnetKit.s.sol` adds a comment to `SPACING` and the fix round's checks before opening, and changes no value).
+- The hook's settings are `MainnetKit.poolSettings` and its `WIDTH`, `SPACING` and `FEE_BASE`, read from `script/MainnetKit.s.sol` through a contract that inherits it. Their values are unchanged from commit `2d46345` (2026-11-24) to `ce7dd66` (`git diff 2d46345 HEAD -- script/MainnetKit.s.sol` adds a comment to `SPACING` and the fix round's checks before opening, and changes no value).
 - That a pool the kit opened holds these settings is the author's read of the chain, not something the test proves: `test/measure/live-settings.sh` (read only, one `eth_call`, no key) printed `settingsOf` of the pool on the first Ethereum deployment's hook `0x77A34CD9FB3347b4af9894e83bb395c36F2428c8` (the build before the fix round, since replaced; `docs/ON-CHAIN.md`) at Ethereum block 26504906 on 2026-11-27, and every one of the 26 fields was the kit's value or one of `poolSettings`' three arguments (curator, source, shareBps 1000). Anyone can run it again; the split file that sets the share is private and not in this repository.
 - The share list is one address at 10,000 bps of the slice; only the slice's size changes what the provider keeps.
-- The plain pools charge 0.05% flat, the Mandate pool's base, at spacing 10.
-- The same-width plain position sits on the exact ticks Mandate opened with and holds the same liquidity; the full-range position holds liquidity for the same dollars, half in each coin; the re-centred position starts as the same-width one.
+- The plain pools charge 0.05% flat, the pool's base, at spacing 10.
+- The same-width plain position sits on the exact ticks the hook opened with and holds the same liquidity; the full-range position holds liquidity for the same dollars, half in each coin; the re-centred position starts as the same-width one.
 - One step is two blocks 12 seconds apart; the first block's time is the round's updatedAt, or 12 seconds after the last block if that is later.
 - Chainlink's answer is fresh at every swap (the source's updatedAt is the block's time), so no step runs on a stale price.
-- Mandate's fee is predicted before each swap from its own settings and book as min(cap, base + gapSlope x gap + moveSlope x ticks Chainlink moved), with the gap measured from the pool's price before the swap and charged only to swaps moving away from Chainlink (flow 1), and the move carried to a block's later swaps; the prediction is asserted against the fee charged.
+- The hook's fee is predicted before each swap from its own settings and book as min(cap, base + gapSlope x gap + moveSlope x ticks Chainlink moved), with the gap measured from the pool's price before the swap and charged only to swaps moving away from Chainlink (flow 1), and the move carried to a block's later swaps; the prediction is asserted against the fee charged.
 - The stream is the same for every pool and every step: twice, sell 5,000 USDC worth of ETH at the step's price, then sell back all the USDC it gave.
 - A stream trade has a price limit 300 ticks from the pool's price, and a pool with no liquidity at its price gets no stream (a router that quotes first would send it nothing).
 - Every swap is exact-input through Uniswap's `PoolSwapTest` router; no swap carries hook data, so no receipts are written.
-- Nothing is parked to wait and no limit order is placed, so Mandate's matching and order fills never trade.
-- Mandate's fees are summed from its own `FeesCollected` events, less its `ShareCredited` events; a plain position's fees are what a zero liquidity change collects (at the end, and at each move for the re-centred one).
+- Nothing is parked to wait and no limit order is placed, so the hook's matching and order fills never trade.
+- The hook's fees are summed from its own `FeesCollected` events, less its `ShareCredited` events; a plain position's fees are what a zero liquidity change collects (at the end, and at each move for the re-centred one).
 - "Fees charged by source" is each swap's USDC side times its fee, summed by arbitrage and stream; the volume-weighted fee is that sum over the USDC side.
 - Fees are valued at the last price, as is every end and hold value; the start value is the coins paid in at the first price.
 - The curator never calls `settle` during the path; `exit` settles the curator's fee once, at the end, as the hook does for every exit.
-- Gas is metered only around Mandate's first swap of each block (about 7,500 swaps do not fit the test's gas limit otherwise); it is measured with `gasleft()` around the router call.
+- Gas is metered only around the hook's first swap of each block (about 7,500 swaps do not fit the test's gas limit otherwise); it is measured with `gasleft()` around the router call.
 - Nothing is written to disk; the tables are printed with `console2`.

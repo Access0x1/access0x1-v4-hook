@@ -11,7 +11,7 @@
 //   3. the token answers EIP-2612 (the Tesla Stock Token does: DOMAIN_SEPARATOR, nonces and eip712Domain on 4663, read 2026-11-22): a
 //      free signature and ONE transaction, StockGate.enterWithPermit (owner, 2026-11-22: "yes enter with permit"). No approval
 //      transaction, so no second network fee; the wallet still asks twice, once to sign and once to send;
-//   4. otherwise TWO transactions, said before anything is pressed: "Step 1 of 2: allow Mandate to use your Tesla. Step 2 of 2: join."
+//   4. otherwise TWO transactions, said before anything is pressed: "Step 1 of 2: allow the hook to use your Tesla. Step 2 of 2: join."
 //      One press runs both: after the approval lands, the page reads again and asks for the join.
 //
 // Every list of calls is run first on the chain (eth_simulateV1) from the person's own account with the minimum of shares the page showed:
@@ -54,10 +54,10 @@ export const transactionsOf = (way: StockWay): 1 | 2 => (way === "two" ? 2 : 1);
 
 /** What the page says up front, before the button is pressed: how many confirmations, and what each is. `coin` is the coin's own name. */
 export function stockWayWords(way: StockWay, coin: string): string {
-  if (way === "join") return coin === "ETH" || coin.endsWith("(ETH)") ? "One confirmation: join. Your ETH goes with the join itself: nothing to allow first." : `One confirmation: join. Mandate may already use your ${coin}.`;
-  if (way === "together") return `One confirmation: your wallet allows Mandate to use your ${coin} and joins, together. If the join fails, nothing is kept.`;
-  if (way === "permit") return `Step 1 of 2: sign to let Mandate use your ${coin} (free: no network fee). Step 2 of 2: join, one transaction.`;
-  return `Step 1 of 2: allow Mandate to use your ${coin}. Step 2 of 2: join. Your wallet asks twice; one press here does both.`;
+  if (way === "join") return coin === "ETH" || coin.endsWith("(ETH)") ? "One confirmation: join. Your ETH goes with the join itself: nothing to allow first." : `One confirmation: join. The hook may already use your ${coin}.`;
+  if (way === "together") return `One confirmation: your wallet allows the hook to use your ${coin} and joins, together. If the join fails, nothing is kept.`;
+  if (way === "permit") return `Step 1 of 2: sign to let the hook use your ${coin} (free: no network fee). Step 2 of 2: join, one transaction.`;
+  return `Step 1 of 2: allow the hook to use your ${coin}. Step 2 of 2: join. Your wallet asks twice; one press here does both.`;
 }
 
 /** The button's words for a way. */
@@ -68,12 +68,12 @@ export const stockButton = (way: StockWay): string =>
 const REFUSALS: readonly [string, string][] = [
   ["0x1fc7e2e0", "The price moved since you read it: this would now give fewer shares than the minimum shown. Nothing was sent: read again."],
   ["0xc149905d", "Chainlink's price for this coin is not live right now (a Stock Token's price pauses while its market is shut). Nothing was sent."],
-  ["0x1ff1b1fb", "The Uniswap route would give less than Chainlink's price less Mandate's band right now. Nothing was sent: try a smaller amount or later."],
+  ["0x1ff1b1fb", "The Uniswap route would give less than Chainlink's price less the hook's band right now. Nothing was sent: try a smaller amount or later."],
   ["0xdc4fdcaf", "A pool on the route cannot take this whole amount. Nothing was sent: type a smaller amount."],
-  ["0x6586e129", "Mandate has no Uniswap route for this coin yet. Nothing was sent."],
+  ["0x6586e129", "The hook has no Uniswap route for this coin yet. Nothing was sent."],
   ["0x324591dc", "The pool's price is too far from Chainlink's for new money right now. Nothing was sent."],
   ["0x203d82d8", "The request's time ran out. Nothing was sent: press again."],
-  ["0xb78cb0dd", "The signature did not let Mandate use this amount. Nothing was sent: press again to sign again."],
+  ["0xb78cb0dd", "The signature did not let the hook use this amount. Nothing was sent: press again to sign again."],
 ];
 export function stockRefusalWords(r: Extract<StockRehearsal, { ok: false }>): string {
   const hay = `${r.revert ?? ""} ${r.message}`.toLowerCase();

@@ -44,7 +44,7 @@ const DEADLINE_SECONDS = 1200n;
 
 /** What goes out when someone shares their join: the pool's pair and what the page is, no amounts (those are theirs to tell). */
 export function joinedText(view: PoolView): string {
-  return `I just put money into the ${view.token0.value.symbol}/${view.token1.value.symbol} pool on Mandate: a Uniswap v4 pool whose range follows Chainlink's price, and I can take it out at any time.`;
+  return `I just put money into the ${view.token0.value.symbol}/${view.token1.value.symbol} pool on Access0x1 Hook: a Uniswap v4 pool whose range follows Chainlink's price, and I can take it out at any time.`;
 }
 
 export type JoinPlan = JoinQuote | { problem: string };
@@ -641,7 +641,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         {joined && view && !view.sample && (
           <div className="stack">
             <h2>Tell someone</h2>
-            <ShareBar text={joinedText(view)} link={joinedLink(net)} subject="Mandate" label="Share that you joined" />
+            <ShareBar text={joinedText(view)} link={joinedLink(net)} subject="Access0x1 Hook" label="Share that you joined" />
           </div>
         )}
         {(problem || connectProblem) && (

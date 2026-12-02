@@ -1,4 +1,4 @@
-# PROVE: the Mandate front end, each check and its command
+# PROVE: the hook's front end, each check and its command
 
 All commands run in `app/` of this repository, offline (no network: the tests use a scripted client, never a chain). One test process at a
 time. This file lives in `extend/` and not in `app/`, because every file of `app/` outside `extend/` and `deployment.json` is the template's,

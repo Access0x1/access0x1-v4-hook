@@ -116,8 +116,8 @@ export const NAV_BY_NET: Record<NetKey, NavLink[]> = Object.fromEntries(NETS.map
 export const shareLinks = (net: NetKey) =>
   [
     { key: "money", label: "Put money in", link: withNet(`${PUBLIC_URL}money/`, net), words: "Put two coins into one Uniswap pool and take them out whenever you like." },
-    { key: "exit", label: "Withdraw my money", link: withNet(`${PUBLIC_URL}exit/`, net), words: "Your money out of the Mandate pool, with your own wallet, any time." },
-    { key: "home", label: "What Mandate is", link: withNet(PUBLIC_URL, net), words: `Mandate: a Uniswap v4 hook whose pools follow Chainlink's price, and you can take your money out any time.${LIVE_ON ? ` ${LIVE_ON}.` : ""}` },
+    { key: "exit", label: "Withdraw my money", link: withNet(`${PUBLIC_URL}exit/`, net), words: "Your money out of the hook's pool, with your own wallet, any time." },
+    { key: "home", label: "What the hook is", link: withNet(PUBLIC_URL, net), words: `Access0x1 Hook: a Uniswap v4 hook whose pools follow Chainlink's price, and you can take your money out any time.${LIVE_ON ? ` ${LIVE_ON}.` : ""}` },
   ] as const;
 export type ShareLink = ReturnType<typeof shareLinks>[number];
 
@@ -145,7 +145,7 @@ export function footerWords(rec: MandateRecord, drawRec: DrawRecord, stockRec: S
     ...(borrowOpen(borrowRec) ? [`Borrow against a stock runs on ${STOCK_NETWORK.chainName}, where Morpho lends real USDG against real Stock Tokens`] : []),
   ];
   // The record's own network says which money its buttons move: a test pool on the test network, real money on Base, Unichain or Ethereum.
-  const pool = isTestChain(rec.chainId) ? `a test pool on ${rec.chainName}` : `Mandate's pool on ${rec.chainName}, with real money`;
+  const pool = isTestChain(rec.chainId) ? `a test pool on ${rec.chainName}` : `the hook's pool on ${rec.chainName}, with real money`;
   const where = parts.length
     ? `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}; every other button uses ${pool}.`
     : `The buttons on these pages use ${pool}.`;

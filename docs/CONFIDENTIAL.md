@@ -90,11 +90,11 @@ No secret value and no part of the webhook address appears in any of them, as te
    - It asks one node, in one batched request, for three things: the chain id, the head block and `seals(sealId)`. It does not pre-check `run` with `eth_call`, because that would hand the order to the RPC provider.
    - It applies `run`'s own checks: no seal, too soon, seal older than a day, past the deadline.
 5. When every check passes, it returns `PrivateSwap.run(wallet, order, salt)`. From that moment the order is public, by design.
-6. The wallet sends the run. For native input it must be the wallet itself. On Ethereum it goes through a private send path, never the public mempool. The run swaps through the Mandate ETH/USDC pool (hook `0x0e35…28c8`).
+6. The wallet sends the run. For native input it must be the wallet itself. On Ethereum it goes through a private send path, never the public mempool. The run swaps through the ETH/USDC pool of the hook (hook `0x0e35…28c8`).
 
 ## Choosing a pool's range in private
 
-`RangeDesk` (`src/helpers/RangeDesk.sol`) is a Mandate pool's curator. It takes a width from Arrakis's live executor, or from the one
+`RangeDesk` (`src/helpers/RangeDesk.sol`) is the curator of a pool of the hook. It takes a width from Arrakis's live executor, or from the one
 CRE workflow fixed when the desk was deployed: its owner and name are checked in the forwarder's metadata, so a new build of the same
 workflow still counts and no other workflow does. The desk approves only the width it is sending, in the same call (ERC-1271). It
 opens its own pools with their payout lists (the people on them are paid by the hook directly) and forwards what the curator fee
@@ -115,7 +115,7 @@ are private, and these are not them (`cre/range-chooser/README.md` maps each rul
   metadata, a new build of the workflow accepted and another name or owner refused, a borrowed approval refused, the approval gone
   the moment the steer returns, and the curator's rest forwarded to the payee after real swaps.
 - `test/fork/Arrakis.fork.t.sol` on Ethereum block 26532052 and Base block 64494966: Arrakis's live executor chose 600 for a
-  desk-curated Mandate pool. A width out of bounds was refused. The provider left with everything, and the desk held 0.
+  desk-curated the hook pool. A width out of bounds was refused. The provider left with everything, and the desk held 0.
 - `bash script/range-desk.sh ethereum rehearse` on an Ethereum fork at block 26532032: the desk at 0x914f…a40F from the deployer's
   live nonce, its pool opened with the live pool's lists and seeded, the pot's terms set through the Safe, then Arrakis's executor
   chose 600 and `forward` ran.

@@ -143,11 +143,11 @@ describe("on a main network the words say real money", () => {
     expect(testNote(real[2], "Base", false)).toBe("");
   });
 
-  it("the footer names Mandate's pool on the main network with real money, never a test pool", () => {
+  it("the footer names the hook's pool on the main network with real money, never a test pool", () => {
     for (const key of ["base", "unichain", "ethereum"] as const) {
       const r = recordFor(key);
       const words = footerWords(r, drawRecord, stocks, borrow);
-      expect(words).toContain(`Mandate's pool on ${r.chainName}, with real money.`);
+      expect(words).toContain(`the hook's pool on ${r.chainName}, with real money.`);
       expect(words).not.toContain("test pool");
     }
     expect(footerWords(recordFor("test"), drawRecord, stocks, borrow)).toContain("a test pool on Unichain Sepolia.");
@@ -325,13 +325,13 @@ describe("the footer says the page's own network", () => {
     const words = pageFooterWords("/lend/", base, drawRecord, stocks, borrow, lend);
     expect(words).toContain("with test coins of no value");
     for (const l of lend) expect(words).toContain(l.chainName);
-    expect(words).not.toMatch(/real money|Mandate's pool|Base/);
+    expect(words).not.toMatch(/real money|the hook's pool|Base/);
   });
 
-  it("the borrow page: Robinhood Chain, never Mandate's pool on Base", () => {
+  it("the borrow page: Robinhood Chain, never the hook's pool on Base", () => {
     const words = pageFooterWords("/hook/borrow/", base, drawRecord, stocks, borrow, lend);
     expect(words).toContain("Robinhood Chain");
-    expect(words).not.toMatch(/Mandate's pool|on Base|test pool/);
+    expect(words).not.toMatch(/the hook's pool|on Base|test pool/);
   });
 
   it("the draw page: real ETH on Ethereum, never a test pool", () => {
@@ -343,7 +343,7 @@ describe("the footer says the page's own network", () => {
   });
 
   it("a page that follows the switch: the picked network's pool", () => {
-    expect(pageFooterWords("/money/", base, drawRecord, stocks, borrow, lend)).toContain("Mandate's pool on Base, with real money.");
+    expect(pageFooterWords("/money/", base, drawRecord, stocks, borrow, lend)).toContain("the hook's pool on Base, with real money.");
     expect(pageFooterWords("/money/", recordFor("test"), drawRecord, stocks, borrow, lend)).toContain("a test pool on Unichain Sepolia.");
   });
 });
@@ -510,12 +510,12 @@ describe("on the client, with a main pick (?net=base): every link names it", () 
     expect(lendWords).not.toMatch(/real money|Base/);
     const borrowWords = await words("/hook/borrow/");
     expect(borrowWords).toContain("Robinhood Chain");
-    expect(borrowWords).not.toMatch(/Mandate&#x27;s pool|test pool/);
+    expect(borrowWords).not.toMatch(/the hook&#x27;s pool|test pool/);
     const drawWords = await words("/draw/");
     expect(drawWords).toContain("Ethereum and send real ETH");
     expect(drawWords).not.toMatch(/test pool|test coins/);
     const money = await words("/money/");
-    expect(money).toContain("Mandate&#x27;s pool on Base, with real money.");
+    expect(money).toContain("the hook&#x27;s pool on Base, with real money.");
     expect(money).not.toMatch(/test pool|test coins/);
   });
 
@@ -537,7 +537,7 @@ describe("on the client, with a main pick (?net=base): every link names it", () 
 describe("the home page's 'These pages' sentence for a main record", () => {
   it("Base: its pool with real money, Base's explorer, no test words", () => {
     const html = draw(WhereAndProof, { rec: recordFor("base") });
-    expect(html).toContain("their buttons use Mandate&#x27;s pool on Base, with real money.");
+    expect(html).toContain("their buttons use the hook&#x27;s pool on Base, with real money.");
     expect(html).toContain(`https://basescan.org/address/${recordFor("base").hook}#code`);
     const these = html.slice(html.indexOf("These pages:"));
     expect(these.slice(0, these.indexOf("</p>"))).not.toMatch(/test coins|test pool|no value|uniscan/i);

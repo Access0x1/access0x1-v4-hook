@@ -36,7 +36,7 @@ export function OfferCard({ offer }: { offer: Offer }) {
         </span>
         {sample && <SampleTag />}
       </p>
-      <h2 id="offer-title">{pair ? `Mandate ${pair} pool` : "Mandate pool"}</h2>
+      <h2 id="offer-title">{pair ? `Access0x1 Hook ${pair} pool` : "Access0x1 Hook pool"}</h2>
       {fee ? (
         <p className="offer-number">
           <strong>{fee}</strong>
@@ -51,10 +51,10 @@ export function OfferCard({ offer }: { offer: Offer }) {
         <li>A curator can move the range and earns only a share of gains. A curator can never take the coins.</li>
       </ul>
       <CopyField id="offer-link" label="Your link to send" value={link} copyLabel="Copy" done="Copied." />
-      <ShareBar text={text} link={link} subject="Mandate" label="Send Mandate" copy={false} />
+      <ShareBar text={text} link={link} subject="Access0x1 Hook" label="Send the hook" copy={false} />
       <p className="offer-try">
         <NetA className="btn" href={at("/money/")}>
-          Try Mandate
+          Try the hook
         </NetA>
       </p>
       <p className="muted">

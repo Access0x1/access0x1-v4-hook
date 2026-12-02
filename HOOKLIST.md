@@ -1,13 +1,13 @@
-# Listing Mandate with Uniswap
+# Listing the Access0x1 Hook with Uniswap
 
-**Mandate is live at one address, `0x0e35514B94E46FBd75Db57606173f72B3E0628c8`, on Ethereum, Base, Unichain and Robinhood Chain**
+**The hook is live at one address, `0x0e35514B94E46FBd75Db57606173f72B3E0628c8`, on Ethereum, Base, Unichain and Robinhood Chain**
 (`deployments/*.mandate.json`). On 2026-11-29 the hooklist's own checks printed 11 ok, 0 failed on Ethereum, Base and Unichain
 (below). One issue per network carries the hook: Uniswap/hooklist#12160 (Ethereum), #12161 (Base) and #12162 (Unichain), with the bot's pull requests #12164, #12163 and #12165; all are open and need a maintainer's review (gh, 2026-12-01 19:10 UTC). The older #12149 names a replaced hook; its history is under "Filing history" at the end.
 
 Two separate listings:
 
 1. **The hooklist** (github.com/Uniswap/hooklist, "Submit a Hook" issue). Only the chain and the hook address are required; the review reads the flag bits from the address and the verified source.
-2. **Uniswap's routing allowlist** (the form linked from the hooklist's README). Mandate's address has the `beforeSwapReturnDelta` bit, and Uniswap's routing sends swaps to a returns-delta hook only after it is allowlisted. Being on the hooklist does not allowlist a hook.
+2. **Uniswap's routing allowlist** (the form linked from the hooklist's README). The hook's address has the `beforeSwapReturnDelta` bit, and Uniswap's routing sends swaps to a returns-delta hook only after it is allowlisted. Being on the hooklist does not allowlist a hook.
 
 ## The issue form
 
@@ -15,7 +15,7 @@ Two separate listings:
 |---|---|
 | Chain | the main network of the deployment: `ethereum` (chain 1), `base` (8453) and `unichain` (130), one issue each for the same hook address; Robinhood Chain (4663) has no issue: the hooklist reads Blockscout there, which answers scripts with a challenge page that is not worked around; Sourcify matches (`docs/ON-CHAIN.md`) |
 | Hook address | printed by `script/Deploy.s.sol`; its low 14 bits are `0x28C8` |
-| Name | Mandate |
+| Name | Access0x1 Hook (the three issues were opened as "Mandate", the contract's name; their name field is being changed) |
 | Description | Owns one liquidity range per pool and issues shares to its providers. A pool opens only through the hook, at a Chainlink price. When the price leaves the range, the first swap of a block puts the range back at the price with all the pool holds; the curator signs only its width. A changing-fee pool sets each swap's fee, at most 1%. The curator earns a capped fee on gains above a high-water mark. Limit orders fill in afterSwap; parked tokens fill swaps the other way at Chainlink's price. |
 | Deployer | the account that sends the deployment |
 | Audit URL | `https://nfteria.click/audits/nfteria-2026-12-01-mandate.pdf`: an in-house review by NFTeria, which has the same owner as the developer (not independent) |
@@ -45,7 +45,7 @@ The hooklist's own workflow (`analyze-hook.yml`) runs when the issue is labelled
 | Ethereum (1), Unichain (130), Base (8453), Arc (5042) | Etherscan (V2 API, `chainid=`) |
 | Robinhood Chain (4663) | Blockscout (`robinhoodchain.blockscout.com/api`) |
 
-A hook whose source is not verified on that explorer gets the `unverified` label and is not analysed. A Sourcify match alone is not read. So every deployment of Mandate on Ethereum, Base and Unichain is verified on that chain's explorer as well as on Sourcify, in the same run as the deployment; on Robinhood Chain Sourcify matches and Blockscout answers scripts with a challenge page that is not worked around.
+A hook whose source is not verified on that explorer gets the `unverified` label and is not analysed. A Sourcify match alone is not read. So every deployment of the hook on Ethereum, Base and Unichain is verified on that chain's explorer as well as on Sourcify, in the same run as the deployment; on Robinhood Chain Sourcify matches and Blockscout answers scripts with a challenge page that is not worked around.
 
 The submitter's name and description are suggestions: the classifier keeps only what the code shows, and drops claims of audits, safety or governance that the source does not carry. The description above says only what the code does.
 
@@ -61,7 +61,7 @@ Run against the live hook on 2026-11-29 (`python3 script/hooklist-check.py ether
 
 Uniswap's `v4-security-foundations` guide (uniswap-hooks 1.6.1) has a 13-point checklist and a gas budget per callback. Each answer below names where it is shown.
 
-| # | Check | Mandate |
+| # | Check | The hook |
 |---|---|---|
 | 1 | Every callback checks the PoolManager | Extends v4-periphery `BaseHook`: every callback is `onlyPoolManager`; `test/Mandate.stranger.t.sol` calls each one as a stranger |
 | 2 | Router allowlisting if needed | Not needed: no swap is gated. The optional receipt reads the payer from the router the pool names, through `msgSender()`, and only from that router |
@@ -77,7 +77,7 @@ Uniswap's `v4-security-foundations` guide (uniswap-hooks 1.6.1) has a 13-point c
 | 12 | Fuzz tested | 10,000 runs per fuzz test (`foundry.toml`) |
 | 13 | Invariant tested | 64 runs of depth 64 |
 
-**Gas.** The guide's budget is a target of 50,000 and a ceiling of 150,000 for `beforeSwap`, and 30,000 and 100,000 for `afterSwap`: together 80,000 and 250,000. `forge test --match-contract MandateGasShareTest --isolate` sends the same swap through a pool with no hook and through a Mandate pool holding the same liquidity on the same ticks. The hook's share, printed at `ce7dd66` on 2026-11-27 (`snapshots/mandate-share.json`): 73,180 for a token0 sale (the first swap of a block), 53,444 for a token1 sale (a later one), 109,551 for a swap filled by a waiting swap, and 336,125 for the swap that moves the range after Chainlink moved 900 ticks and the market followed it out of the range (at most once per block per pool; it is over the ceiling, and the swap that triggers it pays for it). The table is in `docs/PROOF.md`.
+**Gas.** The guide's budget is a target of 50,000 and a ceiling of 150,000 for `beforeSwap`, and 30,000 and 100,000 for `afterSwap`: together 80,000 and 250,000. `forge test --match-contract MandateGasShareTest --isolate` sends the same swap through a pool with no hook and through a pool of the hook holding the same liquidity on the same ticks. The hook's share, printed at `ce7dd66` on 2026-11-27 (`snapshots/mandate-share.json`): 73,180 for a token0 sale (the first swap of a block), 53,444 for a token1 sale (a later one), 109,551 for a swap filled by a waiting swap, and 336,125 for the swap that moves the range after Chainlink moved 900 ticks and the market followed it out of the range (at most once per block per pool; it is over the ceiling, and the swap that triggers it pays for it). The table is in `docs/PROOF.md`.
 
 ## What is not claimed
 
@@ -87,6 +87,6 @@ Uniswap's `v4-security-foundations` guide (uniswap-hooks 1.6.1) has a 13-point c
 
 ## Filing history
 
-The first hooklist issue, [Uniswap/hooklist#12149](https://github.com/Uniswap/hooklist/issues/12149), "hook: Mandate", was opened 2026-11-26; read 2026-11-30 (`gh issue view 12149 --repo Uniswap/hooklist`), it is open with no label. That issue names the first Ethereum deployment's hook (`0x77A3…28c8`, 2026-11-24), **since replaced**: it is the build the first in-house cold read of 2026-11-27 faulted (2 high, 4 medium, 3 low; [`docs/PROOF.md`](docs/PROOF.md)), and its pool is empty, not seeded and not submitted for routing ([`docs/ON-CHAIN.md`](docs/ON-CHAIN.md), "Ethereum, replaced"). That hook is replaced by the one at `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` (since 2026-11-29): Uniswap/hooklist#12160 (Ethereum), #12161 (Base) and #12162 (Unichain) carry it, with the bot's pull requests #12164, #12163 and #12165 open and a maintainer's review required (gh, 2026-12-01 19:10 UTC). The routing form was sent to Uniswap on 2026-12-01 at 11:41 UTC; Uniswap answered the same day asking for the hook address and network, verified source and a pool with liquidity; our reply is written. On Robinhood Chain the hook is the one address `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` since 2026-11-29 (read from `deployments/4663.mandate.json`); the `0x5B9B…e8c8` hook of 2026-11-28 is replaced. The hooklist reads Blockscout there, which answers scripts with a challenge page (HTTP 403) that is not worked around; Sourcify matches the kit's contracts (`docs/ON-CHAIN.md`). No hooklist issue is filed for Robinhood Chain: a hook not verified on that explorer would be labelled `unverified` and not analysed. No Mandate pool is open there; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`) opens a stock's pool with one coin. Both filings are made by the deployer, after a deployment on a main network whose source is verified. Every statement below is about the code at this commit.
+The first hooklist issue, [Uniswap/hooklist#12149](https://github.com/Uniswap/hooklist/issues/12149), "hook: Mandate", was opened 2026-11-26; read 2026-11-30 (`gh issue view 12149 --repo Uniswap/hooklist`), it is open with no label. That issue names the first Ethereum deployment's hook (`0x77A3…28c8`, 2026-11-24), **since replaced**: it is the build the first in-house cold read of 2026-11-27 faulted (2 high, 4 medium, 3 low; [`docs/PROOF.md`](docs/PROOF.md)), and its pool is empty, not seeded and not submitted for routing ([`docs/ON-CHAIN.md`](docs/ON-CHAIN.md), "Ethereum, replaced"). That hook is replaced by the one at `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` (since 2026-11-29): Uniswap/hooklist#12160 (Ethereum), #12161 (Base) and #12162 (Unichain) carry it, with the bot's pull requests #12164, #12163 and #12165 open and a maintainer's review required (gh, 2026-12-01 19:10 UTC). The routing form was sent to Uniswap on 2026-12-01 at 11:41 UTC; Uniswap answered the same day asking for the hook address and network, verified source and a pool with liquidity; our reply is written. On Robinhood Chain the hook is the one address `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` since 2026-11-29 (read from `deployments/4663.mandate.json`); the `0x5B9B…e8c8` hook of 2026-11-28 is replaced. The hooklist reads Blockscout there, which answers scripts with a challenge page (HTTP 403) that is not worked around; Sourcify matches the kit's contracts (`docs/ON-CHAIN.md`). No hooklist issue is filed for Robinhood Chain: a hook not verified on that explorer would be labelled `unverified` and not analysed. No pool of the hook is open there; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`) opens a stock's pool with one coin. Both filings are made by the deployer, after a deployment on a main network whose source is verified. Every statement below is about the code at this commit.
 
 Since 2026-11-29 the hook is the one address above on all four networks; both earlier hooks named in this paragraph are replaced (`docs/ON-CHAIN.md`, "Replaced kits").

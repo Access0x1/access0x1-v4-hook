@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 320" role="img" aria-label="Mandate: a range that follows Chainlink's price inside fixed bounds">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 320" role="img" aria-label="Access0x1 Hook: a range that follows Chainlink's price inside fixed bounds">
   <rect width="960" height="320" fill="#0f1420"/>
-  <text x="48" y="72" font-family="Georgia, serif" font-size="44" fill="#f2efe6">Mandate</text>
+  <text x="48" y="72" font-family="Georgia, serif" font-size="44" fill="#f2efe6">Access0x1 Hook</text>
   <text x="48" y="104" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#9aa4b8">A Uniswap v4 hook for curated pools. The range follows Chainlink. Nobody can stop an exit.</text>
   <!-- the bounds -->
   <rect x="48" y="150" width="864" height="110" rx="6" fill="none" stroke="#3a455c" stroke-dasharray="6 6"/>

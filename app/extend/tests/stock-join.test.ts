@@ -173,7 +173,7 @@ describe("any other wallet: TWO confirmations, said up front, one press", () => 
 
   it("the page says it before the press: Step 1 of 2 and Step 2 of 2, in the coin's own name", () => {
     expect(stockWay(0n, AMOUNT, false)).toBe("two");
-    expect(stockWayWords("two", "Tesla")).toContain("Step 1 of 2: allow Mandate to use your Tesla. Step 2 of 2: join.");
+    expect(stockWayWords("two", "Tesla")).toContain("Step 1 of 2: allow the hook to use your Tesla. Step 2 of 2: join.");
     expect(stockButton("two")).toMatch(/two confirmations/);
     expect(stockButton("together")).toMatch(/one confirmation/);
   });
@@ -219,7 +219,7 @@ describe("a token with EIP-2612 in a wallet that cannot batch: a free signature 
     expect(stockWay(AMOUNT, AMOUNT, false, true)).toBe("join");
     expect(transactionsOf("permit")).toBe(1);
     expect(transactionsOf("two")).toBe(2);
-    expect(stockWayWords("permit", "Tesla")).toContain("Step 1 of 2: sign to let Mandate use your Tesla (free: no network fee). Step 2 of 2: join, one transaction.");
+    expect(stockWayWords("permit", "Tesla")).toContain("Step 1 of 2: sign to let the hook use your Tesla (free: no network fee). Step 2 of 2: join, one transaction.");
     expect(stockButton("permit")).toMatch(/one transaction/);
   });
 
@@ -228,7 +228,7 @@ describe("a token with EIP-2612 in a wallet that cannot batch: a free signature 
     let n = 0;
     const rehearse = w.deps.rehearse;
     w.deps.rehearse = async (from, calls) => (++n === 2 ? { ok: false, index: 0, revert: "0xb78cb0dd", message: "" } : rehearse(from, calls));
-    await expect(joinWithStock(w.deps, ask)).rejects.toThrow(/signature did not let Mandate use this amount/);
+    await expect(joinWithStock(w.deps, ask)).rejects.toThrow(/signature did not let the hook use this amount/);
     expect(w.asked.filter((a) => TRANSACTIONS.has(a.method))).toEqual([]);
   });
 });
@@ -409,11 +409,11 @@ describe("the record and the page", () => {
     expect(html).toContain("Stock Tokens are not offered in the US and some other countries.");
     expect(html).toContain('href="https://docs.robinhood.com/rhj"');
     // the live record names the door and no pool: it says the record names no pool, not that there is no door, and never "not open yet"
-    expect(html).toContain("Mandate is live on Robinhood Chain, and its record names no Stock Token pool: there is nothing to press here.");
+    expect(html).toContain("The hook is live on Robinhood Chain, and its record names no Stock Token pool: there is nothing to press here.");
     expect(html).not.toMatch(/not open yet/i);
     expect(html.match(/<button\b/g) ?? []).toEqual([]);
     const none = draw(StockJoinPanel, { rec: { ...stocks, deployed: false, hook: null, gate: null } });
-    expect(none).toContain("Mandate&#x27;s record on Robinhood Chain names no Stock Token door: there is nothing to press here.");
+    expect(none).toContain("The hook&#x27;s record on Robinhood Chain names no Stock Token door: there is nothing to press here.");
     expect(none.match(/<button\b/g) ?? []).toEqual([]);
   });
 });

@@ -38,7 +38,7 @@ export function uniswapCalls(hook: Address | null): { bits: string; names: FlagN
 export type Add = { title: string; here: string; plain: string; by: { kind: "callback"; name: FlagName } | { kind: "verb"; name: string } };
 
 /**
- * What Mandate adds to a Uniswap v4 pool, each line with what a plain v4 pool does instead and the callback or verb that does it (README,
+ * What it adds to a Uniswap v4 pool, each line with what a plain v4 pool does instead and the callback or verb that does it (README,
  * "What happens inside each hook function"). `s` is the pool's settings when they were read: its own numbers then, the rule's words before.
  */
 export function uniswapAdds(s: Settings | null): Add[] {
@@ -117,7 +117,7 @@ export function UniswapPanels({ settings, hook }: { settings: Settings | null; h
     <>
       <details className="panel">
         <summary>
-          <h2>What Mandate adds to a Uniswap v4 pool</h2>
+          <h2>What it adds to a Uniswap v4 pool</h2>
         </summary>
         <div className="stack">
           <p className="muted">{adds.length} things a plain v4 pool does not do. Open one to see how, and what a plain pool does instead.</p>
@@ -191,7 +191,7 @@ export function headline(view: PoolView, router: Address | null = null) {
 
 /** What goes out when someone shares the page: the live fee when there is a reading, nothing invented when there is not. */
 export function shareText(view: PoolView | null): string {
-  const base = "Mandate: a Uniswap v4 pool whose range follows Chainlink's price, and you can take your money out at any time.";
+  const base = "Access0x1 Hook: a Uniswap v4 pool whose range follows Chainlink's price, and you can take your money out any time.";
   if (!view || view.sample) return base;
   const h = headline(view);
   return `${base} A swap in the ${h.pair} pool pays ${h.fee} right now.`;
@@ -322,7 +322,7 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
       )}
       <p>
         <strong>These pages:</strong>{" "}
-        {isTestChain(rec.chainId) ? `their buttons use a test pool on ${rec.chainName}, with test coins of no value.` : `their buttons use Mandate's pool on ${rec.chainName}, with real money.`}{" "}
+        {isTestChain(rec.chainId) ? `their buttons use a test pool on ${rec.chainName}, with test coins of no value.` : `their buttons use the hook's pool on ${rec.chainName}, with real money.`}{" "}
         {rec.hook ? (
           <>
             Its hook&apos;s source is on the explorer:{" "}
@@ -398,7 +398,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
       </details>
       <details className="panel">
         <summary>
-          <h2>Ask about Mandate</h2>
+          <h2>Ask a question</h2>
         </summary>
         <AskPanel />
       </details>

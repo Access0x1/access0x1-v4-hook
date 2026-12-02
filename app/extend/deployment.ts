@@ -286,7 +286,7 @@ const stocksSource = (): unknown => {
 export const stocks = parseStocks(stocksSource());
 export const stocksReadable = (rec: StockRecord): boolean => rec.deployed && rec.hook !== null && rec.gate !== null;
 export const stockKey = (rec: StockRecord, key: Omit<PoolKey, "hooks">): PoolKey => {
-  if (!rec.hook) throw new Error("Mandate is not on Robinhood Chain yet: there is no pool key to use.");
+  if (!rec.hook) throw new Error("The hook is not on Robinhood Chain yet: there is no pool key to use.");
   return { ...key, hooks: rec.hook };
 };
 

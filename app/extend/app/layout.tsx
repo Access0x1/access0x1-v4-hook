@@ -11,8 +11,8 @@ import { CONTENT_POLICY, NAV, NAV_BY_NET, at } from "../components/site";
 import { NETS, NET_MAIN_SCRIPT, NET_WAIT_SCRIPT, NET_WAIT_WORDS } from "../net";
 
 export const metadata: Metadata = {
-  title: { default: "Mandate", template: "%s · Mandate" },
-  description: "Curated Uniswap v4 pools on the Mandate hook: the range, the fee, your shares, and the exit.",
+  title: { default: "Access0x1 Hook", template: "%s · Access0x1 Hook" },
+  description: "Curated Uniswap v4 pools on the Access0x1 Hook: the range, the fee, your shares, and the exit.",
 };
 
 const EXIT = { href: EXIT_HREF, label: "Withdraw my money", exit: true };
@@ -41,7 +41,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
           <div className="site-bar-inner">
             <NetA className="brand" href={at("/")}>
               <span className="brand-mark" aria-hidden="true" />
-              Mandate
+              Access0x1 Hook
             </NetA>
             <SiteMenu links={[...NAV, EXIT]} byNet={MENU_BY_NET} />
           </div>
@@ -57,7 +57,8 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
         <script>{NET_MAIN_SCRIPT}</script>
         <footer>
           <p>
-            <FooterWords /> Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in the repository.
+            <FooterWords /> The hook&apos;s contract is named Mandate: that is the name the explorers show, and the name your wallet shows when
+            you sign. Built on GitHat&apos;s immutable template (MIT). Found a problem? See SECURITY.md in the repository.
           </p>
         </footer>
       </body>

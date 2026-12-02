@@ -72,7 +72,7 @@ export function AskPanel({ start = { kind: "idle" } as AskState }: { start?: Ask
 
   return (
     <section className="panel stack ask-panel" aria-labelledby="ask-title" data-ask-panel="true">
-      <h2 id="ask-title">Ask about Mandate</h2>
+      <h2 id="ask-title">Ask a question</h2>
       <p className="muted">Ask in your own words. The helper answers from these pages and links the one that shows it.</p>
       <form onSubmit={onAsk} className="stack">
         <label htmlFor="ask-question">Your question</label>

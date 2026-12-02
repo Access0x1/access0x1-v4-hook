@@ -661,7 +661,7 @@ type CoinRow = readonly [Address, number, number, boolean, number, number];
 
 /** One coin offered for one pool, at one block. `now` is that block's time (the gate counts a table entry only after its wait). */
 export async function stockOfferOf(rec: StockRecord, key: PoolKey, poolId: Hex, coin: Address, account: Address | null, block: bigint, now: bigint, c: Reader = stockClient()): Promise<Reading<StockOffer>> {
-  if (!rec.gate || !rec.hook) throw new Error("Mandate is not on Robinhood Chain yet.");
+  if (!rec.gate || !rec.hook) throw new Error("The hook is not on Robinhood Chain yet.");
   const gate = rec.gate;
   const read = <T>(address: Address, abi: Abi, functionName: string, args: readonly unknown[] = []) =>
     c.readContract({ address, abi, functionName, args, blockNumber: block } as never) as Promise<T>;
@@ -692,11 +692,11 @@ export async function stockOfferOf(rec: StockRecord, key: PoolKey, poolId: Hex, 
         break;
       }
     }
-    if (!target) blocked = `Mandate has no Uniswap route from ${symbol} to this pool's coins.`;
+    if (!target) blocked = `The hook has no Uniswap route from ${symbol} to this pool's coins.`;
   }
   const [feed, , , , activeAt] = row;
   let price: StockOffer["price"] = null;
-  if (getAddress(feed) === NATIVE || !counts(activeAt)) blocked ??= `${symbol} is not on Mandate's list of coins with a Chainlink price yet.`;
+  if (getAddress(feed) === NATIVE || !counts(activeAt)) blocked ??= `${symbol} is not on the hook's list of coins with a Chainlink price yet.`;
   else {
     const [fd, rd] = await Promise.all([read<number>(feed, FEED_ABI, "decimals"), read<readonly [bigint, bigint, bigint, bigint, bigint]>(feed, FEED_ABI, "latestRoundData")]);
     price = { answer: rd[1], decimals: Number(fd), updatedAt: rd[3] };
@@ -715,7 +715,7 @@ export async function stockOfferOf(rec: StockRecord, key: PoolKey, poolId: Hex, 
 /** The least the pinned route may deliver for `amountIn`: the gate's own minOut (Chainlink's price less its band). Null with the reason
  *  the gate gives (NoPrice: a price missing, guarded or older than the pool allows). */
 export async function stockFloorOf(rec: StockRecord, offer: StockOffer, amountIn: bigint, block: bigint, c: Reader = stockClient()): Promise<Reading<bigint | null>> {
-  if (!rec.gate) throw new Error("Mandate is not on Robinhood Chain yet.");
+  if (!rec.gate) throw new Error("The hook is not on Robinhood Chain yet.");
   if (offer.route.length === 0) return at(amountIn, "token units", "no route: the coin is one of the pool's own", block);
   try {
     const v = (await c.readContract({ address: rec.gate, abi: STOCK_GATE_ABI, functionName: "minOut", args: [offer.coin, offer.target, amountIn, offer.maxAge], blockNumber: block } as never)) as bigint;
@@ -748,7 +748,7 @@ export const stockGasOf = (from: Address, call: { to: Address; data: Hex; value:
 export const stockReceiptOf = (hash: Hex, c: Reader = stockClient()) => receiptOf(hash, c);
 export const stockHead = (c: Reader = stockClient()) => head(c);
 export const stockSharesOf = (rec: StockRecord, holder: Address, poolId: Hex, block: bigint, c: Reader = stockClient()) => {
-  if (!rec.hook) throw new Error("Mandate is not on Robinhood Chain yet.");
+  if (!rec.hook) throw new Error("The hook is not on Robinhood Chain yet.");
   return holdingOf(rec.hook, holder, poolId, block, c);
 };
 

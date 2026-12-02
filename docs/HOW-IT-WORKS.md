@@ -1,4 +1,4 @@
-# How Mandate works
+# How the hook works
 
 Read from the code in `src/Mandate.sol` and `src/libraries/`. The front page is [`README.md`](../README.md); the chain record is [`ON-CHAIN.md`](ON-CHAIN.md); an app's guide is [`INTEGRATING.md`](INTEGRATING.md).
 

@@ -1525,7 +1525,7 @@
   {
     "id": "SJ13",
     "file": "extend/stocks.ts",
-    "from": "  return `Step 1 of 2: allow Mandate to use your ${coin}. Step 2 of 2: join.",
+    "from": "  return `Step 1 of 2: allow the hook to use your ${coin}. Step 2 of 2: join.",
     "to": "  return `Allow Mandate to use your ${coin}, then join.",
     "tests": [
       "extend/tests/stock-join.test.ts"
@@ -7005,7 +7005,7 @@
   {
     "id": "PG12",
     "file": "extend/components/page-meta.tsx",
-    "from": "\"Pay privately on Mandate: for verified people",
+    "from": "\"Pay privately on the Access0x1 Hook: for verified people",
     "to": "\"Pay privately on Mandate (not open yet): for verified people",
     "tests": [
       "extend/tests/deployed-words.test.ts"

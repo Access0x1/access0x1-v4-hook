@@ -4,7 +4,7 @@ For a coding agent opening this repository. Every path and command below exists 
 
 ## What this is
 
-Mandate: one Uniswap v4 hook (address bits `0x28C8`), Hookathon project HK-UHI11-1185. Proprietary (`LICENSE`, every source file
+Access0x1 Hook (its contract is named `Mandate`): one Uniswap v4 hook (address bits `0x28C8`), Hookathon project HK-UHI11-1185. Proprietary (`LICENSE`, every source file
 `SPDX-License-Identifier: UNLICENSED`); `app/` keeps its own MIT licence (`app/LICENSE`).
 
 | Path | What it holds |
@@ -14,8 +14,8 @@ Mandate: one Uniswap v4 hook (address bits `0x28C8`), Hookathon project HK-UHI11
 | `src/helpers/`, `src/price/`, `src/interfaces/` | the helpers (pot, tip jar, stats, the Robinhood Chain stock helpers, AgentFloat, ...), the Chainlink price source and relays, `IMandate` |
 | `test/` | forge suites; `test/fork/` talks to a chain only when its RPC variables are set, else each test returns at once |
 | `script/` | deploy kits (`*.s.sol`), their wrappers (`*.sh`) and the checks (`*.py`) |
-| `app/` | the pages at access0x1.com/hook. Mandate's own code is `app/extend/`; every other file is GitHat's `immutable` template, byte for byte |
-| `deployments/` | the chain records (`<chain id>.mandate.json` once sent, `<chain id>.rehearsal.json` before). `1.mandate.json`, `8453.mandate.json`, `130.mandate.json` and `4663.mandate.json` are the live kits of 2026-11-29, one hook address `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` on all four, and the first three carry the ETH/USDC `pool` (Ethereum's and Base's records also carry `rangeDesk.pool`, the desk pool of tick spacing 20: five pools are open in all); read every address from them, never type one. Robinhood Chain's `4663.mandate.json` holds the hook, door, gate, the stock helpers, AgentFloat, StockStarter, MandateFill and the libraries; no Mandate pool is open there. Unichain Sepolia's `1301.mandate.json` is the fixed build's test kit of 2026-11-28 (hook, helpers, the ETH/USDC pool with its first deposit; no pot, no World ID check), the one `app/deployment.json` names |
+| `app/` | the pages at access0x1.com/hook. The hook's own code is `app/extend/`; every other file is GitHat's `immutable` template, byte for byte |
+| `deployments/` | the chain records (`<chain id>.mandate.json` once sent, `<chain id>.rehearsal.json` before). `1.mandate.json`, `8453.mandate.json`, `130.mandate.json` and `4663.mandate.json` are the live kits of 2026-11-29, one hook address `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` on all four, and the first three carry the ETH/USDC `pool` (Ethereum's and Base's records also carry `rangeDesk.pool`, the desk pool of tick spacing 20: five pools are open in all); read every address from them, never type one. Robinhood Chain's `4663.mandate.json` holds the hook, door, gate, the stock helpers, AgentFloat, StockStarter, MandateFill and the libraries; no pool of the hook is open there. Unichain Sepolia's `1301.mandate.json` is the fixed build's test kit of 2026-11-28 (hook, helpers, the ETH/USDC pool with its first deposit; no pot, no World ID check), the one `app/deployment.json` names |
 | `docs/` | HOW-IT-WORKS, INTEGRATING, ON-CHAIN, PROOF, ROBINHOOD |
 | `analysis/` | the static-analysis gate and its reviewed list `accepted.json` (each entry with its reason) |
 | `sdk/`, `cre/price-relay/` | the attribution helper, the CRE price relay |

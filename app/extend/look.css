@@ -223,7 +223,7 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- Ask about Mandate (components/ask-panel.tsx): the question box wears the template's input look; the template has no textarea rule ---- */
+/* ---- Ask about the hook (components/ask-panel.tsx): the question box wears the template's input look; the template has no textarea rule ---- */
 .ask-panel textarea {
   width: 100%;
   min-height: calc(var(--hit) * 2);

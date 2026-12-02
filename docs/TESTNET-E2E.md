@@ -1,6 +1,6 @@
 # Testnet first, then mainnet (owner, 11-30)
 
-Every new or changed contract (StockLend, LenderPot, RateFeed, any Mandate update) goes to **Ethereum Sepolia** and
+Every new or changed contract (StockLend, LenderPot, RateFeed, any update of the hook) goes to **Ethereum Sepolia** and
 **Robinhood Chain testnet (46630)** first. The page is run end to end in Chrome on the testnet. Only after that passes is
 a mainnet command handed over. People bring their own tokens (testnet faucets); we buy nothing and seed nothing for them.
 Every stock routes to USDG. The dollar side takes USDG, and also DAI, USDC and EURC.

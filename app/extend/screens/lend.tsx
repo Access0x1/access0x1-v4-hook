@@ -1,7 +1,7 @@
 "use client";
 
 // LEND AND BRING, ON THE TESTNETS: lend USDG (or any coin the gate routes to USDG) to StockLend's pot and earn what borrowers pay; or bring a
-// token to its Mandate pool on Uniswap with USDG borrowed from the pot, and leave with both whenever you like. It runs on Ethereum Sepolia and
+// token to its pool on the hook on Uniswap with USDG borrowed from the pot, and leave with both whenever you like. It runs on Ethereum Sepolia and
 // Robinhood Chain testnet only, the end-to-end test before any of it goes to a main network (owner 11-30). Every number is read from the
 // chosen network at one block (extend/lens.ts lendReadOf); every call passes extend/calls.ts assertLendCall and is run first on the chain
 // from the person's own account (lens.ts previewLend, rehearseLend) before the wallet is asked; a minimum the call carries comes from that
@@ -40,7 +40,7 @@ export function LendPage({ recs = records }: { recs?: LendRecord[] }) {
     <PageFrame
       netSwitch={false}
       title="Lend and bring"
-      lead="Lend dollars to the pot and earn what borrowers pay, or bring a token to its Mandate pool on Uniswap with dollars borrowed from the pot. Test networks only: their coins have no value."
+      lead="Lend dollars to the pot and earn what borrowers pay, or bring a token to its pool on the hook on Uniswap with dollars borrowed from the pot. Test networks only: their coins have no value."
     >
       {recs.length ? <LendBody recs={recs} /> : <Banner tone="info">No test network is set up for lending yet.</Banner>}
     </PageFrame>
@@ -278,7 +278,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
             {lendCoins.map((c, i) => (
               <option key={c.address} value={i}>
                 {c.symbol}
-                {c.address === rec.usdg.address ? "" : ", swapped to USDG through its Mandate pool"}
+                {c.address === rec.usdg.address ? "" : ", swapped to USDG through its pool on the hook"}
               </option>
             ))}
           </select>
@@ -345,7 +345,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
             <input inputMode="decimal" value={borrowIn} onChange={(e) => setBorrowIn(e.target.value)} disabled={busy} />
           </label>
           <p className="muted">
-            Both go into the {pool.stock.symbol}/USDG Mandate pool as one position that is yours; what the pool does not take comes back. A new position
+            Both go into the {pool.stock.symbol}/USDG pool of the hook as one position that is yours; what the pool does not take comes back. A new position
             may borrow at most {percentOf(BigInt(rec.openBps))} of its value at Chainlink&apos;s price.
           </p>
           {bringProblem && <p className="hint">{bringProblem}</p>}
@@ -364,7 +364,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
               <div key={pos.id.toString()} className="stack">
                 <dl className="facts">
                   <dt>Position {pos.id.toString()}</dt>
-                  <dd className="num">{t ? `${t.symbol} and USDG` : "a Mandate pool"}</dd>
+                  <dd className="num">{t ? `${t.symbol} and USDG` : "a pool of the hook"}</dd>
                   <dt>You owe</dt>
                   <dd className="num">{usdgRaw(pos.debt)}</dd>
                   <dt>Worth</dt>

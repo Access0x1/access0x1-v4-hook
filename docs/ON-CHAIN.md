@@ -16,7 +16,7 @@ transaction hash and each contract's constructor arguments. Every receipt below 
 | Contract | Address | On |
 |---|---|---|
 | Mandate (the hook, address bits `0x28C8`) | `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` | all four |
-| MandateFill (the UniswapX filler: fills orders of $500 and up out of Mandate's pools; no owner, holds nothing between fills) | `0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80` | all four |
+| MandateFill (the UniswapX filler: fills orders of $500 and up out of the hook's pools; no owner, holds nothing between fills) | `0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80` | all four |
 | ChainlinkSource (the price source; waits 3600 s before it counts a coin) | `0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808` | Ethereum, Base, Unichain |
 | StockGate (the price source and the way in on Robinhood Chain; owned by the Safe) | `0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE` | Robinhood Chain |
 | StockDoor (one transaction in) | `0x0afBFcDE7F151b714b10e61b84cD9eB43490E83c` | Robinhood Chain |
@@ -101,7 +101,7 @@ No floor helper here: the record's `floor` reads `0x0000000000000000000000000000
 
 Kit: 18 transactions at nonces 26 to 43 (blocks 125944594 to 125944916, 30438485 gas); the libraries were already at their
 addresses. World ID: nonces 44 to 47 (blocks 125961533 to 125961592). The gate lists NVDA, TSLA, USDG, native ETH and WETH, each on its
-Chainlink feed, and since the Safe's batch of 2026-11-30 (transaction `0x3161...a731`, block 126506105, 34 CoinAdded and 53 RouteAdded) all 36 stock tokens, 27 of them with a pinned route to USDG; enter and swap refuse 2% under Chainlink's price. **No Mandate pool is open on Robinhood Chain.** StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool when a holder sends one coin in one transaction; each pool then holds its first deposit.
+Chainlink feed, and since the Safe's batch of 2026-11-30 (transaction `0x3161...a731`, block 126506105, 34 CoinAdded and 53 RouteAdded) all 36 stock tokens, 27 of them with a pinned route to USDG; enter and swap refuse 2% under Chainlink's price. **No pool of the hook is open on Robinhood Chain.** StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool when a holder sends one coin in one transaction; each pool then holds its first deposit.
 Stock Tokens are not offered in the US and some other countries. Verified: Sourcify 16 of 16 for the kit and 2 of 2 for World ID's contracts. Blockscout, the explorer the hooklist reads on this network, answered every request on 2026-11-29 with its challenge page (HTTP 403) and was left; the verification is on Sourcify.
 
 ## Replaced kits (still on chain, nothing points at them)

@@ -140,7 +140,7 @@ export function DonatePanel({ rec, poolKey, coins }: { rec: MandateRecord; poolK
       {on && (
         <>
           <p>
-            A donation is added at once to the fees of the liquidity in range (the PoolManager&apos;s donate). In a Mandate pool that liquidity is the hook&apos;s range,
+            A donation is added at once to the fees of the liquidity in range (the PoolManager&apos;s donate). In a pool of the hook that liquidity is the hook&apos;s range,
             so the pool earns it like a swap fee. Nothing comes back to you.
           </p>
           <WalletLine account={account} chainName={rec.chainName} live={on} connect={connect} />

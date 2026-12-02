@@ -34,7 +34,7 @@ export function postOf(c: Choice, chainName: string, test: boolean = isTestChain
     sub: `${c.words}${testNote(c, chainName, test)}`,
     cta: c.label,
     link: c.link,
-    alt: `Mandate: ${c.label}. ${c.words}`,
+    alt: `Access0x1 Hook: ${c.label}. ${c.words}`,
   };
 }
 
@@ -47,7 +47,7 @@ export function SharePage({ rec = mandate }: { rec?: MandateRecord }) {
   const text = `${c.words}${testNote(c, rec.chainName, test)}`;
   return (
     <PageFrame
-      title="Send Mandate to someone"
+      title="Send the hook to someone"
       lead="A link, a QR code or a picture. Nothing here sends money."
     >
       {!rec.deployed && <NotDeployed chainName={rec.chainName} />}
@@ -65,22 +65,22 @@ export function SharePage({ rec = mandate }: { rec?: MandateRecord }) {
       <div className="panel stack">
         <h2>2. Send the link</h2>
         <CopyField id="share-link" label="The link" value={c.link} copyLabel="Copy" done="Copied." />
-        <ShareBar text={text} link={c.link} subject="Mandate" label="Send it" copy={false} />
+        <ShareBar text={text} link={c.link} subject="Access0x1 Hook" label="Send it" copy={false} />
       </div>
 
       <div className="panel stack">
         <h2>3. Print or save its QR code</h2>
-        <Qr value={c.link} label={`Mandate: ${c.label}`} />
+        <Qr value={c.link} label={`Access0x1 Hook: ${c.label}`} />
         {c.key === "exit" ? (
           <p className="muted">Save or show this code from here; the printed card is for joining, so it is offered for the other two links.</p>
         ) : (
-          <QrActions id={`share-qr-${c.key}`} value={c.link} label={`Mandate: ${c.label}`} name="Mandate" slug={`mandate-${c.key}`} kind="join" />
+          <QrActions id={`share-qr-${c.key}`} value={c.link} label={`Access0x1 Hook: ${c.label}`} name="Access0x1 Hook" slug={`access0x1-hook-${c.key}`} kind="join" />
         )}
       </div>
 
       <div className="panel stack">
         <h2>4. Post a picture (Instagram, a status, a story)</h2>
-        <PostGallery id={`share-post-${c.key}`} posts={[postOf(c, rec.chainName, test)]} slug={`mandate-${c.key}`} linkText={shown(c.link)} name="Mandate" />
+        <PostGallery id={`share-post-${c.key}`} posts={[postOf(c, rec.chainName, test)]} slug={`access0x1-hook-${c.key}`} linkText={shown(c.link)} name="Access0x1 Hook" />
       </div>
     </PageFrame>
   );

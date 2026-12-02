@@ -61,7 +61,7 @@ describe("the box on the front page", () => {
   const html = draw(AskPanel, {});
 
   it("has a labelled 500-character question box, one Ask button, a live region, and the never-type-a-key line", () => {
-    expect(html).toContain("<h2 id=\"ask-title\">Ask about Mandate</h2>");
+    expect(html).toContain("<h2 id=\"ask-title\">Ask a question</h2>");
     expect(html).toMatch(/<label for="ask-question">Your question<\/label>/);
     expect(html).toMatch(/<textarea[^>]*id="ask-question"[^>]*maxLength="500"|<textarea[^>]*maxLength="500"[^>]*id="ask-question"/);
     expect(html.match(/<button\b/g)).toHaveLength(1);

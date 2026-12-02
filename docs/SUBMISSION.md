@@ -1,6 +1,6 @@
 # What a submission form asks, and where each answer comes from
 
-**Mandate: one Uniswap v4 hook, priced by Chainlink.** Swappers pay a fee that follows the market; providers hold shares of one range
+**Access0x1 Hook: one Uniswap v4 hook, priced by Chainlink.** Swappers pay a fee that follows the market; providers hold shares of one range
 that follows the price and leave any time. Live at `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` on Ethereum, Base, Unichain and
 Robinhood Chain. Try it: https://access0x1.com/hook. The facts behind each line follow.
 
@@ -9,7 +9,7 @@ Every fact below is copied from the file named beside it; when that file changes
 
 ## The hook
 
-- **Name:** Mandate. Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11). Source: `README.md`.
+- **Name:** Access0x1 Hook (its contract is named `Mandate` on the explorers and in wallet prompts). Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11). Source: `README.md`.
 - **What it does:** one Uniswap v4 hook for curated liquidity. A curator opens a pool and signs a range width inside bounds fixed when
   the pool opens; the hook places the range by what the pool holds; providers join and hold shares of that one range; Chainlink is
   the only price the hook trusts; the hook has no owner, no pause and no upgrade, and an exit needs nothing but the shares. Source:
@@ -32,7 +32,7 @@ Every fact below is copied from the file named beside it; when that file changes
 - **Source, on Sourcify:** https://repo.sourcify.dev/1/0x0e35514B94E46FBd75Db57606173f72B3E0628c8 (match on creation and runtime code; the same on chains 8453, 130 and 4663).
 - **Pools open, each with its first deposit:** ETH/USDC on Ethereum `0x3690a121f1b83b01bfc50ed3bd68507976439231938a78a0cd95b906dcbc8fba`,
   Base `0x382133c248f2906089a0034a88e702f5bdf46824d5aa27272e16b12ca022ebe9` and Unichain `0x72cb6863f2b965db1aac6f7e96a6449a5a68eb7e41d52353c8c4681e606d6926`.
-  On Robinhood Chain no Mandate pool is open; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool for any holder with one coin in one transaction.
+  On Robinhood Chain no pool of the hook is open; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool for any holder with one coin in one transaction.
 - **PrivateSwap (Ethereum):** `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433`, live since 2026-11-30 (nonce 114, verified on Etherscan and
   Sourcify). Source: `deployments/1.mandate.json` `privateSwap`; what it keeps private is in `docs/CONFIDENTIAL.md`.
 - **Repository:** github.com/Access0x1/access0x1-v4-hook, private and proprietary (`LICENSE`); the judges get read access by GitHub invitation.
@@ -46,10 +46,10 @@ Every fact below is copied from the file named beside it; when that file changes
   badge is paid back a tenth of the pool's lowest fee).
 - **Proven on forks of the live networks:** RangeDesk and FloorToDollars are live on Ethereum and Base; no Arrakis vault and no floor sale has run on a main network. The tests ran against the partners' real contracts (NFTX at hook commit `69491d2` on 2026-11-29, Arrakis on 2026-11-30).
   - Arrakis: `test/fork/Arrakis.fork.t.sol` passed 5 of 5 on 2026-11-30 (Ethereum block 26532052, Base blocks 64494965 and 64494966). A private Arrakis vault
-    holds a position beside the hook's range in a Mandate pool, earns at the same rate, and moves nothing of the hook's. Arrakis also
+    holds a position beside the hook's range in a pool of the hook, earns at the same rate, and moves nothing of the hook's. Arrakis also
     ships its own v4 hook, so Arrakis is a peer as well as an integration.
   - NFTX: `test/fork/FloorToDollars.fork.t.sol` passed 2 of 2 (Ethereum block 26521487, Base block 63859236). `FloorToDollars` sells a
-    floor token in its NFTX v4 pool for flETH, unwraps it and sells the ETH for USDC in a Mandate pool, in one transaction, at its quote.
+    floor token in its NFTX v4 pool for flETH, unwraps it and sells the ETH for USDC in a pool of the hook, in one transaction, at its quote.
 
 ## The proof (from `docs/PROOF.md`)
 
@@ -91,7 +91,7 @@ Every fact below is copied from the file named beside it; when that file changes
   every receipt status 1. Sourcify and each explorer verify every contract;
   `python3 script/hooklist-check.py <ethereum|base|unichain> 0x0e35514B94E46FBd75Db57606173f72B3E0628c8` printed 11 ok, 0 failed on each.
 - **Pools open since 2026-11-29:** ETH/USDC on Ethereum (nonces 108 to 111), Base (149 to 152) and Unichain (66 to 69), each with its first deposit.
-- **Robinhood Chain:** no Mandate pool is open; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool for any holder with one coin in one transaction.
+- **Robinhood Chain:** no pool of the hook is open; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool for any holder with one coin in one transaction.
   **The daily draw:** the tip jar is live on all four networks for donations and tips; its VRF subscription and human check are unset (`subId()` and `human()` read zero on all four, 2026-12-01), so no draw runs.
 - The kits sent before it, among them the first Ethereum deployment (2026-11-24) the first cold read faulted, are replaced and named in `docs/ON-CHAIN.md`.
 - **The test pages, on Unichain Sepolia (from `deployments/1301.mandate.json`):** the fixed build's test kit, live since 2026-11-28:

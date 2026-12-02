@@ -1,7 +1,7 @@
 "use client";
 
 // BORROW AGAINST YOUR STOCK: keep a Stock Token and get dollars (USDG) for it from Morpho Blue's own market on Robinhood Chain; then, while
-// Mandate's Stock Token pools are open, put the stock or the dollars to work in a Mandate pool on Uniswap (owner, 2026-11-29: "uniswap is
+// Mandate's Stock Token pools are open, put the stock or the dollars to work in a pool of the hook on Uniswap (owner, 2026-11-29: "uniswap is
 // the main player in mandate"). Nothing here lends our money: Morpho lends, Morpho checks the loan on every block, and the page shows what
 // Morpho will check (extend/borrow.ts), read from the chain at one block (extend/lens.ts borrowReadOf). Every call passes
 // extend/calls.ts assertBorrowCall and is run first on the chain from the person's own account before the wallet is asked.
@@ -36,7 +36,7 @@ const cents = (c: bigint): string => `$${(c / 100n).toString()}.${(c % 100n).toS
 const pct = (bps: bigint): string => `${(Number(bps) / 100).toFixed(2)}%`;
 const usd = (raw: bigint, decimals: number): string => `$${formatAbout(raw, decimals, 2)}`;
 
-/** Whether the Mandate pools on Robinhood Chain take a stock now: the Uniswap step renders only then. */
+/** Whether the hook's pools on Robinhood Chain take a stock now: the Uniswap step renders only then. */
 const poolsOpen = (rec: StockRecord): boolean => stocksReadable(rec) && rec.pools.length > 0;
 
 type Picked = { m: BorrowMarket; read: BorrowRead; block: bigint };
@@ -53,7 +53,7 @@ export function BorrowPage({ rec = borrow, stockRec = stocks }: { rec?: BorrowRe
       {open ? (
         <BorrowBody rec={rec} stockRec={stockRec} />
       ) : (
-        <Banner tone="info">No Morpho market on {STOCK_NETWORK.chainName} lends dollars against a stock Mandate lists right now.</Banner>
+        <Banner tone="info">No Morpho market on {STOCK_NETWORK.chainName} lends dollars against a stock the hook lists right now.</Banner>
       )}
     </PageFrame>
   );
@@ -208,11 +208,11 @@ function BorrowBody({ rec, stockRec }: { rec: BorrowRecord; stockRec: StockRecor
         <div className="panel stack">
           <h2>First: earn with your stock on Uniswap</h2>
           <p>
-            Put the stock straight into a Mandate pool on Uniswap and earn your part of every swap&apos;s fee. You can take it out any time, with no
+            Put the stock straight into a pool of the hook on Uniswap and earn your part of every swap&apos;s fee. You can take it out any time, with no
             price needed.
           </p>
           <NetA className="btn" href={at("/money/#stock")}>
-            Put my stock into a Mandate pool
+            Put my stock into a pool of the hook
           </NetA>
         </div>
       )}
@@ -356,7 +356,7 @@ function BorrowBody({ rec, stockRec }: { rec: BorrowRecord; stockRec: StockRecor
           <a href={`${STOCK_NETWORK.explorer}/tx/${done.hash}`} target="_blank" rel="noreferrer">
             Open it on the explorer
           </a>
-          .{uniswap ? " Your dollars can earn too: put them into a Mandate pool on Uniswap from the money page." : ""}
+          .{uniswap ? " Your dollars can earn too: put them into a pool of the hook on Uniswap from the money page." : ""}
         </p>
       )}
       <p className="muted">{account ? <>Connected: <code>{account}</code> on {STOCK_NETWORK.chainName}</> : "No wallet connected."}</p>

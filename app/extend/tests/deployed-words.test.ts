@@ -75,7 +75,7 @@ describe("a deployed record never shows the sample", () => {
     const html = draw(OfferCard, { offer });
     expect(html).not.toContain("Sample data");
     expect(html).toContain(`Test pool · ${mandate.chainName}`);
-    expect(html).toMatch(/<h2 id="offer-title">Mandate pool<\/h2>/);
+    expect(html).toMatch(/<h2 id="offer-title">Access0x1 Hook pool<\/h2>/);
   });
 
   it("the card is tagged Sample when (and only when) its view is the sample", () => {

@@ -191,7 +191,7 @@ export function StockJoinPanel({ rec = stocks }: { rec?: StockRecord }) {
         <strong>{ownMoneyWords(STOCK_NETWORK.chainName, "part")}</strong>
       </p>
       <p>
-        Hold Tesla or another Stock Token on {STOCK_NETWORK.chainName}? Put it straight into a Mandate pool on Uniswap. Mandate swaps it on Uniswap to the
+        Hold Tesla or another Stock Token on {STOCK_NETWORK.chainName}? Put it straight into a pool of the hook on Uniswap. The hook swaps it on Uniswap to the
         coin the pool needs, at no less than Chainlink&apos;s price less a small band, then swaps only the part the pool&apos;s mix needs and joins. The
         shares come to you, and anything the join does not use comes back to your wallet in the same transaction.
       </p>
@@ -206,8 +206,8 @@ export function StockJoinPanel({ rec = stocks }: { rec?: StockRecord }) {
       {!on && (
         <Banner tone="info">
           {rec.gate && rec.pools.length === 0
-            ? `Mandate is live on ${STOCK_NETWORK.chainName}, and its record names no Stock Token pool: there is nothing to press here.`
-            : `Mandate's record on ${STOCK_NETWORK.chainName} names no Stock Token door: there is nothing to press here.`}
+            ? `The hook is live on ${STOCK_NETWORK.chainName}, and its record names no Stock Token pool: there is nothing to press here.`
+            : `The hook's record on ${STOCK_NETWORK.chainName} names no Stock Token door: there is nothing to press here.`}
         </Banner>
       )}
       {on && (
@@ -264,7 +264,7 @@ export function StockJoinPanel({ rec = stocks }: { rec?: StockRecord }) {
                 <>
                   <dt>The route gives at least</dt>
                   <dd className="num">
-                    {formatUnitsExact(ready.floor.value, offer.targetDecimals)} {offer.targetSymbol} (Chainlink&apos;s price less Mandate&apos;s band), or nothing happens
+                    {formatUnitsExact(ready.floor.value, offer.targetDecimals)} {offer.targetSymbol} (Chainlink&apos;s price less the hook&apos;s band), or nothing happens
                   </dd>
                 </>
               )}

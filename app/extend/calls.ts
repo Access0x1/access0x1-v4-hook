@@ -460,7 +460,7 @@ export type StockEnter = { key: PoolKey; payIn0: boolean; tokenIn: Address; amou
 export type StockPermit = { deadline: bigint; v: number; r: Hex; s: Hex };
 
 function gateOf(rec: StockRecord): Address {
-  if (!rec.gate || !rec.hook) throw new NotOurCall("Mandate is not on Robinhood Chain yet: nothing can be sent.");
+  if (!rec.gate || !rec.hook) throw new NotOurCall("The hook is not on Robinhood Chain yet: nothing can be sent.");
   return getAddress(rec.gate);
 }
 

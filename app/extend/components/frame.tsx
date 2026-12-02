@@ -109,7 +109,7 @@ export function NetLine({ leaving = false }: { leaving?: boolean }) {
 export function NotDeployed({ chainName }: { chainName: string }) {
   return (
     <Banner tone="warn" title="Not deployed yet">
-      This copy&apos;s record has no Mandate hook on {chainName}, so nothing here was read from a chain. The numbers below are a sample.
+      This copy&apos;s record has no hook on {chainName}, so nothing here was read from a chain. The numbers below are a sample.
     </Banner>
   );
 }

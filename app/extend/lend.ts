@@ -86,7 +86,7 @@ const ERRORS: Record<string, string> = {
   NothingIn: "That amount comes to nothing. Nothing was sent: type a larger amount.",
   NotHolder: "Only the position's holder can exit it. Nothing was sent.",
   NoPosition: "There is no such position. Nothing was sent.",
-  NotUsdgPool: "That pool is not a USDG pool of Mandate. Nothing was sent.",
+  NotUsdgPool: "That pool is not a USDG pool of the hook. Nothing was sent.",
   Expired: "The call's time ran out. Nothing was sent: press again.",
   Busy: "StockLend is in the middle of another call. Nothing was sent: press again.",
 };
