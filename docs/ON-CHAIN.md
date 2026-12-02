@@ -17,6 +17,7 @@ transaction hash and each contract's constructor arguments. Every receipt below 
 |---|---|---|
 | Mandate (the hook, address bits `0x28C8`) | `0x0e35514B94E46FBd75Db57606173f72B3E0628c8` | all four |
 | Hook (`src/Hook.sol`: the same hook without the swap returns-delta bit, address bits `0x28C0`; parking and dynamic-fee pools refused; linked to the same six libraries) | `0x26d74318430E761643E81B6434b9dC89b9a868c0` | Ethereum since 2026-12-02 (transaction `0x57ef4c645e7727c0bfc25a957884b02ec43973d91da9b0156da79ff2db04a97a`, block 26539428); Sepolia (test) |
+| Hook's first pool (ETH / USDC, fixed fee 0.05%, tick spacing 10, opened 2026-12-02 by `script/hook-pool.sh`; receipts, standing exits and a 10% swap-fee share on, manager's fee 10%; first deposit 7920 raw USDC and 4659622274326 wei) | pool id `0xffd4624d5e316b711b8ebd07c353b6959b4cb1c521633c0c7fa7e7e7b7c3e288`; its pot (`HumanRebate`) `0xd660599C835011D999A11F839598303bf7FdB5Be` | Ethereum, blocks 26539621 to 26539627; the pot is verified on Etherscan and Sourcify |
 | MandateFill (the UniswapX filler: fills orders of $500 and up out of the hook's pools; no owner, holds nothing between fills) | `0x0df07De7B9a7d8f347a1C4928b6683fE0e396c80` | all four |
 | ChainlinkSource (the price source; waits 3600 s before it counts a coin) | `0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808` | Ethereum, Base, Unichain |
 | StockGate (the price source and the way in on Robinhood Chain; owned by the Safe) | `0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE` | Robinhood Chain |
