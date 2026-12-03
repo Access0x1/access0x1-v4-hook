@@ -51,7 +51,7 @@ describe("the verified humans page before the check", () => {
       expect(navOf(mandate).some((l) => l.href.includes("/human"))).toBe(false);
       const cfg = (await import("../next.config")) as unknown as { default: { pageExtensions?: string[] } };
       expect(cfg.default.pageExtensions).toContain("pot.tsx");
-      expect(html).toContain("Verified humans runs on Base, Unichain and Ethereum, with real money, not on test coins on Unichain Sepolia.");
+      expect(html).toContain("Verified humans runs on Ethereum, Unichain and Base, with real money, not on test coins on Unichain Sepolia.");
       expect(html).not.toMatch(/nothing to press|not yet|missing|coming/i);
     } else {
       expect(html).toContain("Checking these contracts on the chain before anything is shown");
@@ -93,7 +93,7 @@ describe("the verified humans page before the check", () => {
     expect(html).toContain("Not deployed yet");
     expect(buttons(html)).toEqual([]);
     const none = draw(HumanPage, { rec: NOT_DEPLOYED });
-    expect(none).toContain("Verified humans runs on Base, Unichain and Ethereum");
+    expect(none).toContain("Verified humans runs on Ethereum, Unichain and Base");
     expect(buttons(none)).toEqual([]);
   });
 

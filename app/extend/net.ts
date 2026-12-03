@@ -7,9 +7,9 @@
 // (Robinhood Chain) run on their own network with real money whatever ?net= says, an address with no ?net= among them; each says so in its
 // first screen and the menu marks it (components/site.ts ownMoneyWords). The lend page runs on its test networks whatever ?net= says.
 
-export const NETS = ["test", "base", "unichain", "ethereum"] as const;
+export const NETS = ["test", "ethereum", "unichain", "base"] as const;
 export type NetKey = (typeof NETS)[number];
-export const MAIN_NETS = ["base", "unichain", "ethereum"] as const;
+export const MAIN_NETS = ["ethereum", "unichain", "base"] as const;
 export type MainNetKey = (typeof MAIN_NETS)[number];
 
 export const NET_LABEL: Record<NetKey, string> = { test: "Test coins", base: "Base", unichain: "Unichain", ethereum: "Ethereum" };
@@ -75,9 +75,9 @@ export function hrefFor(net: NetKey, loc: { pathname: string; search: string; ha
   return withNet(`${loc.pathname}${loc.search}${loc.hash ?? ""}`, net);
 }
 
-/** REAL MONEY IS THE DEFAULT (owner, 2026-12-02): an address with no ?net= is sent to the same page on Unichain's main network before it
+/** REAL MONEY IS THE DEFAULT (owner, 2026-12-02): an address with no ?net= is sent to the same page on Ethereum before it
  *  draws; pickNet is unchanged, so test coins are reached by ?net=test (the menu's "Test coins"), and every link still names its network.
  *  On a test load, and on the lend page (test networks whatever ?net= says), <html> gets data-net-test: look.css shows the shimmering
  *  "Test network" badge. */
-export const DEFAULT_NET: MainNetKey = "unichain";
+export const DEFAULT_NET: MainNetKey = "ethereum";
 export const NET_DEFAULT_SCRIPT = `(function(){var q=new URLSearchParams(location.search),n=q.get("net"),h=document.documentElement;if(n===null){q.set("net","${DEFAULT_NET}");h.setAttribute("${NET_WAIT_ATTR}","");location.replace(location.pathname+"?"+q+location.hash);return}if(["${MAIN_NETS.join('","')}"].indexOf(n.toLowerCase())<0||/\\/lend\\/?$/.test(location.pathname))h.setAttribute("data-net-test","")})()`;

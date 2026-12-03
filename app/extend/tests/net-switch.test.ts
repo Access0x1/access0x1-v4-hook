@@ -97,7 +97,7 @@ describe("each main network's record", () => {
   });
 });
 
-// Real money says real money: on Base, Unichain and Ethereum no page calls its coins test coins, no link sends a person back to the test
+// Real money says real money: on Ethereum, Unichain and Base no page calls its coins test coins, no link sends a person back to the test
 // network, and the content policy lets each network's reads through (the HTML is built once, as the test network, and serves all four).
 describe("on a main network the words say real money", () => {
   const base = recordFor("base");
@@ -479,7 +479,7 @@ describe("on the client, with a main pick (?net=base): every link names it", () 
     expect(parts[3]).not.toContain(TEST_WORDS);
   });
 
-  it("the menu follows the load's network: Verified humans on Base, Unichain and Ethereum, Pay privately on Ethereum, neither on test", async () => {
+  it("the menu follows the load's network: Verified humans on Ethereum, Unichain and Base, Pay privately on Ethereum, neither on test", async () => {
     for (const [q, human, priv] of [
       ["?net=base", true, false],
       ["?net=unichain", true, false],
@@ -545,8 +545,8 @@ describe("the home page's 'These pages' sentence for a main record", () => {
 });
 
 describe("Verified humans and Pay privately: built for every network that has them, and where they run said on the others", () => {
-  it("the networks: Verified humans on Base, Unichain and Ethereum (each names pot 0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9), Pay privately on Ethereum", () => {
-    expect(humanNets()).toEqual(["base", "unichain", "ethereum"]);
+  it("the networks: Verified humans on Ethereum, Unichain and Base (each names pot 0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9), Pay privately on Ethereum", () => {
+    expect(humanNets()).toEqual(["ethereum", "unichain", "base"]);
     expect(privateNets()).toEqual(["ethereum"]);
     for (const k of humanNets()) expect(recordFor(k).pot).toBe(getAddress("0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9"));
     expect(recordFor("test").pot).toBeNull();
@@ -569,7 +569,7 @@ describe("Verified humans and Pay privately: built for every network that has th
 
   it("the human page on the test network (as built): one sentence of where it runs and a link to each network, each naming it", () => {
     const html = draw(HumanPage, {});
-    expect(html).toContain("Verified humans runs on Base, Unichain and Ethereum, with real money, not on test coins on Unichain Sepolia.");
+    expect(html).toContain("Verified humans runs on Ethereum, Unichain and Base, with real money, not on test coins on Unichain Sepolia.");
     expect(hrefsOf(html)).toEqual(expect.arrayContaining(["/human/?net=base", "/human/?net=unichain", "/human/?net=ethereum"]));
     expect(html.match(/<h1\b/g)?.length).toBe(1);
     expect(html).not.toMatch(SAYS_MISSING);
@@ -631,7 +631,7 @@ describe("the switch re-reads the address", () => {
     expect(added.sort()).toEqual(["hashchange", "popstate"]);
     stop();
     expect(removed.sort()).toEqual(["hashchange", "popstate"]);
-    expect(NETS).toEqual(["test", "base", "unichain", "ethereum"]);
+    expect(NETS).toEqual(["test", "ethereum", "unichain", "base"]);
   });
 });
 
@@ -670,7 +670,7 @@ describe("<main> on an address naming a main network: the first draw agrees with
     }
   });
 
-  it("on Base, Unichain and Ethereum the first draw leaves <main> empty, as the script left the document, and the next draw holds the page", async () => {
+  it("on Ethereum, Unichain and Base the first draw leaves <main> empty, as the script left the document, and the next draw holds the page", async () => {
     for (const q of ["?net=base", "?net=unichain", "?net=ethereum", "?net=BASE", "?x=1&net=ethereum"]) {
       expect(await mainOn(q, "hydrating"), q).toBe(EMPTY);
       expect(await mainOn(q, "after"), q).toBe(FULL);
