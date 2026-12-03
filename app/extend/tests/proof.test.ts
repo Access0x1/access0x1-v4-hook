@@ -84,21 +84,12 @@ describe("the proof on the front page", () => {
     expect(page).not.toContain("Nothing is live on them yet");
   });
 
-  it("a live network's pool is said open exactly when its record names the pool; with none, one sentence and no pool shown", () => {
+  it("a live network's pool is on record exactly when it is marked open, and the page says nothing about a pool that is not", () => {
     for (const m of MAINNETS.filter((x) => x.status === "live")) {
       const rec = JSON.parse(readFileSync(path.join(REPO, "deployments", `${m.chainId}.mandate.json`), "utf8"));
       expect(m.pool, m.name).toBe(Boolean(rec.pool));
     }
-    const page = draw(WhereAndProof, { rec: DEPLOYED });
-    const without = MAINNETS.filter((x) => x.status === "live" && !x.pool).map((x) => x.name);
-    if (without.length > 0) {
-      // the page writes the names as a list ("A, B and C"), so the sentence is read and each name is looked for in it
-      const said = /No pool is open on ([^:.]+?) yet[:.]/.exec(page);
-      expect(said, "the sentence is on the page").not.toBeNull();
-      const names = said![1].split(/, | and /);
-      expect([...names].sort()).toEqual([...without].sort());
-    }
-    else expect(page).not.toContain("No pool is open on");
+    expect(draw(WhereAndProof, { rec: DEPLOYED })).not.toContain("No pool is open");
   });
 
   it("the panel says the numbers and links the hook's source only when the record has a hook", () => {

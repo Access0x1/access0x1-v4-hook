@@ -291,7 +291,6 @@ function HowAndLimits() {
 export function WhereAndProof({ rec }: { rec: MandateRecord }) {
   const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
   const live = MAINNETS.filter((m) => m.status === "live" && m.hook);
-  const next = MAINNETS.filter((m) => m.status !== "live");
   const oneAddress = live.length > 0 && live.every((m) => (m.hook as string).toLowerCase() === (live[0].hook as string).toLowerCase());
   return (
     <details className="panel">
@@ -316,8 +315,6 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
             </span>
           ))}
           , read back from the chain after its deploy.
-          {/* a live hook whose record names no pool yet: one sentence, no pool panel (owner: a part that is off is not rendered) */}
-          {live.some((m) => !m.pool) && ` No pool is open on ${listed(live.filter((m) => !m.pool).map((m) => m.name))} yet.`}
         </p>
       )}
       <p>
@@ -335,12 +332,6 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
           "No hook address is in this copy's record yet."
         )}
       </p>
-      {next.length > 0 && (
-        <p>
-          <strong>Next:</strong> the same hook on {listed(next.map((m) => m.name))}. Its deploy has been rehearsed on a copy of each of these
-          networks taken at a recent block; this page names an address there once it is live and read back from the chain.
-        </p>
-      )}
       <ul className="plain-list">
         <li>
           {n(PROOF.tests)} tests pass (<code>forge test</code>, hook commit <code>{PROOF.commit}</code>).
