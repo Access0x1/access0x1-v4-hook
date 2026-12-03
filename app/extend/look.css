@@ -514,3 +514,35 @@ html[data-net-test] body::after {
 @media (prefers-reduced-motion: reduce) {
   html[data-net-test] body::after { animation: none; }
 }
+
+/* Access0x1's mark in the header: the zero with its three dots. */
+.brand-mark {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  border: 3px solid #0891a0;
+  background:
+    radial-gradient(circle at 50% 28%, #85ced1 0 2px, transparent 2.5px),
+    radial-gradient(circle at 29% 66%, #85ced1 0 2px, transparent 2.5px),
+    radial-gradient(circle at 71% 66%, #85ced1 0 2px, transparent 2.5px);
+  box-shadow: none;
+}
+.brand-mark::after {
+  display: none;
+}
+/* A faint field of dots behind the top of every page, densest to the upper right, as a rising chart's paper. Behind everything. */
+body {
+  position: relative;
+  isolation: isolate;
+}
+body::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 34rem;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(circle, color-mix(in oklab, #85ced1 55%, transparent) 1.2px, transparent 1.7px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(120% 100% at 85% 0%, #000 0%, rgb(0 0 0 / 35%) 40%, transparent 70%);
+}
