@@ -8,7 +8,7 @@ import { SiteMenu } from "../components/site-menu";
 import { FooterWords } from "../components/footer-words";
 import { NetA, NetMain, NetReady } from "../components/net-link";
 import { CONTENT_POLICY, NAV, NAV_BY_NET, at } from "../components/site";
-import { NETS, NET_MAIN_SCRIPT, NET_WAIT_SCRIPT, NET_WAIT_WORDS } from "../net";
+import { NETS, NET_DEFAULT_SCRIPT, NET_MAIN_SCRIPT, NET_WAIT_SCRIPT, NET_WAIT_WORDS } from "../net";
 
 export const metadata: Metadata = {
   title: { default: "Access0x1 Hook", template: "%s · Access0x1 Hook" },
@@ -28,6 +28,7 @@ export default function MandateLayout({ children }: { children: React.ReactNode 
             with that network (net-link.tsx NetReady); a test load is left as it is */}
         {/* the script as a text child: React 19 writes a <script>'s text as it is (no raw-HTML door: extend/tests/gates.test.ts) */}
         <script>{NET_WAIT_SCRIPT}</script>
+        <script>{NET_DEFAULT_SCRIPT}</script>
       </head>
       <body>
         <p className="net-wait-note" role="status">

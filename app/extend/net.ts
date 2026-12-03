@@ -74,3 +74,10 @@ export function withNet(link: string, net: NetKey): string {
 export function hrefFor(net: NetKey, loc: { pathname: string; search: string; hash?: string }): string {
   return withNet(`${loc.pathname}${loc.search}${loc.hash ?? ""}`, net);
 }
+
+/** REAL MONEY IS THE DEFAULT (owner, 2026-12-02): an address with no ?net= is sent to the same page on Unichain's main network before it
+ *  draws; pickNet is unchanged, so test coins are reached by ?net=test (the menu's "Test coins"), and every link still names its network.
+ *  On a test load, and on the lend page (test networks whatever ?net= says), <html> gets data-net-test: look.css shows the shimmering
+ *  "Test network" badge. */
+export const DEFAULT_NET: MainNetKey = "unichain";
+export const NET_DEFAULT_SCRIPT = `(function(){var q=new URLSearchParams(location.search),n=q.get("net"),h=document.documentElement;if(n===null){q.set("net","${DEFAULT_NET}");h.setAttribute("${NET_WAIT_ATTR}","");location.replace(location.pathname+"?"+q+location.hash);return}if(["${MAIN_NETS.join('","')}"].indexOf(n.toLowerCase())<0||/\\/lend\\/?$/.test(location.pathname))h.setAttribute("data-net-test","")})()`;

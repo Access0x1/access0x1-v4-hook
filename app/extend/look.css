@@ -488,3 +488,29 @@ html[data-net-wait] .net-wait-note {
     visibility: visible;
   }
 }
+
+/* The test network says so on every screen (net.ts NET_DEFAULT_SCRIPT): a slow shine, still for those who ask for less motion. */
+html[data-net-test] body::after {
+  content: "Test network: no real money";
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 50;
+  white-space: nowrap;
+  pointer-events: none;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 2px solid var(--color-warn);
+  font-weight: 700;
+  color: CanvasText;
+  background: linear-gradient(100deg, Canvas 40%, color-mix(in oklab, var(--color-warn) 45%, Canvas) 50%, Canvas 60%) 0 0 / 250% 100%;
+  animation: net-test-shine 2.6s linear infinite;
+}
+@keyframes net-test-shine {
+  from { background-position: 100% 0; }
+  to { background-position: -50% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-net-test] body::after { animation: none; }
+}

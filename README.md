@@ -25,7 +25,7 @@ follows the price, collect every swap's fee, and leave any time with nothing but
   | Everything else (open at Chainlink's price, one range that follows it, shares, limit orders, the curator's limits, the exit) | the same code, the same six libraries | the same |
   | Live | Ethereum, Base, Unichain, Robinhood Chain; pools on the first three; Sepolia (test) | Ethereum, Base, Unichain, Robinhood Chain; pools on three |
 
-- **Try it:** [access0x1.com/hook](https://access0x1.com/hook) (its buttons use the test pool on Unichain Sepolia, test coins).
+- **Try it:** [access0x1.com/hook](https://access0x1.com/hook) opens on Unichain with real money; [access0x1.com/hook/?net=test](https://access0x1.com/hook/?net=test) uses the test pool on Unichain Sepolia, test coins.
 - **Adding liquidity:** Liquidity enters through the hook's `join` and leaves with `exit` on the hook; a provider who joins holds the hook's shares, not a v4 position token. A gated or close-only pool refuses an add from outside the hook (`OutsideLiquidity()`); the five open ETH/USDC pools (two on Ethereum and two on Base, one of each pair curated by RangeDesk with tick spacing 20, and one on Unichain) have no gate and no registry (`settingsOf`, read 2026-12-01), so the hook does not refuse an outside add there. The LP fee is dynamic, capped at 1%, and is credited at the next join, exit, range move or public `settle`.
 
 ## Why someone puts money in the hook
