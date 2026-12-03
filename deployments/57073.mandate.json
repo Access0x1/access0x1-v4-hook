@@ -1,0 +1,176 @@
+{
+  "chainId": 57073,
+  "chain": "ink",
+  "deployer": "0xa121e1ef31bbf0826aa67dc01e7977e80af58d73",
+  "commit": "404c08c",
+  "safe": "0x303dD8247D4F33E57564714e410cEdF66af65c12",
+  "source": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+  "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+  "stats": "0x7B0E70356a7653451dF96a948F3eF0E2CA940317",
+  "pot": "0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9",
+  "tipJar": "0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB",
+  "floor": "0x0000000000000000000000000000000000000000",
+  "wait": 3600,
+  "libraries": [
+    "src/libraries/Curation.sol:Curation:0x06b95B98BB6Fa359193B065478c5dF562EA0fE29",
+    "src/libraries/Money.sol:Money:0x5795e590366f58Dbed4883b39DDbCC80f481249E",
+    "src/libraries/Opening.sol:Opening:0x60767f81C01396ec0acf751aBf061D7B1aE948C6",
+    "src/libraries/Orders.sol:Orders:0x841e240463238662534DA0C280873fF3610f9a33",
+    "src/libraries/Swapping.sol:Swapping:0x2FeA09f4963f862A7069A8fefA418fed931CD3B8",
+    "src/libraries/Waits.sol:Waits:0x90dbc3A63630e85BF06f3613bdC7B34A501901f3"
+  ],
+  "contracts": [
+    {
+      "name": "ChainlinkSource",
+      "path": "src/price/ChainlinkSource.sol",
+      "address": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+      "args": "0x000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c120000000000000000000000000000000000000000000000000000000000000e10000000000000000000000000fb6aca74a4069b69c4383e8be8f7d34e4afec3fb"
+    },
+    {
+      "name": "Mandate",
+      "path": "src/Mandate.sol",
+      "address": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "args": "0x000000000000000000000000360e68faccca8ca495c1b759fd9eee466db9fb320000000000000000000000003a196208dc29f3db42a3e0af50e6efbac00aa808"
+    },
+    {
+      "name": "MandateStats",
+      "path": "src/helpers/MandateStats.sol",
+      "address": "0x7B0E70356a7653451dF96a948F3eF0E2CA940317",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8"
+    },
+    {
+      "name": "HumanRebate",
+      "path": "src/helpers/HumanRebate.sol",
+      "address": "0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c12"
+    },
+    {
+      "name": "TipJar",
+      "path": "src/helpers/TipJar.sol",
+      "address": "0x90C479cD92DE3d0FDCC90fd4dE7b76642a3ab8EB",
+      "args": "0x0000000000000000000000000e35514b94e46fbd75db57606173f72b3e0628c8000000000000000000000000303dd8247d4f33e57564714e410cedf66af65c1200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "Curation",
+      "path": "src/libraries/Curation.sol",
+      "address": "0x06b95b98bb6fa359193b065478c5df562ea0fe29",
+      "args": ""
+    },
+    {
+      "name": "Waits",
+      "path": "src/libraries/Waits.sol",
+      "address": "0x90dbc3a63630e85bf06f3613bdc7b34a501901f3",
+      "args": ""
+    },
+    {
+      "name": "Opening",
+      "path": "src/libraries/Opening.sol",
+      "address": "0x60767f81c01396ec0acf751abf061d7b1ae948c6",
+      "args": ""
+    },
+    {
+      "name": "Orders",
+      "path": "src/libraries/Orders.sol",
+      "address": "0x841e240463238662534da0c280873ff3610f9a33",
+      "args": ""
+    },
+    {
+      "name": "Swapping",
+      "path": "src/libraries/Swapping.sol",
+      "address": "0x2fea09f4963f862a7069a8fefa418fed931cd3b8",
+      "args": ""
+    },
+    {
+      "name": "Money",
+      "path": "src/libraries/Money.sol",
+      "address": "0x5795e590366f58dbed4883b39ddbcc80f481249e",
+      "args": ""
+    }
+  ],
+  "kitTransactions": [
+    {
+      "hash": "0xb3289941e2928a480be66a35f5108f937a5108b6a98199f013559cb06e4dd410",
+      "contract": "Curation",
+      "address": "0x06b95b98bb6fa359193b065478c5df562ea0fe29",
+      "function": null
+    },
+    {
+      "hash": "0xa132e1f10e2611c41b06bcaaa6c0a663d5f47829d4f856613b13b0975e1381da",
+      "contract": "Waits",
+      "address": "0x90dbc3a63630e85bf06f3613bdc7b34a501901f3",
+      "function": null
+    },
+    {
+      "hash": "0xf5721dfc1e51e750558f8b36a0e4342f326fafb5e5c382057393feca62495605",
+      "contract": "Opening",
+      "address": "0x60767f81c01396ec0acf751abf061d7b1ae948c6",
+      "function": null
+    },
+    {
+      "hash": "0xd5a88bbcc93d81dddffa71b624535e82b6526657608cab187e50a43dd3faf42f",
+      "contract": "Orders",
+      "address": "0x841e240463238662534da0c280873ff3610f9a33",
+      "function": null
+    },
+    {
+      "hash": "0x5620637f7b440af49b4399c5cf5f320915d3c01e2c148a0666a10821b07d0e3e",
+      "contract": "Swapping",
+      "address": "0x2fea09f4963f862a7069a8fefa418fed931cd3b8",
+      "function": null
+    },
+    {
+      "hash": "0x551dce34783b30587090e0e3aa24139f97681fa40f837c20076c4913a0a03dfa",
+      "contract": "Money",
+      "address": "0x5795e590366f58dbed4883b39ddbcc80f481249e",
+      "function": null
+    },
+    {
+      "hash": "0xaceee52f740c93c62e907055e55d990ed9dfbeb0a52856a459b958185ca84731",
+      "contract": null,
+      "address": "0x4e1dcf7ad4e460cfd30791ccc4f9c8a4f820ec67",
+      "function": "createProxyWithNonce(address,bytes,uint256)"
+    },
+    {
+      "hash": "0x2bd76950f787ce5d2d2e4a47a1aa718f8cb4f630f1215eaec29ed3a9b52a80e6",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0x6ee41eca3f113f321888115a75032886a2bd69d36a05a6bcb54a66e5cb2d74a7",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0x810f8f9ed9e1ceb6c7332a212c37e1d17e7988223db54aa8144986082726f6b2",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0x230d7e81f50bcce72dd7b79f84ccf034c52167cb9ad6bb9c0f6e0331a793c0c3",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0xc81a1bfe1188264c04d87f341bd197076adab06a8de2b133fe00493737b6ea22",
+      "contract": null,
+      "address": "0x303dd8247d4f33e57564714e410cedf66af65c12",
+      "function": "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"
+    },
+    {
+      "hash": "0x84205eade94c558afd30028ffda1c2e7f9a047165dbb2a95eff3e3e83d6b83ec",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    },
+    {
+      "hash": "0xda6815247c8dbcf1e913ebe001503dbec95feb2d974fafbd2dfb21309d54e05f",
+      "contract": null,
+      "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
+      "function": "deployCreate3(bytes32,bytes)"
+    }
+  ]
+}
