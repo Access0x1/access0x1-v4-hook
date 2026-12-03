@@ -2,7 +2,7 @@
 
 ![Access0x1 Hook: a range that follows Chainlink's price inside fixed bounds](docs/hero.svg)
 
-**The Hookathon entry (project HK-UHI11-1185) is the build named `Hook`**: `src/Hook.sol`, live on Ethereum at `0x26d74318430E761643E81B6434b9dC89b9a868c0` (address bits `0x28C0`), with an ETH/USDC pool at a fixed 0.05% fee (pool id `0xffd4624d5e316b711b8ebd07c353b6959b4cb1c521633c0c7fa7e7e7b7c3e288`, `deployments/1.mandate.json`, `access0x1Hook`). It was submitted to Uniswap's routing allowlist and to the Hooklist on 2026-12-02. It is the second build of this repository's one source; the first, fuller build is the contract named `Mandate` (`src/Mandate.sol`), and most of this page describes that one: where the two differ, the table below says how.
+**The Hookathon entry (project HK-UHI11-1185) is the build named `Hook`**: `src/Hook.sol`, live on Ethereum, Base, Unichain and Robinhood Chain at one address, `0x26d74318430E761643E81B6434b9dC89b9a868c0` (address bits `0x28C0`), with an ETH/USDC pool at a fixed 0.05% fee on Ethereum (pool id `0xffd4624d5e316b711b8ebd07c353b6959b4cb1c521633c0c7fa7e7e7b7c3e288`), Base (`0x2b8d35cd68f9d7c3f17744678907b8207c947134c48ba4b04fb1b0571512dec0`) and Unichain (`0x63a1067fe23b7f21372dc795c154cb4491ebc478e5457752d73edb48614f3694`) (`deployments/<chain id>.mandate.json`, `access0x1Hook`). It was submitted to Uniswap's routing allowlist and to the Hooklist on 2026-12-02. It is the second build of this repository's one source; the first, fuller build is the contract named `Mandate` (`src/Mandate.sol`), and most of this page describes that one: where the two differ, the table below says how.
 
 The first build's contract is named `Mandate`: that is the name the explorers show for it, and the name a wallet shows when you sign a request for either build (the signing name is in the libraries both share). Its helpers `MandateFill` and `MandateStats` carry the same name. The contracts are immutable, so those names stay.
 
@@ -11,7 +11,7 @@ follows the price, collect every swap's fee, and leave any time with nothing but
 
 - **Live** on Ethereum, Base, Unichain and Robinhood Chain at one address, `0x0e35514B94E46FBd75Db57606173f72B3E0628c8`
   (`deployments/*.mandate.json`). ETH/USDC pools are open on Ethereum, Base and Unichain. On Robinhood Chain no pool of the hook is open; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool for any holder with one coin in one transaction.
-- **Two builds of one source, two address masks.** `Hook` (`src/Hook.sol`, live on Ethereum at
+- **Two builds of one source, two address masks.** `Hook` (`src/Hook.sol`, live on four networks at
   `0x26d74318430E761643E81B6434b9dC89b9a868c0`) is the build with nothing Uniswap's routing asks a form for; `Mandate`
   (`src/Mandate.sol`, the address above) adds two things on top of it.
 
@@ -23,7 +23,7 @@ follows the price, collect every swap's fee, and leave any time with nothing but
   | Parking a token (WAIT) | refused (`NoParkingInThisHook`) | yes |
   | hookData | not needed | not needed |
   | Everything else (open at Chainlink's price, one range that follows it, shares, limit orders, the curator's limits, the exit) | the same code, the same six libraries | the same |
-  | Live | Ethereum since 2026-12-02; Sepolia (test) | Ethereum, Base, Unichain, Robinhood Chain; pools on three |
+  | Live | Ethereum, Base, Unichain, Robinhood Chain; pools on the first three; Sepolia (test) | Ethereum, Base, Unichain, Robinhood Chain; pools on three |
 
 - **Try it:** [access0x1.com/hook](https://access0x1.com/hook) (its buttons use the test pool on Unichain Sepolia, test coins).
 - **Adding liquidity:** Liquidity enters through the hook's `join` and leaves with `exit` on the hook; a provider who joins holds the hook's shares, not a v4 position token. A gated or close-only pool refuses an add from outside the hook (`OutsideLiquidity()`); the five open ETH/USDC pools (two on Ethereum and two on Base, one of each pair curated by RangeDesk with tick spacing 20, and one on Unichain) have no gate and no registry (`settingsOf`, read 2026-12-01), so the hook does not refuse an outside add there. The LP fee is dynamic, capped at 1%, and is credited at the next join, exit, range move or public `settle`.
