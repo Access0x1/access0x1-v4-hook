@@ -32,6 +32,7 @@ contract RestoreForkTest is Test {
     function _usdc() internal view returns (address) {
         if (block.chainid == 1) return 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
         if (block.chainid == 8453) return 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913;
+        if (block.chainid == 57073) return 0x2D270e6886d130D724215A266106e6832161EAEd;
         return 0x078D782b760474a361dDA0AF3839290b0EF57AD6;
     }
 
