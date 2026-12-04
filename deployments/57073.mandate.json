@@ -172,5 +172,18 @@
       "address": "0xba5ed099633d3b313e4d5f7bdc1305d3c28ba5ed",
       "function": "deployCreate3(bytes32,bytes)"
     }
-  ]
+  ],
+  "pool": {
+    "poolId": "0xda96fd9f0f2d971c54c7c88babe60891e4c7459998f6dbd3b91a5f735cdb2fea",
+    "currency0": "0x0000000000000000000000000000000000000000",
+    "currency1": "0x2D270e6886d130D724215A266106e6832161EAEd",
+    "fee": "0x800000",
+    "tickSpacing": 10,
+    "transactions": [
+      "0x06161b3892a2076ccd2abdecd14ccc3fdedd4f938bc13e2c4961efdadcf2c0be",
+      "0xe035e8dec4db910abab2ef14e38439ca1f906d8b6fbb1ad2a6a105c2ddc6686e",
+      "0x20c26f4b0c2cec3f10677319cc2b5325738236fc6d6f95d9727e219f656f117f",
+      "0x59ca0b82f0c70b2a2203c342636cb9dfd17e89fba0871cc259855c0c0e21ca2d"
+    ]
+  }
 }

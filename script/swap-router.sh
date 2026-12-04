@@ -6,7 +6,7 @@
 #   bash script/swap-router.sh <net> check   sends nothing: builds, asks the node for the creation's gas, shows balance and cost
 #   bash script/swap-router.sh <net> live    SENDS one transaction (type SEND, then the keystore password); reads it back, writes
 #                                            "swapRouter" into deployments/<id>.mandate.json, verifies on Sourcify
-#   <net>: ethereum, unichain, base
+#   <net>: ethereum, unichain, base, ink
 set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 stop() { echo "STOP: $*" >&2; exit 1; }
@@ -15,7 +15,8 @@ case "$NET" in
   ethereum) ID=1; RPC=https://ethereum-rpc.publicnode.com; SEND_RPC=https://rpc.flashbots.net/fast; MANAGER=0x000000000004444c5dc75cB358380D2e3dE08A90;;
   base) ID=8453; RPC=https://mainnet.base.org; SEND_RPC=$RPC; MANAGER=0x498581fF718922c3f8e6A244956aF099B2652b2b;;
   unichain) ID=130; RPC=https://mainnet.unichain.org; SEND_RPC=$RPC; MANAGER=0x1F98400000000000000000000000000000000004;;
-  *) stop "usage: bash script/swap-router.sh ethereum|base|unichain check|live";;
+  ink) ID=57073; RPC=https://rpc-gel.inkonchain.com; SEND_RPC=$RPC; MANAGER=0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32;;
+  *) stop "usage: bash script/swap-router.sh ethereum|base|unichain|ink check|live";;
 esac
 DEPLOYER=0xA121e1eF31BbF0826aa67dc01e7977e80Af58D73
 SRC=lib/uniswap-hooks/lib/v4-core/src/test/PoolSwapTest.sol
