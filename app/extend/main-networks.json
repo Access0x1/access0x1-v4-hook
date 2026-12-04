@@ -8,7 +8,7 @@
   "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
   "lens": null,
   "priceSource": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
-  "swapRouter": null,
+  "swapRouter": "0x285Da611AA6C154205384E1b9184cd91d6620c6A",
   "mask": "0x28C8",
   "pools": [
    {
@@ -41,7 +41,7 @@
   "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
   "lens": null,
   "priceSource": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
-  "swapRouter": null,
+  "swapRouter": "0xfb93352698150e720Bf0A321DEf3aC98D90B9874",
   "mask": "0x28C8",
   "pools": [
    {
@@ -74,7 +74,7 @@
   "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
   "lens": null,
   "priceSource": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
-  "swapRouter": null,
+  "swapRouter": "0x7f0e5D450a35d220a8c51D388AD3F82739D0E2c5",
   "mask": "0x28C8",
   "pools": [
    {

@@ -228,5 +228,6 @@
         "0x8f5b76dd5a1fe9167ab704bf3816715dd2a7c1be77cd758ff53b97ebdc188961"
       ]
     }
-  }
+  },
+  "swapRouter": "0xfb93352698150e720Bf0A321DEf3aC98D90B9874"
 }

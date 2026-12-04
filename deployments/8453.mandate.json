@@ -312,5 +312,6 @@
         "ageLimit": 95040
       }
     ]
-  }
+  },
+  "swapRouter": "0x285Da611AA6C154205384E1b9184cd91d6620c6A"
 }

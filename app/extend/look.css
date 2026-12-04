@@ -497,7 +497,7 @@ html[data-net-test] body::after {
   bottom: 12px;
   transform: translateX(-50%);
   z-index: 50;
-  white-space: nowrap;
+  width: max-content;
   pointer-events: none;
   padding: 8px 16px;
   border-radius: 999px;
@@ -520,11 +520,11 @@ html[data-net-test] body::after {
   width: 1.5rem;
   height: 1.5rem;
   border-radius: 50%;
-  border: 3px solid #0891a0;
+  border: 3px solid var(--color-accent);
   background:
-    radial-gradient(circle at 50% 28%, #85ced1 0 2px, transparent 2.5px),
-    radial-gradient(circle at 29% 66%, #85ced1 0 2px, transparent 2.5px),
-    radial-gradient(circle at 71% 66%, #85ced1 0 2px, transparent 2.5px);
+    radial-gradient(circle at 50% 28%, var(--color-accent) 0 2px, transparent 2.5px),
+    radial-gradient(circle at 29% 66%, var(--color-accent) 0 2px, transparent 2.5px),
+    radial-gradient(circle at 71% 66%, var(--color-accent) 0 2px, transparent 2.5px);
   box-shadow: none;
 }
 .brand-mark::after {
@@ -542,7 +542,7 @@ body::before {
   height: 34rem;
   z-index: -1;
   pointer-events: none;
-  background-image: radial-gradient(circle, color-mix(in oklab, #85ced1 55%, transparent) 1.2px, transparent 1.7px);
+  background-image: radial-gradient(circle, color-mix(in oklab, var(--color-accent) 55%, transparent) 1.2px, transparent 1.7px);
   background-size: 22px 22px;
-  mask-image: radial-gradient(120% 100% at 85% 0%, #000 0%, rgb(0 0 0 / 35%) 40%, transparent 70%);
+  mask-image: radial-gradient(120% 100% at 85% 0%, var(--color-text) 0%, color-mix(in oklab, var(--color-text) 35%, transparent) 40%, transparent 70%);
 }

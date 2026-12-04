@@ -71,6 +71,13 @@
       }
     },
     {
+      "chainId": 57073,
+      "chainName": "Ink",
+      "explorer": "https://explorer.inkonchain.com",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "pool": null
+    },
+    {
       "chainId": 4663,
       "chainName": "Robinhood Chain",
       "explorer": "https://robinhoodchain.blockscout.com",

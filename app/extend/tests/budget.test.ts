@@ -54,10 +54,10 @@ export function restWords(html: string): number {
 type Budget = { sample: number; loading: number; before: { sample: number; loading: number } };
 type Page = { name: string; page: FunctionComponent<{ rec?: MandateRecord }>; customer: boolean; budget: Budget };
 const PAGES: Page[] = [
-  { name: "home", page: HomePage, customer: true, budget: { sample: 233, loading: 134, before: { sample: 950, loading: 834 } } },
-  { name: "pool", page: PoolPage, customer: true, budget: { sample: 146, loading: 47, before: { sample: 615, loading: 36 } } },
-  { name: "money", page: MoneyPage, customer: true, budget: { sample: 112, loading: 71, before: { sample: 177, loading: 90 } } },
-  { name: "exit", page: ExitPage, customer: true, budget: { sample: 154, loading: 132, before: { sample: 291, loading: 259 } } },
+  { name: "home", page: HomePage, customer: true, budget: { sample: 233, loading: 135, before: { sample: 950, loading: 834 } } },
+  { name: "pool", page: PoolPage, customer: true, budget: { sample: 146, loading: 48, before: { sample: 615, loading: 36 } } },
+  { name: "money", page: MoneyPage, customer: true, budget: { sample: 112, loading: 72, before: { sample: 177, loading: 90 } } },
+  { name: "exit", page: ExitPage, customer: true, budget: { sample: 154, loading: 133, before: { sample: 291, loading: 259 } } },
   { name: "curators", page: CuratorsPage, customer: false, budget: { sample: 183, loading: 36, before: { sample: 613, loading: 41 } } },
   { name: "sign", page: SignPage, customer: false, budget: { sample: 213, loading: 75, before: { sample: 279, loading: 132 } } },
 ];

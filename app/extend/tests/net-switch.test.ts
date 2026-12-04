@@ -78,7 +78,7 @@ describe("each main network's record", () => {
       expect(r.pools[0].key.tickSpacing).toBe(Number(d.pool.tickSpacing));
       const mandate = d.contracts.find((c: { name: string }) => c.name === "Mandate");
       expect(r.poolManager).toBe(getAddress(`0x${mandate.args.slice(26, 66)}`));
-      expect(r.swapRouter).toBeNull();
+      expect(r.swapRouter).toBe(d.swapRouter ? getAddress(d.swapRouter) : null);
       expect(r.badgesTest).toBe(false);
       expect(r.lens).toBeNull();
     });
