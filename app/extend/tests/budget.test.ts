@@ -6,6 +6,7 @@
 // that grows its words again fails here first. 2026-11-30: the net line names where Mandate is live (money before the read 62 to 64);
 // pool and curators moved their numbers behind Details, and their budgets follow (290 to 160, 320 to 190). The cut is held on the page drawn with a pool (what a visitor reads once the pool is read).
 // Before its read a page draws only its frame, and there the new chip, test-network line and path add words to the pool page (36 then).
+// 2026-12-04: Ink joined the switch, one more word on every page that draws it.
 // 2026-12-01: the network switch (extend/components/net-switch.tsx: "Test coins · Real money: Base · Unichain · Ethereum") added 7 words to
 // the top of every page that follows it; the budgets it pushed over are the numbers measured with it (WORDS_OUT): pool 45 to 47 before the
 // read, money 106 to 112 drawn and 64 to 71 before the read, exit 150 to 154 and 126 to 132, curators 32 to 36 before the read, sign 209 to
@@ -54,12 +55,12 @@ export function restWords(html: string): number {
 type Budget = { sample: number; loading: number; before: { sample: number; loading: number } };
 type Page = { name: string; page: FunctionComponent<{ rec?: MandateRecord }>; customer: boolean; budget: Budget };
 const PAGES: Page[] = [
-  { name: "home", page: HomePage, customer: true, budget: { sample: 233, loading: 135, before: { sample: 950, loading: 834 } } },
-  { name: "pool", page: PoolPage, customer: true, budget: { sample: 146, loading: 48, before: { sample: 615, loading: 36 } } },
-  { name: "money", page: MoneyPage, customer: true, budget: { sample: 112, loading: 72, before: { sample: 177, loading: 90 } } },
-  { name: "exit", page: ExitPage, customer: true, budget: { sample: 154, loading: 133, before: { sample: 291, loading: 259 } } },
-  { name: "curators", page: CuratorsPage, customer: false, budget: { sample: 183, loading: 36, before: { sample: 613, loading: 41 } } },
-  { name: "sign", page: SignPage, customer: false, budget: { sample: 213, loading: 75, before: { sample: 279, loading: 132 } } },
+  { name: "home", page: HomePage, customer: true, budget: { sample: 234, loading: 136, before: { sample: 950, loading: 834 } } },
+  { name: "pool", page: PoolPage, customer: true, budget: { sample: 147, loading: 49, before: { sample: 615, loading: 36 } } },
+  { name: "money", page: MoneyPage, customer: true, budget: { sample: 113, loading: 73, before: { sample: 177, loading: 90 } } },
+  { name: "exit", page: ExitPage, customer: true, budget: { sample: 155, loading: 134, before: { sample: 291, loading: 259 } } },
+  { name: "curators", page: CuratorsPage, customer: false, budget: { sample: 184, loading: 37, before: { sample: 613, loading: 41 } } },
+  { name: "sign", page: SignPage, customer: false, budget: { sample: 214, loading: 76, before: { sample: 279, loading: 132 } } },
 ];
 
 describe("the word counter", () => {
@@ -88,7 +89,7 @@ describe("words at rest", () => {
     it(`${name}: the budget keeps the cut (${customer ? "40" : "25"}% fewer words than before, drawn with a pool, the network switch apart)`, () => {
       // the switch is on the page (it is counted in the budget above) and its words are measured from its own drawing, never typed
       expect(sample).toContain('aria-label="Network"');
-      expect(SWITCH_WORDS).toBeLessThanOrEqual(7);
+      expect(SWITCH_WORDS).toBeLessThanOrEqual(8);
       expect(budget.sample - SWITCH_WORDS).toBeLessThanOrEqual(budget.before.sample * (customer ? 0.6 : 0.75));
     });
 

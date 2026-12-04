@@ -25,7 +25,7 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { base, mainnet, robinhood, robinhoodTestnet, sepolia, unichain, unichainSepolia } from "viem/chains";
+import { base, ink, mainnet, robinhood, robinhoodTestnet, sepolia, unichain, unichainSepolia } from "viem/chains";
 import { BOOTSTRAP_RPC, READY_TIMEOUT_MS, REQUEST_TIMEOUT_MS, reads } from "./anon";
 import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI, STOCK_LEND_ABI } from "./calls";
 import type { NetKey } from "./net";
@@ -46,7 +46,7 @@ const modeFor = (fork: string | undefined): Mode => (!fork && typeof window !== 
 
 /** One client per network and mode, each made once, on first use, by the one line below that makes a client. */
 const clients = new Map<string, Client>();
-function clientOf(chain: typeof unichainSepolia | typeof base | typeof unichain | typeof robinhood | typeof mainnet | typeof sepolia | typeof robinhoodTestnet, urls: readonly string[], timeout: number, mode: Mode): Client {
+function clientOf(chain: typeof unichainSepolia | typeof base | typeof ink | typeof unichain | typeof robinhood | typeof mainnet | typeof sepolia | typeof robinhoodTestnet, urls: readonly string[], timeout: number, mode: Mode): Client {
   const key = `${chain.id}:${mode}`;
   let c = clients.get(key);
   if (!c) {
@@ -59,7 +59,7 @@ function clientOf(chain: typeof unichainSepolia | typeof base | typeof unichain 
   return c;
 }
 /** The viem chain of each pick of the network switch (extend/net.ts). */
-const CHAIN_OF = { test: unichainSepolia, base, unichain, ethereum: mainnet } as const;
+const CHAIN_OF = { test: unichainSepolia, base, unichain, ethereum: mainnet, ink } as const;
 /** The fork address the lens reads for a pick: MANDATE_RPC_URL (a fork of Unichain Sepolia) only when the pick is the test network; under
  *  Base's, Unichain's or Ethereum's name it would read test numbers, so a main pick always reads its own public addresses. */
 export const forkFor = (net: NetKey, env: string | undefined): string | undefined => (net === "test" && env ? env : undefined);

@@ -75,7 +75,12 @@
       "chainName": "Ink",
       "explorer": "https://explorer.inkonchain.com",
       "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
-      "pool": null
+      "pool": {
+        "id": "0xda96fd9f0f2d971c54c7c88babe60891e4c7459998f6dbd3b91a5f735cdb2fea",
+        "currency0": "0x0000000000000000000000000000000000000000",
+        "currency1": "0x2D270e6886d130D724215A266106e6832161EAEd",
+        "tickSpacing": 10
+      }
     },
     {
       "chainId": 4663,

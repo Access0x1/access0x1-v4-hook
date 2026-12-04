@@ -9,8 +9,8 @@ The first build's contract is named `Mandate`: that is the name the explorers sh
 **One Uniswap v4 hook, priced by Chainlink.** Swappers pay a fee that follows the market. Providers hold shares of one range that
 follows the price, collect every swap's fee, and leave any time with nothing but their shares.
 
-- **Live** on Ethereum, Base, Unichain and Robinhood Chain at one address, `0x0e35514B94E46FBd75Db57606173f72B3E0628c8`
-  (`deployments/*.mandate.json`). ETH/USDC pools are open on Ethereum, Base and Unichain. On Robinhood Chain no pool of the hook is open; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool for any holder with one coin in one transaction.
+- **Live** on Ethereum, Base, Unichain, Ink and Robinhood Chain at one address, `0x0e35514B94E46FBd75Db57606173f72B3E0628c8`
+  (`deployments/*.mandate.json`). ETH/USDC pools are open on Ethereum, Base, Unichain and Ink. On Robinhood Chain no pool of the hook is open; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`, live since 2026-12-01) opens a stock's pool for any holder with one coin in one transaction.
 - **Two builds of one source, two address masks.** `Hook` (`src/Hook.sol`, live on four networks at
   `0x26d74318430E761643E81B6434b9dC89b9a868c0`) is the build with nothing Uniswap's routing asks a form for; `Mandate`
   (`src/Mandate.sol`, the address above) adds two things on top of it.
@@ -23,7 +23,7 @@ follows the price, collect every swap's fee, and leave any time with nothing but
   | Parking a token (WAIT) | refused (`NoParkingInThisHook`) | yes |
   | hookData | not needed | not needed |
   | Everything else (open at Chainlink's price, one range that follows it, shares, limit orders, the curator's limits, the exit) | the same code, the same six libraries | the same |
-  | Live | Ethereum, Base, Unichain, Robinhood Chain; pools on the first three; Sepolia (test) | Ethereum, Base, Unichain, Robinhood Chain; pools on three |
+  | Live | Ethereum, Base, Unichain, Robinhood Chain; pools on the first three; Sepolia (test) | Ethereum, Base, Unichain, Ink, Robinhood Chain; pools on four |
 
 - **Try it:** [access0x1.com/hook](https://access0x1.com/hook) opens on Ethereum with real money; [access0x1.com/hook/?net=test](https://access0x1.com/hook/?net=test) uses the test pool on Unichain Sepolia, test coins.
 - **Adding liquidity:** Liquidity enters through the hook's `join` and leaves with `exit` on the hook; a provider who joins holds the hook's shares, not a v4 position token. A gated or close-only pool refuses an add from outside the hook (`OutsideLiquidity()`); the five open ETH/USDC pools (two on Ethereum and two on Base, one of each pair curated by RangeDesk with tick spacing 20, and one on Unichain) have no gate and no registry (`settingsOf`, read 2026-12-01), so the hook does not refuse an outside add there. The LP fee is dynamic, capped at 1%, and is credited at the next join, exit, range move or public `settle`.
@@ -69,7 +69,7 @@ It is Hookathon project HK-UHI11-1185 (Uniswap Hook Incubator, cohort 11), writt
 
 ## Where it runs, and why
 
-The hook is live on four main networks; Arc and Ink have fork rehearsals only. On the four the hook and its helpers have one address each, made by CREATE3 through CreateX
+The first build is live on five main networks (Ink since 2026-12-04; the entry build is not on Ink); Arc has a fork rehearsal only. On the five the hook and its helpers have one address each, made by CREATE3 through CreateX
 (the hook's bits are `0x28C8`), and the price source or gate is owned by the one Safe (`docs/ON-CHAIN.md`). Every address is read from the chain records (`deployments/<chain id>.mandate.json` once sent,
 `deployments/<chain id>.rehearsal.json` before), never typed here.
 
@@ -79,7 +79,7 @@ The hook is live on four main networks; Arc and Ink have fork rehearsals only. O
 | Base (8453) | the hook, two ETH/USDC pools (tick spacing 10, and RangeDesk's desk pool at spacing 20), the pot, the tip jar, the floor helper | Where Access0x1, the first app to route through the hook, takes wallet payments; the Arrakis private-vault test passed on a Base fork | live at the one address since 2026-11-29; its two ETH/USDC pools are open, each with its first deposit (RangeDesk's desk pool since 2026-12-01; `docs/ON-CHAIN.md`) |
 | Unichain (130) | the hook, an ETH/USDC pool, the pot, the tip jar | Uniswap's own network, a Hookathon partner, and the main network of the live test pool on Unichain Sepolia | live at the one address since 2026-11-29; its ETH/USDC pool is open with its first deposit (`docs/ON-CHAIN.md`) |
 | Arc (5042) | the hook, a USDC/EURC pool, the pot, the tip jar (donate only: Chainlink's VRF is not on Arc) | The dollar network: Arc's own coin is USDC, so gas is paid in dollars and the pool's USDC side is the chain's money, not a bridged token; Circle's USDC and EURC with Chainlink's USDC / USD and EURC / USD feeds. | a fork rehearsal exists (`deployments/5042.rehearsal.json`); no contract of ours is on Arc; a local copy of Arc refuses every token transfer (measured 2026-10-12) |
-| Ink (57073) | the hook, an ETH/USDC pool, the pot, the tip jar | A Hookathon partner; Blockscout, which the Uniswap hooklist reads there | a fork rehearsal exists (`deployments/57073.rehearsal.json`); no contract of ours is on Ink |
+| Ink (57073) | the hook, an ETH/USDC pool, the pot, the tip jar | A Hookathon partner; Blockscout, which the Uniswap hooklist reads there | live at the one address since 2026-12-04; its ETH/USDC pool is open with its first deposit, with no World ID check and no floor helper (`deployments/57073.mandate.json`) |
 | Robinhood Chain (4663) | the hook with the stock satellite: StockGate (the price source and the way in with any listed token), StockDoor (one transaction in), StockLens (what a holder sees before acting), StockShelf (one stock as a ladder of limit orders), AgentFloat (an AI agent's money inside its owner's caps), StockStarter (a stock's pool opened with one coin); the pot, the tip jar | Robinhood's Stock Tokens with Chainlink feeds for each stock. A stock pool is the one place where "Chainlink is the only price" matters most: the market closes, the feed stops, and joins stop while exits stay open | live at the one address since 2026-11-29 (`docs/ON-CHAIN.md`); no pool of the hook is open there; StockStarter (`0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E`) opens a stock's pool with one coin in one transaction ([`docs/ROBINHOOD.md`](docs/ROBINHOOD.md)) |
 
 The live test pool stays on Unichain Sepolia, where anyone can try the pages with free test coins.
@@ -246,7 +246,7 @@ Without `ETHEREUM_RPC` and `BASE_RPC` set, each of these tests returns at once a
 - **StockLend, LenderPot and RateFeed** (`docs/STOCK-LEND.md`): a holder brings a Stock Token and keeps it while it earns the fees of a pool of the hook; lenders' USDG is the dollar half; a tenth of the interest goes to the LenderPot, where World ID verified people stake. Live on Ethereum Sepolia and Robinhood Chain testnet since 2026-12-01 with the review's fixes (four creations, each receipt read by hash); proven at the live Robinhood Chain head (L1, L2, L2b, S1); not on a main network. Measured against holding syrupUSDG (4.9307% a year from Chainlink's rate feed): a lender earns more only once more than about half the pot is lent. They run on Ethereum Sepolia and Robinhood Chain testnet (`docs/TESTNET-E2E.md`).
 - `ChainlinkSource` checks a chain's sequencer-uptime feed where Chainlink publishes one. Unichain Sepolia has none, so the live source holds the zero address there.
 - `PriceRelay` and `PriceMirror` carry a price by Chainlink CCIP or CRE. They are tested against mocks only (`test/PriceRelay.t.sol`, `test/PriceMirror.t.sol`).
-- `FloorToDollars` is on Ethereum and Base only. On Ink the first build's kit is live with no pool and no floor helper: NFTX's flETH is not on that chain (`deployments/57073.mandate.json`).
+- `FloorToDollars` is on Ethereum and Base only. Ink has no floor helper: NFTX's flETH is not on that chain (`deployments/57073.mandate.json`).
 - `FloorToDollars`, the NFTX route in the table above, is deployed on Ethereum and Base at `0xe15Aa833eDB31b0bc45547E272388De5aFb3920e` (`deployments/1.mandate.json`, `deployments/8453.mandate.json`). Both ETH/USDC pools of the hook are open, so a sale fills today up to their small depth: on 2026-11-30 at Ethereum block 26531653, `quote` priced 0.00001 of NFTX's PUNK floor token at 0.000274868643037329 ETH and 0.454895 USDC through the live pool, and refused 0.0001 (`PartFilled`: the pool holds about $2.5).
 
 ## Read more

@@ -61,16 +61,17 @@ describe("each main network's record", () => {
   it("main-networks.json is what the script builds from deployments/*.mandate.json", () => {
     expect(generated).toEqual(build());
   });
-  for (const m of MAINS as { key: "base" | "unichain" | "ethereum"; chainId: number }[]) {
+  for (const m of MAINS as { key: "base" | "unichain" | "ethereum" | "ink"; chainId: number }[]) {
     it(`${m.key}: addresses equal deployments/${m.chainId}.mandate.json`, () => {
       const d = dep(m.chainId);
       const r = recordFor(m.key);
       expect(r.chainId).toBe(m.chainId);
       expect(r.hook).toBe(getAddress(d.hook));
       expect(r.priceSource).toBe(getAddress(d.source));
-      expect(r.pot).toBe(getAddress(d.pot));
-      expect(r.humanCheck).toBe(getAddress(d.human.humanCheck));
-      expect(r.badges).toBe(getAddress(d.human.badges));
+      // a network with no human check (Ink) names neither the check, the badges nor the pot to the pages
+      expect(r.pot).toBe(d.human ? getAddress(d.pot) : null);
+      expect(r.humanCheck).toBe(d.human ? getAddress(d.human.humanCheck) : null);
+      expect(r.badges).toBe(d.human ? getAddress(d.human.badges) : null);
       expect(r.privateSwap).toBe(d.privateSwap ? getAddress(d.privateSwap) : null);
       expect(r.pools[0].id).toBe(d.pool.poolId);
       expect(r.pools[0].key.currency1).toBe(getAddress(d.pool.currency1));
@@ -631,7 +632,7 @@ describe("the switch re-reads the address", () => {
     expect(added.sort()).toEqual(["hashchange", "popstate"]);
     stop();
     expect(removed.sort()).toEqual(["hashchange", "popstate"]);
-    expect(NETS).toEqual(["test", "ethereum", "unichain", "base"]);
+    expect(NETS).toEqual(["test", "ethereum", "unichain", "base", "ink"]);
   });
 });
 

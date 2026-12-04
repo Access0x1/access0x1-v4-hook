@@ -18,6 +18,7 @@ export const MAINS = [
   { key: "base", chainId: 8453, chainName: "Base", usd: "USDC" },
   { key: "unichain", chainId: 130, chainName: "Unichain", usd: "USDC" },
   { key: "ethereum", chainId: 1, chainName: "Ethereum", usd: "USDC" },
+  { key: "ink", chainId: 57073, chainName: "Ink", usd: "USDC" },
 ];
 
 const addr = (v) => (v && !/^0x0{40}$/i.test(v) ? getAddress(v) : null);
@@ -50,7 +51,8 @@ export function recordOf(dep, m) {
     humanCheck: addr(dep.human?.humanCheck),
     badges: addr(dep.human?.badges),
     badgesTest: false,
-    pot: addr(dep.pot),
+    // the pot is named to the pages only with its human check: Verified humans is a page only where it can work (Ink has no check)
+    pot: dep.human ? addr(dep.pot) : null,
     tipJar: null,
     floorToDollars: null,
     floorPools: [],

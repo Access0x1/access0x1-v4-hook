@@ -97,5 +97,38 @@
   "floorToDollars": null,
   "floorPools": [],
   "privateSwap": "0xbfCfA1D41a7117088d993a145ABcD2C6d332D433"
+ },
+ "ink": {
+  "about": "Mandate on Ink (57073), REAL MONEY. Written by app/extend/scripts/build-networks.mjs from deployments/57073.mandate.json (commit 404c08c); never typed. A page claims a live number only after its own read of the chain returned.",
+  "chainId": 57073,
+  "chainName": "Ink",
+  "deployed": true,
+  "poolManager": "0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32",
+  "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+  "lens": null,
+  "priceSource": "0x3A196208Dc29f3dB42A3E0AF50E6eFBAc00AA808",
+  "swapRouter": "0x9EC3984B224057e495175aA0a6e21C1A38a7Da92",
+  "mask": "0x28C8",
+  "pools": [
+   {
+    "id": "0xda96fd9f0f2d971c54c7c88babe60891e4c7459998f6dbd3b91a5f735cdb2fea",
+    "label": "ETH / USDC, changing fee",
+    "note": "Native ETH and USDC on Ink: real money. A join waits while the pool's price is too far from Chainlink's.",
+    "key": {
+     "currency0": "0x0000000000000000000000000000000000000000",
+     "currency1": "0x2D270e6886d130D724215A266106e6832161EAEd",
+     "fee": 8388608,
+     "tickSpacing": 10
+    }
+   }
+  ],
+  "humanCheck": null,
+  "badges": null,
+  "badgesTest": false,
+  "pot": null,
+  "tipJar": null,
+  "floorToDollars": null,
+  "floorPools": [],
+  "privateSwap": null
  }
 }

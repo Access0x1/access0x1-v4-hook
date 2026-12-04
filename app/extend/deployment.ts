@@ -41,6 +41,13 @@ export const NETWORKS: Record<NetKey, Network> = {
     explorer: "https://etherscan.io",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   },
+  ink: {
+    chainId: 57073,
+    chainName: "Ink",
+    rpcUrls: ["https://rpc-gel.inkonchain.com", "https://rpc-qnd.inkonchain.com"],
+    explorer: "https://explorer.inkonchain.com",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  },
 };
 /** The network switch's pick for this page load (extend/net.ts): "test" unless this load's address names a main network (?net=). */
 export const NET: NetKey = currentNet();
@@ -140,7 +147,7 @@ export function parseRecord(value: unknown): MandateRecord {
   const m = (value as { mandate?: Record<string, unknown> })?.mandate;
   if (!m) throw new Error("deployment.json has no mandate record");
   const net = Object.values(NETWORKS).find((n) => n.chainId === m.chainId);
-  if (!net) throw new Error("these pages are built for Unichain Sepolia (1301), Base (8453), Unichain (130) and Ethereum (1) only");
+  if (!net) throw new Error("these pages are built for Unichain Sepolia (1301), Base (8453), Unichain (130), Ethereum (1) and Ink (57073) only");
   const pools = Array.isArray(m.pools) ? m.pools : [];
   const rec: MandateRecord = {
     chainId: net.chainId,

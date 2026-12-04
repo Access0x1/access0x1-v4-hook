@@ -7,7 +7,7 @@
 //   READS=direct node extend/live-pages-check.mjs             the same, each page switched to direct reads (faster; not what a visitor gets)
 //   APP_URL=https://access0x1.com/hook node extend/live-pages-check.mjs    against the running site
 //   NET=base APP_URL=https://access0x1.com/hook node extend/live-pages-check.mjs    every page opened on a real-money network of the
-//                                                                           switch (?net=base, unichain or ethereum): no wallet, reads only
+//                                                                           switch (?net=base, unichain, ethereum or ink): no wallet, reads only
 //
 // Why: 2026-11-28 access0x1.com/hook and /hook/pool showed "This page couldn't load" ("Cannot mix BigInt and other types") once the fixed
 // build's pool was read: viem returns a uint40 as a JS number and the pages did block arithmetic on it as a bigint. 2384 unit tests passed,
@@ -28,7 +28,7 @@ const direct = process.env.READS === "direct";
 const SETTLE_S = Number(process.env.SETTLE_S ?? 150);
 // A real-money network of the pages' switch, by its name in the address (?net=). Unset: the pages' default, test coins.
 const NET = process.env.NET ?? "";
-if (NET && !/^(base|unichain|ethereum)$/.test(NET)) throw new Error(`NET is ${NET}: use base, unichain or ethereum`);
+if (NET && !/^(base|unichain|ethereum|ink)$/.test(NET)) throw new Error(`NET is ${NET}: use base, unichain, ethereum or ink`);
 const query = NET ? `?net=${NET}` : "";
 
 // The export's pages, read from the folder (never a typed list): every .html outside _next, as its address under /hook.

@@ -7,12 +7,12 @@
 // (Robinhood Chain) run on their own network with real money whatever ?net= says, an address with no ?net= among them; each says so in its
 // first screen and the menu marks it (components/site.ts ownMoneyWords). The lend page runs on its test networks whatever ?net= says.
 
-export const NETS = ["test", "ethereum", "unichain", "base"] as const;
+export const NETS = ["test", "ethereum", "unichain", "base", "ink"] as const;
 export type NetKey = (typeof NETS)[number];
-export const MAIN_NETS = ["ethereum", "unichain", "base"] as const;
+export const MAIN_NETS = ["ethereum", "unichain", "base", "ink"] as const;
 export type MainNetKey = (typeof MAIN_NETS)[number];
 
-export const NET_LABEL: Record<NetKey, string> = { test: "Test coins", base: "Base", unichain: "Unichain", ethereum: "Ethereum" };
+export const NET_LABEL: Record<NetKey, string> = { test: "Test coins", base: "Base", unichain: "Unichain", ethereum: "Ethereum", ink: "Ink" };
 
 const known = (v: string | null | undefined): NetKey | null => (v && (NETS as readonly string[]).includes(v) ? (v as NetKey) : null);
 
@@ -35,7 +35,7 @@ export function currentNet(): NetKey {
 export function netWaits(search: string): boolean {
   var q = new URLSearchParams(search || "").get("net");
   var k = q === null ? "" : q.toLowerCase();
-  return k === "base" || k === "unichain" || k === "ethereum";
+  return k === "base" || k === "unichain" || k === "ethereum" || k === "ink";
 }
 
 /** The attribute the head script sets on <html> while a main network's page has not drawn yet; extend/look.css hides the page under it,
