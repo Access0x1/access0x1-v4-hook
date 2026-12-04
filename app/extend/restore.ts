@@ -77,7 +77,11 @@ export function restorePlan(view: PoolView, router: Address | null): Restore {
   const su = sqrtAtTick(upper);
   const sqrt = view.slot0.value.sqrtPriceX96;
   const target = ref.sqrtPriceX96;
-  if (target < sl || target > su) return far ? { kind: "refused", reason: "outside-range" } : NONE;
+  // Chainlink above the range with the pool inside it is still refused: that way has not been proven on a copy of a network. Chainlink
+  // BELOW the range is allowed (owner, 2026-12-04; test/fork/Restore.fork.t.sol on Ethereum and Base): the swap takes the range to its lower
+  // end and the price on to Chainlink's, the join then goes in with ETH alone and the exit pays out, and the next block's swaps move the
+  // range beside the price, where buying trades in it again.
+  if (target > su) return far ? { kind: "refused", reason: "outside-range" } : NONE;
   const liquidity = view.liquidity.value;
   let zeroForOne: boolean;
   let need: bigint;
@@ -90,7 +94,8 @@ export function restorePlan(view: PoolView, router: Address | null): Restore {
     // the pool's token0 is dear: token0 goes in and the price falls to Chainlink's
     zeroForOne = true;
     const from = sqrt < su ? sqrt : su;
-    need = from > target ? amount0Delta(target, from, liquidity, true) : 0n;
+    const to = target > sl ? target : sl;
+    need = from > to ? amount0Delta(to, from, liquidity, true) : 0n;
   }
   const maxIn = divUp(need * 2n * MILLION, MILLION - BigInt(fee)) + ROOM;
   const feeMost = divUp(maxIn * BigInt(fee), MILLION);

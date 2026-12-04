@@ -33,9 +33,10 @@
   {
     "chainId": 57073,
     "name": "Ink",
-    "status": "rehearsed",
-    "hook": null,
-    "explorer": "https://explorer.inkonchain.com"
+    "status": "live",
+    "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+    "explorer": "https://explorer.inkonchain.com",
+    "pool": false
   },
   {
     "chainId": 4663,

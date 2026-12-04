@@ -136,12 +136,15 @@ describe("when a join puts the price back first", () => {
     expect(restorePlan(view(45), null)).toEqual({ kind: "none" });
   });
 
-  it("refused when Chainlink's price is outside the hook's range: that swap would sell all of one coin (nudge.sh, fork of 68,416,330)", () => {
-    // Chainlink's tick beyond the upper edge, the pool far below it: putting it back would cross the whole range
+  it("Chainlink above the range is refused; Chainlink below it is swapped to, sized only down to the range's lower end (proven on copies of Ethereum and Base, test/fork/Restore.fork.t.sol)", () => {
     const v = view(-400, { refTick: UPPER + 200, lower: LOWER, upper: UPPER });
     expect(restorePlan(v, ROUTER)).toEqual({ kind: "refused", reason: "outside-range" });
     const w = view(400, { refTick: LOWER - 200, lower: LOWER, upper: UPPER });
-    expect(restorePlan(w, ROUTER)).toEqual({ kind: "refused", reason: "outside-range" });
+    const s = swapOf(w);
+    expect(s.zeroForOne).toBe(true);
+    expect(s.limit).toBe(w.ref.value.sqrtPriceX96);
+    const toEdge = amount0Delta(sqrtAtTick(LOWER), w.slot0.value.sqrtPriceX96, LIQUIDITY, true);
+    expect(s.need).toBe(toEdge);
   });
 
   it("the pool's tick outside the hook's range: no swap (the first swap of a block may move the range under the join, Curation `_due`)", () => {

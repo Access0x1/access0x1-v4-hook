@@ -37,7 +37,7 @@ export function recordOf(dep, m) {
     hook: getAddress(dep.hook),
     lens: null,
     priceSource: getAddress(dep.source),
-    swapRouter: null,
+    swapRouter: addr(dep.swapRouter),
     mask: "0x28C8",
     pools: [
       {
