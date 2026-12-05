@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import raw from "../../deployment.json";
 import { assertLendCall, buildLendApprove, buildLendCall, CALLS, ERC20_ABI, LEND_CALLS, NotOurCall, STOCK_LEND_ABI, assertBorrowCall } from "../calls";
 import { lend, parseLend, type LendRecord } from "../deployment";
-import { bringSteps, exitSteps, floorOf, lendRefusalWords, lendSteps, percentOf, repaySteps, sharesForAmount, valueOfShares, VIRTUAL, withdrawSteps, ZERO, newestOnly } from "../lend";
+import { bringSteps, exitSteps, floorOf, idleWords, lendRefusalWords, lendSteps, percentOf, repaySteps, sharesForAmount, valueOfShares, VIRTUAL, withdrawSteps, ZERO, newestOnly } from "../lend";
 import { navOf } from "../components/site";
 import { mandate, draw, parseBorrow } from "../deployment";
 
@@ -221,5 +221,36 @@ describe("the money, StockLend's formulas worked by hand", () => {
     const ours = STOCK_LEND_ABI.map(key).filter(Boolean);
     expect(ours.length).toBeGreaterThan(20);
     for (const k of ours) expect(built.has(k), k).toBe(true);
+  });
+});
+
+// 2026-12-05, the owner on Robinhood Chain with 0 USDG: "i just selected lend ... and i dont see anything. or conformation." The button was
+// grey and nothing said why. Every grey Lend, Bring and Withdraw now carries its reason.
+describe("a grey button always says why", () => {
+  const rh = { symbol: "USDG", chainName: "Robinhood Chain" };
+  it("an empty wallet is named, with what to do instead", () => {
+    expect(idleWords({ act: "lend", ...rh, held: 0n, typed: 0n })).toBe('Your wallet holds no USDG on Robinhood Chain. Pick a coin you hold under "With", or move USDG to this wallet first.');
+    expect(idleWords({ act: "bring", symbol: "NVDA", chainName: "Robinhood Chain", held: 0n, typed: 0n })).toBe("Your wallet holds no NVDA on Robinhood Chain: move some to this wallet first.");
+    expect(idleWords({ act: "withdraw", ...rh, held: 0n, typed: 0n })).toBe("You have nothing lent in this pot to take back.");
+  });
+  it("with coins and no amount, it asks for the amount", () => {
+    expect(idleWords({ act: "lend", ...rh, held: 5n, typed: 0n })).toBe("Type how much USDG to lend.");
+    expect(idleWords({ act: "bring", symbol: "NVDA", chainName: "Robinhood Chain", held: 5n, typed: 0n })).toBe("Type how much NVDA to bring.");
+    expect(idleWords({ act: "withdraw", ...rh, held: 5n, typed: 0n })).toBe('Type how much USDG to take out, or press "All I can take now".');
+  });
+  it("says nothing once an amount is typed, or before the wallet is read", () => {
+    expect(idleWords({ act: "lend", ...rh, held: 0n, typed: 1n })).toBeNull();
+    expect(idleWords({ act: "lend", ...rh, held: null, typed: 0n })).toBeNull();
+  });
+  it("the lend screen shows each reason under its button", () => {
+    const screen = readFileSync(join(__dirname, "../screens/lend.tsx"), "utf8");
+    for (const v of ["lendIdle", "bringIdle", "outIdle"]) expect(screen).toContain(`{${v} && <p className="hint">{${v}}</p>}`);
+    expect(screen).toContain("{!account && <p className=\"hint\">Connect a wallet on {rec.chainName} to bring a token.</p>}");
+  });
+
+  it("each action says why, in one line under its heading (owner: people need to know why they are doing it)", () => {
+    const screen = readFileSync(join(__dirname, "../screens/lend.tsx"), "utf8");
+    for (const h of ["Lender: lend dollars", "Holder: bring a token, borrow against it", "Lender: take dollars back"])
+      expect(screen).toMatch(new RegExp(`<h2>${h}</h2>\\s*<p className="muted">Why: [^<]{20,140}</p>`));
   });
 });

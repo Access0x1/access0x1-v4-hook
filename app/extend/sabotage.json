@@ -9561,5 +9561,45 @@
       "extend/tests/private.test.ts"
     ],
     "note": "2026-12-01: a record with a desk and no hook says 'no hook', not 'no private-swap contract'"
+  },
+  {
+    "id": "LG1",
+    "file": "extend/lend.ts",
+    "from": "  if (a.held === 0n) {",
+    "to": "  if (a.held === -1n) {",
+    "tests": [
+      "extend/tests/lend.test.ts"
+    ],
+    "note": "2026-12-05: an empty wallet is named under a grey Lend, never a silent button"
+  },
+  {
+    "id": "LG2",
+    "file": "extend/screens/lend.tsx",
+    "from": "        {lendIdle && <p className=\"hint\">{lendIdle}</p>}\n",
+    "to": "",
+    "tests": [
+      "extend/tests/lend.test.ts"
+    ],
+    "note": "2026-12-05: the lend screen shows why Lend is grey"
+  },
+  {
+    "id": "LG3",
+    "file": "extend/lend.ts",
+    "from": "  if (a.typed > 0n || a.held === null) return null;",
+    "to": "  if (a.held === null) return null;",
+    "tests": [
+      "extend/tests/lend.test.ts"
+    ],
+    "note": "the reason goes once an amount is typed (the page's own checks speak then)"
+  },
+  {
+    "id": "LG4",
+    "file": "extend/screens/lend.tsx",
+    "from": "        <p className=\"muted\">Why: your dollars earn the interest borrowers pay, and you can take them back whenever the pot has cash.</p>\n",
+    "to": "",
+    "tests": [
+      "extend/tests/lend.test.ts"
+    ],
+    "note": "2026-12-05: every lend-page action says why in one line"
   }
 ]

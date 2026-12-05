@@ -110,6 +110,21 @@ export function lendRefusalWords(r: Extract<Rehearsal, { ok: false }>): string {
   return `The network would refuse this (${r.message.slice(0, 160) || "no reason given"}). Nothing was sent.`;
 }
 
+/**
+ * WHY A BUTTON IS GREY: the words under Lend, Bring or Withdraw when nothing is wrong with what was typed but nothing can be sent yet, so a
+ * greyed button never stands without its reason (owner, 2026-12-05: "i dont see anything. or conformation"). Null when there is nothing to
+ * say: an amount is typed (the page's own checks speak then), or the wallet's holdings are not read yet (the button asks to connect).
+ */
+export function idleWords(a: { act: "lend" | "bring" | "withdraw"; symbol: string; chainName: string; held: bigint | null; typed: bigint }): string | null {
+  if (a.typed > 0n || a.held === null) return null;
+  if (a.held === 0n) {
+    if (a.act === "withdraw") return "You have nothing lent in this pot to take back.";
+    if (a.act === "lend") return `Your wallet holds no ${a.symbol} on ${a.chainName}. Pick a coin you hold under "With", or move ${a.symbol} to this wallet first.`;
+    return `Your wallet holds no ${a.symbol} on ${a.chainName}: move some to this wallet first.`;
+  }
+  return a.act === "withdraw" ? `Type how much ${a.symbol} to take out, or press "All I can take now".` : `Type how much ${a.symbol} to ${a.act}.`;
+}
+
 export type LendDeps = {
   provider: Eip1193;
   rec: LendRecord;
