@@ -27,7 +27,7 @@ import {
 } from "viem";
 import { base, ink, mainnet, robinhood, robinhoodTestnet, sepolia, unichain, unichainSepolia } from "viem/chains";
 import { BOOTSTRAP_RPC, READY_TIMEOUT_MS, REQUEST_TIMEOUT_MS, reads } from "./anon";
-import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI, STOCK_LEND_ABI, STOCK_STARTER_ABI } from "./calls";
+import { ERC20_ABI, LENDER_POT_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI, STOCK_LEND_ABI, STOCK_STARTER_ABI } from "./calls";
 import type { NetKey } from "./net";
 import { DRAW_NETWORK, NET, NETWORK, NETWORKS, PART_R, STOCK_NETWORK, type BorrowMarket, type BorrowRecord, type DrawRecord, type LendRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
 import type { DrawRead, PartRRead, Permissions } from "./record";
@@ -880,7 +880,19 @@ export type LendRead = {
   nextId: bigint;
   /** For each of the record's pools, in order: whether the hook holds its settings (it has been opened), read at the same block. */
   open: boolean[];
-  mine: { lendShares: bigint; usdg: LendHolding; coins: LendHolding[]; pools: LendHolding[]; positions: LendPosition[] } | null;
+  /** Who earns what, read from the contracts themselves: StockLend's interest fee, the LenderPot's owners and stream, and (where a
+   *  StockStarter is deployed) the swap-fee share every stock pool it opens carries and who receives it. */
+  earnings: {
+    feeBps: bigint;
+    owners: { to: Address; bps: number }[];
+    unsplit: bigint;
+    potHeld: bigint;
+    totalStaked: bigint;
+    streamEnd: bigint;
+    poolShareBps: number | null;
+    poolShareTo: { to: Address; bps: number }[];
+  };
+  mine: { staked: bigint; earned: bigint; human: boolean | null; potAllowance: bigint; lendShares: bigint; usdg: LendHolding; coins: LendHolding[]; pools: LendHolding[]; positions: LendPosition[] } | null;
 };
 /** The most positions the page looks through for one account, newest first; the page says so when there are more. */
 export const LEND_POSITIONS_SCANNED = 50n;
@@ -899,6 +911,32 @@ export async function lendReadOf(rec: LendRecord, account: Address | null, block
   const open = await Promise.all(
     rec.pools.map((p) => read<{ curator: Address }>(rec.hook, MANDATE_ABI as Abi, "settingsOf", [p.id]).then((x) => BigInt(x.curator) !== 0n)),
   );
+  const P = rec.lenderPot;
+  const [feeBps, ownersRaw, unsplit, potHeld, totalStaked, streamEnd, humanAt, starterTerms] = await Promise.all([
+    read<bigint>(L, STOCK_LEND_ABI, "feeBps"),
+    read<readonly [readonly Address[], readonly number[]]>(P, LENDER_POT_ABI, "owners"),
+    read<bigint>(P, LENDER_POT_ABI, "unsplit"),
+    read<bigint>(P, LENDER_POT_ABI, "potHeld"),
+    read<bigint>(P, LENDER_POT_ABI, "totalStaked"),
+    read<bigint>(P, LENDER_POT_ABI, "streamEnd"),
+    read<Address>(P, LENDER_POT_ABI, "human"),
+    rec.starter
+      ? Promise.all([
+          read<number>(rec.starter, STOCK_STARTER_ABI, "shareBps"),
+          read<readonly [readonly Address[], readonly number[]]>(rec.starter, STOCK_STARTER_ABI, "lists"),
+        ])
+      : Promise.resolve(null),
+  ]);
+  const earnings: LendRead["earnings"] = {
+    feeBps,
+    owners: ownersRaw[0].map((to, i) => ({ to, bps: Number(ownersRaw[1][i]) })),
+    unsplit,
+    potHeld,
+    totalStaked,
+    streamEnd,
+    poolShareBps: starterTerms ? Number(starterTerms[0]) : null,
+    poolShareTo: starterTerms ? starterTerms[1][0].map((to, i) => ({ to, bps: Number(starterTerms[1][1][i]) })) : [],
+  };
   let mine: LendRead["mine"] = null;
   if (account) {
     const holding = async (coin: Address): Promise<LendHolding> => {
@@ -928,10 +966,16 @@ export async function lendReadOf(rec: LendRecord, account: Address | null, block
       }
       positions.push({ id, shares: p.shares, key: p.key, debt, value });
     }
-    mine = { lendShares, usdg, coins, pools, positions };
+    const [staked, earned, potAllowance, human] = await Promise.all([
+      read<bigint>(P, LENDER_POT_ABI, "stakeOf", [account]),
+      read<bigint>(P, LENDER_POT_ABI, "earned", [account]),
+      read<bigint>(L, ERC20_ABI, "allowance", [account, P]),
+      read<boolean>(humanAt, parseAbi(["function isHuman(address) view returns (bool)"]) as Abi, "isHuman", [account]).catch(() => null),
+    ]);
+    mine = { staked, earned, human, potAllowance, lendShares, usdg, coins, pools, positions };
   }
   return at(
-    { totalAssets, totalSupply, cash, rateBps, nextId, open, mine },
+    { totalAssets, totalSupply, cash, rateBps, nextId, open, earnings, mine },
     "token units (smallest); rate in basis points a year",
     "StockLend.totalAssets/totalSupply/cash/rateBps/nextId/balanceOf/positionOf/debtOf/valueOf, Mandate.settingsOf(pool), ERC20.balanceOf/allowance(account, StockLend)",
     block,

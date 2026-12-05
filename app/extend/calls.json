@@ -273,6 +273,46 @@
       "page": "lend",
       "needsPrice": false,
       "words": "EXIT: take your position out of the pool, at least the amounts shown, repay its whole debt from the USDG that comes out (and from your wallet for any shortfall), and take the token and the rest of the USDG to your own wallet. Needs no price."
+    },
+    {
+      "name": "stakeLend",
+      "contract": "LenderPot",
+      "signature": "stake(uint256)",
+      "selector": "0xa694fc3a",
+      "target": "lenderPot",
+      "page": "lend",
+      "needsPrice": false,
+      "words": "STAKE: put the amount shown of your lend shares in the LenderPot, which streams a tenth of the pot's interest fee to verified humans (World ID) in proportion to what they stake. Your lend shares keep earning interest while staked."
+    },
+    {
+      "name": "unstakeLend",
+      "contract": "LenderPot",
+      "signature": "withdraw(uint256)",
+      "selector": "0x2e1a7d4d",
+      "target": "lenderPot",
+      "page": "lend",
+      "needsPrice": false,
+      "words": "UNSTAKE: take the amount shown of your staked lend shares back to your wallet, at any time, with no check."
+    },
+    {
+      "name": "claimStake",
+      "contract": "LenderPot",
+      "signature": "claim()",
+      "selector": "0x4e71d92d",
+      "target": "lenderPot",
+      "page": "lend",
+      "needsPrice": false,
+      "words": "CLAIM: take the lend shares the pot has streamed to you so far, at any time, with no check."
+    },
+    {
+      "name": "splitPot",
+      "contract": "LenderPot",
+      "signature": "split()",
+      "selector": "0xf7654176",
+      "target": "lenderPot",
+      "page": "lend",
+      "needsPrice": false,
+      "words": "SPLIT: anyone may divide the interest fee that has arrived: nine tenths to the owners by their weights, one tenth streamed over seven days to the verified humans who stake."
     }
   ]
 }

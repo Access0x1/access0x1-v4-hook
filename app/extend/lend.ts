@@ -9,7 +9,7 @@
 
 import { decodeErrorResult, type Address, type Hex } from "viem";
 import { batchOutcome, batchRefused, sendLendBatch, sendLendCall, type Eip1193 } from "./wallet";
-import { STOCK_LEND_ABI, STOCK_STARTER_ABI, buildLendApprove, buildLendCall, type Built, type LendContext } from "./calls";
+import { LENDER_POT_ABI, STOCK_LEND_ABI, STOCK_STARTER_ABI, buildLendApprove, buildLendCall, type Built, type LendContext } from "./calls";
 import type { LendPool, LendRecord } from "./deployment";
 import type { Rehearsal } from "./lens";
 
@@ -69,6 +69,17 @@ export function startSteps(rec: LendRecord, who: Address, a: { pool: LendPool; t
   return [{ call: buildLendApprove(rec, a.tokenIn, a.amount, undefined, rec.starter), ctx: { forCall: call } }, { call }];
 }
 
+/** STAKE: lend shares into the LenderPot (an approval of exactly that many to the pot first when the one there is short). */
+export function stakeSteps(rec: LendRecord, who: Address, a: { shares: bigint; allowance: bigint }): LendStep[] {
+  if (a.shares <= 0n) return [];
+  const call = buildLendCall(rec, { name: "stakeLend", shares: a.shares }, who);
+  return a.allowance < a.shares ? [{ call: buildLendApprove(rec, rec.stockLend, a.shares, undefined, rec.lenderPot), ctx: { forCall: call } }, { call }] : [{ call }];
+}
+export const unstakeSteps = (rec: LendRecord, who: Address, shares: bigint): LendStep[] =>
+  shares > 0n ? [{ call: buildLendCall(rec, { name: "unstakeLend", shares }, who) }] : [];
+export const claimStakeSteps = (rec: LendRecord, who: Address): LendStep[] => [{ call: buildLendCall(rec, { name: "claimStake" }, who) }];
+export const splitPotSteps = (rec: LendRecord, who: Address): LendStep[] => [{ call: buildLendCall(rec, { name: "splitPot" }, who) }];
+
 /** BRING: the token's approval first when the one there is short, then the call. */
 export function bringSteps(rec: LendRecord, who: Address, a: { pool: LendPool; stockIn: bigint; maxBorrow: bigint; minShares: bigint; allowance: bigint; deadline: bigint }): LendStep[] {
   if (a.stockIn <= 0n) return [];
@@ -100,6 +111,8 @@ const ERRORS: Record<string, string> = {
   TooSmall: "That is too little to open a pool: each side of the first deposit needs a little more. Nothing was sent: put in more.",
   SameCoin: "USDG has no pool against itself. Nothing was sent.",
   ShortArrival: "Less arrived than was sent (a coin that takes a fee on transfer). Nothing was sent.",
+  NotHuman: "Only a wallet verified as a human (World ID) can stake. Nothing was sent: verify on the Verified humans page first.",
+  TooMuch: "That is more than you have staked. Nothing was sent.",
   NativeIn: "START is paid in the stock or in USDG, not in ETH. Nothing was sent.",
 };
 const STRINGS: readonly [string, string][] = [
@@ -110,7 +123,7 @@ const STRINGS: readonly [string, string][] = [
 export function lendRefusalWords(r: Extract<Rehearsal, { ok: false }>): string {
   if (r.revert) {
     try {
-      const e = decodeErrorResult({ abi: [...STOCK_LEND_ABI, ...STOCK_STARTER_ABI], data: r.revert });
+      const e = decodeErrorResult({ abi: [...STOCK_LEND_ABI, ...STOCK_STARTER_ABI, ...LENDER_POT_ABI], data: r.revert });
       const words = ERRORS[e.errorName];
       if (words) return words;
     } catch {

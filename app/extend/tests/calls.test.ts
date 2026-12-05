@@ -14,12 +14,13 @@ const pool = DEPLOYED.pools[0]!;
 const key = fullKey(DEPLOYED, pool.key);
 const ME = "0x00000000000000000000000000000000000000e1" as const;
 const STOCK_LEND_FORGE = (JSON.parse(readFileSync(join(process.cwd(), "..", ".forge", "out", "StockLend.sol", "StockLend.json"), "utf8")) as { abi: { type: string; name?: string }[] }).abi;
+const LENDER_POT_FORGE = (JSON.parse(readFileSync(join(process.cwd(), "..", ".forge", "out", "LenderPot.sol", "LenderPot.json"), "utf8")) as { abi: { type: string; name?: string }[] }).abi;
 const STOCK_STARTER_FORGE = (JSON.parse(readFileSync(join(process.cwd(), "..", ".forge", "out", "StockStarter.sol", "StockStarter.json"), "utf8")) as { abi: { type: string; name?: string }[] }).abi;
 
 describe("the table matches the hook", () => {
   it("each selector is the hash of its signature, and each hook, part R or StockGate call is in its contract's forge-built ABI with that signature", () => {
     expect(CALLS.map((c) => c.name).sort()).toEqual(
-      ["approve", "borrowUsdg", "bring", "claimPrize", "close", "collect", "donate", "enter", "enterWithPermit", "enterWithStock", "exit", "exitLoan", "expire", "join", "lendUsdg", "lendWith", "repay", "repayLoan", "sell", "startPool", "steer", "supplyCollateral", "swap", "swapWithRebate", "tip", "withdrawCollateral", "withdrawLend"],
+      ["approve", "borrowUsdg", "bring", "claimPrize", "claimStake", "close", "collect", "donate", "enter", "enterWithPermit", "enterWithStock", "exit", "exitLoan", "expire", "join", "lendUsdg", "lendWith", "repay", "repayLoan", "sell", "splitPot", "stakeLend", "startPool", "steer", "supplyCollateral", "swap", "swapWithRebate", "tip", "unstakeLend", "withdrawCollateral", "withdrawLend"],
     );
     expect(new Set(CALLS.map((c) => c.selector)).size).toBe(CALLS.length);
     for (const c of CALLS) {
@@ -27,7 +28,7 @@ describe("the table matches the hook", () => {
       if (c.name === "approve" || c.name === "swap") continue;
       if ("contract" in c) {
         // StockLend's calls are checked against forge's own build of src/helpers/StockLend.sol, not the page's hand-written ABI
-        const abi = c.contract === "StockGate" ? STOCK_GATE_ABI : c.contract === "Morpho" ? MORPHO_ABI : c.contract === "StockLend" ? STOCK_LEND_FORGE : c.contract === "StockStarter" ? STOCK_STARTER_FORGE : PARTR_ABI[c.contract as keyof typeof PARTR_ABI];
+        const abi = c.contract === "StockGate" ? STOCK_GATE_ABI : c.contract === "Morpho" ? MORPHO_ABI : c.contract === "StockLend" ? STOCK_LEND_FORGE : c.contract === "StockStarter" ? STOCK_STARTER_FORGE : c.contract === "LenderPot" ? LENDER_POT_FORGE : PARTR_ABI[c.contract as keyof typeof PARTR_ABI];
         const fn = abi.filter((x) => x.type === "function" && toFunctionSelector(x as never) === c.selector);
         expect(fn.length, c.name).toBe(1);
         expect(c.signature.startsWith(`${(fn[0] as { name: string }).name}(`), c.name).toBe(true);
@@ -58,7 +59,7 @@ describe("the table matches the hook", () => {
 
   it("the exit, the approval, every part R call, the Borrow page's Morpho calls and the Lend page's calls that swap nothing need no price of ours (a Mandate swap falls back to the base fee; Morpho reads its own), and nothing else", () => {
     expect(CALLS.filter((c) => !c.needsPrice).map((c) => c.name).sort()).toEqual(
-      ["approve", "borrowUsdg", "claimPrize", "close", "collect", "donate", "enter", "exit", "exitLoan", "expire", "lendUsdg", "repay", "repayLoan", "sell", "supplyCollateral", "swapWithRebate", "tip", "withdrawCollateral", "withdrawLend"],
+      ["approve", "borrowUsdg", "claimPrize", "claimStake", "close", "collect", "donate", "enter", "exit", "exitLoan", "expire", "lendUsdg", "repay", "repayLoan", "sell", "splitPot", "stakeLend", "supplyCollateral", "swapWithRebate", "tip", "unstakeLend", "withdrawCollateral", "withdrawLend"],
     );
   });
 });

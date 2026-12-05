@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { encodeFunctionData, getAddress, toEventSelector, toFunctionSelector, type AbiEvent, type AbiFunction, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import raw from "../../deployment.json";
-import { assertLendCall, buildLendApprove, buildLendCall, CALLS, ERC20_ABI, LEND_CALLS, NotOurCall, STOCK_LEND_ABI, STOCK_STARTER_ABI, assertBorrowCall } from "../calls";
+import { assertLendCall, buildLendApprove, buildLendCall, CALLS, ERC20_ABI, LEND_CALLS, NotOurCall, STOCK_LEND_ABI, STOCK_STARTER_ABI, LENDER_POT_ABI, assertBorrowCall } from "../calls";
 import { lend, parseLend, type LendRecord } from "../deployment";
 import { bringSteps, exitSteps, floorOf, idleWords, lendRefusalWords, lendSteps, percentOf, repaySteps, sharesForAmount, valueOfShares, VIRTUAL, withdrawSteps, ZERO, newestOnly } from "../lend";
 import { navOf } from "../components/site";
@@ -65,8 +65,8 @@ describe("the calls table", () => {
       expect(e, n).toBeTruthy();
       expect(e.page).toBe("lend");
       expect(toFunctionSelector(e.signature)).toBe(e.selector);
-      const fn = { lendUsdg: "lend", lendWith: "lendWith", withdrawLend: "withdraw", startPool: "start", bring: "bring", repayLoan: "repay", exitLoan: "exit" }[n];
-      const abi = n === "startPool" ? STOCK_STARTER_ABI : STOCK_LEND_ABI;
+      const fn = { lendUsdg: "lend", lendWith: "lendWith", withdrawLend: "withdraw", startPool: "start", bring: "bring", repayLoan: "repay", exitLoan: "exit", stakeLend: "stake", unstakeLend: "withdraw", claimStake: "claim", splitPot: "split" }[n];
+      const abi = n === "startPool" ? STOCK_STARTER_ABI : ["stakeLend", "unstakeLend", "claimStake", "splitPot"].includes(n) ? LENDER_POT_ABI : STOCK_LEND_ABI;
       const abiFn = (abi as readonly { type: string; name?: string }[]).find((x) => x.type === "function" && x.name === fn)!;
       expect(toFunctionSelector(abiFn as never)).toBe(e.selector);
     }
@@ -285,5 +285,27 @@ describe("START on Robinhood Chain: StockStarter opens a stock's pool with its f
     expect(assertLendCall(main, good, { from: ME, forCall: start }).name).toBe("approve");
     refuses(main, buildLendApprove(main, tsla.stock.address, 500_000_000_000_000n, null), { from: ME, forCall: start });
     refuses(main, buildLendApprove(main, tsla.stock.address, 500_000_000_000_001n, null, main.starter!), { from: ME, forCall: start });
+  });
+});
+
+describe("STAKE in the LenderPot: the verified humans' tenth of the interest fee", () => {
+  const main = recs.find((r) => r.chainId === 4663)!;
+  const stake = buildLendCall(main, { name: "stakeLend", shares: 5n }, ME, null);
+  it("goes to the record's LenderPot, its approval of lend shares names the pot for exactly the amount", () => {
+    expect(stake.to).toBe(main.lenderPot);
+    expect(assertLendCall(main, stake, { from: ME }).name).toBe("stakeLend");
+    refuses(main, { ...stake, to: main.stockLend });
+    const ok = buildLendApprove(main, main.stockLend, 5n, null, main.lenderPot);
+    expect(assertLendCall(main, ok, { from: ME, forCall: stake }).name).toBe("approve");
+    refuses(main, buildLendApprove(main, main.stockLend, 5n, null), { from: ME, forCall: stake });
+    refuses(main, buildLendApprove(main, main.usdg.address, 5n, null, main.lenderPot), { from: ME, forCall: stake });
+  });
+  it("unstake, claim and split go to the pot and carry no value", () => {
+    for (const a of [{ name: "unstakeLend", shares: 1n }, { name: "claimStake" }, { name: "splitPot" }] as const) {
+      const c = buildLendCall(main, a, ME, null);
+      expect(c.to).toBe(main.lenderPot);
+      expect(assertLendCall(main, c, { from: ME }).name).toBe(a.name);
+      refuses(main, { ...c, value: 1n });
+    }
   });
 });

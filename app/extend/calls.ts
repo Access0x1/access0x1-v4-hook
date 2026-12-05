@@ -74,7 +74,7 @@ export const SWAP_ROUTER_ABI = [
 
 export type CallName = "exit" | "join" | "steer" | "approve" | "swap" | PartRCall | "enterWithStock" | "enterWithPermit" | BorrowCall | LendCall;
 /** The Lend page's StockLend calls (Sepolia and Robinhood Chain testnet): each goes to the StockLend its network's record names. */
-export type LendCall = "lendUsdg" | "lendWith" | "withdrawLend" | "startPool" | "bring" | "repayLoan" | "exitLoan";
+export type LendCall = "lendUsdg" | "lendWith" | "withdrawLend" | "startPool" | "bring" | "repayLoan" | "exitLoan" | "stakeLend" | "unstakeLend" | "claimStake" | "splitPot";
 /** The Borrow page's Morpho Blue calls (Robinhood Chain): each goes to the Morpho the borrow record names, never anywhere else. */
 export type BorrowCall = "supplyCollateral" | "borrowUsdg" | "repay" | "withdrawCollateral";
 /** Part R's calls (file 08): each goes to the part R contract the record names, never to the hook. */
@@ -793,6 +793,7 @@ export const STOCK_LEND_ABI = parseAbi([
   "function rateBps() view returns (uint256)",
   "function cash() view returns (uint256)",
   "function nextId() view returns (uint256)",
+  "function feeBps() view returns (uint256)",
   "function positionOf(uint256 id) view returns (Position)",
   "function debtOf(uint256 id) view returns (uint256)",
   "function valueOf(uint256 id) view returns (uint256)",
@@ -813,6 +814,8 @@ export const STOCK_LEND_ABI = parseAbi([
 export const STOCK_STARTER_ABI = parseAbi([
   "function start(address stock, address tokenIn, uint256 amountIn, uint256 minShares, address to, uint256 deadline) returns (bytes32 id, uint256 shares)",
   "event Started(bytes32 indexed id, address indexed holder, address stock, address tokenIn, uint256 amountIn, uint256 shares)",
+  "function shareBps() view returns (uint16)",
+  "function lists() view returns (address[] to, uint16[] bps)",
   "error ShortArrival()",
   "error NoPrice()",
   "error NothingIn()",
@@ -823,7 +826,31 @@ export const STOCK_STARTER_ABI = parseAbi([
   "error NativeIn()",
   "error Expired()",
 ]);
-const LEND_FN: Record<LendCall, "lend" | "lendWith" | "withdraw" | "start" | "bring" | "repay" | "exit"> = {
+/** LenderPot's calls and views (src/helpers/LenderPot.sol): the verified humans' tenth of StockLend's interest fee. */
+export const LENDER_POT_ABI = parseAbi([
+  "function stake(uint256 amount)",
+  "function withdraw(uint256 amount)",
+  "function claim() returns (uint256 amount)",
+  "function split() returns (uint256 fresh)",
+  "function unsplit() view returns (uint256)",
+  "function earned(address who) view returns (uint256)",
+  "function stakeOf(address) view returns (uint256)",
+  "function totalStaked() view returns (uint256)",
+  "function potHeld() view returns (uint256)",
+  "function streamEnd() view returns (uint256)",
+  "function human() view returns (address)",
+  "function owners() view returns (address[], uint16[])",
+  "error NotHuman()",
+  "error NothingIn()",
+  "error TooMuch()",
+  "error Busy()",
+]);
+const POT_CALLS: readonly LendCall[] = ["stakeLend", "unstakeLend", "claimStake", "splitPot"];
+const LEND_FN: Record<LendCall, "lend" | "lendWith" | "withdraw" | "start" | "bring" | "repay" | "exit" | "stake" | "claim" | "split"> = {
+  stakeLend: "stake",
+  unstakeLend: "withdraw",
+  claimStake: "claim",
+  splitPot: "split",
   lendUsdg: "lend",
   lendWith: "lendWith",
   withdrawLend: "withdraw",
@@ -838,6 +865,10 @@ export type LendArgs =
   | { name: "lendUsdg"; amount: bigint }
   | { name: "lendWith"; coin: Address; amount: bigint; minUsdg: bigint; deadline: bigint }
   | { name: "withdrawLend"; shares: bigint }
+  | { name: "stakeLend"; shares: bigint }
+  | { name: "unstakeLend"; shares: bigint }
+  | { name: "claimStake" }
+  | { name: "splitPot" }
   | { name: "startPool"; pool: LendPool; tokenIn: Address; amount: bigint; minShares: bigint; deadline: bigint }
   | { name: "bring"; pool: LendPool; stockIn: bigint; maxBorrow: bigint; minShares: bigint; deadline: bigint }
   | { name: "repayLoan"; id: bigint; amount: bigint }
@@ -861,6 +892,17 @@ export function buildLendCall(rec: LendRecord, a: LendArgs, who: Address, code =
     case "withdrawLend":
       data = encodeFunctionData({ abi: STOCK_LEND_ABI, functionName: "withdraw", args: [a.shares, me] });
       break;
+    case "stakeLend":
+    case "unstakeLend":
+    case "claimStake":
+    case "splitPot": {
+      const fn = LEND_FN[a.name] as "stake" | "withdraw" | "claim" | "split";
+      data =
+        fn === "stake" || fn === "withdraw"
+          ? encodeFunctionData({ abi: LENDER_POT_ABI, functionName: fn, args: [(a as { shares: bigint }).shares] })
+          : encodeFunctionData({ abi: LENDER_POT_ABI, functionName: fn });
+      return { name: a.name, to: rec.lenderPot, value, ...withSuffix(data, code), words: entry(a.name).words };
+    }
     case "startPool":
       if (!rec.starter) throw new NotOurCall(`${rec.chainName} has no StockStarter in its record.`);
       data = encodeFunctionData({ abi: STOCK_STARTER_ABI, functionName: "start", args: [a.pool.stock.address, getAddress(a.tokenIn), a.amount, a.minShares, me, a.deadline] });
@@ -894,6 +936,7 @@ function takesOf(rec: LendRecord, name: LendCall, args: readonly unknown[]): { c
   if (name === "repayLoan") return { coin: rec.usdg.address, amount: args[1] as bigint };
   if (name === "lendWith") return getAddress(args[0] as string) === ZERO ? null : { coin: getAddress(args[0] as string), amount: args[1] as bigint };
   if (name === "startPool") return { coin: getAddress(args[1] as string), amount: args[2] as bigint };
+  if (name === "stakeLend") return { coin: rec.stockLend, amount: args[0] as bigint }; // the lend shares are StockLend's own token
   if (name === "bring") {
     const k = args[0] as PoolKey;
     const usdg = rec.usdg.address;
@@ -912,7 +955,7 @@ export function assertLendCall(rec: LendRecord, call: { to: string; data: Hex; v
   const isApprove = selector === entry("approve").selector;
   const name = isApprove ? "approve" : LEND_CALLS.find((n) => entry(n).selector === selector);
   if (!name) throw new NotOurCall(`Selector ${selector} is not a call of the Lend page.`);
-  const abi = (isApprove ? ERC20_ABI : name === "startPool" ? STOCK_STARTER_ABI : STOCK_LEND_ABI) as Abi;
+  const abi = (isApprove ? ERC20_ABI : name === "startPool" ? STOCK_STARTER_ABI : POT_CALLS.includes(name as LendCall) ? LENDER_POT_ABI : STOCK_LEND_ABI) as Abi;
   let decoded: { functionName: string; args?: readonly unknown[] };
   try {
     decoded = decodeFunctionData({ abi, data }) as { functionName: string; args?: readonly unknown[] };
@@ -931,13 +974,14 @@ export function assertLendCall(rec: LendRecord, call: { to: string; data: Hex; v
     const takes = takesOf(rec, inner.name as LendCall, inner.args);
     if (!takes) throw new NotOurCall("That call takes no token from you: it needs no approval.");
     if (to !== takes.coin) throw new NotOurCall("The approval is for the coin the call takes, nothing else.");
-    const spender = inner.name === "startPool" ? rec.starter : rec.stockLend;
+    const spender = inner.name === "startPool" ? rec.starter : inner.name === "stakeLend" ? rec.lenderPot : rec.stockLend;
     if (!spender || getAddress(args[0] as string) !== spender) throw new NotOurCall("This approval names the record's StockLend (or for START its StockStarter) as the spender, nothing else.");
     if ((args[1] as bigint) !== takes.amount) throw new NotOurCall("An approval is for exactly the amount of the call, never more.");
     return { name: "approve", args };
   }
   const n = name as LendCall;
-  if (n === "startPool" ? to !== rec.starter : to !== rec.stockLend) throw new NotOurCall("A Lend page call goes to the record's StockLend (START to its StockStarter), nothing else.");
+  const where = n === "startPool" ? rec.starter : POT_CALLS.includes(n) ? rec.lenderPot : rec.stockLend;
+  if (to !== where) throw new NotOurCall("A Lend page call goes to the record's StockLend (START to its StockStarter), nothing else.");
   const ethIn = n === "lendWith" && getAddress(args[0] as string) === ZERO;
   if (ethIn ? value !== (args[1] as bigint) : value !== 0n) throw new NotOurCall("Only LEND WITH ETH carries a value, and exactly its amount.");
   const positive = (x: unknown, what: string) => {
@@ -959,6 +1003,13 @@ export function assertLendCall(rec: LendRecord, call: { to: string; data: Hex; v
     case "withdrawLend":
       positive(args[0], "The shares burned");
       if (getAddress(args[1] as string) !== me) throw new NotOurCall("Your USDG goes to your own wallet, nowhere else.");
+      break;
+    case "stakeLend":
+    case "unstakeLend":
+      positive(args[0], "The lend shares");
+      break;
+    case "claimStake":
+    case "splitPot":
       break;
     case "startPool": {
       const stock = getAddress(args[0] as string);

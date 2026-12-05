@@ -15,6 +15,10 @@ import { LEND_REAL, lend as records, type LendCoin, type LendPool, type LendReco
 import {
   bringSteps,
   startSteps,
+  stakeSteps,
+  unstakeSteps,
+  claimStakeSteps,
+  splitPotSteps,
   ZERO,
   deadlineFrom,
   exitSteps,
@@ -64,6 +68,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
   const [startAt, setStartAt] = useState(0);
   const [startWith, setStartWith] = useState<Address | null>(null); // null: the stock itself
   const [startIn, setStartIn] = useState("");
+  const [stakeIn, setStakeIn] = useState("");
   const [bringIn, setBringIn] = useState("");
   const [borrowIn, setBorrowIn] = useState("");
   const [repayIn, setRepayIn] = useState<Record<string, string>>({});
@@ -193,6 +198,14 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
         ? `Your wallet holds ${formatUnitsExact(startHeld, startCoin.decimals)} ${startCoin.symbol}: put in that or less.`
         : null;
 
+  // STAKE: typed in USDG of lend shares; turned into shares at the pot's own rate, never more than the wallet holds
+  const stakeRaw = stakeIn.trim() === "" ? 0n : parseUnitsExact(stakeIn, rec.usdg.decimals);
+  const stakeShares = r && mine && stakeRaw ? sharesForAmount(stakeRaw, r.totalAssets, r.totalSupply, mine.lendShares) : 0n;
+  const stakeProblem = stakeRaw === null ? "Type the amount as a plain number." : r && mine && stakeRaw > myValue ? `Your lend shares are worth about ${usdgRaw(myValue)}: stake that or less.` : null;
+  const worth = (shares: bigint) => (r ? usdgRaw(valueOfShares(shares, r.totalAssets, r.totalSupply)) : "…");
+  const pct = (bps: number | bigint) => `${Number(bps) / 100}%`;
+  const short = (a: Address) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
   const send = (what: string, steps: LendStep[]) =>
     sendLendSteps(
       {
@@ -269,6 +282,20 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
     if (!p.ok || p.started === null) throw new Error("The rehearsal did not say how many shares the pool would give. Nothing was sent.");
     await send(`Opened the ${startPool.stock.symbol} pool`, startSteps(rec, account!, { ...base, minShares: floorOf(p.started) }));
     setStartIn("");
+  });
+
+  const pressStake = connectOr(async () => {
+    await send("Staked", stakeSteps(rec, account!, { shares: stakeShares, allowance: mine!.potAllowance }));
+    setStakeIn("");
+  });
+  const pressUnstake = connectOr(async () => {
+    await send("Unstaked", unstakeSteps(rec, account!, mine!.staked));
+  });
+  const pressClaim = connectOr(async () => {
+    await send("Claimed", claimStakeSteps(rec, account!));
+  });
+  const pressSplit = connectOr(async () => {
+    await send("Split", splitPotSteps(rec, account!));
   });
 
   const pressRepay = (pos: LendPosition) =>
@@ -440,6 +467,76 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
             {phase ?? "Bring"}
           </button>
         </div>
+      )}
+
+      {r && mine && (
+        <div className="panel stack">
+          <h2>Verified humans: stake your lend shares</h2>
+          <p className="muted">
+            Why: a tenth of the interest fee is streamed over seven days to lenders verified as humans with World ID, in proportion to what they
+            stake. Your shares keep earning interest while staked, and you can take them back at any time.
+          </p>
+          <dl className="facts">
+            <dt>You have staked</dt>
+            <dd className="num">{worth(mine.staked)}</dd>
+            <dt>Streamed to you, to claim</dt>
+            <dd className="num">{worth(mine.earned)}</dd>
+            <dt>Verified human</dt>
+            <dd>{mine.human === null ? "could not be read" : mine.human ? "yes" : "not yet"}</dd>
+          </dl>
+          {mine.human === false && (
+            <p className="hint">
+              Only a verified wallet can stake. <a href="../human/">Verify with World ID</a>, then come back.
+            </p>
+          )}
+          <label className="field">
+            USDG of your lend shares to stake
+            <input inputMode="decimal" value={stakeIn} onChange={(e) => setStakeIn(e.target.value)} disabled={busy} />
+          </label>
+          {stakeProblem && <p className="hint">{stakeProblem}</p>}
+          <div className="row">
+            <button type="button" onClick={pressStake} disabled={busy || !account || mine.human !== true || stakeProblem !== null || stakeShares === 0n}>
+              {phase ?? "Stake"}
+            </button>
+            <button type="button" className="ghost" onClick={pressClaim} disabled={busy || mine.earned === 0n}>
+              Claim
+            </button>
+            <button type="button" className="ghost" onClick={pressUnstake} disabled={busy || mine.staked === 0n}>
+              Unstake all
+            </button>
+          </div>
+        </div>
+      )}
+
+      {r && (
+        <details className="panel">
+          <summary>
+            <h2>Who earns, read from the chain</h2>
+          </summary>
+          <ul className="stack">
+            {r.earnings.poolShareBps !== null && (
+              <li>
+                Providers of each stock pool started here keep {pct(10_000 - r.earnings.poolShareBps)} of its swap fees; {pct(r.earnings.poolShareBps)} is
+                shared: {r.earnings.poolShareTo.map((x) => `${short(x.to)} ${pct(x.bps)}`).join(", ")}. No curator fee: StockStarter is the curator, its fee cap 0.
+              </li>
+            )}
+            <li>
+              Lenders keep {pct(10_000n - r.earnings.feeBps)} of the interest borrowers pay; {pct(r.earnings.feeBps)} goes to the LenderPot.
+            </li>
+            <li>
+              The LenderPot gives {r.earnings.owners.map((x) => `${short(x.to)} ${pct(x.bps)}`).join(", ")} of that, and streams the last 10% to verified
+              humans who stake: {worth(r.earnings.totalStaked)} staked now, {worth(r.earnings.potHeld)} held for them.
+            </li>
+            <li>
+              Arrived and not yet divided: {worth(r.earnings.unsplit)}.{" "}
+              {r.earnings.unsplit > 0n && (
+                <button type="button" className="ghost" onClick={pressSplit} disabled={busy || !account}>
+                  Divide it now (anyone may)
+                </button>
+              )}
+            </li>
+          </ul>
+        </details>
       )}
 
       {mine && mine.positions.length > 0 && (
