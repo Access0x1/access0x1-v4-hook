@@ -271,7 +271,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
       </div>
 
       <div className="panel stack">
-        <h2>Lend</h2>
+        <h2>Lender: lend dollars</h2>
         <label className="field">
           With
           <select value={coinAt} onChange={(e) => setCoinAt(Number(e.target.value))} disabled={busy}>
@@ -294,33 +294,9 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
         </button>
       </div>
 
-      {mine && mine.lendShares > 0n && (
-        <div className="panel stack">
-          <h2>Withdraw</h2>
-          <label className="field">
-            USDG to take out
-            <input inputMode="decimal" value={out} onChange={(e) => setOut(e.target.value)} disabled={busy} />
-          </label>
-          {r && (
-            <button
-              type="button"
-              className="ghost"
-              onClick={() => setOut(formatUnitsExact(myValue < r.cash ? myValue : r.cash, rec.usdg.decimals))}
-              disabled={busy}
-            >
-              All I can take now
-            </button>
-          )}
-          {outProblem && <p className="hint">{outProblem}</p>}
-          <button type="button" onClick={pressWithdraw} disabled={busy || outProblem !== null || outShares === 0n} aria-busy={busy}>
-            {phase ?? "Withdraw"}
-          </button>
-        </div>
-      )}
-
       {rec.pools.length > 0 && pool && (
         <div className="panel stack">
-          <h2>Bring a token, borrow against it</h2>
+          <h2>Holder: bring a token, borrow against it</h2>
           <label className="field">
             Pool
             <select value={poolAt} onChange={(e) => setPoolAt(Number(e.target.value))} disabled={busy}>
@@ -357,7 +333,8 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
 
       {mine && mine.positions.length > 0 && (
         <div className="panel stack">
-          <h2>Your positions</h2>
+          <h2>Holder: your positions</h2>
+          <p className="muted">Leaving repays the debt from the pool. Interest can come to a little more than the pool gives back, so keep a few cents of USDG in your wallet.</p>
           {mine.positions.map((pos) => {
             const t = tokenOf(pos.key);
             return (
@@ -392,6 +369,30 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {mine && mine.lendShares > 0n && (
+        <div className="panel stack">
+          <h2>Lender: take dollars back</h2>
+          <label className="field">
+            USDG to take out
+            <input inputMode="decimal" value={out} onChange={(e) => setOut(e.target.value)} disabled={busy} />
+          </label>
+          {r && (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setOut(formatUnitsExact(myValue < r.cash ? myValue : r.cash, rec.usdg.decimals))}
+              disabled={busy}
+            >
+              All I can take now
+            </button>
+          )}
+          {outProblem && <p className="hint">{outProblem}</p>}
+          <button type="button" onClick={pressWithdraw} disabled={busy || outProblem !== null || outShares === 0n} aria-busy={busy}>
+            {phase ?? "Withdraw"}
+          </button>
         </div>
       )}
 

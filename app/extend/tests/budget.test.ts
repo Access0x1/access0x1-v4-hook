@@ -13,6 +13,8 @@
 // 213 and 72 to 75. The cut below is held on the page's own words: the switch is a new part, counted from its own drawing, not words grown back.
 // 2026-12-01, second review of the switch: the four budgets that still sat above what the pages draw are the counts measured with WORDS_OUT
 // (home 235 to 233 drawn and 140 to 134 before the read, pool 160 to 146, curators 190 to 183), so the switch's words hide in no old slack.
+// 2026-12-05: the home page gained the four steps in the order a person takes them, each a link (owner: "get those pages in order and
+// organized"): 234 to 257 drawn, as measured.
 
 import { appendFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -55,7 +57,7 @@ export function restWords(html: string): number {
 type Budget = { sample: number; loading: number; before: { sample: number; loading: number } };
 type Page = { name: string; page: FunctionComponent<{ rec?: MandateRecord }>; customer: boolean; budget: Budget };
 const PAGES: Page[] = [
-  { name: "home", page: HomePage, customer: true, budget: { sample: 234, loading: 136, before: { sample: 950, loading: 834 } } },
+  { name: "home", page: HomePage, customer: true, budget: { sample: 257, loading: 159, before: { sample: 950, loading: 834 } } },
   { name: "pool", page: PoolPage, customer: true, budget: { sample: 147, loading: 49, before: { sample: 615, loading: 36 } } },
   { name: "money", page: MoneyPage, customer: true, budget: { sample: 113, loading: 73, before: { sample: 177, loading: 90 } } },
   { name: "exit", page: ExitPage, customer: true, budget: { sample: 155, loading: 134, before: { sample: 291, loading: 259 } } },

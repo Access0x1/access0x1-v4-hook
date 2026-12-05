@@ -12,7 +12,7 @@ const EXIT = { href: at("/exit/"), label: "Withdraw my money", exit: true };
 describe("the menu", () => {
   it("keeps the pool, money in, curators and the exit in the bar, and nothing else", () => {
     for (const [net, links] of Object.entries(NAV_BY_NET)) {
-      expect([...links, EXIT].filter(inBar).map((l) => l.label), net).toEqual(["The pool", "Put money in", "Curators", "Withdraw my money"]);
+      expect([...links, EXIT].filter(inBar).map((l) => l.label), net).toEqual(["The pool", "Put money in", "Lend and bring (testnets)", "Withdraw my money"]);
     }
   });
   it("draws every page, the rest behind one More button, the exit last", () => {

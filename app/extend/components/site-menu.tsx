@@ -14,8 +14,9 @@ import { NetA, useLoadNet } from "./net-link";
 /** `realMoney`: a page that is real money by itself, whatever the switch names (components/site.ts ownMoneyMark): drawn beside its label. */
 export type MenuLink = { href: string; label: string; exit?: boolean; realMoney?: string };
 
-/** The pages that stay in the bar itself; every other page is behind More. */
-const IN_BAR = /\/(pool|money|curators)\/$/;
+/** The pages that stay in the bar itself, in the order a person uses them (read the pool, put money in, lend or bring a stock; the exit
+ *  closes the row); every other page is behind More. */
+const IN_BAR = /\/(pool|money|lend)\/$/;
 export const inBar = (l: MenuLink): boolean => l.exit === true || IN_BAR.test(l.href);
 
 export function SiteMenu({ links, byNet }: { links: readonly MenuLink[]; byNet?: Partial<Record<NetKey, readonly MenuLink[]>> }) {

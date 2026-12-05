@@ -8799,7 +8799,7 @@
   {
     "id": "MN1",
     "file": "extend/components/site-menu.tsx",
-    "from": "const IN_BAR = /\\/(pool|money|curators)\\/$/;",
+    "from": "const IN_BAR = /\\/(pool|money|lend)\\/$/;",
     "to": "const IN_BAR = /\\//;",
     "tests": [
       "extend/tests/menu.test.ts"

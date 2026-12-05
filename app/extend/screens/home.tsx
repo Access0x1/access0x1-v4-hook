@@ -13,7 +13,7 @@ import { StepTracker, freeCoinLinks } from "../components/step-tracker";
 import { AskPanel } from "../components/ask-panel";
 import { OfferCard } from "../components/offer-card";
 import { PUBLIC_URL, at } from "../components/site";
-import { NET, NETWORK, isTestChain, mandate, networkOfChain, type MandateRecord } from "../deployment";
+import { NET, NETWORK, isTestChain, lend, mandate, networkOfChain, type MandateRecord } from "../deployment";
 import { withNet, type NetKey } from "../net";
 import { NetA, useLoadNet } from "../components/net-link";
 import { LIVE_ON, MAINNETS, PROOF, listed, n } from "../proof";
@@ -357,6 +357,34 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
   );
 }
 
+/** What a person does here, in order, each step a link to its page (owner, 2026-12-05: "get those pages in order and organized"). The
+ *  lend page is listed only while a lend record names it (components/site.ts navOf's rule). */
+export function UseIt() {
+  const steps = [
+    { href: at("/pool/"), title: "Read the pool", words: "" },
+    { href: at("/money/"), title: "Put money in", words: "earn swap fees" },
+    ...(lend.length > 0 ? [{ href: at("/lend/"), title: "Lend or bring a stock", words: "test networks" }] : []),
+    { href: at("/exit/"), title: "Take it out", words: "any time" },
+  ];
+  return (
+    <div className="panel stack">
+      <h2>In order</h2>
+      <ol className="steps-plain">
+        {steps.map((s) => (
+          <li key={s.href}>
+            <div>
+              <strong>
+                <NetA href={s.href}>{s.title}</NetA>
+              </strong>
+              {s.words && <span className="muted">: {s.words}</span>}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
   const [index] = useState(0);
   const { view, status, problem, readAt, live: readsAgain, refresh } = usePool(rec, index);
@@ -378,6 +406,7 @@ export function HomePage({ rec = mandate }: { rec?: MandateRecord }) {
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
       {view && <HomeBody view={view} router={rec.swapRouter} />}
+      <UseIt />
       <UniswapPanels settings={view && !view.sample ? view.settings.value : null} hook={rec.hook} />
       <HowAndLimits />
       <WhereAndProof rec={rec} />
