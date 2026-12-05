@@ -58,7 +58,7 @@ type Budget = { sample: number; loading: number; before: { sample: number; loadi
 type Page = { name: string; page: FunctionComponent<{ rec?: MandateRecord }>; customer: boolean; budget: Budget };
 const PAGES: Page[] = [
   { name: "home", page: HomePage, customer: true, budget: { sample: 257, loading: 159, before: { sample: 950, loading: 834 } } },
-  { name: "pool", page: PoolPage, customer: true, budget: { sample: 147, loading: 49, before: { sample: 615, loading: 36 } } },
+  { name: "pool", page: PoolPage, customer: true, budget: { sample: 151, loading: 49, before: { sample: 615, loading: 36 } } }, // 147 to 151 (2026-12-05): the closed "Chainlink chose the width" panel, the CRE workflow's writes on Base
   { name: "money", page: MoneyPage, customer: true, budget: { sample: 113, loading: 73, before: { sample: 177, loading: 90 } } },
   { name: "exit", page: ExitPage, customer: true, budget: { sample: 155, loading: 134, before: { sample: 291, loading: 259 } } },
   { name: "curators", page: CuratorsPage, customer: false, budget: { sample: 184, loading: 37, before: { sample: 613, loading: 41 } } },

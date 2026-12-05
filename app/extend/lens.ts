@@ -29,7 +29,7 @@ import { base, ink, mainnet, robinhood, robinhoodTestnet, sepolia, unichain, uni
 import { BOOTSTRAP_RPC, READY_TIMEOUT_MS, REQUEST_TIMEOUT_MS, reads } from "./anon";
 import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI, STOCK_LEND_ABI } from "./calls";
 import type { NetKey } from "./net";
-import { DRAW_NETWORK, NET, NETWORK, PART_R, STOCK_NETWORK, type BorrowMarket, type BorrowRecord, type DrawRecord, type LendRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
+import { DRAW_NETWORK, NET, NETWORK, NETWORKS, PART_R, STOCK_NETWORK, type BorrowMarket, type BorrowRecord, type DrawRecord, type LendRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
 import type { DrawRead, PartRRead, Permissions } from "./record";
 import { permitDomainSeparator, type PermitDomain } from "./sign";
 
@@ -80,6 +80,11 @@ export function stockClient(): Reader {
 export function drawClient(): Reader {
   const fork = process.env.MANDATE_DRAW_RPC_URL;
   return clientOf(mainnet, fork ? [fork] : DRAW_NETWORK.rpcUrls, 8000, modeFor(fork));
+}
+/** The one client of Base for the pool page's record of what Chainlink's range chooser wrote there (components/cre-choices.tsx): both
+ *  public reads in turn, whatever network the page names. */
+export function baseClient(): Reader {
+  return clientOf(base, NETWORKS.base.rpcUrls, 8000, modeFor(undefined));
 }
 /** The Tor worker's one plain read: the anon-rpc specifier contract on Ethereum (anon.ts BOOTSTRAP_RPC says what it reveals). */
 export function bootstrapProvider(): { request: (args: { method: string; params?: unknown }) => Promise<unknown> } {

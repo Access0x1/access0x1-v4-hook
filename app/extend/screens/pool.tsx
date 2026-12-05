@@ -4,6 +4,7 @@
 // its unit, the call it came from and the block. The fee is worked out by extend/fee.ts from the settings and the book (the same formula as
 // the hook's Swapping._fee); the hook has no view that returns it, so the page says the fee is computed, not read.
 
+import { CreChoices } from "../components/cre-choices";
 import { useState } from "react";
 import { SampleTag } from "../../components/kit/sample-tag";
 import { DonatePanel } from "../components/donate-panel";
@@ -290,6 +291,7 @@ export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
       {view && <PoolBody view={view} />}
+      <CreChoices />
       {view && donateShown(view, rec) && (
         <DonatePanel
           rec={rec}
