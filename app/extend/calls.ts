@@ -964,7 +964,8 @@ export function assertLendCall(rec: LendRecord, call: { to: string; data: Hex; v
       const stock = getAddress(args[0] as string);
       if (!rec.pools.some((p) => p.stock.address === stock)) throw new NotOurCall("START opens the pool of a stock the record lists, nothing else.");
       const tokenIn = getAddress(args[1] as string);
-      if (tokenIn !== stock && tokenIn !== rec.usdg.address) throw new NotOurCall("START is paid in that stock or in USDG, nothing else.");
+      if (tokenIn !== stock && tokenIn !== rec.usdg.address && !rec.coins.some((c) => c.address === tokenIn && c.address !== ZERO))
+        throw new NotOurCall("START is paid in a token the record lists (the stock, USDG or another the gate routes), never ETH or anything else.");
       positive(args[2], "The amount put in");
       positive(args[3], "The least shares accepted");
       if (getAddress(args[4] as string) !== me) throw new NotOurCall("The pool's first shares go to your own wallet, nobody else's.");

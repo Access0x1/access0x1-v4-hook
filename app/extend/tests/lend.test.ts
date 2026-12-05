@@ -272,9 +272,13 @@ describe("START on Robinhood Chain: StockStarter opens a stock's pool with its f
     refuses(main, start, { from: OTHER });
     const usdgIn = buildLendCall(main, { name: "startPool", pool: tsla, tokenIn: main.usdg.address, amount: 1_000_000n, minShares: 1n, deadline: DEADLINE }, ME, null);
     expect(assertLendCall(main, usdgIn, { from: ME }).name).toBe("startPool");
-    const other = main.pools.find((p) => p.stock.symbol !== "TSLA")!;
-    const wrongCoin = buildLendCall(main, { name: "startPool", pool: tsla, tokenIn: other.stock.address, amount: 1n, minShares: 1n, deadline: DEADLINE }, ME, null);
-    refuses(main, wrongCoin);
+    const other = main.coins.find((c) => c.symbol === "NVDA")!;
+    const swapIn = buildLendCall(main, { name: "startPool", pool: tsla, tokenIn: other.address, amount: 1n, minShares: 1n, deadline: DEADLINE }, ME, null);
+    expect(assertLendCall(main, swapIn, { from: ME }).name).toBe("startPool"); // any token the gate routes: people pay with what they hold
+    const eth = buildLendCall(main, { name: "startPool", pool: tsla, tokenIn: ZERO, amount: 1n, minShares: 1n, deadline: DEADLINE }, ME, null);
+    refuses(main, eth); // never ETH: StockStarter refuses it (NativeIn)
+    const stray = buildLendCall(main, { name: "startPool", pool: tsla, tokenIn: getAddress("0x3333333333333333333333333333333333333333"), amount: 1n, minShares: 1n, deadline: DEADLINE }, ME, null);
+    refuses(main, stray);
   });
   it("its approval names the starter as spender for exactly the amount, never StockLend", () => {
     const good = buildLendApprove(main, tsla.stock.address, 500_000_000_000_000n, null, main.starter!);

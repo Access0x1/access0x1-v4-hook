@@ -15,6 +15,7 @@ import { LEND_REAL, lend as records, type LendCoin, type LendPool, type LendReco
 import {
   bringSteps,
   startSteps,
+  ZERO,
   deadlineFrom,
   exitSteps,
   floorOf,
@@ -61,7 +62,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
   const [out, setOut] = useState("");
   const [poolAt, setPoolAt] = useState(0);
   const [startAt, setStartAt] = useState(0);
-  const [startWith, setStartWith] = useState<"stock" | "usdg">("stock");
+  const [startWith, setStartWith] = useState<Address | null>(null); // null: the stock itself
   const [startIn, setStartIn] = useState("");
   const [bringIn, setBringIn] = useState("");
   const [borrowIn, setBorrowIn] = useState("");
@@ -130,6 +131,11 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
   const closedPools = r ? rec.pools.filter((_, i) => !r.open[i]) : [];
   const pool: LendPool | null = openPools[poolAt] ?? null;
   const startPool: LendPool | null = closedPools[startAt] ?? null;
+  // open on a stock the wallet already holds, once the wallet is read
+  const heldStockAt = mine ? closedPools.findIndex((p) => (mine.pools.find((h) => h.coin === p.stock.address)?.balance ?? 0n) > 0n) : -1;
+  useEffect(() => {
+    if (heldStockAt > 0 && startAt === 0) setStartAt(heldStockAt);
+  }, [heldStockAt]);
   const usdgRaw = (raw: bigint) => `${formatAbout(raw, rec.usdg.decimals, 2)} USDG`;
   const holdingOf = (c: LendCoin) =>
     c.address === rec.usdg.address ? mine?.usdg : mine?.coins.find((h) => h.coin === c.address) ?? mine?.pools.find((h) => h.coin === c.address);
@@ -171,10 +177,15 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
     account !== null && pool && bringProblem === null ? idleWords({ act: "bring", symbol: pool.stock.symbol, chainName: rec.chainName, held: mine ? stockHeld : null, typed: stockRaw ?? 0n }) : null;
   const outIdle = r && mine && outProblem === null ? idleWords({ act: "withdraw", symbol: rec.usdg.symbol, chainName: rec.chainName, held: mine.lendShares, typed: outRaw ?? 0n }) : null;
 
-  // START
-  const startCoin: LendCoin | null = startPool ? (startWith === "stock" ? startPool.stock : rec.usdg) : null;
+  // START: paid in any token the wallet holds that the gate routes (the stock itself first, then USDG, then the rest); ETH is not taken
+  const payable: LendCoin[] = startPool
+    ? [startPool.stock, rec.usdg, ...rec.coins.filter((c) => c.address !== ZERO && c.address !== startPool.stock.address && c.address !== rec.usdg.address)]
+    : [];
+  const heldOf = (c: LendCoin) => (c.address === rec.usdg.address ? mine?.usdg.balance : (mine?.pools.find((h) => h.coin === c.address) ?? mine?.coins.find((h) => h.coin === c.address))?.balance) ?? 0n;
+  const payChoices = mine ? payable.filter((c, i) => i === 0 || heldOf(c) > 0n) : payable.slice(0, 2);
+  const startCoin: LendCoin | null = startPool ? (payChoices.find((c) => c.address === startWith) ?? startPool.stock) : null;
   const startRaw = startCoin && startIn.trim() !== "" ? parseUnitsExact(startIn, startCoin.decimals) : 0n;
-  const startHeld = startCoin ? (startWith === "stock" ? (mine?.pools.find((h) => h.coin === startCoin.address)?.balance ?? 0n) : (mine?.usdg.balance ?? 0n)) : 0n;
+  const startHeld = startCoin ? heldOf(startCoin) : 0n;
   const startProblem =
     startRaw === null
       ? "Type the amount as a plain number."
@@ -346,7 +357,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
           </p>
           <label className="field">
             Stock
-            <select value={startAt} onChange={(e) => setStartAt(Number(e.target.value))} disabled={busy}>
+            <select value={startAt} onChange={(e) => { setStartAt(Number(e.target.value)); setStartWith(null); }} disabled={busy}>
               {closedPools.map((p, i) => (
                 <option key={p.id} value={i}>
                   {p.stock.symbol} and USDG (not open yet)
@@ -356,9 +367,14 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
           </label>
           <label className="field">
             Pay with
-            <select value={startWith} onChange={(e) => setStartWith(e.target.value as "stock" | "usdg")} disabled={busy}>
-              <option value="stock">{startPool.stock.symbol} (part is swapped to USDG on Uniswap)</option>
-              <option value="usdg">USDG (part is swapped to {startPool.stock.symbol} on Uniswap)</option>
+            <select value={startCoin?.address ?? ""} onChange={(e) => setStartWith(e.target.value as Address)} disabled={busy}>
+              {payChoices.map((c) => (
+                <option key={c.address} value={c.address}>
+                  {c.symbol}
+                  {mine ? `, you hold ${formatAbout(heldOf(c), c.decimals)}` : ""}
+                  {c.address === startPool.stock.address ? " (part is swapped to USDG on Uniswap)" : c.address === rec.usdg.address ? ` (part is swapped to ${startPool.stock.symbol} on Uniswap)` : ` (swapped to ${startPool.stock.symbol} and USDG on Uniswap)`}
+                </option>
+              ))}
             </select>
           </label>
           <label className="field">
