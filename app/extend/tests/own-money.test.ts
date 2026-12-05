@@ -64,8 +64,8 @@ describe("pages that are real money by themselves say so first, with one fixed l
     if (links.some((l) => l.label === "Borrow against a stock")) want.unshift(["Borrow against a stock", ownMoneyMark(STOCK_NETWORK.chainName)]);
     expect(marked).toEqual(want);
     const html = draw(SiteMenu, { links });
-    expect(html).toContain(`Daily draw<span class="muted" data-real-money="true"> (Ethereum, real money)</span>`);
-    if (want.length === 2) expect(html).toContain(`Borrow against a stock<span class="muted" data-real-money="true"> (Robinhood Chain, real money)</span>`);
+    expect(html).toContain(`Daily draw</span><span class="muted" data-real-money="true"> (Ethereum, real money)</span>`);
+    if (want.length === 2) expect(html).toContain(`Borrow against a stock</span><span class="muted" data-real-money="true"> (Robinhood Chain, real money)</span>`);
     expect(html.match(/data-real-money="true"/g)?.length).toBe(want.length);
   });
 });

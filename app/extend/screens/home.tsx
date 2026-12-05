@@ -362,9 +362,9 @@ export function WhereAndProof({ rec }: { rec: MandateRecord }) {
 export function UseIt() {
   const steps = [
     { href: at("/pool/"), title: "Read the pool", words: "" },
-    { href: at("/money/"), title: "Put money in", words: "earn swap fees" },
-    ...(lend.length > 0 ? [{ href: at("/lend/"), title: "Lend or bring a stock", words: "test networks" }] : []),
-    { href: at("/exit/"), title: "Take it out", words: "any time" },
+    { href: at("/money/"), title: "Put money in", words: "Earn swap fees" },
+    ...(lend.length > 0 ? [{ href: at("/lend/"), title: "Lend or bring a stock", words: "Test networks" }] : []),
+    { href: at("/exit/"), title: "Take it out", words: "Any time" },
   ];
   return (
     <div className="panel stack">
@@ -376,7 +376,7 @@ export function UseIt() {
               <strong>
                 <NetA href={s.href}>{s.title}</NetA>
               </strong>
-              {s.words && <span className="muted">: {s.words}</span>}
+              {s.words && <span className="muted">{s.words}</span>}
             </div>
           </li>
         ))}
