@@ -291,7 +291,7 @@ export function PoolPage({ rec = mandate }: { rec?: MandateRecord }) {
         <LiveLine view={view} readAt={readAt} />
       </ReadState>
       {view && <PoolBody view={view} />}
-      <CreChoices />
+      {view && <CreChoices />}
       {view && donateShown(view, rec) && (
         <DonatePanel
           rec={rec}
