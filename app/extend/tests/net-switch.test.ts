@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { getAddress } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NETS, NET_MAIN_ID, NET_MAIN_SCRIPT, NET_WAIT_ATTR, NET_WAIT_SCRIPT, NET_WAIT_WORDS, currentNet, hrefFor, netWaits, pickNet, withNet } from "../net";
-import { NETWORKS, NET, NETWORK, borrow, draw as drawRecord, isTestChain, lend, recordFor, parseRecord, stocks } from "../deployment";
+import { LEND_REAL, NETWORKS, NET, NETWORK, borrow, draw as drawRecord, isTestChain, lend, recordFor, parseRecord, stocks } from "../deployment";
 import { CIRCLE_TEST_USDC, coinWords } from "../coins";
 import { OfferCard } from "../components/offer-card";
 import { NAV_BY_NET, contentPolicy, footerWords, humanNets, ownNetPage, pageFooterWords, privateNets, shareLinks } from "../components/site";
@@ -287,7 +287,7 @@ describe("the words, for a main network and for test", () => {
   it("isTestChain names each test chain; any other chain, known or not, is real money", () => {
     for (const id of [1301, 11155111, 46630, 84532]) expect(isTestChain(id)).toBe(true);
     for (const id of [1, 8453, 130, 4663, 42161, 999999]) expect(isTestChain(id)).toBe(false);
-    for (const l of lend) expect(isTestChain(l.chainId)).toBe(true);
+    for (const l of lend) expect(isTestChain(l.chainId)).toBe(!LEND_REAL.includes(l.chainId)); // Robinhood Chain 4663 is real money
   });
 
   it("World ID: a held send on Base is on Base, never 'the Base test network'; the claim rules and wallet words follow the chain", () => {

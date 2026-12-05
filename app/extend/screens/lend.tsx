@@ -1,8 +1,8 @@
 "use client";
 
-// LEND AND BRING, ON THE TESTNETS: lend USDG (or any coin the gate routes to USDG) to StockLend's pot and earn what borrowers pay; or bring a
+// LEND AND BRING: lend USDG (or any coin the gate routes to USDG) to StockLend's pot and earn what borrowers pay; or bring a
 // token to its pool on the hook on Uniswap with USDG borrowed from the pot, and leave with both whenever you like. It runs on Ethereum Sepolia and
-// Robinhood Chain testnet only, the end-to-end test before any of it goes to a main network (owner 11-30). Every number is read from the
+// Robinhood Chain testnet (test coins, the end-to-end test of 11-30) and on Robinhood Chain itself, real money (owner 2026-12-05). Every number is read from the
 // chosen network at one block (extend/lens.ts lendReadOf); every call passes extend/calls.ts assertLendCall and is run first on the chain
 // from the person's own account (lens.ts previewLend, rehearseLend) before the wallet is asked; a minimum the call carries comes from that
 // run, never from a typed guess.
@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Address, type Hex } from "viem";
 import { Banner } from "../../components/kit/banner";
 import { PageFrame } from "../components/frame";
-import { lend as records, type LendCoin, type LendPool, type LendRecord } from "../deployment";
+import { LEND_REAL, lend as records, type LendCoin, type LendPool, type LendRecord } from "../deployment";
 import {
   bringSteps,
   deadlineFrom,
@@ -40,9 +40,9 @@ export function LendPage({ recs = records }: { recs?: LendRecord[] }) {
     <PageFrame
       netSwitch={false}
       title="Lend and bring"
-      lead="Lend dollars to the pot and earn what borrowers pay, or bring a token to its pool on the hook on Uniswap with dollars borrowed from the pot. Test networks only: their coins have no value."
+      lead="Lend dollars to the pot and earn what borrowers pay, or bring a token to its pool on the hook on Uniswap with dollars borrowed from the pot. On Robinhood Chain the coins are real money; on the two test networks they have none."
     >
-      {recs.length ? <LendBody recs={recs} /> : <Banner tone="info">No test network is set up for lending yet.</Banner>}
+      {recs.length ? <LendBody recs={recs} /> : <Banner tone="info">No network is set up for lending yet.</Banner>}
     </PageFrame>
   );
 }
@@ -245,7 +245,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
           <select value={net} onChange={(e) => setNet(Number(e.target.value))} disabled={busy}>
             {recs.map((x, i) => (
               <option key={x.chainId} value={i}>
-                {x.chainName}
+                {LEND_REAL.includes(x.chainId) ? `${x.chainName} (real money)` : `${x.chainName} (test coins)`}
               </option>
             ))}
           </select>
@@ -413,7 +413,9 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
         ) : (
           "No wallet connected."
         )}{" "}
-        Get test coins from the networks&apos; faucets; the page never gives or buys any.
+        {LEND_REAL.includes(rec.chainId)
+          ? "Real money: what you lend is USDG you hold on Robinhood Chain; the page never gives or buys any."
+          : "Get test coins from the networks' faucets; the page never gives or buys any."}
       </p>
       {(problem || readProblem) && (
         <p role="alert" className="hint" data-kind="error">

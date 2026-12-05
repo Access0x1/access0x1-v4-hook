@@ -145,8 +145,96 @@ def one(chain):
     }
 
 
+MAINNET = 4663
+MAINNET_NET = {
+    "chainName": "Robinhood Chain",
+    "rpcUrls": ["https://rpc.mainnet.chain.robinhood.com"],
+    "explorer": "https://explorer.mainnet.chain.robinhood.com",
+}
+# The gate's first CoinAdded is in block 125944667; the public node answers logs over at most 10,000,000 blocks at a time.
+GATE_FROM = 125_900_000
+
+
+def mainnet():
+    """Robinhood Chain, real money (owner 2026-12-05: "add mainnet to the lend page"). The kit's record is deployments/4663.mandate.json;
+    the coins are every coin the gate has listed (its CoinAdded events) whose route to USDG is active at this block; the pools a person
+    may BRING to are the hook pools StockStarter opens (StockStarter.keyOf), each kept only when the hook already holds its settings."""
+    kit = json.load(open(os.path.join(ROOT, "deployments", f"{MAINNET}.mandate.json")))
+    rpc = node(MAINNET)
+    logs_rpc = MAINNET_NET["rpcUrls"][0]  # the keyed node allows a 10-block log range only
+    block = int(cast(rpc, "block-number"))
+    now = max(int(cast(rpc, "block", str(block), "--field", "timestamp")), int(time.time()))
+    lend = kit["stockLend"]["stockLend"]
+    pot = kit["stockLend"]["lenderPot"]
+    usdg_a = call(rpc, block, lend, "usdg()(address)")[0]
+    got = {k: call(rpc, block, lend, f"{k}()(address)")[0] for k in ("gate", "hook", "feeTo")}
+    want = {"gate": kit["gate"], "hook": kit["hook"], "feeTo": pot}
+    for k in want:
+        if addr(got[k]) != addr(want[k]):
+            raise SystemExit(f"chain {MAINNET}: StockLend.{k}() is {got[k]}, the kit's record says {want[k]}")
+    open_bps = int(call(rpc, block, lend, "openBps()(uint256)")[0])
+    max_age = int(call(rpc, block, lend, "maxAge()(uint256)")[0])
+
+    def token(a):
+        if addr(a) == ZERO:
+            return {"address": ZERO, "symbol": "ETH", "decimals": 18}
+        return {"address": local("to-check-sum-address", a), "symbol": call(rpc, block, a, "symbol()(string)")[0],
+                "decimals": int(call(rpc, block, a, "decimals()(uint8)")[0])}
+
+    listed, start = [], GATE_FROM
+    while start <= block:
+        end = min(start + 9_999_999, block)
+        out = cast(logs_rpc, "logs", "--json", "--from-block", str(start), "--to-block", str(end), "--address", kit["gate"],
+                   "CoinAdded(address,address,bool,uint256,uint256)")
+        for l in json.loads(out or "[]"):
+            c = "0x" + l["topics"][1][-40:]
+            if addr(c) not in [addr(x) for x in listed]:
+                listed.append(c)
+        start = end + 1
+    if not listed:
+        raise SystemExit(f"chain {MAINNET}: the gate has listed no coin")
+    coins, pools = [], []
+    for c in listed:
+        if addr(c) == addr(usdg_a):
+            continue
+        active_at = int(call(rpc, block, kit["gate"], "routeOf(address,address)(uint64,(address,address,uint24,int24,address)[])", c, usdg_a)[0])
+        if active_at == 0 or active_at > now:
+            continue
+        t = token(c)
+        coins.append(t)
+        if addr(c) == ZERO or t["symbol"] in ("WETH",):
+            continue
+        k = call(rpc, block, kit["starter"], "keyOf(address)((address,address,uint24,int24,address))", c)[0]
+        if isinstance(k, str):
+            k = [x.strip() for x in k.strip("()").split(",")]
+        c0, c1, fee, spacing, hooks = k
+        fee, spacing = int(str(fee).split()[0]), int(str(spacing).split()[0])
+        if addr(hooks) != addr(kit["hook"]):
+            raise SystemExit(f"chain {MAINNET}: StockStarter.keyOf({c}) names another hook")
+        pid = local("keccak", local("abi-encode", "f(address,address,uint24,int24,address)", c0, c1, str(fee), str(spacing), hooks))
+        curator = cast(rpc, "call", "--block", str(block), kit["hook"], "settingsOf(bytes32)(address)", pid).split()[0]
+        if addr(curator) == ZERO:
+            continue  # not opened yet: StockStarter.start opens it, then this script is run again
+        pools.append({"id": pid, "stock": t, "key": {"currency0": local("to-check-sum-address", c0), "currency1": local("to-check-sum-address", c1),
+                                                     "fee": fee, "tickSpacing": spacing}})
+    return {
+        "chainId": MAINNET,
+        **MAINNET_NET,
+        "block": block,
+        "stockLend": local("to-check-sum-address", lend),
+        "lenderPot": local("to-check-sum-address", pot),
+        "gate": local("to-check-sum-address", kit["gate"]),
+        "hook": local("to-check-sum-address", kit["hook"]),
+        "openBps": open_bps,
+        "maxAge": max_age,
+        "usdg": token(usdg_a),
+        "coins": coins,
+        "pools": pools,
+    }
+
+
 def main():
-    rec = [one(c) for c in sorted(NETWORKS)]
+    rec = [mainnet()] + [one(c) for c in sorted(NETWORKS)]
     print(json.dumps(rec, indent=1))
     if "--app" in sys.argv:
         d = json.load(open(APP))

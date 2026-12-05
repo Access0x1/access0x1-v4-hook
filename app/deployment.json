@@ -150,13 +150,181 @@
   },
   "lend": [
     {
+      "chainId": 4663,
+      "chainName": "Robinhood Chain",
+      "rpcUrls": [
+        "https://rpc.mainnet.chain.robinhood.com"
+      ],
+      "explorer": "https://explorer.mainnet.chain.robinhood.com",
+      "block": 130856270,
+      "stockLend": "0x994011fF20DF033FB35E67FEdFb17F647Bf66635",
+      "lenderPot": "0x60a4D48A982a28B288522e899669024f33F03314",
+      "gate": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",
+      "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
+      "openBps": 6000,
+      "maxAge": 46800,
+      "usdg": {
+        "address": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+        "symbol": "USDG",
+        "decimals": 6
+      },
+      "coins": [
+        {
+          "address": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+          "symbol": "NVDA",
+          "decimals": 18
+        },
+        {
+          "address": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+          "symbol": "TSLA",
+          "decimals": 18
+        },
+        {
+          "address": "0x0000000000000000000000000000000000000000",
+          "symbol": "ETH",
+          "decimals": 18
+        },
+        {
+          "address": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+          "symbol": "WETH",
+          "decimals": 18
+        },
+        {
+          "address": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+          "symbol": "AAPL",
+          "decimals": 18
+        },
+        {
+          "address": "0x86923f96303D656E4aa86D9d42D1e57ad2023fdC",
+          "symbol": "AMD",
+          "decimals": 18
+        },
+        {
+          "address": "0x12f190a9F9d7D37a250758b26824B97CE941bF54",
+          "symbol": "AMZN",
+          "decimals": 18
+        },
+        {
+          "address": "0xad25Ac6C84D497db898fa1E8387bf6Af3532a1c4",
+          "symbol": "BABA",
+          "decimals": 18
+        },
+        {
+          "address": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
+          "symbol": "COIN",
+          "decimals": 18
+        },
+        {
+          "address": "0x5f10A1C971B69e47e059e1dC91901B59b3fB49C3",
+          "symbol": "CRWV",
+          "decimals": 18
+        },
+        {
+          "address": "0x941AE714EC6D8130c7B75d67160Ca08f1e7d11Dd",
+          "symbol": "DELL",
+          "decimals": 18
+        },
+        {
+          "address": "0x7f0aBeF0C07280F82c6a08ead09dEd6BAE2C13Fc",
+          "symbol": "EWY",
+          "decimals": 18
+        },
+        {
+          "address": "0x1b0E319c6A659F002271B69dB8A7df2F911c153E",
+          "symbol": "GME",
+          "decimals": 18
+        },
+        {
+          "address": "0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3",
+          "symbol": "GOOGL",
+          "decimals": 18
+        },
+        {
+          "address": "0xc72b96e0E48ecd4DC75E1e45396e26300BC39681",
+          "symbol": "INTC",
+          "decimals": 18
+        },
+        {
+          "address": "0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35",
+          "symbol": "META",
+          "decimals": 18
+        },
+        {
+          "address": "0xe93237C50D904957Cf27E7B1133b510C669c2e74",
+          "symbol": "MSFT",
+          "decimals": 18
+        },
+        {
+          "address": "0xec262a75e413fAfD0dF80480274532C79D42da09",
+          "symbol": "MSTR",
+          "decimals": 18
+        },
+        {
+          "address": "0xfF080c8ce2E5feadaCa0Da81314Ae59D232d4afD",
+          "symbol": "MU",
+          "decimals": 18
+        },
+        {
+          "address": "0x9D9c6684F596F66a64C030B93A886D51Fd4D7931",
+          "symbol": "NBIS",
+          "decimals": 18
+        },
+        {
+          "address": "0xb0992820E760d836549ba69BC7598b4af75dEE03",
+          "symbol": "ORCL",
+          "decimals": 18
+        },
+        {
+          "address": "0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A",
+          "symbol": "PLTR",
+          "decimals": 18
+        },
+        {
+          "address": "0x92FD66527192E3e61d4DDd13322Aa222DE86F9B5",
+          "symbol": "SGOV",
+          "decimals": 18
+        },
+        {
+          "address": "0x411eFb0E7f985935DAec3D4C3ebaEa0d0AD7D89f",
+          "symbol": "SLV",
+          "decimals": 18
+        },
+        {
+          "address": "0xB90A19fF0Af67f7779afF50A882A9CfF42446400",
+          "symbol": "SNDK",
+          "decimals": 18
+        },
+        {
+          "address": "0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa",
+          "symbol": "SPCX",
+          "decimals": 18
+        },
+        {
+          "address": "0x117cc2133c37B721F49dE2A7a74833232B3B4C0C",
+          "symbol": "SPY",
+          "decimals": 18
+        },
+        {
+          "address": "0x58FfE4a942d3885bAa22D7520691F611EF09e7AA",
+          "symbol": "TSM",
+          "decimals": 18
+        },
+        {
+          "address": "0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344",
+          "symbol": "USO",
+          "decimals": 18
+        }
+      ],
+      "pools": []
+    },
+    {
       "chainId": 46630,
       "chainName": "Robinhood Chain testnet",
       "rpcUrls": [
         "https://rpc.testnet.chain.robinhood.com"
       ],
       "explorer": "https://explorer.testnet.chain.robinhood.com",
-      "block": 159877611,
+      "block": 161393683,
       "stockLend": "0x8b181c9505ee6fC56f613F99dbc08E0c8585eDD3",
       "lenderPot": "0x02837A37815Ba9A41f92cd9FD7723aC0D0945Db4",
       "gate": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",
@@ -204,7 +372,7 @@
         "https://ethereum-sepolia-rpc.publicnode.com"
       ],
       "explorer": "https://sepolia.etherscan.io",
-      "block": 12251811,
+      "block": 12277458,
       "stockLend": "0x259A48542CFC0A2a33C517c728844c07b0D8f5Cd",
       "lenderPot": "0x9e4a3ddeaDA817FD1Ab30CbB14047B558F878084",
       "gate": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",

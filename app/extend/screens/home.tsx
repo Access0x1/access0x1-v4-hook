@@ -363,7 +363,7 @@ export function UseIt() {
   const steps = [
     { href: at("/pool/"), title: "Read the pool", words: "" },
     { href: at("/money/"), title: "Put money in", words: "Earn swap fees" },
-    ...(lend.length > 0 ? [{ href: at("/lend/"), title: "Lend or bring a stock", words: "Test networks" }] : []),
+    ...(lend.length > 0 ? [{ href: at("/lend/"), title: "Lend or bring a stock", words: "Robinhood Chain" }] : []),
     { href: at("/exit/"), title: "Take it out", words: "Any time" },
   ];
   return (

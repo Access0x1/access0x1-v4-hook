@@ -865,7 +865,7 @@ export const rehearseBorrow = (from: Address, calls: readonly { to: Address; dat
 /** The one client of a lend network: MANDATE_LEND_RPC_URL for a fork, else the record's public addresses. */
 export function lendClient(rec: LendRecord): Reader {
   const fork = process.env.MANDATE_LEND_RPC_URL;
-  const chain = rec.chainId === sepolia.id ? sepolia : rec.chainId === robinhoodTestnet.id ? robinhoodTestnet : null;
+  const chain = rec.chainId === sepolia.id ? sepolia : rec.chainId === robinhoodTestnet.id ? robinhoodTestnet : rec.chainId === robinhood.id ? robinhood : null;
   if (!chain) throw new Error(`The Lend page has no client for chain ${rec.chainId}.`);
   return clientOf(chain, fork ? [fork] : rec.rpcUrls, 15000, modeFor(fork));
 }

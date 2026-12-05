@@ -452,7 +452,10 @@ export type LendRecord = Network & {
   pools: LendPool[];
 };
 
-const LEND_CHAINS = [11155111, 46630] as const;
+/** Sepolia and Robinhood Chain testnet (test coins), and Robinhood Chain 4663: real money (owner 2026-12-05: "add mainnet to the lend page"). */
+const LEND_CHAINS = [11155111, 46630, 4663] as const;
+/** The lend networks whose coins are real money. */
+export const LEND_REAL: readonly number[] = [4663];
 
 const coinOf = (v: unknown, at: string): LendCoin => {
   const c = v as { address?: unknown; symbol?: unknown; decimals?: unknown } | null;
@@ -473,7 +476,7 @@ export function parseLend(value: unknown): LendRecord[] {
     const n = v as Record<string, unknown>;
     const at = `lend[${i}]`;
     const chainId = n.chainId as number;
-    if (!(LEND_CHAINS as readonly number[]).includes(chainId)) throw new Error(`deployment.json ${at} is for chain ${String(n.chainId)}: the Lend page runs on Sepolia (11155111) and Robinhood Chain testnet (46630) only`);
+    if (!(LEND_CHAINS as readonly number[]).includes(chainId)) throw new Error(`deployment.json ${at} is for chain ${String(n.chainId)}: the Lend page runs on Sepolia (11155111), Robinhood Chain testnet (46630) and Robinhood Chain (4663) only`);
     if (seen.has(chainId)) throw new Error(`deployment.json lend names chain ${chainId} twice`);
     seen.add(chainId);
     const need = (name: string) => {

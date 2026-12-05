@@ -97,7 +97,7 @@ export function navOf(rec: MandateRecord, drawRec: DrawRecord = draw, borrowRec:
     { href: at("/pool/"), label: "The pool" },
     { href: at("/money/"), label: "Put money in" },
     ...(borrowOpen(borrowRec) ? [{ href: at("/borrow/"), label: "Borrow against a stock", realMoney: ownMoneyMark(STOCK_NETWORK.chainName) }] : []),
-    ...(lend.length > 0 ? [{ href: at("/lend/"), label: "Lend and bring (testnets)" }] : []),
+    ...(lend.length > 0 ? [{ href: at("/lend/"), label: "Lend and bring" }] : []),
     { href: at("/curators/"), label: "Curators" },
     { href: at("/sign/"), label: "Curator tools" },
     ...(humanOpen(rec) ? [{ href: at("/human/"), label: "Verified humans" }] : []),
