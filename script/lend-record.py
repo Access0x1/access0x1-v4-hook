@@ -157,8 +157,8 @@ GATE_FROM = 125_900_000
 
 def mainnet():
     """Robinhood Chain, real money (owner 2026-12-05: "add mainnet to the lend page"). The kit's record is deployments/4663.mandate.json;
-    the coins are every coin the gate has listed (its CoinAdded events) whose route to USDG is active at this block; the pools a person
-    may BRING to are the hook pools StockStarter opens (StockStarter.keyOf), each kept only when the hook already holds its settings."""
+    the coins are every coin the gate has listed (its CoinAdded events) whose route to USDG is active at this block; the pools are the hook
+    pools StockStarter opens (StockStarter.keyOf), one per stock: the page reads which are open (START the others, BRING to those)."""
     kit = json.load(open(os.path.join(ROOT, "deployments", f"{MAINNET}.mandate.json")))
     rpc = node(MAINNET)
     logs_rpc = MAINNET_NET["rpcUrls"][0]  # the keyed node allows a 10-block log range only
@@ -212,9 +212,8 @@ def mainnet():
         if addr(hooks) != addr(kit["hook"]):
             raise SystemExit(f"chain {MAINNET}: StockStarter.keyOf({c}) names another hook")
         pid = local("keccak", local("abi-encode", "f(address,address,uint24,int24,address)", c0, c1, str(fee), str(spacing), hooks))
-        curator = cast(rpc, "call", "--block", str(block), kit["hook"], "settingsOf(bytes32)(address)", pid).split()[0]
-        if addr(curator) == ZERO:
-            continue  # not opened yet: StockStarter.start opens it, then this script is run again
+        # every stock's pool is listed, opened or not: the page reads whether the hook holds its settings and offers START for one
+        # that is not open, BRING for one that is
         pools.append({"id": pid, "stock": t, "key": {"currency0": local("to-check-sum-address", c0), "currency1": local("to-check-sum-address", c1),
                                                      "fee": fee, "tickSpacing": spacing}})
     return {
@@ -222,6 +221,7 @@ def mainnet():
         **MAINNET_NET,
         "block": block,
         "stockLend": local("to-check-sum-address", lend),
+        "starter": local("to-check-sum-address", kit["starter"]),
         "lenderPot": local("to-check-sum-address", pot),
         "gate": local("to-check-sum-address", kit["gate"]),
         "hook": local("to-check-sum-address", kit["hook"]),

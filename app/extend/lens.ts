@@ -27,7 +27,7 @@ import {
 } from "viem";
 import { base, ink, mainnet, robinhood, robinhoodTestnet, sepolia, unichain, unichainSepolia } from "viem/chains";
 import { BOOTSTRAP_RPC, READY_TIMEOUT_MS, REQUEST_TIMEOUT_MS, reads } from "./anon";
-import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI, STOCK_LEND_ABI } from "./calls";
+import { ERC20_ABI, MANDATE_ABI, PARTR_ABI, STOCK_GATE_ABI, STOCK_LEND_ABI, STOCK_STARTER_ABI } from "./calls";
 import type { NetKey } from "./net";
 import { DRAW_NETWORK, NET, NETWORK, NETWORKS, PART_R, STOCK_NETWORK, type BorrowMarket, type BorrowRecord, type DrawRecord, type LendRecord, type MandateRecord, type Network, type PartRName, type PoolKey, type StockRecord } from "./deployment";
 import type { DrawRead, PartRRead, Permissions } from "./record";
@@ -878,6 +878,8 @@ export type LendRead = {
   cash: bigint;
   rateBps: bigint;
   nextId: bigint;
+  /** For each of the record's pools, in order: whether the hook holds its settings (it has been opened), read at the same block. */
+  open: boolean[];
   mine: { lendShares: bigint; usdg: LendHolding; coins: LendHolding[]; pools: LendHolding[]; positions: LendPosition[] } | null;
 };
 /** The most positions the page looks through for one account, newest first; the page says so when there are more. */
@@ -894,6 +896,9 @@ export async function lendReadOf(rec: LendRecord, account: Address | null, block
     read<bigint>(L, STOCK_LEND_ABI, "rateBps"),
     read<bigint>(L, STOCK_LEND_ABI, "nextId"),
   ]);
+  const open = await Promise.all(
+    rec.pools.map((p) => read<{ curator: Address }>(rec.hook, MANDATE_ABI as Abi, "settingsOf", [p.id]).then((x) => BigInt(x.curator) !== 0n)),
+  );
   let mine: LendRead["mine"] = null;
   if (account) {
     const holding = async (coin: Address): Promise<LendHolding> => {
@@ -926,9 +931,9 @@ export async function lendReadOf(rec: LendRecord, account: Address | null, block
     mine = { lendShares, usdg, coins, pools, positions };
   }
   return at(
-    { totalAssets, totalSupply, cash, rateBps, nextId, mine },
+    { totalAssets, totalSupply, cash, rateBps, nextId, open, mine },
     "token units (smallest); rate in basis points a year",
-    "StockLend.totalAssets/totalSupply/cash/rateBps/nextId/balanceOf/positionOf/debtOf/valueOf, ERC20.balanceOf/allowance(account, StockLend)",
+    "StockLend.totalAssets/totalSupply/cash/rateBps/nextId/balanceOf/positionOf/debtOf/valueOf, Mandate.settingsOf(pool), ERC20.balanceOf/allowance(account, StockLend)",
     block,
   );
 }
@@ -936,7 +941,7 @@ export async function lendReadOf(rec: LendRecord, account: Address | null, block
 /** What a list of Lend calls would do, run first on the network's head from the person's account: refused (with why), or what StockLend
  *  said it did (its LentWith and Brought events), so the real call can carry those numbers as its minimums. Nothing is sent. */
 export type LendPreview =
-  | { ok: true; usdgIn: bigint | null; brought: { stockIn: bigint; borrowed: bigint; shares: bigint } | null }
+  | { ok: true; usdgIn: bigint | null; brought: { stockIn: bigint; borrowed: bigint; shares: bigint } | null; started: bigint | null }
   | Extract<Rehearsal, { ok: false }>;
 export async function previewLend(rec: LendRecord, from: Address, calls: readonly { to: Address; data: Hex; value: bigint }[], c: Rehearser = lendClient(rec) as unknown as Rehearser): Promise<LendPreview> {
   const r = await c.simulateCalls({ account: from, calls: calls.map((x) => ({ to: x.to, data: x.data, value: x.value })) });
@@ -947,8 +952,18 @@ export async function previewLend(rec: LendRecord, from: Address, calls: readonl
   }
   let usdgIn: bigint | null = null;
   let brought: { stockIn: bigint; borrowed: bigint; shares: bigint } | null = null;
+  let started: bigint | null = null;
   for (const res of r.results as readonly { logs?: readonly { address: Address; topics: readonly Hex[]; data: Hex }[] }[]) {
     for (const log of res.logs ?? []) {
+      if (rec.starter && getAddress(log.address) === rec.starter) {
+        try {
+          const e = decodeEventLog({ abi: STOCK_STARTER_ABI, topics: log.topics as [Hex, ...Hex[]], data: log.data });
+          if (e.eventName === "Started") started = e.args.shares;
+        } catch {
+          // another event of StockStarter's
+        }
+        continue;
+      }
       if (getAddress(log.address) !== rec.stockLend) continue;
       try {
         const e = decodeEventLog({ abi: STOCK_LEND_ABI, topics: log.topics as [Hex, ...Hex[]], data: log.data });
@@ -959,7 +974,7 @@ export async function previewLend(rec: LendRecord, from: Address, calls: readonl
       }
     }
   }
-  return { ok: true, usdgIn, brought };
+  return { ok: true, usdgIn, brought, started };
 }
 
 /** The Lend page's rehearsal of the exact calls it is about to send, on that network. */

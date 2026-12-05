@@ -439,6 +439,8 @@ export type LendPool = { id: Hex; stock: LendCoin; key: Omit<PoolKey, "hooks"> }
 export type LendRecord = Network & {
   block: bigint;
   stockLend: Address;
+  /** StockStarter, which opens a stock's USDG pool on the hook with its first deposit (Robinhood Chain); null where none is deployed. */
+  starter: Address | null;
   lenderPot: Address;
   gate: Address;
   hook: Address;
@@ -519,6 +521,7 @@ export function parseLend(value: unknown): LendRecord[] {
       nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
       block: BigInt(String(n.block ?? 0)),
       stockLend: need("stockLend"),
+      starter: n.starter ? addressOrNull(n.starter, `${at}.starter`, "lend") : null,
       lenderPot: need("lenderPot"),
       gate: need("gate"),
       hook,

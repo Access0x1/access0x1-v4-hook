@@ -9,7 +9,7 @@
 
 import { decodeErrorResult, type Address, type Hex } from "viem";
 import { batchOutcome, batchRefused, sendLendBatch, sendLendCall, type Eip1193 } from "./wallet";
-import { STOCK_LEND_ABI, buildLendApprove, buildLendCall, type Built, type LendContext } from "./calls";
+import { STOCK_LEND_ABI, STOCK_STARTER_ABI, buildLendApprove, buildLendCall, type Built, type LendContext } from "./calls";
 import type { LendPool, LendRecord } from "./deployment";
 import type { Rehearsal } from "./lens";
 
@@ -61,6 +61,14 @@ export function lendSteps(rec: LendRecord, who: Address, a: { coin: Address; amo
 export const withdrawSteps = (rec: LendRecord, who: Address, shares: bigint): LendStep[] =>
   shares > 0n ? [{ call: buildLendCall(rec, { name: "withdrawLend", shares }, who) }] : [];
 
+/** START: the approval of the coin paid in, with the record's StockStarter as the spender (a fresh one each time: StockLend's allowance is
+ *  another spender's), then the call that opens the stock's pool with its first deposit. */
+export function startSteps(rec: LendRecord, who: Address, a: { pool: LendPool; tokenIn: Address; amount: bigint; minShares: bigint; deadline: bigint }): LendStep[] {
+  if (a.amount <= 0n || !rec.starter) return [];
+  const call = buildLendCall(rec, { name: "startPool", pool: a.pool, tokenIn: a.tokenIn, amount: a.amount, minShares: a.minShares, deadline: a.deadline }, who);
+  return [{ call: buildLendApprove(rec, a.tokenIn, a.amount, undefined, rec.starter), ctx: { forCall: call } }, { call }];
+}
+
 /** BRING: the token's approval first when the one there is short, then the call. */
 export function bringSteps(rec: LendRecord, who: Address, a: { pool: LendPool; stockIn: bigint; maxBorrow: bigint; minShares: bigint; allowance: bigint; deadline: bigint }): LendStep[] {
   if (a.stockIn <= 0n) return [];
@@ -89,6 +97,10 @@ const ERRORS: Record<string, string> = {
   NotUsdgPool: "That pool is not a USDG pool of the hook. Nothing was sent.",
   Expired: "The call's time ran out. Nothing was sent: press again.",
   Busy: "StockLend is in the middle of another call. Nothing was sent: press again.",
+  TooSmall: "That is too little to open a pool: each side of the first deposit needs a little more. Nothing was sent: put in more.",
+  SameCoin: "USDG has no pool against itself. Nothing was sent.",
+  ShortArrival: "Less arrived than was sent (a coin that takes a fee on transfer). Nothing was sent.",
+  NativeIn: "START is paid in the stock or in USDG, not in ETH. Nothing was sent.",
 };
 const STRINGS: readonly [string, string][] = [
   ["transfer_from_failed", "Your wallet does not hold that much, or did not allow it. Nothing was sent."],
@@ -98,7 +110,7 @@ const STRINGS: readonly [string, string][] = [
 export function lendRefusalWords(r: Extract<Rehearsal, { ok: false }>): string {
   if (r.revert) {
     try {
-      const e = decodeErrorResult({ abi: STOCK_LEND_ABI, data: r.revert });
+      const e = decodeErrorResult({ abi: [...STOCK_LEND_ABI, ...STOCK_STARTER_ABI], data: r.revert });
       const words = ERRORS[e.errorName];
       if (words) return words;
     } catch {

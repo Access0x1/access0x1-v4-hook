@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { encodeFunctionData, getAddress, toEventSelector, toFunctionSelector, type AbiEvent, type AbiFunction, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import raw from "../../deployment.json";
-import { assertLendCall, buildLendApprove, buildLendCall, CALLS, ERC20_ABI, LEND_CALLS, NotOurCall, STOCK_LEND_ABI, assertBorrowCall } from "../calls";
+import { assertLendCall, buildLendApprove, buildLendCall, CALLS, ERC20_ABI, LEND_CALLS, NotOurCall, STOCK_LEND_ABI, STOCK_STARTER_ABI, assertBorrowCall } from "../calls";
 import { lend, parseLend, type LendRecord } from "../deployment";
 import { bringSteps, exitSteps, floorOf, idleWords, lendRefusalWords, lendSteps, percentOf, repaySteps, sharesForAmount, valueOfShares, VIRTUAL, withdrawSteps, ZERO, newestOnly } from "../lend";
 import { navOf } from "../components/site";
@@ -65,8 +65,9 @@ describe("the calls table", () => {
       expect(e, n).toBeTruthy();
       expect(e.page).toBe("lend");
       expect(toFunctionSelector(e.signature)).toBe(e.selector);
-      const fn = { lendUsdg: "lend", lendWith: "lendWith", withdrawLend: "withdraw", bring: "bring", repayLoan: "repay", exitLoan: "exit" }[n];
-      const abiFn = STOCK_LEND_ABI.find((x) => x.type === "function" && x.name === fn)!;
+      const fn = { lendUsdg: "lend", lendWith: "lendWith", withdrawLend: "withdraw", startPool: "start", bring: "bring", repayLoan: "repay", exitLoan: "exit" }[n];
+      const abi = n === "startPool" ? STOCK_STARTER_ABI : STOCK_LEND_ABI;
+      const abiFn = (abi as readonly { type: string; name?: string }[]).find((x) => x.type === "function" && x.name === fn)!;
       expect(toFunctionSelector(abiFn as never)).toBe(e.selector);
     }
   });
@@ -252,5 +253,33 @@ describe("a grey button always says why", () => {
     const screen = readFileSync(join(__dirname, "../screens/lend.tsx"), "utf8");
     for (const h of ["Lender: lend dollars", "Holder: bring a token, borrow against it", "Lender: take dollars back"])
       expect(screen).toMatch(new RegExp(`<h2>${h}</h2>\\s*<p className="muted">Why: [^<]{20,140}</p>`));
+  });
+});
+
+describe("START on Robinhood Chain: StockStarter opens a stock's pool with its first deposit", () => {
+  const main = recs.find((r) => r.chainId === 4663)!;
+  const tsla = main.pools.find((p) => p.stock.symbol === "TSLA")!;
+  const start = buildLendCall(main, { name: "startPool", pool: tsla, tokenIn: tsla.stock.address, amount: 500_000_000_000_000n, minShares: 1n, deadline: DEADLINE }, ME, null);
+  it("the record names the starter, and every stock's pool is listed whether open or not", () => {
+    expect(main.starter).toBe(getAddress("0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E"));
+    expect(main.pools.length).toBeGreaterThanOrEqual(27);
+    for (const r of recs.filter((x) => x.chainId !== 4663)) expect(r.starter).toBeNull();
+  });
+  it("goes to the starter, for the stock in the record, paid in that stock or USDG, its shares to the caller", () => {
+    expect(start.to).toBe(main.starter);
+    expect(assertLendCall(main, start, { from: ME }).name).toBe("startPool");
+    refuses(main, { ...start, to: main.stockLend });
+    refuses(main, start, { from: OTHER });
+    const usdgIn = buildLendCall(main, { name: "startPool", pool: tsla, tokenIn: main.usdg.address, amount: 1_000_000n, minShares: 1n, deadline: DEADLINE }, ME, null);
+    expect(assertLendCall(main, usdgIn, { from: ME }).name).toBe("startPool");
+    const other = main.pools.find((p) => p.stock.symbol !== "TSLA")!;
+    const wrongCoin = buildLendCall(main, { name: "startPool", pool: tsla, tokenIn: other.stock.address, amount: 1n, minShares: 1n, deadline: DEADLINE }, ME, null);
+    refuses(main, wrongCoin);
+  });
+  it("its approval names the starter as spender for exactly the amount, never StockLend", () => {
+    const good = buildLendApprove(main, tsla.stock.address, 500_000_000_000_000n, null, main.starter!);
+    expect(assertLendCall(main, good, { from: ME, forCall: start }).name).toBe("approve");
+    refuses(main, buildLendApprove(main, tsla.stock.address, 500_000_000_000_000n, null), { from: ME, forCall: start });
+    refuses(main, buildLendApprove(main, tsla.stock.address, 500_000_000_000_001n, null, main.starter!), { from: ME, forCall: start });
   });
 });

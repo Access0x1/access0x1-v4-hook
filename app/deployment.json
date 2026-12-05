@@ -156,8 +156,9 @@
         "https://rpc.mainnet.chain.robinhood.com"
       ],
       "explorer": "https://explorer.mainnet.chain.robinhood.com",
-      "block": 130856270,
+      "block": 130911770,
       "stockLend": "0x994011fF20DF033FB35E67FEdFb17F647Bf66635",
+      "starter": "0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E",
       "lenderPot": "0x60a4D48A982a28B288522e899669024f33F03314",
       "gate": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",
       "hook": "0x0e35514B94E46FBd75Db57606173f72B3E0628c8",
@@ -315,7 +316,386 @@
           "decimals": 18
         }
       ],
-      "pools": []
+      "pools": [
+        {
+          "id": "0x5248ae95d5c2910dd3812da17ffb7ff350cc71849e047697a7b7cf59fe4e6aca",
+          "stock": {
+            "address": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+            "symbol": "NVDA",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xb4385ff72c045c748bec7afec1c6a46383fcbd36e1c69e9aaa5bea96c63ca308",
+          "stock": {
+            "address": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+            "symbol": "TSLA",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+            "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xa387d2e1feedda9d0ca3389c7a21b48f481dd22dd3e36474179fb7a728aaa0b1",
+          "stock": {
+            "address": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+            "symbol": "AAPL",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x44537a7a7951ea9032d31687518af7cad648c8608dcbbec5825fa31e5449732c",
+          "stock": {
+            "address": "0x86923f96303D656E4aa86D9d42D1e57ad2023fdC",
+            "symbol": "AMD",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0x86923f96303D656E4aa86D9d42D1e57ad2023fdC",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x7fd17719ffa6d520ae68e1dc5d05c13707576699bd4465d5a46e5557d3a826f1",
+          "stock": {
+            "address": "0x12f190a9F9d7D37a250758b26824B97CE941bF54",
+            "symbol": "AMZN",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x12f190a9F9d7D37a250758b26824B97CE941bF54",
+            "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x6e7ad3a4b00d822e389373341618f6c552180f8e0e86b35a365dd5fc44e2bc6b",
+          "stock": {
+            "address": "0xad25Ac6C84D497db898fa1E8387bf6Af3532a1c4",
+            "symbol": "BABA",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xad25Ac6C84D497db898fa1E8387bf6Af3532a1c4",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x70a7b48c2e13c181e82fe2a969a1ef634f45af8afb740660bcd9c919e1095ad9",
+          "stock": {
+            "address": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
+            "symbol": "COIN",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x7a52dc25b8065134226b01a7681eaa86549028dbb0fbc8a9e4f9d68d0774600e",
+          "stock": {
+            "address": "0x5f10A1C971B69e47e059e1dC91901B59b3fB49C3",
+            "symbol": "CRWV",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5f10A1C971B69e47e059e1dC91901B59b3fB49C3",
+            "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x944dfa1fed35d5f46459c8a767703f0245e28005e80ebf5cf20f4d9abb4a298e",
+          "stock": {
+            "address": "0x941AE714EC6D8130c7B75d67160Ca08f1e7d11Dd",
+            "symbol": "DELL",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0x941AE714EC6D8130c7B75d67160Ca08f1e7d11Dd",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x4c5e628daac27f09ee7486b9e2a7cbcb101df3f743b1c740463785361d30a969",
+          "stock": {
+            "address": "0x7f0aBeF0C07280F82c6a08ead09dEd6BAE2C13Fc",
+            "symbol": "EWY",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0x7f0aBeF0C07280F82c6a08ead09dEd6BAE2C13Fc",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x4dfebbf78c4bc6cd06ede50a565a6aaff561c6de3b8d6ee3b7bbc75e1c567ad2",
+          "stock": {
+            "address": "0x1b0E319c6A659F002271B69dB8A7df2F911c153E",
+            "symbol": "GME",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x1b0E319c6A659F002271B69dB8A7df2F911c153E",
+            "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xfbfa733dc7e48b6a796fc631557c4b68425424bc735acb8ce43e84485dfc0f96",
+          "stock": {
+            "address": "0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3",
+            "symbol": "GOOGL",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3",
+            "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x3aba33a9fe682c2c9b0d8e6487b566c1269d6272d46c1370a1e6e66136cdb896",
+          "stock": {
+            "address": "0xc72b96e0E48ecd4DC75E1e45396e26300BC39681",
+            "symbol": "INTC",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xc72b96e0E48ecd4DC75E1e45396e26300BC39681",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xb1ae77f704361872adc61b26c03ecb2daf5c3cd599df1f92d17be0281f65806f",
+          "stock": {
+            "address": "0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35",
+            "symbol": "META",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x626543343ecda8de53d93caf4f1567246740afab82d0cdc9a0d607995ed627dd",
+          "stock": {
+            "address": "0xe93237C50D904957Cf27E7B1133b510C669c2e74",
+            "symbol": "MSFT",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xe93237C50D904957Cf27E7B1133b510C669c2e74",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x915f6ae5a8509b3aa9cfeac6580d9979513e39f5ff9529cf4a94cd7b3964a43b",
+          "stock": {
+            "address": "0xec262a75e413fAfD0dF80480274532C79D42da09",
+            "symbol": "MSTR",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xec262a75e413fAfD0dF80480274532C79D42da09",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x311d6affa3dfc9b2b6c50dfd39997b4db7acc7df1405a90523e0f75302251088",
+          "stock": {
+            "address": "0xfF080c8ce2E5feadaCa0Da81314Ae59D232d4afD",
+            "symbol": "MU",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xfF080c8ce2E5feadaCa0Da81314Ae59D232d4afD",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xee3b645e3a9d6bc626fc0cc3400c6d51af6a06c679e4f56d4991faead5de1e46",
+          "stock": {
+            "address": "0x9D9c6684F596F66a64C030B93A886D51Fd4D7931",
+            "symbol": "NBIS",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0x9D9c6684F596F66a64C030B93A886D51Fd4D7931",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xb5f195392663264c5b99cdb4278ce2d0fb259f3791fe159694cdcd497265da61",
+          "stock": {
+            "address": "0xb0992820E760d836549ba69BC7598b4af75dEE03",
+            "symbol": "ORCL",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xb0992820E760d836549ba69BC7598b4af75dEE03",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x284442c7726be3da6ddf89084ac6a7392c2b765042af4b18521c8d6be61e2533",
+          "stock": {
+            "address": "0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A",
+            "symbol": "PLTR",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xf4ddb208f0bdb7191f93b04525c2848d37390611b9c83557fefd8400d2191bb0",
+          "stock": {
+            "address": "0x92FD66527192E3e61d4DDd13322Aa222DE86F9B5",
+            "symbol": "SGOV",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0x92FD66527192E3e61d4DDd13322Aa222DE86F9B5",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xcfce6fac6c1010a172706b86741f1bc107d27799c2dfc46a6ab8cdc5171d5805",
+          "stock": {
+            "address": "0x411eFb0E7f985935DAec3D4C3ebaEa0d0AD7D89f",
+            "symbol": "SLV",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x411eFb0E7f985935DAec3D4C3ebaEa0d0AD7D89f",
+            "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x3986dc9d5f81337f2c6873facaee054c115cec20ef824f96f1419c96290b3960",
+          "stock": {
+            "address": "0xB90A19fF0Af67f7779afF50A882A9CfF42446400",
+            "symbol": "SNDK",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xB90A19fF0Af67f7779afF50A882A9CfF42446400",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xacc1d14eb2da59bdca79c5c49754025a2e05ff2dfc3af4aca04f0531b20c957a",
+          "stock": {
+            "address": "0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa",
+            "symbol": "SPCX",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa",
+            "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x0b045f3c7bd06ba6b836976ead00ec235b0ff5bdca1a31b98deb19a25cf97687",
+          "stock": {
+            "address": "0x117cc2133c37B721F49dE2A7a74833232B3B4C0C",
+            "symbol": "SPY",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x117cc2133c37B721F49dE2A7a74833232B3B4C0C",
+            "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0x85e0c65c1f0d5563a5e27f8d8a18e9b4d4c53eb9529d0bf4b5708a6a25ba99c4",
+          "stock": {
+            "address": "0x58FfE4a942d3885bAa22D7520691F611EF09e7AA",
+            "symbol": "TSM",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x58FfE4a942d3885bAa22D7520691F611EF09e7AA",
+            "currency1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        },
+        {
+          "id": "0xdb1cb8099b3858323a2cf6a3922330ec1caa1ffc81b13840a0a6355836f2566d",
+          "stock": {
+            "address": "0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344",
+            "symbol": "USO",
+            "decimals": 18
+          },
+          "key": {
+            "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "currency1": "0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344",
+            "fee": 8388608,
+            "tickSpacing": 60
+          }
+        }
+      ]
     },
     {
       "chainId": 46630,
@@ -324,7 +704,7 @@
         "https://rpc.testnet.chain.robinhood.com"
       ],
       "explorer": "https://explorer.testnet.chain.robinhood.com",
-      "block": 161393683,
+      "block": 161427061,
       "stockLend": "0x8b181c9505ee6fC56f613F99dbc08E0c8585eDD3",
       "lenderPot": "0x02837A37815Ba9A41f92cd9FD7723aC0D0945Db4",
       "gate": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",
@@ -372,7 +752,7 @@
         "https://ethereum-sepolia-rpc.publicnode.com"
       ],
       "explorer": "https://sepolia.etherscan.io",
-      "block": 12277458,
+      "block": 12277901,
       "stockLend": "0x259A48542CFC0A2a33C517c728844c07b0D8f5Cd",
       "lenderPot": "0x9e4a3ddeaDA817FD1Ab30CbB14047B558F878084",
       "gate": "0x9a087eFd1fec79aF1E41F22BAA57967F5d095CeE",

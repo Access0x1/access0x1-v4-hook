@@ -42,7 +42,7 @@ STOCK_FILE = ROOT / "app" / "extend" / "stock.abi.json"
 STOCK = ["StockGate"]
 # The Lend page's StockLend (src/helpers/StockLend.sol): checked against forge's ABI like a part R contract, and in the file only where the
 # record names a stockLend (today only the testnet records of app/deployment.json "lend" do, and those are not this file's record).
-LEND = ["StockLend"]
+LEND = ["StockLend", "StockStarter"]  # StockStarter opens a stock pool from the same page (START)
 # THE MAIN NETWORKS, AS THE FRONT PAGE STATES THEM (extend/proof.ts reads this file): the ones script/mainnet.sh deploys to, then
 # script/robinhood.sh's one, each LIVE once deployments/<id>.mandate.json names its hook (written by the live run and read back from the
 # chain), else rehearsed when deployments/<id>.rehearsal.json exists. Never typed into the page: a send moves a network from next to live.

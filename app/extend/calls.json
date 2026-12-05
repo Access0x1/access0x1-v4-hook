@@ -235,6 +235,16 @@
       "words": "WITHDRAW: burn exactly the lend shares shown and take their USDG to your own wallet. Only cash the pot holds now can be paid; what is lent out comes back as borrowers repay."
     },
     {
+      "name": "startPool",
+      "contract": "StockStarter",
+      "signature": "start(address,address,uint256,uint256,address,uint256)",
+      "selector": "0x9aece214",
+      "target": "starter",
+      "page": "lend",
+      "needsPrice": true,
+      "words": "START: open a stock's pool on the hook against USDG at Chainlink's price and make its first deposit with the amount shown of the stock or of USDG; each side's part is swapped on Uniswap, the shares are yours (less the 1,000 the hook locks for ever), and what is left comes back to you."
+    },
+    {
       "name": "bring",
       "contract": "StockLend",
       "signature": "bring((address,address,uint24,int24,address),uint256,uint256,uint256,uint256)",

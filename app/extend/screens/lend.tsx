@@ -14,6 +14,7 @@ import { PageFrame } from "../components/frame";
 import { LEND_REAL, lend as records, type LendCoin, type LendPool, type LendRecord } from "../deployment";
 import {
   bringSteps,
+  startSteps,
   deadlineFrom,
   exitSteps,
   floorOf,
@@ -59,6 +60,9 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
   const [amount, setAmount] = useState("");
   const [out, setOut] = useState("");
   const [poolAt, setPoolAt] = useState(0);
+  const [startAt, setStartAt] = useState(0);
+  const [startWith, setStartWith] = useState<"stock" | "usdg">("stock");
+  const [startIn, setStartIn] = useState("");
   const [bringIn, setBringIn] = useState("");
   const [borrowIn, setBorrowIn] = useState("");
   const [repayIn, setRepayIn] = useState<Record<string, string>>({});
@@ -69,7 +73,6 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
 
   const lendCoins: LendCoin[] = [rec.usdg, ...rec.coins];
   const coin = lendCoins[coinAt] ?? rec.usdg;
-  const pool: LendPool | null = rec.pools[poolAt] ?? null;
 
   // the test badge follows the network chosen here, not the address: Robinhood Chain is real money, the two testnets are not
   useEffect(() => {
@@ -83,6 +86,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
     setRead(null);
     setCoinAt(0);
     setPoolAt(0);
+    setStartAt(0);
     const w = injected();
     if (!w) return;
     let gone = false;
@@ -121,6 +125,11 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
 
   const r = read?.value ?? null;
   const mine = r?.mine ?? null;
+  // the record lists every stock's pool; the hook's own settings, read at the same block, say which are open (BRING) and which are not (START)
+  const openPools = r ? rec.pools.filter((_, i) => r.open[i]) : [];
+  const closedPools = r ? rec.pools.filter((_, i) => !r.open[i]) : [];
+  const pool: LendPool | null = openPools[poolAt] ?? null;
+  const startPool: LendPool | null = closedPools[startAt] ?? null;
   const usdgRaw = (raw: bigint) => `${formatAbout(raw, rec.usdg.decimals, 2)} USDG`;
   const holdingOf = (c: LendCoin) =>
     c.address === rec.usdg.address ? mine?.usdg : mine?.coins.find((h) => h.coin === c.address) ?? mine?.pools.find((h) => h.coin === c.address);
@@ -161,6 +170,17 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
   const bringIdle =
     account !== null && pool && bringProblem === null ? idleWords({ act: "bring", symbol: pool.stock.symbol, chainName: rec.chainName, held: mine ? stockHeld : null, typed: stockRaw ?? 0n }) : null;
   const outIdle = r && mine && outProblem === null ? idleWords({ act: "withdraw", symbol: rec.usdg.symbol, chainName: rec.chainName, held: mine.lendShares, typed: outRaw ?? 0n }) : null;
+
+  // START
+  const startCoin: LendCoin | null = startPool ? (startWith === "stock" ? startPool.stock : rec.usdg) : null;
+  const startRaw = startCoin && startIn.trim() !== "" ? parseUnitsExact(startIn, startCoin.decimals) : 0n;
+  const startHeld = startCoin ? (startWith === "stock" ? (mine?.pools.find((h) => h.coin === startCoin.address)?.balance ?? 0n) : (mine?.usdg.balance ?? 0n)) : 0n;
+  const startProblem =
+    startRaw === null
+      ? "Type the amount as a plain number."
+      : startCoin && mine && startRaw > startHeld
+        ? `Your wallet holds ${formatUnitsExact(startHeld, startCoin.decimals)} ${startCoin.symbol}: put in that or less.`
+        : null;
 
   const send = (what: string, steps: LendStep[]) =>
     sendLendSteps(
@@ -229,6 +249,15 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
     await send("Brought", bringSteps(rec, account!, { ...base, minShares: floorOf(p.brought.shares) }));
     setBringIn("");
     setBorrowIn("");
+  });
+
+  const pressStart = connectOr(async () => {
+    if (!startPool || !startCoin) throw new Error("Every stock's pool on this network is already open.");
+    const base = { pool: startPool, tokenIn: startCoin.address, amount: startRaw ?? 0n, deadline: deadlineFrom(now()) };
+    const p = await learn(startSteps(rec, account!, { ...base, minShares: 1n }));
+    if (!p.ok || p.started === null) throw new Error("The rehearsal did not say how many shares the pool would give. Nothing was sent.");
+    await send(`Opened the ${startPool.stock.symbol} pool`, startSteps(rec, account!, { ...base, minShares: floorOf(p.started) }));
+    setStartIn("");
   });
 
   const pressRepay = (pos: LendPosition) =>
@@ -308,14 +337,63 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
         </button>
       </div>
 
-      {rec.pools.length > 0 && pool && (
+      {rec.starter && r && closedPools.length > 0 && startPool && (
+        <div className="panel stack">
+          <h2>Holder: start a stock&apos;s pool</h2>
+          <p className="muted">
+            Why: a stock with no pool on the hook yet cannot be brought. Anyone may open one: it opens at Chainlink&apos;s price with your first
+            deposit, the shares are yours, and every swap through it pays its providers. {openPools.length} of {rec.pools.length} pools are open.
+          </p>
+          <label className="field">
+            Stock
+            <select value={startAt} onChange={(e) => setStartAt(Number(e.target.value))} disabled={busy}>
+              {closedPools.map((p, i) => (
+                <option key={p.id} value={i}>
+                  {p.stock.symbol} and USDG (not open yet)
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Pay with
+            <select value={startWith} onChange={(e) => setStartWith(e.target.value as "stock" | "usdg")} disabled={busy}>
+              <option value="stock">{startPool.stock.symbol} (part is swapped to USDG on Uniswap)</option>
+              <option value="usdg">USDG (part is swapped to {startPool.stock.symbol} on Uniswap)</option>
+            </select>
+          </label>
+          <label className="field">
+            {startCoin?.symbol} to put in
+            <input inputMode="decimal" value={startIn} onChange={(e) => setStartIn(e.target.value)} disabled={busy} />
+          </label>
+          {mine && startCoin && (
+            <p className="muted">
+              Your wallet holds {formatAbout(startHeld, startCoin.decimals)} {startCoin.symbol}.
+            </p>
+          )}
+          <p className="muted">Needs Chainlink&apos;s price of the stock to be fresh: stock prices print while US markets trade, Sunday evening to Friday evening, New York time.</p>
+          {startProblem && <p className="hint">{startProblem}</p>}
+          {!account && <p className="hint">Connect a wallet on {rec.chainName} to start a pool.</p>}
+          <button type="button" onClick={pressStart} disabled={busy || !account || startProblem !== null || (startRaw ?? 0n) === 0n} aria-busy={busy}>
+            {phase ?? `Start the ${startPool.stock.symbol} pool`}
+          </button>
+        </div>
+      )}
+
+      {r && openPools.length === 0 && rec.pools.length > 0 && (
+        <div className="panel stack">
+          <h2>Holder: bring a token, borrow against it</h2>
+          <p className="muted">No stock&apos;s pool is open on {rec.chainName} yet: start one above, then bring to it here.</p>
+        </div>
+      )}
+
+      {openPools.length > 0 && pool && (
         <div className="panel stack">
           <h2>Holder: bring a token, borrow against it</h2>
           <p className="muted">Why: you keep your stock and still get dollars. It earns swap fees in its Uniswap pool while you borrow against it.</p>
           <label className="field">
             Pool
             <select value={poolAt} onChange={(e) => setPoolAt(Number(e.target.value))} disabled={busy}>
-              {rec.pools.map((p, i) => (
+              {openPools.map((p, i) => (
                 <option key={p.id} value={i}>
                   {p.stock.symbol} and USDG
                 </option>
