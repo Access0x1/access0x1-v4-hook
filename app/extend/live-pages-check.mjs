@@ -1,10 +1,11 @@
 // EVERY PAGE OF THE EXPORT, IN A REAL BROWSER, AGAINST THE LIVE CHAIN, WITH NO WALLET: each page the export holds loads, its reads settle,
-// and it shows no console error and no "couldn't load". Needs the network (Unichain Sepolia, and Tor for private reads), so it is a command
+// and it shows no console error and no "couldn't load". Needs the network (Unichain Sepolia, and Tor with READS=private), so it is a command
 // of its own, run after the site check (bash script/build-site.sh), not part of it. It lives in extend/, outside the template's
 // tree hash (lib/tree-hash.mjs), as e2e-anon.mjs does.
 //
-//   node extend/live-pages-check.mjs                          (in app/) serve extend/out on 127.0.0.1:3078/hook and check it, reads private
-//   READS=direct node extend/live-pages-check.mjs             the same, each page switched to direct reads (faster; not what a visitor gets)
+//   node extend/live-pages-check.mjs                          (in app/) serve extend/out on 127.0.0.1:3078/hook and check it, reading directly,
+//                                                             as a visitor does
+//   READS=private node extend/live-pages-check.mjs            the same, as the visitor who chose private reads (Tor; slower)
 //   APP_URL=https://access0x1.com/hook node extend/live-pages-check.mjs    against the running site
 //   NET=base APP_URL=https://access0x1.com/hook node extend/live-pages-check.mjs    every page opened on a real-money network of the
 //                                                                           switch (?net=base, unichain, ethereum or ink): no wallet, reads only
@@ -24,7 +25,7 @@ import { serveExport } from "./serve-export.mjs";
 const out = join(dirname(fileURLToPath(import.meta.url)), "out");
 const from = process.env.PLAYWRIGHT_FROM ?? "/Users/Rensley/Desktop/claude/fleet/apps/colmado-next/package.json";
 const { chromium } = createRequire(from)("@playwright/test");
-const direct = process.env.READS === "direct";
+const priv = process.env.READS === "private";
 const SETTLE_S = Number(process.env.SETTLE_S ?? 150);
 // A real-money network of the pages' switch, by its name in the address (?net=). Unset: the pages' default, test coins.
 const NET = process.env.NET ?? "";
@@ -66,6 +67,7 @@ const browser = await chromium.launch();
 const results = [];
 for (const path of pages) {
   const ctx = await browser.newContext();
+  if (priv) await ctx.addInitScript(() => sessionStorage.setItem("mandate.reads.direct", "0"));
   const page = await ctx.newPage();
   const errors = [];
   page.on("console", (m) => {
@@ -81,7 +83,6 @@ for (const path of pages) {
     const notFound = /^\/(404|_not-found)\/$/.test(path);
     if (!res || (res.status() >= 400 && !(notFound && res.status() === 404))) problems.push(`status ${res?.status()}`);
     if (notFound && res?.status() === 404) for (let i = errors.length - 1; i >= 0; i--) if (/Failed to load resource.*404/.test(errors[i])) errors.splice(i, 1);
-    if (direct) await page.locator('[data-testid="reads-status"]:visible button').first().click({ timeout: 5000 }).catch(() => {});
     const sandbox = path.endsWith("anon-rpc-iframe.html");
     for (let i = 0; i < SETTLE_S && !sandbox; i++) {
       text = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ");
@@ -126,5 +127,5 @@ for (const path of pages) {
 await browser.close();
 server?.close();
 const good = results.filter((r) => r.ok).length;
-console.log(`live pages check: ${good} of ${results.length} pages ok against ${base}${NET ? ` on ${NET} (real money, no wallet)` : ""} (reads ${direct ? "direct" : "private"})`);
+console.log(`live pages check: ${good} of ${results.length} pages ok against ${base}${NET ? ` on ${NET} (real money, no wallet)` : ""} (reads ${priv ? "private" : "direct"})`);
 process.exit(good === results.length ? 0 : 1);

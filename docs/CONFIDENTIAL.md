@@ -12,7 +12,7 @@ It covers three Chainlink CRE Confidential Workflows (`handlerInTee`):
 **State on 2026-12-01:**
 - `PrivateSwap` is live on Ethereum at `0xbfCfA1D41a7117088d993a145ABcD2C6d332D433` (nonce 114, verified on Etherscan and Sourcify;
   `deployments/1.mandate.json` `privateSwap`). It emitted no log between blocks 26528000 and 26537397 (read 2026-12-01).
-- Both workflows are built, tested, and simulated against a fork of Ethereum. The third, `mandate-range-chooser`, runs every ten minutes; it holds, and writes nothing, while a pool is further from Chainlink's price than the hook's limit.
+- Both workflows are built, tested, and simulated against a fork of Ethereum. The third, `mandate-range-chooser`, runs every ten minutes on a DON and has written two widths on Base mainnet (2026-12-01, below); it holds, and writes nothing, while a pool is further from Chainlink's price than the hook's limit.
 - `Access0x1Receiver` (Access0x1 repository) is live on Ethereum at `0x85862a1845deea19b7538267a1995623dbd8f7c7` (nonce 115, block
   26528482, verified; Access0x1 commit `4930f31`).
 - No run of ours has been read back as attested.
@@ -124,16 +124,28 @@ are private, and these are not them (`cre/range-chooser/README.md` maps each rul
 
 **Live, 2026-11-30 and 2026-12-01:** RangeDesk 0x914f69453AC6e3644FBC62D1D0D6e7467c08a40F on Ethereum (tx 0x6094b743…759e, block
 26532092) and on Base (tx 0x212fd65b…678f, block 64501252), verified on Sourcify and Etherscan/Basescan; its pools `0x8407…4f34`
-(Ethereum, blocks 26532101-26532104) and `0x1eff…46d0` (Base, blocks 64501838-64501870), spacing 20, every receipt status 1. No Arrakis vault uses it on a main network, and no width has been chosen through it so far. The
-workflow `mandate-range-chooser` is on CRE's private registry since 2026-12-01 02:13:52 UTC (ID `0083…211e`, zone-a, paused at about 17:46 UTC on 2026-12-01, every 10
-minutes); its strategy is the vault secret `RANGE_STRATEGY`. The live pools opened earlier (`0x3690…8fba`, `0x3821…ebe9`) keep the
-deployer as their curator.
+(Ethereum, blocks 26532101-26532104) and `0x1eff…46d0` (Base, blocks 64501838-64501870), spacing 20, every receipt status 1. No Arrakis vault uses it on a main network, and Arrakis's executor has chosen no width there. The
+workflow `mandate-range-chooser` is on CRE's private registry since 2026-12-01 02:13:52 UTC (zone-a, every 10 minutes; the build
+running now, ID `0099…5d4c`, was deployed at 20:17 UTC that day); its strategy is the vault secret `RANGE_STRATEGY`. The live pools
+opened earlier (`0x3690…8fba`, `0x3821…ebe9`) keep the deployer as their curator.
+
+**Two widths chosen on Base, 2026-12-01** (read back from the chain and from CRE on 2026-12-05):
+
+| Run (execution ID, `cre execution list`) | Its log, from the nodes | Transaction on Base | What the chain shows |
+|---|---|---|---|
+| `ad00fcdfa6144001a63ee25ad9be2ad80efb0360465928b5c338db2fd257bee5`, 23:00:01 UTC, SUCCESS | "base: current width 1200, chosen 640: move (width)" | `0x075f716165b20fe8925dd8cddb68d871ad994b684f24eeea42dcf5e17d1f2ed2`, block 64878195, status 1 | RangeDesk `Chosen` 640 by Chainlink's forwarder `0xF834…4482`; the hook `Moved` the range |
+| `b4e4768e37173604aca36ae27eb2dbc5437a183bc9665a15b18cca16e2354498`, 23:10:01 UTC, SUCCESS | "base: current width 640, chosen 600: move (width)" | `0xc73e21a9efe9527c2f30e939067450b4af604e2d89d61593b8b8a2049add0ac3`, block 64881192, status 1 | RangeDesk `Chosen` 600 by the same forwarder; the hook `Moved` the range |
+
+The forwarder's own log in each transaction carries the run's execution ID, so each write is tied to its run. Nothing has been
+written on Ethereum. The run of 2026-12-05 13:30 UTC held on both networks (each desk pool was more than 2000 ticks from
+Chainlink's price, and the hook allows 10).
 
 **Runs:** `mandate-range-chooser` runs every ten minutes; it holds, and writes nothing, while a pool is further from Chainlink's price than the hook's limit. Its 36 runs of 2026-12-01 (09:32 to 17:22 UTC), before the hold, failed because the hook refused the width. A run is proven only by `cre execution list mandate-range-chooser -T production-settings` showing it, and the
 width read back on chain, prove it. Read on 2026-12-01, from RangeDesk's creation (Ethereum block 26532101, Base block 64501838) to Ethereum block 26535512 and
 Base block 64703854: the forwarder RangeDesk names (`forwarder()`) delivered 15 reports to it on Ethereum (blocks 26534380 to 26535373,
 09:30 to 12:50 UTC) and 66 on Base (blocks 64506194 to 64701186, 02:20 to 13:10 UTC), every one with `result` false, and RangeDesk
-logged no `Chosen` on either: RangeDesk had set no width on chain at those blocks.
+logged no `Chosen` on either: RangeDesk had set no width on chain at those blocks. The two writes in the table above came later,
+from the build that replaced it.
 
 ## What was proven, 2026-11-30 (on forks of Ethereum; nothing was sent)
 

@@ -1,9 +1,45 @@
 /* OUR LAYOUT: the two-line menu, the front page's opening, the numbered steps. Every colour is one of the template's tokens (or
    transparent), so the template's measured contrast still holds; extend/tests/look.test.ts keeps it that way. */
 
-/* ---- the menu: in the bar on a wide screen, behind a two-line button on a phone ---- */
+/* ---- the menu: one row in the bar on a wide screen (the rest behind More), behind a two-line button on a phone ---- */
 .menu-toggle {
   display: none;
+}
+nav[aria-label="Pages"] {
+  position: relative;
+  align-items: center;
+}
+.menu-more {
+  min-height: var(--hit);
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-muted);
+  font-weight: 500;
+}
+.menu-more[aria-expanded="true"] {
+  color: var(--color-text);
+}
+.menu-rest {
+  display: none;
+}
+.menu-rest[data-open="true"] {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 30;
+  min-width: 18rem;
+  padding: var(--space-1);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-btn);
+  background: var(--color-surface);
+}
+nav[aria-label="Pages"] .menu-rest a {
+  justify-content: flex-start;
 }
 .menu-lines {
   position: relative;
@@ -36,7 +72,7 @@
   transform: rotate(-45deg);
 }
 
-@media (max-width: 34rem) {
+@media (max-width: 46rem) {
   .menu-toggle {
     display: inline-flex;
     align-items: center;
@@ -62,6 +98,14 @@
     justify-content: flex-start;
     width: 100%;
     padding: 0 var(--space-3);
+  }
+  /* behind the two lines everything is one list: no second button */
+  .menu-more {
+    display: none;
+  }
+  .menu-rest,
+  .menu-rest[data-open="true"] {
+    display: contents;
   }
 }
 @media (prefers-reduced-motion: reduce) {

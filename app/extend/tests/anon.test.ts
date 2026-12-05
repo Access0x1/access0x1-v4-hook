@@ -86,7 +86,16 @@ describe("it fails closed", () => {
   });
 });
 
-describe("a direct read happens only when the visitor chose it", () => {
+describe("the pages read directly until the visitor asks for private reads", () => {
+  it("direct with nothing saved and after a press back to direct; private only for the saved press", async () => {
+    const { startsDirect } = await import("../anon");
+    expect(startsDirect(null)).toBe(true);
+    expect(startsDirect("1")).toBe(true);
+    expect(startsDirect("0")).toBe(false);
+  });
+});
+
+describe("the switch between direct and private reads", () => {
   it("after setDirect(true) reads go direct and say so; setDirect(false) returns to private", async () => {
     const { r, direct, statuses } = make();
     r.setDirect(true);

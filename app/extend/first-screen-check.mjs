@@ -5,7 +5,7 @@
 // A screenshot of each first screen is saved to /tmp/claude-502/push/ui/hook-<page>-<width>.png.
 //
 //   node extend/first-screen-check.mjs                  (in app/, after bash script/build-site.sh) serve extend/out on 127.0.0.1:3079/hook
-//   READS=direct node extend/first-screen-check.mjs     each page switched to direct reads first (faster; not what a visitor gets)
+//   READS=private node extend/first-screen-check.mjs    as the visitor who chose private reads (Tor; slower)
 //   APP_URL=https://access0x1.com/hook node extend/first-screen-check.mjs    against the running site
 //
 // Needs the network for the pages' reads (a read that never settles is waited for SETTLE_S seconds, then the page is measured as it stands).
@@ -20,7 +20,7 @@ import { serveExport } from "./serve-export.mjs";
 const out = join(dirname(fileURLToPath(import.meta.url)), "out");
 const from = process.env.PLAYWRIGHT_FROM ?? "/Users/Rensley/Desktop/claude/fleet/apps/colmado-next/package.json";
 const { chromium } = createRequire(from)("@playwright/test");
-const direct = process.env.READS === "direct";
+const priv = process.env.READS === "private";
 const SETTLE_S = Number(process.env.SETTLE_S ?? 120);
 const SHOTS = process.env.SHOTS ?? "/tmp/claude-502/push/ui";
 mkdirSync(SHOTS, { recursive: true });
@@ -46,11 +46,11 @@ let failed = 0;
 for (const [name, path] of PAGES) {
   for (const [width, height] of SIZES) {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", isMobile: width < 768, hasTouch: width < 768 });
+    if (priv) await ctx.addInitScript(() => sessionStorage.setItem("mandate.reads.direct", "0"));
     const page = await ctx.newPage();
     const problems = [];
     try {
       await page.goto(`${base}${path}`, { waitUntil: "load" });
-      if (direct) await page.locator('[data-testid="reads-status"]:visible button').first().click({ timeout: 5000 }).catch(() => {});
       for (let i = 0; i < SETTLE_S; i++) {
         const text = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ");
         if (i >= 2 && SETTLED(text)) break;
@@ -116,5 +116,5 @@ for (const [name, path] of PAGES) {
 await browser.close();
 server?.close();
 const total = PAGES.length * SIZES.length;
-console.log(`first screen check: ${total - failed} of ${total} ok against ${base} (reads ${direct ? "direct" : "private"})`);
+console.log(`first screen check: ${total - failed} of ${total} ok against ${base} (reads ${priv ? "private" : "direct"})`);
 process.exit(failed ? 1 : 0);

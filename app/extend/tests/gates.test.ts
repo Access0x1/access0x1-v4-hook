@@ -22,16 +22,16 @@ describe("one read client", () => {
   it("only extend/lens.ts makes a client, exactly once, and only it names a transport", () => {
     expect(holding(MAKES_CLIENT)).toEqual(["lens.ts"]);
     expect(text("lens.ts").match(new RegExp(MAKES_CLIENT.source, "g"))?.length).toBe(1);
-    // anon.ts is the other door: the Tor worker's fetch, and the plain fetch only behind the visitor's own "read directly" choice.
+    // anon.ts is the other door: the Tor worker's fetch, and the plain fetch only while reads are direct (the default; never after a private read fails).
     expect(holding(NETWORK)).toEqual(["anon.ts", "lens.ts"]);
   });
 
-  it("in anon.ts the only network calls are the worker's fetch and the visitor-chosen direct fetch", () => {
+  it("in anon.ts the only network calls are the worker's fetch and the direct fetch", () => {
     const anon = text("anon.ts");
     // each call named by what it is called on: `w.fetch(` is the worker's, `window.fetch(` the plain one
     const calls = [...anon.matchAll(new RegExp(NETWORK.source, "g"))].map((m) => `${anon.slice(0, m.index).match(/(\w+)\.$/)?.[1] ?? "?"}.${m[0]}`);
     expect(calls).toEqual(["w.fetch(", "window.fetch("]);
-    // and the direct fetch is reached only while the visitor chose it
+    // and the direct fetch is reached only while reads are direct
     expect(anon).toMatch(/if \(direct\) return deps\.direct\(input, init\);/);
   });
 

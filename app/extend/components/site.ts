@@ -24,6 +24,8 @@ const rpcOrigins = [
   ...Object.values(NETWORKS).flatMap((n) => n.rpcUrls.map(origin)),
   origin(process.env.MANDATE_RPC_URL ?? ""),
   ...STOCK_NETWORK.rpcUrls.map(origin),
+  // the lend page's own test networks (deployment.json `lend`): a direct read there is the page's own request, so the policy must name it
+  ...lend.flatMap((r) => r.rpcUrls.map(origin)),
   origin(process.env.MANDATE_STOCKS_RPC_URL ?? ""),
   ...DRAW_NETWORK.rpcUrls.map(origin),
   origin(process.env.MANDATE_DRAW_RPC_URL ?? ""),

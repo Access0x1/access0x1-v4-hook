@@ -1,10 +1,12 @@
-// PRIVATE READS: in a visitor's browser, every chain READ these pages make goes through Anon-RPC (https://ethereum.github.io/anon-rpc/),
-// so the RPC provider sees a Tor exit, not the visitor. Writes are not here: they go through the visitor's own wallet.
+// HOW THE PAGES READ: direct by default (owner, 2026-12-05: a page that waits for Tor looks empty), and PRIVATE READS one press away: then
+// every chain READ these pages make goes through Anon-RPC (https://ethereum.github.io/anon-rpc/), so the RPC provider sees a Tor exit, not
+// the visitor. Writes are not here: they go through the visitor's own wallet.
 // lens.ts makes the one read client and hands its transport this file's fetch; extend/tests/gates.test.ts holds both files to that.
 //
 // Rules this file keeps (each is a test in extend/tests/anon.test.ts):
-//  1. FAIL CLOSED. If the anonymizing worker is not up, a read FAILS; it never quietly falls back to a direct request. The only way to a
-//     direct read is the visitor's own explicit choice (chooseDirect), and the page says so while it is on (components/reads-badge.tsx).
+//  1. FAIL CLOSED. Once the visitor chose private reads, a read with no anonymizing worker FAILS; it never quietly falls back to a direct
+//     request. The only way back to direct reads is the visitor's own press (chooseDirect). While reads are direct the page says they are
+//     not private (components/reads-badge.tsx).
 //  2. One long-lived worker, made on the first read, never on the server (there is no visitor to protect there, and the harness is
 //     browser-only): lens.ts reads plainly while the pages are built and when a fork's address is set.
 //  3. What is NOT anonymized is named, not hidden: the one bootstrap read of the specifier contract on Ethereum (it tells that provider only
@@ -47,13 +49,13 @@ type Deps = {
   isBrowser: boolean;
   /** Makes the worker (dynamic import of the harness, so the build never loads it). */
   makeWorker: () => Promise<Worker>;
-  /** The ordinary fetch, used only after the visitor chose direct reads. */
+  /** The ordinary fetch, used only while reads are direct. */
   direct: typeof fetch;
   timeoutMs?: number;
   requestTimeoutMs?: number;
   /** Told whenever the status changes (the page shows it). */
   onStatus?: (s: ReadStatus) => void;
-  /** Starts as the visitor's saved choice. */
+  /** Starts direct (the pages do, unless the visitor chose private reads: startsDirect). */
   startDirect?: boolean;
 };
 
@@ -142,13 +144,16 @@ export function createReadFetch(deps: Deps) {
 
 const CHOICE_KEY = "mandate.reads.direct";
 const listeners = new Set<(s: ReadStatus) => void>();
-let current: ReadStatus = "idle";
+let current: ReadStatus = "direct";
 
-function savedDirect(): boolean {
+/** The pages read directly unless this tab's visitor chose private reads (saved as "0"). */
+export const startsDirect = (saved: string | null): boolean => saved !== "0";
+
+function savedChoice(): string | null {
   try {
-    return typeof window !== "undefined" && window.sessionStorage.getItem(CHOICE_KEY) === "1";
+    return typeof window !== "undefined" ? window.sessionStorage.getItem(CHOICE_KEY) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -164,7 +169,7 @@ export const reads = createReadFetch({
   // The folder as components/site.ts `at` adds it (BASE_PATH, next.config.ts); not imported from there, because site.ts imports this file.
   makeWorker: async () => startTorWorker((await import("./lens")).bootstrapProvider(), `${process.env.BASE_PATH ?? ""}${IFRAME_PATH}`),
   direct: (input, init) => window.fetch(input, init),
-  startDirect: savedDirect(),
+  startDirect: startsDirect(savedChoice()),
   onStatus: (s) => {
     current = s;
     listeners.forEach((l) => l(s));
@@ -178,8 +183,7 @@ export function onReadStatus(l: (s: ReadStatus) => void): () => void {
 }
 export function chooseDirect(on: boolean): void {
   try {
-    if (on) window.sessionStorage.setItem(CHOICE_KEY, "1");
-    else window.sessionStorage.removeItem(CHOICE_KEY);
+    window.sessionStorage.setItem(CHOICE_KEY, on ? "1" : "0");
   } catch {
     // The choice still holds while this page stays open.
   }

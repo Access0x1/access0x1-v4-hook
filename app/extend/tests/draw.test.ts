@@ -85,7 +85,7 @@ describe("the draw record: Ethereum's, beside the Unichain Sepolia record", () =
     expect(DRAW_NETWORK).toEqual({
       chainId: 1,
       chainName: "Ethereum",
-      rpcUrls: ["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com"],
+      rpcUrls: ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"],
       explorer: "https://etherscan.io",
       nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     });

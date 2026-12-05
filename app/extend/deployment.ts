@@ -37,7 +37,7 @@ export const NETWORKS: Record<NetKey, Network> = {
   ethereum: {
     chainId: 1,
     chainName: "Ethereum",
-    rpcUrls: ["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com"],
+    rpcUrls: ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"],
     explorer: "https://etherscan.io",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   },
@@ -364,7 +364,7 @@ export const borrow = parseBorrow((stocksSource() as { borrow?: unknown } | unde
 export const DRAW_NETWORK = {
   chainId: 1,
   chainName: "Ethereum",
-  rpcUrls: ["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com"],
+  rpcUrls: ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"],
   explorer: "https://etherscan.io",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
 } as const;

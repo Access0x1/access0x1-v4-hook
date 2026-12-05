@@ -20,6 +20,10 @@ Read from the platform after the switch-on:
   from Chainlink's, the hook allows 10)" and "base: current width 1200: hold (poolPriceOff: 132 ticks from Chainlink's, the hook
   allows 10)". Nothing was written. The desk pools are untraded, so each run holds until a pool's price is back within 10 ticks of
   Chainlink's.
+- **Its first writes**, 2026-12-01: execution `ad00fcdf…bee5` (23:00:01 UTC) chose 640 on Base
+  (tx `0x075f716165b20fe8925dd8cddb68d871ad994b684f24eeea42dcf5e17d1f2ed2`, block 64878195) and execution `b4e4768e…4498`
+  (23:10:01 UTC) chose 600 (tx `0xc73e21a9efe9527c2f30e939067450b4af604e2d89d61593b8b8a2049add0ac3`, block 64881192). In both,
+  RangeDesk logged `Chosen`, the hook logged `Moved`, and the forwarder's log carries the execution ID. Read back on 2026-12-05.
 
 The first build (ID `00839367587577bf344080d372ee8b1cf1080005fe847fdad89b5fac9056211e`, binary `2b2797ac…d63d`, deployed
 2026-12-01 02:13:52 UTC) had none of the holds. 36 of its runs failed between 09:32 and 17:22 UTC (finish times, `cre execution list

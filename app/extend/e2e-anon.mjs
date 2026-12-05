@@ -36,7 +36,10 @@ const ok = (c, m) => {
 
 async function visit(path, { block = false, wait = 60, direct = false, until = null } = {}) {
   const browser = await chromium.launch();
-  const page = await (await browser.newContext()).newPage();
+  const context = await browser.newContext();
+  // the pages read directly until asked (anon.ts startsDirect): every visit here begins as the visitor who chose private reads
+  await context.addInitScript(() => sessionStorage.getItem("mandate.reads.direct") ?? sessionStorage.setItem("mandate.reads.direct", "0"));
+  const page = await context.newPage();
   const asked = [];
   const csp = [];
   page.on("request", (r) => {
@@ -102,7 +105,7 @@ ok(direct(r).length === 0, `bootstrap blocked: and STILL asked no read RPC: it f
 
 r = await visit("/pool/", { direct: true, wait: 20, until: /Live: read at block \d+/ });
 ok(r.s === "direct", `the visitor's choice: reads are direct (${r.s})`);
-ok(/NOT private/.test(r.said), "the visitor's choice: the page says the reads are not private");
+ok(/Direct: not private/.test(r.said), `the visitor's choice: the chip says the reads are not private (${r.said.replace(/\s+/g, " ")})`);
 ok(direct(r).length > 0, `the visitor's choice: the page then asks a read RPC itself (${direct(r).join(", ") || "none"})`);
 
 server?.close();

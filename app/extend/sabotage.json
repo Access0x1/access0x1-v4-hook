@@ -8787,6 +8787,36 @@
     "note": "a visitor who chose direct reads while Tor started is never told the reads are private"
   },
   {
+    "id": "AN9",
+    "file": "extend/anon.ts",
+    "from": "export const startsDirect = (saved: string | null): boolean => saved !== \"0\";",
+    "to": "export const startsDirect = (saved: string | null): boolean => saved === \"1\";",
+    "tests": [
+      "extend/tests/anon.test.ts"
+    ],
+    "note": "a visitor who chose nothing reads directly, so the page is not empty while Tor starts"
+  },
+  {
+    "id": "MN1",
+    "file": "extend/components/site-menu.tsx",
+    "from": "const IN_BAR = /\\/(pool|money|curators)\\/$/;",
+    "to": "const IN_BAR = /\\//;",
+    "tests": [
+      "extend/tests/menu.test.ts"
+    ],
+    "note": "the bar holds four things, so it stays one row"
+  },
+  {
+    "id": "AN10",
+    "file": "extend/components/site.ts",
+    "from": "  ...lend.flatMap((r) => r.rpcUrls.map(origin)),",
+    "to": "",
+    "tests": [
+      "extend/tests/policy.test.ts"
+    ],
+    "note": "the lend page's nodes are in the pages' policy"
+  },
+  {
     "id": "B1",
     "file": "extend/calls.ts",
     "from": "if (getAddress(onBehalf) !== me || getAddress(receiver) !== me) throw new NotOurCall(\"You borrow on your own account, to your own wallet.\");",

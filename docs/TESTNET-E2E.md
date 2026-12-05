@@ -61,7 +61,7 @@ forge's cache after each run.
 | 7 | `bash script/testnet.sh <net> read` | nothing sent |
 | 8 | after a change to StockLend or LenderPot: `bash script/testnet.sh <net> rehearse relend`, then `live relend`, then `python3 script/lend-record.py --app` | 2 creations from the deployer, no Safe call; the rehearsal reads every term, owner and check of the new pair against the pair it replaces and pins both addresses to the deployer's nonce |
 
-Privacy, as the README's three layers: the pages' reads go over Tor (`app/extend/anon.ts`, fail closed); Ethereum mainnet sends go
+Privacy, as the README's three layers: the pages' reads go over Tor once the visitor presses for it (`app/extend/anon.ts`, fail closed); Ethereum mainnet sends go
 through Flashbots Protect. Flashbots Protect serves no Sepolia today (`rpc-sepolia.flashbots.net` has no DNS record, read 11-30; its
 quick start lists mainnet only), so a Sepolia send goes to the one node; Robinhood Chain's sequencer has no public mempool.
 
