@@ -27,6 +27,7 @@ import {
   valueOfShares,
   withdrawSteps,
   type LendStep,
+  idleWords,
 } from "../lend";
 import { lendHead, lendReadOf, lendReceiptOf, previewLend, previewLendExit, rehearseLend, type LendPosition, type LendRead } from "../lens";
 import { formatAbout, formatUnitsExact, parseUnitsExact } from "../shares";
@@ -130,6 +131,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
   const lendProblem =
     amountRaw === null ? "Type the amount as a plain number." : mine && amountRaw > coinHeld ? `Your wallet holds ${formatUnitsExact(coinHeld, coin.decimals)} ${coin.symbol}: lend that or less.` : null;
   const lendReady = account !== null && r !== null && lendProblem === null && (amountRaw ?? 0n) > 0n;
+  const lendIdle = account !== null && lendProblem === null ? idleWords({ act: "lend", symbol: coin.symbol, chainName: rec.chainName, held: mine ? coinHeld : null, typed: amountRaw ?? 0n }) : null;
 
   // WITHDRAW
   const myValue = r && mine ? valueOfShares(mine.lendShares, r.totalAssets, r.totalSupply) : 0n;
@@ -156,6 +158,9 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
         : r && borrowRaw > r.cash
           ? `The pot holds ${usdgRaw(r.cash)} in cash to lend right now: borrow that or less.`
           : null;
+  const bringIdle =
+    account !== null && pool && bringProblem === null ? idleWords({ act: "bring", symbol: pool.stock.symbol, chainName: rec.chainName, held: mine ? stockHeld : null, typed: stockRaw ?? 0n }) : null;
+  const outIdle = r && mine && outProblem === null ? idleWords({ act: "withdraw", symbol: rec.usdg.symbol, chainName: rec.chainName, held: mine.lendShares, typed: outRaw ?? 0n }) : null;
 
   const send = (what: string, steps: LendStep[]) =>
     sendLendSteps(
@@ -279,13 +284,14 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
 
       <div className="panel stack">
         <h2>Lender: lend dollars</h2>
+        <p className="muted">Why: your dollars earn the interest borrowers pay, and you can take them back whenever the pot has cash.</p>
         <label className="field">
           With
           <select value={coinAt} onChange={(e) => setCoinAt(Number(e.target.value))} disabled={busy}>
             {lendCoins.map((c, i) => (
               <option key={c.address} value={i}>
                 {c.symbol}
-                {c.address === rec.usdg.address ? "" : ", swapped to USDG through its pool on the hook"}
+                {c.address === rec.usdg.address ? "" : ", swapped to USDG on Uniswap, never far under Chainlink's price"}
               </option>
             ))}
           </select>
@@ -296,6 +302,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
         </label>
         {mine && <p className="muted">Your wallet holds {formatAbout(coinHeld, coin.decimals)} {coin.symbol}.</p>}
         {lendProblem && <p className="hint">{lendProblem}</p>}
+        {lendIdle && <p className="hint">{lendIdle}</p>}
         <button type="button" data-primary="true" onClick={pressLend} disabled={busy || (account !== null && !lendReady)} aria-busy={busy}>
           {label}
         </button>
@@ -304,6 +311,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
       {rec.pools.length > 0 && pool && (
         <div className="panel stack">
           <h2>Holder: bring a token, borrow against it</h2>
+          <p className="muted">Why: you keep your stock and still get dollars. It earns swap fees in its Uniswap pool while you borrow against it.</p>
           <label className="field">
             Pool
             <select value={poolAt} onChange={(e) => setPoolAt(Number(e.target.value))} disabled={busy}>
@@ -332,6 +340,8 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
             may borrow at most {percentOf(BigInt(rec.openBps))} of its value at Chainlink&apos;s price.
           </p>
           {bringProblem && <p className="hint">{bringProblem}</p>}
+          {!account && <p className="hint">Connect a wallet on {rec.chainName} to bring a token.</p>}
+          {bringIdle && <p className="hint">{bringIdle}</p>}
           <button type="button" onClick={pressBring} disabled={busy || !account || bringProblem !== null || (stockRaw ?? 0n) === 0n} aria-busy={busy}>
             {phase ?? "Bring"}
           </button>
@@ -382,6 +392,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
       {mine && mine.lendShares > 0n && (
         <div className="panel stack">
           <h2>Lender: take dollars back</h2>
+          <p className="muted">Why: your dollars and what they earned come back to your wallet, any time the pot has cash.</p>
           <label className="field">
             USDG to take out
             <input inputMode="decimal" value={out} onChange={(e) => setOut(e.target.value)} disabled={busy} />
@@ -397,6 +408,7 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
             </button>
           )}
           {outProblem && <p className="hint">{outProblem}</p>}
+          {outIdle && <p className="hint">{outIdle}</p>}
           <button type="button" onClick={pressWithdraw} disabled={busy || outProblem !== null || outShares === 0n} aria-busy={busy}>
             {phase ?? "Withdraw"}
           </button>
