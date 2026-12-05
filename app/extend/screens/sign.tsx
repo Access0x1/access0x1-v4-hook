@@ -13,7 +13,7 @@ import { NetA } from "../components/net-link";
 import { at } from "../components/site";
 import { mandate, type MandateRecord } from "../deployment";
 import { widthAllowed } from "../math";
-import { widthDigest, signWidth, typedDataJson, type WidthMessage } from "../sign";
+import { widthDigest, signIdle, signWidth, typedDataJson, type WidthMessage } from "../sign";
 import { useAccount, useRunner } from "../use-account";
 import { LiveLine } from "../components/live-line";
 import { usePool } from "../use-pool";
@@ -40,6 +40,8 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
       : null;
   const fits = view && message ? widthAllowed(view.settings.value, message.width, view.key.tickSpacing) : false;
   const isCurator = account !== null && view !== null && getAddress(view.settings.value.curator) === account;
+
+  const idle = signIdle({ live, account, hasMessage: message !== null, fits, chainName: rec.chainName });
 
   const sign = run(async () => {
     if (!account || !message) throw new Error("Connect the curator's wallet and fill in the width first.");
@@ -116,9 +118,10 @@ export function SignPage({ rec = mandate }: { rec?: MandateRecord }) {
           connect={connect}
           note={isCurator ? " (the pool's curator)" : " (not the pool's curator: the hook accepts only the curator's signature)"}
         />
-        <button type="button" data-primary="true" onClick={sign} disabled={!live || !account || !message || !fits}>
+        <button type="button" data-primary="true" onClick={sign} disabled={!live || idle !== null}>
           Sign in my wallet
         </button>
+        {idle && !problem && !connectProblem && <p className="hint">{idle}</p>}
         {signature && (
           <p role="status">
             Signature: <code>{signature}</code>. Take it, with the width {message?.width}, the sender {message?.sender} and the deadline {message?.deadline.toString()}, to the <NetA href={at("/curators/")}>Curators page</NetA> to send it.

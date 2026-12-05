@@ -62,7 +62,7 @@ const PAGES: Page[] = [
   { name: "money", page: MoneyPage, customer: true, budget: { sample: 113, loading: 73, before: { sample: 177, loading: 90 } } },
   { name: "exit", page: ExitPage, customer: true, budget: { sample: 155, loading: 134, before: { sample: 291, loading: 259 } } },
   { name: "curators", page: CuratorsPage, customer: false, budget: { sample: 184, loading: 37, before: { sample: 613, loading: 41 } } },
-  { name: "sign", page: SignPage, customer: false, budget: { sample: 214, loading: 76, before: { sample: 279, loading: 132 } } },
+  { name: "sign", page: SignPage, customer: false, budget: { sample: 214, loading: 85, before: { sample: 279, loading: 141 } } }, // loading 76 to 85 (2026-12-05): the grey "Sign in my wallet" says why (connect the curator's wallet)
 ];
 
 describe("the word counter", () => {

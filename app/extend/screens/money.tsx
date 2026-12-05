@@ -541,6 +541,7 @@ export function MoneyPage({ rec = mandate }: { rec?: MandateRecord }) {
         )}
 
         {"problem" in plan && live && amount.trim() !== "" && <p className="hint">{plan.problem}</p>}
+        {live && account && amount.trim() === "" && t0 && t1 && <p className="hint">Type how much {side === 0 ? t0.symbol : t1.symbol} to put in: the other coin is worked out for you.</p>}
 
         {ok && view && t0 && t1 && (
           <div className="stack" aria-live="polite">

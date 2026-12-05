@@ -1385,8 +1385,8 @@
   {
     "id": "S80",
     "file": "extend/components/floor-sale-panel.tsx",
-    "from": "if (!s.quoted) return \"Reading the quote…\";",
-    "to": "if (false) return \"Reading the quote…\";",
+    "from": "if (!s.quoted) return \"Reading the quote\u2026\";",
+    "to": "if (false) return \"Reading the quote\u2026\";",
     "tests": [
       "extend/tests/floor-sale.test.ts"
     ],
@@ -5232,7 +5232,7 @@
     "id": "WV136",
     "file": "extend/components/world-verify.tsx",
     "from": "            ? s.tx === null && (s.wait === \"ready\" || s.wait === \"switch\")\n              ? READY_WORDS",
-    "to": "            ? s.tx === null && (s.wait === \"ready\" || s.wait === \"switch\")\n              ? \"Waiting for your wallet and the network…\"",
+    "to": "            ? s.tx === null && (s.wait === \"ready\" || s.wait === \"switch\")\n              ? \"Waiting for your wallet and the network\u2026\"",
     "tests": [
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
@@ -5314,7 +5314,7 @@
       "extend/tests/remount.test.ts",
       "extend/tests/draw.test.ts"
     ],
-    "note": "thirteenth review of G-D4, 2026-11-25: while the wallet's jar read hangs before the ask, the Enter button says 'Confirm in your wallet…'"
+    "note": "thirteenth review of G-D4, 2026-11-25: while the wallet's jar read hangs before the ask, the Enter button says 'Confirm in your wallet\u2026'"
   },
   {
     "id": "S178",
@@ -5850,7 +5850,7 @@
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "sixteenth review of G-D4, 2026-11-25: the busy label says 'Confirm in your wallet…' before the last chain read, for a send that read stops (re-pointed in the twenty-fourth review)"
+    "note": "sixteenth review of G-D4, 2026-11-25: the busy label says 'Confirm in your wallet\u2026' before the last chain read, for a send that read stops (re-pointed in the twenty-fourth review)"
   },
   {
     "id": "WV164",
@@ -6207,7 +6207,7 @@
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "seventeenth review of G-D4, 2026-11-25: a SentLine unlock the ledger refused says 'unlocked on your word … the page lets you send again' (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
+    "note": "seventeenth review of G-D4, 2026-11-25: a SentLine unlock the ledger refused says 'unlocked on your word \u2026 the page lets you send again' (re-pointed in the twenty-third review of G-D4, 2026-11-26)"
   },
   {
     "id": "S198",
@@ -6905,8 +6905,8 @@
   {
     "id": "PG2",
     "file": "extend/components/frame.tsx",
-    "from": "{status === \"reading\" && <p role=\"status\">{`Reading ${chainName}…`}</p>}",
-    "to": "{status === \"reading\" && <p role=\"status\">Reading the chain…</p>}",
+    "from": "{status === \"reading\" && <p role=\"status\">{`Reading ${chainName}\u2026`}</p>}",
+    "to": "{status === \"reading\" && <p role=\"status\">Reading the chain\u2026</p>}",
     "tests": [
       "extend/tests/deployed-words.test.ts"
     ],
@@ -7270,7 +7270,7 @@
       "extend/tests/world-verify.test.ts",
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: a refusal kept on the draw page says 'cannot save … is full' in the present after the storage recovered (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
+    "note": "twenty-second review of G-D4, 2026-11-26: a refusal kept on the draw page says 'cannot save \u2026 is full' in the present after the storage recovered (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review)"
   },
   {
     "id": "WV215",
@@ -7311,7 +7311,7 @@
     "tests": [
       "extend/tests/remount.test.ts"
     ],
-    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save … is blocked' after site data is allowed and nothing is unsaved (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
+    "note": "twenty-second review of G-D4, 2026-11-26: the draw page's refusal line keeps 'cannot save \u2026 is blocked' after site data is allowed and nothing is unsaved (re-pointed in the twenty-third review of G-D4, 2026-11-26) (re-pointed in the twenty-fourth review) (re-pointed in the twenty-sixth review)"
   },
   {
     "id": "PG13",
@@ -8940,8 +8940,8 @@
   {
     "id": "NS4",
     "file": "extend/components/offer-card.tsx",
-    "from": "{test ? \"Test pool\" : \"Real money\"} · {chainName}",
-    "to": "{\"Test pool\"} · {chainName}",
+    "from": "{test ? \"Test pool\" : \"Real money\"} \u00b7 {chainName}",
+    "to": "{\"Test pool\"} \u00b7 {chainName}",
     "tests": [
       "extend/tests/net-switch.test.ts"
     ],
@@ -9601,5 +9601,25 @@
       "extend/tests/lend.test.ts"
     ],
     "note": "2026-12-05: every lend-page action says why in one line"
+  },
+  {
+    "id": "SG1",
+    "file": "extend/sign.ts",
+    "from": "  if (!s.fits) return \"Pick a width the pool allows",
+    "to": "  if (false) return \"Pick a width the pool allows",
+    "tests": [
+      "extend/tests/sign-idle.test.ts"
+    ],
+    "note": "a width the pool refuses must say so beside the grey button"
+  },
+  {
+    "id": "SG2",
+    "file": "extend/sign.ts",
+    "from": "  if (!s.account) return `Connect",
+    "to": "  if (s.account) return `Connect",
+    "tests": [
+      "extend/tests/sign-idle.test.ts"
+    ],
+    "note": "no wallet comes before the width"
   }
 ]

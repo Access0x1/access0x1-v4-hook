@@ -88,6 +88,7 @@ export function AskPanel({ start = { kind: "idle" } as AskState }: { start?: Ask
         <button type="submit" disabled={!question.trim() || state.kind === "asking"}>
           {state.kind === "asking" ? "Asking…" : "Ask"}
         </button>
+        {!question.trim() && state.kind !== "asking" && <p className="hint">Type a question to ask it.</p>}
       </form>
       <div aria-live="polite">
         {state.kind === "asking" && <p role="status">Asking the helper about: {asked}</p>}

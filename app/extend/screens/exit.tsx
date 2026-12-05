@@ -304,6 +304,9 @@ export function ExitPage({ rec = mandate }: { rec?: MandateRecord }) {
               Read the amounts again
             </button>
           )}
+          {account && live && !valid && !busy && reads !== null && (
+            <p className="hint">{reads.shares.value === 0n ? "This wallet holds no shares of this pool, so there are no amounts to read." : "Choose how much to take out first: the amounts are read for that part."}</p>
+          )}
         </details>
       </div>
 

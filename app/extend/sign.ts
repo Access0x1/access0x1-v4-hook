@@ -110,3 +110,13 @@ export async function signPermit(provider: Eip1193, d: PermitDomain, m: PermitMe
   const v = p.v !== undefined ? Number(p.v) : 27 + (p.yParity ?? 0);
   return { deadline: m.deadline, v, r: p.r, s: p.s };
 }
+
+/** Why "Sign in my wallet" is grey, in words, first reason first; null when it can be pressed. The page shows it under the button, so a grey
+ *  button never stands silent (extend/press-every-button.mjs presses every button and fails a grey one with nothing beside it). */
+export function signIdle(s: { live: boolean; account: string | null; hasMessage: boolean; fits: boolean; chainName: string }): string | null {
+  if (!s.live) return null; // a sample says so in its own tag
+  if (!s.account) return `Connect the curator's wallet on ${s.chainName} to sign.`;
+  if (!s.hasMessage) return "Type a width in whole ticks and the minutes it stays good; a sender must be a full 0x address or blank.";
+  if (!s.fits) return "Pick a width the pool allows (the range shown above): the hook would refuse any other.";
+  return null;
+}
