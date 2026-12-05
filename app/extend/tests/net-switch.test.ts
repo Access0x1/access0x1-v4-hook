@@ -322,11 +322,12 @@ describe("the footer says the page's own network", () => {
     expect(ownNetPage(null)).toBeNull();
   });
 
-  it("the lend page: test networks, never real money on Base", () => {
+  it("the lend page: Robinhood Chain with real money and the test networks with test coins, never Base", () => {
     const words = pageFooterWords("/lend/", base, drawRecord, stocks, borrow, lend);
+    expect(words).toContain("Robinhood Chain, with real money");
     expect(words).toContain("with test coins of no value");
     for (const l of lend) expect(words).toContain(l.chainName);
-    expect(words).not.toMatch(/real money|the hook's pool|Base/);
+    expect(words).not.toMatch(/the hook's pool|Base/);
   });
 
   it("the borrow page: Robinhood Chain, never the hook's pool on Base", () => {
@@ -507,8 +508,9 @@ describe("on the client, with a main pick (?net=base): every link names it", () 
       return renderToStaticMarkup(createElement(c.footer.FooterWords));
     };
     const lendWords = await words("/lend/");
+    expect(lendWords).toContain("Robinhood Chain, with real money");
     expect(lendWords).toContain("with test coins of no value");
-    expect(lendWords).not.toMatch(/real money|Base/);
+    expect(lendWords).not.toMatch(/Base/);
     const borrowWords = await words("/hook/borrow/");
     expect(borrowWords).toContain("Robinhood Chain");
     expect(borrowWords).not.toMatch(/the hook&#x27;s pool|test pool/);

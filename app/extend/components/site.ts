@@ -174,9 +174,13 @@ export function pageFooterWords(
   const numbers = numbersWords(rec);
   switch (ownNetPage(path)) {
     case "lend": {
-      const names = lendRecs.map((r) => r.chainName);
-      const where = names.length ? `the test networks ${names.join(" and ")}` : "test networks";
-      return `The buttons on this page use ${where}, with test coins of no value. ${numbers}`;
+      const real = lendRecs.filter((r) => !isTestChain(r.chainId)).map((r) => r.chainName);
+      const test = lendRecs.filter((r) => isTestChain(r.chainId)).map((r) => r.chainName);
+      const parts = [
+        ...(real.length ? [`${real.join(" and ")}, with real money`] : []),
+        ...(test.length ? [`the test networks ${test.join(" and ")}, with test coins of no value`] : []),
+      ];
+      return `The buttons on this page use ${parts.length ? parts.join("; or ") : "test networks"}. ${numbers}`;
     }
     case "borrow":
       return `The buttons on this page use ${STOCK_NETWORK.chainName}, where Morpho lends real USDG against real Stock Tokens. ${numbers}`;

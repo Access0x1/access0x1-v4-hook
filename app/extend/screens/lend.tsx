@@ -70,6 +70,13 @@ function LendBody({ recs }: { recs: LendRecord[] }) {
   const coin = lendCoins[coinAt] ?? rec.usdg;
   const pool: LendPool | null = rec.pools[poolAt] ?? null;
 
+  // the test badge follows the network chosen here, not the address: Robinhood Chain is real money, the two testnets are not
+  useEffect(() => {
+    const h = document.documentElement;
+    if (LEND_REAL.includes(rec.chainId)) h.removeAttribute("data-net-test");
+    else h.setAttribute("data-net-test", "");
+  }, [net]);
+
   useEffect(() => {
     setAccount(null);
     setRead(null);

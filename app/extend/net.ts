@@ -80,4 +80,4 @@ export function hrefFor(net: NetKey, loc: { pathname: string; search: string; ha
  *  On a test load, and on the lend page (test networks whatever ?net= says), <html> gets data-net-test: look.css shows the shimmering
  *  "Test network" badge. */
 export const DEFAULT_NET: MainNetKey = "ethereum";
-export const NET_DEFAULT_SCRIPT = `(function(){var q=new URLSearchParams(location.search),n=q.get("net"),h=document.documentElement;if(n===null){q.set("net","${DEFAULT_NET}");h.setAttribute("${NET_WAIT_ATTR}","");location.replace(location.pathname+"?"+q+location.hash);return}if(["${MAIN_NETS.join('","')}"].indexOf(n.toLowerCase())<0||/\\/lend\\/?$/.test(location.pathname))h.setAttribute("data-net-test","")})()`;
+export const NET_DEFAULT_SCRIPT = `(function(){var q=new URLSearchParams(location.search),n=q.get("net"),h=document.documentElement;if(n===null){q.set("net","${DEFAULT_NET}");h.setAttribute("${NET_WAIT_ATTR}","");location.replace(location.pathname+"?"+q+location.hash);return}if(["${MAIN_NETS.join('","')}"].indexOf(n.toLowerCase())<0)h.setAttribute("data-net-test","")})()`;
