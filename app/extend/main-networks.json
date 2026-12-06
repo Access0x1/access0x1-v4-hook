@@ -94,8 +94,19 @@
   "badgesTest": false,
   "pot": "0xaB93895aa49C50977aAe7fddB2780fD74D62F2a9",
   "tipJar": null,
-  "floorToDollars": null,
-  "floorPools": [],
+  "floorToDollars": "0xe15Aa833eDB31b0bc45547E272388De5aFb3920e",
+  "floorPools": [
+   {
+    "label": "PUNK floor (NFTX's PUNK / flETH pool)",
+    "key": {
+     "currency0": "0x000000000bB1f9944965c64066D10038a84F9af2",
+     "currency1": "0x188B1eDa9982384a9E3Acc7A729415825618900B",
+     "fee": 8388608,
+     "tickSpacing": 60,
+     "hooks": "0xaa49ADaDD33c5E953b645567AFb10CBbba63afC4"
+    }
+   }
+  ],
   "privateSwap": "0xbfCfA1D41a7117088d993a145ABcD2C6d332D433"
  },
  "ink": {

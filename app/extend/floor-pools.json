@@ -1,0 +1,24 @@
+{
+ "about": "The NFTX floor pools a main network's record offers to the floor sale, each read from NFTX's hook by extend/scripts/read-floor-pools.mjs: raw is NFTXV4Hook.getCollectionPoolKey(collection) at block, key is raw decoded. Never typed.",
+ "chains": {
+  "1": {
+   "nftxHook": "0xaa49ADaDD33c5E953b645567AFb10CBbba63afC4",
+   "block": 26568458,
+   "call": "NFTXV4Hook.getCollectionPoolKey(collection) as eth_call",
+   "pools": [
+    {
+     "label": "PUNK floor (NFTX's PUNK / flETH pool)",
+     "collection": "0xb47e3cd837dDF8e4c57F05d70Ab865de6e193BBB",
+     "raw": "0x000000000000000000000000000000000bb1f9944965c64066d10038a84f9af2000000000000000000000000188b1eda9982384a9e3acc7a729415825618900b0000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000003c000000000000000000000000aa49adadd33c5e953b645567afb10cbbba63afc4",
+     "key": {
+      "currency0": "0x000000000bB1f9944965c64066D10038a84F9af2",
+      "currency1": "0x188B1eDa9982384a9E3Acc7A729415825618900B",
+      "fee": 8388608,
+      "tickSpacing": 60,
+      "hooks": "0xaa49ADaDD33c5E953b645567AFb10CBbba63afC4"
+     }
+    }
+   ]
+  }
+ }
+}

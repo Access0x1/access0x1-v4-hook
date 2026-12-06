@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import { createElement } from "react";
-import { getAddress } from "viem";
+import { getAddress, type Hex } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NETS, NET_MAIN_ID, NET_MAIN_SCRIPT, NET_WAIT_ATTR, NET_WAIT_SCRIPT, NET_WAIT_WORDS, currentNet, hrefFor, netWaits, pickNet, withNet } from "../net";
 import { LEND_REAL, NETWORKS, NET, NETWORK, borrow, draw as drawRecord, isTestChain, lend, recordFor, parseRecord, stocks } from "../deployment";
@@ -26,7 +26,8 @@ import { joinedLink, shortWords } from "../screens/money";
 import { zeroNote } from "../screens/exit";
 import { postOf, testNote } from "../screens/share";
 import { draw, readOurs, renderToStaticMarkup, stripComments } from "./helpers";
-import { build, MAINS } from "../scripts/build-networks.mjs";
+import { build, floorOf, MAINS } from "../scripts/build-networks.mjs";
+import { keyOf } from "../scripts/read-floor-pools.mjs";
 
 const repo = join(__dirname, "..", "..", "..");
 const dep = (id: number) => JSON.parse(readFileSync(join(repo, "deployments", `${id}.mandate.json`), "utf8"));
@@ -90,6 +91,39 @@ describe("each main network's record", () => {
     expect(() => expect(copy).toEqual(build())).toThrow();
     const r = parseRecord({ mandate: copy.base });
     expect(r.hook).not.toBe(getAddress(dep(8453).hook));
+  });
+  it("the floor sale is named only where floor pools were read from NFTX's hook: Ethereum, its FloorToDollars, the PUNK pool decoded from the raw answer", () => {
+    const floors = JSON.parse(readFileSync(join(__dirname, "..", "floor-pools.json"), "utf8")).chains;
+    expect(Object.keys(floors)).toEqual(["1"]);
+    const eth = recordFor("ethereum");
+    expect(eth.floorToDollars).toBe(getAddress(dep(1).floor));
+    // the key listed is NFTX's own answer, decoded again here from the raw bytes recorded at its block (not the decoded copy beside them)
+    expect(eth.floorPools.map((p) => p.key)).toEqual(floors["1"].pools.map((p: { raw: Hex }) => keyOf(p.raw)));
+    expect(eth.floorPools[0]!.key).toEqual({
+      currency0: getAddress("0x000000000bB1f9944965c64066D10038a84F9af2"),
+      currency1: getAddress("0x188B1eDa9982384a9E3Acc7A729415825618900B"),
+      fee: 8388608,
+      tickSpacing: 60,
+      hooks: getAddress("0xaa49ADaDD33c5E953b645567AFb10CBbba63afC4"),
+    });
+    // flETH is the FloorToDollars constructor's second argument in the deploy record
+    const helper = dep(1).contracts.find((c: { name: string }) => c.name === "FloorToDollars");
+    expect(getAddress(`0x${helper.args.slice(2 + 64 + 24, 2 + 128)}`)).toBe(eth.floorPools[0]!.key.currency0);
+    for (const k of ["base", "unichain", "ink"] as const) {
+      expect(recordFor(k).floorToDollars, k).toBeNull();
+      expect(recordFor(k).floorPools, k).toEqual([]);
+    }
+  });
+  it("sabotage: a floor pool without the helper's flETH, a helper of another hook, or no helper at all is refused when the records are built", () => {
+    const d = dep(1);
+    const read = JSON.parse(readFileSync(join(__dirname, "..", "floor-pools.json"), "utf8")).chains["1"];
+    expect(floorOf(d, read).floorPools.length).toBe(1);
+    expect(floorOf(d, null)).toEqual({ floorToDollars: null, floorPools: [] });
+    const noFlEth = { pools: [{ ...read.pools[0], key: { ...read.pools[0].key, currency0: "0x0000000000000000000000000000000000000bad" } }] };
+    expect(() => floorOf(d, noFlEth)).toThrow(/flETH on exactly one side/);
+    const otherHook = { ...d, contracts: d.contracts.map((c: { name: string; args: string }) => (c.name === "FloorToDollars" ? { ...c, args: `0x${"0".repeat(24)}${"ab".repeat(20)}${c.args.slice(66)}` } : c)) };
+    expect(() => floorOf(otherHook, read)).toThrow(/built for hook/);
+    expect(() => floorOf({ ...d, floor: undefined }, read)).toThrow(/not its FloorToDollars/);
   });
   it("the test record is unchanged: Unichain Sepolia with its swap router", () => {
     const r = recordFor("test");
