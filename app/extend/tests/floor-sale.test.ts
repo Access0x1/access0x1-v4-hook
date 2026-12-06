@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, parseAbi, type Address, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { assertOurCall, buildWrapFlEth, ERC20_ABI, FLETH_ABI, floorBuyLimit, isqrt, NotOurCall, SWAP_ROUTER_ABI } from "../calls";
-import { afterBuy, BUY_DEFAULT, buyAmount, buyBlocker, buyCalls, buyLabel, buyStep, FloorSalePanel, dollarPoolsOf, floorOffers, floorSentence, sellAmount, sellApproval, sellBlocker, sellCall } from "../components/floor-sale-panel";
+import { afterBuy, BUY_DEFAULT, buyAmount, gasFor, buyBlocker, buyCalls, buyLabel, buyStep, FloorSalePanel, dollarPoolsOf, floorOffers, floorSentence, sellAmount, sellApproval, sellBlocker, sellCall } from "../components/floor-sale-panel";
 import { mandate, parseRecord, recordFor, type PoolKey } from "../deployment";
 import { floorQuoteOf, receivedIn, type Reader } from "../lens";
 import { ZERO_ADDRESS } from "../record";
@@ -445,6 +445,22 @@ describe("the Buy step", () => {
     const src = readFileSync(fileURLToPath(new URL("../components/floor-sale-panel.tsx", import.meta.url)), "utf8");
     expect(src).toMatch(/const after = await afterBuy\(r\.hash, offer\.floorToken, account as Address, floorDecimals\);\s*setBought\(after\.bought\);\s*setAmount\(after\.sellText\);/);
     expect(src).toMatch(/const floorDecimals = reads\.floorCoin\.decimals;/);
+  });
+
+  it("every call of the panel is sent with the node's estimate plus 30% as its gas limit, checked before the estimate is asked", async () => {
+    const asked: unknown[][] = [];
+    const estimate = (async (...a: unknown[]) => {
+      asked.push(a);
+      return 644_117n;
+    }) as never;
+    const call = buildWrapFlEth(BUY_REC, FLETH, AMOUNT, null);
+    // the fork's own numbers (2026-12-06): anvil's estimate for the sale, 644,117, ran out of gas at 624,109; with room the limit is 837,353
+    expect(await gasFor(ME, call, estimate)).toBe(837_353n);
+    expect(asked).toEqual([[ME, call]]);
+    const src = readFileSync(fileURLToPath(new URL("../components/floor-sale-panel.tsx", import.meta.url)), "utf8");
+    expect(src).toMatch(/assertOurCall\(rec, call, ctx\);\s*const gas = await gasFor\(account as Address, call\);\s*setPhase\("wallet"\);\s*try \{\s*const hash = await sendOurCall\(walletOrError\(\), rec, account as Address, call, ctx, gas\);/);
+    // the panel's only sends go through that one function
+    expect(src.match(/sendOurCall\(/g)?.length).toBe(1);
   });
 
   it("Ethereum's record names the floor sale, NFTX's PUNK pool and the router, so the panel there waits for the check and then offers the buy", () => {

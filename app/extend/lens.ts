@@ -768,6 +768,10 @@ export async function rehearseStockJoin(from: Address, calls: readonly { to: Add
 type GasReader = { estimateGas: (a: { account: Address; to: Address; data: Hex; value: bigint }) => Promise<bigint> };
 export const stockGasOf = (from: Address, call: { to: Address; data: Hex; value: bigint }, c: GasReader = stockClient() as unknown as GasReader) =>
   c.estimateGas({ account: from, to: call.to, data: call.data, value: call.value });
+/** The same estimate on the network of this load (eth_estimateGas through lensClient): the floor sale's panel sends its calls with it plus
+ *  room (stocks.ts gasWithRoom). */
+export const gasOf = (from: Address, call: { to: Address; data: Hex; value: bigint }, c: GasReader = lensClient() as unknown as GasReader) =>
+  c.estimateGas({ account: from, to: call.to, data: call.data, value: call.value });
 
 /** How a sent Stock Token call ended, read through the Robinhood Chain client; null while not included. */
 export const stockReceiptOf = (hash: Hex, c: Reader = stockClient()) => receiptOf(hash, c);

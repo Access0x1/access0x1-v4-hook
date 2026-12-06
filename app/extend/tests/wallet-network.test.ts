@@ -48,6 +48,16 @@ describe("what the wallet is asked to send", () => {
     await sendOurCall(w.provider, DEPLOYED, ME, buildJoin(DEPLOYED, key, { shares: 2000n, max0: 5n, max1: 6n, to: ME, deadline: 9n }, null));
     expect(w.sent.map((t) => (t as { value: string }).value)).toEqual(["0x8e1bc9bf04000", "0x0"]);
   });
+
+  it("a gas limit the page worked out goes to the wallet in hex; with none, the wallet is given no gas field and sets its own", async () => {
+    const key = fullKey(DEPLOYED, DEPLOYED.pools[0]!.key);
+    const join = () => buildJoin(DEPLOYED, key, { shares: 2000n, max0: 5n, max1: 6n, to: ME, deadline: 9n }, null);
+    const w = fakeWallet({ chain: "0x515" });
+    await sendOurCall(w.provider, DEPLOYED, ME, join(), {}, 837_353n);
+    await sendOurCall(w.provider, DEPLOYED, ME, join());
+    expect((w.sent[0] as { gas?: string }).gas).toBe("0xcc6e9");
+    expect("gas" in (w.sent[1] as object)).toBe(false);
+  });
 });
 
 describe("a wallet without the network", () => {

@@ -161,10 +161,11 @@ async function pinnedSend(provider: Eip1193, net: { chainId: number; chainName: 
 }
 
 /** Sends one of our calls. It is checked against extend/calls.json and the network first; anything else never reaches the wallet. The value
- *  is the one the check passed: 0, or a JOIN's ETH maximum. */
-export async function sendOurCall(provider: Eip1193, rec: MandateRecord, from: Address, call: Built, ctx: Context = {}): Promise<Hex> {
+ *  is the one the check passed: 0, or a JOIN's ETH maximum. `gas`, when given, is the limit the page worked out (the floor sale's panel:
+ *  the node's estimate plus stocks.ts gasWithRoom); without it the wallet sets its own. */
+export async function sendOurCall(provider: Eip1193, rec: MandateRecord, from: Address, call: Built, ctx: Context = {}, gas?: bigint): Promise<Hex> {
   assertOurCall(rec, call, ctx);
-  return pinnedSend(provider, rec, { from, to: call.to, data: call.data, value: toHex(call.value) });
+  return pinnedSend(provider, rec, { from, to: call.to, data: call.data, value: toHex(call.value), ...(gas ? { gas: toHex(gas) } : {}) });
 }
 
 /** The World badge claim the site's server answered with: checked by extend/calls.ts assertClaimCall (the record's badges, this wallet, the

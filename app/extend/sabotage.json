@@ -9851,5 +9851,45 @@
       "extend/tests/net-switch.test.ts"
     ],
     "note": "a FloorToDollars of another hook named"
+  },
+  {
+    "id": "S249",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "  return gasWithRoom(await estimate(account, call));",
+    "to": "  return await estimate(account, call);",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the floor panel's calls sent at the node's bare estimate (the sale ran out of gas so on a fork)"
+  },
+  {
+    "id": "S250",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "const hash = await sendOurCall(walletOrError(), rec, account as Address, call, ctx, gas);",
+    "to": "const hash = await sendOurCall(walletOrError(), rec, account as Address, call, ctx);",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the floor panel's gas limit worked out and not sent"
+  },
+  {
+    "id": "S251",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "    assertOurCall(rec, call, ctx);\n    const gas = await gasFor(",
+    "to": "    const gas = await gasFor(",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor panel call estimated before it is checked"
+  },
+  {
+    "id": "S252",
+    "file": "extend/wallet.ts",
+    "from": "value: toHex(call.value), ...(gas ? { gas: toHex(gas) } : {}) });\n}\n\n/** The World badge",
+    "to": "value: toHex(call.value) });\n}\n\n/** The World badge",
+    "tests": [
+      "extend/tests/wallet-network.test.ts"
+    ],
+    "note": "sendOurCall dropping the gas limit the page gave it"
   }
 ]

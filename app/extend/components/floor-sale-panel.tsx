@@ -17,13 +17,14 @@
 import { useEffect, useState } from "react";
 import { getAddress, type Address, type Hex } from "viem";
 import { Banner } from "../../components/kit/banner";
-import { buildApprove, buildFloorBuy, buildSell, buildWrapFlEth, builderCode, paysInEth, type Built, type Context, type FloorBuy } from "../calls";
+import { assertOurCall, buildApprove, buildFloorBuy, buildSell, buildWrapFlEth, builderCode, paysInEth, type Built, type Context, type FloorBuy } from "../calls";
 import { fullKey, NETWORK, type FloorPool, type MandateRecord, type PoolKey } from "../deployment";
-import { allowanceOf, balanceOf, floorQuoteOf, head, isNative, receiptOf, receivedIn, slot0Of, tokenOf, type Reading } from "../lens";
+import { allowanceOf, balanceOf, floorQuoteOf, gasOf, head, isNative, receiptOf, receivedIn, slot0Of, tokenOf, type Reading } from "../lens";
 import { poolIdOf } from "../math";
 import { ZERO_ADDRESS } from "../record";
 import { DEADLINE_SECONDS, minOutOf } from "../screens/human";
 import { boxAmount, formatUnitsExact } from "../shares";
+import { gasWithRoom } from "../stocks";
 import { busyLabel, useAccount, useRunner, type Phase } from "../use-account";
 import { partRSentence, usePartR, type PartRState } from "../use-partr";
 import { sendOurCall, walletOrError } from "../wallet";
@@ -112,7 +113,8 @@ export function sellBlocker(s: { busy: boolean; account: string | null; typed: b
 
 // ---- the Buy step ----
 
-/** The amount the Buy step opens with: 0.00005 ETH, what the hook's main Ethereum pool has room for (owner, 2026-12-06). */
+/** The amount the Buy step opens with: 0.00005 ETH, what the hook's main Ethereum pool has room for (owner, 2026-12-06). The sale of what
+ *  it buys was run whole at this amount on a fork of Ethereum (extend/tests/floor-buy.fork.test.ts). */
 export const BUY_DEFAULT = "0.00005";
 /** flETH and ETH both count in 18 decimals (flETH.decimals() read on Ethereum, 2026-12-06): what the Buy box holds, as wei; empty is 0. */
 export const buyAmount = (text: string): bigint | null => boxAmount(text, 18);
@@ -156,6 +158,14 @@ export function buyBlocker(s: { busy: boolean; account: string | null; typed: bi
 export async function afterBuy(hash: Hex, floorToken: Address, account: Address, decimals: number, read = receivedIn): Promise<{ bought: { amount: bigint; block: bigint }; sellText: string }> {
   const got = await read(hash, floorToken, account);
   return { bought: { amount: got.value, block: got.block }, sellText: formatUnitsExact(got.value, decimals) };
+}
+
+/** The gas limit the panel sends each of its calls with: the node's estimate plus stocks.ts gasWithRoom. The buy and the sale nest calls
+ *  through Uniswap v4, where a wallet that takes the estimate as it is can fall short (measured 2026-12-06 on a fork of Ethereum: the sale
+ *  ran out of gas in USDC's transfer at the end, at anvil's estimate, 644,117 for 624,109 used, in 5 of 8 runs). A limit is a cap: gas not
+ *  used is not paid, but the wallet must hold the limit times the fee before it sends. */
+export async function gasFor(account: Address, call: Built, estimate: typeof gasOf = gasOf): Promise<bigint> {
+  return gasWithRoom(await estimate(account, call));
 }
 
 /** What the Buy button says for the next call. */
@@ -253,12 +263,15 @@ export function FloorSalePanel({ rec }: { rec: MandateRecord }) {
     // The amount, the pools and the reading start it; `showQuote` is a new function every render.
   }, [amount, floor, dollar, reads?.block]);
 
-  /** Sends one call, waits for its receipt (two minutes at most) and reads again at its block; says how it ended, with its hash. */
+  /** Sends one call, checked first, with the node's estimate plus room as its gas limit (gasFor; a call the node says would fail stops
+   *  here, before the wallet); waits for its receipt (two minutes at most) and reads again at its block; says how it ended, with its hash. */
   const send = async (call: Built, ctx: Context, what: string): Promise<{ hash: Hex; result: "success" | "reverted" | "unknown" }> => {
     if (!account) throw new Error("Connect your wallet first.");
+    assertOurCall(rec, call, ctx);
+    const gas = await gasFor(account as Address, call);
     setPhase("wallet");
     try {
-      const hash = await sendOurCall(walletOrError(), rec, account as Address, call, ctx);
+      const hash = await sendOurCall(walletOrError(), rec, account as Address, call, ctx, gas);
       setPhase("network");
       setSent({ hash, what, result: "waiting" });
       for (let i = 0; i < 60; i++) {
