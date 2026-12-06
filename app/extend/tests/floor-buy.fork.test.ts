@@ -4,7 +4,8 @@
 // is the page's own read (extend/lens.ts) of the fork. Nothing here signs: anvil impersonates the wallet (extend/tests/fork-wallet.js).
 // The wallet is a stand-in unless FLOOR_FORK_FROM names one (to check a hand-off from the owner's own address, on the fork only).
 // Each call goes with the gas limit the panel gives it (gasFor: the node's estimate plus 30%). Sent at anvil's estimate as it was, the sale
-// ran out of gas in USDC's transfer at the end in 5 of 8 runs (2026-12-06: limit 644,117, 624,109 used); with the room it lands every time.
+// reverted in 9 of 14 runs, each of the 5 traced out of gas in USDC's transfer at the end (2026-12-06: limit 644,117, 624,109 used); with the
+// room it landed in 8 of 8 runs.
 //
 //   anvil --fork-url https://ethereum-rpc.publicnode.com --auto-impersonate --port 8598
 //   FLOOR_FORK_RPC=http://127.0.0.1:8598 npx vitest run extend/tests/floor-buy.fork.test.ts

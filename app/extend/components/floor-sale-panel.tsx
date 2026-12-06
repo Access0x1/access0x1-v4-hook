@@ -162,8 +162,8 @@ export async function afterBuy(hash: Hex, floorToken: Address, account: Address,
 
 /** The gas limit the panel sends each of its calls with: the node's estimate plus stocks.ts gasWithRoom. The buy and the sale nest calls
  *  through Uniswap v4, where a wallet that takes the estimate as it is can fall short (measured 2026-12-06 on a fork of Ethereum: the sale
- *  ran out of gas in USDC's transfer at the end, at anvil's estimate, 644,117 for 624,109 used, in 5 of 8 runs). A limit is a cap: gas not
- *  used is not paid, but the wallet must hold the limit times the fee before it sends. */
+ *  reverted in 9 of 14 runs at anvil's estimate; each of the 5 traced ran out of gas in USDC's transfer at the end, 644,117 for 624,109
+ *  used). A limit is a cap: gas not used is not paid, but the wallet must hold the limit times the fee before it sends. */
 export async function gasFor(account: Address, call: Built, estimate: typeof gasOf = gasOf): Promise<bigint> {
   return gasWithRoom(await estimate(account, call));
 }
