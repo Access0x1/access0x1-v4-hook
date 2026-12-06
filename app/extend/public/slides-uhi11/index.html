@@ -1,0 +1,1124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="canonical" href="https://access0x1.com/hook/slides-uhi11">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Access0x1 Hook Demo Day</title>
+<meta name="description" content="The hook, a Uniswap v4 hook: the Demo Day deck for the Uniswap Hook Incubator, cohort 11.">
+<style>
+/* Tokens: the live pages' default look (access0x1-v4-hook app/app/globals.css :root), so the deck, the game and access0x1.com/hook
+   read as one product. */
+:root {
+  color-scheme: light dark;
+  --color-bg: light-dark(#ffffff, #0a0b0d);
+  --color-surface: light-dark(#f7f8f9, #141519);
+  --color-raised: light-dark(#ffffff, #1b1d22);
+  --color-text: light-dark(#0a0b0d, #ffffff);
+  --color-muted: light-dark(#5b616e, #8a919e);
+  --color-line: light-dark(#dee1e7, #282b31);
+  --color-accent: light-dark(#0052ff, #578bfa);
+  --color-accent-text: light-dark(#ffffff, #0a0b0d);
+  --color-accent-soft: light-dark(#f5f8ff, #001033);
+  --color-ok: light-dark(#047043, #27ad75);
+  --color-ok-bg: light-dark(#f5fffb, #001f12);
+  --color-warn: light-dark(#b53606, #f89656);
+  --color-warn-bg: light-dark(#fffaf5, #330d00);
+  --color-bad: light-dark(#b50f1d, #f0616d);
+  --hairline: color-mix(in oklch, var(--color-text) 12%, transparent);
+  --radius-1: 12px; --radius-2: 16px; --radius-3: 24px; --radius-pill: 999px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", Roboto, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* the slide's own scale, in px of the 1280 x 720 stage */
+  --pad-x: 80px; --pad-y: 60px;
+  --t-hero: 136px; --t-h: 54px; --t-body: 28px; --t-small: 21px; --t-tiny: 17px;
+}
+:root[data-scheme="light"] { color-scheme: light; }
+:root[data-scheme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--color-bg); color: var(--color-text); font-family: var(--font); font-kerning: normal; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; overflow: hidden; }
+h1, h2, h3, p, ul, ol, table { margin: 0; }
+h1, h2 { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.025em; text-wrap: balance; line-height: 1.06; }
+p, li, td { text-wrap: pretty; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+
+/* the stage: a 1280 x 720 slide scaled to the window; on a phone held upright it reflows to the screen instead */
+#viewport { position: fixed; inset: 0; }
+#stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; transform-origin: center center; background: var(--color-bg); border-radius: 0; overflow: hidden; }
+.slide { position: absolute; inset: 0; padding: var(--pad-y) var(--pad-x); display: none; }
+.slide.on { display: block; }
+.slide > .inner { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 28px; transform-origin: top left; }
+.notes { display: none; }
+
+#bar { position: absolute; left: 0; top: 0; height: 5px; background: var(--color-accent); transition: width 300ms var(--ease-out); z-index: 3; }
+#num { position: absolute; right: 28px; bottom: 18px; font-size: 15px; color: var(--color-muted); z-index: 3; }
+#brand { position: absolute; left: var(--pad-x); bottom: 18px; font-size: 15px; color: var(--color-muted); z-index: 3; }
+
+h2 { font-size: var(--t-h); max-width: 32ch; }
+.lead { font-size: var(--t-body); line-height: 1.4; color: var(--color-muted); max-width: 46ch; }
+.body { font-size: var(--t-body); line-height: 1.4; }
+.small { font-size: var(--t-small); line-height: 1.4; }
+.tiny { font-size: var(--t-tiny); line-height: 1.4; color: var(--color-muted); }
+.grow { flex: 1; min-height: 0; }
+.muted { color: var(--color-muted); }
+.ok { color: var(--color-ok); }
+.acc { color: var(--color-accent); }
+.warn { color: var(--color-warn); }
+
+/* 1: title */
+.title { display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; height: 100%; }
+.title .title-mark { font-size: 22px; padding: 8px 20px; margin-bottom: 22px; }
+.title h1 { font-size: var(--t-hero); letter-spacing: -0.045em; line-height: 0.95; }
+.title .say { font-size: 34px; line-height: 1.3; margin-top: 24px; max-width: 20ch; font-weight: 500; }
+.title .who { margin-top: 36px; font-size: var(--t-small); color: var(--color-muted); line-height: 1.5; }
+.band text { font-family: var(--font); fill: var(--color-text); }
+.band .rest { fill: color-mix(in oklch, var(--color-muted) 35%, transparent); }
+.band .ghost { fill: none; stroke: var(--color-muted); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.band .live { fill: url(#liveFill); }
+.band .zone { fill: var(--color-accent-soft); }
+.band .bound { stroke: var(--color-muted); stroke-width: 2; stroke-dasharray: 6 6; }
+.band .bracket { fill: none; stroke: var(--color-muted); stroke-width: 2; }
+.band .cap { font-size: 19px; fill: var(--color-muted); }
+.band .axis { stroke: var(--color-line); stroke-width: 2; }
+.band .move { fill: none; stroke: var(--color-text); stroke-width: 2.5; }
+.band .ghostlab { font-size: 18px; fill: var(--color-muted); }
+.band .oracle { stroke: var(--color-ok); stroke-width: 3; }
+.band .pooldot { fill: var(--color-bg); stroke: var(--color-ok); stroke-width: 3; }
+.band .pill { fill: var(--color-ok); }
+.band .pilltext { font-size: 18px; font-weight: 700; fill: var(--color-bg); }
+.band .livelab { font-size: 19px; font-weight: 650; fill: var(--color-accent); paint-order: stroke; stroke: var(--color-accent-soft); stroke-width: 6px; }
+
+/* 2: problem */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.panel { border: 1px solid var(--hairline); border-radius: var(--radius-3); padding: 22px 28px; background: var(--color-surface); }
+.panel h3 { font-size: 30px; letter-spacing: -0.015em; margin-bottom: 10px; }
+.panel.answer { background: var(--color-accent-soft); border-color: color-mix(in oklch, var(--color-accent) 35%, transparent); }
+blockquote { margin: 0; font-size: 31px; line-height: 1.3; font-weight: 500; max-width: 34ch; border-left: 5px solid var(--color-accent); padding-left: 24px; }
+blockquote cite { display: block; font-style: normal; font-size: var(--t-small); color: var(--color-muted); margin-top: 8px; font-weight: 400; }
+
+/* 3: the bits */
+.bits { display: grid; grid-template-columns: repeat(14, 1fr); gap: 6px; }
+.bit { border-radius: 10px; border: 1px solid var(--hairline); background: var(--color-surface); text-align: center; padding: 10px 0 8px; }
+.bit b { display: block; font: 700 30px/1 var(--mono); color: var(--color-muted); }
+.bit small { font-size: 13px; color: var(--color-muted); }
+.bit.set { background: var(--color-accent); border-color: transparent; }
+.bit.set b, .bit.set small { color: var(--color-accent-text); }
+.bit.never { background: transparent; border-style: dashed; }
+.cbs { display: grid; grid-template-columns: 290px 1fr; gap: 10px 26px; font-size: 23px; line-height: 1.35; }
+.cbs dt { font-family: var(--mono); font-size: 19px; font-weight: 650; color: var(--color-accent); padding-top: 3px; }
+.cbs dd { margin: 0; }
+.hex { font: 700 64px/1 var(--mono); letter-spacing: -0.02em; }
+
+/* 4: the game */
+.levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.lv { border: 1px solid var(--hairline); border-radius: var(--radius-2); padding: 16px 18px; background: var(--color-surface); display: grid; gap: 6px; align-content: start; }
+.lv b { font-size: 23px; letter-spacing: -0.01em; }
+.lv b span { color: var(--color-muted); font-weight: 500; margin-right: 8px; }
+.lv p { font-size: 18px; line-height: 1.35; }
+.lv code { font-size: 12.5px; color: var(--color-muted); overflow-wrap: anywhere; line-height: 1.35; }
+.play { display: inline-flex; align-items: center; gap: 14px; min-height: 64px; padding: 0 30px; border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-accent-text); font-size: 26px; font-weight: 650; border: 0; cursor: pointer; }
+.play kbd { font: 700 18px var(--mono); padding: 2px 10px; border-radius: 8px; background: color-mix(in oklch, var(--color-accent-text) 22%, transparent); }
+
+/* 5: pages */
+.pages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.page { border: 1px solid var(--hairline); border-radius: var(--radius-2); padding: 14px 18px; background: var(--color-surface); display: grid; gap: 6px; align-content: start; }
+.page b { font-size: 25px; letter-spacing: -0.01em; }
+.page code { font-size: 15px; color: var(--color-accent); }
+.page p { font-size: 18.5px; line-height: 1.32; }
+.page i { font-style: normal; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--color-accent); color: var(--color-accent-text); font-size: 16px; font-weight: 700; margin-right: 10px; vertical-align: 2px; }
+
+/* 6: stocks */
+.flow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 21px; }
+.flow span { padding: 8px 14px; border-radius: 10px; background: var(--color-surface); border: 1px solid var(--hairline); }
+.flow span.k { background: var(--color-accent-soft); border-color: color-mix(in oklch, var(--color-accent) 35%, transparent); font-weight: 650; }
+.flow em { font-style: normal; color: var(--color-muted); }
+.truth { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; }
+.truth ul { padding-left: 1.1em; display: grid; gap: 6px; font-size: 19px; line-height: 1.32; }
+.truth .panel { padding: 18px 24px; }
+.truth h3 { font-size: 25px; margin-bottom: 10px; display: flex; align-items: center; gap: 10px; }
+.dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+.dot.ok { background: var(--color-ok); }
+.dot.wait { background: var(--color-warn); }
+.helpers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.helpers div { font-size: 17px; line-height: 1.3; border-top: 3px solid var(--color-accent); padding-top: 8px; }
+.helpers b { display: block; font-size: 19px; }
+
+/* 7: proof */
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.tile { border: 1px solid var(--hairline); border-radius: var(--radius-2); padding: 18px 22px; background: var(--color-surface); display: grid; gap: 6px; align-content: start; }
+.tile .n { font: 650 50px/1 var(--font-display); letter-spacing: -0.03em; }
+.tile .n small { font-size: 26px; color: var(--color-muted); font-weight: 500; letter-spacing: -0.01em; }
+.tile p { font-size: 19px; line-height: 1.35; }
+.tile code { font-size: 14.5px; color: var(--color-accent); overflow-wrap: anywhere; }
+.tile.wide { grid-column: span 2; }
+
+/* 8, 9: tables */
+table { border-collapse: collapse; width: 100%; font-size: 20px; line-height: 1.3; }
+th { text-align: left; font-size: 16px; color: var(--color-muted); font-weight: 600; padding: 0 14px 8px 0; border-bottom: 1px solid var(--hairline); }
+td { padding: 9px 14px 9px 0; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+td.mono { font-size: 17px; white-space: nowrap; }
+td:first-child { white-space: nowrap; }
+.tag { display: inline-block; padding: 2px 12px; border-radius: var(--radius-pill); font-size: 16px; font-weight: 650; white-space: nowrap; }
+.tag.live { background: var(--color-ok-bg); color: var(--color-ok); border: 1px solid color-mix(in oklch, var(--color-ok) 40%, transparent); }
+.tag.reh { background: var(--color-warn-bg); color: var(--color-warn); border: 1px solid color-mix(in oklch, var(--color-warn) 40%, transparent); }
+.hero { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; align-items: center; padding: 16px 22px; margin: 0 0 18px; border-radius: var(--radius-lg, 16px); background: var(--color-ok-bg); border: 1px solid color-mix(in oklch, var(--color-ok) 40%, transparent); }
+.hero .tag { font-size: 22px; padding: 4px 16px; background: var(--color-ok); color: #fff; }
+.hero .net { font-size: 26px; font-weight: 700; }
+.hero .addr { grid-column: 1 / -1; font: 600 28px/1.2 var(--font-mono, ui-monospace, Menlo, monospace); letter-spacing: 0.01em; }
+.hero .what { grid-column: 1 / -1; font-size: 18px; }
+html.phone .hero .addr { font-size: 12px; } html.phone .hero .tag { font-size: 12px; } html.phone .hero .net { font-size: 15px; } html.phone .hero .what { font-size: 11px; }
+.cmp { font-size: 19px; }
+.cmp td { padding: 8px 14px 8px 0; }
+.cmp td:first-child { font-weight: 600; width: 27%; white-space: normal; }
+.cmp td:nth-child(2) { color: var(--color-muted); width: 33%; }
+
+.split { display: flex; gap: 4px; height: 96px; border-radius: var(--radius-2); overflow: hidden; }
+.split .seg { display: flex; align-items: center; gap: 16px; padding: 0 22px; min-width: 0; }
+.split .seg b { font: 650 40px/1 var(--font-display); letter-spacing: -0.02em; }
+.split .seg span { font-size: 21px; }
+.split .lp { background: linear-gradient(90deg, var(--uni), color-mix(in oklch, var(--uni) 70%, var(--color-accent))); color: #fff; }
+.split .us { background: var(--color-accent); color: var(--color-accent-text); justify-content: center; padding: 0; }
+.split .us b { font-size: 24px; }
+.split .pot { background: var(--color-ok); }
+.split-keys { display: flex; gap: 28px; font-size: 17px; color: var(--color-muted); margin-top: -12px; }
+.split-keys .k { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.k.lp { background: var(--uni); } .k.us { background: var(--color-accent); } .k.pot { background: var(--color-ok); }
+html.phone .split { height: 56px; } html.phone .split .seg b { font-size: 22px; } html.phone .split .seg span { font-size: 12px; } html.phone .split .us b { font-size: 12px; } html.phone .split-keys { font-size: 11px; gap: 10px; flex-wrap: wrap; }
+.mini { display: block; width: 100%; height: 92px; margin-bottom: 8px; }
+.mini text { font-family: var(--font); font-size: 13px; }
+.mini .rest { fill: color-mix(in oklch, var(--color-muted) 35%, transparent); }
+.mini .dead { fill: none; stroke: var(--color-muted); stroke-dasharray: 2 2; }
+.mini .ax { stroke: var(--color-line); stroke-width: 1.5; }
+.mini .px { stroke: var(--color-warn); stroke-width: 2.5; }
+.mini .pt { fill: var(--color-warn); font-weight: 700; }
+.mini .dt { fill: var(--color-muted); }
+.mini .vbox { fill: var(--color-raised); stroke: var(--color-muted); stroke-width: 2; }
+.mini .vdial { fill: none; stroke: var(--color-muted); stroke-width: 2.5; }
+.mini .key { fill: none; stroke: var(--color-warn); stroke-width: 4; stroke-linecap: round; }
+.mini .key .hole { fill: var(--color-warn); stroke: none; }
+.netdot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 10px; vertical-align: 0; box-shadow: 0 0 0 3px color-mix(in oklch, currentColor 8%, transparent); }
+.tile { position: relative; overflow: hidden; }
+.tile::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--uni), var(--color-accent)); }
+.tile .n { background: linear-gradient(90deg, var(--uni-text), var(--color-accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tile .n small { -webkit-text-fill-color: var(--color-muted); }
+.lim { list-style: none; padding: 0; }
+.lim li { position: relative; padding-left: 26px; }
+.lim li::before { content: ""; position: absolute; left: 0; top: 0.5em; width: 10px; height: 10px; border-radius: 3px; background: var(--color-accent); }
+.two .panel h3 { display: flex; align-items: center; gap: 10px; }
+html.phone .mini { height: 56px; }
+/* 10, 11 */
+.limits { display: grid; gap: 18px; font-size: 27px; line-height: 1.35; max-width: 50ch; }
+.limits li { padding-left: 22px; border-left: 3px solid var(--color-line); list-style: none; }
+.close { display: grid; align-content: center; height: 100%; gap: 30px; }
+.close h2 { font-size: 72px; max-width: 15ch; }
+.close .tiny, .close p:not(.unimark) { max-width: 640px; }
+.close { position: relative; }
+.close > * { position: relative; z-index: 1; }
+.close > .close-unicorn { position: absolute; z-index: 0; right: -40px; top: 50%; transform: translateY(-52%); height: 400px; width: auto; filter: drop-shadow(0 30px 60px color-mix(in oklch, #F50DB4 35%, transparent)); }
+html.phone .close > .close-unicorn { height: 140px; top: 24px; transform: none; opacity: 0.9; }
+.close .watch { font-size: 24px; }
+.close .watch a { color: var(--uni-text); }
+.close .url { font: 650 38px var(--font-display); color: var(--color-accent); }
+/* Uniswap's own pink, #F50DB4 (the fill of Uniswap_icon_pink.svg in github.com/Uniswap/brand-assets, read 2026-12-06); on a light ground
+   small text takes a darker shade of it (#b0008a, 6.5:1 on white), the mark itself is always the official pink. */
+:root { --uni: #F50DB4; --uni-text: light-dark(#b0008a, #F50DB4); }
+.unicorn { display: inline-block; vertical-align: -0.18em; height: 1.15em; width: auto; }
+.uniword { color: var(--uni-text); }
+.unimark { justify-self: start; font: 700 30px var(--font-display); color: #fff; background: var(--uni); display: inline-flex; align-items: center; gap: 12px; border-radius: 999px; padding: 10px 26px; }
+.inplace li.uni { border-left: 5px solid var(--uni-text); }
+.inplace li.uni b { color: var(--uni-text); }
+html.phone .unimark { font-size: 18px; }
+
+/* code cards: the hook's own lines (copied by tools/excerpts.py, never typed), coloured by the small tokenizer in the script.
+   Each colour is checked against the card and a called-out line, light and dark, by tools/excerpts.py (4.5:1 or more). */
+:root {
+  --code-bg: light-dark(#f7f8f9, #141519);
+  --code-hit: light-dark(#edf2ff, #111c33);
+  --code-text: light-dark(#0a0b0d, #ffffff);
+  --code-kw: light-dark(#0052ff, #578bfa);
+  --code-type: light-dark(#047043, #27ad75);
+  --code-num: light-dark(#b53606, #f89656);
+  --code-com: light-dark(#5b616e, #8a919e);
+  --code-fn: light-dark(#0a0b0d, #ffffff);
+  --code-bad: light-dark(#b50f1d, #f0616d);
+  --code-ln: light-dark(#5b616e, #8a919e);
+}
+.slide.code { --pad-y: 44px; }
+.slide.code h2 { font-size: 42px; }
+.slide.code .inner { gap: 18px; }
+.headrow { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.headrow .hex { font-size: 42px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; min-height: 0; }
+.pair.wide { grid-template-columns: 1.5fr 1fr; } /* a card with long lines: fewer wraps, so it fits without shrinking */
+.cc { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 20px 14px; border-radius: var(--radius-3);
+  background: var(--code-bg); border: 1px solid var(--hairline);
+  box-shadow: 0 1px 2px color-mix(in oklch, black 6%, transparent), 0 22px 44px -30px color-mix(in oklch, black 40%, transparent); }
+.cc-h b { display: block; font: 650 21px/1.2 var(--font-display); letter-spacing: -0.012em; text-wrap: balance; }
+.cc-h span { display: block; margin-top: 5px; font: 500 12px/1.35 var(--mono); color: var(--code-ln); overflow-wrap: anywhere; }
+.cc-code { font: 500 12.5px/1.46 var(--mono); color: var(--code-text); border-top: 1px solid var(--hairline); padding-top: 10px; }
+.cc-row { display: grid; grid-template-columns: 3.4ch 1fr 20px; column-gap: 10px; align-items: start; border-radius: 6px; padding: 0 6px 0 2px; }
+.cc-row .n { text-align: right; color: var(--code-ln); user-select: none; }
+.cc-row .c { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.cc-row.hit { background: var(--code-hit); box-shadow: inset 3px 0 0 var(--color-accent); border-radius: 0 6px 6px 0; }
+.cc-gap { display: grid; grid-template-columns: 3.4ch 1fr; column-gap: 10px; padding: 0 6px 0 2px; color: var(--code-ln); font-size: 11px; line-height: 1.15; }
+.cc-gap .n { text-align: right; letter-spacing: 0.1em; }
+.cc .d { display: block; width: 20px; height: 20px; border-radius: 50%; background: var(--color-accent); color: var(--color-accent-text); font: 700 11.5px/20px var(--font); text-align: center; font-variant-numeric: tabular-nums; }
+.cc-row .d { margin-top: calc((1.46em - 20px) / 2); }
+.cc-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.cc-notes li { display: grid; grid-template-columns: 20px 1fr; column-gap: 10px; font-size: 15.5px; line-height: 1.35; }
+.cc-notes li > span { min-width: 0; }
+.cc-notes code { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.35; color: var(--code-ln); overflow-wrap: anywhere; }
+.t-c { color: var(--code-com); font-style: italic; }
+.t-k { color: var(--code-kw); font-weight: 600; }
+.t-t { color: var(--code-type); }
+.t-n { color: var(--code-num); }
+.t-f { color: var(--code-fn); font-weight: 700; }
+.t-r { color: var(--code-bad); font-weight: 700; }
+.side { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.side .panel { padding: 16px 22px; }
+.side h3 { font-size: 22px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; }
+.side ul { padding-left: 1.1em; display: grid; gap: 6px; font-size: 17.5px; line-height: 1.32; }
+.side .limits { font-size: 21px; gap: 14px; padding: 0; }
+.panel.only { border-color: color-mix(in oklch, var(--uni-text) 45%, transparent); background: light-dark(#fff5fa, #24000f); }
+.panel.only h3 { color: var(--uni-text); }
+.side > h3 { margin: 17px 0 4px; }
+
+/* overlays: speaker notes (N), the timer (T), the game (P) */
+#notes { position: fixed; left: 16px; right: 16px; bottom: 16px; max-height: 42dvh; overflow: auto; z-index: 10; background: var(--color-raised); color: var(--color-text); border: 1px solid var(--hairline); border-radius: var(--radius-2); padding: 16px 20px; font-size: 16px; line-height: 1.5; box-shadow: 0 18px 40px -12px color-mix(in oklch, black 40%, transparent); }
+#notes h4 { margin: 0 0 6px; font-size: 14px; color: var(--color-muted); font-weight: 600; }
+#notes p { margin: 0 0 8px; max-width: 110ch; }
+#notes .src { font-size: 13.5px; color: var(--color-muted); }
+#timer { position: fixed; top: 14px; right: 16px; z-index: 11; padding: 8px 16px; border-radius: var(--radius-pill); background: var(--color-raised); border: 1px solid var(--hairline); font: 650 22px var(--mono); }
+#timer small { font: 500 13px var(--font); color: var(--color-muted); margin-left: 8px; }
+#timer.late { color: var(--color-warn); }
+#timer.over { color: var(--color-bad); }
+#game { position: fixed; inset: 0; z-index: 20; background: var(--color-bg); }
+#game iframe { width: 100%; height: 100%; border: 0; display: block; }
+[hidden] { display: none !important; }
+
+/* a phone held upright: the slide is the screen, at the phone's own type sizes */
+html.phone body { background: var(--color-bg); }
+html.phone #stage { box-shadow: none; }
+html.phone { --pad-x: 16px; --pad-y: 28px; --t-hero: 72px; --t-h: 30px; --t-body: 18px; --t-small: 15px; --t-tiny: 13px; }
+html.phone .slide > .inner { gap: 16px; }
+html.phone .title, html.phone .two, html.phone .truth { grid-template-columns: 1fr; gap: 16px; }
+html.phone .title { align-content: start; }
+html.phone .title .say { font-size: 21px; margin-top: 12px; }
+html.phone .title .who { margin-top: 14px; }
+html.phone .panel { padding: 16px 18px; border-radius: var(--radius-2); }
+html.phone .panel h3 { font-size: 19px; margin-bottom: 4px; }
+html.phone blockquote { font-size: 20px; padding-left: 14px; }
+html.phone .bits { grid-template-columns: repeat(7, 1fr); gap: 4px; }
+html.phone .bit b { font-size: 20px; }
+html.phone .bit small { font-size: 10px; }
+html.phone .hex { font-size: 34px; }
+html.phone .cbs { grid-template-columns: 1fr; gap: 2px; font-size: 15px; }
+html.phone .cbs dt { font-size: 13px; padding-top: 8px; }
+html.phone .levels, html.phone .pages, html.phone .tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+html.phone .lv, html.phone .page, html.phone .tile { padding: 10px 12px; border-radius: var(--radius-1); }
+html.phone .lv b, html.phone .page b { font-size: 16px; }
+html.phone .lv p, html.phone .page p, html.phone .tile p { font-size: 13px; }
+html.phone .lv code { font-size: 10px; }
+html.phone .page code, html.phone .tile code { font-size: 11px; }
+html.phone .page i { width: 22px; height: 22px; font-size: 12px; margin-right: 6px; }
+html.phone .tile .n { font-size: 28px; }
+html.phone .tile .n small { font-size: 15px; }
+html.phone .tile.wide { grid-column: span 2; }
+html.phone .play { min-height: 48px; font-size: 18px; padding: 0 20px; }
+html.phone .flow { font-size: 13px; gap: 6px; }
+html.phone .flow span { padding: 4px 8px; }
+html.phone .truth ul { font-size: 14px; gap: 4px; }
+html.phone .truth h3 { font-size: 17px; margin-bottom: 4px; }
+html.phone .helpers { grid-template-columns: 1fr 1fr; gap: 8px; }
+html.phone .helpers div { font-size: 12.5px; }
+html.phone .helpers b { font-size: 14px; }
+html.phone table { font-size: 12.5px; }
+html.phone th { font-size: 11px; padding-right: 8px; }
+html.phone td { padding: 6px 8px 6px 0; }
+html.phone td:first-child, html.phone td.mono { white-space: normal; }
+html.phone td.mono { font-size: 11px; }
+html.phone .tag { font-size: 11px; padding: 1px 8px; }
+html.phone .limits { font-size: 17px; gap: 12px; }
+html.phone .close h2 { font-size: 36px; }
+html.phone .close .url { font-size: 24px; }
+html.phone #brand { display: none; }
+html.phone #num { right: 16px; bottom: 10px; }
+html.phone .hide-phone { display: none; }
+html.phone .slide.code { --pad-y: 22px; }
+html.phone .slide.code h2, html.phone .headrow .hex { font-size: 24px; }
+html.phone .slide.code .inner { gap: 10px; }
+html.phone .pair { grid-template-columns: 1fr; gap: 10px; }
+html.phone .cc { padding: 10px 10px 10px; gap: 7px; border-radius: var(--radius-2); }
+html.phone .cc-h b { font-size: 15px; }
+html.phone .cc-h span { font-size: 9.5px; margin-top: 2px; }
+html.phone .cc-code { font-size: 9.5px; padding-top: 6px; }
+html.phone .cc-row { grid-template-columns: 3.4ch 1fr 15px; column-gap: 6px; padding: 0 3px 0 0; }
+html.phone .cc-gap { grid-template-columns: 3.4ch 1fr; column-gap: 6px; font-size: 9px; padding: 0 3px 0 0; }
+html.phone .cc .d { width: 15px; height: 15px; font-size: 9px; line-height: 15px; }
+html.phone .cc-row .d { margin-top: calc((1.46em - 15px) / 2); }
+html.phone .cc-notes { gap: 5px; }
+html.phone .cc-notes li { grid-template-columns: 15px 1fr; column-gap: 7px; font-size: 12px; line-height: 1.3; }
+html.phone .cc-notes code { font-size: 9px; margin-top: 1px; }
+html.phone .side { gap: 8px; }
+html.phone .side .panel { padding: 10px 12px; }
+html.phone .side h3 { font-size: 15px; margin-bottom: 4px; }
+html.phone .side ul { font-size: 12.5px; gap: 3px; }
+html.phone .side .limits { font-size: 13px; gap: 8px; }
+html.phone .side > h3 { margin: 4px 0 0; }
+.lim { font-size: 22px; line-height: 1.4; gap: 12px; display: grid; }
+html.phone .lim { font-size: 12.5px; gap: 4px; line-height: 1.3; }
+
+@media (prefers-reduced-motion: reduce) { #bar { transition: none; } }
+</style>
+</head>
+<body>
+<div id="viewport">
+<div id="stage" role="region" aria-roledescription="slide deck" aria-label="Access0x1 Hook">
+<div id="bar"></div>
+
+<!-- 1 -------------------------------------------------------------- -->
+<section class="slide" data-sec="6" aria-label="Access0x1 Hook">
+<div class="inner">
+  <div class="title">
+    <div>
+      <p class="unimark title-mark"><img class="unicorn" src="brand/uniswap/Uniswap_icon_white.svg" alt="">Uniswap v4 hook</p>
+      <h1>Access0x1 Hook</h1>
+      <p class="say">One Uniswap v4 hook. The manager gets a mandate, not the keys.</p>
+      <p class="who">Rensley Ramos, Access0x1<br>Uniswap Hook Incubator, cohort 11. Project HK&#8209;UHI11&#8209;1185<br>The entry's contract is named Hook on Etherscan. The first build is named Mandate, the name wallet prompts show.</p>
+    </div>
+    <svg class="band" viewBox="14 14 492 350" role="img" aria-label="A Uniswap liquidity chart: the old range sits where the price used to be and earns little; the hook has moved the range to Chainlink's price, inside bounds fixed when the pool opened">
+      <defs>
+        <linearGradient id="liveFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--color-accent)"/><stop offset="1" stop-color="var(--color-accent)" stop-opacity="0.55"/></linearGradient>
+        <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--color-text)"/></marker>
+      </defs>
+      <rect class="zone" x="236" y="76" width="122" height="224" rx="10"/>
+      <line class="bound" x1="34" y1="58" x2="34" y2="300"/><line class="bound" x1="486" y1="58" x2="486" y2="300"/>
+      <path class="bracket" d="M34 50 V42 H486 V50"/>
+      <text class="cap" x="260" y="32" text-anchor="middle">bounds, fixed when the pool opens</text>
+      <rect class="rest" x="44" y="286.0" width="9" height="14.0" rx="2.5"/>
+      <rect class="rest" x="56" y="280.1" width="9" height="19.9" rx="2.5"/>
+      <rect class="rest" x="68" y="285.6" width="9" height="14.4" rx="2.5"/>
+      <rect class="rest" x="80" y="280.9" width="9" height="19.1" rx="2.5"/>
+      <rect class="ghost" x="92" y="264.8" width="9" height="35.2" rx="2.5"/>
+      <rect class="ghost" x="104" y="261.8" width="9" height="38.2" rx="2.5"/>
+      <rect class="ghost" x="116" y="259.2" width="9" height="40.8" rx="2.5"/>
+      <rect class="ghost" x="128" y="257.3" width="9" height="42.7" rx="2.5"/>
+      <rect class="ghost" x="140" y="256.2" width="9" height="43.8" rx="2.5"/>
+      <rect class="ghost" x="152" y="256.1" width="9" height="43.9" rx="2.5"/>
+      <rect class="ghost" x="164" y="256.9" width="9" height="43.1" rx="2.5"/>
+      <rect class="ghost" x="176" y="258.7" width="9" height="41.3" rx="2.5"/>
+      <rect class="ghost" x="188" y="261.1" width="9" height="38.9" rx="2.5"/>
+      <rect class="ghost" x="200" y="264.0" width="9" height="36.0" rx="2.5"/>
+      <rect class="rest" x="212" y="280.3" width="9" height="19.7" rx="2.5"/>
+      <rect class="rest" x="224" y="285.2" width="9" height="14.8" rx="2.5"/>
+      <rect class="live" x="236" y="145.3" width="9" height="154.7" rx="2.5"/>
+      <rect class="live" x="248" y="133.3" width="9" height="166.7" rx="2.5"/>
+      <rect class="live" x="260" y="122.8" width="9" height="177.2" rx="2.5"/>
+      <rect class="live" x="272" y="115.1" width="9" height="184.9" rx="2.5"/>
+      <rect class="live" x="284" y="110.8" width="9" height="189.2" rx="2.5"/>
+      <rect class="live" x="296" y="110.3" width="9" height="189.7" rx="2.5"/>
+      <rect class="live" x="308" y="113.7" width="9" height="186.3" rx="2.5"/>
+      <rect class="live" x="320" y="120.6" width="9" height="179.4" rx="2.5"/>
+      <rect class="live" x="332" y="130.5" width="9" height="169.5" rx="2.5"/>
+      <rect class="live" x="344" y="142.2" width="9" height="157.8" rx="2.5"/>
+      <rect class="rest" x="356" y="285.7" width="9" height="14.3" rx="2.5"/>
+      <rect class="rest" x="368" y="280.7" width="9" height="19.3" rx="2.5"/>
+      <rect class="rest" x="380" y="284.7" width="9" height="15.3" rx="2.5"/>
+      <rect class="rest" x="392" y="281.9" width="9" height="18.1" rx="2.5"/>
+      <rect class="rest" x="404" y="283.3" width="9" height="16.7" rx="2.5"/>
+      <rect class="rest" x="416" y="283.5" width="9" height="16.5" rx="2.5"/>
+      <rect class="rest" x="428" y="281.8" width="9" height="18.2" rx="2.5"/>
+      <rect class="rest" x="440" y="284.9" width="9" height="15.1" rx="2.5"/>
+      <rect class="rest" x="452" y="280.6" width="9" height="19.4" rx="2.5"/>
+      <rect class="rest" x="464" y="285.8" width="9" height="14.2" rx="2.5"/>
+      <rect class="rest" x="476" y="280.0" width="9" height="20.0" rx="2.5"/>
+      <line class="axis" x1="24" y1="300" x2="496" y2="300"/>
+      <path class="move" d="M152 248 C 175 175, 205 150, 246 146" marker-end="url(#arrowHead)"/>
+      <text class="ghostlab" x="152" y="326" text-anchor="middle">old range, left behind</text>
+      <line class="oracle" x1="297" y1="66" x2="297" y2="330"/>
+      <circle class="pooldot" cx="297" cy="300" r="6"/>
+      <rect class="pill" x="244" y="330" width="106" height="30" rx="15"/>
+      <text class="pilltext" x="297" y="351" text-anchor="middle">Chainlink</text>
+      <text class="livelab" x="297" y="92" text-anchor="middle">range, moved in the swap</text>
+    </svg>
+  </div>
+</div>
+<aside class="notes">
+  <p>Say: the words of step 1 in SCRIPT.md (the recorder shows them).</p>
+  <p class="src">Sources: hook README.md first paragraph (one hook for curated liquidity; Chainlink the only price the hook trusts; no owner, no pause, no upgrade; an exit needs nothing but the shares); project id HK-UHI11-1185: README.md second paragraph and docs/SUBMISSION.md.</p>
+</aside>
+</section>
+
+<!-- 2 -------------------------------------------------------------- -->
+<section class="slide" data-sec="12" aria-label="The problem">
+<div class="inner">
+  <h2>Today a liquidity manager holds a key.</h2>
+  <div class="two">
+    <div class="panel"><svg class="mini" viewBox="0 0 240 96" aria-hidden="true"><rect class="rest" x="8" y="64.0" width="7" height="6.0" rx="2"/><rect class="rest" x="18" y="61.2" width="7" height="8.8" rx="2"/><rect class="dead" x="28" y="28.1" width="7" height="41.9" rx="2"/><rect class="dead" x="38" y="23.2" width="7" height="46.8" rx="2"/><rect class="dead" x="48" y="19.6" width="7" height="50.4" rx="2"/><rect class="dead" x="58" y="18.0" width="7" height="52.0" rx="2"/><rect class="dead" x="68" y="18.9" width="7" height="51.1" rx="2"/><rect class="dead" x="78" y="21.9" width="7" height="48.1" rx="2"/><rect class="dead" x="88" y="26.5" width="7" height="43.5" rx="2"/><rect class="rest" x="98" y="62.3" width="7" height="7.7" rx="2"/><rect class="rest" x="108" y="63.5" width="7" height="6.5" rx="2"/><rect class="rest" x="118" y="61.1" width="7" height="8.9" rx="2"/><rect class="rest" x="128" y="64.0" width="7" height="6.0" rx="2"/><rect class="rest" x="138" y="61.4" width="7" height="8.6" rx="2"/><rect class="rest" x="148" y="62.9" width="7" height="7.1" rx="2"/><rect class="rest" x="158" y="62.9" width="7" height="7.1" rx="2"/><rect class="rest" x="168" y="61.4" width="7" height="8.6" rx="2"/><rect class="rest" x="178" y="64.0" width="7" height="6.0" rx="2"/><rect class="rest" x="188" y="61.1" width="7" height="8.9" rx="2"/><rect class="rest" x="198" y="63.5" width="7" height="6.5" rx="2"/><rect class="rest" x="208" y="62.3" width="7" height="7.7" rx="2"/><rect class="rest" x="218" y="61.9" width="7" height="8.1" rx="2"/><line class="ax" x1="4" y1="70" x2="236" y2="70"/><line class="px" x1="190" y1="12" x2="190" y2="78"/><text class="pt" x="190" y="92" text-anchor="middle">price</text><text class="dt" x="63" y="92" text-anchor="middle">earns nothing</text></svg><h3>By hand</h3><p class="body">You move your own range every time the price leaves it.</p></div>
+    <div class="panel"><svg class="mini" viewBox="0 0 240 96" aria-hidden="true"><rect class="vbox" x="20" y="14" width="96" height="66" rx="12"/><circle class="vdial" cx="68" cy="47" r="18"/><line class="vdial" x1="68" y1="47" x2="80" y2="38"/><g class="key"><circle cx="160" cy="47" r="14"/><circle class="hole" cx="160" cy="47" r="5"/><path d="M174 47 H224 M210 47 V58 M220 47 V55"/></g><text class="dt" x="68" y="94" text-anchor="middle">a vault</text><text class="dt" x="192" y="94" text-anchor="middle">someone's key</text></svg><h3>Or a vault outside the pool</h3><p class="body">A bot moves it, and someone holds an owner key, a pause, an upgrade or the withdrawals.</p></div>
+  </div>
+  <blockquote>“bring that management inside of the pool directly through hooks”<cite>Uniswap's host, Workshop 9</cite></blockquote>
+  <p class="body"><b>The hook does it inside the swap.</b> Chainlink is the only price. Leaving needs nothing but your shares.</p>
+</div>
+<aside class="notes">
+  <p>Say: the words of step 2 in SCRIPT.md.</p>
+  <p class="src">Sources: the quote is the Workshop 9 host's words, sessions/2026-11-03-tue-w09-hookathon-brainstorm/raw.txt line 6. The manager's keys (owner, pause, upgrade, withdrawals) are the designs Uniswap showed as tried before at Workshop 9; the hook's own answer: hook README.md "What no one can do".</p>
+</aside>
+</section>
+
+<!-- 3 -------------------------------------------------------------- -->
+<section class="slide code" data-sec="34" aria-label="Our solution">
+<div class="inner">
+  <h2>Our solution: the management runs inside <span class="uniword">Uniswap</span>'s swap</h2>
+  <div class="pair">
+    <figure class="cc" data-card="nokey" data-fn="Mandate">
+      <figcaption class="cc-h"><b>No owner, no proxy, no setter</b></figcaption>
+      <ol class="cc-notes">
+        <li data-line="32"><span>It inherits only v4's BaseHook and its own interface: no owner, no proxy.</span></li>
+        <li data-line="34"><span><b>immutable</b>: the list of price sources is set once, at deploy.</span></li>
+        <li data-line="36"><span>Two constructor arguments are the whole setup. Nothing can change them.</span></li>
+      </ol>
+    </figure>
+    <div class="side">
+      <div class="panel">
+        <h3>Three things no one can take away</h3>
+        <ul>
+          <li><b>No owner, no pause, no upgrade.</b> No keeper, no server: the coins stay in the pool.</li>
+          <li><b>The exit needs nothing but your shares.</b> No price, no gate, no one's permission.</li>
+          <li><b>Chainlink is the only price</b> the hook trusts.</li>
+        </ul>
+      </div>
+      <div class="panel only">
+        <h3>None of the 5299 hooks in Uniswap's Hooklist does these</h3>
+        <ul>
+          <li>Pays the curator only above a high-water mark, and claws it back.</li>
+          <li>Checks a range the curator signed.</li>
+          <li>Moves your shares to another pool in one call.</li>
+          <li>Pays verified people (World ID) part of the fee.</li>
+          <li>Lets a stock holder borrow dollars and join with both.</li>
+        </ul>
+        <p class="tiny">Read 2026-12-06: Uniswap/hooklist 65905c4, every entry's description.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<aside class="notes">
+  <p>Say: the words of steps 3a and 3b in SCRIPT.md.</p>
+  <p class="src">Sources: Sources: the card is src/Mandate.sol 27-38 (copied by tools/excerpts.py). No proxy, owner or setter: README.md "What no one can do"; python3 script/hooklist-check.py ethereum on the live hook printed "11 ok, 0 failed" (docs/SUBMISSION.md). Gas: docs/PROOF.md "Gas" (swap_recentre 488254 against swap_zeroForOne 213907, snapshots/mandate.json). Stale feed and sizes: README.md "Known limits" (Money 26 bytes under 24576, Curation 349, the hook 603; 2026-11-27, ce7dd66). The comparison: Sources: the five designs are the precedents Uniswap showed at Workshop 9 (sessions/2026-11-03-tue-w09-hookathon-brainstorm). The hook's column: hook README.md "Who can do what" (switchPool) and docs/HOW-IT-WORKS.md (SETTLE UP: clawback, vest, fee above the high-water mark; LEAVE needs no price). Arrakis: docs/PROOF.md "Not checked here": test/fork/Arrakis.fork.t.sol passed 2 of 2 on 2026-11-21, Ethereum block 26466916, Base block 60575660, commit e82dc68, "neither was run against this build"; no vault on a live pool. Proofs if asked: test_switch_movesTheSharesInOneCall_andOnlyTheRestComesBack, test_ratio_isNotMovedByASwapOrAGift, invariant_noExitOfTheSequenceEverFailed, test_settle_whenTheGainGoesAway_burnsTheUnreleasedFee.</p>
+</aside>
+</section>
+
+<!-- 4 -------------------------------------------------------------- -->
+<section class="slide code" data-sec="80" aria-label="The live pages">
+<div class="inner">
+  <h2>Put money in a <span class="uniword">Uniswap</span> pool. Earn on every swap.</h2>
+  <div class="pair wide">
+    <figure class="cc" data-card="join" data-fn="_near">
+      <figcaption class="cc-h"><b>New money goes in only at a fair price</b></figcaption>
+      <ol class="cc-notes">
+        <li data-line="268"><span>Reads where the pool trades right now.</span></li>
+        <li data-line="270"><span>Pushed away from Chainlink's price? The join is refused, so no one buys in at a pushed price.<code>test_A3_join_whenThePoolsPriceIsPushedFromChainlinks_isRefused</code></span></li>
+      </ol>
+    </figure>
+    <div class="side">
+      <div class="panel">
+        <h3>access0x1.com/hook</h3>
+        <ul>
+          <li><b>See the pool.</b> Its price beside Chainlink's, the range and the fee. No wallet needed.</li>
+          <li><b>Put money in.</b> Type one amount. See what you pay and the shares you get, before you sign.</li>
+          <li><b>One confirmation.</b> Price fix, approval and join, all or nothing.</li>
+          <li><b>Earn.</b> Every Uniswap swap in the pool pays your shares.</li>
+        </ul>
+      </div>
+      <p class="tiny"><span data-fill="1301.state">The pool the pages use: the live build's source (commit 77950e1)</span>; hook <span class="mono" data-fill="1301.hook">0x93cF…a8c8</span>. <span data-fill="1301.note"></span> Free test coins on Unichain Sepolia; no sign-in.</p>
+    </div>
+  </div>
+</div>
+<aside class="notes">
+  <p>Do: the live steps 4a to 4d in SCRIPT.md, cut from my own screen recording of the pages (tools/film.mjs --only live, video/live/cuts.json).</p>
+  <p class="src">Sources: the pages and their labels: hook app/extend/components/site.ts navOf (The pool, Put money in, Curators, Curator tools, Verified humans, Send it) and app/extend/screens/*.tsx (exit.tsx title "Withdraw my money"); The pages point at the Unichain Sepolia record: app/deployment.json and deployments/1301.mandate.json. The main networks: docs/ON-CHAIN.md "The four main networks: one hook, one address".</p>
+</aside>
+</section>
+
+<!-- 5 -------------------------------------------------------------- -->
+<section class="slide code" data-sec="50" aria-label="A stock holder">
+<div class="inner">
+  <h2>Keep your stock. Borrow dollars against it.</h2>
+  <div class="pair wide">
+    <figure class="cc" data-card="bring" data-fn="bring">
+      <figcaption class="cc-h"><b>Bring a stock, borrow from the pot, join the pool</b></figcaption>
+      <ol class="cc-notes">
+        <li data-line="238"><span>You name the stock, the most you will borrow, and the fewest shares you accept.</span></li>
+        <li data-line="251"><span>Fewer shares than you named? Refused, and nothing moves.<code>test_bring_refusesALateDeadline_andTooFewShares</code></span></li>
+        <li data-line="264"><span>Borrow more than the position's share allows at Chainlink's price? Refused.</span></li>
+      </ol>
+    </figure>
+    <div class="side">
+      <div class="panel">
+        <h3>access0x1.com/hook/lend</h3>
+        <ul>
+          <li><b>Lenders earn.</b> USDG in the pot earns the borrowers' interest.</li>
+          <li><b>Holders keep the stock.</b> Tesla and the borrowed dollars go into one Uniswap v4 pool of the hook and earn its swap fees.</li>
+          <li><b>Always clear.</b> The debt, the interest and the position's worth at Chainlink's price, on the page.</li>
+          <li><b>Leave any time.</b> The stock comes home; the debt is paid from the pool.</li>
+        </ul>
+      </div>
+      <p class="tiny">Live with real money on Robinhood Chain. The film shows the same page on its testnet, with test coins.</p>
+    </div>
+  </div>
+</div>
+<aside class="notes">
+  <p>Do: the live steps 5a to 5d in SCRIPT.md, my own recording on the lend page.</p>
+  <p class="src">Sources: the hook repo's src/helpers/StockLend.sol (lend, bring, repay, exit) and docs/STOCK-LEND.md; live on Ethereum Sepolia and Robinhood Chain testnet (docs/TESTNET-E2E.md), and on Robinhood Chain (4663): StockLend 0x994011fF20DF033FB35E67FEdFb17F647Bf66635 and LenderPot 0x60a4D48A982a28B288522e899669024f33F03314, the first lend 1 USDG in block 130868573 (app/deployment.json "lend"). The weekend: Chainlink's stock feeds pause from Friday evening to Sunday 8 pm New York time, and StockLend refuses a bring on a price older than it accepts. The whole path rehearsed on 2026-12-05 on a copy of Robinhood testnet: uhi11 hookathon/presentation/PLAN-FILM.md.</p>
+</aside>
+</section>
+
+<!-- 6 -------------------------------------------------------------- -->
+<section class="slide code" data-sec="34" aria-label="Leaving, and a verified person">
+<div class="inner">
+  <h2>Your exit is always open.</h2>
+  <div class="pair wide">
+    <figure class="cc" data-card="exit" data-fn="exit">
+      <figcaption class="cc-h"><b>Leaving never waits for a price</b></figcaption>
+      <ol class="cc-notes">
+        <li data-line="327"><span>The price is read only to settle the curator's fee.</span></li>
+        <li data-line="333"><span>If that settle-up fails, it is skipped and the exit goes on.<code>test_exit_withAStalePrice_works_andSkipsSettleUp</code></span></li>
+      </ol>
+    </figure>
+    <div class="side">
+      <div class="panel"><h3><span class="dot ok"></span>Withdraw my money</h3><ul><li>Your wallet and your shares are enough.</li><li>No price, no gate, no one's permission. One confirmation, both coins back.</li></ul></div>
+      <div class="panel"><h3><span class="dot ok"></span>Verified people (World ID)</h3><ul><li>One badge per person.</li><li>Can get part of a swap's fee back from the pool's pot. The pots on the main networks had paid no one when read.</li></ul></div>
+    </div>
+  </div>
+</div>
+<aside class="notes">
+  <p>Do: the live steps 6a and 6b in SCRIPT.md: my withdrawal on Unichain Sepolia, and my badge claim.</p>
+  <p class="src">Sources: the hook repo's README (an exit is always open; World ID's payback, "the pots had paid no one when read").</p>
+</aside>
+</section>
+
+<!-- 7 -------------------------------------------------------------- -->
+<section class="slide code" data-sec="16" aria-label="Five bits in the address">
+<div class="inner">
+  <div class="headrow"><h2>Five bits in the address</h2><span class="hex acc">0x28C8</span></div>
+  <p class="small muted" style="margin:0 0 6px">The second build, Hook, has four (0x28C0): no returns-delta bit, no dynamic fee, no parking. Live on Ethereum since Dec 2.</p>
+  <div class="pair">
+    <figure class="cc" data-card="flags" data-fn="getHookPermissions">
+      <figcaption class="cc-h"><b>The callbacks it declares, and none for removing</b></figcaption>
+      <ol class="cc-notes">
+        <li data-line="321"><span>Must equal the address's bits, or the deploy is refused.<code>test_aWrongMask_isRefusedForEachOfThe14Bits</code></span></li>
+        <li data-line="325"><span>No remove callback: nothing can stand in front of an exit.<code>test_noRemoveLiquidityBitAndNoAfterAddBit</code></span></li>
+        <li data-line="331"><span>Lets orders waiting the other way fill part of a swap.</span></li>
+      </ol>
+    </figure>
+    <figure class="cc" data-card="open" data-fn="_beforeInitialize, _open">
+      <figcaption class="cc-h"><b>Opens only at Chainlink's price</b></figcaption>
+      <ol class="cc-notes">
+        <li data-line="src/Mandate.sol:341"><span>Anyone who calls the PoolManager directly is refused.<code>test_initialize_straightOnThePoolManager_reverts</code></span></li>
+        <li data-line="src/libraries/Opening.sol:102"><span>No live Chainlink price: the pool does not open.<code>test_open_withAStalePrice_reverts</code></span></li>
+        <li data-line="src/libraries/Opening.sol:115"><span>The hook starts the pool at that price.<code>test_open_startsThePoolAtChainlinksPrice</code></span></li>
+      </ol>
+    </figure>
+  </div>
+</div>
+<aside class="notes">
+  <p>Say: the words of step 7 in SCRIPT.md.</p>
+  <p class="src">Sources: both cards are the hook's own lines, copied by tools/excerpts.py (file, lines and commit on each card). Left: src/Mandate.sol getHookPermissions (bits 1&lt;&lt;13, 1&lt;&lt;11, 1&lt;&lt;7, 1&lt;&lt;6, 1&lt;&lt;3: docs/SUBMISSION.md "Its flags"); v4-periphery BaseHook's constructor runs validateHookAddress(this); test/Mandate.address.t.sol flips each of the 14 bits and the constructor refuses each. Right: src/Mandate.sol _beforeInitialize and src/libraries/Opening.sol _open; tests in test/Mandate.open.t.sol.</p>
+</aside>
+</section>
+
+<!-- 8 -------------------------------------------------------------- -->
+<section class="slide" data-sec="27" aria-label="Who earns what">
+<div class="inner">
+  <h2>Who earns what</h2>
+  <div class="split" role="img" aria-label="Each swap fee: 90% to the people who put money in, 9% to us, 1% to the pot for verified people">
+    <div class="seg lp" style="flex:90"><b>90%</b><span>the people who put money in</span></div>
+    <div class="seg us" style="flex:9"><b>9%</b></div>
+    <div class="seg pot" style="flex:1"></div>
+  </div>
+  <div class="split-keys"><span><i class="k lp"></i>people who put money in</span><span><i class="k us"></i>us, two wallets</span><span><i class="k pot"></i>pot for verified people, 1%</span></div>
+  <table>
+    <thead><tr><th>Of each swap fee in our pools</th><th>Share</th><th>On $10000 swapped at 0.05%</th></tr></thead>
+    <tbody>
+      <tr><td><b>The people who put money in</b></td><td>90%</td><td>$4.50</td></tr>
+      <tr><td><b>Us</b>, two wallets, half each</td><td>9%</td><td>$0.45</td></tr>
+      <tr><td><b>The pot for verified people</b></td><td>1%</td><td>$0.05</td></tr>
+    </tbody>
+  </table>
+  <p class="lead" style="max-width:70ch">As curator we are also paid at most a fifth of the gain above a pool's best mark (2000 basis points, read from each first-build pool on 2026-12-05), in shares released over a day. Both are fixed when the pool opens. Anyone who opens their own pool names their own wallets, at most 30% of the fee.</p>
+</div>
+<aside class="notes">
+  <p>Say: the words of step 8 in SCRIPT.md.</p>
+  <p class="src">Sources: the entry build's ETH/USDC pool on Ethereum (0xffd4…e288), read 2026-12-05: settingsOf shareBps 1000, feeCapBps 1000, vestPeriod 86400; its ShareSet and SplitSet events name 4500, 4500 and 1000 basis points (the third is the pot). The pool's fee is 500 pips. The hook repo's README: an app's share at most 30%. Dollar column: 10000 x 0.05% = 5.00, split as above.</p>
+</aside>
+</section>
+
+<!-- 9 -------------------------------------------------------------- -->
+<section class="slide" data-sec="30" aria-label="Where it is live">
+<div class="inner">
+  <h2>Where it is live</h2>
+  <p class="small"><b>First build</b>, all five, one address: <span class="mono" data-fill="1.hookfull">0x0e35514B94E46FBd75Db57606173f72B3E0628c8</span><br><b>Entry build</b>, the first four, verified; both filed with the Uniswap Hooklist (issues 12160-12162, 12170): <span class="mono">0x26d74318430E761643E81B6434b9dC89b9a868c0</span></p>
+  <table>
+    <thead><tr><th>Network</th><th>State</th><th>What is there</th></tr></thead>
+    <tbody>
+      <tr><td><i class="netdot" style="background:#627EEA"></i><b>Ethereum</b></td><td><span class="tag live">pool live</span></td><td>ETH/USDC pool <span class="mono" data-fill="1.pool">0x3690…8fba</span></td></tr>
+      <tr><td><i class="netdot" style="background:#0052FF"></i><b>Base</b></td><td><span class="tag live">pool live</span></td><td>ETH/USDC pool <span class="mono" data-fill="8453.pool">0x3821…ebe9</span></td></tr>
+      <tr><td><i class="netdot" style="background:#F50DB4"></i><b>Unichain</b></td><td><span class="tag live">pool live</span></td><td>ETH/USDC pool <span class="mono" data-fill="130.pool">0x72cb…6926</span></td></tr>
+      <tr><td><i class="netdot" style="background:#00C805"></i><b>Robinhood Chain</b></td><td><span class="tag live">kit live</span></td><td>Stock gate and StockStarter (<span data-fill="4663.kit">18 transactions</span>), hook <span class="mono" data-fill="4663.hook">0x0e35…28c8</span></td></tr>
+      <tr><td><i class="netdot" style="background:#7132F5"></i><b>Ink</b></td><td><span class="tag live">pool live</span></td><td>ETH/USDC pool, the pot and the tip jar; no World ID check and no floor helper</td></tr>
+    </tbody>
+  </table>
+  <p class="small partners"><b>Run on a main network:</b> Chainlink, the only price; it set a width twice on Base · World ID, one badge<br><b>Ready for their first user:</b> the UniswapX filler (four networks) · Morpho, Paxos USDG (Robinhood Chain) · NFTX floor helper (live quote, Ethereum block 26565644: 0.00001 punk floor token → 0.451286 USDC) · <b>On forks:</b> an Arrakis vault</p>
+</div>
+<aside class="notes">
+  <p>Say: the words of step 9 in SCRIPT.md. Addresses are on the slide, never read aloud; every address and pool is read from the hook repo's chain records, never typed.</p>
+  <p class="src">Sources: the hook address, the pools and the test pool's build are written by tools/excerpts.py from deployments/1.mandate.json, 8453.mandate.json, 130.mandate.json, 4663.mandate.json and 1301.mandate.json (tools/chain.py, which stops if the four main networks' records name more than one hook). Everything else: the hook repo's docs/ON-CHAIN.md "The four main networks: one hook, one address" (CREATE3 through CreateX, no proxy; every receipt read by hash on 2026-11-29, status 1) and its sections per network: Ethereum pool opened at nonces 108 to 111, Sourcify 12 of 12, Etherscan 12 of 12; Base pool at nonces 149 to 152, Sourcify and Basescan 12 of 12; Unichain pool at nonces 66 to 69, Sourcify and the explorer 11 of 11; Robinhood Chain kit 18 transactions at nonces 26 to 43, Sourcify 16 of 16 (Blockscout answered with its challenge page, so none is submitted there), no stock pool of the hook is open, StockStarter 0x9c9b0dA6D44a22019324fc70Cc4E7Ad34ca9964E is live since 2026-12-01. The partners: the hook repo's README, "The hook's set is ten" and its table (Chainlink only price; RangeDesk takes widths from the CRE workflow mandate-range-chooser and from Arrakis's executor, docs/CONFIDENTIAL.md; World ID one badge per World ID, src/helpers/HumanCheck.sol; Paxos USDG in StockGate; Morpho Blue market on Robinhood Chain for the Borrow screen; NFTX through FloorToDollars, proven on forks; Safe owns the price source). The two widths: runs ad00fcdf…bee5 and b4e4768e…4498 of mandate-range-chooser (cre execution list and logs), Base tx 0x075f716165b20fe8925dd8cddb68d871ad994b684f24eeea42dcf5e17d1f2ed2 (block 64878195) and 0xc73e21a9efe9527c2f30e939067450b4af604e2d89d61593b8b8a2049add0ac3 (block 64881192), read back 2026-12-05; docs/CONFIDENTIAL.md. Ink: the hook repo's README and deployments/57073.mandate.json. The test hook on Unichain Sepolia: docs/ON-CHAIN.md "Unichain Sepolia (chain 1301)" and the hook page's Uniscan link.</p>
+</aside>
+</section>
+
+<!-- 10 -------------------------------------------------------------- -->
+<section class="slide" data-sec="15" aria-label="The proof">
+<div class="inner">
+  <h2>The proof, and the command behind it</h2>
+  <div class="tiles">
+    <div class="tile"><span class="n">1129 <small>tests</small></span><p>passed in 118 suites; the 58 fork tests run only with a network set (Robinhood Chain's 15 passed on a fork on 2026-12-01)</p><code>forge test</code><span class="tiny">2026-12-01, at 56c7274</span></div>
+    <div class="tile"><span class="n">3416 <small>of 3416 lines</small></span><p>every line runs in the 1071 tests that need no fork; branches 840 of 841, functions 494 of 494</p><code>bash script/coverage.sh</code><span class="tiny">2026-12-01, at 56c7274</span></div>
+    <div class="tile"><span class="n">735 <small>mutations</small></span><p>each breaks one rule; 733 are caught. The 2 not caught are named, with the reason</p><code>bash script/sabotage.sh</code><span class="tiny">all 735 apply, 2026-12-01</span></div>
+    <div class="tile"><span class="n">895 <small>findings</small></span><p>forge lint, slither, aderyn: each reviewed with a reason, 0 new, 0 stale</p><code>bash script/analyze.sh</code><span class="tiny">2026-12-01, at 56c7274</span></div>
+    <div class="tile"><span class="n">5 <small>cold reads</small></span><p>in-house, by readers who had not written the code: one on 2026-11-17, four on 2026-11-27. Every finding fixed or written up in the docs</p></div>
+    <div class="tile"><span class="n">73180 <small>gas</small></span><p>the hook's share of an ordinary first swap of a block, under the 80000 target in Uniswap's hook guide</p><code>MandateGasShareTest</code></div>
+  </div>
+</div>
+<aside class="notes">
+  <p>Say: the words of step 10 in SCRIPT.md.</p>
+  <p class="src">Sources, all in the hook repo: docs/SUBMISSION.md "The proof" and docs/PROOF.md. forge test 2026-12-01 at 56c7274 "Ran 118 test suites ... 1129 tests passed, 0 failed, 0 skipped"; coverage at 56c7274 with the 1071 tests that need no fork "lines 3,416 of 3,416, branches 840 of 841, functions 494 of 494" (the one branch: StockDoor.sol line 132, PROOF.md "Coverage"); ANCHORS_ONLY=1 bash script/sabotage.sh "735 red, 0 not caught or not applied" (2026-12-01, every row applies); the whole run in one go on 2026-11-29 printed "705 red, 4 not caught or not applied" over the 709 rows of then, two of the four were tests that no longer reached their line and were repaired the same day with no change under src/, each then run red by name, and the 26 rows added since were each run red by name, so 733 of 735 are caught (PROOF.md names the two rows not caught and why); analysis "895 findings ... 895 reviewed with a reason, 0 new, 0 stale" (2026-12-01, at 56c7274); the five cold reads: PROOF.md "The four cold reads of 2026-11-27" and the in-house read of 2026-11-17 (A1 to A7, test/Mandate.audit.t.sol); the fork tests: PROOF.md, the fourteen fork suites (58 tests), and on 2026-12-01 at hook 0ca40fd (src of the hook, door and gate unchanged since the deployed 56e6c60) ROBINHOOD_RPC=https://rpc.mainnet.chain.robinhood.com forge test --match-path test/fork/RobinhoodChain.fork.t.sol printed "15 tests passed, 0 failed, 0 skipped", forked at block 127356692; gas: snapshots/mandate-share.json share_zeroForOne 73180, guide target 80000 combined (PROOF.md "The hook's own share of a swap"). tools/excerpts.py checks the tests, lines, mutations and findings against app/extend/proof.ts and PROOF.md.</p>
+</aside>
+</section>
+
+<!-- 11 -------------------------------------------------------------- -->
+<section class="slide" data-sec="18" aria-label="By design">
+<div class="inner">
+  <h2>By design</h2>
+  <div class="two">
+    <div class="panel">
+      <h3>The range follows real trades</h3>
+      <ul class="lim">
+        <li>It moves on a block's first swap, at most once a block, while the pool's price is within a few ticks of Chainlink's.</li>
+        <li>Arbitrage alone can never steer it: a move needs a swap past Chainlink's price.</li>
+        <li><b>Measured</b> on nine days of Chainlink rounds: arbitrage alone, 0 moves.</li>
+        <li>One small swap past Chainlink's price each block: 367 moves, 0 skipped.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3>Your money stays yours</h3>
+      <ul class="lim">
+        <li>The swap that triggers a move pays for it: 488254 gas against 213907, at most once a block.</li>
+        <li>If a price feed goes stale, joins and moves wait. Swaps and exits never stop.</li>
+        <li>Our own first deposits stay in every pool on the main networks.</li>
+        <li>The hook fits the size limit with 603 bytes to spare.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<aside class="notes">
+  <p>Say: the words of step 11 in SCRIPT.md.</p>
+  <p class="src">Sources: Sources: docs/HOW-IT-WORKS.md "When a due move happens" and ASSUMPTIONS.md, "the rule" row (STATED LIMIT 2026-11-28, Curation._reset, not changed before the submission). Cards: src/libraries/Curation.sol recentre and _reset (left), _steer (right), copied by tools/excerpts.py. The numbers: docs/EARNINGS.md, forge test --match-path "test/measure/*" -vv at ce7dd66: runs "arbitrage stops where the fee eats the gain" 0 moves (137 skipped) and "arbitrage trades to Chainlink's price" 0 (231), and test_earnings_arbitrageToChainlink_withANudgeEachBlock 367 moves (0 skipped); "this page claims no earnings order between the hook and the plain positions that comes from the range's management". The one-unit swap is what script/nudge.sh sends. Costs: Gas: docs/PROOF.md "Gas" (swap_recentre 488254 against swap_zeroForOne 213907, snapshots/mandate.json). Stale feed and sizes: README.md "Known limits" (Money 26 bytes under 24576, Curation 349, the hook 603; 2026-11-27, ce7dd66).</p>
+</aside>
+</section>
+
+<!-- 12 -------------------------------------------------------------- -->
+<section class="slide" data-sec="8" aria-label="Close">
+<div class="inner">
+  <div class="close">
+    <img class="close-unicorn" src="brand/uniswap/Uniswap_icon_pink.svg" alt="Uniswap">
+    <p class="unimark"><img class="unicorn" src="brand/uniswap/Uniswap_icon_white.svg" alt="">Built on Uniswap v4</p>
+    <h2><span class="uniword">Uniswap</span> does the trading. Chainlink gives the price. You keep the exit.</h2>
+    <p class="url">access0x1.com/hook</p>
+    <p class="watch">Watch the film: <a href="https://youtu.be/yPo2gTWGrQY">youtu.be/yPo2gTWGrQY</a></p>
+    <p class="small muted">Rensley Ramos, Access0x1. The hook is proprietary; the repository is public to read: github.com/Access0x1/access0x1-v4-hook</p>
+  </div>
+</div>
+<aside class="notes">
+  <p>Say: the words of step 12 in SCRIPT.md, then stay silent two seconds.</p>
+  <p class="src">Sources: licence proprietary, repository public: docs/SUBMISSION.md "Repository" (public since 2026-12-02 and proprietary, LICENSE).</p>
+</aside>
+</section>
+
+<div id="brand">Access0x1 Hook · built on <img class="unicorn" src="brand/uniswap/Uniswap_icon_pink.svg" alt=""> <span class="uniword">Uniswap</span> v4</div>
+<div id="num"></div>
+</div>
+</div>
+
+<div id="notes" hidden aria-live="polite"></div>
+<div id="timer" hidden></div>
+<div id="game" hidden></div>
+
+<script>
+/* generated by tools/excerpts.py from the hook's source: do not edit by hand */
+/*CARDS:BEGIN*/
+const CARDS = {
+ "commit": "21a8de6",
+ "cards": {
+  "flags": [
+   {
+    "file": "src/Mandate.sol",
+    "from": 321,
+    "to": 328,
+    "lines": [
+     "beforeInitialize: true,",
+     "afterInitialize: false,",
+     "beforeAddLiquidity: true,",
+     "afterAddLiquidity: false,",
+     "beforeRemoveLiquidity: false,",
+     "afterRemoveLiquidity: false,",
+     "beforeSwap: true,",
+     "afterSwap: true,"
+    ]
+   },
+   {
+    "file": "src/Mandate.sol",
+    "from": 331,
+    "to": 331,
+    "lines": [
+     "beforeSwapReturnDelta: true,"
+    ]
+   }
+  ],
+  "open": [
+   {
+    "file": "src/Mandate.sol",
+    "from": 340,
+    "to": 342,
+    "lines": [
+     "function _beforeInitialize(address, PoolKey calldata, uint160) internal pure override returns (bytes4) {",
+     "    revert NotThroughOpen();",
+     "}"
+    ]
+   },
+   {
+    "file": "src/libraries/Opening.sol",
+    "from": 100,
+    "to": 103,
+    "lines": [
+     "// nobody chooses the starting price: it is Chainlink's, or the pool does not open",
+     "(bool live, uint160 sqrtPriceX96) = Price.read(settings.source, key.currency0, key.currency1, settings.maxAge);",
+     "if (!live) revert IMandate.NoPrice();",
+     "int24 tick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);"
+    ]
+   },
+   {
+    "file": "src/libraries/Opening.sol",
+    "from": 115,
+    "to": 115,
+    "lines": [
+     "manager.initialize(key, sqrtPriceX96);"
+    ]
+   }
+  ],
+  "nokey": [
+   {
+    "file": "src/Mandate.sol",
+    "from": 27,
+    "to": 28,
+    "lines": [
+     "/// @notice One Uniswap v4 hook for curated pools. The hook is thin: it answers the PoolManager's",
+     "///         callbacks and routes every rule to a library. It has no owner, no pause and no upgrade."
+    ]
+   },
+   {
+    "file": "src/Mandate.sol",
+    "from": 32,
+    "to": 38,
+    "lines": [
+     "contract Mandate is BaseHook, IMandate {",
+     "    /// @notice The add-only list of price sources a pool may name. Fixed when the hook is deployed.",
+     "    ISources public immutable sources;",
+     "",
+     "    constructor(IPoolManager manager, ISources sources_) BaseHook(manager) {",
+     "        sources = sources_;",
+     "    }"
+    ]
+   }
+  ],
+  "join": [
+   {
+    "file": "src/libraries/Money.sol",
+    "from": 265,
+    "to": 271,
+    "lines": [
+     "/// @dev audit A3: new money goes in only near Chainlink's price. A pool price pushed further than offsetMax (the",
+     "///      test STEER uses) would sell the joiner's deposit at the pushed price.",
+     "function _near(IPoolManager manager, PoolId id, int24 offsetMax, uint160 sqrtRefX96) private view {",
+     "    (, int24 spot,,) = StateLibrary.getSlot0(manager, id);",
+     "    int256 gap = int256(spot) - TickMath.getTickAtSqrtPrice(sqrtRefX96);",
+     "    if (gap > offsetMax || -gap > offsetMax) revert IMandate.PoolPriceOff();",
+     "}"
+    ]
+   }
+  ],
+  "bring": [
+   {
+    "file": "src/helpers/StockLend.sol",
+    "from": 238,
+    "to": 238,
+    "lines": [
+     "function bring(PoolKey calldata key, uint256 stockIn, uint256 maxBorrow, uint256 minShares, uint256 deadline)"
+    ]
+   },
+   {
+    "file": "src/helpers/StockLend.sol",
+    "from": 249,
+    "to": 251,
+    "lines": [
+     "// shares the stock and the borrowing can pay for at the pool's price now, a tenth of a percent under",
+     "uint256 shares = _sharesFor(key, stockIs0, stockIn, maxBorrow);",
+     "if (shares == 0 || shares < minShares) revert TooFewShares();"
+    ]
+   },
+   {
+    "file": "src/helpers/StockLend.sol",
+    "from": 263,
+    "to": 264,
+    "lines": [
+     "// a new position may borrow at most openBps of its value at Chainlink's price",
+     "if (borrowed * BPS > valueOf(id) * openBps) revert TooMuchDebt();"
+    ]
+   }
+  ],
+  "exit": [
+   {
+    "file": "src/libraries/Money.sol",
+    "from": 324,
+    "to": 335,
+    "lines": [
+     "// leaving never waits for a price, and nothing inside SETTLE UP can stop it. No gas floor: a try that",
+     "// runs out of gas leaves 1/64 of it, too little to finish the exit, so SETTLE UP cannot be skipped",
+     "// by choosing the gas (a test sweeps the gas limits)",
+     "(bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);",
+     "uint256 before = 0;",
+     "if (live) {",
+     "    try Curation.settle(manager, id, sqrtRefX96) returns (uint256 ratio) {",
+     "        before = ratio;",
+     "    } catch {",
+     "        emit IMandate.SettleSkipped(id);",
+     "    }",
+     "}"
+    ]
+   }
+  ]
+ }
+};
+/*CARDS:END*/
+</script>
+<script>
+(() => {
+  const slides = [...document.querySelectorAll(".slide")];
+  const stage = document.getElementById("stage");
+  const bar = document.getElementById("bar");
+  const num = document.getElementById("num");
+  const notes = document.getElementById("notes");
+  const timer = document.getElementById("timer");
+  const game = document.getElementById("game");
+  const root = document.documentElement;
+  const plan = slides.map((s) => +s.dataset.sec || 0);
+  const total = plan.reduce((a, b) => a + b, 0);
+  let i = 0;
+
+  // ---- code cards: the lines come from CARDS (tools/excerpts.py); this only colours them and pins the callouts ----
+  const DATA = typeof CARDS === "undefined" ? { commit: "", cards: {} } : CARDS;
+  const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const KW = new Set("function returns return if else for while try catch internal private external public pure view override memory storage calldata emit constructor contract is immutable constant modifier assembly true false new delete".split(" "));
+  const BAD = new Set(["revert", "require"]);
+  const TOKEN = /(\/\/.*$)|("(?:[^"\\]|\\.)*")|(\b0x[0-9a-fA-F]+\b|\b\d[\d_]*(?:e\d+)?\b)|([A-Za-z_$][\w$]*)|(\s+|.)/g;
+  function paint(line) {
+    let out = "", m;
+    TOKEN.lastIndex = 0;
+    while ((m = TOKEN.exec(line))) {
+      const t = m[0];
+      let k = "";
+      if (m[1]) k = "c";
+      else if (m[2] || m[3]) k = "n";
+      else if (m[4]) {
+        if (BAD.has(t)) k = "r";
+        else if (KW.has(t)) k = "k";
+        else if (/^(u?int\d*|bool|address|bytes\d*|string)$/.test(t) || /^[A-Z][a-z]/.test(t) || /^I[A-Z][a-z]/.test(t)) k = "t";
+        else if (/^\s*\(/.test(line.slice(TOKEN.lastIndex))) k = "f";
+      }
+      out += k ? `<span class="t-${k}">${esc(t)}</span>` : esc(t);
+    }
+    return out;
+  }
+  function card(fig) {
+    const spans = DATA.cards[fig.dataset.card] || [];
+    const notes = [...fig.querySelectorAll(".cc-notes li")];
+    const first = spans.length ? spans[0].file : "";
+    const pins = new Map();
+    notes.forEach((li, k) => {
+      const ref = li.dataset.line, at = ref.lastIndexOf(":");
+      pins.set(at < 0 ? `${first}:${ref}` : ref, k + 1);
+      li.insertAdjacentHTML("afterbegin", `<i class="d" aria-hidden="true">${k + 1}</i>`);
+      li.querySelectorAll("code").forEach((c) => (c.innerHTML = esc(c.textContent).replace(/_/g, "_<wbr>")));
+    });
+    let rows = "", file = "";
+    spans.forEach((s, k) => {
+      if (k) rows += `<div class="cc-gap" aria-hidden="true"><span class="n">⋮</span><span>${s.file !== file ? esc(s.file.split("/").pop()) : ""}</span></div>`;
+      file = s.file;
+      s.lines.forEach((l, j) => {
+        const n = s.from + j, pin = pins.get(`${s.file}:${n}`);
+        const lead = l.length - l.trimStart().length;
+        rows += `<div class="cc-row${pin ? " hit" : ""}"><span class="n">${n}</span><span class="c" style="padding-left:${lead + 3}ch;text-indent:-3ch">${paint(l.trimStart())}</span>${pin ? `<i class="d">${pin}</i>` : "<span></span>"}</div>`;
+      });
+    });
+    const files = [...new Set(spans.map((s) => s.file))].join(" + ");
+    fig.querySelector(".cc-h").insertAdjacentHTML("beforeend", `<span>${esc(files)} · ${esc(fig.dataset.fn)} · hook ${DATA.commit}</span>`);
+    fig.querySelector(".cc-h").insertAdjacentHTML("afterend", `<div class="cc-code" role="img" aria-label="Source lines ${esc(files)}">${rows}</div>`);
+  }
+  document.querySelectorAll("figure.cc").forEach(card);
+
+  const fromHash = () => { const n = parseInt(location.hash.slice(1), 10); return Number.isFinite(n) ? Math.min(Math.max(n, 1), slides.length) - 1 : 0; };
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+  function layout() {
+    const w = innerWidth, h = innerHeight;
+    const phone = w < 720 && h > w;
+    root.classList.toggle("phone", phone);
+    if (phone) {
+      stage.style.width = w + "px"; stage.style.height = h + "px"; stage.style.transform = "translate(-50%, -50%)";
+    } else {
+      stage.style.width = "1280px"; stage.style.height = "720px";
+      stage.style.transform = `translate(-50%, -50%) scale(${Math.min(w / 1280, h / 720)})`;
+    }
+    fit();
+  }
+
+  // shrink a slide's content to its box if it ever needs more room (the check tool reports any shrink)
+  function fit() {
+    const s = slides[i], inner = s.querySelector(".inner");
+    inner.style.transform = ""; inner.style.width = ""; inner.style.height = "";
+    const box = s.clientHeight - parseFloat(getComputedStyle(s).paddingTop) - parseFloat(getComputedStyle(s).paddingBottom);
+    const need = inner.scrollHeight;
+    let k = 1;
+    if (need > box + 1) {
+      k = box / need;
+      inner.style.transform = `scale(${k})`;
+      inner.style.width = 100 / k + "%";
+      inner.style.height = need + "px";
+    }
+    s.dataset.fit = k.toFixed(3);
+  }
+
+  function show(n, push = true) {
+    i = Math.min(Math.max(n, 0), slides.length - 1);
+    slides.forEach((s, k) => { s.classList.toggle("on", k === i); s.setAttribute("aria-hidden", k === i ? "false" : "true"); });
+    bar.style.width = ((i + 1) / slides.length) * 100 + "%";
+    num.textContent = `${i + 1} / ${slides.length}`;
+    if (push && location.hash !== "#" + (i + 1)) history.replaceState(null, "", "#" + (i + 1));
+    paintNotes(); fit(); tick();
+  }
+
+  function paintNotes() {
+    const at = plan.slice(0, i).reduce((a, b) => a + b, 0);
+    const aside = slides[i].querySelector(".notes");
+    notes.innerHTML = `<h4>Slide ${i + 1} of ${slides.length}. ${plan[i]} s, from ${mmss(at)} to ${mmss(at + plan[i])} of ${mmss(total)}</h4>` + (aside ? aside.innerHTML : "");
+  }
+
+  // the talk timer: T starts and pauses, Shift+T resets
+  let started = null, held = 0, running = false, timerId = null;
+  const elapsed = () => held + (running ? (Date.now() - started) / 1000 : 0);
+  function tick() {
+    if (timer.hidden) return;
+    const e = elapsed(), due = plan.slice(0, i + 1).reduce((a, b) => a + b, 0);
+    timer.innerHTML = `${mmss(e)}<small>${running ? "" : "paused, "}slide ${i + 1} due by ${mmss(due)}</small>`;
+    timer.classList.toggle("late", e > 300 && e <= 330);
+    timer.classList.toggle("over", e > 330);
+  }
+  function toggleTimer() {
+    if (timer.hidden) { timer.hidden = false; }
+    if (running) { held = elapsed(); running = false; }
+    else { started = Date.now(); running = true; }
+    clearInterval(timerId); timerId = setInterval(tick, 250); tick();
+  }
+  function resetTimer() { held = 0; started = Date.now(); tick(); }
+
+  function scheme() {
+    const dark = root.dataset.scheme ? root.dataset.scheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.scheme = dark ? "light" : "dark";
+  }
+
+  // remote: opened by the film's step, so the focus is left alone
+  let gameReady = false, gameWant = null;
+  function openGame(remote = false) {
+    const s = root.dataset.scheme ? "?scheme=" + root.dataset.scheme : "";
+    gameReady = false;
+    game.innerHTML = `<iframe src="play.html${s}" title="Play one swap"></iframe>`;
+    game.hidden = false;
+    const f = game.querySelector("iframe");
+    if (!remote) f.addEventListener("load", () => f.contentWindow.focus());
+  }
+  function closeGame(remote = false) { game.hidden = true; game.innerHTML = ""; gameReady = false; gameWant = null; if (!remote) window.focus(); }
+  function driveGame() {
+    const f = game.querySelector("iframe");
+    if (gameReady && gameWant && f) f.contentWindow.postMessage({ hook: "game", ...gameWant }, "*");
+  }
+  window.addEventListener("message", (e) => {
+    if (!e.data) return;
+    if (e.data.hook === "close-game") closeGame();
+    if (e.data.hook === "game-ready") { gameReady = true; driveGame(); }
+  });
+
+  // ---- the film (tools/film.mjs) moves this deck: a "state" message on the BroadcastChannel names the slide and, on the game
+  // slide, the level and the answer to show. A step in the live pages (deck null) leaves the deck where it is. ----
+  let lastState = "";
+  try { new BroadcastChannel("hook-deck").onmessage = (e) => fromFilm(e.data); } catch {}
+  function fromFilm(m) {
+    if (!m || m.from !== "film" || m.type !== "state" || !m.deck) return;
+    const key = JSON.stringify(m.deck);
+    if (key === lastState) return;
+    lastState = key;
+    const d = m.deck;
+    if (i !== d.slide - 1) show(d.slide - 1);
+    if (d.level) {
+      gameWant = { level: d.level - 1, answer: d.answer ? d.answer - 1 : null };
+      if (game.hidden) openGame(true); else driveGame();
+    } else if (!game.hidden) closeGame(true);
+  }
+  document.querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => openGame()));
+
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!game.hidden) { if (e.key === "Escape") closeGame(); return; }
+    switch (e.key) {
+      case "ArrowRight": case "ArrowDown": case "PageDown": case " ": e.preventDefault(); show(i + 1); break;
+      case "ArrowLeft": case "ArrowUp": case "PageUp": e.preventDefault(); show(i - 1); break;
+      case "Home": show(0); break;
+      case "End": show(slides.length - 1); break;
+      case "n": case "N": notes.hidden = !notes.hidden; break;
+      case "t": toggleTimer(); break;
+      case "T": resetTimer(); break;
+      case "p": case "P": openGame(); break;
+      case "l": case "L": scheme(); break;
+      case "f": case "F": if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); break;
+    }
+  });
+
+  let tx = null, ty = null;
+  document.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (tx === null || !game.hidden) return;
+    const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; tx = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) show(dx < 0 ? i + 1 : i - 1);
+  }, { passive: true });
+
+  addEventListener("resize", layout);
+  addEventListener("hashchange", () => show(fromHash(), false));
+  window.__deck = { show, count: slides.length, total, fit: () => slides.map((s) => s.dataset.fit), at: () => i, game: () => !game.hidden };
+  show(fromHash(), false);
+  layout();
+})();
+</script>
+</body>
+</html>

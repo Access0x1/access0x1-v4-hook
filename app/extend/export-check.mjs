@@ -147,12 +147,15 @@ if (pot === null) {
 // from location.search. The same test as script/build-site.sh check().
 const HEAD = /<head\b[^>]*>([\s\S]*?)<\/head>/i;
 const INLINE = /<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
+// The talk's slides (slides-uhi11/, a static deck copied from the course repo) are not a network page: no <main>, no wallet, no
+// network switch. Every other rule still reads them (draw links, addresses, text).
+const isDeck = (f) => relative(out, f).startsWith("slides-uhi11/");
 const hasWaitScript = (html) => {
   const head = HEAD.exec(html)?.[1] ?? "";
   return [...head.matchAll(INLINE)].some((m) => m[1].includes("data-net-wait") && m[1].includes("location.search"));
 };
 {
-  const indexes = pages.filter((f) => f.endsWith("index.html"));
+  const indexes = pages.filter((f) => f.endsWith("index.html") && !isDeck(f));
   const missing = indexes.filter((f) => !hasWaitScript(texts.get(f))).map((f) => relative(out, f));
   if (missing.length) fail(`the wait script (an inline <script> in <head> that sets data-net-wait from location.search) is missing in ${missing.join(", ")}`);
   else console.log(`ok    the wait script is in the <head> of all ${indexes.length} index.html page(s)`);
@@ -167,7 +170,7 @@ const hasMainScript = (html) => {
   return text.includes("data-net-wait") && text.includes('getElementById("main")') && text.includes('textContent=""');
 };
 {
-  const indexes = pages.filter((f) => f.endsWith("index.html"));
+  const indexes = pages.filter((f) => f.endsWith("index.html") && !isDeck(f));
   const missing = indexes.filter((f) => !hasMainScript(texts.get(f))).map((f) => relative(out, f));
   if (missing.length) fail(`the script after </main> (an inline <script> that empties <main> while data-net-wait is set) is missing in ${missing.join(", ")}`);
   else console.log(`ok    the script that empties <main> on a main network's load is right after </main> in all ${indexes.length} index.html page(s)`);

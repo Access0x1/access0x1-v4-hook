@@ -77,7 +77,7 @@ head_re = re.compile(r'<head\b[^>]*>(.*?)</head>', re.S | re.I)
 inline_re = re.compile(r'<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>', re.S | re.I)
 waits = 0
 for p in sorted(pages):
-    if os.path.basename(p) != "index.html":
+    if os.path.basename(p) != "index.html" or os.path.relpath(p, out).startswith("slides-uhi11/"):  # the talk's static deck is no network page
         continue
     head = head_re.search(open(p, encoding="utf-8").read())
     if head and any("data-net-wait" in s and "location.search" in s for s in inline_re.findall(head.group(1))):
@@ -90,7 +90,7 @@ for p in sorted(pages):
 after_main_re = re.compile(r'</main>\s*<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>', re.S | re.I)
 empties = 0
 for p in sorted(pages):
-    if os.path.basename(p) != "index.html":
+    if os.path.basename(p) != "index.html" or os.path.relpath(p, out).startswith("slides-uhi11/"):  # the talk's static deck is no network page
         continue
     m = after_main_re.search(open(p, encoding="utf-8").read())
     if m and "data-net-wait" in m.group(1) and 'getElementById("main")' in m.group(1) and 'textContent=""' in m.group(1):

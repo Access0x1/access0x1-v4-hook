@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Play one swap</title>
+<meta name="description" content="The Access0x1 Hook, a Uniswap v4 hook, played as one pool's life: open, join, swap, after, exit, and a stock token in on Robinhood Chain.">
+<style>
+/* Tokens: the live pages' default look (access0x1-v4-hook app/app/globals.css :root, the LEDGER theme), so this page and access0x1.com/hook
+   read as one product. light-dark() follows the visitor's scheme; data-scheme pins one. */
+:root {
+  color-scheme: light dark;
+  --color-bg: light-dark(#ffffff, #0a0b0d);
+  --color-surface: light-dark(#f7f8f9, #141519);
+  --color-raised: light-dark(#ffffff, #1b1d22);
+  --color-text: light-dark(#0a0b0d, #ffffff);
+  --color-muted: light-dark(#5b616e, #8a919e);
+  --color-line: light-dark(#dee1e7, #282b31);
+  --color-accent: light-dark(#0052ff, #578bfa);
+  --color-accent-text: light-dark(#ffffff, #0a0b0d);
+  --color-accent-soft: light-dark(#f5f8ff, #001033);
+  --color-ok: light-dark(#047043, #27ad75);
+  --color-ok-bg: light-dark(#f5fffb, #001f12);
+  --color-warn: light-dark(#b53606, #f89656);
+  --color-warn-bg: light-dark(#fffaf5, #330d00);
+  --color-bad: light-dark(#b50f1d, #f0616d);
+  --color-bad-bg: light-dark(#fff5f6, #330004);
+  --hairline: color-mix(in oklch, var(--color-text) 12%, transparent);
+  --radius-1: 12px; --radius-2: 16px; --radius-3: 24px; --radius-pill: 999px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", Roboto, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 1rem; --space-4: 1.5rem; --space-5: 3rem;
+  --text-1: 0.875rem; --text-2: 1.0625rem;
+  --hit: 3rem;
+  --dur-fast: 140ms; --dur-base: 220ms; --dur-slow: 360ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-scheme="light"] { color-scheme: light; }
+:root[data-scheme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: 400 var(--text-2)/1.5 var(--font);
+  font-kerning: normal;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100dvh;
+}
+h1, h2, h3, p { margin: 0; text-wrap: pretty; }
+h1, h2 { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; border-radius: 6px; }
+
+.shell { max-width: 80rem; margin: 0 auto; padding: 0.875rem var(--space-4) 0.75rem; display: grid; gap: 0.75rem; min-height: 100dvh; grid-template-rows: auto auto 1fr; }
+
+/* top bar: the name, the level, the score */
+.bar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.brand { font-family: var(--font-display); font-weight: 650; font-size: 1.125rem; letter-spacing: -0.01em; }
+.brand span { color: var(--color-muted); font-weight: 500; }
+.bar .spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2.25rem; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 1px solid var(--hairline); background: var(--color-surface); font-size: var(--text-1); }
+.chip b { font-size: 1rem; }
+.ghost { min-height: 2.25rem; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 1px solid var(--hairline); background: transparent; cursor: pointer; font-size: var(--text-1); }
+.ghost:hover { background: var(--color-surface); }
+
+/* progress: one segment per level, so a glance says how far */
+.progress { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.progress i { height: 6px; border-radius: var(--radius-pill); background: var(--color-line); transition: background var(--dur-base) var(--ease-out); }
+.progress i.done { background: var(--color-accent); }
+.progress i.now { background: color-mix(in oklch, var(--color-accent) 45%, var(--color-line)); }
+
+/* a level: the board and its rule on the left, the code and the choice on the right */
+.level { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: var(--space-4); align-items: start; }
+.col-a, .col-b { display: grid; gap: var(--space-3); min-width: 0; }
+.stage-name { display: flex; align-items: baseline; gap: var(--space-3); }
+.stage-name h1 { font-size: 2.25rem; line-height: 1.05; white-space: nowrap; }
+.stage-name .step { flex: 1; min-width: 0; }
+.stage-name .step { color: var(--color-muted); font-size: var(--text-1); }
+.board { border: 1px solid var(--hairline); border-radius: var(--radius-3); background: var(--color-surface); padding: var(--space-2) var(--space-3); }
+.board svg { display: block; width: 100%; height: auto; max-height: 250px; overflow: visible; }
+.rule { font-size: 1.0625rem; line-height: 1.45; max-width: 46ch; }
+.code { margin: 0; border-radius: var(--radius-2); border: 1px solid var(--hairline); background: var(--color-surface); overflow: hidden; }
+.code pre { margin: 0; padding: 0.75rem var(--space-3); font: 500 0.75rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; counter-reset: ln var(--first); }
+.code pre span.l { display: block; padding-left: 3.4em; text-indent: -3.4em; }
+.code pre span.l::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 2.6em; margin-right: 0.8em; text-align: right; color: var(--color-muted); opacity: 0.7; text-indent: 0; }
+.code figcaption { display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--hairline); font: 500 0.75rem/1.4 var(--mono); color: var(--color-muted); }
+.tok-c { color: var(--color-muted); }
+.tok-k { color: var(--color-accent); font-weight: 650; }
+.tok-r { color: var(--color-bad); font-weight: 650; }
+.tok-t { color: var(--color-ok); }
+
+.ask h2 { font-size: 1.25rem; line-height: 1.3; }
+.options { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.opt { display: grid; grid-template-columns: 2rem 1fr; gap: var(--space-3); align-items: center; text-align: left; min-height: var(--hit); padding: var(--space-2) var(--space-3); border-radius: var(--radius-2); border: 1px solid color-mix(in oklch, var(--color-text) 18%, transparent); background: var(--color-raised); cursor: pointer; font-size: 1.0625rem; line-height: 1.35; transition: transform var(--dur-fast) var(--ease-out), background var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out); }
+.opt:hover:not([disabled]) { border-color: var(--color-accent); }
+.opt:active:not([disabled]) { transform: scale(0.97); }
+.opt kbd { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--color-surface); border: 1px solid var(--hairline); font: 650 0.875rem var(--font); }
+.opt[disabled] { cursor: default; opacity: 0.55; }
+.opt.right { opacity: 1; border-color: var(--color-ok); background: var(--color-ok-bg); }
+.opt.right kbd { background: var(--color-ok); color: var(--color-bg); border-color: transparent; }
+.opt.wrong { opacity: 1; border-color: var(--color-bad); background: var(--color-bad-bg); }
+
+.reveal { display: none; border-radius: var(--radius-2); padding: var(--space-3); border: 1px solid var(--hairline); background: var(--color-raised); gap: var(--space-2); }
+.reveal.on { display: grid; animation: rise var(--dur-slow) var(--ease-out); }
+.reveal .verdict { font-weight: 700; }
+.reveal .verdict.ok { color: var(--color-ok); }
+.reveal .verdict.no { color: var(--color-bad); }
+.reveal .why { font-size: 1rem; }
+.reveal .proof { font: 500 0.8125rem/1.45 var(--mono); color: var(--color-muted); overflow-wrap: anywhere; }
+.reveal .proof b { color: var(--color-text); font-weight: 600; }
+.reveal .foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.next { justify-self: start; flex: none; min-height: var(--hit); padding: 0 var(--space-4); border-radius: var(--radius-pill); border: 0; background: var(--color-accent); color: var(--color-accent-text); font-weight: 650; cursor: pointer; transition: transform var(--dur-fast) var(--ease-out); }
+.next:active { transform: scale(0.97); }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* the start and the end */
+.card { max-width: 52rem; display: grid; gap: var(--space-3); padding: var(--space-3) 0; }
+.card h1 { font-size: clamp(2rem, 1.3rem + 2.6vw, 3.25rem); line-height: 1.05; }
+.card .lead { font-size: 1.25rem; color: var(--color-muted); max-width: 44ch; }
+.route { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); list-style: none; padding: 0; margin: 0; counter-reset: lv; }
+.route li { overflow-wrap: anywhere; counter-increment: lv; border: 1px solid var(--hairline); border-radius: var(--radius-2); padding: var(--space-2) var(--space-3); background: var(--color-surface); font-size: var(--text-1); line-height: 1.35; }
+.route li b { display: block; font-size: 1rem; }
+.route li b::before { content: counter(lv) "  "; color: var(--color-muted); font-weight: 500; }
+.route li.got b::after { content: "  right"; color: var(--color-ok); font-size: 0.8125rem; }
+.route li.miss b::after { content: "  missed"; color: var(--color-bad); font-size: 0.8125rem; }
+.keys { color: var(--color-muted); font-size: var(--text-1); }
+.keys kbd { font: 600 0.8125rem var(--mono); padding: 0 0.35em; border: 1px solid var(--hairline); border-radius: 6px; background: var(--color-surface); }
+.score-big { font-family: var(--font-display); font-weight: 650; font-size: 4rem; line-height: 1; letter-spacing: -0.03em; }
+.score-big span { color: var(--color-muted); font-size: 2rem; }
+.row { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; }
+
+/* the board's drawing: every colour is a token */
+svg text { font-family: var(--font); fill: var(--color-text); font-size: 17px; }
+svg .muted { fill: var(--color-muted); }
+svg .axis { stroke: var(--color-muted); stroke-width: 2; }
+svg .tick { stroke: var(--color-line); stroke-width: 2; }
+svg .range rect { fill: var(--color-accent-soft); stroke: var(--color-accent); stroke-width: 3; }
+svg .range text { fill: var(--color-accent); font-weight: 650; }
+svg .cl line { stroke: var(--color-ok); stroke-width: 4; }
+svg .cl text { fill: var(--color-ok); font-weight: 700; }
+svg .cl.silent line { stroke: var(--color-muted); stroke-dasharray: 6 6; }
+svg .cl.silent text { fill: var(--color-muted); }
+svg .pool circle { fill: var(--color-warn); stroke: var(--color-bg); stroke-width: 3; }
+svg .pool text { fill: var(--color-warn); font-weight: 700; }
+svg .box rect { fill: var(--color-raised); stroke: color-mix(in oklch, var(--color-text) 25%, transparent); stroke-width: 2; }
+svg .box.hot rect { stroke: var(--color-accent); stroke-width: 3; }
+svg .box.good rect { fill: var(--color-ok-bg); stroke: var(--color-ok); stroke-width: 3; }
+svg .box.bad rect { fill: var(--color-bad-bg); stroke: var(--color-bad); stroke-width: 3; }
+svg .box.warn rect { fill: var(--color-warn-bg); stroke: var(--color-warn); stroke-width: 3; }
+svg .arrow { stroke: var(--color-muted); stroke-width: 3; fill: none; marker-end: url(#head); }
+svg .arrow.hot { stroke: var(--color-accent); }
+svg .arrow.good { stroke: var(--color-ok); }
+svg #head path { fill: context-stroke; }
+svg .bad-t { fill: var(--color-bad); font-weight: 700; }
+svg .ok-t { fill: var(--color-ok); font-weight: 700; }
+svg .acc-t { fill: var(--color-accent); font-weight: 700; }
+svg .order rect { fill: var(--color-raised); stroke: var(--color-accent); stroke-width: 2.5; }
+svg .order.filled rect { fill: var(--color-ok-bg); stroke: var(--color-ok); }
+svg .meter { fill: var(--color-line); }
+svg .meter-fill { fill: var(--color-accent); }
+svg .move { transition: transform 900ms var(--ease-out), opacity 500ms var(--ease-out); }
+svg .fade { transition: opacity 500ms var(--ease-out); }
+svg .bracket { stroke: var(--color-muted); stroke-width: 2; fill: none; }
+
+@media (max-width: 860px) {
+  .shell { padding: var(--space-3) 16px var(--space-4); }
+  .level { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .col-a, .col-b { display: contents; }
+  .stage-name { order: 1; } .board { order: 2; } .rule { order: 3; } .code { order: 4; } .ask { order: 5; } .reveal { order: 6; }
+  .stage-name h1 { font-size: 1.875rem; }
+  .rule { font-size: 1.0625rem; }
+  .route { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .code pre { font-size: 0.75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  svg .move, svg .fade, .opt, .progress i { transition: none; }
+  .reveal.on { animation: none; }
+}
+</style>
+</head>
+<body>
+<div class="shell" id="app">
+  <header class="bar">
+    <div class="brand">Access0x1 Hook <span>Play one swap</span></div>
+    <div class="spacer"></div>
+    <div class="chip" aria-live="polite">Score <b id="score">0</b> of 8</div>
+    <button class="ghost" id="scheme" type="button" aria-label="Switch light and dark">Light or dark</button>
+    <button class="ghost" id="restart" type="button">Start again</button>
+  </header>
+  <div class="progress" id="progress" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <main id="main"></main>
+</div>
+
+<!-- The eight levels. Each names its excerpt (tools/excerpts.py copies the lines from the hook's source) and the test that proves the
+     answer (tools/excerpts.py checks the test is in that file). -->
+<script type="application/json" id="levels">
+[
+ {"id": "open", "stage": "Open", "step": "A pool can only start through the hook",
+  "rule": "A pool on the hook starts only through open, which reads Chainlink and starts the pool at that price. Any other start is refused.",
+  "ask": "Someone calls the PoolManager's initialize with this hook, at a price they picked. What happens?",
+  "options": ["The pool opens at their price", "Refused: NotThroughOpen. No pool exists", "It opens, then the hook moves it to Chainlink's price"],
+  "answer": 1,
+  "why": "beforeInitialize refuses every caller. v4 never calls a hook's own callbacks, so only open, which starts at Chainlink's price, gets past it.",
+  "test": {"name": "test_initialize_straightOnThePoolManager_reverts", "file": "test/Mandate.open.t.sol"}},
+ {"id": "join", "stage": "Join", "step": "New money only near Chainlink's price",
+  "rule": "A join needs a fresh Chainlink price and the pool's own price within offsetMax ticks of it, so no one buys in at a pushed price.",
+  "ask": "A big swap just pushed the pool's price far past offsetMax from Chainlink's. A provider joins. What happens?",
+  "options": ["The join goes through at the pushed price", "The join goes through at Chainlink's price", "Refused: PoolPriceOff. Nothing is taken"],
+  "answer": 2,
+  "why": "_near compares the pool's tick with Chainlink's. Past offsetMax the join reverts whole, so the newcomer's coins are never sold at the pushed price.",
+  "test": {"name": "test_A3_join_whenThePoolsPriceIsPushedFromChainlinks_isRefused", "file": "test/Mandate.audit.t.sol"}},
+ {"id": "rule", "stage": "Swap", "step": "1 of 3: only the first swap of a block can move the range",
+  "rule": "The price has left the range. The first swap of the block asks the rule: a due move keeps the width and places the range by what the pool holds. No keeper.",
+  "ask": "Two swaps arrive in the same block. Which one can move the range?",
+  "options": ["The first swap, once", "Both: each one moves it", "The larger of the two"],
+  "answer": 0,
+  "why": "lookedBlock is written by the first swap, so every later swap of that block returns at once. A move that is refused is logged with its reason, and the swap still goes on.",
+  "test": {"name": "test_rule_movesAtMostOncePerBlock_andOnlyFromTheFirstSwap", "file": "test/Mandate.steer.t.sol"}},
+ {"id": "fee", "stage": "Swap", "step": "2 of 3: the fee curve",
+  "rule": "In a changing-fee pool each swap pays min(cap, base + gap x gapSlope + move x moveSlope). The cap is at most 1%, written into the code.",
+  "ask": "Chainlink is silent: its last price is older than the pool allows. What fee does this swap pay?",
+  "options": ["The cap, the highest fee", "The base fee", "None: the swap is refused"],
+  "answer": 1,
+  "why": "With no live price there is no gap or move to measure, so _curve returns the base. The swap goes on; only new money and moves wait for a price.",
+  "test": {"name": "test_fee_isBasePlusGapPlusMove_cappedAtTheCap_andTheBaseOnAStalePrice", "file": "test/Mandate.fee.t.sol"}},
+ {"id": "wait", "stage": "Swap", "step": "3 of 3: a waiting order the other way fills first",
+  "rule": "Coins parked to swap the other way fill an exact-input swap first, at Chainlink's price, for half the fee, which goes to the providers. Only the rest runs through the pool.",
+  "ask": "Ana parked USDC to buy ETH. Ben sells ETH, exact input. Who fills Ben first?",
+  "options": ["The pool's range, as usual", "Ana's waiting order, at Chainlink's price", "Nobody: Ben waits for the next block"],
+  "answer": 1,
+  "why": "matchSwap fills Ben from Ana's wait and hands v4 that part as the hook's delta (the beforeSwapReturnDelta bit). Not while this direction pays a protocol fee, and not without a live price.",
+  "test": {"name": "test_wait_isFilledByASwapTheOtherWay_atChainlinksPrice_forHalfTheFee", "file": "test/Mandate.waits.t.sol"}},
+ {"id": "after", "stage": "After", "step": "Limit orders the swap crossed are filled",
+  "rule": "A limit order is one tick spacing wide. After a swap, every order whose whole spacing the price crossed is filled, at most 32 spacings a swap.",
+  "ask": "The price crosses three orders all the way and stops half way through a fourth. How many are filled?",
+  "options": ["Four", "Three", "None until the price comes back"],
+  "answer": 1,
+  "why": "fill walks from the old price and stops at the first spacing not fully behind the new one. The fourth stays, and its owner can still cancel it.",
+  "test": {"name": "test_aBuyerCrossingThreeOfTenRungs_paysExactlyThoseThree", "file": "test/StockShelf.t.sol"}},
+ {"id": "exit", "stage": "Exit", "step": "Never blocked, no price needed",
+  "rule": "exit burns your shares and pays your slice in kind. It reads the price only to decide whether to try settling up, and that try cannot stop it.",
+  "ask": "Chainlink's feed is dead and the curator is gone. Can you leave?",
+  "options": ["No: an exit waits for a live price", "Yes, in full, paid in both coins", "Only after a 48 hour wait"],
+  "answer": 1,
+  "why": "There is no remove-liquidity bit, so nothing can stand in front of an exit, and the settle-up runs only when the price is live, inside a try.",
+  "test": {"name": "test_exit_withAStalePrice_works_andSkipsSettleUp", "file": "test/Mandate.exit.t.sol"}},
+ {"id": "stock", "stage": "Stock Token", "step": "On Robinhood Chain, through the stock helpers",
+  "rule": "StockGate.enter sells a Stock Token through one pinned route, refuses anything under Chainlink's price less the band, then StockDoor.joinOne joins with what arrived.",
+  "ask": "A big sale just pushed the TSLA/USDG route pool down. You enter a pool of the hook paying TSLA. What happens?",
+  "options": ["You get fewer shares", "Refused: BelowFeed. The whole call reverts", "The gate waits for the pool to recover"],
+  "answer": 1,
+  "why": "What arrives is checked against Chainlink's price less the band before any join. The test pushes the route pool with a big sale first, and the entry is refused. The stock helpers are rehearsed on Robinhood Chain, not sent.",
+  "test": {"name": "test_enter_whenTheRoutePoolWasPushed_isRefusedBelowTheFeed", "file": "test/StockGate.enter.t.sol"}}
+]
+</script>
+
+<script>
+/*EXCERPTS:BEGIN*/
+const EXCERPTS = {
+ "commit": "21a8de6",
+ "spans": {
+  "open": {
+   "file": "src/Mandate.sol",
+   "from": 338,
+   "to": 342,
+   "lines": [
+    "/// @dev Refuses every caller. v4 does not call a hook's own callbacks (Hooks.noSelfCall), so when OPEN",
+    "///      starts a pool this is never asked: the refusal is what makes every pool start through OPEN.",
+    "function _beforeInitialize(address, PoolKey calldata, uint160) internal pure override returns (bytes4) {",
+    "    revert NotThroughOpen();",
+    "}"
+   ]
+  },
+  "join": {
+   "file": "src/libraries/Money.sol",
+   "from": 265,
+   "to": 271,
+   "lines": [
+    "/// @dev audit A3: new money goes in only near Chainlink's price. A pool price pushed further than offsetMax (the",
+    "///      test STEER uses) would sell the joiner's deposit at the pushed price.",
+    "function _near(IPoolManager manager, PoolId id, int24 offsetMax, uint160 sqrtRefX96) private view {",
+    "    (, int24 spot,,) = StateLibrary.getSlot0(manager, id);",
+    "    int256 gap = int256(spot) - TickMath.getTickAtSqrtPrice(sqrtRefX96);",
+    "    if (gap > offsetMax || -gap > offsetMax) revert IMandate.PoolPriceOff();",
+    "}"
+   ]
+  },
+  "rule": {
+   "file": "src/libraries/Swapping.sol",
+   "from": 173,
+   "to": 182,
+   "lines": [
+    "uint256 previous = book.lookedBlock;",
+    "if (previous == block.number) return 0; // only the first swap of a block asks",
+    "since = (previous == 0 || previous > block.number) ? type(uint256).max : block.number - previous;",
+    "book.lookedBlock = uint40(block.number);",
+    "if (book.movedBlock == block.number) return since; // a signed range already moved it in this block",
+    "// no gas floor: a try that runs out of gas leaves 1/64 of it, too little to finish the swap, so the",
+    "// transaction reverts as a whole and this block's attempt is not used up (a test sweeps the gas limits)",
+    "try Curation.recentre(manager, key, params.zeroForOne, params.sqrtPriceLimitX96) {}",
+    "catch (bytes memory why) {",
+    "    emit IMandate.RecentreSkipped(id, bytes4(why));"
+   ]
+  },
+  "fee": {
+   "file": "src/libraries/Swapping.sol",
+   "from": 101,
+   "to": 111,
+   "lines": [
+    "/// @dev min(cap, base + gap x gapSlope + move x moveSlope), or the base when Chainlink has no live price.",
+    "function _curve(",
+    "    IPoolManager manager,",
+    "    PoolKey calldata key,",
+    "    Store.Settings storage set,",
+    "    Store.Book storage book,",
+    "    uint256 since,",
+    "    bool zeroForOne",
+    ") private returns (uint24) {",
+    "    (bool live, uint160 sqrtRefX96) = Price.read(set.source, key.currency0, key.currency1, set.maxAge);",
+    "    if (!live) return set.feeBase;"
+   ]
+  },
+  "wait": {
+   "file": "src/libraries/Waits.sol",
+   "from": 120,
+   "to": 128,
+   "lines": [
+    "if (params.amountSpecified >= 0) return (0, 0); // exact input only",
+    "PoolId id = key.toId();",
+    "// no match around the protocol fee: while this direction pays one, the whole swap trades in the pool",
+    "uint16 directionFee = params.zeroForOne",
+    "    ? ProtocolFeeLibrary.getZeroForOneFee(protocolFee)",
+    "    : ProtocolFeeLibrary.getOneForZeroFee(protocolFee);",
+    "if (directionFee != 0) return (0, 0);",
+    "uint160 sqrtRefX96 = _livePrice(key, id);",
+    "if (sqrtRefX96 == 0) return (0, 0);"
+   ]
+  },
+  "after": {
+   "file": "src/libraries/Orders.sol",
+   "from": 136,
+   "to": 147,
+   "lines": [
+    "bool up = tickAfter > tickBefore; // the price rose: orders selling token0 above the old price were bought",
+    "int24 spacing = key.tickSpacing;",
+    "// audit A1: start at the bucket holding the old price, both ways: a swap may finish crossing an order that",
+    "// an earlier swap only entered",
+    "int24 t = _floor(tickBefore, spacing);",
+    "Store.Layout storage s = Store.store();",
+    "for (uint256 i; i < MAX_STEPS; ++i) {",
+    "    // fully crossed: the whole spacing of the order lies behind the new price",
+    "    if (up ? t + spacing > tickAfter : t <= tickAfter) break;",
+    "    _fillOne(manager, key, id, s, t, up);",
+    "    t = up ? t + spacing : t - spacing;",
+    "}"
+   ]
+  },
+  "exit": {
+   "file": "src/libraries/Money.sol",
+   "from": 324,
+   "to": 335,
+   "lines": [
+    "// leaving never waits for a price, and nothing inside SETTLE UP can stop it. No gas floor: a try that",
+    "// runs out of gas leaves 1/64 of it, too little to finish the exit, so SETTLE UP cannot be skipped",
+    "// by choosing the gas (a test sweeps the gas limits)",
+    "(bool live, uint160 sqrtRefX96) = Price.read(set.source, c.key.currency0, c.key.currency1, set.maxAge);",
+    "uint256 before = 0;",
+    "if (live) {",
+    "    try Curation.settle(manager, id, sqrtRefX96) returns (uint256 ratio) {",
+    "        before = ratio;",
+    "    } catch {",
+    "        emit IMandate.SettleSkipped(id);",
+    "    }",
+    "}"
+   ]
+  },
+  "stock": {
+   "file": "src/helpers/StockGate.sol",
+   "from": 581,
+   "to": 589,
+   "lines": [
+    "/// @dev The pinned route, under the Chainlink minimum. Every pool takes the whole amount (`PartFilled` otherwise),",
+    "///      so nothing paid in is left over.",
+    "function _route(Currency tokenIn, Currency target, uint256 amountIn, uint256 maxAge) private returns (uint256 got) {",
+    "    bytes32 id = routeId(tokenIn, target);",
+    "    if (!_active(_routes[id].activeAt)) revert NoRoute();",
+    "    uint256 floor = minOut(tokenIn, target, amountIn, maxAge);",
+    "    got = abi.decode(manager.unlock(abi.encode(id, tokenIn, amountIn)), (uint256));",
+    "    if (got < floor) revert BelowFeed();",
+    "}"
+   ]
+  }
+ }
+};
+/*EXCERPTS:END*/
+</script>
+
+<script>
+(() => {
+  const LEVELS = JSON.parse(document.getElementById("levels").textContent);
+  const main = document.getElementById("main");
+  const scoreEl = document.getElementById("score");
+  const bars = [...document.querySelectorAll("#progress i")];
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const params = new URLSearchParams(location.search);
+  if (params.get("scheme")) document.documentElement.dataset.scheme = params.get("scheme");
+
+  // state: -1 the start, 0..7 a level, 8 the end
+  let at = -1, picked = null, results = Array(LEVELS.length).fill(null);
+
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+  // a small Solidity colouring: comments, keywords, reverts, type names
+  function colour(line) {
+    const ci = line.indexOf("//");
+    let code = ci >= 0 ? line.slice(0, ci) : line, comment = ci >= 0 ? line.slice(ci) : "";
+    code = esc(code)
+      .replace(/\b(revert)\b/g, '<span class="tok-r">$1</span>')
+      .replace(/\b(function|returns?|if|else|for|try|catch|internal|private|external|pure|view|override|memory|storage|calldata|emit|uint256|uint160|uint128|uint48|int256|int24|bool|bytes|address)\b/g, '<span class="tok-k">$1</span>')
+      .replace(/\b(IMandate|Curation|Waits|Price|IPoolManager|PoolKey|PoolId|SwapParams|StateLibrary|TickMath|ProtocolFeeLibrary|Currency)\b/g, '<span class="tok-t">$1</span>');
+    return code + (comment ? '<span class="tok-c">' + esc(comment) + "</span>" : "");
+  }
+
+  function codeBlock(id) {
+    const x = EXCERPTS.spans && EXCERPTS.spans[id];
+    if (!x) return '<figure class="code"><pre>excerpt missing: run tools/excerpts.py</pre></figure>';
+    const lines = x.lines.map((l) => '<span class="l">' + (colour(l) || " ") + "</span>").join("");
+    return `<figure class="code"><pre style="--first:${x.from - 1}">${lines}</pre><figcaption><span>${x.file}:${x.from}-${x.to}</span><span>hook ${EXCERPTS.commit}</span></figcaption></figure>`;
+  }
+
+  function el(tag, attrs = {}, text) {
+    const n = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  const g = (cls, x = 0) => { const n = el("g", { class: cls }); n.style.transform = `translateX(${x}px)`; return n; };
+  const move = (n, x) => (n.style.transform = `translateX(${x}px)`);
+
+  // the board's parts, in a 640 x 300 drawing
+  function axis(svg) {
+    svg.append(el("line", { class: "axis", x1: 20, y1: 250, x2: 620, y2: 250 }));
+    for (let x = 40; x <= 600; x += 40) svg.append(el("line", { class: "tick", x1: x, y1: 244, x2: x, y2: 256 }));
+    svg.append(el("text", { class: "muted", x: 20, y: 284, "text-anchor": "start" }, "price, in ticks"));
+  }
+  function range(svg, x, w, label = "the range") {
+    const n = g("range move", x);
+    n.append(el("rect", { x: 0, y: 150, width: w, height: 96, rx: 10 }));
+    n.append(el("text", { x: w / 2, y: 204, "text-anchor": "middle" }, label));
+    svg.append(n); return n;
+  }
+  function chainlink(svg, x, silent = false, label) {
+    const n = g("cl move" + (silent ? " silent" : ""), x);
+    n.append(el("line", { x1: 0, y1: 70, x2: 0, y2: 250 }));
+    n.append(el("text", { x: 0, y: 60, "text-anchor": "middle" }, label || (silent ? "Chainlink: silent" : "Chainlink")));
+    svg.append(n); return n;
+  }
+  function pool(svg, x, label = "pool price") {
+    const n = g("pool move", x);
+    n.append(el("circle", { cx: 0, cy: 250, r: 9 }));
+    n.append(el("text", { x: 0, y: 284, "text-anchor": "middle" }, label));
+    svg.append(n); return n;
+  }
+  function box(svg, x, y, w, h, lines, cls = "") {
+    const n = el("g", { class: "box fade " + cls });
+    n.append(el("rect", { x, y, width: w, height: h, rx: 12 }));
+    lines.forEach((t, i) => n.append(el("text", { x: x + w / 2, y: y + h / 2 + (i - (lines.length - 1) / 2) * 22 + 6, "text-anchor": "middle" }, t)));
+    svg.append(n); return n;
+  }
+  function arrow(svg, x1, y1, x2, y2, cls = "") {
+    const n = el("path", { class: "arrow fade " + cls, d: `M${x1} ${y1} L${x2} ${y2}` });
+    svg.append(n); return n;
+  }
+  function label(svg, x, y, text, cls = "", anchor = "middle") {
+    const n = el("text", { x, y, class: "fade " + cls, "text-anchor": anchor }, text);
+    svg.append(n); return n;
+  }
+  const hide = (...ns) => ns.forEach((n) => (n.style.opacity = 0));
+  const show = (...ns) => ns.forEach((n) => (n.style.opacity = 1));
+
+  // one scene per level: build() draws the question, reveal() plays the answer
+  const SCENES = {
+    open(svg) {
+      axis(svg);
+      const ghost = range(svg, 90, 160, "a picked start");
+      ghost.querySelector("rect").setAttribute("stroke-dasharray", "8 6");
+      ghost.style.opacity = 0.75;
+      const cl = chainlink(svg, 420);
+      const real = range(svg, 340, 160, "the range"); hide(real);
+      const p = pool(svg, 420, "pool starts here"); hide(p);
+      const no = label(svg, 170, 132, "NotThroughOpen", "bad-t"); hide(no);
+      return () => { ghost.style.opacity = 0.25; show(no, real, p); };
+    },
+    join(svg) {
+      axis(svg);
+      range(svg, 220, 200);
+      chainlink(svg, 320);
+      const p = pool(svg, 560, "pushed pool price");
+      svg.append(el("path", { class: "bracket", d: "M320 116 L320 106 L420 106 L420 116" }));
+      label(svg, 370, 98, "offsetMax", "muted");
+      const coin = box(svg, 470, 70, 140, 50, ["new money"], "hot");
+      coin.classList.add("move");
+      const no = label(svg, 540, 150, "PoolPriceOff", "bad-t"); hide(no);
+      return () => { coin.classList.remove("hot"); coin.classList.add("bad"); show(no); };
+    },
+    rule(svg) {
+      axis(svg);
+      const r = range(svg, 160, 160, "the range");
+      chainlink(svg, 480, false, "the price moved");
+      pool(svg, 480);
+      label(svg, 30, 22, "two swaps, one block", "muted", "start");
+      const s1 = box(svg, 30, 34, 120, 44, ["swap 1"], "hot");
+      const s2 = box(svg, 170, 34, 120, 44, ["swap 2"]);
+      const t1 = label(svg, 400, 135, "moved by swap 1", "acc-t"); hide(t1);
+      const t2 = label(svg, 230, 104, "no move", "muted"); hide(t2);
+      return () => { move(r, 400); show(t1, t2); s1.classList.replace("hot", "good"); };
+    },
+    fee(svg) {
+      chainlink(svg, 560, true);
+      svg.append(el("rect", { class: "meter", x: 40, y: 150, width: 460, height: 24, rx: 12 }));
+      const fill = el("rect", { class: "meter-fill fade", x: 40, y: 150, width: 92, height: 24, rx: 12 }); svg.append(fill); hide(fill);
+      label(svg, 40, 210, "0", "muted", "start");
+      label(svg, 500, 210, "the cap, at most 1%", "muted", "end");
+      label(svg, 40, 120, "fee = min(cap, base + gap x gapSlope + move x moveSlope)", "", "start");
+      const b = label(svg, 132, 250, "the base fee", "acc-t"); hide(b);
+      const q = label(svg, 270, 166, "?", "muted");
+      return () => { show(fill, b); hide(q); };
+    },
+    wait(svg) {
+      axis(svg);
+      const r = range(svg, 330, 200, "the range");
+      chainlink(svg, 430);
+      pool(svg, 430);
+      const w = box(svg, 20, 140, 210, 70, ["Ana's waiting order", "USDC to buy ETH"]);
+      const s = box(svg, 20, 16, 210, 56, ["Ben sells ETH"], "hot");
+      const a1 = arrow(svg, 125, 74, 125, 132, "good"); hide(a1);
+      const a2 = arrow(svg, 232, 44, 380, 140, ""); hide(a2);
+      const t = label(svg, 330, 110, "only the rest", "muted"); hide(t);
+      const f = label(svg, 125, 236, "half the fee to providers", "ok-t"); hide(f);
+      return () => { w.classList.add("good"); show(a1, a2, t, f); r.classList.add("fade"); };
+    },
+    after(svg) {
+      axis(svg);
+      const xs = [240, 320, 400, 480];
+      const orders = xs.map((x, i) => {
+        const n = el("g", { class: "order fade" });
+        n.append(el("rect", { x, y: 170, width: 80, height: 70, rx: 8 }));
+        n.append(el("text", { x: x + 40, y: 212, "text-anchor": "middle" }, "order " + (i + 1)));
+        svg.append(n); return n;
+      });
+      const p = pool(svg, 200, "price");
+      label(svg, 40, 60, "one tick spacing each", "muted", "start");
+      const t = label(svg, 360, 120, "3 filled, order 4 waits", "ok-t"); hide(t);
+      return () => { move(p, 520); setTimeout(() => orders.slice(0, 3).forEach((o) => o.classList.add("filled")), 650); show(t); };
+    },
+    exit(svg) {
+      axis(svg);
+      const r = range(svg, 150, 220, "your shares");
+      chainlink(svg, 260, true, "Chainlink: dead");
+      box(svg, 20, 20, 170, 48, ["curator: gone"], "bad");
+      const wallet = box(svg, 470, 150, 150, 80, ["your wallet"]);
+      const c1 = box(svg, 300, 160, 60, 32, ["ETH"], "good"); c1.classList.add("move");
+      const c2 = box(svg, 300, 200, 60, 32, ["USDC"], "good"); c2.classList.add("move");
+      hide(c1, c2);
+      const t = label(svg, 545, 120, "paid in kind", "ok-t"); hide(t);
+      return () => { show(c1, c2); requestAnimationFrame(() => { move(c1, 190); move(c2, 190); }); wallet.classList.add("good"); show(t); };
+    },
+    stock(svg) {
+      const a = box(svg, 10, 30, 120, 54, ["TSLA"], "hot");
+      const b = box(svg, 170, 20, 200, 74, ["pinned route", "TSLA/USDG, no hook"], "warn");
+      const c = box(svg, 410, 20, 220, 74, ["USDG at least", "Chainlink less the band?"]);
+      const d = box(svg, 170, 180, 200, 74, ["StockDoor.joinOne"]);
+      const e = box(svg, 410, 180, 220, 74, ["The pool's shares"]);
+      arrow(svg, 132, 57, 164, 57); arrow(svg, 372, 57, 404, 57);
+      const a3 = arrow(svg, 470, 96, 330, 176); const a4 = arrow(svg, 372, 217, 404, 217);
+      label(svg, 270, 120, "pushed by a big sale", "", "middle").setAttribute("style", "fill: var(--color-warn); font-weight: 700");
+      const no = label(svg, 520, 140, "BelowFeed: refused", "bad-t"); hide(no);
+      return () => { c.classList.add("bad"); show(no); a3.style.opacity = 0.2; a4.style.opacity = 0.2; d.style.opacity = 0.35; e.style.opacity = 0.35; };
+    },
+  };
+
+  let revealScene = null;
+
+  function paintProgress() {
+    bars.forEach((b, i) => { b.className = results[i] !== null ? "done" : i === at ? "now" : ""; });
+    scoreEl.textContent = results.filter((r) => r === true).length;
+  }
+
+  function start() {
+    at = -1; picked = null; results = Array(LEVELS.length).fill(null); paintProgress();
+    main.innerHTML = `<section class="card" aria-labelledby="t">
+      <h1 id="t">Play one swap</h1>
+      <p class="lead">Eight moves in one pool's life. Each shows the hook's own lines and asks you one thing. The answer comes with the test that proves it.</p>
+      <ol class="route">${LEVELS.map((l) => `<li><b>${esc(l.stage)}</b>${esc(l.step)}</li>`).join("")}</ol>
+      <div class="row"><button class="next" id="go" type="button">Start</button>
+      <p class="keys">Keys: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to choose, <kbd>Enter</kbd> for the next level, a digit up to <kbd>8</kbd> to jump to a level, <kbd>R</kbd> to start again${window.parent !== window ? ", <kbd>Esc</kbd> back to the slides" : ""}.</p></div>
+    </section>`;
+    document.getElementById("go").onclick = () => go(0);
+    document.getElementById("go").focus({ preventScroll: true });
+  }
+
+  function go(i) {
+    at = i; picked = null;
+    if (at >= LEVELS.length) return end();
+    const L = LEVELS[at];
+    paintProgress();
+    main.innerHTML = `<section class="level" aria-labelledby="lt">
+      <div class="col-a">
+        <div class="stage-name"><h1 id="lt">${esc(L.stage)}</h1><span class="step">Level ${at + 1} of 8. ${esc(L.step)}</span></div>
+        <div class="board"><svg id="board" viewBox="0 0 640 300" role="img" aria-label="${esc(L.rule)}"><defs><marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker></defs></svg></div>
+        <p class="rule">${esc(L.rule)}</p>
+        <div class="reveal" id="reveal" aria-live="polite"></div>
+      </div>
+      <div class="col-b">
+        ${codeBlock(L.id)}
+        <div class="ask"><h2>${esc(L.ask)}</h2>
+          <div class="options" role="group" aria-label="Your answer">${L.options.map((o, k) => `<button class="opt" type="button" data-k="${k}"><kbd>${k + 1}</kbd><span>${esc(o)}</span></button>`).join("")}</div>
+        </div>
+      </div>
+    </section>`;
+    revealScene = SCENES[L.id](document.getElementById("board"));
+    main.querySelectorAll(".opt").forEach((b) => (b.onclick = () => choose(+b.dataset.k)));
+    main.querySelector(".opt").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+
+  function choose(k) {
+    if (picked !== null || at < 0 || at >= LEVELS.length) return;
+    const L = LEVELS[at]; picked = k;
+    const ok = k === L.answer;
+    results[at] = ok;
+    main.querySelectorAll(".opt").forEach((b) => {
+      const j = +b.dataset.k; b.disabled = true;
+      if (j === L.answer) b.classList.add("right"); else if (j === k) b.classList.add("wrong");
+    });
+    if (revealScene) revealScene();
+    const r = document.getElementById("reveal");
+    r.innerHTML = `<p class="why"><span class="verdict ${ok ? "ok" : "no"}">${ok ? "Right." : "Not this one: the green answer is right."}</span> ${esc(L.why)}</p>
+      <div class="foot"><p class="proof">Proved by <b>${esc(L.test.name)}</b> in ${esc(L.test.file)}</p>
+      <button class="next" id="next" type="button">${at === LEVELS.length - 1 ? "See the score" : "Next"}</button></div>`;
+    r.classList.add("on");
+    if (innerWidth <= 860) r.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    document.getElementById("next").onclick = () => go(at + 1);
+    document.getElementById("next").focus({ preventScroll: true });
+    paintProgress();
+  }
+
+  function end() {
+    at = LEVELS.length; paintProgress();
+    const n = results.filter((r) => r === true).length;
+    main.innerHTML = `<section class="card" aria-labelledby="et">
+      <p class="score-big">${n}<span> of 8</span></p>
+      <h1 id="et">One pool's life, played.</h1>
+      <p class="lead">Chainlink sets the price, Uniswap does the trading, and the exit is always yours. Each rule you played has a test that fails if it breaks.</p>
+      <ol class="route">${LEVELS.map((l, i) => `<li class="${results[i] ? "got" : "miss"}"><b>${esc(l.stage)}</b>${esc(l.test.name)}</li>`).join("")}</ol>
+      <div class="row"><button class="next" id="again" type="button">Play again</button>${window.parent !== window ? '<button class="ghost" id="back" type="button">Back to the slides</button>' : ""}</div>
+    </section>`;
+    document.getElementById("again").onclick = start;
+    const back = document.getElementById("back"); if (back) back.onclick = close;
+    document.getElementById("again").focus({ preventScroll: true });
+  }
+
+  function close() { if (window.parent !== window) window.parent.postMessage({ hook: "close-game" }, "*"); }
+
+  function toggleScheme() {
+    const r = document.documentElement;
+    const dark = r.dataset.scheme ? r.dataset.scheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    r.dataset.scheme = dark ? "light" : "dark";
+  }
+
+  document.getElementById("restart").onclick = start;
+  document.getElementById("scheme").onclick = toggleScheme;
+
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (k === "Escape") return close();
+    if (k === "r" || k === "R") return start();
+    if (k === "l" || k === "L") return toggleScheme();
+    if (at >= 0 && at < LEVELS.length && picked === null && /^[1-3]$/.test(k)) { e.preventDefault(); return choose(+k - 1); }
+    // on the start, the end or an answered level, a digit 1 to 8 jumps to that level (the talk plays level 3; the film drives it through the deck)
+    if (/^[1-8]$/.test(k) && (at < 0 || at >= LEVELS.length || picked !== null)) { e.preventDefault(); return go(+k - 1); }
+    if (k === "Enter" || k === "ArrowRight" || k === " ") {
+      if (document.activeElement && document.activeElement.tagName === "BUTTON" && k !== "ArrowRight") return; // the button's own press
+      e.preventDefault();
+      if (at < 0) return go(0);
+      if (at < LEVELS.length && picked !== null) return go(at + 1);
+    }
+    if (k === "ArrowLeft" && at > 0 && at < LEVELS.length) { e.preventDefault(); go(at - 1); }
+  });
+
+  // touch: swipe left goes on once a level is answered
+  let tx = null;
+  document.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (tx === null) return;
+    const dx = e.changedTouches[0].clientX - tx; tx = null;
+    if (dx < -60 && at >= 0 && at < LEVELS.length && picked !== null) go(at + 1);
+  }, { passive: true });
+
+  // for the screenshot tool and the deck: jump to a level, answered or not
+  window.__game = { go, choose, start, end, levels: LEVELS.length, state: () => ({ at, picked }) };
+  // the deck drives the game when the film (tools/film.mjs) moves a step: level is 0-based, answer null asks, a number answers
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || m.hook !== "game" || !Number.isInteger(m.level)) return;
+    if (at !== m.level || (m.answer === null && picked !== null)) go(m.level);
+    if (Number.isInteger(m.answer) && picked === null) choose(m.answer);
+  });
+  if (window.parent !== window) window.parent.postMessage({ hook: "game-ready" }, "*");
+  start();
+})();
+</script>
+</body>
+</html>
