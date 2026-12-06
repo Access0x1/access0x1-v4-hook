@@ -9621,5 +9621,235 @@
       "extend/tests/sign-idle.test.ts"
     ],
     "note": "no wallet comes before the width"
+  },
+  {
+    "id": "S226",
+    "file": "extend/calls.ts",
+    "from": "isqrt(zeroForOne ? (price * 99n) / 100n : (price * 101n) / 100n)",
+    "to": "isqrt(zeroForOne ? (price * 100n) / 100n : (price * 101n) / 100n)",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor buy's limit at the price itself, not 1% past it"
+  },
+  {
+    "id": "S227",
+    "file": "extend/calls.ts",
+    "from": "  return { zeroForOne: at0 };",
+    "to": "  return { zeroForOne: !at0 };",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor buy that puts the floor token in, not flETH"
+  },
+  {
+    "id": "S228",
+    "file": "extend/calls.ts",
+    "from": "if (b.amountIn <= 0n || p.amountSpecified !== -b.amountIn) throw",
+    "to": "if (b.amountIn <= 0n) throw",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor buy of another amount than the plan accepted"
+  },
+  {
+    "id": "S229",
+    "file": "extend/calls.ts",
+    "from": "if (p.sqrtPriceLimitX96 !== floorBuyLimit(b.sqrtPriceX96, zeroForOne)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor buy with another price limit accepted"
+  },
+  {
+    "id": "S230",
+    "file": "extend/calls.ts",
+    "from": "if (!sameKey(k, b.key)) throw new NotOurCall(\"A floor buy is in the pool it was planned for",
+    "to": "if (false) throw new NotOurCall(\"A floor buy is in the pool it was planned for",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor buy in another pool than the plan's accepted"
+  },
+  {
+    "id": "S231",
+    "file": "extend/calls.ts",
+    "from": "if (ctx.partR?.live !== true) throw new NotOurCall(\"The floor sale is not checked on this network: no buy is sent",
+    "to": "if (false) throw new NotOurCall(\"The floor sale is not checked on this network: no buy is sent",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor buy sent before the record check"
+  },
+  {
+    "id": "S232",
+    "file": "extend/calls.ts",
+    "from": "if (value <= 0n || value !== ctx.floorBuy.amountIn) throw",
+    "to": "if (value <= 0n) throw",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a wrap of more or less ETH than the buy spends accepted"
+  },
+  {
+    "id": "S233",
+    "file": "extend/calls.ts",
+    "from": "if ((args[0] as bigint) !== 0n) throw new NotOurCall(\"flETH's deposit",
+    "to": "if (false) throw new NotOurCall(\"flETH's deposit",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a wrap with an argument other than 0 accepted"
+  },
+  {
+    "id": "S234",
+    "file": "extend/calls.ts",
+    "from": "if (!ctx.flEth || to !== getAddress(ctx.flEth)) throw new NotOurCall(\"A wrap goes",
+    "to": "if (!ctx.flEth) throw new NotOurCall(\"A wrap goes",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a wrap sent to another contract than the floor sale's flETH"
+  },
+  {
+    "id": "S235",
+    "file": "extend/calls.ts",
+    "from": "if ((args[1] as bigint) !== -p.amountSpecified) throw",
+    "to": "if ((args[1] as bigint) < -p.amountSpecified) throw",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor buy's approval of more flETH than the buy puts in accepted"
+  },
+  {
+    "id": "S236",
+    "file": "extend/calls.ts",
+    "from": "if (to !== getAddress(ctx.flEth as Address)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor buy's approval of another coin than flETH accepted"
+  },
+  {
+    "id": "S237",
+    "file": "extend/calls.ts",
+    "from": "if (getAddress(args[0] as string) !== routerOf(rec)) throw new NotOurCall(\"This approval names the swap router in the record as the spender, nothing else.\");\n      const p = inner.args[1]",
+    "to": "if (false) throw new NotOurCall(\"This approval names the swap router in the record as the spender, nothing else.\");\n      const p = inner.args[1]",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a floor buy's approval to another spender than the router accepted"
+  },
+  {
+    "id": "S238",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (s.flEthHeld < s.amount) return \"wrap\";",
+    "to": "if (s.flEthHeld < 0n) return \"wrap\";",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the buy offered before the wallet holds the flETH"
+  },
+  {
+    "id": "S239",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (s.routerAllowance < s.amount) return \"approve\";",
+    "to": "if (s.routerAllowance < 0n) return \"approve\";",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the buy offered before the router may take the flETH"
+  },
+  {
+    "id": "S240",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "buildApprove(rec, flEth, amountIn, code, \"router\")",
+    "to": "buildApprove(rec, flEth, amountIn * 2n, code, \"router\")",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the Buy step's approval more than the buy puts in"
+  },
+  {
+    "id": "S241",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "sellText: formatUnitsExact(got.value, decimals)",
+    "to": "sellText: formatUnitsExact(got.value, 18)",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the Sell box filled in ETH's decimals, not the floor token's"
+  },
+  {
+    "id": "S242",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "setAmount(after.sellText);",
+    "to": "setAmount(buyText);",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the Sell box filled with the ETH typed, not what the buy brought"
+  },
+  {
+    "id": "S243",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "if (s.step === \"wrap\" && s.typed > s.eth) return",
+    "to": "if (false) return",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "a wrap of more ETH than the wallet holds offered"
+  },
+  {
+    "id": "S244",
+    "file": "extend/components/floor-sale-panel.tsx",
+    "from": "export const BUY_DEFAULT = \"0.00005\";",
+    "to": "export const BUY_DEFAULT = \"0.0003\";",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "the Buy step opening at more than the main pool has room for"
+  },
+  {
+    "id": "S245",
+    "file": "extend/lens.ts",
+    "from": "if (getAddress(e.args.to) === who) sum += e.args.value;",
+    "to": "sum += e.args.value;",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "what the buy brought counted with transfers to others"
+  },
+  {
+    "id": "S246",
+    "file": "extend/lens.ts",
+    "from": "if (getAddress(log.address) !== coin || log.topics.length !== 3 || log.topics[0] !== TRANSFER_TOPIC) continue;",
+    "to": "if (log.topics.length !== 3 || log.topics[0] !== TRANSFER_TOPIC) continue;",
+    "tests": [
+      "extend/tests/floor-sale.test.ts"
+    ],
+    "note": "what the buy brought counted in another token"
+  },
+  {
+    "id": "S247",
+    "file": "extend/scripts/build-networks.mjs",
+    "from": "if ((getAddress(k.currency0) === flEth) === (getAddress(k.currency1) === flEth)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a floor pool without the helper's flETH on exactly one side named"
+  },
+  {
+    "id": "S248",
+    "file": "extend/scripts/build-networks.mjs",
+    "from": "if (hook !== getAddress(dep.hook)) throw",
+    "to": "if (false) throw",
+    "tests": [
+      "extend/tests/net-switch.test.ts"
+    ],
+    "note": "a FloorToDollars of another hook named"
   }
 ]

@@ -7,9 +7,14 @@
 // (sdk/attribution.ts, the repository's own encoder, used as it is). Part R's calls (the pot, the tip jar, the floor sale) go only to the
 // contract the record names, only once extend/record.ts's check of them passed on a read of the chain, each with exactly the value its
 // contract demands; an approval for one names that contract as the spender, for exactly the amount that call takes of that coin.
+// A FLOOR BUY (the floor sale's Buy step) is three calls, each only once that check passed: WRAP, deposit(0) to the floor sale's own flEth()
+// read in it, carrying exactly the ETH the buy spends; an approval of exactly that flETH to the record's swap router; and the router's swap
+// in a floor pool the record lists, flETH in, exact input of exactly that amount, its price limit 1% past the pool's price at the reading
+// the buy was planned from (FloorBuy), and nothing else of a swap passes as a floor buy.
 
 import { decodeFunctionData, encodeFunctionData, getAddress, keccak256, parseAbi, toHex, type Abi, type Address, type Hex } from "viem";
 import { appendSuffix, decodeSuffix } from "../../sdk/attribution";
+import { MAX_SQRT_PRICE, MIN_SQRT_PRICE } from "./math";
 import abiJson from "./mandate.abi.json";
 import partrJson from "./partr.abi.json";
 import stockJson from "./stock.abi.json";
@@ -29,6 +34,10 @@ export const ERC20_ABI = parseAbi([
   "function decimals() view returns (uint8)",
   "function symbol() view returns (string)",
 ]);
+/** NFTX's flETH, as the floor buy meets it: deposit(0) with the ETH as the call's value wraps exactly that ETH, one for one. Its selector
+ *  0xb6b55f25 is in flETH's code on Ethereum; on a fork at block 26568317 (2026-12-06) deposit(0) with 0.00005 ETH gave exactly 5e13 flETH
+ *  and deposit(1) reverted. */
+export const FLETH_ABI = parseAbi(["function deposit(uint256) payable"]);
 
 /** v4-core's PoolSwapTest.swap (lib/uniswap-hooks/lib/v4-core/src/test/PoolSwapTest.sol): the router the record names as swapRouter. Its
  *  BalanceDelta return is an int256. extend/tests/calls.test.ts checks this against the source. */
@@ -72,7 +81,7 @@ export const SWAP_ROUTER_ABI = [
   },
 ] as const;
 
-export type CallName = "exit" | "join" | "steer" | "approve" | "swap" | PartRCall | "enterWithStock" | "enterWithPermit" | BorrowCall | LendCall;
+export type CallName = "exit" | "join" | "steer" | "approve" | "swap" | "wrapFlEth" | PartRCall | "enterWithStock" | "enterWithPermit" | BorrowCall | LendCall;
 /** The Lend page's StockLend calls (Sepolia and Robinhood Chain testnet): each goes to the StockLend its network's record names. */
 export type LendCall = "lendUsdg" | "lendWith" | "withdrawLend" | "startPool" | "bring" | "repayLoan" | "exitLoan" | "stakeLend" | "unstakeLend" | "claimStake" | "splitPot";
 /** The Borrow page's Morpho Blue calls (Robinhood Chain): each goes to the Morpho the borrow record names, never anywhere else. */
@@ -261,6 +270,99 @@ export function buildSell(rec: MandateRecord, floorPool: PoolKey, dollarPool: Po
   return potCall(rec, "sell", data, 0n, code, "floorToDollars");
 }
 
+// ---- the floor sale's Buy step: wrap ETH into flETH, approve it to the router, buy the floor token in NFTX's pool ----
+
+/** A floor buy as planned from one reading of its floor pool: the pool, exactly the flETH it puts in, and the pool's square-root price at
+ *  that reading, from which its price limit follows (floorBuyLimit). */
+export type FloorBuy = { key: PoolKey; amountIn: bigint; sqrtPriceX96: bigint };
+
+/** The integer square root, floor: the largest r with r * r <= n. Newton's integer steps from a power of two at or above the root, which fall
+ *  to the floor and stop there. (A float's guess is no start: at NFTX's PUNK pool's price, a 188-bit number, Math.sqrt is off by about 5.9e11,
+ *  and stepping by one from there hangs.) */
+export function isqrt(n: bigint): bigint {
+  if (n < 0n) throw new Error("no square root of a negative number");
+  if (n < 2n) return n;
+  let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
+  for (;;) {
+    const y = (x + n / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
+}
+
+/** The price limit of a floor buy: the pool's price moved 1% the way the buy moves it (flETH in as currency0 lowers it, as currency1 raises
+ *  it), as a square-root price, floor. A buy whose price would pass it stops there and takes less. */
+export function floorBuyLimit(sqrtPriceX96: bigint, zeroForOne: boolean): bigint {
+  const price = sqrtPriceX96 * sqrtPriceX96;
+  const limit = isqrt(zeroForOne ? (price * 99n) / 100n : (price * 101n) / 100n);
+  if (limit <= MIN_SQRT_PRICE || limit >= MAX_SQRT_PRICE) throw new NotOurCall("The floor pool's price is at the edge of what v4 allows: no buy is sent.");
+  return limit;
+}
+
+/** The floor pool a buy goes to: one the record lists, exactly (all five fields), with flETH on exactly one side. flETH goes in, so the buy
+ *  is zeroForOne exactly when flETH is currency0. */
+function floorBuySide(rec: MandateRecord, key: PoolKey, flEth: Address | undefined): { zeroForOne: boolean } {
+  if (!flEth) throw new NotOurCall("A floor buy needs flETH's address, read from the floor sale.");
+  if (!rec.floorPools.some((p) => sameKey(p.key, key))) throw new NotOurCall("A floor buy is in a floor pool the record lists, nothing else.");
+  const fl = getAddress(flEth);
+  const at0 = getAddress(key.currency0) === fl;
+  if (at0 === (getAddress(key.currency1) === fl)) throw new NotOurCall("A floor pool has flETH on exactly one side.");
+  return { zeroForOne: at0 };
+}
+
+/** WRAP: exactly `amount` of ETH into flETH, the call's value; deposit's one argument is 0 (flETH reverts on any other). It goes to the floor
+ *  sale's own flEth(), read in the record check, and only on a network whose record names the floor sale. */
+export function buildWrapFlEth(rec: MandateRecord, flEth: Address, amount: bigint, code = builderCode()): Built {
+  partROf(rec, "floorToDollars");
+  if (amount <= 0n) throw new NotOurCall("A wrap turns more than nothing into flETH.");
+  const data = encodeFunctionData({ abi: FLETH_ABI, functionName: "deposit", args: [0n] });
+  return { name: "wrapFlEth", to: getAddress(flEth), value: amount, ...withSuffix(data, code), words: entry("wrapFlEth").words };
+}
+
+/** BUY A FLOOR TOKEN: the record's swap router's swap in a listed floor pool, flETH in, exact input of exactly amountIn, its price limit 1%
+ *  past the price read. No value: flETH is a token, approved to the router first (buildApprove with spender "router"). */
+export function buildFloorBuy(rec: MandateRecord, b: FloorBuy, flEth: Address, code = builderCode()): Built {
+  const router = routerOf(rec);
+  partROf(rec, "floorToDollars");
+  const { zeroForOne } = floorBuySide(rec, b.key, flEth);
+  if (b.amountIn <= 0n) throw new NotOurCall("A floor buy puts in more than nothing.");
+  const data = encodeFunctionData({
+    abi: SWAP_ROUTER_ABI,
+    functionName: "swap",
+    args: [keyTuple(b.key), { zeroForOne, amountSpecified: -b.amountIn, sqrtPriceLimitX96: floorBuyLimit(b.sqrtPriceX96, zeroForOne) }, { takeClaims: false, settleUsingBurn: false }, "0x"],
+  });
+  return { name: "swap", to: router, value: 0n, ...withSuffix(data, code), words: (entry("swap") as { floorWords: string }).floorWords };
+}
+
+/** A floor buy's own rules, once its bytes decoded exactly: the record check passed, the router in the record, a listed floor pool, flETH in,
+ *  exact input of exactly the planned amount, the limit 1% past the planned price, no claims, no hook data, no value. */
+function checkFloorBuy(rec: MandateRecord, to: Address, value: bigint, args: readonly unknown[], ctx: Context): void {
+  if (ctx.partR?.live !== true) throw new NotOurCall("The floor sale is not checked on this network: no buy is sent until the record check passes.");
+  if (to !== routerOf(rec)) throw new NotOurCall("A floor buy goes to the swap router in the record, nothing else.");
+  const b = ctx.floorBuy as FloorBuy;
+  const [k, p, t, hookData] = args as [PoolKey, { zeroForOne: boolean; amountSpecified: bigint; sqrtPriceLimitX96: bigint }, { takeClaims: boolean; settleUsingBurn: boolean }, Hex];
+  if (!sameKey(k, b.key)) throw new NotOurCall("A floor buy is in the pool it was planned for, nothing else.");
+  const { zeroForOne } = floorBuySide(rec, k, ctx.flEth);
+  if (p.zeroForOne !== zeroForOne) throw new NotOurCall("A floor buy puts flETH in, never the floor token.");
+  if (b.amountIn <= 0n || p.amountSpecified !== -b.amountIn) throw new NotOurCall("A floor buy is exact input of exactly the flETH shown.");
+  if (p.sqrtPriceLimitX96 !== floorBuyLimit(b.sqrtPriceX96, zeroForOne)) throw new NotOurCall("A floor buy's price limit is 1% past the pool's price at its reading, nothing else.");
+  if (t.takeClaims || t.settleUsingBurn) throw new NotOurCall("A swap settles in the coins themselves, never in claims.");
+  if (hookData !== "0x") throw new NotOurCall("A swap carries no data for the hook.");
+  if (value !== 0n) throw new NotOurCall("A floor buy carries no value: flETH is a token.");
+}
+
+/** A wrap's own rules: the record check passed, the floor sale named, the floor sale's own flETH as the target, argument 0, and exactly the
+ *  ETH of the floor buy it goes with as its value. */
+function checkWrap(rec: MandateRecord, to: Address, value: bigint, args: readonly unknown[], ctx: Context): void {
+  if (ctx.partR?.live !== true) throw new NotOurCall("The floor sale is not checked on this network: nothing is wrapped until the record check passes.");
+  partROf(rec, "floorToDollars");
+  if (rec.floorPools.length === 0) throw new NotOurCall("The record lists no floor pool: there is nothing to buy with flETH.");
+  if (!ctx.flEth || to !== getAddress(ctx.flEth)) throw new NotOurCall("A wrap goes to the floor sale's own flETH, nothing else.");
+  if ((args[0] as bigint) !== 0n) throw new NotOurCall("flETH's deposit takes 0 as its argument; the ETH is the call's value.");
+  if (!ctx.floorBuy) throw new NotOurCall("A wrap goes with the floor buy it pays for.");
+  if (value <= 0n || value !== ctx.floorBuy.amountIn) throw new NotOurCall("A wrap carries exactly the ETH the floor buy spends, never more or less.");
+}
+
 /** What a part R call takes from the caller with transferFrom: each coin, the exact amount and the contract that takes it. ETH is never in
  *  this list (it is the call's value). `flEth` is the floor sale's own flEth(), read from the chain: the floor token is the pool's other side. */
 export function pullsOf(rec: MandateRecord, name: CallName, args: readonly unknown[], flEth?: Address): { spender: Address; token: Address; amount: bigint }[] {
@@ -367,6 +469,8 @@ export type Context = {
   partR?: PartRCheck;
   forCall?: { to: string; data: Hex; value?: bigint };
   flEth?: Address;
+  /** A floor buy's plan: the swap, its approval (with forCall the swap) and its wrap are each checked against it. */
+  floorBuy?: FloorBuy;
 };
 
 /** The table, enforced. Returns the decoded call; throws NotOurCall for anything else. */
@@ -382,8 +486,8 @@ export function assertOurCall(rec: MandateRecord, call: { to: string; data: Hex;
   const name = listed.name as CallName;
   // Robinhood Chain's Stock Token join has its own record and its own check (assertStockCall); it never passes as a call of this network.
   if (name === "enterWithStock" || name === "enterWithPermit") throw new NotOurCall("A join with a Stock Token is checked against the Robinhood Chain record only.");
-  const contract = "contract" in listed ? (listed.contract as keyof typeof PARTR_ABI) : null;
-  const abi = (contract ? PARTR_ABI[contract] : name === "approve" ? ERC20_ABI : name === "swap" ? SWAP_ROUTER_ABI : MANDATE_ABI) as Abi;
+  const contract = "contract" in listed && name !== "wrapFlEth" ? (listed.contract as keyof typeof PARTR_ABI) : null;
+  const abi = (name === "wrapFlEth" ? FLETH_ABI : contract ? PARTR_ABI[contract] : name === "approve" ? ERC20_ABI : name === "swap" ? SWAP_ROUTER_ABI : MANDATE_ABI) as Abi;
   let decoded: { functionName: string; args?: readonly unknown[] };
   try {
     decoded = decodeFunctionData({ abi, data }) as { functionName: string; args?: readonly unknown[] };
@@ -409,6 +513,17 @@ export function assertOurCall(rec: MandateRecord, call: { to: string; data: Hex;
       if ((args[1] as bigint) !== takes.amount) throw new NotOurCall("An approval is for the exact amount the call takes, never more.");
       return { name, args };
     }
+    if (ctx.spender === "router" && ctx.floorBuy) {
+      // an approval for a floor buy: of flETH, to the record's router, for exactly what the buy it goes with puts in; the buy must pass itself
+      if (!ctx.forCall) throw new NotOurCall("An approval for a floor buy goes with the buy it is for.");
+      const inner = assertOurCall(rec, ctx.forCall, { partR: ctx.partR, flEth: ctx.flEth, floorBuy: ctx.floorBuy });
+      if (inner.name !== "swap") throw new NotOurCall("An approval for a floor buy goes with the buy it is for.");
+      if (to !== getAddress(ctx.flEth as Address)) throw new NotOurCall("An approval for a floor buy is for flETH, the coin it puts in, nothing else.");
+      if (getAddress(args[0] as string) !== routerOf(rec)) throw new NotOurCall("This approval names the swap router in the record as the spender, nothing else.");
+      const p = inner.args[1] as { amountSpecified: bigint };
+      if ((args[1] as bigint) !== -p.amountSpecified) throw new NotOurCall("An approval is for the exact amount the buy puts in, never more.");
+      return { name, args };
+    }
     const key = ctx.key;
     if (!key) throw new NotOurCall("An approval needs the pool it is for.");
     if (to !== getAddress(key.currency0) && to !== getAddress(key.currency1)) throw new NotOurCall("An approval goes to one of the pool's two tokens only.");
@@ -420,6 +535,14 @@ export function assertOurCall(rec: MandateRecord, call: { to: string; data: Hex;
       if (getAddress(args[0] as string) !== routerOf(rec)) throw new NotOurCall("This approval names the swap router in the record as the spender, nothing else.");
     } else if (getAddress(args[0] as string) !== hook) throw new NotOurCall("An approval names the hook as the spender, nothing else.");
     if (ctx.exactApproval === undefined || (args[1] as bigint) !== ctx.exactApproval) throw new NotOurCall("An approval is for the exact amount shown, never more.");
+    return { name, args };
+  }
+  if (name === "swap" && ctx.floorBuy) {
+    checkFloorBuy(rec, to, value, args, ctx);
+    return { name, args };
+  }
+  if (name === "wrapFlEth") {
+    checkWrap(rec, to, value, args, ctx);
     return { name, args };
   }
   if (name === "swap") {

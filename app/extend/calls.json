@@ -1,5 +1,5 @@
 {
-  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json; for swap the record's swapRouter (v4-core's PoolSwapTest), sent only to put the pool's price back at Chainlink's before a join, its price limit Chainlink's price; for approve one of the pool's two tokens with the hook, or for the coin a swap puts in the swapRouter, as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0), which carries exactly its ETH maximum (the hook sends back what the shares did not cost in the same transaction), and a swap that puts ETH in, which carries exactly its most (the router sends back what the swap did not use in the same call). ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. Part R's calls (file 08) go to the part R contract the record names (the pot, the tip jar, the floor-token sale) and only once the record check of extend/record.ts passed on a read of the chain; their value is the one each contract's own check demands, an approval for one of them names that contract as the spender for exactly what the call it goes with takes, and ENTER carries none. extend/tests/calls.test.ts checks every selector against the ABI forge built (mandate.abi.json, partr.abi.json), and the swap against v4-core's PoolSwapTest source. JOIN WITH A STOCK TOKEN (Robinhood Chain only; enter, or enterWithPermit with the person's EIP-2612 signature) goes to the StockGate the record's stocks block names, in a pool of that block's hook, carries no value, and names a minimum of shares above zero; its approval goes to the token it pays in, names that StockGate as the spender, for exactly the amount it pays in (extend/calls.ts assertStockCall). The Borrow page's four calls (Robinhood Chain) go only to the Morpho Blue address deployment.json's mandate.stocks.borrow names, each naming one of its markets exactly, the person's own account as the one it is for and as the receiver, no callback data and no value (calls.ts assertBorrowCall).",
+  "about": "The Mandate hook's calls these pages may build, added to the template's table (lib/calls.ts stays as it is). Each has a fixed target: the hook in deployment.json; for swap the record's swapRouter (v4-core's PoolSwapTest), sent only to put the pool's price back at Chainlink's before a join, its price limit Chainlink's price; for approve one of the pool's two tokens with the hook, or for the coin a swap puts in the swapRouter, as the spender and the exact amount shown. No call carries native value except a JOIN into a pool whose first coin is the network's own (ETH, currency address 0), which carries exactly its ETH maximum (the hook sends back what the shares did not cost in the same transaction), and a swap that puts ETH in, which carries exactly its most (the router sends back what the swap did not use in the same call). ETH is never approved. The only bytes allowed after a call's arguments are an ERC-8021 builder-code suffix. Part R's calls (file 08) go to the part R contract the record names (the pot, the tip jar, the floor-token sale) and only once the record check of extend/record.ts passed on a read of the chain; their value is the one each contract's own check demands, an approval for one of them names that contract as the spender for exactly what the call it goes with takes, and ENTER carries none. extend/tests/calls.test.ts checks every selector against the ABI forge built (mandate.abi.json, partr.abi.json), and the swap against v4-core's PoolSwapTest source. JOIN WITH A STOCK TOKEN (Robinhood Chain only; enter, or enterWithPermit with the person's EIP-2612 signature) goes to the StockGate the record's stocks block names, in a pool of that block's hook, carries no value, and names a minimum of shares above zero; its approval goes to the token it pays in, names that StockGate as the spender, for exactly the amount it pays in (extend/calls.ts assertStockCall). The Borrow page's four calls (Robinhood Chain) go only to the Morpho Blue address deployment.json's mandate.stocks.borrow names, each naming one of its markets exactly, the person's own account as the one it is for and as the receiver, no callback data and no value (calls.ts assertBorrowCall). A FLOOR BUY (the money page, only where the record names the floor sale and lists a floor pool, and only once the record check passed) is three calls: WRAP ETH INTO flETH, deposit(0) to the floor sale's own flEth() read in that check, carrying exactly the ETH the buy spends; an approval of exactly that flETH to the record's swapRouter; and the swapRouter's swap in a floor pool the record lists, flETH in, exact input of exactly that amount, its price limit 1% past the pool's price at the read the buy was planned from (extend/calls.ts assertOurCall, ctx.floorBuy).",
   "calls": [
     {
       "name": "exit",
@@ -33,11 +33,11 @@
       "name": "approve",
       "signature": "approve(address,uint256)",
       "selector": "0x095ea7b3",
-      "target": "token0 or token1 of the pool, the coin a part R call takes, or the Stock Token a JOIN WITH A STOCK TOKEN pays in; on the Borrow page, the stock a PUT YOUR STOCK UP moves or the USDG a PAY BACK pays; on the Lend page, the USDG a LEND or REPAY pays, the coin a LEND WITH pays, or the token a BRING moves",
-      "spender": "hook; swapRouter for the coin a restoring swap puts in; the part R contract whose call takes the coin (pot, tipJar, floorToDollars); or the record's stockGate for a JOIN WITH A STOCK TOKEN; Morpho, for exactly the amount of the Borrow page's call it goes with; StockLend, for exactly the amount of the Lend page's call it goes with",
+      "target": "token0 or token1 of the pool, the coin a part R call takes, the flETH a BUY A FLOOR TOKEN puts in, or the Stock Token a JOIN WITH A STOCK TOKEN pays in; on the Borrow page, the stock a PUT YOUR STOCK UP moves or the USDG a PAY BACK pays; on the Lend page, the USDG a LEND or REPAY pays, the coin a LEND WITH pays, or the token a BRING moves",
+      "spender": "hook; swapRouter for the coin a restoring swap puts in; the part R contract whose call takes the coin (pot, tipJar, floorToDollars); swapRouter for the flETH a BUY A FLOOR TOKEN puts in; or the record's stockGate for a JOIN WITH A STOCK TOKEN; Morpho, for exactly the amount of the Borrow page's call it goes with; StockLend, for exactly the amount of the Lend page's call it goes with",
       "page": "money",
       "needsPrice": false,
-      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in; or let the pot, the tip jar or the floor sale take exactly what its own call takes. Never an unlimited amount, and never for ETH (it is sent with the call). For a JOIN WITH A STOCK TOKEN: let Mandate's StockGate take exactly the amount of the Stock Token you typed."
+      "words": "Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in; or let the pot, the tip jar or the floor sale take exactly what its own call takes; or let the swap router take exactly the flETH a floor buy puts in. Never an unlimited amount, and never for ETH (it is sent with the call). For a JOIN WITH A STOCK TOKEN: let Mandate's StockGate take exactly the amount of the Stock Token you typed."
     },
     {
       "name": "swap",
@@ -47,6 +47,7 @@
       "page": "money",
       "needsPrice": true,
       "words": "PUT THE PRICE BACK: one swap in this pool, exact input, its price limit at Chainlink's own price, so it stops there and takes only what that needs. Sent only in front of a JOIN while the pool is more than half its limit away from Chainlink's price. You get the other coin for what it takes.",
+      "floorWords": "BUY A FLOOR TOKEN: one swap in a floor pool the record lists (NFTX's own), flETH in, exact input of exactly the flETH shown, its price limit 1% past the pool's price at one read, so a price that moved further stops it there. You get the floor token for the flETH it takes. It carries no value: flETH is a token, approved to the swap router first.",
       "value": "its most (minus amountSpecified) when ETH goes in, else 0"
     },
     {
@@ -141,6 +142,17 @@
       "page": "money",
       "needsPrice": false,
       "words": "SELL FOR DOLLARS: exactly the amount shown of a floor token, through its flETH pool, unwrapped to ETH, then through this ETH pool of the hook, in one transaction; at least the minimum shown arrives, or nothing happens."
+    },
+    {
+      "name": "wrapFlEth",
+      "contract": "flETH",
+      "signature": "deposit(uint256)",
+      "selector": "0xb6b55f25",
+      "target": "flEth",
+      "page": "money",
+      "needsPrice": false,
+      "words": "WRAP ETH INTO flETH: turn exactly the ETH shown into NFTX's flETH, one for one, the coin NFTX's floor pools trade in, so a floor buy can spend it. The ETH goes with the call; its one argument is 0.",
+      "value": "exactly the ETH wrapped, the amount of the floor buy it goes with"
     },
     {
       "name": "enterWithStock",

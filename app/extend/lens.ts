@@ -21,6 +21,7 @@ import {
   http,
   keccak256,
   parseAbi,
+  toEventSelector,
   type Abi,
   type Address,
   type Hex,
@@ -567,6 +568,25 @@ export async function floorQuoteOf(
   } as never);
   const [amountOut, eth] = (r as { result: [bigint, bigint] }).result;
   return at({ amountOut, eth }, "token units (smallest)", "FloorToDollars.quote(floorPool, dollarPool, amountIn) as eth_call", block);
+}
+
+const TRANSFER_EVENT = parseAbi(["event Transfer(address indexed from, address indexed to, uint256 value)"]);
+const TRANSFER_TOPIC = toEventSelector(TRANSFER_EVENT[0]);
+
+/** What one sent transaction moved of a token into an account: the sum of that token's own Transfer logs to the account in the transaction's
+ *  receipt, at the receipt's block. The floor sale's Buy step reads the floor token bought this way and puts it in the Sell box. */
+export async function receivedIn(hash: Hex, token: Address, to: Address, c: Reader = lensClient()): Promise<Reading<bigint>> {
+  const r = await c.getTransactionReceipt({ hash });
+  const coin = getAddress(token);
+  const who = getAddress(to);
+  let sum = 0n;
+  for (const log of r.logs) {
+    // only the token's own Transfer(from, to, value): an Approval has three topics too, and is not a transfer
+    if (getAddress(log.address) !== coin || log.topics.length !== 3 || log.topics[0] !== TRANSFER_TOPIC) continue;
+    const e = decodeEventLog({ abi: TRANSFER_EVENT, data: log.data, topics: log.topics });
+    if (getAddress(e.args.to) === who) sum += e.args.value;
+  }
+  return at(sum, "token units", "ERC20 Transfer logs of the token to the account, in the transaction's receipt", r.blockNumber);
 }
 
 // ── the site's helper (not a chain read) ─────────────────────────────────────────────────────────────────────────────────────────

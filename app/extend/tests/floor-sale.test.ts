@@ -3,12 +3,14 @@
 // dollars come only from an ETH pool of the record's hook; the number shown is quote() at one block, and the sale is sent with that less half
 // a percent; the approval is exactly the amount, to the helper, checked against the sale; and nothing passes without the record check.
 
-import { type Address } from "viem";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, parseAbi, type Address, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
-import { assertOurCall, NotOurCall } from "../calls";
-import { FloorSalePanel, dollarPoolsOf, floorOffers, floorSentence, sellAmount, sellApproval, sellBlocker, sellCall } from "../components/floor-sale-panel";
-import { mandate, parseRecord } from "../deployment";
-import { floorQuoteOf, type Reader } from "../lens";
+import { assertOurCall, buildWrapFlEth, ERC20_ABI, FLETH_ABI, floorBuyLimit, isqrt, NotOurCall, SWAP_ROUTER_ABI } from "../calls";
+import { afterBuy, BUY_DEFAULT, buyAmount, buyBlocker, buyCalls, buyLabel, buyStep, FloorSalePanel, dollarPoolsOf, floorOffers, floorSentence, sellAmount, sellApproval, sellBlocker, sellCall } from "../components/floor-sale-panel";
+import { mandate, parseRecord, recordFor, type PoolKey } from "../deployment";
+import { floorQuoteOf, receivedIn, type Reader } from "../lens";
 import { ZERO_ADDRESS } from "../record";
 import { minOutOf } from "../screens/human";
 import { MoneyPage } from "../screens/money";
@@ -21,6 +23,7 @@ const WETH = a(0x0c);
 const PUNK = a(0x9a1);
 const ME = a(0xe1);
 const NFTX_HOOK = a(0x4e7);
+const EVENTS = parseAbi(["event Transfer(address indexed from, address indexed to, uint256 value)", "event Approval(address indexed owner, address indexed spender, uint256 value)"]);
 const POOLS = [
   { id: "0x" + "22".repeat(32), label: "Made-up ETH pool", key: { currency0: ZERO_ADDRESS, currency1: USDC, fee: 8388608, tickSpacing: 20 } },
   { id: "0x" + "33".repeat(32), label: "Made-up token pool", key: { currency0: USDC, currency1: WETH, fee: 8388608, tickSpacing: 20 } },
@@ -231,5 +234,229 @@ describe("the Sell button", () => {
     expect(sellBlocker({ ...ok, typed: 11n, needsApproval: true })).toMatch(/more than your wallet holds/);
     expect(sellBlocker({ ...ok, needsApproval: true, quoted: false })).toMatch(/^Approve exactly this amount/);
     expect(sellBlocker({ ...ok, quoted: false })).toMatch(/^Reading the quote/);
+  });
+});
+
+// THE BUY STEP (owner, 2026-12-06): three calls from the wallet, each checked against one plan: WRAP (flETH's deposit(0), the ETH as the
+// value), an approval of exactly that flETH to the record's router, and the router's swap in a listed floor pool, flETH in, exact input,
+// its price limit 1% past the price read. Then the floor token the buy brought, read from its own receipt, goes in the Sell box.
+describe("the Buy step", () => {
+  const ROUTER = a(0x7f0e);
+  const BUY_REC = partRRecord({ pools: POOLS, floorPools: FLOOR_POOLS, swapRouter: ROUTER });
+  const BUY_LIVE = liveFor(BUY_REC);
+  const [first, second] = floorOffers(BUY_REC, FLETH);
+  // NFTX's PUNK / flETH pool on Ethereum, read on a fork at block 26568317 (2026-12-06), and the limit worked out there by python's math.isqrt
+  const SQRT = 15036137857507171910888387324n;
+  const FORK_LIMIT = 14960768270822884526482041962n;
+  const AMOUNT = 50_000_000_000_000n;
+  const calls3 = (offer = first!, amount = AMOUNT, sqrt = SQRT) => buyCalls(BUY_REC, offer, FLETH, amount, sqrt, BUY_LIVE, null);
+  const swapArgs = (data: Hex) => decodeFunctionData({ abi: SWAP_ROUTER_ABI, data }).args as unknown as [PoolKey, { zeroForOne: boolean; amountSpecified: bigint; sqrtPriceLimitX96: bigint }, { takeClaims: boolean; settleUsingBurn: boolean }, Hex];
+  const swapData = (k: PoolKey, p: { zeroForOne: boolean; amountSpecified: bigint; sqrtPriceLimitX96: bigint }, t = { takeClaims: false, settleUsingBurn: false }, hookData: Hex = "0x") =>
+    encodeFunctionData({ abi: SWAP_ROUTER_ABI, functionName: "swap", args: [k, p, t, hookData] });
+
+  it("opens at 0.00005 ETH, read as 5e13 wei; an empty box is 0, a word is not an amount", () => {
+    expect(BUY_DEFAULT).toBe("0.00005");
+    expect(buyAmount(BUY_DEFAULT)).toBe(AMOUNT);
+    expect(buyAmount("")).toBe(0n);
+    expect(buyAmount("x")).toBeNull();
+    expect(buyAmount("0.0000000000000000001")).toBeNull();
+  });
+
+  it("the limit is 1% of the price past the price read, as a square root, floor: the fork's own number, and both ways", () => {
+    const lo = floorBuyLimit(SQRT, true);
+    expect(lo).toBe(FORK_LIMIT);
+    expect(lo * lo <= (SQRT * SQRT * 99n) / 100n && (SQRT * SQRT * 99n) / 100n < (lo + 1n) * (lo + 1n)).toBe(true);
+    const hi = floorBuyLimit(SQRT, false);
+    expect(hi * hi <= (SQRT * SQRT * 101n) / 100n && (SQRT * SQRT * 101n) / 100n < (hi + 1n) * (hi + 1n)).toBe(true);
+    // a price at the edge v4 allows leaves no room for the limit: no buy
+    expect(() => floorBuyLimit(4295128740n, true)).toThrow(/edge of what v4 allows/);
+  });
+
+  it("isqrt is the floor square root on 3,000 seeded numbers up to 2^320, and on the edges", () => {
+    let s = 0x5eedn;
+    const next = () => (s = (s * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n));
+    for (let i = 0; i < 3000; i++) {
+      const bits = BigInt(1 + (i % 320));
+      let n = 0n;
+      for (let w = 0n; w < bits; w += 64n) n = (n << 64n) | next();
+      n &= (1n << bits) - 1n;
+      const r = isqrt(n);
+      expect(r * r <= n && n < (r + 1n) * (r + 1n), n.toString()).toBe(true);
+    }
+    expect([0n, 1n, 2n, 3n, 4n, 99n, 100n].map(isqrt)).toEqual([0n, 1n, 1n, 1n, 2n, 9n, 10n]);
+    expect(() => isqrt(-1n)).toThrow();
+  });
+
+  it("the three calls: wrap is deposit(0) to the floor sale's flETH with exactly the ETH; the approval exactly that flETH to the router; the buy flETH in, exact input, the limit", () => {
+    const x = calls3();
+    expect(x.wrap.call).toMatchObject({ name: "wrapFlEth", to: FLETH, value: AMOUNT });
+    expect(decodeFunctionData({ abi: FLETH_ABI, data: x.wrap.call.data }).args).toEqual([0n]);
+    expect(x.wrap.call.data.slice(0, 10)).toBe("0xb6b55f25");
+    expect(x.approve.call).toMatchObject({ name: "approve", to: FLETH, value: 0n });
+    expect(decodeFunctionData({ abi: ERC20_ABI, data: x.approve.call.data }).args).toEqual([ROUTER, AMOUNT]);
+    expect(x.buy.call).toMatchObject({ name: "swap", to: ROUTER, value: 0n });
+    const [k, p, t, hookData] = swapArgs(x.buy.call.data);
+    expect(k).toEqual(first!.key);
+    expect(p).toEqual({ zeroForOne: true, amountSpecified: -AMOUNT, sqrtPriceLimitX96: FORK_LIMIT });
+    expect(t).toEqual({ takeClaims: false, settleUsingBurn: false });
+    expect(hookData).toBe("0x");
+    expect(x.buy.call.words).toMatch(/^BUY A FLOOR TOKEN/);
+    expect(x.wrap.call.words).toMatch(/^WRAP ETH INTO flETH/);
+    for (const c of [x.wrap, x.approve, x.buy]) expect(assertOurCall(BUY_REC, c.call, c.ctx).name).toBe(c.call.name);
+  });
+
+  it("in a floor pool with flETH second, the buy puts flETH in all the same: zeroForOne false, its limit 1% above", () => {
+    const x = calls3(second!);
+    const [, p] = swapArgs(x.buy.call.data);
+    expect(p).toEqual({ zeroForOne: false, amountSpecified: -AMOUNT, sqrtPriceLimitX96: floorBuyLimit(SQRT, false) });
+    expect(p.sqrtPriceLimitX96 > SQRT).toBe(true);
+    expect(assertOurCall(BUY_REC, x.buy.call, x.buy.ctx).name).toBe("swap");
+  });
+
+  it("a buy that is not exactly the plan is refused before a wallet sees it", () => {
+    const x = calls3();
+    const ctx = x.buy.ctx;
+    const k = first!.key;
+    const p = { zeroForOne: true, amountSpecified: -AMOUNT, sqrtPriceLimitX96: FORK_LIMIT };
+    const call = (data: Hex, more: { to?: Address; value?: bigint } = {}) => ({ to: more.to ?? ROUTER, data, value: more.value ?? 0n });
+    expect(assertOurCall(BUY_REC, call(swapData(k, p)), ctx).name).toBe("swap");
+    expect(() => assertOurCall(BUY_REC, call(swapData(k, { ...p, sqrtPriceLimitX96: FORK_LIMIT - 1n })), ctx)).toThrow(/price limit is 1%/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(k, { ...p, sqrtPriceLimitX96: 4295128740n })), ctx)).toThrow(/price limit is 1%/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(k, { ...p, amountSpecified: -AMOUNT - 1n })), ctx)).toThrow(/exactly the flETH shown/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(k, { ...p, amountSpecified: AMOUNT })), ctx)).toThrow(/exactly the flETH shown/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(k, { ...p, zeroForOne: false })), ctx)).toThrow(/puts flETH in/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(k, p), { to: OTHER }), ctx)).toThrow(/swap router in the record/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(k, p), { value: 1n }), ctx)).toThrow(/carries no value/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(k, p, { takeClaims: true, settleUsingBurn: false })), ctx)).toThrow(/never in claims/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(k, p, undefined, "0x01")), ctx)).toThrow(/no data for the hook/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(second!.key, p)), ctx)).toThrow(/pool it was planned for/);
+    // a pool the record does not list, even planned as one: refused when built and when checked
+    const foreign = { ...k, hooks: OTHER };
+    expect(() => buyCalls(BUY_REC, { ...first!, key: foreign }, FLETH, AMOUNT, SQRT, BUY_LIVE, null)).toThrow(/floor pool the record lists/);
+    expect(() => assertOurCall(BUY_REC, call(swapData(foreign, p)), { ...ctx, floorBuy: { ...ctx.floorBuy!, key: foreign } })).toThrow(/floor pool the record lists/);
+    // nothing passes without the record check or flETH's address; and without its plan the same bytes are no floor buy (only a restore is)
+    expect(() => assertOurCall(BUY_REC, x.buy.call, { ...ctx, partR: undefined })).toThrow(/not checked on this network/);
+    expect(() => assertOurCall(BUY_REC, x.buy.call, { ...ctx, flEth: undefined })).toThrow(/flETH's address/);
+    expect(() => assertOurCall(BUY_REC, x.buy.call, { partR: BUY_LIVE, flEth: FLETH })).toThrow(/put the pool's price back/);
+    // a record with no router, or no floor sale, builds no buy
+    expect(() => buyCalls(partRRecord({ pools: POOLS, floorPools: FLOOR_POOLS }), first!, FLETH, AMOUNT, SQRT, BUY_LIVE, null)).toThrow(/names no swap router/);
+    expect(() => buyCalls(BUY_REC, first!, FLETH, 0n, SQRT, BUY_LIVE, null)).toThrow(/more than nothing/);
+  });
+
+  it("a wrap that is not exactly the buy's is refused: argument 0, exactly its ETH, to the floor sale's own flETH, after the check", () => {
+    const x = calls3();
+    const ctx = x.wrap.ctx;
+    const dep = (arg: bigint) => encodeFunctionData({ abi: FLETH_ABI, functionName: "deposit", args: [arg] });
+    expect(assertOurCall(BUY_REC, { to: FLETH, data: dep(0n), value: AMOUNT }, ctx).name).toBe("wrapFlEth");
+    expect(() => assertOurCall(BUY_REC, { to: FLETH, data: dep(AMOUNT), value: AMOUNT }, ctx)).toThrow(/takes 0 as its argument/);
+    expect(() => assertOurCall(BUY_REC, { to: FLETH, data: dep(0n), value: AMOUNT + 1n }, ctx)).toThrow(/exactly the ETH the floor buy spends/);
+    expect(() => assertOurCall(BUY_REC, { to: FLETH, data: dep(0n), value: 0n }, ctx)).toThrow(/exactly the ETH the floor buy spends/);
+    expect(() => assertOurCall(BUY_REC, { to: OTHER, data: dep(0n), value: AMOUNT }, ctx)).toThrow(/floor sale's own flETH/);
+    expect(() => assertOurCall(BUY_REC, x.wrap.call, { ...ctx, partR: undefined })).toThrow(/not checked on this network/);
+    expect(() => assertOurCall(BUY_REC, x.wrap.call, { ...ctx, floorBuy: undefined })).toThrow(/goes with the floor buy/);
+    const noPools = partRRecord({ pools: POOLS, swapRouter: ROUTER });
+    expect(() => assertOurCall(noPools, x.wrap.call, { ...ctx, partR: liveFor(noPools) })).toThrow(/lists no floor pool/);
+    expect(() => buildWrapFlEth(partRRecord({ pools: POOLS, floorToDollars: null }), FLETH, AMOUNT, null)).toThrow(/names no floorToDollars/);
+    expect(() => buildWrapFlEth(BUY_REC, FLETH, 0n, null)).toThrow(/more than nothing/);
+  });
+
+  it("an approval that is not exactly the buy's flETH, to the router, is refused", () => {
+    const x = calls3();
+    const ctx = x.approve.ctx;
+    const approve = (token: Address, spender: Address, amount: bigint) => ({ to: token, data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [spender, amount] }), value: 0n });
+    expect(assertOurCall(BUY_REC, approve(FLETH, ROUTER, AMOUNT), ctx).name).toBe("approve");
+    expect(() => assertOurCall(BUY_REC, approve(FLETH, ROUTER, AMOUNT + 1n), ctx)).toThrow(/exact amount the buy puts in/);
+    expect(() => assertOurCall(BUY_REC, approve(FLETH, ROUTER, 2n ** 256n - 1n), ctx)).toThrow(/exact amount the buy puts in/);
+    expect(() => assertOurCall(BUY_REC, approve(FLETH, HOOK, AMOUNT), ctx)).toThrow(/swap router in the record as the spender/);
+    expect(() => assertOurCall(BUY_REC, approve(PUNK, ROUTER, AMOUNT), ctx)).toThrow(/for flETH, the coin it puts in/);
+    expect(() => assertOurCall(BUY_REC, x.approve.call, { ...ctx, forCall: undefined })).toThrow(/goes with the buy it is for/);
+    const sale = sellCall(BUY_REC, first!, dollarPoolsOf(BUY_REC)[0]!, { amountIn: 40n, out: 10n, deadline: 1n }, ME, null);
+    expect(() => assertOurCall(BUY_REC, x.approve.call, { ...ctx, forCall: sale })).toThrow(/goes with the buy it is for/);
+    // the buy it goes with must pass itself: an approval checked against a buy of another limit is refused with that buy's reason
+    const off = { ...x.buy.call, data: swapData(first!.key, { zeroForOne: true, amountSpecified: -AMOUNT, sqrtPriceLimitX96: FORK_LIMIT + 1n }) };
+    expect(() => assertOurCall(BUY_REC, x.approve.call, { ...ctx, forCall: off })).toThrow(/price limit is 1%/);
+    expect(() => assertOurCall(BUY_REC, x.approve.call, { ...ctx, partR: undefined })).toThrow(/not checked on this network/);
+  });
+
+  it("one press sends the next call, from what the wallet holds: wrap, then approve, then buy", () => {
+    expect(buyStep({ flEthHeld: 0n, routerAllowance: 0n, amount: AMOUNT })).toBe("wrap");
+    expect(buyStep({ flEthHeld: AMOUNT - 1n, routerAllowance: AMOUNT, amount: AMOUNT })).toBe("wrap");
+    expect(buyStep({ flEthHeld: AMOUNT, routerAllowance: AMOUNT - 1n, amount: AMOUNT })).toBe("approve");
+    expect(buyStep({ flEthHeld: AMOUNT, routerAllowance: AMOUNT, amount: AMOUNT })).toBe("buy");
+    expect(buyLabel("wrap", "0.00005", "PUNK")).toBe("1 of 3: Wrap 0.00005 ETH into flETH");
+    expect(buyLabel("approve", "0.00005", "PUNK")).toBe("2 of 3: Approve exactly 0.00005 flETH to the swap router");
+    expect(buyLabel("buy", "0.00005", "PUNK")).toBe("3 of 3: Buy PUNK with 0.00005 flETH");
+  });
+
+  it("the Buy button says the first thing missing, in order, and nothing once it can be pressed", () => {
+    const ok = { busy: false, account: ME, typed: AMOUNT, eth: AMOUNT * 4n, step: "wrap" as const };
+    expect(buyBlocker(ok)).toBeNull();
+    expect(buyBlocker({ ...ok, busy: true, account: null })).toBeNull();
+    expect(buyBlocker({ ...ok, account: null, typed: null })).toMatch(/^Connect your wallet/);
+    expect(buyBlocker({ ...ok, typed: null, eth: null })).toMatch(/not an amount/);
+    expect(buyBlocker({ ...ok, typed: 0n, eth: null })).toMatch(/^Type how much ETH/);
+    expect(buyBlocker({ ...ok, eth: null })).toMatch(/^Reading what your wallet holds/);
+    expect(buyBlocker({ ...ok, step: null })).toMatch(/^Reading what your wallet holds/);
+    expect(buyBlocker({ ...ok, eth: AMOUNT - 1n })).toMatch(/more ETH than your wallet holds/);
+    // past the wrap, the ETH held no longer limits the step (the flETH is already there)
+    expect(buyBlocker({ ...ok, eth: 0n, step: "approve" })).toBeNull();
+  });
+
+  it("what the buy brought is read from its own receipt: only the floor token's Transfer logs to the wallet, summed", async () => {
+    const log = (token: Address, eventName: "Transfer" | "Approval", x: Address, y: Address, value: bigint) => ({
+      address: token,
+      topics: encodeEventTopics({ abi: EVENTS, eventName, args: eventName === "Transfer" ? { from: x, to: y } : { owner: x, spender: y } } as never),
+      data: encodeAbiParameters([{ type: "uint256" }], [value]),
+    });
+    const c = {
+      async getTransactionReceipt() {
+        return {
+          blockNumber: 88n,
+          logs: [
+            log(PUNK, "Transfer", OTHER, ME, 1_782_881_525_155n),
+            log(PUNK, "Transfer", ME, OTHER, 5n),
+            log(PUNK, "Approval", OTHER, ME, 7n),
+            log(USDC, "Transfer", OTHER, ME, 9n),
+          ],
+        };
+      },
+    } as unknown as Reader;
+    const r = await receivedIn("0x" + "ab".repeat(32) as Hex, PUNK, ME, c);
+    expect(r.value).toBe(1_782_881_525_155n);
+    expect(r.block).toBe(88n);
+  });
+
+  it("the Sell box then holds exactly what the buy brought, in the floor token's decimals, and the Sell step reads it back to the unit", async () => {
+    const HASH = ("0x" + "cd".repeat(32)) as Hex;
+    const asked: unknown[][] = [];
+    const read = (async (...a: unknown[]) => {
+      asked.push(a);
+      return { value: 1_782_881_525_155n, unit: "token units", call: "x", block: 88n };
+    }) as unknown as typeof receivedIn;
+    const a = await afterBuy(HASH, PUNK, ME, 18, read);
+    // the receipt of this buy, for the floor token, to this wallet: nothing else is asked
+    expect(asked).toEqual([[HASH, PUNK, ME]]);
+    expect(a.bought).toEqual({ amount: 1_782_881_525_155n, block: 88n });
+    expect(a.sellText).toBe("0.000001782881525155");
+    expect(sellAmount(a.sellText, { decimals: 18 })).toBe(1_782_881_525_155n);
+    // the decimals are the floor token's, not ETH's
+    expect((await afterBuy(HASH, PUNK, ME, 6, read)).sellText).toBe("1782881.525155");
+    // the panel's buy puts exactly that text in the Sell box, from the buy's own hash, the floor token and the wallet
+    const src = readFileSync(fileURLToPath(new URL("../components/floor-sale-panel.tsx", import.meta.url)), "utf8");
+    expect(src).toMatch(/const after = await afterBuy\(r\.hash, offer\.floorToken, account as Address, floorDecimals\);\s*setBought\(after\.bought\);\s*setAmount\(after\.sellText\);/);
+    expect(src).toMatch(/const floorDecimals = reads\.floorCoin\.decimals;/);
+  });
+
+  it("Ethereum's record names the floor sale, NFTX's PUNK pool and the router, so the panel there waits for the check and then offers the buy", () => {
+    const eth = recordFor("ethereum");
+    expect(eth.floorToDollars).not.toBeNull();
+    expect(eth.swapRouter).not.toBeNull();
+    expect(eth.floorPools.length).toBe(1);
+    const flEth = eth.floorPools[0]!.key.currency0;
+    expect(floorOffers(eth, flEth).map((o) => o.floorToken)).toEqual([eth.floorPools[0]!.key.currency1]);
+    expect(dollarPoolsOf(eth).length).toBe(1);
+    const html = draw(FloorSalePanel, { rec: eth });
+    expect(html).toContain("Checking these contracts on the chain before anything is shown");
+    expect(buttons(html)).toEqual([]);
   });
 });

@@ -46,7 +46,8 @@ describe("the agent file says what the pages say", () => {
     // and a call to a part R contract or the Stock Token door only when the record names that contract (a part that does not run is not in the file)
     const runs = drawCanRun((deployment as unknown as { draw: unknown }).draw);
     const m = deployment.mandate as unknown as Record<string, unknown> & { stocks?: { deployed?: boolean; gate?: string | null } };
-    const NAMED_BY: Record<string, string> = { HumanCheck: "humanCheck", HumanRebate: "pot", TipJar: "tipJar", FloorToDollars: "floorToDollars" };
+    // flETH's wrap (the floor sale's Buy step) is named with the floor sale
+    const NAMED_BY: Record<string, string> = { HumanCheck: "humanCheck", HumanRebate: "pot", TipJar: "tipJar", FloorToDollars: "floorToDollars", flETH: "floorToDollars" };
     // Morpho's calls (the Borrow page) while the record's borrow block names Morpho and a market to lend in
     const lends = borrowOpen(borrow);
     const named = (contract: string): boolean =>
@@ -229,7 +230,11 @@ describe("twenty-sixth review: the agent file's approve names only the spenders 
     expect(none.spender).toBe("hook; swapRouter for the coin a restoring swap puts in");
     expect(none.words).toBe("Let the hook take exactly the amount shown of one token, for a JOIN; or let the swap router take exactly the most a price-restoring swap may put in. Never an unlimited amount, and never for ETH (it is sent with the call).");
     const two = approveOf({ pot: S, floorToDollars: S });
-    expect(two.words).toContain("; or let the pot or the floor sale take exactly what its own call takes.");
-    expect(two.spender).toContain("(pot, floorToDollars)");
+    expect(two.words).toContain("; or let the pot or the floor sale take exactly what its own call takes; or let the swap router take exactly the flETH a floor buy puts in.");
+    expect(two.spender).toContain("(pot, floorToDollars); swapRouter for the flETH a BUY A FLOOR TOKEN puts in");
+    // the floor buy's flETH approval comes only with the floor sale
+    const potOnly = approveOf({ pot: S });
+    expect(potOnly.words).toContain("; or let the pot take exactly what its own call takes.");
+    expect(`${potOnly.target} ${potOnly.spender} ${potOnly.words}`).not.toMatch(/flETH|floor/);
   });
 });

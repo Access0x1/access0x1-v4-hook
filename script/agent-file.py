@@ -65,7 +65,8 @@ NATIVE_VALUE_RULE = (
 PARTS_NO_DRAW = (
     ("pot", "the pot (swap with the human rebate, collect)", "the pot's swap carries exactly amountIn when ETH goes in", "the pot for the token a swap puts in"),
     ("tipJar", "the tip jar (donate)", "a donation exactly amount0 when currency0 is ETH", "the jar for a donation's token"),
-    ("floorToDollars", "the floor sale (sell)", None, "the floor sale for the floor token"),
+    ("floorToDollars", "the floor sale (sell; its buy wraps ETH into NFTX's flETH and swaps that for the floor token through the swapRouter)",
+     "a floor buy's wrap exactly the ETH it turns into flETH", "the floor sale for the floor token, the swapRouter for the flETH a floor buy puts in"),
 )
 
 
@@ -222,6 +223,13 @@ MORPHO_FNS = [
 ]
 
 
+# NFTX's flETH (the floor sale's own flEth(), read in the record check): the money page's floor buy wraps ETH with deposit(0), the ETH as the
+# call's value. flETH is not built here, so its one call is written from its selector (0xb6b55f25, in flETH's code on Ethereum; read
+# 2026-12-06 on a fork at block 26568317: deposit(0) with 0.00005 ETH gave exactly that flETH; deposit(1) reverts), named only
+# where the record names the floor sale.
+FLETH_FNS = [{"type": "function", "name": "deposit", "stateMutability": "payable", "inputs": [{"name": "", "type": "uint256"}]}]
+
+
 def borrow_named(m: dict) -> bool:
     b = (m.get("stocks") or {}).get("borrow") or {}
     return bool(b.get("morpho")) and len(b.get("markets") or []) > 0
@@ -231,6 +239,8 @@ def contract_named(m: dict, contract: str) -> bool:
     """Whether the record m names the contract a call goes to: a call to a contract it does not name is left out of the file."""
     if contract == "Morpho":
         return borrow_named(m)
+    if contract == "flETH":
+        return bool(m.get("floorToDollars"))
     if contract in LEND:
         return bool(m.get("stockLend"))
     if contract in STOCK:
@@ -256,6 +266,10 @@ def approve_for(m: dict) -> dict:
         spender += f"; the part R contract whose call takes the coin ({', '.join(k for k, _ in parts)})"
         labels = [l for _, l in parts]
         words += f"; or let {labels[0] if len(labels) == 1 else ', '.join(labels[:-1]) + ' or ' + labels[-1]} take exactly what its own call takes"
+    if contract_named(m, "FloorToDollars"):
+        target += ", the flETH a BUY A FLOOR TOKEN puts in"
+        spender += "; swapRouter for the flETH a BUY A FLOOR TOKEN puts in"
+        words += "; or let the swap router take exactly the flETH a floor buy puts in"
     if stock:
         target += ", or the Stock Token a JOIN WITH A STOCK TOKEN pays in"
         spender += "; or the record's stockGate for a JOIN WITH A STOCK TOKEN"
@@ -289,6 +303,13 @@ def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict, draw_runs: 
             if m is None or contract_named(m, "Morpho"):
                 out.append({**c, "inputs": params(f["inputs"]), "payable": False})
             continue
+        if c.get("contract") == "flETH":
+            f = {sig(x): x for x in FLETH_FNS}.get(c["signature"])
+            if f is None or c["selector"] != k256(c["signature"])[:10] or "value" not in c:
+                sys.exit(f"STOP: calls.json {c['name']} does not match flETH's payable {c['signature']}")
+            if m is None or contract_named(m, "flETH"):
+                out.append({**c, "inputs": params(f["inputs"]), "payable": True})
+            continue
         if "contract" in c:
             # a call to a part R contract: its signature must be a function of that contract, with forge's selector
             if c["contract"] not in PARTR + STOCK + LEND:
@@ -307,7 +328,9 @@ def writes(abi: list, selectors: dict, partr: dict, partr_sel: dict, draw_runs: 
             f = router.get(c["signature"])
             if f is None or c["selector"] != k256(c["signature"])[:10]:
                 sys.exit("STOP: calls.json swap does not match v4-core's PoolSwapTest")
-            out.append({**c, "inputs": params(f["inputs"]), "payable": f["stateMutability"] == "payable"})
+            # the floor buy's words only where the record names the floor sale (a part that does not run is not in the file)
+            entry = {k: v for k, v in c.items() if k != "floorWords" or m is None or contract_named(m, "FloorToDollars")}
+            out.append({**entry, "inputs": params(f["inputs"]), "payable": f["stateMutability"] == "payable"})
             continue
         if c["name"] == "approve":
             if c["selector"] != k256(c["signature"])[:10]:

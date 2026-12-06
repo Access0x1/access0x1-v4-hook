@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { encodeFunctionData, getAddress, parseAbi, toFunctionSelector, type Address, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { decodeSuffix } from "../../../sdk/attribution";
-import { CALLS, MANDATE_ABI, MORPHO_ABI, PARTR_ABI, STOCK_GATE_ABI, SWAP_ROUTER_ABI, assertOurCall, buildApprove, buildExit, buildJoin, buildRestore, buildSteer, builderCode, NotOurCall, type RestoreCall } from "../calls";
+import { CALLS, FLETH_ABI, MANDATE_ABI, MORPHO_ABI, PARTR_ABI, STOCK_GATE_ABI, SWAP_ROUTER_ABI, assertOurCall, buildApprove, buildExit, buildJoin, buildRestore, buildSteer, builderCode, NotOurCall, type RestoreCall } from "../calls";
 import { fullKey } from "../deployment";
 import { DEPLOYED, NOT_DEPLOYED } from "./helpers";
 
@@ -20,7 +20,7 @@ const STOCK_STARTER_FORGE = (JSON.parse(readFileSync(join(process.cwd(), "..", "
 describe("the table matches the hook", () => {
   it("each selector is the hash of its signature, and each hook, part R or StockGate call is in its contract's forge-built ABI with that signature", () => {
     expect(CALLS.map((c) => c.name).sort()).toEqual(
-      ["approve", "borrowUsdg", "bring", "claimPrize", "claimStake", "close", "collect", "donate", "enter", "enterWithPermit", "enterWithStock", "exit", "exitLoan", "expire", "join", "lendUsdg", "lendWith", "repay", "repayLoan", "sell", "splitPot", "stakeLend", "startPool", "steer", "supplyCollateral", "swap", "swapWithRebate", "tip", "unstakeLend", "withdrawCollateral", "withdrawLend"],
+      ["approve", "borrowUsdg", "bring", "claimPrize", "claimStake", "close", "collect", "donate", "enter", "enterWithPermit", "enterWithStock", "exit", "exitLoan", "expire", "join", "lendUsdg", "lendWith", "repay", "repayLoan", "sell", "splitPot", "stakeLend", "startPool", "steer", "supplyCollateral", "swap", "swapWithRebate", "tip", "unstakeLend", "withdrawCollateral", "withdrawLend", "wrapFlEth"],
     );
     expect(new Set(CALLS.map((c) => c.selector)).size).toBe(CALLS.length);
     for (const c of CALLS) {
@@ -28,7 +28,7 @@ describe("the table matches the hook", () => {
       if (c.name === "approve" || c.name === "swap") continue;
       if ("contract" in c) {
         // StockLend's calls are checked against forge's own build of src/helpers/StockLend.sol, not the page's hand-written ABI
-        const abi = c.contract === "StockGate" ? STOCK_GATE_ABI : c.contract === "Morpho" ? MORPHO_ABI : c.contract === "StockLend" ? STOCK_LEND_FORGE : c.contract === "StockStarter" ? STOCK_STARTER_FORGE : c.contract === "LenderPot" ? LENDER_POT_FORGE : PARTR_ABI[c.contract as keyof typeof PARTR_ABI];
+        const abi = c.contract === "flETH" ? FLETH_ABI : c.contract === "StockGate" ? STOCK_GATE_ABI : c.contract === "Morpho" ? MORPHO_ABI : c.contract === "StockLend" ? STOCK_LEND_FORGE : c.contract === "StockStarter" ? STOCK_STARTER_FORGE : c.contract === "LenderPot" ? LENDER_POT_FORGE : PARTR_ABI[c.contract as keyof typeof PARTR_ABI];
         const fn = abi.filter((x) => x.type === "function" && toFunctionSelector(x as never) === c.selector);
         expect(fn.length, c.name).toBe(1);
         expect(c.signature.startsWith(`${(fn[0] as { name: string }).name}(`), c.name).toBe(true);
@@ -55,11 +55,23 @@ describe("the table matches the hook", () => {
     expect(router).toMatch(/if \(ethBalance > 0\) CurrencyLibrary\.ADDRESS_ZERO\.transfer\(msg\.sender, ethBalance\);/);
     expect(SWAP_ROUTER_ABI[0].stateMutability).toBe("payable");
     expect(SWAP_ROUTER_ABI[0].inputs.map((i) => i.name)).toEqual(["key", "params", "testSettings", "hookData"]);
+    // the same router buys a floor token (the floor sale's Buy step): its words are the table's floorWords, the one swap of a floor pool
+    expect((swap as { floorWords?: string }).floorWords).toMatch(/^BUY A FLOOR TOKEN: one swap in a floor pool the record lists/);
+  });
+
+  it("the floor buy's wrap is flETH's deposit(uint256), selector 0xb6b55f25, payable, with a value rule, to the floor sale's own flETH", () => {
+    const w = CALLS.find((c) => c.name === "wrapFlEth")! as { contract?: string; selector: string; target: string; value?: string };
+    expect(w.contract).toBe("flETH");
+    expect(w.selector).toBe("0xb6b55f25");
+    expect(toFunctionSelector(FLETH_ABI[0] as never)).toBe(w.selector);
+    expect(FLETH_ABI[0].stateMutability).toBe("payable");
+    expect(w.target).toBe("flEth");
+    expect(w.value).toMatch(/^exactly the ETH wrapped/);
   });
 
   it("the exit, the approval, every part R call, the Borrow page's Morpho calls and the Lend page's calls that swap nothing need no price of ours (a Mandate swap falls back to the base fee; Morpho reads its own), and nothing else", () => {
     expect(CALLS.filter((c) => !c.needsPrice).map((c) => c.name).sort()).toEqual(
-      ["approve", "borrowUsdg", "claimPrize", "claimStake", "close", "collect", "donate", "enter", "exit", "exitLoan", "expire", "lendUsdg", "repay", "repayLoan", "sell", "splitPot", "stakeLend", "supplyCollateral", "swapWithRebate", "tip", "unstakeLend", "withdrawCollateral", "withdrawLend"],
+      ["approve", "borrowUsdg", "claimPrize", "claimStake", "close", "collect", "donate", "enter", "exit", "exitLoan", "expire", "lendUsdg", "repay", "repayLoan", "sell", "splitPot", "stakeLend", "supplyCollateral", "swapWithRebate", "tip", "unstakeLend", "withdrawCollateral", "withdrawLend", "wrapFlEth"],
     );
   });
 });
