@@ -72,7 +72,15 @@ export function restorePlan(view: PoolView, router: Address | null): Restore {
   // placed by its holdings, after a floating price is set to Chainlink's): the join would meet another range. A near pool lets the join in
   // anyway, so it is sent as it is; a far one is refused here and waits for a swap to bring the price back.
   const tick = view.slot0.value.tick;
-  if (tick < lower || tick >= upper) return far ? { kind: "refused", reason: "range-moves" } : NONE;
+  if (tick < lower || tick >= upper) {
+    // Both prices below the range and the pool's under Chainlink's (2026-12-06 on 1301: pool -204332, Chainlink -204265, range
+    // [-203300, -201300]): USDC goes in and the price rises to Chainlink's through no liquidity, so the swap costs nothing but the fee on
+    // ROOM, and joins come back without anyone trading. Proven on a fork of the live pool in that state, pushed 80 and 45 ticks under
+    // Chainlink's (extend/tests/restore.fork.test.ts): every call through in one block, the shares exactly as quoted; without this branch
+    // both cases fail at that block. The other way (the pool's price above Chainlink's, ETH in) is not proven, so it stays refused.
+    const risesBelow = tick < lower && view.refTick < lower && tick < view.refTick;
+    if (!risesBelow) return far ? { kind: "refused", reason: "range-moves" } : NONE;
+  }
   const sl = sqrtAtTick(lower);
   const su = sqrtAtTick(upper);
   const sqrt = view.slot0.value.sqrtPriceX96;

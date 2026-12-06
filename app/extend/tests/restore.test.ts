@@ -153,6 +153,17 @@ describe("when a join puts the price back first", () => {
     // far: refused, the range may move in that swap, so nothing is sized on it
     expect(restorePlan(view(73, off), ROUTER)).toEqual({ kind: "refused", reason: "range-moves" });
     expect(joinBlocker(view(73, off), ROUTER)).toMatch(/outside the hook's range, so the next swap may first move the range/);
+    // far and UNDER Chainlink's price, both below the range: USDC in through no liquidity, proven on a fork 2026-12-06
+    const up = restorePlan(view(-73, off), ROUTER);
+    expect(up.kind).toBe("swap");
+    if (up.kind === "swap") {
+      expect(up.swap.zeroForOne).toBe(false);
+      expect(up.swap.need).toBe(0n);
+    }
+    expect(joinBlocker(view(-73, off), ROUTER)).toBeNull();
+    // the same below the range but the pool ABOVE the range: refused (that way the rule may still move the range)
+    const over = { lower: REF_TICK - onGrid(1100), upper: REF_TICK - onGrid(100) };
+    expect(restorePlan(view(-73, over), ROUTER)).toEqual({ kind: "refused", reason: "range-moves" });
     // the tick inside the range, its centre away from Chainlink's: the rule is never due, so the swap is planned on the range as it stands
     const aside = { lower: REF_TICK - onGrid(800), upper: REF_TICK + onGrid(1200) };
     expect(restorePlan(view(73, aside), ROUTER).kind).toBe("swap");
